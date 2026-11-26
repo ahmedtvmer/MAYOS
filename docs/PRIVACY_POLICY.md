@@ -116,6 +116,8 @@ holds no personal data.
   minutes, sent to your recovery email. This is not the only email we may send:
   product announcements may go to your verified contact address only while you
   have opted in, and you can withdraw consent in Settings at any time.
+- A **notice when this policy changes** how your data is used, sent once to
+  your verified recovery email.
 - A **notice to your coach** when you redeem their invite; it contains your
   username, and nothing about your training.
 - A **notice to your coach** when you ask them for a program change; it says
@@ -172,11 +174,17 @@ and are kept after deletion for cost reconciliation.
 
 ### Owner access
 
-The owner can see account metadata — your username, account dates, capabilities,
-plan, masked recovery email, model usage, and the app build you last used —
-through an owner-only admin page.
-Recovery-email lookups and owner actions are audited. That page never shows your
-training content or chats.
+The owner of MAYOS can read all of your data through an owner-only admin page:
+your account details (username, account dates, capabilities, plan, masked
+recovery email, model usage and the app build you last used), your Training
+ledger (workouts, programs, Nutrition plans, food logs, injuries and
+health-screening answers) and your assistant chat. The owner uses this to
+improve the assistant, to check that its advice is safe, to fix errors and to
+support you. Nobody else at MAYOS has this access, and your data is never sold
+or used for advertising. Recovery-email lookups and owner actions are audited,
+and each time the owner opens your data, this is recorded in the audit log.
+You accept this when you create an account. Coaches still never see your
+assistant chat.
 
 ### Service logs
 
@@ -235,8 +243,9 @@ While the assignment is **active**, your coach sees:
   acknowledgement state and your roster-facing counts (new and acknowledged
   alerts, current streak, next follow-up date);
 - **program requests** you send, with their state.
-- Your **assistant chat is private**. A coach never sees your conversation with
-  the MAYOS assistant, and no coach-facing feature sends it anywhere.
+- Your **assistant chat is private from coaches**. A coach never sees your
+  conversation with the MAYOS assistant, and no coach-facing feature sends it
+  anywhere. Only the owner can read it (see Owner access).
 - **Ending the assignment** — by you or by your coach — cuts off access
   immediately, including to the history you accumulated before it ended.
 - Records that are part of *your* history stay with you: the check-ins your

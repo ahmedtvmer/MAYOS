@@ -234,6 +234,8 @@ class TraineeIn(BaseModel):
     coach_invite_code: str | None = None
     display_language: DisplayLanguage = "en"
     first_touch: FirstTouchIn | None = None
+    # Required true on /auth/register; ignored on /auth/login (#880).
+    accept_privacy_policy: bool = False
 
 
 class TokenOut(BaseModel):
@@ -289,6 +291,7 @@ class GoogleCompleteIn(BaseModel):
     display_language: DisplayLanguage = "en"
     id_token: str | None = None
     first_touch: FirstTouchIn | None = None
+    accept_privacy_policy: bool = False
 
 
 class GoogleLinkIn(BaseModel):

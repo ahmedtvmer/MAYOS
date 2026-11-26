@@ -38,7 +38,7 @@ def api(tmp_path: Path, monkeypatch):
 
 def test_setup_persists_targets_and_returns_goal_reason(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "nutrition-player", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "nutrition-player", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "nutrition-player", age=30, target=60)
     account = db.get_active_account_by_username("nutrition-player")
@@ -82,7 +82,7 @@ def test_setup_persists_targets_and_returns_goal_reason(api):
 
 def test_weight_history_creates_version_pinned_pace_proposal(api, recording_analytics):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "pace-player", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "pace-player", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "pace-player", age=30, target=None)
     client.post("/nutrition/setup", headers=headers, json={
@@ -135,7 +135,7 @@ def test_weight_history_creates_version_pinned_pace_proposal(api, recording_anal
 
 def test_target_weight_proximity_proposes_maintain(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "pace-target", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "pace-target", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "pace-target", age=30, target=65)
     setup = client.post("/nutrition/setup", headers=headers, json={
@@ -160,7 +160,7 @@ def test_target_weight_proximity_proposes_maintain(api):
 
 def test_pace_proposal_respects_live_calorie_floor(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "pace-floor", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "pace-floor", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "pace-floor", age=30, target=60, current_goal="fat loss")
     client.post("/nutrition/setup", headers=headers, json={
@@ -188,7 +188,7 @@ def test_pace_proposal_respects_live_calorie_floor(api):
 
 def test_acceptance_rechecks_floor_after_profile_weight_changes(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "pace-live-floor", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "pace-live-floor", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "pace-live-floor", age=30, target=None)
     account = db.get_active_account_by_username("pace-live-floor")
@@ -216,7 +216,7 @@ def test_acceptance_rechecks_floor_after_profile_weight_changes(api):
 
 def test_new_plan_version_allows_a_fresh_pace_proposal(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "pace-superseded", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "pace-superseded", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "pace-superseded", age=30, target=None)
     client.post("/nutrition/setup", headers=headers, json={
@@ -250,7 +250,7 @@ def test_new_plan_version_allows_a_fresh_pace_proposal(api):
 
 def test_accepting_pace_proposal_preserves_training_and_rest_targets(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "pace-split", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "pace-split", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "pace-split", age=30, target=None)
     client.post("/nutrition/setup", headers=headers, json={
@@ -299,7 +299,7 @@ def test_accepting_pace_proposal_preserves_training_and_rest_targets(api):
 
 def test_pace_history_window_starts_on_player_local_plan_date(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "pace-la-date", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "pace-la-date", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "pace-la-date", age=30, target=None)
     client.post("/nutrition/setup", headers=headers, json={
@@ -324,7 +324,7 @@ def test_pace_history_window_starts_on_player_local_plan_date(api):
 
 def test_capped_reduction_keeps_proposal_macros_balanced(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "pace-macro-cap", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "pace-macro-cap", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "pace-macro-cap", age=30, target=None)
     client.post("/nutrition/setup", headers=headers, json={
@@ -360,7 +360,7 @@ def test_capped_reduction_keeps_proposal_macros_balanced(api):
 
 def test_pace_check_waits_for_three_weeks_and_skips_small_pace_gap(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "pace-threshold", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "pace-threshold", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "pace-threshold", age=30, target=None)
     client.post("/nutrition/setup", headers=headers, json={
@@ -397,7 +397,7 @@ def test_pace_check_waits_for_three_weeks_and_skips_small_pace_gap(api):
 
 def test_pace_proposal_caps_gain_and_keeps_consented_metadata(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "pace-gain-cap", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "pace-gain-cap", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "pace-gain-cap", age=30, target=None)
     client.post("/nutrition/setup", headers=headers, json={"sex": "male", "sex_confirmed": True,
@@ -428,7 +428,7 @@ def test_pace_proposal_caps_gain_and_keeps_consented_metadata(api):
 
 def test_aggressive_lose_proposal_stays_within_one_percent_rate_cap(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "pace-lose-cap", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "pace-lose-cap", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "pace-lose-cap", age=30, target=None)
     client.post("/nutrition/setup", headers=headers, json={"sex": "male", "sex_confirmed": True,
@@ -456,7 +456,7 @@ def test_aggressive_lose_proposal_stays_within_one_percent_rate_cap(api):
 
 def test_twenty_one_day_window_with_only_two_iso_weeks_is_not_eligible(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "pace-iso-weeks", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "pace-iso-weeks", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "pace-iso-weeks", age=30, target=None)
     client.post("/nutrition/setup", headers=headers, json={"sex": "male", "sex_confirmed": True,
@@ -479,7 +479,7 @@ def test_twenty_one_day_window_with_only_two_iso_weeks_is_not_eligible(api):
 
 def test_pace_evaluation_is_recorded_without_eligible_history(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "pace-cadence", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "pace-cadence", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "pace-cadence", age=30, target=None)
     client.post("/nutrition/setup", headers=headers, json={"sex": "male", "sex_confirmed": True,
@@ -501,7 +501,7 @@ def test_pace_evaluation_is_recorded_without_eligible_history(api):
 def test_pace_gap_threshold_uses_strictly_more_than_point_15(api, actual_rate, creates):
     client, db = api
     username = f"pace-gap-{str(actual_rate).replace('.', '')}"
-    registered = client.post("/auth/register", json={"trainee_id": username, "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": username, "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, username, age=30, target=None)
     client.post("/nutrition/setup", headers=headers, json={"sex": "male", "sex_confirmed": True,
@@ -523,7 +523,7 @@ def test_pace_gap_threshold_uses_strictly_more_than_point_15(api, actual_rate, c
 
 def test_uncapped_exact_gap_changes_calories_by_154(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "pace-exact", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "pace-exact", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "pace-exact", age=30, target=None)
     client.post("/nutrition/setup", headers=headers, json={"sex": "male", "sex_confirmed": True,
@@ -552,13 +552,13 @@ def test_uncapped_exact_gap_changes_calories_by_154(api):
 
 def test_coach_nutrition_requires_assignment_and_takeover_confirmation(api):
     client, db = api
-    coach = client.post("/auth/register", json={"trainee_id": "nutrition-coach", "password": "correct-horse-1"}).json()
+    coach = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "nutrition-coach", "password": "correct-horse-1"}).json()
     coach_headers = {"Authorization": f"Bearer {coach['access_token']}"}
     from service import coach as coach_service
     issued = coach_service.issue_coach_invite(db, "nutrition-coach", actor="cli")
     assert client.post("/coach/invite/redeem", headers=coach_headers, json={"token": issued["token"]}).status_code == 200
     assert client.put("/coach/profile", headers=coach_headers, json={"display_name":"Coach", "bio":"b", "specialization":"s", "capacity":5}).status_code == 200
-    player = client.post("/auth/register", json={"trainee_id": "nutrition-client", "password": "correct-horse-1"}).json()
+    player = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "nutrition-client", "password": "correct-horse-1"}).json()
     player_headers = {"Authorization": f"Bearer {player['access_token']}"}
     denied = client.get("/coach/assignments/nope/nutrition", headers=coach_headers)
     assert denied.status_code == 403
@@ -725,14 +725,14 @@ def test_coach_nutrition_requires_assignment_and_takeover_confirmation(api):
 @pytest.mark.parametrize("goal", ["maintain", "gain"])
 def test_coach_can_save_maintain_or_gain_targets_for_under_18_player(api, goal):
     client, db = api
-    coach = client.post("/auth/register", json={"trainee_id": f"minor-coach-{goal}", "password": "correct-horse-1"}).json()
+    coach = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": f"minor-coach-{goal}", "password": "correct-horse-1"}).json()
     coach_headers = {"Authorization": f"Bearer {coach['access_token']}"}
     from service import coach as coach_service
     issued = coach_service.issue_coach_invite(db, f"minor-coach-{goal}", actor="cli")
     assert client.post("/coach/invite/redeem", headers=coach_headers, json={"token": issued["token"]}).status_code == 200
     assert client.put("/coach/profile", headers=coach_headers, json={"display_name":"Coach", "bio":"b", "specialization":"s", "capacity":5}).status_code == 200
     player_name = f"minor-player-{goal}"
-    player = client.post("/auth/register", json={"trainee_id": player_name, "password": "correct-horse-1"}).json()
+    player = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": player_name, "password": "correct-horse-1"}).json()
     player_headers = {"Authorization": f"Bearer {player['access_token']}"}
     token = client.post("/coach/assignments/invites", headers=coach_headers).json()["token"]
     assignment = client.post("/assignments/invites/redeem", headers=player_headers,
@@ -784,7 +784,7 @@ def test_coach_can_save_maintain_or_gain_targets_for_under_18_player(api, goal):
 def test_coach_nutrition_validation_rules(case, profile, body, expected, api):
     client, db = api
     suffix = case.lower().replace(" ", "-")
-    coach = client.post("/auth/register", json={"trainee_id": f"coach-{suffix}", "password": "correct-horse-1"}).json()
+    coach = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": f"coach-{suffix}", "password": "correct-horse-1"}).json()
     coach_headers = {"Authorization": f"Bearer {coach['access_token']}"}
     from service import coach as coach_service
     invite = coach_service.issue_coach_invite(db, f"coach-{suffix}", actor="cli")
@@ -793,7 +793,7 @@ def test_coach_nutrition_validation_rules(case, profile, body, expected, api):
         "display_name": "Coach", "bio": "b", "specialization": "s", "capacity": 5,
     }).status_code == 200
     player_name = f"player-{suffix}"
-    player = client.post("/auth/register", json={"trainee_id": player_name, "password": "correct-horse-1"}).json()
+    player = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": player_name, "password": "correct-horse-1"}).json()
     player_headers = {"Authorization": f"Bearer {player['access_token']}"}
     token = client.post("/coach/assignments/invites", headers=coach_headers).json()["token"]
     assignment = client.post("/assignments/invites/redeem", headers=player_headers,
@@ -820,7 +820,7 @@ def test_player_target_uses_training_or_rest_day_schedule_and_assignment_authori
     from svc.routers import nutrition as nutrition_router
 
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "nutrition-day-type", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "nutrition-day-type", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "nutrition-day-type", age=30, target=None)
     account = db.get_active_account_by_username("nutrition-day-type")
@@ -851,7 +851,7 @@ def test_player_target_uses_training_or_rest_day_schedule_and_assignment_authori
 
 def test_positive_rescreen_blocks_existing_plan_and_profileless_is_incomplete(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "rescreen-player", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "rescreen-player", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "rescreen-player", age=30, target=None)
     payload = {"sex": "male", "sex_confirmed": True, "daily_activity": "mostly_sitting",
@@ -860,7 +860,7 @@ def test_positive_rescreen_blocks_existing_plan_and_profileless_is_incomplete(ap
     payload["screening"]["medical_condition"] = True
     assert client.post("/nutrition/setup", headers=headers, json=payload).json()["state"] == "blocked"
     assert client.get("/nutrition", headers=headers).json()["state"] == "blocked"
-    fresh = client.post("/auth/register", json={"trainee_id": "no-profile", "password": "correct-horse-1"}).json()
+    fresh = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "no-profile", "password": "correct-horse-1"}).json()
     incomplete = client.get("/nutrition", headers={"Authorization": f"Bearer {fresh['access_token']}"}).json()
     assert incomplete["state"] == "incomplete"
     assert incomplete["message"]
@@ -871,7 +871,7 @@ def test_positive_rescreen_blocks_existing_plan_and_profileless_is_incomplete(ap
 
 def test_stored_female_gender_is_used_for_explicit_confirmation_and_no_silent_flip(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "female-player", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "female-player", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "female-player", age=30, target=None)
     account = db.get_active_account_by_username("female-player")
@@ -890,7 +890,7 @@ def test_stored_female_gender_is_used_for_explicit_confirmation_and_no_silent_fl
 
 def test_positive_screening_blocks_target_generation(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "screened-player", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "screened-player", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "screened-player", age=30, target=None)
     response = client.post("/nutrition/setup", headers=headers, json={
@@ -905,7 +905,7 @@ def test_positive_screening_blocks_target_generation(api):
 
 def test_under_18_gets_explicit_no_targets_state(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "minor-player", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "minor-player", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "minor-player", age=17, target=60)
     assert client.get("/nutrition", headers=headers).json()["state"] == "under_18"
@@ -921,7 +921,7 @@ def test_under_18_gets_explicit_no_targets_state(api):
 
 def test_target_weight_overrides_conflicting_current_goal(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "conflict-player", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "conflict-player", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "conflict-player", age=30, target=80, current_goal="fat loss")
     response = client.post("/nutrition/setup", headers=headers, json={
@@ -935,7 +935,7 @@ def test_target_weight_overrides_conflicting_current_goal(api):
 
 def test_silent_goal_without_target_starts_maintain_without_intensity(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "maintain-player", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "maintain-player", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "maintain-player", age=30, target=None)
     response = client.post("/nutrition/setup", headers=headers, json={
@@ -952,7 +952,7 @@ def test_silent_goal_without_target_starts_maintain_without_intensity(api):
 def test_target_weight_one_kg_band_resolves_goal(target, goal, api):
     client, db = api
     username = f"band-{target}"
-    registered = client.post("/auth/register", json={"trainee_id": username, "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": username, "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, username, age=30, target=target, current_goal="get stronger")
     response = client.post("/nutrition/setup", headers=headers, json={
@@ -965,7 +965,7 @@ def test_target_weight_one_kg_band_resolves_goal(target, goal, api):
 
 def test_goal_text_reason_is_structured_for_english_and_arabic(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "arabic-goal", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "arabic-goal", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "arabic-goal", age=30, target=None, current_goal="خسارة الدهون")
     response = client.post("/nutrition/setup", headers=headers, json={
@@ -980,7 +980,7 @@ def test_goal_text_reason_is_structured_for_english_and_arabic(api):
 
 def test_setup_analytics_event_excludes_screening_answers(api, recording_analytics):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "analytics-nutrition", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "analytics-nutrition", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "analytics-nutrition", age=30, target=None)
     client.post("/nutrition/setup", headers=headers, json={
@@ -990,7 +990,7 @@ def test_setup_analytics_event_excludes_screening_answers(api, recording_analyti
     events = [event for event in recording_analytics.events if event["event"] == "nutrition_setup_completed"]
     assert events[0]["properties"]["blocked"] is True
     assert "screening" not in events[0]["properties"]
-    clear = client.post("/auth/register", json={"trainee_id": "analytics-clear", "password": "correct-horse-1"}).json()
+    clear = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "analytics-clear", "password": "correct-horse-1"}).json()
     _seed_profile(db, "analytics-clear", age=30, target=None)
     client.post("/nutrition/setup", headers={"Authorization": f"Bearer {clear['access_token']}"}, json={
         "sex": "male", "sex_confirmed": True, "daily_activity": "mostly_sitting",
@@ -1002,7 +1002,7 @@ def test_setup_analytics_event_excludes_screening_answers(api, recording_analyti
 
 def test_activity_save_creates_version_and_weight_entry_does_not_change_it(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "activity-plan", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "activity-plan", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "activity-plan", age=30, target=None)
     client.post("/nutrition/setup", headers=headers, json={
@@ -1021,7 +1021,7 @@ def test_activity_save_creates_version_and_weight_entry_does_not_change_it(api):
 
 def test_pace_preview_does_not_save_and_goal_save_versions_and_rescreens_lose(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "pace-player", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "pace-player", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "pace-player", age=30, target=None)
     setup = {"sex": "male", "sex_confirmed": True, "daily_activity": "mostly_sitting",
@@ -1050,7 +1050,7 @@ def test_pace_preview_does_not_save_and_goal_save_versions_and_rescreens_lose(ap
 
 def test_nutrition_read_offers_goal_update_after_target_edit(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "offer-player", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "offer-player", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "offer-player", age=30, target=None)
     client.post("/nutrition/setup", headers=headers, json={"sex": "male", "sex_confirmed": True,
@@ -1065,7 +1065,7 @@ def test_nutrition_read_offers_goal_update_after_target_edit(api):
 
 def test_nutrition_read_adds_half_extra_cardio_to_carbs_only(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "cardio-target", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "cardio-target", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "cardio-target", age=30, target=None)
     client.post("/nutrition/setup", headers=headers, json={"sex": "male", "sex_confirmed": True,
@@ -1106,7 +1106,7 @@ def test_nutrition_read_adds_half_extra_cardio_to_carbs_only(api):
 
 def test_nutrition_read_does_not_adjust_prescribed_cardio(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "cardio-prescribed", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "cardio-prescribed", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "cardio-prescribed", age=30, target=None)
     client.post("/nutrition/setup", headers=headers, json={"sex": "male", "sex_confirmed": True,
@@ -1133,7 +1133,7 @@ def test_nutrition_read_does_not_adjust_prescribed_cardio(api):
 
 def test_nutrition_read_parses_legacy_treadmill_settings_for_prescribed_calories(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "legacy-cardio-prescribed", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "legacy-cardio-prescribed", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "legacy-cardio-prescribed", age=30, target=None)
     client.post("/nutrition/setup", headers=headers, json={"sex": "male", "sex_confirmed": True,
@@ -1159,7 +1159,7 @@ def test_nutrition_read_parses_legacy_treadmill_settings_for_prescribed_calories
 
 def test_pace_proposal_keeps_the_final_target_above_the_calorie_floor(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "cardio-pace-floor", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "cardio-pace-floor", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "cardio-pace-floor", age=30, target=None)
     account = db.get_active_account_by_username("cardio-pace-floor")
@@ -1209,7 +1209,7 @@ def test_pace_proposal_keeps_the_final_target_above_the_calorie_floor(api):
 
 def test_goal_offer_dismissal_is_stored_until_another_profile_change(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "dismiss-offer", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "dismiss-offer", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "dismiss-offer", age=30, target=None)
     client.post("/nutrition/setup", headers=headers, json={"sex": "male", "sex_confirmed": True,
@@ -1231,7 +1231,7 @@ def test_goal_offer_dismissal_is_stored_until_another_profile_change(api):
 
 def test_preview_requires_confirmed_sex_and_screening(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "preview-setup", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "preview-setup", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "preview-setup", age=30, target=60)
     response = client.post("/nutrition/preview", headers=headers,
@@ -1246,7 +1246,7 @@ def test_reach_target_date_uses_real_player_schedule_timezone(api, monkeypatch):
     from service import weight_history
 
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "tokyo-local-date", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "tokyo-local-date", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "tokyo-local-date", age=30, target=60)
     account = db.get_active_account_by_username("tokyo-local-date")
@@ -1269,7 +1269,7 @@ def test_reach_target_date_uses_real_player_schedule_timezone(api, monkeypatch):
 
 def test_adherence_requires_active_unblocked_nutrition_plan(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "no-plan-adherence", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "no-plan-adherence", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "no-plan-adherence", age=30, target=None)
     no_plan = client.put("/nutrition/adherence", headers=headers, json={"value": "off"})
@@ -1285,7 +1285,7 @@ def test_adherence_requires_active_unblocked_nutrition_plan(api):
 
 def test_saving_unchanged_nutrition_goal_is_noop(api, recording_analytics):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "same-pace", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "same-pace", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "same-pace", age=30, target=60)
     client.post("/nutrition/setup", headers=headers, json={"sex": "male", "sex_confirmed": True,
@@ -1305,7 +1305,7 @@ def test_saving_unchanged_nutrition_goal_is_noop(api, recording_analytics):
 
 def test_goal_save_analytics_uuid_tracks_each_plan_version(api, recording_analytics):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "goal-event", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "goal-event", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "goal-event", age=30, target=None)
     client.post("/nutrition/setup", headers=headers, json={"sex": "male", "sex_confirmed": True,
@@ -1322,7 +1322,7 @@ def test_goal_save_analytics_uuid_tracks_each_plan_version(api, recording_analyt
 
 def test_coach_authored_plan_without_active_assignment_does_not_withhold_player_authority(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "coach-plan", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "coach-plan", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "coach-plan", age=30, target=None)
     client.post("/nutrition/setup", headers=headers, json={"sex": "male", "sex_confirmed": True,
@@ -1382,7 +1382,7 @@ def _seed_profile(db, username, *, age, target, current_goal="get stronger"):
 
 def test_adherence_write_replaces_today_and_returns_seven_day_state(api, recording_analytics):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "adherence-player", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "adherence-player", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "adherence-player", age=30, target=60)
     client.post("/nutrition/setup", headers=headers, json={
@@ -1407,7 +1407,7 @@ def test_adherence_write_replaces_today_and_returns_seven_day_state(api, recordi
 
 def test_adherence_rejects_non_today_date(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "adherence-date", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "adherence-date", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     response = client.put("/nutrition/adherence", headers=headers, json={"value": "off", "date": "2000-01-01"})
     assert response.status_code == 422
@@ -1418,7 +1418,7 @@ def test_adherence_write_uses_real_player_schedule_timezone(api, monkeypatch):
     from service import weight_history
 
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "tokyo-adherence", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "tokyo-adherence", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "tokyo-adherence", age=30, target=None)
     account = db.get_active_account_by_username("tokyo-adherence")
@@ -1444,7 +1444,7 @@ def test_adherence_write_uses_real_player_schedule_timezone(api, monkeypatch):
 
 def test_setup_and_activity_return_complete_assigned_nutrition_state(api, monkeypatch):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "complete-nutrition", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "complete-nutrition", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "complete-nutrition", age=30, target=65)
     monkeypatch.setattr(db, "get_active_assignment_for_player", lambda _account: {"assignment_id": "active"})
@@ -1461,7 +1461,7 @@ def test_setup_and_activity_return_complete_assigned_nutrition_state(api, monkey
 
 def test_water_log_increments_undoes_and_emits_count_only_events(api, recording_analytics):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "water-player", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "water-player", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "water-player", age=30, target=None)
     client.post("/nutrition/setup", headers=headers, json={"sex": "male", "sex_confirmed": True,
@@ -1482,7 +1482,7 @@ def test_water_log_increments_undoes_and_emits_count_only_events(api, recording_
 
 def test_water_log_stops_at_thirty(api):
     client, db = api
-    registered = client.post("/auth/register", json={"trainee_id": "water-bound", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "water-bound", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "water-bound", age=30, target=None)
     account = db.get_active_account_by_username("water-bound")
@@ -1504,7 +1504,7 @@ def test_water_rolls_over_in_player_timezone_and_is_assignment_gated(api, monkey
     from service.weight_history import player_local_date as resolve_player_local_date
 
     client, db = api
-    coach = client.post("/auth/register", json={"trainee_id": "water-rollover-coach", "password": "correct-horse-1"}).json()
+    coach = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "water-rollover-coach", "password": "correct-horse-1"}).json()
     coach_headers = {"Authorization": f"Bearer {coach['access_token']}"}
     from service import coach as coach_service
     coach_invite = coach_service.issue_coach_invite(db, "water-rollover-coach", actor="cli")
@@ -1512,12 +1512,12 @@ def test_water_rolls_over_in_player_timezone_and_is_assignment_gated(api, monkey
     assert client.put("/coach/profile", headers=coach_headers, json={
         "display_name": "Coach", "bio": "b", "specialization": "s", "capacity": 5,
     }).status_code == 200
-    player = client.post("/auth/register", json={"trainee_id": "water-rollover-player", "password": "correct-horse-1"}).json()
+    player = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "water-rollover-player", "password": "correct-horse-1"}).json()
     player_headers = {"Authorization": f"Bearer {player['access_token']}"}
     assignment_token = client.post("/coach/assignments/invites", headers=coach_headers).json()["token"]
     assignment = client.post("/assignments/invites/redeem", headers=player_headers,
         json={"token": assignment_token, "consent": True}).json()["assignment"]
-    peer = client.post("/auth/register", json={"trainee_id": "water-rollover-peer", "password": "correct-horse-1"}).json()
+    peer = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "water-rollover-peer", "password": "correct-horse-1"}).json()
     peer_headers = {"Authorization": f"Bearer {peer['access_token']}"}
     peer_invite = client.post("/coach/assignments/invites", headers=coach_headers).json()["token"]
     client.post("/assignments/invites/redeem", headers=peer_headers,
@@ -1545,7 +1545,7 @@ def test_water_rolls_over_in_player_timezone_and_is_assignment_gated(api, monkey
     assert counts["2026-10-25"] == 1
     assert counts["2026-10-26"] == 1
     assert player_state["today_water_glasses"] == coach_state["today_water_glasses"] == 1
-    outsider = client.post("/auth/register", json={"trainee_id": "water-outsider", "password": "correct-horse-1"}).json()
+    outsider = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "water-outsider", "password": "correct-horse-1"}).json()
     outsider_headers = {"Authorization": f"Bearer {outsider['access_token']}"}
     outsider_invite = coach_service.issue_coach_invite(db, "water-outsider", actor="cli")
     assert client.post("/coach/invite/redeem", headers=outsider_headers,

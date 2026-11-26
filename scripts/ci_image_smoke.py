@@ -77,7 +77,7 @@ def register_player(base_url: str, request_func) -> str:
     username = f"ci-smoke-{uuid.uuid4().hex[:12]}"
     registered = request_func(
         base_url, "/auth/register",
-        ApiRequest(method="POST", body={"trainee_id": username, "password": "ci-smoke-password-123"}),
+        ApiRequest(method="POST", body={"trainee_id": username, "password": "ci-smoke-password-123", "accept_privacy_policy": True}),
     )
     token = registered.get("access_token") if registered else None
     if not token:

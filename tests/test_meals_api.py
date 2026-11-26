@@ -43,7 +43,7 @@ def meals_api(api, tmp_path):
     _csv(paths.allergens, ["id", "allergens", "reviewed"], [])
     with db.catalog_locked() as connection:
         seed_food_library(connection, paths)
-    registered = client.post("/auth/register", json={"trainee_id": "meal-player", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "meal-player", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "meal-player", age=30, target=None)
     setup = client.post("/nutrition/setup", headers=headers, json={

@@ -1255,6 +1255,12 @@ class MayosCopy {
   String get passwordLengthHint => isArabic
       ? '$kMinPasswordLength أحرف على الأقل'
       : 'At least $kMinPasswordLength characters';
+  String get acceptPrivacyPolicy => isArabic
+      ? 'أوافق على سياسة الخصوصية'
+      : 'I agree to the Privacy Policy';
+  String get acceptPrivacyPolicyRequired => isArabic
+      ? 'وافق على سياسة الخصوصية عشان تعمل حساب.'
+      : 'Agree to the Privacy Policy to create an account.';
   String get keepMeSignedIn =>
       isArabic ? 'إبقائي مسجلًا للدخول' : 'Keep me signed in';
   String get iHaveCoachInvite => isArabic

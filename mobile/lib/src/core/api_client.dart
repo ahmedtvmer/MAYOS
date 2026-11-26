@@ -839,6 +839,7 @@ class ApiClient {
     String? coachInviteCode,
     String displayLanguage = 'en',
     Map<String, String>? firstTouch,
+    bool acceptPrivacyPolicy = false,
   }) async {
     final response = await _send(
       () => _dio.post<dynamic>(
@@ -850,6 +851,7 @@ class ApiClient {
           if (coachInviteCode != null) 'coach_invite_code': coachInviteCode,
           'display_language': displayLanguage,
           if (firstTouch != null && firstTouch.isNotEmpty) 'first_touch': firstTouch,
+          'accept_privacy_policy': acceptPrivacyPolicy,
         },
         options: Options(extra: {_skipAuth: true}),
       ),
@@ -970,6 +972,7 @@ class ApiClient {
     required String idToken,
     String displayLanguage = 'en',
     Map<String, String>? firstTouch,
+    bool acceptPrivacyPolicy = false,
   }) async {
     final response = await _send(
       () => _dio.post<dynamic>(
@@ -980,6 +983,7 @@ class ApiClient {
           'id_token': idToken,
           'display_language': displayLanguage,
           if (firstTouch != null && firstTouch.isNotEmpty) 'first_touch': firstTouch,
+          'accept_privacy_policy': acceptPrivacyPolicy,
         },
         options: Options(extra: {_skipAuth: true}),
       ),

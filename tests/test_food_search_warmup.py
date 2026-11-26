@@ -167,7 +167,7 @@ def test_unseeded_catalog_search_is_empty_and_warns_once(api, caplog, revision_t
                 "CREATE TABLE food_search_revision (id INTEGER PRIMARY KEY, counter INTEGER NOT NULL)"
             )
             db.catalog_conn.execute("INSERT INTO food_search_revision VALUES (1, 10)")
-    registered = client.post("/auth/register", json={
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, 
         "trainee_id": "unseeded-player", "password": "correct-horse-1",
     }).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}

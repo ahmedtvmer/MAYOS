@@ -149,6 +149,36 @@ class RegistryAccountsMixin:
                 return None
         return account_id
 
+    def record_privacy_policy_acceptance(self, account_id: str, version: str, accepted_at: str) -> None:
+        """Stores the accepted Privacy Policy version; runs in the caller's sign-up transaction (#880)."""
+        self.ensure_account_schema()
+        with self._catalog_lock:
+            self.catalog_conn.execute(
+                "UPDATE accounts SET privacy_policy_version = ?, privacy_policy_accepted_at = ?"
+                " WHERE account_id = ?",
+                (version, accepted_at, str(account_id)),
+            )
+            self._commit_catalog()
+
+    def announcement_sent(self, account_id: str, template: str) -> bool:
+        """Whether this one-off announcement already reached the Account (#880)."""
+        self.ensure_account_schema()
+        with self._catalog_lock:
+            row = self.catalog_conn.execute(
+                "SELECT 1 FROM announcement_deliveries WHERE account_id = ? AND template = ?",
+                (str(account_id), template),
+            ).fetchone()
+        return row is not None
+
+    def record_announcement_sent(self, account_id: str, template: str, sent_at: str) -> None:
+        self.ensure_account_schema()
+        with self._catalog_lock:
+            self.catalog_conn.execute(
+                "INSERT OR IGNORE INTO announcement_deliveries (account_id, template, sent_at) VALUES (?, ?, ?)",
+                (str(account_id), template, sent_at),
+            )
+            self._commit_catalog()
+
     def record_first_touch_acquisition_once(
         self, account_id: str, first_touch: dict[str, str | None]
     ) -> None:

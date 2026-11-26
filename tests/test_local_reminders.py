@@ -119,7 +119,7 @@ def test_local_reminders_endpoint_is_account_scoped(fresh_store, monkeypatch):
     app.dependency_overrides[get_db] = lambda: fresh_store
     with TestClient(app) as client:
         assert client.get("/push/local-reminders").status_code == 401
-        response = client.post("/auth/register", json={"trainee_id": "local-reminders", "password": "correct-horse-1"})
+        response = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "local-reminders", "password": "correct-horse-1"})
         assert response.status_code == 201, response.text
         headers = {"Authorization": f"Bearer {response.json()['access_token']}"}
 

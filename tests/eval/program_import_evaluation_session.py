@@ -110,7 +110,7 @@ class ProgramImportEvaluationSession:
     def _register(self, username: str) -> dict[str, str]:
         response = self.client.post(
             "/auth/register",
-            json={"trainee_id": username, "password": "correct-horse-1"},
+            json={"accept_privacy_policy": True, "trainee_id": username, "password": "correct-horse-1"},
         )
         if response.status_code != 201:
             raise RuntimeError(f"temporary evaluation account registration failed: {response.text}")

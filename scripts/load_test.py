@@ -114,7 +114,7 @@ async def run(client: httpx.AsyncClient, *, base_url: str, players: int = 20,
     async def limited_player_setup(index: int) -> dict | None:
         nonlocal reused_players
         username = f"{account_prefix}{index}"
-        credentials = {"trainee_id": username, "password": "LoadTest-pass-2026"}
+        credentials = {"trainee_id": username, "password": "LoadTest-pass-2026", "accept_privacy_policy": True}
         response = await setup_request("POST", "/auth/register", json=credentials, expected_statuses=frozenset({409}))
         if response is None:
             return None

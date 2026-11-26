@@ -46,6 +46,7 @@ class GoogleSignupCompletion(NamedTuple):
     identity: GoogleIdentity | None = None
     recovery_email_conflict: bool = False
     first_touch: dict[str, Any] | None = None
+    privacy_policy_version: str | None = None
 
 
 PROVIDER = "google"
@@ -205,6 +206,8 @@ def complete_signup(db: Any, completion: GoogleSignupCompletion) -> dict[str, An
         if account_id is None:
             raise UsernameTakenError(USERNAME_TAKEN)
         db.record_first_touch_acquisition_once(account_id, first_touch)
+        if completion.privacy_policy_version is not None:
+            db.record_privacy_policy_acceptance(account_id, completion.privacy_policy_version, linked_at)
         try:
             db.link_sign_in(PROVIDER, completion.subject, account_id, linked_at=linked_at)
             db.update_linked_sign_in_email(

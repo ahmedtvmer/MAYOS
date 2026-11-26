@@ -99,7 +99,7 @@ def api(tmp_path: Path, monkeypatch):
 
 
 def _register(client, db: DatabaseManager, username: str) -> tuple[dict[str, str], str]:
-    response = client.post("/auth/register", json={"trainee_id": username, "password": "correct-horse-1"})
+    response = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": username, "password": "correct-horse-1"})
     assert response.status_code == 201, response.text
     account = db.get_active_account_by_username(username)
     assert account is not None
@@ -600,7 +600,7 @@ def test_coach_reads_saved_player_prose_with_coach_language_and_active_assignmen
     api, monkeypatch, scripted_chat_model, player_language, coach_language, generated_text
 ):
     client, db, tmp_path = api
-    coach = client.post("/auth/register", json={"trainee_id": "review-coach", "password": "correct-horse-1"})
+    coach = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "review-coach", "password": "correct-horse-1"})
     assert coach.status_code == 201, coach.text
     coach_headers = {"Authorization": f"Bearer {coach.json()['access_token']}"}
     assert client.put(

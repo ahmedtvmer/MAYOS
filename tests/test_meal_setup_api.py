@@ -34,7 +34,7 @@ def test_setup_round_trips_in_private_ledger_without_changing_targets(food_api, 
         assert ledger.get_meal_setup() == _setup(count)
         assert get_ledger_schema_version(ledger.conn) >= 58
     assert db.catalog_conn.execute("SELECT 1 FROM sqlite_master WHERE name='meal_setup'").fetchone() is None
-    other = client.post("/auth/register", json={"trainee_id": "other-meals", "password": "correct-horse-1"}).json()
+    other = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "other-meals", "password": "correct-horse-1"}).json()
     other_headers = {"Authorization": f"Bearer {other['access_token']}"}
     assert client.get("/nutrition/meal-setup", headers=other_headers).json()["restrictions"] == {
         "allergies": [], "dislikes": [], "vegetarian": False}

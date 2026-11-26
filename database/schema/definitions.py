@@ -558,7 +558,17 @@ class SchemaMixin:
                     display_language TEXT NOT NULL DEFAULT 'en' CHECK (display_language IN ('en', 'ar')),
                     tour_seen_version INTEGER NOT NULL DEFAULT 0,
                     tour_created_version INTEGER NOT NULL DEFAULT 0,
-                    whats_new_seen_release INTEGER NOT NULL DEFAULT 0
+                    whats_new_seen_release INTEGER NOT NULL DEFAULT 0,
+                    privacy_policy_version TEXT,
+                    privacy_policy_accepted_at TEXT
+                );
+                -- One row per Account and one-off announcement, so a rerun skips
+                -- Accounts that were already sent it (#880).
+                CREATE TABLE IF NOT EXISTS announcement_deliveries (
+                    account_id TEXT NOT NULL,
+                    template TEXT NOT NULL,
+                    sent_at TEXT NOT NULL,
+                    PRIMARY KEY (account_id, template)
                 );
                 CREATE TABLE IF NOT EXISTS account_analytics_preferences (
                     account_id TEXT PRIMARY KEY,
@@ -973,6 +983,7 @@ class SchemaMixin:
             self._ensure_accounts_last_seen_build()
             self._ensure_accounts_display_language()
             self._ensure_accounts_tour_versions()
+            self._ensure_accounts_privacy_policy()
             self._ensure_assignment_notice_summary_column()
             self._ensure_assignment_notice_summary_dismissed_at_column()
             self._ensure_assignment_notice_message_metadata_columns()
@@ -1352,6 +1363,14 @@ class SchemaMixin:
             self.catalog_conn.execute(
                 "ALTER TABLE accounts ADD COLUMN whats_new_seen_release INTEGER NOT NULL DEFAULT 0"
             )
+
+    def _ensure_accounts_privacy_policy(self) -> None:
+        """The Privacy Policy version accepted at sign-up; older accounts stay NULL (#880)."""
+        columns = self._table_columns(self.catalog_conn.cursor(), "accounts")
+        if columns and "privacy_policy_version" not in columns:
+            self.catalog_conn.execute("ALTER TABLE accounts ADD COLUMN privacy_policy_version TEXT")
+        if columns and "privacy_policy_accepted_at" not in columns:
+            self.catalog_conn.execute("ALTER TABLE accounts ADD COLUMN privacy_policy_accepted_at TEXT")
 
     def _ensure_coach_invites_revoked_at(self) -> None:
         """Add revocation state to existing coach invite catalogs (#210)."""

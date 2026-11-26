@@ -289,7 +289,7 @@ def _register(client: TestClient, username: str, *, client_header: str | None = 
     headers = {"X-MAYOS-Client": client_header} if client_header else None
     response = client.post(
         "/auth/register",
-        json={"trainee_id": username, "password": "correct-horse-1", **extra},
+        json={"accept_privacy_policy": True, "trainee_id": username, "password": "correct-horse-1", **extra},
         headers=headers,
     )
     assert response.status_code == 201, response.text
@@ -799,7 +799,7 @@ def test_registration_failure_and_incomplete_confirmation_emit_no_event(analytic
     headers = _register(client, "analytics-failure")
     failed_signup = client.post(
         "/auth/register",
-        json={"trainee_id": "analytics-failure", "password": "correct-horse-1"},
+        json={"accept_privacy_policy": True, "trainee_id": "analytics-failure", "password": "correct-horse-1"},
     )
     assert failed_signup.status_code == 409
     assert len([event for event in sink.events if event["event"] == "account_created"]) == 1
@@ -816,13 +816,13 @@ def test_google_completion_captures_only_after_account_creation(analytics_api):
     ticket = create_signup_ticket("analytics-google-subject")
 
     failed = client.post(
-        "/auth/google/complete", json={"signup_ticket": ticket, "username": "bad username"}
+        "/auth/google/complete", json={"accept_privacy_policy": True, "signup_ticket": ticket, "username": "bad username"}
     )
     assert failed.status_code == 400, failed.text
     assert not [event for event in sink.events if event["event"] == "account_created"]
 
     completed = client.post(
-        "/auth/google/complete", json={"signup_ticket": ticket, "username": "analytics-google"}
+        "/auth/google/complete", json={"accept_privacy_policy": True, "signup_ticket": ticket, "username": "analytics-google"}
     )
     assert completed.status_code == 200, completed.text
     account = db.get_active_account_by_username("analytics-google")
@@ -889,7 +889,7 @@ def test_registration_stores_normalized_first_touch_once_and_login_does_not_repl
     assert login.status_code == 200, login.text
     retry = client.post(
         "/auth/register",
-        json={
+        json={"accept_privacy_policy": True, 
             "trainee_id": "first-touch-player",
             "password": "correct-horse-1",
             "first_touch": {"utm_source": "later-registration"},
@@ -907,7 +907,7 @@ def test_google_signup_accepts_only_device_parsed_install_referrer_labels(analyt
     referrer = "utm_source=google-play&utm_medium=organic&utm_campaign=trial_launch&gclid=private-click-id"
     raw_referrer = client.post(
         "/auth/google/complete",
-        json={
+        json={"accept_privacy_policy": True, 
             "signup_ticket": ticket,
             "username": "google-first-touch",
             "first_touch": {"install_referrer": referrer},
@@ -916,7 +916,7 @@ def test_google_signup_accepts_only_device_parsed_install_referrer_labels(analyt
     assert raw_referrer.status_code == 422
     completed = client.post(
         "/auth/google/complete",
-        json={
+        json={"accept_privacy_policy": True, 
             "signup_ticket": ticket,
             "username": "google-first-touch",
             "first_touch": {
@@ -1975,7 +1975,7 @@ def test_raising_sink_does_not_fail_registration(analytics_api):
     analytics.set_sink(RaisingSink())
     response = client.post(
         "/auth/register",
-        json={"trainee_id": "analytics-raising", "password": "correct-horse-1"},
+        json={"accept_privacy_policy": True, "trainee_id": "analytics-raising", "password": "correct-horse-1"},
     )
     assert response.status_code == 201, response.text
 

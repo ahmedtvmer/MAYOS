@@ -58,7 +58,7 @@ def api(fresh_store, monkeypatch):
 def _register(client, username: str) -> dict:
     response = client.post(
         "/auth/register",
-        json={"trainee_id": username, "password": "correct-horse-1"},
+        json={"accept_privacy_policy": True, "trainee_id": username, "password": "correct-horse-1"},
     )
     assert response.status_code == 201, response.text
     return response.json()

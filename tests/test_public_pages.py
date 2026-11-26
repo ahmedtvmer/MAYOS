@@ -74,7 +74,7 @@ def api(tmp_path: Path, monkeypatch):
 
 
 def _register(client: TestClient, username: str = "alice", password: str = "correct-horse-1") -> dict:
-    response = client.post("/auth/register", json={"trainee_id": username, "password": password})
+    response = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": username, "password": password})
     assert response.status_code == 201, response.text
     return response.json()
 
@@ -465,9 +465,9 @@ def test_policy_source_file_exists_and_every_section_is_served(api):
     # wraps across lines and bolds its lead-ins.
     flat = " ".join(source.split()).replace("**", "")
     from service import privacy_policy
-    assert privacy_policy.POLICY_VERSION == "1.16"
-    assert privacy_policy.POLICY_EFFECTIVE_DATE == "2026-11-26"
-    assert "Effective date: 2026-11-26 — Policy version 1.16" in body
+    assert privacy_policy.POLICY_VERSION == "1.17"
+    assert privacy_policy.POLICY_EFFECTIVE_DATE == "2026-11-28"
+    assert "Effective date: 2026-11-28 — Policy version 1.17" in body
     assert "Germany (Contabo)" in flat and "fly.io" not in flat.lower()
     assert "This is the only email sent to you." not in flat
     for phrase in (
@@ -482,7 +482,10 @@ def test_policy_source_file_exists_and_every_section_is_served(api):
         "last day you used the app",
         "owner-only admin page",
         "Recovery-email lookups and owner actions are audited",
-        "never shows your training content or chats",
+        "The owner of MAYOS can read all of your data",
+        "each time the owner opens your data, this is recorded in the audit log",
+        "Nobody else at MAYOS has this access",
+        "A notice when this policy changes how your data is used",
         "verified Google email",
         "keep a verified Google email as your recovery email",
         "already used as another account's recovery email",
