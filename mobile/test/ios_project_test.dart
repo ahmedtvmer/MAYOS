@@ -5,7 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 /// The iOS project's App Store settings (#918). Builds run on Codemagic, so
 /// these file checks are the guard between them.
 void main() {
-  String read(String path) => File(path).readAsStringSync();
+  // Windows checkouts may turn line endings into CRLF.
+  String read(String path) => File(path).readAsStringSync().replaceAll('
+', '
+');
 
   test('the app is MAYOS, iPhone only, with a valid bundle id and iOS 15', () {
     final String project = read('ios/Runner.xcodeproj/project.pbxproj');
