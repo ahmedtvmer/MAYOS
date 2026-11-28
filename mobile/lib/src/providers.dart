@@ -111,9 +111,9 @@ final Provider<ApiClient> apiClientProvider = Provider<ApiClient>((ref) {
     displayLanguageLoader: () => ref.read(displayLanguageProvider),
   );
   ref.onDispose(client.dispose);
-  client.dio.interceptors.add(
-    SavedPlayerReads(tokens, ref.watch(savedPlayerDataStoreProvider)),
-  );
+  final SavedPlayerDataStore savedData = ref.watch(savedPlayerDataStoreProvider);
+  client.dio.interceptors.add(SavedPlayerReads(tokens, savedData));
+  client.isShowingSavedData = () => savedData.offline;
   final UnauthorizedEvents unauthorized =
       ref.watch(unauthorizedEventsProvider);
   final AccountDeletedEvents accountDeleted =

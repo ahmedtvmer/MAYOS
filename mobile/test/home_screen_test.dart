@@ -2389,6 +2389,37 @@ void main() {
     expect(find.byKey(DashboardTab.listKey), findsOneWidget);
   });
 
+  testWidgets('Home sends its requests together, not one after another (#905)',
+      (tester) async {
+    final FakeMayosApi fake = _signedInFake();
+    final Completer<void> release = Completer<void>();
+    fake.adapter.beforeRespond = (FakeRequest request) async {
+      if (request.path == '/programs/active') await release.future;
+    };
+    await _pumpHome(tester, fake);
+    await tester.pump(const Duration(milliseconds: 100));
+
+    // The active program is still held, yet every other Home read is out.
+    final Set<String> requested = fake.adapter.requests
+        .map((FakeRequest request) => request.path)
+        .toSet();
+    expect(
+      requested,
+      containsAll(<String>[
+        '/programs/active',
+        '/profile/schedule',
+        '/dashboard/volume',
+        '/dashboard/personal-records',
+        '/checkpoint-reviews',
+        '/nutrition/food-log',
+        '/workouts/sessions/latest',
+      ]),
+    );
+
+    release.complete();
+    await _pumpUntilFound(tester, find.byKey(DashboardTab.listKey));
+  });
+
   testWidgets('Home sharing survives Home disposal while the gallery is open', (tester) async {
     final Completer<XFile?> pendingPicker = Completer<XFile?>();
     final Completer<Uint8List> pendingCapture = Completer<Uint8List>();
