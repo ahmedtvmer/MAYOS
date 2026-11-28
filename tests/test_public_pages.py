@@ -870,3 +870,17 @@ def test_render_markdown_escapes_html_and_keeps_safe_links():
     assert "<strong>bold</strong>" in rendered
     assert '<a href="/privacy">x</a>' in rendered
     assert "<a href=\"javascript" not in rendered
+
+
+def test_apple_app_site_association_is_served_once_the_team_is_known(api, monkeypatch):
+    """iOS universal links (#922): no file until APPLE_TEAM_ID is set."""
+    client, _db = api
+    monkeypatch.delenv("APPLE_TEAM_ID", raising=False)
+    assert client.get("/.well-known/apple-app-site-association").status_code == 404
+    monkeypatch.setenv("APPLE_TEAM_ID", "TEAM123456")
+    response = client.get("/.well-known/apple-app-site-association", follow_redirects=False)
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/json")
+    details = response.json()["applinks"]["details"][0]
+    assert details["appIDs"] == ["TEAM123456.com.mayos.mayosMobile"]
+    assert [component["/"] for component in details["components"]] == ["/reset-password", "/register"]

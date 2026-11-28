@@ -264,7 +264,7 @@ WORKOUT_SYNC_FAILURE_REASONS = (
 )
 _DIMENSION_VALUES: dict[str, frozenset[str]] = {
     "role": frozenset({"player", "coach", "unknown"}),
-    "platform": frozenset({"android", "web", "unknown"}),
+    "platform": frozenset({"android", "ios", "web", "unknown"}),
 }
 PROPERTY_TYPES: dict[str, PropertyType] = {
     "role": _enum(_DIMENSION_VALUES["role"]),

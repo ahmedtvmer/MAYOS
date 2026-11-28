@@ -307,6 +307,20 @@ h1 { font-size: 1.3rem; }
 """
 
 
+@router.get("/.well-known/apple-app-site-association")
+async def apple_app_site_association():
+    """Serves the iOS universal-links file (#922), or 404 when unconfigured.
+
+    Apple fetches it without redirects and expects ``application/json``.
+    """
+    from service.app_links import build_apple_app_site_association
+
+    association = build_apple_app_site_association()
+    if association is None:
+        return JSONResponse(status_code=404, content={"detail": "Not found."})
+    return JSONResponse(content=association)
+
+
 @router.get("/.well-known/assetlinks.json")
 async def asset_links():
     """Serves the Android App Link statement, or 404 when unconfigured."""

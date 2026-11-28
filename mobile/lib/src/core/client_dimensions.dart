@@ -37,7 +37,11 @@ String resolveClientPlatform({
   required TargetPlatform platform,
 }) {
   if (isWeb) return 'web';
-  return platform == TargetPlatform.android ? 'android' : 'unknown';
+  return switch (platform) {
+    TargetPlatform.android => 'android',
+    TargetPlatform.iOS => 'ios', // #922
+    _ => 'unknown',
+  };
 }
 
 /// Returns a build header only for a valid Android build number.
