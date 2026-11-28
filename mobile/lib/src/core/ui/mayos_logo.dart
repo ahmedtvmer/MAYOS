@@ -156,7 +156,11 @@ class MayosBrandLockup extends StatelessWidget {
             SizedBox(
               key: const ValueKey<String>('mayos_brand_word'),
               height: fontSize * _wordLineHeight,
+              // widthFactor 1: the box hugs the word. Without it the lockup
+              // stretches to its parent's full width, and a corner-aligned
+              // lockup (the share card) lands in the middle.
               child: Center(
+                widthFactor: 1,
                 child: Text(
                   'MAYOS',
                   textDirection: TextDirection.ltr,
