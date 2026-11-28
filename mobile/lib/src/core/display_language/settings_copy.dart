@@ -29,6 +29,17 @@ class SettingsCopy {
   String get assistantPreferencesLoadFailed => isArabic
       ? 'تعذر تحميل التفضيلات.'
       : 'Could not load preferences.';
+  String get playerFacts => isArabic ? 'معلومات عنك' : 'Facts about you';
+  String get playerFactsLead => isArabic
+      ? 'معلومات أكدتها في المحادثة، ويستخدمها المساعد في كل رد.'
+      : 'Facts you confirmed in chat. The assistant uses them in every answer.';
+  String get editPlayerFact => isArabic ? 'تعديل المعلومة' : 'Edit fact';
+  String get deletePlayerFact => isArabic ? 'حذف المعلومة' : 'Delete fact';
+  String get savePlayerFact => isArabic ? 'حفظ المعلومة' : 'Save fact';
+  String get noPlayerFacts =>
+      isArabic ? 'لا توجد معلومات محفوظة.' : 'No saved facts.';
+  String get playerFactsLoadFailed =>
+      isArabic ? 'تعذر تحميل المعلومات.' : 'Could not load facts.';
   String get preferredName => isArabic ? 'الاسم المفضّل' : 'Preferred name';
   String get preferredNameLead => isArabic
       ? 'الاسم الذي يناديك به المساعد في المحادثة.'

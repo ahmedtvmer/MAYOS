@@ -15,6 +15,7 @@ from database.migration_manager import CHAT_HISTORY_FTS_DDL, CHAT_HISTORY_LEDGER
 from database.migration_manager import (
     ASSISTANT_GOAL_WEAK_POINT_PENDING_DDL,
     ASSISTANT_PREFERENCES_DDL,
+    PLAYER_FACTS_DDL,
     PROGRAM_DESIGN_OFFER_DDL,
 )
 from database.migration_manager import PROGRAM_EXERCISE_LOAD_COLUMN, PROGRAM_EXERCISE_SET_GROUPS_COLUMN
@@ -464,6 +465,7 @@ class SchemaMixin:
                 *ASSISTANT_FEEDBACK_DDL,
                 *XP_DDL,
                 *PREFERRED_NAME_HISTORY_DDL,
+                *PLAYER_FACTS_DDL,
             )
         ))
         ensure_revision_schema(

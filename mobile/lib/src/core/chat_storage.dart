@@ -38,8 +38,10 @@ class SecureChatCacheStore implements ChatCacheStore {
 
   static String _historyKey(String accountId) => 'chat_history.$accountId';
 
+  // v2: the disclosure changed when the Player card joined every turn (#899),
+  // so Players accept the new wording once.
   static String _disclosureKey(String accountId) =>
-      'chat_disclosure.$accountId';
+      'chat_disclosure.v2.$accountId';
 
   @override
   Future<List<ChatMessage>> readHistory(String accountId) async {

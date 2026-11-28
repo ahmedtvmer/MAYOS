@@ -40,6 +40,8 @@ from svc.rate_limit import CHAT_LIMIT, FEEDBACK_LIMIT, limiter
 from svc.schemas import (
     AssistantPreferenceOut,
     AssistantPreferenceUpdateIn,
+    PlayerFactOut,
+    PlayerFactUpdateIn,
     AssistantFeedbackReportIn,
     AssistantFeedbackVoteIn,
     ChatMessageIn,
@@ -174,6 +176,39 @@ async def delete_preference(
     deleted = await asyncio.to_thread(ledger.delete_assistant_preference, preference_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Assistant preference not found.")
+
+
+@router.get("/facts", response_model=list[PlayerFactOut])
+async def read_player_facts(
+    ledger: Annotated[Any, Depends(get_ledger)],
+):
+    """Facts the Player confirmed in chat; the assistant sees them in the Player card (#899)."""
+    return await asyncio.to_thread(ledger.list_player_facts)
+
+
+@router.put("/facts/{fact_id}", response_model=PlayerFactOut)
+async def update_player_fact(
+    fact_id: str,
+    body: PlayerFactUpdateIn,
+    ledger: Annotated[Any, Depends(get_ledger)],
+):
+    try:
+        fact = await asyncio.to_thread(ledger.update_player_fact, fact_id, body.text)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    if fact is None:
+        raise HTTPException(status_code=404, detail="Player fact not found.")
+    return fact
+
+
+@router.delete("/facts/{fact_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_player_fact(
+    fact_id: str,
+    ledger: Annotated[Any, Depends(get_ledger)],
+):
+    deleted = await asyncio.to_thread(ledger.delete_player_fact, fact_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Player fact not found.")
 
 
 def _error_reply_language(db: Any, account_id: str, message: str) -> str:

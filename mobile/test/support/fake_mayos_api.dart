@@ -512,6 +512,7 @@ class FakeMayosApi {
   final List<Map<String, dynamic>> assistantPreferences =
       <Map<String, dynamic>>[];
   int assistantPreferenceWriteFailuresRemaining = 0;
+  final List<Map<String, dynamic>> playerFacts = <Map<String, dynamic>>[];
   int _chatSeq = 0;
   // When true, chat reads/sends fail as a dropped connection (offline).
   bool chatOffline = false;
@@ -733,6 +734,9 @@ class FakeMayosApi {
     }
     if (path.startsWith('/chat/preferences')) {
       return _assistantPreferences(request);
+    }
+    if (path.startsWith('/chat/facts')) {
+      return _playerFacts(request);
     }
     if (path == '/chat/program-edit-previews/decision') {
       return FakeResponse(200, <String, dynamic>{
@@ -2412,6 +2416,29 @@ class FakeMayosApi {
     }
     if (request.method == 'DELETE') {
       assistantPreferences.removeAt(index);
+      return const FakeResponse(204, null);
+    }
+    return const FakeResponse(405, <String, dynamic>{'detail': 'Method not allowed'});
+  }
+
+  FakeResponse _playerFacts(FakeRequest request) {
+    if (!_authorized(request)) {
+      return const FakeResponse(401, <String, dynamic>{'detail': 'Unauthorized'});
+    }
+    if (request.method == 'GET' && request.path == '/chat/facts') {
+      return FakeResponse(200, playerFacts);
+    }
+    final String id = Uri.decodeComponent(request.path.split('/').last);
+    final int index = playerFacts.indexWhere((row) => row['id'] == id);
+    if (index < 0) {
+      return const FakeResponse(404, <String, dynamic>{'detail': 'Not found'});
+    }
+    if (request.method == 'PUT') {
+      playerFacts[index]['text'] = request.body['text'] as String? ?? '';
+      return FakeResponse(200, playerFacts[index]);
+    }
+    if (request.method == 'DELETE') {
+      playerFacts.removeAt(index);
       return const FakeResponse(204, null);
     }
     return const FakeResponse(405, <String, dynamic>{'detail': 'Method not allowed'});

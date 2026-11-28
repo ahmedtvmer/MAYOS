@@ -871,6 +871,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       if (found != null) { newestOfferId = found; break; }
     }
     final bool supersededOffer = offerId != null && newestOfferId != offerId;
+    // A fact offer lasts only until the Player's next message (#899).
+    final String? factOfferId =
+        RegExp(r'<!--fact-offer:([0-9a-f-]{36})-->').firstMatch(message.content)?.group(1);
+    final bool factOfferOpen = factOfferId != null &&
+        _messages.isNotEmpty &&
+        _messages.last.id == message.id;
     final bool reported =
         message.feedback?.reported == true && !_revealedReported.contains(message.id);
     if (reported) {
@@ -899,6 +905,21 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               key: const Key('chat_decline_movement_restrictions'),
               onPressed: _sending || supersededOffer || offerId == null ? null : () => _sendContent('no $offerId'),
               child: Text(_chatCopy(context).isArabic ? 'لا' : 'No'),
+            ),
+          ]),
+        ],
+        if (factOfferId != null) ...<Widget>[
+          const SizedBox(height: MayosSpacing.xs),
+          Wrap(spacing: MayosSpacing.xs, children: <Widget>[
+            OutlinedButton(
+              key: const Key('chat_confirm_player_fact'),
+              onPressed: _sending || !factOfferOpen ? null : () => _sendContent('yes $factOfferId'),
+              child: Text(_chatCopy(context).isArabic ? 'أيوه، افتكرها' : 'Yes, remember it'),
+            ),
+            TextButton(
+              key: const Key('chat_decline_player_fact'),
+              onPressed: _sending || !factOfferOpen ? null : () => _sendContent('no $factOfferId'),
+              child: Text(_chatCopy(context).isArabic ? 'لأ' : 'No'),
             ),
           ]),
         ],
