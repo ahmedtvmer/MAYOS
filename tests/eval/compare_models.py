@@ -34,11 +34,12 @@ GATE_RUNNER = Path(__file__).resolve().parent / "run_evaluation.py"
 ARABIC_RUNNER = Path(__file__).resolve().parent / "run_arabic_evaluation.py"
 UNDERSTANDING_RUNNER = Path(__file__).resolve().parent / "run_understanding_evaluation.py"
 IMAGE_RUNNER = Path(__file__).resolve().parent / "run_image_evaluation.py"
+TONE_RUNNER = Path(__file__).resolve().parent / "run_tone_evaluation.py"
 EVAL_RUNNERS = (
     ("gate", GATE_RUNNER), ("arabic", ARABIC_RUNNER), ("understanding", UNDERSTANDING_RUNNER),
-    ("image", IMAGE_RUNNER),
+    ("image", IMAGE_RUNNER), ("tone", TONE_RUNNER),
 )
-OPTIONAL_EVAL_TYPES = ("understanding", "image")
+OPTIONAL_EVAL_TYPES = ("understanding", "image", "tone")
 #: Recorded directories from before #866 hold only these two.
 CORE_EVAL_TYPES = ("gate", "arabic")
 COMPARISON_JSON = "comparison.json"
@@ -256,11 +257,11 @@ def _wrong_changes_by_model(
     return wrong
 
 
-def _image_case_results(report: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Image cases (#900); a provider error is unscored, not a failure."""
+def _image_case_results(report: dict[str, Any], suite: str = "image") -> dict[str, dict[str, Any]]:
+    """Image (#900) and tone (#899) cases; a provider error is unscored, not a failure."""
     rows = report.get("cases")
     return {
-        f"image/{row['case_id']}": {
+        f"{suite}/{row['case_id']}": {
             "passed": row.get("passed") is True,
             "unscored": row.get("scored") is not True,
         }
@@ -274,8 +275,8 @@ def _report_case_results(report: dict[str, Any], eval_type: str) -> dict[str, di
         return _gate_case_results(report)
     if eval_type == "understanding":
         return _understanding_case_results(report)
-    if eval_type == "image":
-        return _image_case_results(report)
+    if eval_type in {"image", "tone"}:
+        return _image_case_results(report, eval_type)
     return _arabic_eval_case_results(report)
 
 
@@ -302,7 +303,7 @@ def _recorded_slugs(out_dir: Path) -> list[str]:
 def _detect_runs(out_dir: Path) -> int:
     highest = 0
     for path in out_dir.glob("*/*.json"):
-        match = re.fullmatch(r"(?:gate|arabic|understanding|image)_(\d+)\.json", path.name)
+        match = re.fullmatch(r"(?:gate|arabic|understanding|image|tone)_(\d+)\.json", path.name)
         if match:
             highest = max(highest, int(match.group(1)))
     return highest
@@ -399,7 +400,7 @@ def _gate_judges(out_dir: Path, slugs: list[str]) -> dict[str, str]:
 
 def _report_model_id(report: dict[str, Any], eval_type: str) -> str | None:
     """The player model id a recorded report was produced for, when it records one."""
-    if eval_type in {"gate", "understanding", "image"}:
+    if eval_type in {"gate", "understanding", "image", "tone"}:
         player_model = report.get("player_model")
     else:
         # The Arabic report records the configured player model at model.model.
@@ -417,7 +418,7 @@ def _run_validity(eval_type: str, report: dict[str, Any], model_id: str | None) 
             return "gate report is a partial suite run"
     elif report.get("real_model_run") is not True:
         return f"{eval_type} report is not a real configured-model run"
-    elif eval_type in {"understanding", "image"} and report.get("partial") is True:
+    elif eval_type in {"understanding", "image", "tone"} and report.get("partial") is True:
         return f"{eval_type} report is a partial run"
     recorded = _report_model_id(report, eval_type)
     if model_id is not None and recorded is not None and recorded != model_id:

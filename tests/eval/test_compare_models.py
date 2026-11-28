@@ -231,11 +231,15 @@ def test_run_pins_player_model_runs_children_sequentially_and_records_failures(t
             canned[(model_id, "image", run)] = _image_report(
                 model_id, [{"case_id": "ib-read", "passed": True, "scored": True}]
             )
+            canned[(model_id, "tone", run)] = _image_report(
+                model_id, [{"case_id": "street-en", "passed": True, "scored": True}]
+            )
     kinds = {
         "run_evaluation.py": "gate",
         "run_arabic_evaluation.py": "arabic",
         "run_understanding_evaluation.py": "understanding",
         "run_image_evaluation.py": "image",
+        "run_tone_evaluation.py": "tone",
     }
     calls = []
 
@@ -263,18 +267,22 @@ def test_run_pins_player_model_runs_children_sequentially_and_records_failures(t
         ("model-a", "arabic", 1),
         ("model-a", "understanding", 1),
         ("model-a", "image", 1),
+        ("model-a", "tone", 1),
         ("model-a", "gate", 2),
         ("model-a", "arabic", 2),
         ("model-a", "understanding", 2),
         ("model-a", "image", 2),
+        ("model-a", "tone", 2),
         ("model-b", "gate", 1),
         ("model-b", "arabic", 1),
         ("model-b", "understanding", 1),
         ("model-b", "image", 1),
+        ("model-b", "tone", 1),
         ("model-b", "gate", 2),
         ("model-b", "arabic", 2),
         ("model-b", "understanding", 2),
         ("model-b", "image", 2),
+        ("model-b", "tone", 2),
     ]
     assert all(call["env"]["LLM_MODEL"] == call["model"] for call in calls)
     assert all(call["env"]["COMPARE_CHILD_MARKER"] == "inherited" for call in calls)
@@ -285,11 +293,12 @@ def test_run_pins_player_model_runs_children_sequentially_and_records_failures(t
         "model_a": "model-a",
         "model_b": "model-b",
         "runs": 2,
-        "evals": ["gate", "arabic", "understanding", "image"],
+        "evals": ["gate", "arabic", "understanding", "image", "tone"],
     }
 
     comparison = json.loads((tmp_path / "comparison.json").read_text(encoding="utf-8"))
     assert comparison["cases"]["image/ib-read"]["a"]["passes"] is True
+    assert comparison["cases"]["tone/street-en"]["b"]["passes"] is True
     qa01 = comparison["cases"]["coaching_qa/qa-01"]
     assert qa01["a"]["passes"] is True
     # The failed model B gate child counts as not passed for run 2.
