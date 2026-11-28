@@ -119,6 +119,21 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
       // so Home cannot be delayed or failed by it (#123).
       unawaited(ref.read(baselinesServiceProvider).prefetch(accountId));
     }
+    // Every Home request starts now and runs alongside the active program, so
+    // the first load costs one round trip instead of one per request (#905).
+    // Each is wrapped so a failure is caught at once, never left unhandled
+    // while an earlier request is still awaited.
+    final Future<(TrainingSchedule?, ApiException?)> scheduleFuture =
+        _attempt(api.trainingSchedule);
+    final Future<(Map<String, double>?, ApiException?)> volumeFuture =
+        _attempt(api.volume);
+    final Future<(List<PersonalRecord>?, ApiException?)> recordsFuture =
+        _attempt(api.personalRecords);
+    final Future<(List<CheckpointReviewListItem>?, ApiException?)>
+        reviewsFuture = _attempt(api.checkpointReviews);
+    final Future<FoodLogDay?> foodDayFuture = _optional(api.foodLogDay);
+    final Future<(LatestSession?, ApiException?)> latestFuture =
+        _attempt<LatestSession?>(api.latestSession);
     // The active program is shared with the Program tab so an offline launch
     // falls back to the cached copy identically (#54). A missing program is an
     // honest empty state, not an error; a transport failure with no cache
@@ -156,31 +171,30 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
         );
       }
     }
-    TrainingSchedule? schedule;
-    Map<String, double> volume = const <String, double>{};
-    List<PersonalRecord> records = const <PersonalRecord>[];
-    LatestSession? latestSession;
     CheckpointReviewListItem? unopenedCheckpointReview;
     FailureMessage? partialError;
-    try {
-      schedule = await api.trainingSchedule();
-    } on ApiException catch (error) {
-      partialError = apiFailureMessage(error);
-    }
-    try {
-      volume = await api.volume();
-    } on ApiException catch (error) {
-      partialError ??= apiFailureMessage(error);
-    }
-    try {
-      records = await api.personalRecords();
-    } on ApiException catch (error) {
-      partialError ??= apiFailureMessage(error);
-    }
-    try {
-      final List<CheckpointReviewListItem> reviews =
-          await api.checkpointReviews();
-      for (final CheckpointReviewListItem review in reviews) {
+    // The first failure, in this order, is the one Home reports.
+    final (TrainingSchedule? schedule, ApiException? scheduleError) =
+        await scheduleFuture;
+    if (scheduleError != null) partialError = apiFailureMessage(scheduleError);
+    final (Map<String, double>? volumeResult, ApiException? volumeError) =
+        await volumeFuture;
+    if (volumeError != null) partialError ??= apiFailureMessage(volumeError);
+    final Map<String, double> volume = volumeResult ?? const <String, double>{};
+    final (List<PersonalRecord>? recordsResult, ApiException? recordsError) =
+        await recordsFuture;
+    if (recordsError != null) partialError ??= apiFailureMessage(recordsError);
+    final List<PersonalRecord> records =
+        recordsResult ?? const <PersonalRecord>[];
+    final (
+      List<CheckpointReviewListItem>? reviews,
+      ApiException? reviewsError
+    ) = await reviewsFuture;
+    if (reviewsError != null) {
+      partialError ??= apiFailureMessage(reviewsError);
+    } else {
+      for (final CheckpointReviewListItem review
+          in reviews ?? const <CheckpointReviewListItem>[]) {
         if (!review.opened) {
           unopenedCheckpointReview = review;
           break;
@@ -190,24 +204,20 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
         ref.read(pendingCheckpointReviewProvider.notifier).state =
             unopenedCheckpointReview?.checkpoint;
       }
-    } on ApiException catch (error) {
-      partialError ??= apiFailureMessage(error);
     }
-    FoodLogDay? foodDay;
-    try {
-      foodDay = await api.foodLogDay();
-    } on Object {
-      // The Nutrition tile is optional; Home stays usable without it.
-    }
-    try {
-      latestSession = await api.latestSession();
+    // The Nutrition tile is optional; Home stays usable without it.
+    final FoodLogDay? foodDay = await foodDayFuture;
+    final (LatestSession? fetchedLatest, ApiException? latestError) =
+        await latestFuture;
+    LatestSession? latestSession = fetchedLatest;
+    if (latestError == null) {
       if (latestSession != null &&
           accountId != null &&
           _isCurrentLoad(generation, accountId)) {
         // Cache the real ledger value so the next day still resolves offline.
         unawaited(cache.writeLatestSession(accountId, latestSession));
       }
-    } on ApiException {
+    } else {
       // Offline: fall back to the last-known committed session.
       latestSession =
           accountId == null ? null : await cache.readLatestSession(accountId);
@@ -233,6 +243,26 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
       programFromCache: active.fromCache,
       foodDay: foodDay,
     );
+  }
+
+  /// Runs [call] and returns its value or its [ApiException], so a request can
+  /// start early and be awaited later without an unhandled error (#905).
+  static Future<(T?, ApiException?)> _attempt<T>(
+      Future<T> Function() call) async {
+    try {
+      return (await call(), null);
+    } on ApiException catch (error) {
+      return (null, error);
+    }
+  }
+
+  /// Like [_attempt] for a request whose every failure only hides its tile.
+  static Future<T?> _optional<T>(Future<T> Function() call) async {
+    try {
+      return await call();
+    } on Object {
+      return null;
+    }
   }
 
   bool _isCurrentLoad(int generation, String? accountId) =>
