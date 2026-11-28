@@ -17,7 +17,6 @@ class NutritionCheckInCard extends StatelessWidget {
       required this.onVerdict,
       required this.onAnswerYesterday,
       this.saving = false,
-      this.waterSaving = false,
       super.key});
   final FoodLogDay day;
   final NutritionPlanState plan;
@@ -27,7 +26,6 @@ class NutritionCheckInCard extends StatelessWidget {
   final ValueChanged<String> onVerdict;
   final ValueChanged<String> onAnswerYesterday;
   final bool saving;
-  final bool waterSaving;
 
   bool get _today => day.date == day.today;
   DateTime get _yesterday =>
@@ -100,7 +98,7 @@ class NutritionCheckInCard extends StatelessWidget {
             key: const Key('remove_water_glass'),
             tooltip: copy.removeGlass,
             constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-            onPressed: saving || waterSaving || todayWaterGlasses <= 0
+            onPressed: saving || todayWaterGlasses <= 0
                 ? null
                 : () => onWaterChanged(true),
             icon: const Icon(Icons.remove)),
@@ -108,7 +106,7 @@ class NutritionCheckInCard extends StatelessWidget {
             key: const Key('add_water_glass'),
             tooltip: copy.addWaterGlass,
             constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-            onPressed: saving || waterSaving || todayWaterGlasses >= 30
+            onPressed: saving || todayWaterGlasses >= 30
                 ? null
                 : () => onWaterChanged(false),
             icon: const Icon(Icons.add)),

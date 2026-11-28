@@ -336,6 +336,12 @@ class ApiClient {
   /// Invoked when any service request is blocked by the Android minimum build.
   void Function(AppVersionPolicy policy)? onAppUpdateRequired;
 
+  /// True while the app already shows saved data because the service is
+  /// unreachable. A failed read then fails at once instead of retrying with
+  /// backoff, so an offline screen falls back without a seconds-long wait
+  /// (#905).
+  bool Function()? isShowingSavedData;
+
   Dio get dio => _dio;
 
   final bool _ownsAdapter;
@@ -541,6 +547,7 @@ class ApiClient {
         if (_disposed ||
             retries == 3 ||
             !_canRetryRead(error) ||
+            _knownOffline ||
             _sessionEndedFor(error.requestOptions, sessionRevision)) {
           // Cleanup may wait for work that needs this error to reach its caller.
           await _waitForDioErrorHandling(error);
@@ -561,9 +568,13 @@ class ApiClient {
             error.requestOptions.cancelToken?.isCancelled == true) {
           throw _toApiException(error);
         }
+        // Another request found the service unreachable during the wait.
+        if (_knownOffline) throw _toApiException(error);
       }
     }
   }
+
+  bool get _knownOffline => isShowingSavedData?.call() ?? false;
 
   bool _canRetryRead(DioException error) =>
       error.requestOptions.method.toUpperCase() == 'GET' &&
