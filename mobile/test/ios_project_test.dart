@@ -6,9 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// these file checks are the guard between them.
 void main() {
   // Windows checkouts may turn line endings into CRLF.
-  String read(String path) => File(path).readAsStringSync().replaceAll('
-', '
-');
+  String read(String path) => File(path).readAsStringSync().replaceAll('\r\n', '\n');
 
   test('the app is MAYOS, iPhone only, with a valid bundle id and iOS 15', () {
     final String project = read('ios/Runner.xcodeproj/project.pbxproj');
