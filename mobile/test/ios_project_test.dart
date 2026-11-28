@@ -41,6 +41,12 @@ void main() {
     expect(read('ios/Runner.xcodeproj/project.pbxproj'), contains('PrivacyInfo.xcprivacy in Resources'));
   });
 
+  test('Sign in with Apple is entitled for every Runner build (#919)', () {
+    expect(read('ios/Runner/Runner.entitlements'), contains('com.apple.developer.applesignin'));
+    expect('CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;'.allMatches(
+        read('ios/Runner.xcodeproj/project.pbxproj')), hasLength(3));
+  });
+
   test('the icon is one opaque 1024 px image, as Apple asks', () {
     final String contents = read('ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json');
     expect(contents, contains('"size": "1024x1024"'));
