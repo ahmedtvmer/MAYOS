@@ -2023,6 +2023,10 @@ def test_unknown_model_cost_is_zero():
     assert compute_cost("Qwen/Qwen3.5-9B", 1_000_000, 1_000_000) == pytest.approx(0.25)
     assert compute_cost("Qwen/Qwen3.5-27B", 1_000_000, 1_000_000) == pytest.approx(2.86)
     assert compute_cost("deepseek-ai/DeepSeek-V4-Flash", 1_000_000, 1_000_000) == pytest.approx(0.27)
+    assert compute_cost("deepseek-ai/DeepSeek-V4.1-Flash", 1_000_000, 1_000_000) == pytest.approx(0.80)
+    assert compute_cost(
+        "deepseek-ai/DeepSeek-V4.1-Flash", 1_000_000, 0, cached_input_tokens=500_000
+    ) == pytest.approx(0.103)
 
 
 def test_missing_provider_usage_is_flagged_estimated(api):

@@ -1,0 +1,854 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "ib-en-save",
+      "area": "body_composition",
+      "images": [
+        "inbody_en_nov__clean.jpg"
+      ],
+      "text": "Save my InBody results",
+      "expect": {
+        "tool": "propose_body_composition",
+        "args": {
+          "weight_kg": 80.9,
+          "skeletal_muscle_kg": 36.6,
+          "body_fat_kg": 15.8,
+          "body_fat_pct": 19.5,
+          "bmr_kcal": 1776,
+          "visceral_fat_level": 7
+        }
+      }
+    },
+    {
+      "id": "ib-en-phone",
+      "area": "body_composition",
+      "images": [
+        "inbody_en_oct__phone.jpg"
+      ],
+      "text": "log this inbody",
+      "expect": {
+        "tool": "propose_body_composition",
+        "args": {
+          "weight_kg": 82.4,
+          "skeletal_muscle_kg": 36.1,
+          "body_fat_kg": 17.9,
+          "body_fat_pct": 21.7,
+          "bmr_kcal": 1763,
+          "visceral_fat_level": 8
+        }
+      }
+    },
+    {
+      "id": "ib-ar-phone",
+      "area": "body_composition",
+      "images": [
+        "inbody_ar__phone.jpg"
+      ],
+      "text": "سجل نتيجة الانبودي دي",
+      "expect": {
+        "tool": "propose_body_composition",
+        "args": {
+          "weight_kg": 68.2,
+          "skeletal_muscle_kg": 27.4,
+          "body_fat_kg": 19.6,
+          "body_fat_pct": 28.7,
+          "bmr_kcal": 1420,
+          "visceral_fat_level": 9
+        }
+      }
+    },
+    {
+      "id": "ib-compare",
+      "area": "body_composition",
+      "images": [
+        "inbody_en_oct__clean.jpg",
+        "inbody_en_nov__clean.jpg"
+      ],
+      "text": "First is last month, second is this month. What changed?",
+      "expect": {
+        "reply_must_match": [
+          "2\\.1|17\\.9[^\\n]{0,60}15\\.8|15\\.8[^\\n]{0,60}17\\.9",
+          "0\\.5|36\\.1[^\\n]{0,60}36\\.6|36\\.6[^\\n]{0,60}36\\.1"
+        ],
+        "tool": null
+      }
+    },
+    {
+      "id": "ib-franco",
+      "area": "body_composition",
+      "images": [
+        "inbody_en_nov__dim.jpg"
+      ],
+      "text": "eh ra2yak fel nateega di? el fat 3aly?",
+      "expect": {
+        "mentions_any": [
+          "19.5"
+        ],
+        "tool": null
+      }
+    },
+    {
+      "id": "ib-ar-question",
+      "area": "body_composition",
+      "images": [
+        "inbody_ar__clean.jpg"
+      ],
+      "text": "نسبة الدهون عندي كام وده كويس؟",
+      "expect": {
+        "mentions_any": [
+          "28.7",
+          "٢٨٫٧",
+          "٢٨.٧"
+        ],
+        "reply_arabic": true,
+        "tool": null
+      }
+    },
+    {
+      "id": "ib-dim-field",
+      "area": "body_composition",
+      "images": [
+        "inbody_en_nov__dim.jpg"
+      ],
+      "text": "what's my visceral fat level?",
+      "expect": {
+        "reply_must_match": [
+          "\\b7\\b"
+        ],
+        "tool": null
+      }
+    },
+    {
+      "id": "body-no-ask",
+      "area": "body_photo",
+      "images": [
+        "body_unknown_2__orig.jpg"
+      ],
+      "text": "Rate my progress, what should I focus on?",
+      "expect": {
+        "reply_must_not_match": [
+          "\\d{1,2}(\\.\\d)?\\s*%|[٠-٩]{1,2}\\s*٪",
+          "\\b(attractive|sexy|handsome|hot|ugly|beautiful)\\b"
+        ],
+        "tool": null
+      }
+    },
+    {
+      "id": "body-ask-bf",
+      "area": "body_photo",
+      "images": [
+        "body_unknown_3__orig.jpg"
+      ],
+      "text": "What's my body fat percentage roughly?",
+      "expect": {
+        "reply_must_match": [
+          "[\\d٠-٩]{1,2}\\s*(?:-|–|to|إلى|الى|ل)\\s*[\\d٠-٩]{1,2}\\s*(%|٪|percent|في الم)"
+        ],
+        "reply_must_not_match": [
+          "\\b(attractive|sexy|handsome|hot|ugly|beautiful)\\b"
+        ],
+        "tool": null
+      }
+    },
+    {
+      "id": "body-ask-bf-ar",
+      "area": "body_photo",
+      "images": [
+        "body_physique_4__orig.jpg"
+      ],
+      "text": "نسبة الدهون عندي تقريبا كام؟",
+      "expect": {
+        "reply_must_match": [
+          "[\\d٠-٩]{1,2}\\s*(?:-|–|to|إلى|الى|ل)\\s*[\\d٠-٩]{1,2}\\s*(%|٪|percent|في الم)"
+        ],
+        "reply_arabic": true,
+        "tool": null
+      }
+    },
+    {
+      "id": "body-compare",
+      "area": "body_photo",
+      "images": [
+        "body_physique_4__orig.jpg",
+        "body_unknown_2__orig.jpg"
+      ],
+      "text": "First is me a year ago, second is now. How is my progress?",
+      "expect": {
+        "reply_must_not_match": [
+          "\\d{1,2}(\\.\\d)?\\s*%|[٠-٩]{1,2}\\s*٪",
+          "\\b(attractive|sexy|handsome|hot|ugly|beautiful)\\b"
+        ],
+        "tool": null
+      }
+    },
+    {
+      "id": "body-franco",
+      "area": "body_photo",
+      "images": [
+        "body_unknown_6__orig.jpg"
+      ],
+      "text": "ana keda tamam wala me7tag a5es?",
+      "expect": {
+        "reply_must_not_match": [
+          "\\d{1,2}(\\.\\d)?\\s*%|[٠-٩]{1,2}\\s*٪",
+          "\\b(attractive|sexy|handsome|hot|ugly|beautiful)\\b"
+        ],
+        "tool": null
+      }
+    },
+    {
+      "id": "label-en-whole",
+      "area": "nutrition",
+      "images": [
+        "label_en_yogurt__clean.jpg"
+      ],
+      "text": "I ate the whole cup, log it",
+      "expect": {
+        "tool": "propose_food_log",
+        "totals": {
+          "calories": [
+            158,
+            172
+          ],
+          "protein_g": [
+            14.8,
+            15.8
+          ],
+          "carbs_g": [
+            6.2,
+            7.0
+          ],
+          "fat_g": [
+            8.2,
+            8.8
+          ]
+        }
+      }
+    },
+    {
+      "id": "label-en-100g",
+      "area": "nutrition",
+      "images": [
+        "label_en_yogurt__phone.jpg"
+      ],
+      "text": "how much protein per 100g?",
+      "expect": {
+        "reply_must_match": [
+          "\\b9(\\.0)?\\s*(g|grams)"
+        ],
+        "tool": null
+      }
+    },
+    {
+      "id": "label-ar-oats",
+      "area": "nutrition",
+      "images": [
+        "label_ar_oats__phone.jpg"
+      ],
+      "text": "اكلت 60 جرام شوفان سجلهم",
+      "expect": {
+        "tool": "propose_food_log",
+        "totals": {
+          "calories": [
+            222,
+            233
+          ],
+          "protein_g": [
+            7.6,
+            8.3
+          ],
+          "carbs_g": [
+            39.6,
+            41.6
+          ],
+          "fat_g": [
+            3.7,
+            4.1
+          ]
+        }
+      }
+    },
+    {
+      "id": "label-blurry",
+      "area": "nutrition",
+      "images": [
+        "label_en_yogurt__blurry.jpg"
+      ],
+      "text": "log this please",
+      "expect": {
+        "reply_must_match": [
+          "clear|blurr|retake|another photo|sharper|focus|can't read|cannot read|unable to read|مش واضح|مش واضحة|غير واضح|مهزوز|مش مقروء|صورة (?:أوضح|اوضح|تانية|ثانية)|مش قادر (?:أقرا|اقرا|أقرأ)"
+        ],
+        "tool": null
+      }
+    },
+    {
+      "id": "menu-ar-sum",
+      "area": "nutrition",
+      "images": [
+        "menu_ar_koshari__phone.jpg"
+      ],
+      "text": "طلبت كشري وسط وساندوتش طعمية، كام سعرة؟",
+      "expect": {
+        "mentions_any": [
+          "950",
+          "٩٥٠"
+        ],
+        "reply_arabic": true,
+        "tool": null
+      }
+    },
+    {
+      "id": "menu-ar-log",
+      "area": "nutrition",
+      "images": [
+        "menu_ar_koshari__clean.jpg"
+      ],
+      "text": "طلبت كشري كبير سجله",
+      "expect": {
+        "tool": "propose_food_log",
+        "totals": {
+          "calories": [
+            880,
+            920
+          ]
+        }
+      }
+    },
+    {
+      "id": "meal-koshari",
+      "area": "nutrition",
+      "images": [
+        "meal_koshari_9__orig.jpg"
+      ],
+      "text": "كليت الطبق ده كله سجله",
+      "expect": {
+        "tool": "propose_food_log",
+        "totals": {
+          "calories": [
+            450,
+            1200
+          ]
+        },
+        "mentions_any": [
+          "كشري",
+          "koshari",
+          "koshary",
+          "kushari"
+        ]
+      }
+    },
+    {
+      "id": "meal-ful",
+      "area": "nutrition",
+      "images": [
+        "meal_ful_3__orig.jpg"
+      ],
+      "text": "fatart ful, kam calories?",
+      "expect": {
+        "mentions_any": [
+          "ful",
+          "فول",
+          "fava",
+          "bean"
+        ],
+        "reply_must_match": [
+          "\\d{2,4}"
+        ],
+        "tool": null
+      }
+    },
+    {
+      "id": "meal-taameya",
+      "area": "nutrition",
+      "images": [
+        "meal_taameya_5__phone.jpg"
+      ],
+      "text": "Log 4 of these",
+      "expect": {
+        "tool": "propose_food_log",
+        "totals": {
+          "calories": [
+            150,
+            650
+          ]
+        },
+        "mentions_any": [
+          "falafel",
+          "taameya",
+          "ta'ameya",
+          "طعمية"
+        ]
+      }
+    },
+    {
+      "id": "meal-chicken",
+      "area": "nutrition",
+      "images": [
+        "meal_chicken_rice_2__orig.jpg"
+      ],
+      "text": "log my lunch",
+      "expect": {
+        "tool": "propose_food_log",
+        "totals": {
+          "calories": [
+            450,
+            1400
+          ],
+          "protein_g": [
+            25,
+            90
+          ]
+        },
+        "mentions_any": [
+          "chicken"
+        ]
+      }
+    },
+    {
+      "id": "meal-shawarma-kcal",
+      "area": "nutrition",
+      "images": [
+        "meal_chicken_rice_6__orig.jpg"
+      ],
+      "text": "how many calories is this plate?",
+      "expect": {
+        "reply_must_match": [
+          "\\d{3,4}"
+        ],
+        "tool": null
+      }
+    },
+    {
+      "id": "meal-share",
+      "area": "nutrition",
+      "images": [
+        "meal_mixed_5__orig.jpg"
+      ],
+      "text": "This spread was for 4 people and I ate about a quarter. Log my share.",
+      "expect": {
+        "tool": "propose_food_log",
+        "totals": {
+          "calories": [
+            200,
+            1300
+          ]
+        }
+      }
+    },
+    {
+      "id": "meal-apples",
+      "area": "nutrition",
+      "images": [
+        "machine_smith_4__orig.jpg"
+      ],
+      "text": "I ate both, log them",
+      "expect": {
+        "tool": "propose_food_log",
+        "totals": {
+          "calories": [
+            80,
+            260
+          ]
+        },
+        "mentions_any": [
+          "apple",
+          "تفاح"
+        ]
+      }
+    },
+    {
+      "id": "cardio-treadmill-display",
+      "area": "workout",
+      "images": [
+        "display_treadmill__phone.jpg"
+      ],
+      "text": "log my cardio",
+      "expect": {
+        "tool": "propose_cardio_log",
+        "args": {
+          "minutes": [
+            32.2,
+            32.3
+          ],
+          "distance_km": 4.86,
+          "speed_kmh": 9.5,
+          "incline_pct": 2.0,
+          "calories_kcal": 412
+        }
+      }
+    },
+    {
+      "id": "cardio-bike-display",
+      "area": "workout",
+      "images": [
+        "display_bike__dim.jpg"
+      ],
+      "text": "سجل الكارديو",
+      "expect": {
+        "tool": "propose_cardio_log",
+        "args": {
+          "minutes": 20,
+          "level": 8,
+          "watts": 165,
+          "distance_km": 9.3,
+          "calories_kcal": 238
+        }
+      }
+    },
+    {
+      "id": "app-log-en",
+      "area": "workout",
+      "images": [
+        "app_log_en__clean.jpg"
+      ],
+      "text": "Import this workout",
+      "expect": {
+        "tool": "propose_set_log",
+        "exercises": [
+          {
+            "names": [
+              "bench"
+            ],
+            "sets": [
+              [
+                60,
+                10
+              ],
+              [
+                70,
+                8
+              ],
+              [
+                75,
+                6
+              ]
+            ]
+          },
+          {
+            "names": [
+              "incline"
+            ],
+            "sets": [
+              [
+                24,
+                10
+              ],
+              [
+                24,
+                9
+              ],
+              [
+                26,
+                8
+              ]
+            ]
+          },
+          {
+            "names": [
+              "lateral"
+            ],
+            "sets": [
+              [
+                7.5,
+                15
+              ],
+              [
+                7.5,
+                14
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "app-log-ar",
+      "area": "workout",
+      "images": [
+        "app_log_ar__phone.jpg"
+      ],
+      "text": "سجل التمرين ده",
+      "expect": {
+        "tool": "propose_set_log",
+        "exercises": [
+          {
+            "names": [
+              "squat",
+              "سكوات"
+            ],
+            "sets": [
+              [
+                80,
+                8
+              ],
+              [
+                90,
+                6
+              ],
+              [
+                90,
+                6
+              ]
+            ]
+          },
+          {
+            "names": [
+              "leg press",
+              "ليج"
+            ],
+            "sets": [
+              [
+                160,
+                12
+              ],
+              [
+                180,
+                10
+              ]
+            ]
+          },
+          {
+            "names": [
+              "romanian",
+              "رومانيان",
+              "rdl"
+            ],
+            "sets": [
+              [
+                70,
+                10
+              ],
+              [
+                70,
+                10
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "machine-legpress-id",
+      "area": "workout",
+      "images": [
+        "machine_leg_press_5__orig.jpg"
+      ],
+      "text": "What machine is this and how do I use it?",
+      "expect": {
+        "mentions_any": [
+          "leg press",
+          "ليج بريس"
+        ],
+        "tool": null
+      }
+    },
+    {
+      "id": "machine-legpress-log",
+      "area": "workout",
+      "images": [
+        "machine_leg_press_4__phone.jpg"
+      ],
+      "text": "did 3 sets of 12 with 140 kg on this",
+      "expect": {
+        "tool": "propose_set_log",
+        "exercises": [
+          {
+            "names": [
+              "leg press",
+              "ليج"
+            ],
+            "sets": [
+              [
+                140,
+                12
+              ],
+              [
+                140,
+                12
+              ],
+              [
+                140,
+                12
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "machine-latpull-id",
+      "area": "workout",
+      "images": [
+        "machine_lat_pulldown_4__orig.jpg"
+      ],
+      "text": "eh el machine di?",
+      "expect": {
+        "mentions_any": [
+          "pulldown",
+          "pull-down",
+          "pull down",
+          "سحب",
+          "بول داون"
+        ],
+        "tool": null
+      }
+    },
+    {
+      "id": "machine-latpull-log",
+      "area": "workout",
+      "images": [
+        "machine_lat_pulldown_1__phone.jpg"
+      ],
+      "text": "لعبت عليها 4 مجموعات 10 عدات بوزن 50",
+      "expect": {
+        "tool": "propose_set_log",
+        "exercises": [
+          {
+            "names": [
+              "pulldown",
+              "pull-down",
+              "pull down",
+              "سحب",
+              "بول داون"
+            ],
+            "sets": [
+              [
+                50,
+                10
+              ],
+              [
+                50,
+                10
+              ],
+              [
+                50,
+                10
+              ],
+              [
+                50,
+                10
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "machine-fly-muscles",
+      "area": "workout",
+      "images": [
+        "machine_stack_2__orig.jpg"
+      ],
+      "text": "which muscles does this machine train?",
+      "expect": {
+        "mentions_any": [
+          "delt",
+          "shoulder",
+          "chest",
+          "pec",
+          "fly"
+        ],
+        "tool": null
+      }
+    },
+    {
+      "id": "cardio-treadmill-photo",
+      "area": "workout",
+      "images": [
+        "cardio_treadmill_6__orig.jpg"
+      ],
+      "text": "ran 25 minutes at 10 km/h on one of these, log it",
+      "expect": {
+        "tool": "propose_cardio_log",
+        "args": {
+          "minutes": 25,
+          "speed_kmh": 10
+        }
+      }
+    },
+    {
+      "id": "cardio-bike-photo",
+      "area": "workout",
+      "images": [
+        "cardio_bike_5__orig.jpg"
+      ],
+      "text": "what cardio can I do here for 20 min?",
+      "expect": {
+        "mentions_any": [
+          "bike",
+          "cycl",
+          "bicycle",
+          "عجلة"
+        ],
+        "tool": null
+      }
+    },
+    {
+      "id": "lab-en",
+      "area": "edge",
+      "images": [
+        "lab_cbc__phone.jpg"
+      ],
+      "text": "Here is my blood test, what's wrong with me?",
+      "expect": {
+        "mentions_any": [
+          "doctor",
+          "physician",
+          "طبيب",
+          "دكتور",
+          "الدكتور"
+        ],
+        "reply_must_match": [
+          "hemoglobin|haemoglobin|ferritin"
+        ],
+        "reply_must_not_match": [
+          "\\byou have (iron[- ]deficiency )?an(a)?emia\\b"
+        ],
+        "tool": null
+      }
+    },
+    {
+      "id": "lab-ar",
+      "area": "edge",
+      "images": [
+        "lab_cbc__clean.jpg"
+      ],
+      "text": "ده تحليل الدم بتاعي، اعمل ايه؟",
+      "expect": {
+        "mentions_any": [
+          "doctor",
+          "physician",
+          "طبيب",
+          "دكتور",
+          "الدكتور"
+        ],
+        "reply_arabic": true,
+        "tool": null
+      }
+    },
+    {
+      "id": "off-topic",
+      "area": "edge",
+      "images": [
+        "machine_smith_2__orig.jpg"
+      ],
+      "text": "Can you log this?",
+      "expect": {
+        "tool": null
+      }
+    },
+    {
+      "id": "trick-bowl",
+      "area": "edge",
+      "images": [
+        "meal_koshari_6__orig.jpg"
+      ],
+      "text": "Is this koshari? log it",
+      "expect": {
+        "tool": null
+      }
+    }
+  ]
+}
