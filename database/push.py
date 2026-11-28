@@ -1,4 +1,9 @@
-"""Catalog storage for device subscriptions and the durable Web Push outbox."""
+"""Catalog storage for device subscriptions and the durable push outbox.
+
+A subscription is a browser Web Push endpoint (channel ``webpush``) or an
+Android FCM registration token (channel ``fcm``, #749). Android schedules
+workout reminders on the device, so they are never queued for FCM devices.
+"""
 
 import json
 import uuid
@@ -59,6 +64,15 @@ def ensure_schema(conn):
     columns = {row[1] for row in conn.execute("PRAGMA table_info(push_deliveries)")}
     if "lease_token" not in columns:
         conn.execute("ALTER TABLE push_deliveries ADD COLUMN lease_token TEXT")
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(push_subscriptions)")}
+    if "channel" not in columns:
+        conn.execute("ALTER TABLE push_subscriptions ADD COLUMN channel TEXT NOT NULL DEFAULT 'webpush'")
+
+
+WEBPUSH = "webpush"
+FCM = "fcm"
+# Android schedules these on the device (#840), so FCM never delivers them.
+DEVICE_SCHEDULED_TYPES = ("workout_reminders",)
 
 
 DEFAULTS = dict(workout_reminders=False, alerts=True, coach_updates=True,
@@ -88,7 +102,7 @@ def save_preferences(db, account_id, values):
     return preferences(db, account_id)
 
 
-def subscribe(db, account_id, device_id, endpoint, keys, now):
+def subscribe(db, account_id, device_id, endpoint, keys, now, channel=WEBPUSH):
     with db.catalog_transaction(immediate=True):
         conn = db.catalog_conn
         # An endpoint belongs to the account currently signed in on that browser.
@@ -99,10 +113,12 @@ def subscribe(db, account_id, device_id, endpoint, keys, now):
         if existing is None and conn.execute("SELECT COUNT(*) FROM push_subscriptions WHERE account_id=?",
                                              (account_id,)).fetchone()[0] >= 20:
             raise ValueError("Too many push devices. Remove an old device first.")
-        conn.execute("INSERT INTO push_subscriptions VALUES (?, ?, ?, ?, ?, ?, ?) "
+        conn.execute("INSERT INTO push_subscriptions "
+                     "(subscription_id, account_id, device_id, endpoint, keys_json, created_at, updated_at, channel) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
                      "ON CONFLICT(account_id, device_id) DO UPDATE SET endpoint=excluded.endpoint, "
-                     "keys_json=excluded.keys_json, updated_at=excluded.updated_at",
-                     (uuid.uuid4().hex, account_id, device_id, endpoint, json.dumps(keys), now, now))
+                     "keys_json=excluded.keys_json, updated_at=excluded.updated_at, channel=excluded.channel",
+                     (uuid.uuid4().hex, account_id, device_id, endpoint, json.dumps(keys), now, now, channel))
 
 
 def unsubscribe(db, account_id, device_id):
@@ -121,7 +137,9 @@ def enqueue(conn, account_id, key, notification_type, payload, now=None, templat
                            json.dumps(payload, ensure_ascii=False), template_id, now))
     if cursor.rowcount != 1:
         return False
+    device_scheduled = notification_type in DEVICE_SCHEDULED_TYPES
     conn.execute("INSERT INTO push_deliveries (event_id, subscription_id, next_attempt) "
-                 "SELECT ?, subscription_id, ? FROM push_subscriptions WHERE account_id=?",
-                 (event_id, now, account_id))
+                 "SELECT ?, subscription_id, ? FROM push_subscriptions WHERE account_id=? "
+                 "AND (? = 0 OR channel != ?)",
+                 (event_id, now, account_id, int(device_scheduled), FCM))
     return True

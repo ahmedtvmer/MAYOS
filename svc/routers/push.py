@@ -1,4 +1,4 @@
-"""Authenticated, account-scoped Web Push lifecycle and preferences."""
+"""Authenticated, account-scoped push lifecycle and preferences (Web Push and FCM)."""
 
 import asyncio
 import base64
@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 from database import push as storage
-from service import web_push
+from service import fcm_push, web_push
 from svc.dependencies import VerifiedAccount, get_verified_account, get_db
 from svc.rate_limit import ASSIGNMENT_MUTATE_LIMIT, limiter
 
@@ -76,6 +76,14 @@ class PushSubscription(BaseModel):
         return value
 
 
+class FcmToken(BaseModel):
+    """An Android FCM registration token for one installation (#749)."""
+
+    model_config = ConfigDict(extra="forbid")
+    device_id: str = Field(min_length=1, max_length=100, pattern=r"^[a-zA-Z0-9_-]+$")
+    token: str = Field(min_length=20, max_length=4096, pattern=r"^[A-Za-z0-9_:\-]+$")
+
+
 @router.get("")
 async def status(account: Account, db: Store, device_id: str = ""):
     prefs = await asyncio.to_thread(web_push.account_preferences, db, account.account_id)
@@ -83,6 +91,7 @@ async def status(account: Account, db: Store, device_id: str = ""):
         subscribed = conn.execute("SELECT 1 FROM push_subscriptions WHERE account_id=? AND device_id=?",
                                   (account.account_id, device_id)).fetchone() is not None
     return {"enabled": web_push.configured(),
+            "fcm_enabled": fcm_push.configured(),
             "subscribed": subscribed,
             "public_key": os.getenv("VAPID_PUBLIC_KEY", "") if web_push.configured() else None,
             "preferences": prefs}
@@ -113,6 +122,20 @@ async def subscribe(request: Request, body: PushSubscription, account: Account, 
     try:
         await asyncio.to_thread(storage.subscribe, db, account.account_id, body.device_id,
                                 body.endpoint, body.keys, datetime.now(UTC).isoformat())
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+    return {"ok": True}
+
+
+@router.put("/fcm-tokens")
+@limiter.limit(ASSIGNMENT_MUTATE_LIMIT)
+async def register_fcm_token(request: Request, body: FcmToken, account: Account, db: Store):
+    """Register or refresh this Android installation's FCM token."""
+    if not fcm_push.configured():
+        raise HTTPException(503, "Push notifications are unavailable.")
+    try:
+        await asyncio.to_thread(storage.subscribe, db, account.account_id, body.device_id,
+                                body.token, {}, datetime.now(UTC).isoformat(), storage.FCM)
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
     return {"ok": True}
