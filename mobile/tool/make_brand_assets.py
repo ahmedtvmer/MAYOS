@@ -20,7 +20,7 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFont, ImageOps
 
 MOBILE = Path(sys.argv[1])
 CHARCOAL = (0x14, 0x14, 0x14)
-ICON_RED = (0xE6, 0x39, 0x46)   # app-icon-charcoal.svg mark colour
+ICON_RED = (0xB3, 0x00, 0x1B)   # app-icon-charcoal.svg mark colour: the logo red (Thomas, 2026-11-28)
 LOGO_RED = (0xB3, 0x00, 0x1B)   # in-app mark
 WORD = (0xF5, 0xF5, 0xF4)
 SS = 4  # supersampling

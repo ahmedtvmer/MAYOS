@@ -86,8 +86,11 @@ controls may keep their own required typography.
 
 The dumbbell M (#886, chosen by Thomas on 2026-11-27). Source art is the final
 SVG set in `assets/brand/` at the repo root: `app-icon-charcoal.svg` (the
-home-screen icon: `#E63946` mark on a `#141414` tile), `app-icon-red.svg`, and
-the mark alone in `#B3001B` (`mark-red.svg`), `#E63946`, white and charcoal.
+home-screen icon: the logo red `#B3001B` mark on a `#141414` tile; it was
+`#E63946` until Thomas asked for the logo red on 2026-11-28), `app-icon-red.svg`,
+and the mark alone in `#B3001B` (`mark-red.svg`), `#E63946`, white and charcoal.
+Every icon (Android launcher, web, favicon, Play Store) comes from
+`mobile/tool/make_brand_assets.py`, then `dart run flutter_launcher_icons`.
 
 **In the app the mark is drawn, not shipped as an image.** `MayosBrandMark`
 (`lib/src/core/ui/mayos_logo.dart`) paints the SVG's geometry (four rounded
