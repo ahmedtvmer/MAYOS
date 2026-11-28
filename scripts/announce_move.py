@@ -39,7 +39,7 @@ TEMPLATES = {
             "subject": "We updated the MAYOS Privacy Policy",
             "body": (
                 "Hello,\n\n"
-                "We updated the MAYOS Privacy Policy (version 1.17). The main change:\n\n"
+                "We updated the MAYOS Privacy Policy (version 1.17). The main changes:\n\n"
                 "MAYOS can now read all of your data: your account details, your "
                 "training ledger (workouts, programs, Nutrition plans, food logs, injuries and "
                 "health-screening answers) and your assistant chat. This is used to improve the "
@@ -48,6 +48,10 @@ TEMPLATES = {
                 "advertising, and each time your data is opened it is recorded in an audit log. "
                 "By continuing to use MAYOS, you accept the updated policy. "
                 "Coaches still never see your assistant chat.\n\n"
+                "The assistant now also gets a short summary built from your training ledger with "
+                "every message: your profile, injuries, current program, recent sessions and today's "
+                "Nutrition, plus facts about you that you confirmed in chat. It asks before saving a "
+                "fact, and you can see, edit or delete saved facts in Settings.\n\n"
                 "Read the full policy here:\n{privacy_url}\n\n"
                 "If you don't agree, you can delete your account in Settings, or here:\n"
                 "{privacy_url_base}/account/delete-request\n\n"
@@ -58,7 +62,7 @@ TEMPLATES = {
             "subject": "حدّثنا سياسة الخصوصية في MAYOS",
             "body": (
                 "أهلاً،\n\n"
-                "حدّثنا سياسة الخصوصية في MAYOS (الإصدار 1.17). أهم تغيير:\n\n"
+                "حدّثنا سياسة الخصوصية في MAYOS (الإصدار 1.17). أهم التغييرات:\n\n"
                 "MAYOS يقدر دلوقتي يقرا كل بياناتك: بيانات حسابك، وسجل تدريبك (التمارين والبرامج "
                 "وخطط التغذية وسجل الأكل والإصابات وإجابات أسئلة الصحة)، ومحادثتك مع المساعد. "
                 "ده بيستخدم عشان نحسّن المساعد، ونتأكد إن نصايحه آمنة، ونصلّح الأخطاء، ونساعدك. "
@@ -66,6 +70,9 @@ TEMPLATES = {
                 "وكل مرة حد يفتح بياناتك بتتسجل في سجل المراجعة. "
                 "لو كمّلت استخدام MAYOS، تبقى موافق على السياسة الجديدة. "
                 "الكوتش لسه عمره ما بيشوف محادثتك مع المساعد.\n\n"
+                "كمان المساعد بقى بياخد مع كل رسالة ملخص قصير من سجل تدريبك: بياناتك، وإصاباتك، "
+                "وبرنامجك الحالي، وآخر تمارينك، وتغذية النهارده، والمعلومات اللي أكدتها عنك في المحادثة. "
+                "المساعد بيسألك قبل ما يحفظ أي معلومة، وتقدر تشوف المعلومات المحفوظة وتعدّلها أو تمسحها من الإعدادات.\n\n"
                 "اقرا السياسة كاملة من هنا:\n{privacy_url}\n\n"
                 "لو مش موافق، تقدر تمسح حسابك من الإعدادات، أو من هنا:\n"
                 "{privacy_url_base}/account/delete-request\n\n"
