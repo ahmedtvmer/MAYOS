@@ -172,6 +172,7 @@ class _CoachAssignmentsScreenState extends ConsumerState<CoachAssignmentsScreen>
           MayosButton(
             label: copy.revoke,
             expand: false,
+            destructive: true,
             onPressed: () => Navigator.of(context).pop(true),
           ),
         ],
@@ -223,6 +224,7 @@ class _CoachAssignmentsScreenState extends ConsumerState<CoachAssignmentsScreen>
           MayosButton(
             label: copy.disableCoaching,
             expand: false,
+            destructive: true,
             onPressed: () => Navigator.of(context).pop(true),
           ),
         ],
@@ -414,7 +416,9 @@ class _CoachAssignmentsScreenState extends ConsumerState<CoachAssignmentsScreen>
                 children: <Widget>[
                   MayosButton(
                     label: actionLabel,
+                    icon: Icons.person_remove_outlined,
                     variant: MayosButtonVariant.tertiary,
+                    destructive: true,
                     expand: false,
                     onPressed: busy ? null : () => _revoke(entry),
                   ),
@@ -620,16 +624,22 @@ class _CoachAssignmentsScreenState extends ConsumerState<CoachAssignmentsScreen>
             actions: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                MayosButton(
-                  key: Key('roster_revoke_${entry.assignmentId}'),
-                  label: _busyAssignmentId == entry.assignmentId
-                      ? coachCopyOf(context).revoking
-                      : coachCopyOf(context).revoke,
-                  variant: MayosButtonVariant.tertiary,
-                  expand: false,
-                  onPressed: _busyAssignmentId == entry.assignmentId
-                      ? null
-                      : () => _revoke(entry),
+                // Flexible: on a narrow phone the label truncates instead of
+                // pushing the chevron past the card edge.
+                Flexible(
+                  child: MayosButton(
+                    key: Key('roster_revoke_${entry.assignmentId}'),
+                    label: _busyAssignmentId == entry.assignmentId
+                        ? coachCopyOf(context).revoking
+                        : coachCopyOf(context).revoke,
+                    icon: Icons.person_remove_outlined,
+                    variant: MayosButtonVariant.tertiary,
+                    destructive: true,
+                    expand: false,
+                    onPressed: _busyAssignmentId == entry.assignmentId
+                        ? null
+                        : () => _revoke(entry),
+                  ),
                 ),
                 Icon(
                   Icons.chevron_right,
@@ -700,6 +710,7 @@ class _CoachAssignmentsScreenState extends ConsumerState<CoachAssignmentsScreen>
           label: coachCopyOf(context).disableCoaching,
           icon: Icons.logout,
           variant: MayosButtonVariant.secondary,
+          destructive: true,
           loading: _disabling,
           onPressed: _disabling ? null : _disable,
         ),
