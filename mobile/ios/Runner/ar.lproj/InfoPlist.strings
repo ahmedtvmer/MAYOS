@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "MAYOS";
+"NSCameraUsageDescription" = "يستخدم MAYOS الكاميرا عندما تلتقط صورة لبطاقة تمرينك.";
+"NSPhotoLibraryUsageDescription" = "يفتح MAYOS صورك عندما تختار واحدة لبطاقة تمرينك.";

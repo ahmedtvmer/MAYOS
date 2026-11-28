@@ -1,0 +1,50 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+/// The iOS project's App Store settings (#918). Builds run on Codemagic, so
+/// these file checks are the guard between them.
+void main() {
+  String read(String path) => File(path).readAsStringSync();
+
+  test('the app is MAYOS, iPhone only, with a valid bundle id and iOS 15', () {
+    final String project = read('ios/Runner.xcodeproj/project.pbxproj');
+    expect(project, contains('PRODUCT_BUNDLE_IDENTIFIER = com.mayos.mayosMobile;'));
+    expect(project, isNot(contains('mayos_mobile;')), reason: 'Apple bundle ids cannot contain _');
+    expect(project, isNot(contains('TARGETED_DEVICE_FAMILY = "1,2"')));
+    expect(project, contains('TARGETED_DEVICE_FAMILY = 1;'));
+    expect(project, contains('IPHONEOS_DEPLOYMENT_TARGET = 15.0;'));
+    final String info = read('ios/Runner/Info.plist');
+    expect(info, contains('<key>CFBundleDisplayName</key>\n\t<string>MAYOS</string>'));
+  });
+
+  test('permission texts and export compliance are declared, in English and Arabic', () {
+    final String info = read('ios/Runner/Info.plist');
+    for (final String key in <String>['NSCameraUsageDescription', 'NSPhotoLibraryUsageDescription']) {
+      expect(info, contains('<key>$key</key>'));
+      expect(read('ios/Runner/en.lproj/InfoPlist.strings'), contains('"$key"'));
+      expect(read('ios/Runner/ar.lproj/InfoPlist.strings'), contains('"$key"'));
+    }
+    expect(info, contains('<key>ITSAppUsesNonExemptEncryption</key>\n\t<false/>'));
+    expect(info, contains('<string>ar</string>'));
+    expect(read('ios/Runner.xcodeproj/project.pbxproj'), contains('ar.lproj/InfoPlist.strings'));
+  });
+
+  test('the privacy manifest ships in the app and declares no tracking', () {
+    final String manifest = read('ios/Runner/PrivacyInfo.xcprivacy');
+    expect(manifest, contains('<key>NSPrivacyTracking</key>\n\t<false/>'));
+    expect(manifest, isNot(contains('NSPrivacyCollectedDataTypeTracking</key>\n\t\t\t<true/>')));
+    for (final String type in <String>['Health', 'Fitness', 'EmailAddress', 'CrashData', 'ProductInteraction']) {
+      expect(manifest, contains('NSPrivacyCollectedDataType$type'));
+    }
+    expect(read('ios/Runner.xcodeproj/project.pbxproj'), contains('PrivacyInfo.xcprivacy in Resources'));
+  });
+
+  test('the icon is one opaque 1024 px image, as Apple asks', () {
+    final String contents = read('ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json');
+    expect(contents, contains('"size": "1024x1024"'));
+    final List<int> png = File('ios/Runner/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png').readAsBytesSync();
+    // IHDR colour type 2 is RGB: no alpha channel.
+    expect(png[25], 2);
+  });
+}

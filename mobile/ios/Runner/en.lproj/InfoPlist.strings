@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "MAYOS";
+"NSCameraUsageDescription" = "MAYOS uses the camera when you take a photo for your workout card.";
+"NSPhotoLibraryUsageDescription" = "MAYOS opens your photos when you choose one for your workout card.";
