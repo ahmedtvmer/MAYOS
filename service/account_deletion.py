@@ -92,6 +92,7 @@ def delete_account(
     ledger: Any | None = None,
     now: datetime | None = None,
     client: analytics_service.ClientContext = analytics_service.UNKNOWN_CLIENT,
+    identity_provider: str = PROVIDER,
 ) -> dict[str, Any]:
     """Verifies one proof and deletes the account and its active data.
 
@@ -122,7 +123,7 @@ def delete_account(
                     return {"ok": False, "error": INVALID_CREDENTIALS}
                 if not verify_password(password if isinstance(password, str) else "", stored):
                     return {"ok": False, "error": INVALID_CREDENTIALS}
-    elif not _google_identity_deletes(db, account_id, google_identity, now):
+    elif not _google_identity_deletes(db, account_id, google_identity, now, identity_provider):
         return {"ok": False, "error": INVALID_CREDENTIALS}
 
     deletion = db.delete_account(
@@ -355,7 +356,9 @@ def _write_owner_delete_audit(db: Any, event: audit_log.AuditEvent) -> None:
         logger.error("Owner account deletion audit write failed (%s)", type(exc).__name__)
 
 
-def _google_identity_deletes(db: Any, account_id: str, identity: Any, now: datetime | None = None) -> bool:
+def _google_identity_deletes(
+    db: Any, account_id: str, identity: Any, now: datetime | None = None, provider: str = PROVIDER
+) -> bool:
     """True when a verified Google identity proves possession of *this* account.
 
     Every condition must hold: the token's ``sub`` is linked to the caller
@@ -374,7 +377,8 @@ def _google_identity_deletes(db: Any, account_id: str, identity: Any, now: datet
     age = (now or datetime.now(UTC)).timestamp() - float(iat)
     if age < -GOOGLE_IAT_FUTURE_SKEW_SECONDS or age > GOOGLE_TOKEN_MAX_AGE_SECONDS:
         return False
-    return db.get_linked_sign_in_account_id(PROVIDER, sub) == account_id
+    # Apple identities (#919) prove possession the same way, under their provider.
+    return db.get_linked_sign_in_account_id(provider, sub) == account_id
 
 
 def delete_account_by_username(

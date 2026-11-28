@@ -492,7 +492,9 @@ mixin _AccountSecurityMethods on ConsumerState<AccountSecuritySection> {
   /// Google sign-in for a fresh ID token (#114/#116). A wrong proof, a
   /// dismissed Google sheet, or an offline attempt changes nothing.
   Future<void> _confirmDeleteAccount() async {
-    final bool googleOnly = !_account.hasPassword;
+    // Signed up with Apple and never set a password: Apple is the proof (#919).
+    final bool appleOnly = !_account.hasPassword && _account.hasAppleLink;
+    final bool googleOnly = !_account.hasPassword && !appleOnly;
     final GoogleAuthGateway google = ref.read(googleAuthGatewayProvider);
     final bool webGoogle =
         googleOnly && google.buttonStyle == GoogleSignInButtonStyle.webRendered;
@@ -513,7 +515,14 @@ mixin _AccountSecurityMethods on ConsumerState<AccountSecuritySection> {
               children: <Widget>[
                 Text(_copy.deleteAccountDetails),
                 const SizedBox(height: MayosSpacing.md),
-                if (googleOnly)
+                if (appleOnly)
+                  Text(
+                    _language.startsWith('ar')
+                        ? 'سجّلت باستخدام Apple. أكّد عبر Apple لحذف حسابك.'
+                        : 'You signed up with Apple. Confirm with Apple to delete your account.',
+                    key: const Key('delete_account_apple_proof'),
+                  )
+                else if (googleOnly)
                   Text(_copy.googleOnlyDeleteProof)
                 else ...<Widget>[
                   _DeleteAccountPasswordField(
@@ -576,6 +585,23 @@ mixin _AccountSecurityMethods on ConsumerState<AccountSecuritySection> {
                 onPressed: busy
                     ? null
                     : () async {
+                        if (appleOnly) {
+                          await _handleGoogleDelete(
+                            delete: () => ref
+                                .read(authControllerProvider.notifier)
+                                .deleteAccountWithApple(),
+                            isBusy: () => busy,
+                            dialogContext: dialogContext,
+                            updateDialog:
+                                (bool nextBusy, FailureMessage? nextFailure) {
+                              setDialogState(() {
+                                busy = nextBusy;
+                                dialogFailure = nextFailure;
+                              });
+                            },
+                          );
+                          return;
+                        }
                         if (googleOnly) {
                           await _handleGoogleDelete(
                             delete: () => ref

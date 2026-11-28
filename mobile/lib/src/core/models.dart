@@ -442,6 +442,9 @@ class Account {
 
   bool get hasGoogleLink => linkedSignIns.contains('google');
 
+  /// Signed up with Apple (#919); such accounts delete with an Apple proof.
+  bool get hasAppleLink => linkedSignIns.contains('apple');
+
   Account withDisplayLanguage(String language) =>
       copyWith(displayLanguage: language);
 }

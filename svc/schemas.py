@@ -291,6 +291,26 @@ class GoogleCompleteIn(BaseModel):
     first_touch: FirstTouchIn | None = None
 
 
+class AppleSignInIn(BaseModel):
+    """Apple identity token, the raw nonce the app hashed into the request, and
+    the name Apple shares only on the first authorization (#919)."""
+
+    id_token: str = Field(min_length=1, max_length=8192)
+    nonce: str = Field(min_length=16, max_length=256)
+    given_name: str | None = Field(default=None, max_length=80)
+
+
+class AppleCompleteIn(BaseModel):
+    """Completes a first Sign in with Apple with the token from that sign-in."""
+
+    signup_ticket: str
+    username: str
+    display_language: DisplayLanguage = "en"
+    id_token: str | None = Field(default=None, max_length=8192)
+    nonce: str | None = Field(default=None, max_length=256)
+    first_touch: FirstTouchIn | None = None
+
+
 class GoogleLinkIn(BaseModel):
     """Connects a Google identity to the signed-in caller (issue #114)."""
 
@@ -1058,17 +1078,25 @@ class PasswordChangeIn(BaseModel):
 class AccountDeleteIn(BaseModel):
     """Confirmation for an in-app, irreversible account deletion (ADR 015/039).
 
-    Exactly one proof is accepted (#114): the account's password, or a fresh
-    Google ID token whose subject is linked to the caller.
+    Exactly one proof is accepted (#114): the account's password, a fresh
+    Google ID token, or a fresh Apple identity token (#919) whose subject is
+    linked to the caller. The Apple proof also carries its raw nonce and an
+    authorization code, used once to revoke the Apple token after deletion.
     """
 
     password: str | None = Field(default=None, min_length=1, max_length=128)
     google_id_token: str | None = Field(default=None, min_length=1, max_length=8192)
+    apple_id_token: str | None = Field(default=None, min_length=1, max_length=8192)
+    apple_nonce: str | None = Field(default=None, min_length=16, max_length=256)
+    apple_authorization_code: str | None = Field(default=None, min_length=1, max_length=1024)
 
     @model_validator(mode="after")
     def _exactly_one_proof(self) -> "AccountDeleteIn":
-        if (self.password is None) == (self.google_id_token is None):
-            raise ValueError("Provide either password or google_id_token.")
+        proofs = [self.password, self.google_id_token, self.apple_id_token]
+        if sum(proof is not None for proof in proofs) != 1:
+            raise ValueError("Provide exactly one of password, google_id_token or apple_id_token.")
+        if self.apple_id_token is not None and self.apple_nonce is None:
+            raise ValueError("An Apple proof needs its nonce.")
         return self
 
 

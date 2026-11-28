@@ -748,6 +748,7 @@ const Map<String, String> _specificArabicErrors = <String, String>{
   'media.unavailable.v1': 'تعذر تحميل الوسائط حاليًا. حاول مجددًا.',
   'media.not_found.v1': 'لم يُعثر على الوسائط المطلوبة.',
   'google.invalid_token.v1': 'تعذر التحقق من بيانات Google.',
+  'apple.invalid_token.v1': 'تعذر التحقق من تسجيل الدخول عبر Apple.',
   'google.linked_elsewhere.v1': 'حساب Google هذا مرتبط بالفعل بحساب MAYOS آخر.',
   'google.different_account.v1': 'يوجد حساب Google مختلف مرتبط بهذا الحساب. افصله أولًا.',
   'google.unlink_password_required.v1':

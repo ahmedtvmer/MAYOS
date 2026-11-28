@@ -41,6 +41,7 @@ import 'core/workout_start_notice_store.dart';
 import 'core/workout_storage.dart';
 import 'features/coach/coach_assistant_state.dart';
 import 'features/player/auth/auth_controller.dart';
+import 'features/player/auth/apple_auth_gateway.dart';
 import 'features/player/auth/auth_repository.dart';
 import 'features/player/auth/google_auth_gateway.dart';
 import 'features/player/workout/active_workout_controller.dart';
@@ -197,6 +198,7 @@ final StateNotifierProvider<AuthController, AuthState> authControllerProvider =
     ref.watch(unauthorizedEventsProvider),
     ref.watch(accountDeletedEventsProvider),
     ref.watch(googleAuthGatewayProvider),
+    apple: ref.watch(appleAuthGatewayProvider),
   );
   final SavedPlayerDataStore saved = ref.watch(savedPlayerDataStoreProvider);
   void onSavedData() {
@@ -211,6 +213,10 @@ final StateNotifierProvider<AuthController, AuthState> authControllerProvider =
 /// the web half (#127) plugs in behind the same interface.
 final Provider<GoogleAuthGateway> googleAuthGatewayProvider =
     Provider<GoogleAuthGateway>((ref) => GoogleSdkAuthGateway());
+
+/// Sign in with Apple (#919); offered on iOS only.
+final Provider<AppleAuthGateway> appleAuthGatewayProvider =
+    Provider<AppleAuthGateway>((ref) => const NativeAppleAuthGateway());
 
 /// Device-level persistence of the last Player mode / Coach mode per account
 /// (issue #119).

@@ -128,6 +128,7 @@ const Map<String, Set<String>> _paramKeys = <String, Set<String>>{
   'chat.failed.v1': <String>{},
   'google.account_already_linked.v1': <String>{},
   'google.invalid_token.v1': <String>{},
+  'apple.invalid_token.v1': <String>{},
   'google.linked_elsewhere.v1': <String>{},
   'google.different_account.v1': <String>{},
   'google.unlink_password_required.v1': <String>{},
