@@ -114,6 +114,29 @@ void main() {
       });
     }
 
+    testWidgets('hugs its content, so a corner alignment keeps it in the corner',
+        (WidgetTester tester) async {
+      await _pumpThemed(
+        tester,
+        const SizedBox(
+          key: ValueKey<String>('corner_box'),
+          width: 360,
+          height: 200,
+          child: Align(
+            alignment: Alignment.bottomRight,
+            child: MayosBrandLockup(height: 37, gap: 2),
+          ),
+        ),
+        brightness: Brightness.dark,
+      );
+      final Rect lockup = tester.getRect(find.byType(MayosBrandLockup));
+      final Rect box =
+          tester.getRect(find.byKey(const ValueKey<String>('corner_box')));
+      expect(lockup.width, lessThan(80));
+      expect(lockup.right, closeTo(box.right, 0.01));
+      expect(lockup.bottom, closeTo(box.bottom, 0.01));
+    });
+
     testWidgets('fits inside the requested height', (WidgetTester tester) async {
       await _pumpThemed(tester, const MayosBrandLockup(height: 100),
           brightness: Brightness.dark);
