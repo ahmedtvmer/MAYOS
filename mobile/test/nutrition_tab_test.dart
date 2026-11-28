@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -464,7 +466,7 @@ void main() {
         findsOneWidget);
   });
 
-  testWidgets('Player water requests cannot overlap',
+  testWidgets('Player water taps show at once and their requests never overlap (#906)',
       (WidgetTester tester) async {
     final FakeMayosApi fake = _fake()
       ..waterGlasses = 1
@@ -480,32 +482,49 @@ void main() {
         },
         'today_water_glasses': 1,
       };
+    final Completer<void> releaseFirst = Completer<void>();
     bool holdFirstWaterRequest = true;
     fake.adapter.beforeRespond = (FakeRequest request) async {
       if (request.path == '/nutrition/water' && holdFirstWaterRequest) {
         holdFirstWaterRequest = false;
-        await Future<void>.delayed(const Duration(milliseconds: 150));
+        await releaseFirst.future;
       }
     };
+    int waterRequests() => fake.adapter.requests
+        .where((FakeRequest request) => request.path == '/nutrition/water')
+        .length;
     await tester.pumpWidget(
         _app(fake, 'en', ThemeData.light(), home: const NutritionTab()));
     await tester.pumpAndSettle();
     await _showWaterLog(tester);
     await tester.pumpAndSettle();
+
+    // The first tap shows before the service answers, and + stays live.
     await tester.tap(find.byKey(const Key('add_water_glass')));
-    await tester.pump(const Duration(milliseconds: 20));
+    await tester.pump();
+    expect(find.text(const NutritionCopy('en').waterProgress(2, 2500)),
+        findsOneWidget);
     expect(
         tester
             .widget<IconButton>(find.byKey(const Key('add_water_glass')))
             .onPressed,
-        isNull);
-    await tester.pumpAndSettle();
-    expect(find.text(const NutritionCopy('en').waterProgress(2, 2500)),
+        isNotNull);
+
+    // A second tap shows too, but its request waits for the first.
+    await tester.tap(find.byKey(const Key('add_water_glass')));
+    await tester.pump();
+    expect(find.text(const NutritionCopy('en').waterProgress(3, 2500)),
         findsOneWidget);
-    expect(
-        fake.adapter.requests
-            .where((FakeRequest request) => request.path == '/nutrition/water'),
-        hasLength(1));
+    // Let the first request reach the service; the second stays queued.
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(waterRequests(), 1);
+
+    releaseFirst.complete();
+    await tester.pumpAndSettle();
+    expect(waterRequests(), 2);
+    expect(fake.waterGlasses, 3);
+    expect(find.text(const NutritionCopy('en').waterProgress(3, 2500)),
+        findsOneWidget);
   });
 
   testWidgets(

@@ -42,8 +42,15 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
   bool _eatingDisorder = false;
   bool _loading = true;
   bool _saving = false;
-  bool _waterSaving = false;
   int _waterGlasses = 0;
+
+  /// Water taps sent or waiting to be sent. Each tap shows at once and its
+  /// request runs in order after the previous one (#906).
+  int _waterPending = 0;
+  Future<void> _waterQueue = Future<void>.value();
+
+  /// While taps are in flight, reloads must not overwrite the count on screen.
+  bool get _waterSaving => _waterPending > 0;
   String? _error;
 
   @override
@@ -61,7 +68,8 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
           _plan = plan;
           _sex = plan.sex ?? 'male';
           _activity = plan.dailyActivity ?? _activity;
-          _waterGlasses = plan.todayWaterGlasses;
+          // A reload that started before a tap must not undo it (#906).
+          if (!_waterSaving) _waterGlasses = plan.todayWaterGlasses;
           _loading = false;
           _error = null;
         });
@@ -191,24 +199,43 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
     }
   }
 
-  Future<void> _changeWater(bool undo, NutritionCopy copy) async {
-    if (_waterSaving ||
-        (!undo && _waterGlasses >= 30) ||
-        (undo && _waterGlasses == 0)) return;
-    setState(() => _waterSaving = true);
+  void _changeWater(bool undo, NutritionCopy copy) {
+    if ((!undo && _waterGlasses >= 30) || (undo && _waterGlasses == 0)) return;
+    final int step = undo ? -1 : 1;
+    setState(() {
+      _waterGlasses += step;
+      _waterPending += 1;
+    });
+    final ApiClient api = ref.read(apiClientProvider);
+    _waterQueue =
+        _waterQueue.then((_) => _sendWaterChange(api, undo, step, copy));
+  }
+
+  Future<void> _sendWaterChange(
+      ApiClient api, bool undo, int step, NutritionCopy copy) async {
+    int? serverCount;
+    ApiException? failure;
     try {
-      final int count =
-          await ref.read(apiClientProvider).changeWaterGlasses(undo: undo);
-      if (mounted) setState(() => _waterGlasses = count);
+      serverCount = await api.changeWaterGlasses(undo: undo);
     } on ApiException catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content: Text('${copy.waterUpdateFailed}: ${displayCopyOf(context).failureMessage(apiFailureMessage(error))}')),
-        );
+      failure = error;
+    }
+    if (!mounted) return;
+    setState(() {
+      _waterPending -= 1;
+      if (failure != null) {
+        // Only this tap is taken back; later taps keep their own requests.
+        _waterGlasses -= step;
+      } else if (_waterPending == 0) {
+        // The last reply is the service's count after every tap.
+        _waterGlasses = serverCount!;
       }
-    } finally {
-      if (mounted) setState(() => _waterSaving = false);
+    });
+    if (failure != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text('${copy.waterUpdateFailed}: ${displayCopyOf(context).failureMessage(apiFailureMessage(failure))}')),
+      );
     }
   }
 
@@ -374,7 +401,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
             copy: copy,
             todayWaterGlasses: _waterGlasses,
             saving: _saving,
-            waterSaving: _waterSaving,
+            // The buttons stay live while taps are in flight (#906).
             onWaterChanged: (bool undo) => _changeWater(undo, copy),
             onVerdict: (String verdict) => _logAdherence(verdict,
                 entryDate: day.date == day.today
