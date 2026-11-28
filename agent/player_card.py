@@ -258,7 +258,9 @@ def _now(ledger: Any, store: Any, today: date) -> tuple[str, str]:
         lines.append("Now: no program yet.")
     else:
         day = _next_day(ledger, program)
-        lines.append(f"Now: program {quote(program.program_name, 80)} ({program.weekly_frequency} days per week).")
+        # The program name can be coach-written, so like get_active_program the card shows the split.
+        split = quote(getattr(program, "split_type", None) or "split not set", 80)
+        lines.append(f"Now: active program, split {split}, {program.weekly_frequency} days per week.")
         if day is not None:
             week = getattr(day, "week_order", 1)
             lines.append(f"- next program day: {quote(day.day_name, 80)} (week {week}, day {day.day_order}).")

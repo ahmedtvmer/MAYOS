@@ -808,10 +808,10 @@ def test_player_model_input_excludes_identifying_fields(api, monkeypatch):
         stream.read()
 
     rendered = _last_rendered(llm)
-    # Only the fixed prompt reaches the model; ledger facts wait for a tool call.
+    # The code-built Player card carries profile facts (ADR 123); raw field dumps do not.
     assert "How should I cue my bench?" in rendered
     assert "[TRAINEE CONTEXT]" not in rendered
-    assert "Hypertrophy" not in rendered
+    assert 'current goal "Hypertrophy"' in rendered
     assert "weekly_frequency" not in rendered
     assert "Prefer short answers." in rendered  # intended: user-authored instructions
     # Identifying account fields never do.
@@ -972,14 +972,17 @@ def test_tool_bound_chat_fetches_profile_and_program_only_after_parallel_calls(
         "get_player_food_log",
         "get_workout_history",
         "get_assistant_preferences",
+        "propose_player_fact",
         "search_chat_history",
     ]
     first_payload = "\n".join(
         str(getattr(message, "content", message)) for message in model.calls[0]["messages"]
     )
-    assert "PROFILE_GOAL_PRIVATE" not in first_payload
+    # The Player card carries the goal (ADR 123); free-text limitations wait for the tool.
+    assert "PROFILE_GOAL_PRIVATE" in first_payload
     assert "PROFILE_LIMITATION_PRIVATE" not in first_payload
-    assert "Squat" not in first_payload
+    for private_value in ("COACH_ACCOUNT_ID_PRIVATE", "PROGRAM_COACH_ID_PRIVATE", "PRIVATE COACH NOTE"):
+        assert private_value not in first_payload
 
     followup = model.calls[1]["messages"]
     tool_results = [message.content for message in followup if getattr(message, "type", "") == "tool"]
@@ -1290,9 +1293,12 @@ def test_turn_without_tool_call_sends_no_profile_telemetry_or_program_data(api, 
         "get_player_food_log",
         "get_workout_history",
         "get_assistant_preferences",
+        "propose_player_fact",
         "search_chat_history",
     )
-    assert "PROFILE_MUST_STAY_PRIVATE" not in payload
+    # Without a tool call only the Player card's facts reach the model (ADR 123): the goal,
+    # but not body weight or the program name, which a Coach can write.
+    assert 'current goal "PROFILE_MUST_STAY_PRIVATE"' in payload
     assert "PROGRAM_MUST_STAY_PRIVATE" not in payload
     assert "99" not in payload
     assert "[TRAINEE CONTEXT]" not in payload
@@ -1435,8 +1441,10 @@ def test_age_question_sends_body_without_injury_or_weak_point_data(api, monkeypa
     for call in model.calls:
         payload = "\n".join(str(message.content) for message in call["messages"])
         for forbidden in ("LIMITATION_TEXT_PRIVATE", "INJURY_RECORD_PRIVATE", "CLEARANCE_WORDING_PRIVATE",
-                          "biceps", "Knee flexion", "weak_points", "injuries_or_limitations"):
+                          "biceps", "weak_points", "injuries_or_limitations"):
             assert forbidden not in payload
+        # Movement restrictions are in the Player card's Safety block on every turn (ADR 123).
+        assert "- movement restrictions: Knee flexion" in payload
         assert "get_player_injuries" not in call["tools"]
     assert len(tool_messages[-1].content.encode("utf-8")) <= player_tools.MAX_TOOL_RESULT_BYTES
     assert model.calls[0]["messages"][0].content == model.calls[-1]["messages"][0].content
@@ -1977,8 +1985,8 @@ def test_indirect_biceps_question_receives_exact_tool_counts(api, monkeypatch, q
     assert tool_result["how_mayos_counts"]["en"]
     assert tool_result["how_mayos_counts"]["ar"]
     initial = str(model.calls[0]["messages"][0].content)
+    # The card lists the next day's exercises (ADR 123); the volume counts come only from the tool.
     assert '"direct":3' not in initial
-    assert "Volume Curl" not in initial
 
 
 @pytest.mark.parametrize("has_program", [False, True])
@@ -2790,7 +2798,8 @@ def test_unresolved_history_reads_keep_the_hosted_fallback_without_injected_comp
     assert len(model.calls) == 1
     prompt = _last_rendered(model)
     assert "baseline=" not in prompt
-    assert "Squat" not in prompt
+    # The Player card's last-session line carries the session (ADR 123); no comparison is injected.
+    assert '- last session: 2026-09-24' in prompt
 
 
 def test_all_exercises_followup_reaches_model_without_injected_comparison(api, monkeypatch):
@@ -2830,7 +2839,6 @@ def test_all_exercises_followup_reaches_model_without_injected_comparison(api, m
         for message in model.calls[1]["messages"]
     )
     assert "baseline=" not in second_prompt
-    assert "Squat" not in second_prompt
     assert "all of them" not in catalog_targets
 
 
