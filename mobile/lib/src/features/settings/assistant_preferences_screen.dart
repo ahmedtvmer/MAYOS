@@ -221,7 +221,9 @@ class _PlayerToneCardState extends ConsumerState<_PlayerToneCard> {
     try {
       final Map<String, dynamic> tone = await action(ref.read(apiClientProvider));
       if (!mounted) return;
-      setState(() => _tone = Future<Map<String, dynamic>>.value(tone));
+      setState(() {
+        _tone = Future<Map<String, dynamic>>.value(tone);
+      });
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() => _failure = apiFailureMessage(error));
