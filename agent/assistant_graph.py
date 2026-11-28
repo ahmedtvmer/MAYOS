@@ -95,7 +95,7 @@ from agent.player_prompt import (
     prompt_token_count as _prompt_token_count,
     valid_preferred_name as _valid_preferred_name,
 )
-from agent import player_facts
+from agent import player_facts, player_tone
 from agent.player_card import build_player_card
 from agent.player_tools import (
     MAX_PLAYER_TOOL_ROUNDS,
@@ -3982,6 +3982,8 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
     franco_swap_query = _franco_explicit_swap_query(query)
 
     ledger, _store = _graph_context(config)
+    if ledger is not None:
+        player_tone.observe(ledger, query)
     active_program = ledger.get_active_program() if ledger is not None else None
     routing_context = _SwapRoutingContext(
         _store, active_program, allow_catalog_swap_exemption
@@ -7355,7 +7357,6 @@ def _with_player_card(state: Dict[str, Any], config: dict[str, Any] | None) -> D
     return {
         **state,
         "player_card": card.render(),
-        "player_card_compact": card.render(include_now_detail=False),
     }
 
 

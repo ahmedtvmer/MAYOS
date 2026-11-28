@@ -139,6 +139,16 @@ PLAYER_FACTS_DDL: tuple[str, ...] = (
     " shown INTEGER NOT NULL DEFAULT 0 CHECK (shown IN (0, 1)),"
     " created_at TEXT NOT NULL"
     ")",
+    # How the Player talks (fixed choices only), learned from chat or set in Settings.
+    "CREATE TABLE IF NOT EXISTS player_tone ("
+    " id INTEGER PRIMARY KEY CHECK (id = 1),"
+    " dialect TEXT CHECK (dialect IN ('egyptian', 'msa', 'franco', 'english')),"
+    " register TEXT CHECK (register IN ('street', 'friendly', 'formal')),"
+    " dialect_candidate TEXT, dialect_count INTEGER NOT NULL DEFAULT 0,"
+    " register_candidate TEXT, register_count INTEGER NOT NULL DEFAULT 0,"
+    " quiet_count INTEGER NOT NULL DEFAULT 0,"
+    " updated_at TEXT NOT NULL"
+    ")",
 )
 
 ASSISTANT_GOAL_WEAK_POINT_PENDING_DDL: tuple[str, ...] = (

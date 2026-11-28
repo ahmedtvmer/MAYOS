@@ -42,6 +42,8 @@ from svc.schemas import (
     AssistantPreferenceUpdateIn,
     PlayerFactOut,
     PlayerFactUpdateIn,
+    PlayerToneIn,
+    PlayerToneOut,
     AssistantFeedbackReportIn,
     AssistantFeedbackVoteIn,
     ChatMessageIn,
@@ -209,6 +211,29 @@ async def delete_player_fact(
     deleted = await asyncio.to_thread(ledger.delete_player_fact, fact_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Player fact not found.")
+
+
+@router.get("/tone", response_model=PlayerToneOut)
+async def read_player_tone(
+    ledger: Annotated[Any, Depends(get_ledger)],
+):
+    """How the assistant talks to the Player, learned from chat or set here (#899)."""
+    return await asyncio.to_thread(ledger.get_player_tone)
+
+
+@router.put("/tone", response_model=PlayerToneOut)
+async def update_player_tone(
+    body: PlayerToneIn,
+    ledger: Annotated[Any, Depends(get_ledger)],
+):
+    return await asyncio.to_thread(ledger.set_player_tone, body.dialect, body.register)
+
+
+@router.delete("/tone", status_code=status.HTTP_204_NO_CONTENT)
+async def clear_player_tone(
+    ledger: Annotated[Any, Depends(get_ledger)],
+):
+    await asyncio.to_thread(ledger.clear_player_tone)
 
 
 def _error_reply_language(db: Any, account_id: str, message: str) -> str:

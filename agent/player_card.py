@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
 
+from agent.player_prompt import valid_preferred_name
+from agent.player_tone import talk_line
 from agent.player_tools import (
     ProfileArgs,
     WorkoutHistoryArgs,
@@ -37,7 +39,7 @@ DESCRIPTION_MAX_CHARS = 300
 FACT_MAX_CHARS = 200
 RECENT_EXERCISE_DAYS = 28
 MAX_RECENT_EXERCISES = 12
-MAX_LAST_SESSION_EXERCISES = 6
+
 MAX_MEMORY_ITEMS = 50
 
 _WHO_FIELDS = (
@@ -54,19 +56,18 @@ _FREE_TEXT_FIELDS = {"current_goal", "long_term_goal", "equipment_access"}
 
 @dataclass(frozen=True)
 class PlayerCard:
-    """The rendered blocks; ``now_detail`` is the part trimmed first when over budget."""
+    """The rendered blocks, each one or a few short lines."""
 
     who: str
+    talk: str
     safety: str
     now: str
-    now_detail: str
     nutrition: str
     memory: str
 
-    def render(self, *, include_now_detail: bool = True) -> str:
-        now = self.now + (("\n" + self.now_detail) if include_now_detail and self.now_detail else "")
+    def render(self) -> str:
         return "\n".join(
-            [CARD_HEADER, self.who, self.safety, now, self.nutrition, self.memory]
+            [CARD_HEADER, self.who, self.talk, self.safety, self.now, self.nutrition, self.memory]
         )
 
 
@@ -94,6 +95,9 @@ def _who(ledger: Any) -> str:
     profile = _read_profile(ledger, ProfileArgs(sections=["Body", "Goals", "Training setup"]))
     fields = profile.get("profile") or {}
     parts = []
+    name = valid_preferred_name((ledger.get_assistant_memory() or {}).get("preferred_name"))
+    if name:
+        parts.append(f"name {quote(name, 80)} (use it the way a gym buddy would)")
     for key, label in _WHO_FIELDS:
         value = fields.get(key)
         if not _is_set(value):
@@ -138,32 +142,6 @@ def _safety(ledger: Any) -> str:
     return "Safety:\n" + "\n".join(lines)
 
 
-def _load_text(load: Any) -> str:
-    if load is None:
-        return ""
-    kind, value = getattr(load, "kind", None), getattr(load, "value", None)
-    if kind == "kg":
-        return f" @ {value:g} kg"
-    if kind == "pct_e1rm":
-        return f" @ {value:g}% e1RM"
-    if kind == "pct_of_first_group":
-        return f" @ {value:g}% of first set group"
-    return ""
-
-
-def _exercise_prescription(exercise: Any) -> str:
-    name = quote(exercise.exercise_name, 80)
-    groups = exercise.set_groups or []
-    if groups:
-        detail = " + ".join(
-            f"{group.sets}×{group.reps_min}-{group.reps_max} RIR {group.target_rir:g}{_load_text(group.load)}"
-            for group in groups
-        )
-    else:
-        detail = f"{exercise.target_sets}×{exercise.target_reps_min}-{exercise.target_reps_max}{_load_text(exercise.load)}"
-    return f"{name} {detail}"
-
-
 def _next_day(ledger: Any, program: Any) -> Any | None:
     """The day the Program tab offers next, from the ledger's program position."""
     position = ledger.get_program_position(program)
@@ -173,40 +151,29 @@ def _next_day(ledger: Any, program: Any) -> Any | None:
     )
 
 
-def _top_set(sets: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
-    weighted = [item for item in sets if item.get("kg") is not None]
-    if not weighted:
-        return sets[0] if sets else None
-    return max(weighted, key=lambda item: (item["kg"], item.get("reps") or 0))
+def _count(number: int, noun: str) -> str:
+    return f"{number} {noun}" + ("" if number == 1 else "s")
 
 
 def _last_session_line(ledger: Any, store: Any) -> str:
+    """A pointer to the last session; its sets come from get_workout_history."""
     history = _read_workout_history(ledger, WorkoutHistoryArgs(scope="last_session"), store)
     sessions = history.get("sessions") or []
     if history.get("status") != "ok" or not sessions:
         return "- last session: no sessions logged yet."
     session = sessions[0]
-    lifts = []
-    for exercise in (session.get("exercises") or [])[:MAX_LAST_SESSION_EXERCISES]:
-        sets = exercise.get("sets") or []
-        top = _top_set(sets)
-        if top is None:
-            continue
-        load = f"{top['kg']:g} kg × {top.get('reps')}" if top.get("kg") is not None else f"{top.get('reps')} reps"
-        lift = f"{quote(exercise.get('name'), 80)} {len(sets)} sets, top {load}"
-        previous = exercise.get("vs_previous") or {}
-        if previous.get("status") in {"improvement", "decline", "unchanged", "mixed"}:
-            lift += f" ({previous['status']} vs {previous.get('baseline')})"
-        lifts.append(lift)
-    lifts_text = "; ".join(lifts) if lifts else "no working sets"
+    exercise_count = len(session.get("exercises") or [])
     summary = ledger.get_latest_session_summary()
     prs = (
         int(summary.get("pr_count") or 0)
         if isinstance(summary, dict) and str(summary.get("session_date")) == str(session.get("date"))
         else 0
     )
-    pr_text = f" Personal records that session: {prs}." if prs else ""
-    return f"- last session: {session.get('date')} {quote(session.get('day'), 80)}: {lifts_text}.{pr_text}"
+    pr_text = f", {_count(prs, 'personal record')}" if prs else ""
+    return (
+        f"- last session: {session.get('date')} {quote(session.get('day'), 80)},"
+        f" {_count(exercise_count, 'exercise')}{pr_text}; get_workout_history has its sets."
+    )
 
 
 def _recent_exercises_line(ledger: Any, today: date) -> str:
@@ -223,7 +190,7 @@ def _recent_exercises_line(ledger: Any, today: date) -> str:
         return f"- exercises logged in the last {RECENT_EXERCISE_DAYS} days: none."
     ranked = sorted(counts, key=lambda key: (-len(counts[key]), names[key]))
     shown = [
-        f"{quote(names[key], 80)} ({len(counts[key])} sessions)" for key in ranked[:MAX_RECENT_EXERCISES]
+        f"{quote(names[key], 80)} ({_count(len(counts[key]), 'session')})" for key in ranked[:MAX_RECENT_EXERCISES]
     ]
     more = len(ranked) - len(shown)
     return (
@@ -250,10 +217,9 @@ def _status_line(ledger: Any, today: date) -> str | None:
     return ("- status: " + "; ".join(notes) + ".") if notes else None
 
 
-def _now(ledger: Any, store: Any, today: date) -> tuple[str, str]:
+def _now(ledger: Any, store: Any, today: date) -> str:
     program = ledger.get_active_program_view()
     lines = []
-    detail = ""
     if program is None:
         lines.append("Now: no program yet.")
     else:
@@ -263,16 +229,16 @@ def _now(ledger: Any, store: Any, today: date) -> tuple[str, str]:
         lines.append(f"Now: active program, split {split}, {program.weekly_frequency} days per week.")
         if day is not None:
             week = getattr(day, "week_order", 1)
-            lines.append(f"- next program day: {quote(day.day_name, 80)} (week {week}, day {day.day_order}).")
-            exercises = [_exercise_prescription(exercise) for exercise in day.exercises]
-            if exercises:
-                detail = "- next day exercises: " + "; ".join(exercises) + "."
+            lines.append(
+                f"- next program day: {quote(day.day_name, 80)} (week {week}, day {day.day_order}),"
+                f" {_count(len(day.exercises or []), 'exercise')}; get_active_program has its sets."
+            )
     lines.append(_last_session_line(ledger, store))
     lines.append(_recent_exercises_line(ledger, today))
     status = _status_line(ledger, today)
     if status:
         lines.append(status)
-    return "\n".join(lines), detail
+    return "\n".join(lines)
 
 
 def _nutrition(ledger: Any, today: date) -> str:
@@ -317,18 +283,20 @@ def _memory(ledger: Any) -> str:
 def build_player_card(ledger: Any, store: Any = None, *, today: date | None = None) -> PlayerCard:
     """Builds every block; a block that fails says it is unavailable instead of failing the turn."""
     day = today or player_local_date(ledger, ledger.ledger_id)
-    now, now_detail = _safe_block(
-        "now", lambda: _now(ledger, store, day),
-        ("Now: could not be loaded this turn; use the read tools.", ""),
-    )
+    tone_reader = getattr(ledger, "get_player_tone", None)
     return PlayerCard(
         who=_safe_block("who", lambda: _who(ledger), "Who: could not be loaded this turn."),
+        talk=_safe_block(
+            "talk", lambda: talk_line(tone_reader() if callable(tone_reader) else None), talk_line(None),
+        ),
         safety=_safe_block(
             "safety", lambda: _safety(ledger),
             "Safety: could not be loaded this turn; read the Limitations profile section before advising.",
         ),
-        now=now,
-        now_detail=now_detail,
+        now=_safe_block(
+            "now", lambda: _now(ledger, store, day),
+            "Now: could not be loaded this turn; use the read tools.",
+        ),
         nutrition=_safe_block(
             "nutrition", lambda: _nutrition(ledger, day),
             "Nutrition: could not be loaded this turn; use the Nutrition tools.",

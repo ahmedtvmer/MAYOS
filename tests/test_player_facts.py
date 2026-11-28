@@ -25,10 +25,10 @@ def test_v68_migration_adds_fact_tables_and_is_repeatable():
     MIGRATION_REGISTRY[67](conn)
 
     tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    assert {"player_facts", "player_fact_pending"} <= tables
+    assert {"player_facts", "player_fact_pending", "player_tone"} <= tables
     conn.execute("INSERT INTO player_facts VALUES ('f1', 'Works night shifts', 't', 't')")
     assert conn.execute("SELECT text FROM player_facts").fetchall() == [("Works night shifts",)]
-    assert len(PLAYER_FACTS_DDL) == 3
+    assert len(PLAYER_FACTS_DDL) == 4
 
 
 def test_fact_round_trip_and_limits(fresh_store):

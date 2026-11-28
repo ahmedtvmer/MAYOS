@@ -302,8 +302,8 @@ void main() {
       size: const Size(390, 844),
       fakeApi: fake,
     );
-    await _expectVisible(tester, 'Facts about you');
-    await tester.tap(find.text('Facts about you').first);
+    await _expectVisible(tester, 'What I know about you');
+    await tester.tap(find.text('What I know about you').first);
     await _pumpUntilFound(tester, find.text('Works night shifts'));
     await tester.tap(find.byTooltip('Edit fact'));
     await tester.pumpAndSettle();
@@ -315,6 +315,37 @@ void main() {
     await tester.tap(find.byTooltip('Delete fact'));
     await _pumpUntilFound(tester, find.text('No saved facts.'));
     expect(fake.playerFacts, isEmpty);
+  });
+
+  testWidgets('Learned tone shows in Settings and can be changed and cleared (#899)',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = FakeMayosApi()
+      ..issuedToken = 'token-alice'
+      ..currentUsername = 'alice'
+      ..playerTone = <String, dynamic>{'dialect': 'egyptian', 'register': 'street'};
+    await _pumpApp(
+      tester,
+      mode: AppMode.player,
+      size: const Size(390, 844),
+      fakeApi: fake,
+    );
+    await _expectVisible(tester, 'What I know about you');
+    await tester.tap(find.text('What I know about you').first);
+    await _pumpUntilFound(tester, find.text('Egyptian Arabic · Street-casual (يسطا، يا باشا)'));
+
+    await tester.tap(find.byKey(const Key('player-tone-change')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('player-tone-register')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Formal').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('player-tone-save')));
+    await _pumpUntilFound(tester, find.text('Egyptian Arabic · Formal'));
+    expect(fake.playerTone, <String, dynamic>{'dialect': 'egyptian', 'register': 'formal'});
+
+    await tester.tap(find.byKey(const Key('player-tone-clear')));
+    await _pumpUntilFound(tester, find.text('Not learned yet.'));
+    expect(fake.playerTone, <String, dynamic>{'dialect': null, 'register': null});
   });
 
   testWidgets('Assistant preference write completion after disposal is safe',

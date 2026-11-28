@@ -3745,6 +3745,37 @@ class ApiClient {
     );
   }
 
+  /// How the assistant talks to the Player: `dialect` and `register`, each null until learned (#899).
+  Future<Map<String, dynamic>> playerTone() async {
+    final response = await _send(() => _dio.get<dynamic>('/chat/tone'));
+    return _playerToneBody(response.data);
+  }
+
+  Future<Map<String, dynamic>> updatePlayerTone({String? dialect, String? register}) async {
+    final response = await _send(
+      () => _dio.put<dynamic>(
+        '/chat/tone',
+        data: <String, dynamic>{'dialect': dialect, 'register': register},
+      ),
+    );
+    return _playerToneBody(response.data);
+  }
+
+  Future<void> clearPlayerTone() async {
+    await _send(() => _dio.delete<dynamic>('/chat/tone'));
+  }
+
+  Map<String, dynamic> _playerToneBody(dynamic body) {
+    if (body is! Map<String, dynamic>) {
+      const String message = 'The service returned invalid tone data.';
+      throw ApiException(
+        message,
+        failureMessage: _invalidServiceDataFailure(message),
+      );
+    }
+    return body;
+  }
+
   /// Streams one player-assistant turn as decoded SSE events.
   ///
   /// Tokens arrive incrementally via [ChatToken]; the final [ChatDone] reports

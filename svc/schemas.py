@@ -2302,6 +2302,17 @@ class PlayerFactOut(BaseModel):
     updated_at: str
 
 
+class PlayerToneIn(BaseModel):
+    """How the Player wants the assistant to talk (#899); None leaves that part to chat."""
+
+    dialect: Literal["egyptian", "msa", "franco", "english"] | None = None
+    register: Literal["street", "friendly", "formal"] | None = None
+
+
+class PlayerToneOut(PlayerToneIn):
+    pass
+
+
 class ChatMessageOut(BaseModel):
     response_content: str
     program_updated: bool

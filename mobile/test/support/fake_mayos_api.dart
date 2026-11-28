@@ -513,6 +513,7 @@ class FakeMayosApi {
       <Map<String, dynamic>>[];
   int assistantPreferenceWriteFailuresRemaining = 0;
   final List<Map<String, dynamic>> playerFacts = <Map<String, dynamic>>[];
+  Map<String, dynamic> playerTone = <String, dynamic>{'dialect': null, 'register': null};
   int _chatSeq = 0;
   // When true, chat reads/sends fail as a dropped connection (offline).
   bool chatOffline = false;
@@ -737,6 +738,21 @@ class FakeMayosApi {
     }
     if (path.startsWith('/chat/facts')) {
       return _playerFacts(request);
+    }
+    if (path == '/chat/tone') {
+      if (!_authorized(request)) {
+        return const FakeResponse(401, <String, dynamic>{'detail': 'Unauthorized'});
+      }
+      if (request.method == 'PUT') {
+        playerTone = <String, dynamic>{
+          'dialect': request.body['dialect'],
+          'register': request.body['register'],
+        };
+      } else if (request.method == 'DELETE') {
+        playerTone = <String, dynamic>{'dialect': null, 'register': null};
+        return const FakeResponse(204, null);
+      }
+      return FakeResponse(200, playerTone);
     }
     if (path == '/chat/program-edit-previews/decision') {
       return FakeResponse(200, <String, dynamic>{

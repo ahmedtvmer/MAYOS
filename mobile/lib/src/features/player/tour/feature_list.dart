@@ -65,10 +65,10 @@ List<String> validateFeatureEntries(
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
     id: 'player_facts',
-    titleEn: 'The assistant remembers what you confirm',
-    sentenceEn: 'Tell the assistant something lasting, like your work shifts, and it asks before saving it; see, edit or delete saved facts in Settings.',
-    titleAr: 'المساعد يفتكر اللي بتأكده',
-    sentenceAr: 'قول للمساعد معلومة ثابتة عنك، زي مواعيد شغلك، وهو هيسألك قبل ما يحفظها؛ وتقدر تشوف المعلومات المحفوظة وتعدّلها أو تمسحها من الإعدادات.',
+    titleEn: 'Your assistant talks like a gym buddy',
+    sentenceEn: 'It talks the way you write, uses your name and asks before remembering something lasting, like your work shifts; see or change both in Settings.',
+    titleAr: 'المساعد بقى بيكلمك زي صاحبك في الجيم',
+    sentenceAr: 'بيكلمك بنفس طريقتك، وبيناديك باسمك، وبيسألك قبل ما يفتكر معلومة ثابتة عنك زي مواعيد شغلك؛ وتقدر تشوف ده وتغيّره من الإعدادات.',
     target: 'player_facts',
     location: TourRouteLocation(settingsPath),
     release: 12,

@@ -140,15 +140,24 @@ class _AssistantPreferencesScreenState
     }
     final List<Map<String, dynamic>> preferences =
         snapshot.data ?? <Map<String, dynamic>>[];
+    if (_facts) return _preferenceList(preferences);
     return preferences.isEmpty
-        ? Center(child: Text(_facts ? _copy.noPlayerFacts : _copy.noAssistantPreferences))
+        ? Center(child: Text(_copy.noAssistantPreferences))
         : _preferenceList(preferences);
   }
 
   Widget _preferenceList(List<Map<String, dynamic>> preferences) => ListView(
         padding: const EdgeInsets.all(16),
         children: <Widget>[
+          if (_facts) ...<Widget>[
+            const _PlayerToneCard(),
+            const SizedBox(height: 16),
+          ],
           Text(_facts ? _copy.playerFactsLead : _copy.assistantPreferencesLead),
+          if (_facts && preferences.isEmpty) ...<Widget>[
+            const SizedBox(height: 12),
+            Text(_copy.noPlayerFacts),
+          ],
           if (_writeFailure != null) ...<Widget>[
             const SizedBox(height: 8),
             Text(
@@ -181,6 +190,198 @@ class _AssistantPreferencesScreenState
             ],
           ),
         ),
+      );
+}
+
+/// How the assistant talks to the Player, learned from chat (#899); fixed choices only.
+class _PlayerToneCard extends ConsumerStatefulWidget {
+  const _PlayerToneCard();
+
+  @override
+  ConsumerState<_PlayerToneCard> createState() => _PlayerToneCardState();
+}
+
+class _PlayerToneCardState extends ConsumerState<_PlayerToneCard> {
+  static const List<String> _dialects = <String>['egyptian', 'msa', 'franco', 'english'];
+  static const List<String> _registers = <String>['street', 'friendly', 'formal'];
+
+  late Future<Map<String, dynamic>> _tone =
+      ref.read(apiClientProvider).playerTone();
+  bool _writing = false;
+  FailureMessage? _failure;
+
+  SettingsCopy get _copy => SettingsCopy(ref.read(displayLanguageProvider));
+
+  Future<void> _write(Future<Map<String, dynamic>> Function(ApiClient api) action) async {
+    if (_writing) return;
+    setState(() {
+      _writing = true;
+      _failure = null;
+    });
+    try {
+      final Map<String, dynamic> tone = await action(ref.read(apiClientProvider));
+      if (!mounted) return;
+      setState(() => _tone = Future<Map<String, dynamic>>.value(tone));
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _failure = apiFailureMessage(error));
+    } finally {
+      if (mounted) setState(() => _writing = false);
+    }
+  }
+
+  Future<void> _change(Map<String, dynamic> tone) async {
+    final ({String? dialect, String? register})? chosen =
+        await showDialog<({String? dialect, String? register})>(
+      context: context,
+      builder: (BuildContext context) => _PlayerToneDialog(
+        copy: _copy,
+        dialects: _dialects,
+        registers: _registers,
+        dialect: tone['dialect'] as String?,
+        register: tone['register'] as String?,
+      ),
+    );
+    if (chosen == null) return;
+    await _write((ApiClient api) =>
+        api.updatePlayerTone(dialect: chosen.dialect, register: chosen.register));
+  }
+
+  String _describe(Map<String, dynamic> tone) {
+    final String? dialect = tone['dialect'] as String?;
+    final String? register = tone['register'] as String?;
+    if (dialect == null && register == null) return _copy.playerToneNotLearned;
+    return <String>[
+      if (dialect != null) _copy.playerToneDialect(dialect),
+      if (register != null) _copy.playerToneRegisterLabel(register),
+    ].join(' · ');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.watch(displayLanguageProvider);
+    return FutureBuilder<Map<String, dynamic>>(
+      future: _tone,
+      builder: (BuildContext context, AsyncSnapshot<Map<String, dynamic>> snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const LinearProgressIndicator();
+        }
+        if (snapshot.hasError) return Text(_copy.playerToneLoadFailed);
+        final Map<String, dynamic> tone = snapshot.data ?? <String, dynamic>{};
+        return Card(
+          key: const Key('player-tone-card'),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(_copy.playerTone, style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 4),
+                Text(_copy.playerToneLead),
+                const SizedBox(height: 8),
+                Text(_describe(tone), key: const Key('player-tone-value')),
+                if (_failure != null)
+                  Text(
+                    displayCopyOf(context).failureMessage(_failure!),
+                    key: const Key('player-tone-error'),
+                  ),
+                Wrap(
+                  spacing: 8,
+                  children: <Widget>[
+                    TextButton(
+                      key: const Key('player-tone-change'),
+                      onPressed: _writing ? null : () => _change(tone),
+                      child: Text(_copy.changePlayerTone),
+                    ),
+                    TextButton(
+                      key: const Key('player-tone-clear'),
+                      onPressed: _writing ||
+                              (tone['dialect'] == null && tone['register'] == null)
+                          ? null
+                          : () => _write((ApiClient api) async {
+                                await api.clearPlayerTone();
+                                return <String, dynamic>{'dialect': null, 'register': null};
+                              }),
+                      child: Text(_copy.clearPlayerTone),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _PlayerToneDialog extends StatefulWidget {
+  const _PlayerToneDialog({
+    required this.copy,
+    required this.dialects,
+    required this.registers,
+    required this.dialect,
+    required this.register,
+  });
+
+  final SettingsCopy copy;
+  final List<String> dialects;
+  final List<String> registers;
+  final String? dialect;
+  final String? register;
+
+  @override
+  State<_PlayerToneDialog> createState() => _PlayerToneDialogState();
+}
+
+class _PlayerToneDialogState extends State<_PlayerToneDialog> {
+  late String? _dialect = widget.dialect;
+  late String? _register = widget.register;
+
+  List<DropdownMenuItem<String?>> _items(List<String> values, String Function(String) label) =>
+      <DropdownMenuItem<String?>>[
+        DropdownMenuItem<String?>(child: Text(widget.copy.playerToneFromChat)),
+        for (final String value in values)
+          DropdownMenuItem<String?>(value: value, child: Text(label(value))),
+      ];
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(widget.copy.playerTone),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            DropdownButtonFormField<String?>(
+              key: const Key('player-tone-dialect'),
+              initialValue: _dialect,
+              isExpanded: true,
+              decoration: InputDecoration(labelText: widget.copy.playerToneLanguage),
+              items: _items(widget.dialects, widget.copy.playerToneDialect),
+              onChanged: (String? value) => setState(() => _dialect = value),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String?>(
+              key: const Key('player-tone-register'),
+              initialValue: _register,
+              isExpanded: true,
+              decoration: InputDecoration(labelText: widget.copy.playerToneRegister),
+              items: _items(widget.registers, widget.copy.playerToneRegisterLabel),
+              onChanged: (String? value) => setState(() => _register = value),
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(widget.copy.cancel),
+          ),
+          FilledButton(
+            key: const Key('player-tone-save'),
+            onPressed: () => Navigator.of(context)
+                .pop((dialect: _dialect, register: _register)),
+            child: Text(widget.copy.savePlayerTone),
+          ),
+        ],
       );
 }
 

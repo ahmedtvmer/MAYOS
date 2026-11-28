@@ -94,6 +94,11 @@ Your training record is stored privately for your account and includes:
 - **Facts about you** that you confirmed in chat (for example your work
   shifts). They are saved only after you say yes, and you can edit or delete
   them in Settings. Deleting your chat history keeps them.
+- **How you talk in chat**: the language (Egyptian Arabic, formal Arabic,
+  Franco or English) and the tone (street-casual, friendly or formal) that
+  MAYOS learns from your chat messages so the assistant can talk the same way.
+  Only these fixed choices are saved, never your words. You can change or clear
+  them in Settings. Deleting your chat history keeps them.
 - **Offline workout drafts** held on your device until they sync.
 
 Nutrition data can reveal health information. This includes health-screening
@@ -265,9 +270,10 @@ configured, the following is sent to it:
 - **Assistant chat**: your message, the last 10 chat messages (excluding
   session pointers), your preferred name if set, your Assistant style and
   custom instructions, and a short **Player card** that MAYOS builds from your
-  Player ledger on every turn: your age, sex, training age, goals, equipment and
-  training days; your active injuries, Exercise clearances and Movement
-  restrictions; your active program's next day, your last session and the
+  Player ledger on every turn: your preferred name, age, sex, training age,
+  goals, equipment and training days; how you talk in chat; your active
+  injuries, Exercise clearances and Movement restrictions; your active program's
+  split and next day name, the date and day name of your last session, the
   exercises you logged in the last 28 days, any training pause or deload; today's
   Nutrition targets and Food log totals; and your saved Assistant preferences
   and the facts about you that you confirmed in chat. If relevant, the assistant

@@ -469,6 +469,52 @@ class LedgerChatMixin:
         self.conn.execute("DELETE FROM player_fact_pending WHERE id = 1")
         self._commit_ledger()
 
+    _TONE_STATE_COLUMNS = (
+        "dialect", "dialect_candidate", "dialect_count",
+        "register", "register_candidate", "register_count", "quiet_count",
+    )
+
+    def get_player_tone_state(self) -> dict[str, Any]:
+        """The saved tone plus the streak counters (#899); empty when nothing is learned."""
+        row = self.conn.execute(
+            f"SELECT {', '.join(self._TONE_STATE_COLUMNS)} FROM player_tone WHERE id = 1"
+        ).fetchone()
+        if row is None:
+            return {column: (0 if column.endswith("_count") else None) for column in self._TONE_STATE_COLUMNS}
+        return dict(zip(self._TONE_STATE_COLUMNS, tuple(row)))
+
+    def save_player_tone_state(self, state: dict[str, Any]) -> None:
+        values = [
+            int(state.get(column) or 0) if column.endswith("_count") else state.get(column)
+            for column in self._TONE_STATE_COLUMNS
+        ]
+        self.conn.execute(
+            f"INSERT INTO player_tone (id, {', '.join(self._TONE_STATE_COLUMNS)}, updated_at)"
+            f" VALUES (1, {', '.join('?' for _ in self._TONE_STATE_COLUMNS)}, ?)"
+            " ON CONFLICT(id) DO UPDATE SET "
+            + ", ".join(f"{column} = excluded.{column}" for column in self._TONE_STATE_COLUMNS)
+            + ", updated_at = excluded.updated_at",
+            (*values, datetime.now(UTC).isoformat()),
+        )
+        self._commit_ledger()
+
+    def get_player_tone(self) -> dict[str, Any]:
+        state = self.get_player_tone_state()
+        return {"dialect": state["dialect"], "register": state["register"]}
+
+    def set_player_tone(self, dialect: str | None, register: str | None) -> dict[str, Any]:
+        """The Player's own choice in Settings; it resets the streaks."""
+        from agent.player_tone import DIALECTS, REGISTERS
+
+        if dialect not in (None, *DIALECTS) or register not in (None, *REGISTERS):
+            raise ValueError("Unsupported tone")
+        self.save_player_tone_state({"dialect": dialect, "register": register})
+        return self.get_player_tone()
+
+    def clear_player_tone(self) -> None:
+        self.conn.execute("DELETE FROM player_tone WHERE id = 1")
+        self._commit_ledger()
+
     def closest_assistant_preference(self, query: str) -> dict[str, Any] | None:
         preferences = self.list_assistant_preferences()
         if not preferences:

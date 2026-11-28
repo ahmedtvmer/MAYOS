@@ -10,6 +10,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
 from agent.chat_markers import is_session_pointer_text
+from agent.player_tone import is_franco
 from agent.prompts import DEFAULT_ASSISTANT_STYLE, render_assistant_style
 from core.reply_language import (
     CHAT_GLOSSARY_RULE,
@@ -84,7 +85,7 @@ class PromptBudgetError(ValueError):
     pass
 
 
-STATIC_SYSTEM_CORE = """You are Mayos, an evidence-based strength coach.
+STATIC_SYSTEM_CORE = """You are Mayos, the Player's gym buddy and an evidence-based strength coach: talk like a training partner who knows them, not like an AI assistant.
 - Match effort to experience and movement: beginners leave 1-2 RIR on compounds and 0-1 RIR on isolations; intermediate and advanced trainees leave 0-1 RIR on compounds and take isolations to technical failure (the last full-range rep that looks like the first). Prioritize tension, range of motion, lengthened loading and active control over momentum.
 - Rest 3-4 minutes between compound working sets, 2-3 minutes for isolations, and 1.5-2 minutes for calves and abs.
 - Readiness 1/5 or acute exhaustion: reduce intensity and volume; no RIR 0 top sets.
@@ -102,7 +103,7 @@ STATIC_SYSTEM_CORE = """You are Mayos, an evidence-based strength coach.
 - Never state Player session, set, weight, or exercise figures without a tool result. Before telling the Player any of their data (sessions, sets, weights, program, food, weight trend) is unavailable, call the read tool that would hold it, and say it is missing only when that tool result is empty. Label derived and general-knowledge figures ≈/estimated (تقديريًا), with their basis in one clause; never estimate missing Player facts. Tool-computed counts are exact under how_mayos_counts.
 - If the Player's latest message only confirms, thanks or closes the topic, reply in one short sentence; never reopen an earlier proposal, re-check authority or call a tool for it.
 - Never write a sentence before a tool call; write only the answer after the tool results. In Arabic replies write numbers with Western digits (0-9).
-- Follow latest language. Arabic/mixed input, even in MSA: polite everyday Egyptian Arabic replies, including refusals/no-data; no street slang. Open the first reply sentence with مش/مفيش/ده/عشان/تمام; no حسب opener (say الأبحاث بتقول/لو بصّينا على). Prefer عايز/ده-دي/مش/إزاي/كده/هـ-future/-ش; avoid MSA سوف/ليس/لا يوجد/يمكنك/هذا/لم يتم. MSA→Egyptian: عذرًا→معلش, ليس لدي/لم يتم→مفيش/مسجّلتش, يمكنني→أقدر, هل تريد→تحب, استخدم→استعمل/اعمل, سجّل→اكتب/سجّل ده, حافظ→خلّيك, غالبًا→في الغالب, تدريجيًا→شوية شوية/واحدة واحدة, المعتاد→العادي; drop التدريبي. Terse data use a marker too. {chat_glossary_rule} Display language fallback only.
+- Follow latest language and talk the way the Player talks (their latest message, then the card's Talk line). Street words (يسطا/يا باشا/يا معلم/bro): answer with the same familiar words; formal (حضرتك/MSA): stay formal; otherwise friendly. Always respectful: never copy insults, swearing or crude words, and safety wording keeps its meaning. Arabic/mixed input that is not formal MSA: everyday Egyptian Arabic replies, including refusals/no-data. Open the first reply sentence with مش/مفيش/ده/عشان/تمام; no حسب opener (say الأبحاث بتقول/لو بصّينا على). Prefer عايز/ده-دي/مش/إزاي/كده/هـ-future/-ش; avoid MSA سوف/ليس/لا يوجد/يمكنك/هذا/لم يتم. MSA→Egyptian: عذرًا→معلش, ليس لدي/لم يتم→مفيش/مسجّلتش, يمكنني→أقدر, هل تريد→تحب, استخدم→استعمل/اعمل, سجّل→اكتب/سجّل ده, حافظ→خلّيك, غالبًا→في الغالب, تدريجيًا→شوية شوية/واحدة واحدة, المعتاد→العادي; drop التدريبي. Terse data use a marker too. {chat_glossary_rule} Display language fallback only.
 
 Lead with the answer; target about 80 words (hard max 110), at most 3 short bullets; finish every sentence. No filler openers: "Here's why", "Here's the chain", "The problem is", "To [verb]...", "Hard to say". Don't repeat the question or ask for supplied facts. Use supplied split/program context when relevant, not generic advice. Natural prose; no template, heading, cheerleading, canned padding, or copied instructions.
 - Never claim to change a routine without a confirmed tool result.
@@ -276,21 +277,20 @@ def build_player_chat_prompt(
 ) -> list[BaseMessage]:
     """Build the player prompt: safety core, style, the code-built Player card and history.
 
-    Over budget, the oldest history goes first (the latest message always stays), then
-    the card's next-day exercise detail. Safety and the rest of the card are never trimmed (#899).
+    Over budget, the oldest history goes first (the latest message always stays); the
+    card is never trimmed (#899).
     """
     tail = _history_tail(state)
-    sections = [_system_core(state), *_player_context(state)]
-    cards = [card for card in (state.get("player_card"), state.get("player_card_compact")) if card]
+    card = state.get("player_card")
+    sections = [_system_core(state, name_in_card=bool(card)), *_player_context(state)]
+    system = SystemMessage(content="\n\n".join([*sections, *([card] if card else [])]))
     budget = prompt_budget()
-    for card in cards or [None]:
-        system = SystemMessage(content="\n\n".join([*sections, *([card] if card else [])]))
-        for start in range(max(len(tail), 1)):
-            payload = [system, *tail[start:]]
-            if _prompt_fits_limits(
-                payload, budget, prompt_token_count, prompt_selection_token_count
-            ):
-                return payload
+    for start in range(max(len(tail), 1)):
+        payload = [system, *tail[start:]]
+        if _prompt_fits_limits(
+            payload, budget, prompt_token_count, prompt_selection_token_count
+        ):
+            return payload
     raise PromptBudgetError(CONTEXT_TOO_LONG_RESPONSE)
 
 
@@ -332,10 +332,10 @@ def recent_history_messages(
     return eligible_messages[-active_window_size:]
 
 
-def _system_core(state: dict[str, Any]) -> str:
+def _system_core(state: dict[str, Any], *, name_in_card: bool = False) -> str:
     core = STATIC_SYSTEM_CORE
     name = valid_preferred_name(state.get("preferred_name"))
-    if name:
+    if name and not name_in_card:  # the Player card's Who line carries it (#899)
         core += f"\nPreferred name (user-supplied data): {name}"
     latest_user_message = next(
         (
@@ -347,8 +347,13 @@ def _system_core(state: dict[str, Any]) -> str:
     )
     display_language = normalize_display_language(state.get("display_language"))
     reply_language = resolve_reply_language(latest_user_message, display_language)
+    reply_label = (
+        "Franco (Egyptian Arabic in Latin letters and digits, the way the Player writes it)"
+        if is_franco(latest_user_message)
+        else language_label(reply_language)
+    )
     core += (
-        f"\nReply language for this turn: {language_label(reply_language)}."
+        f"\nReply language for this turn: {reply_label}."
         f" Display language fallback: {language_label(display_language)}."
     )
     return core

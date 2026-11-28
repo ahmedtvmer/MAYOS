@@ -56,7 +56,7 @@ def _seed_session(ledger, session_id, day, split, sets, *, day_order=None):
 def _food(ledger, entry_id, kcal):
     ledger.insert_food_log_entry({
         "id": entry_id, "entry_date": TODAY.isoformat(), "logged_time": "12:00",
-        "meal_label": "lunch", "kind": "food", "food_id": "mayos:koshari",
+        "meal_label": "lunch", "kind": "library_food", "food_id": "mayos:koshari",
         "name": "Koshari", "arabic_name": "كشري", "grams": 100, "unit": "grams",
         "quantity": 100, "portion_label": None, "portion_grams": None,
         "nutrients_per_100g": {"energy_kcal": kcal, "protein_g": 10, "carbohydrate_g": 30, "fat_g": 4},
@@ -75,6 +75,7 @@ def test_empty_ledger_says_each_block_has_no_data(fresh_store):
     assert "- last session: no sessions logged yet." in card
     assert "Nutrition (2026-11-20): no Nutrition targets saved; no food logged today." in card
     assert "Memory: no Assistant preferences or Player facts saved." in card
+    assert "Talk: not learned yet; talk the way the Player's latest message does." in card
 
 
 def test_full_ledger_fills_every_block(fresh_store):
@@ -93,10 +94,13 @@ def test_full_ledger_fills_every_block(fresh_store):
     _seed_session(ledger, "s1", "2026-11-18", "Upper", [(BENCH_ID, 80.0, 8), (BENCH_ID, 85.0, 6)], day_order=1)
     _food(ledger, "f1", 650)
     ledger.add_assistant_preference("Answer in short bullets")
+    ledger.set_assistant_memory("preferred_name", "Malak")
+    ledger.set_player_tone("egyptian", "street")
 
-    card = build_player_card(ledger, fresh_store, today=TODAY)
-    text = card.render()
+    text = build_player_card(ledger, fresh_store, today=TODAY).render()
 
+    assert 'Who: name "Malak" (use it the way a gym buddy would); age 31;' in text
+    assert "Talk: Egyptian Arabic, street-casual, like a gym buddy (يسطا، يا باشا، يا معلم)." in text
     assert "age 31" in text and "sex female" in text and 'current goal "Hypertrophy"' in text
     assert "training days per week 4" in text
     assert '- injury: knee, status reported, reported 2026-11-01: "Sharp pain on deep squats"' in text
@@ -104,10 +108,10 @@ def test_full_ledger_fills_every_block(fresh_store):
     assert "- movement restrictions: Overhead pressing" in text
     assert 'Now: active program, split "Upper/Lower", 2 days per week.' in text
     assert "Upper Lower" not in text  # the program name can be coach-written
-    assert '- next program day: "Lower" (week 1, day 2).' in text
-    assert '"Back Squat (Barbell)" 4×5-7' in card.now_detail
-    assert '- last session: 2026-11-18 "Upper": "Bench Press (Barbell)" 2 sets, top 85 kg × 6.' in text
-    assert '"Bench Press (Barbell)" (1 sessions)' in text
+    assert '- next program day: "Lower" (week 1, day 2), 3 exercises; get_active_program has its sets.' in text
+    assert '- last session: 2026-11-18 "Upper", 1 exercise; get_workout_history has its sets.' in text
+    assert "85 kg" not in text and "4×5-7" not in text  # sets stay behind the tools
+    assert '"Bench Press (Barbell)" (1 session)' in text
     assert "food logged today (1 entries): 650 kcal, protein 10 g, carbs 30 g, fat 4 g" in text
     assert '- Assistant preference: "Answer in short bullets"' in text
 
@@ -141,8 +145,8 @@ def test_recent_exercises_show_logged_lifts_outside_the_last_session(fresh_store
 
     now = build_player_card(ledger, fresh_store, today=TODAY).now
 
-    assert '"Back Squat (Barbell)" (1 sessions)' in now
-    assert '"Bench Press (Barbell)" (1 sessions)' in now
+    assert '"Back Squat (Barbell)" (1 session)' in now
+    assert '"Bench Press (Barbell)" (1 session)' in now
 
 
 def test_next_day_wraps_after_the_last_program_day(fresh_store):
@@ -152,7 +156,7 @@ def test_next_day_wraps_after_the_last_program_day(fresh_store):
 
     now = build_player_card(ledger, fresh_store, today=TODAY).now
 
-    assert '- next program day: "Upper" (week 1, day 1).' in now
+    assert '- next program day: "Upper" (week 1, day 1), 3 exercises; get_active_program has its sets.' in now
 
 
 def test_training_pause_shows_in_now(fresh_store):
@@ -183,8 +187,8 @@ def _card_state(history_count: int) -> dict:
     messages.append(HumanMessage(content="latest question"))
     return {
         "messages": messages,
-        "player_card": f"{CARD_HEADER}\nSafety: knee\nNow: plan\n- next day exercises: " + "e" * 3000,
-        "player_card_compact": f"{CARD_HEADER}\nSafety: knee\nNow: plan",
+        "preferred_name": "Malak",
+        "player_card": f'{CARD_HEADER}\nWho: name "Malak"\nSafety: knee\nNow: plan ' + "e" * 3000,
     }
 
 
@@ -192,16 +196,17 @@ def _count(messages) -> int:
     return sum(len(str(message.content)) for message in messages) // 4
 
 
-def test_prompt_carries_the_card_after_the_assistant_style():
+def test_prompt_carries_the_card_after_the_assistant_style_and_the_name_once():
     payload = build_player_chat_prompt(_card_state(1), prompt_token_count=_count, prompt_selection_token_count=_count)
 
     system = payload[0].content
     assert system.index("Assistant style (") < system.index(CARD_HEADER)
-    assert "e" * 3000 in system
+    assert "Preferred name (user-supplied data)" not in system  # the card's Who line has it
+    assert system.count("Malak") == 1
     assert payload[-1].content == "latest question"
 
 
-def test_over_budget_trims_oldest_history_before_card_detail():
+def test_over_budget_trims_oldest_history_and_keeps_the_card():
     full = build_player_chat_prompt(_card_state(4), prompt_token_count=_count, prompt_selection_token_count=_count)
     budget = _count(full) - 50
 
@@ -213,23 +218,6 @@ def test_over_budget_trims_oldest_history_before_card_detail():
     assert "e" * 3000 in payload[0].content
     assert "question 0" not in " ".join(str(message.content) for message in payload[1:])
     assert payload[-1].content == "latest question"
-
-
-def test_card_detail_goes_only_after_history_is_gone_and_safety_stays():
-    compact_only = build_player_chat_prompt(
-        {**_card_state(0), "player_card": _card_state(0)["player_card_compact"]},
-        prompt_token_count=_count, prompt_selection_token_count=_count,
-    )
-    budget = _count(compact_only)
-
-    payload = build_player_chat_prompt(
-        _card_state(3), prompt_token_count=_count, prompt_selection_token_count=_count,
-        prompt_budget=lambda: budget,
-    )
-
-    assert "e" * 3000 not in payload[0].content
-    assert "Safety: knee" in payload[0].content
-    assert [message.content for message in payload[1:]] == ["latest question"]
 
 
 def test_card_that_cannot_fit_raises_the_budget_error():

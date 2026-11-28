@@ -2798,8 +2798,9 @@ def test_unresolved_history_reads_keep_the_hosted_fallback_without_injected_comp
     assert len(model.calls) == 1
     prompt = _last_rendered(model)
     assert "baseline=" not in prompt
-    # The Player card's last-session line carries the session (ADR 123); no comparison is injected.
-    assert '- last session: 2026-09-24' in prompt
+    # The Player card points at the last session (ADR 123); its sets and no comparison are injected.
+    assert "1 exercise; get_workout_history has its sets." in prompt
+    assert "100 kg" not in prompt
 
 
 def test_all_exercises_followup_reaches_model_without_injected_comparison(api, monkeypatch):
