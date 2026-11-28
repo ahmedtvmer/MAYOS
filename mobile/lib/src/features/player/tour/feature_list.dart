@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 11;
+const int currentFeatureRelease = 12;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -63,6 +63,17 @@ List<String> validateFeatureEntries(
 }
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
+  FeatureEntry(
+    id: 'player_facts',
+    titleEn: 'The assistant remembers what you confirm',
+    sentenceEn: 'Tell the assistant something lasting, like your work shifts, and it asks before saving it; see, edit or delete saved facts in Settings.',
+    titleAr: 'المساعد يفتكر اللي بتأكده',
+    sentenceAr: 'قول للمساعد معلومة ثابتة عنك، زي مواعيد شغلك، وهو هيسألك قبل ما يحفظها؛ وتقدر تشوف المعلومات المحفوظة وتعدّلها أو تمسحها من الإعدادات.',
+    target: 'player_facts',
+    location: TourRouteLocation(settingsPath),
+    release: 12,
+    audience: 'lifter',
+  ),
   FeatureEntry(
     id: 'new_look',
     titleEn: 'A new look',

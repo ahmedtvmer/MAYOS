@@ -725,6 +725,29 @@ void main() {
     expect(find.text('Yes, keep them out'), findsOneWidget);
   });
 
+  testWidgets('Player fact offer sends yes with its offer id (#899)',
+      (tester) async {
+    const String offerId = '0b5a6c1e-2f3d-4e5f-8a9b-0c1d2e3f4a5b';
+    final FakeMayosApi fake = _fakePlayer('alice')
+      ..chatReplyChunks = <String>[
+        'Train before your shift.\n\nShould I remember this about you? “Works night shifts”. Reply yes or no.\n<!--fact-offer:$offerId-->',
+      ];
+    await _pumpChat(tester, fake, store: InMemoryChatCacheStore(), scopeKey: UniqueKey());
+    await _acceptDisclosure(tester);
+    await tester.enterText(find.byKey(const Key('chat_composer')), 'I work night shifts');
+    await tester.tap(find.byKey(const Key('chat_send')));
+    await _pumpUntilFound(tester, find.byKey(const Key('chat_confirm_player_fact')));
+    expect(find.byKey(const Key('chat_decline_player_fact')), findsOneWidget);
+    expect(find.text('Yes, remember it'), findsOneWidget);
+    fake.chatReplyChunks = <String>['Saved: “Works night shifts”. You can edit or delete it in Settings.'];
+    await tester.tap(find.byKey(const Key('chat_confirm_player_fact')));
+    await _pumpUntilFound(tester, find.textContaining('You can edit or delete it in Settings.'));
+    expect(
+      fake.chatHistory.any((Map<String, dynamic> row) => row['content'] == 'yes $offerId'),
+      isTrue,
+    );
+  });
+
   testWidgets('refusal action opens a prefilled request form for confirmation',
       (tester) async {
     const String question = 'swap bench press for dumbbell press';

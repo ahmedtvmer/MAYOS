@@ -91,6 +91,9 @@ Your training record is stored privately for your account and includes:
   retain deleted rows for up to 30 days.
 - Your **training schedule** and any schedule pauses.
 - Your **assistant chat** (your messages and the assistant's replies).
+- **Facts about you** that you confirmed in chat (for example your work
+  shifts). They are saved only after you say yes, and you can edit or delete
+  them in Settings. Deleting your chat history keeps them.
 - **Offline workout drafts** held on your device until they sync.
 
 Nutrition data can reveal health information. This includes health-screening
@@ -260,16 +263,20 @@ DeepInfra by default, configured by the operator). When a hosted provider is
 configured, the following is sent to it:
 
 - **Assistant chat**: your message, the last 10 chat messages (excluding
-  session pointers), your preferred name if set, and your Assistant style and
-  custom instructions. If relevant, the assistant can retrieve saved Assistant
-  preferences and selected profile, training-history, active-program, or
-  body-weight trend details, Nutrition targets and adherence, or one recent
-  Food log day from your Player ledger and send those results to the hosted
-  model. A Food log lookup covers one day within the last 14 Player-local days,
-  including today, and can include Personal food names, amounts, meal labels,
-  logged times, nutrient values and daily totals. Health-screening answers are
-  not included. These facts are retrieved only when relevant; they are not
-  injected into every turn. It does **not**
+  session pointers), your preferred name if set, your Assistant style and
+  custom instructions, and a short **Player card** that MAYOS builds from your
+  Player ledger on every turn: your age, sex, training age, goals, equipment and
+  training days; your active injuries, Exercise clearances and Movement
+  restrictions; your active program's next day, your last session and the
+  exercises you logged in the last 28 days, any training pause or deload; today's
+  Nutrition targets and Food log totals; and your saved Assistant preferences
+  and the facts about you that you confirmed in chat. If relevant, the assistant
+  can also retrieve more profile, training-history, active-program or body-weight
+  trend details, Nutrition targets and adherence, or one recent Food log day and
+  send those results to the hosted model. A Food log lookup covers one day within
+  the last 14 Player-local days, including today, and can include Personal food
+  names, amounts, meal labels, logged times, nutrient values and daily totals.
+  Health-screening answers are not included. It does **not**
   include your username, recovery email, your coach's name or contact details, your
   coach's private notes, or anything a coach wrote about you.
 - **Checkpoint review wording (when enabled)**: only the reduced training totals

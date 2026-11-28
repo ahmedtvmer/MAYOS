@@ -3707,6 +3707,44 @@ class ApiClient {
     );
   }
 
+  /// Facts the Player confirmed in chat (#899).
+  Future<List<Map<String, dynamic>>> playerFacts() async {
+    final response = await _send(() => _dio.get<dynamic>('/chat/facts'));
+    final dynamic body = response.data;
+    if (body is! List<dynamic> ||
+        body.any((dynamic row) => row is! Map<String, dynamic>)) {
+      const String message = 'The service returned invalid Player fact data.';
+      throw ApiException(
+        message,
+        failureMessage: _invalidServiceDataFailure(message),
+      );
+    }
+    return body.cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> updatePlayerFact(String factId, String text) async {
+    final response = await _send(
+      () => _dio.put<dynamic>(
+        '/chat/facts/${Uri.encodeComponent(factId)}',
+        data: <String, dynamic>{'text': text},
+      ),
+    );
+    if (response.data is! Map<String, dynamic>) {
+      const String message = 'The service returned invalid Player fact data.';
+      throw ApiException(
+        message,
+        failureMessage: _invalidServiceDataFailure(message),
+      );
+    }
+    return response.data as Map<String, dynamic>;
+  }
+
+  Future<void> deletePlayerFact(String factId) async {
+    await _send(
+      () => _dio.delete<dynamic>('/chat/facts/${Uri.encodeComponent(factId)}'),
+    );
+  }
+
   /// Streams one player-assistant turn as decoded SSE events.
   ///
   /// Tokens arrive incrementally via [ChatToken]; the final [ChatDone] reports

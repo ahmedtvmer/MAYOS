@@ -274,15 +274,24 @@ def build_player_chat_prompt(
         script_neutral_prompt_token_count
     ),
 ) -> list[BaseMessage]:
-    """Build the fixed player prompt without injecting ledger summaries."""
+    """Build the player prompt: safety core, style, the code-built Player card and history.
+
+    Over budget, the oldest history goes first (the latest message always stays), then
+    the card's next-day exercise detail. Safety and the rest of the card are never trimmed (#899).
+    """
     tail = _history_tail(state)
-    system = "\n\n".join([_system_core(state), *_player_context(state)])
-    payload = [SystemMessage(content=system), *tail]
-    if not _prompt_fits_limits(
-        payload, prompt_budget(), prompt_token_count, prompt_selection_token_count
-    ):
-        raise PromptBudgetError(CONTEXT_TOO_LONG_RESPONSE)
-    return payload
+    sections = [_system_core(state), *_player_context(state)]
+    cards = [card for card in (state.get("player_card"), state.get("player_card_compact")) if card]
+    budget = prompt_budget()
+    for card in cards or [None]:
+        system = SystemMessage(content="\n\n".join([*sections, *([card] if card else [])]))
+        for start in range(max(len(tail), 1)):
+            payload = [system, *tail[start:]]
+            if _prompt_fits_limits(
+                payload, budget, prompt_token_count, prompt_selection_token_count
+            ):
+                return payload
+    raise PromptBudgetError(CONTEXT_TOO_LONG_RESPONSE)
 
 
 def _history_tail(state: dict[str, Any]) -> list[BaseMessage]:

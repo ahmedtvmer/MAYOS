@@ -10,8 +10,12 @@ import '../../core/display_language/controller.dart';
 import '../../core/display_language/settings_copy.dart';
 import '../../providers.dart';
 
+/// Lists what the assistant remembers: Assistant preferences, or with [facts]
+/// the Player facts confirmed in chat (#899). Both can be edited and deleted.
 class AssistantPreferencesScreen extends ConsumerStatefulWidget {
-  const AssistantPreferencesScreen({super.key});
+  const AssistantPreferencesScreen({super.key, this.facts = false});
+
+  final bool facts;
 
   @override
   ConsumerState<AssistantPreferencesScreen> createState() =>
@@ -33,17 +37,23 @@ class _AssistantPreferencesScreenState
   FailureMessage? _writeFailure;
 
   SettingsCopy get _copy => SettingsCopy(ref.read(displayLanguageProvider));
+  bool get _facts => widget.facts;
+
+  Future<List<Map<String, dynamic>>> _load() {
+    final ApiClient api = ref.read(apiClientProvider);
+    return _facts ? api.playerFacts() : api.assistantPreferences();
+  }
 
   @override
   void initState() {
     super.initState();
-    _preferences = ref.read(apiClientProvider).assistantPreferences();
+    _preferences = _load();
   }
 
   void _reload() {
     if (!mounted) return;
     setState(() {
-      _preferences = ref.read(apiClientProvider).assistantPreferences();
+      _preferences = _load();
       _writeFailure = null;
     });
   }
@@ -55,7 +65,8 @@ class _AssistantPreferencesScreenState
       _writeFailure = null;
     });
     try {
-      await ref.read(apiClientProvider).updateAssistantPreference(id, text);
+      final ApiClient api = ref.read(apiClientProvider);
+      await (_facts ? api.updatePlayerFact(id, text) : api.updateAssistantPreference(id, text));
       if (!mounted) return null;
       _reload();
       return null;
@@ -76,7 +87,8 @@ class _AssistantPreferencesScreenState
       _writeFailure = null;
     });
     try {
-      await ref.read(apiClientProvider).deleteAssistantPreference(id);
+      final ApiClient api = ref.read(apiClientProvider);
+      await (_facts ? api.deletePlayerFact(id) : api.deleteAssistantPreference(id));
       if (!mounted) return;
       _reload();
     } on ApiException catch (error) {
@@ -95,7 +107,9 @@ class _AssistantPreferencesScreenState
       context: context,
       builder: (BuildContext context) => _AssistantPreferenceEditDialog(
         initialText: preference['text'] as String? ?? '',
-        copy: _copy,
+        title: _facts ? _copy.editPlayerFact : _copy.editPreference,
+        saveLabel: _facts ? _copy.savePlayerFact : _copy.savePreference,
+        cancelLabel: _copy.cancel,
         onSave: (String text) => _update(preference['id'] as String, text),
       ),
     );
@@ -120,19 +134,21 @@ class _AssistantPreferencesScreenState
       return const Center(child: CircularProgressIndicator());
     }
     if (snapshot.hasError) {
-      return Center(child: Text(_copy.assistantPreferencesLoadFailed));
+      return Center(
+        child: Text(_facts ? _copy.playerFactsLoadFailed : _copy.assistantPreferencesLoadFailed),
+      );
     }
     final List<Map<String, dynamic>> preferences =
         snapshot.data ?? <Map<String, dynamic>>[];
     return preferences.isEmpty
-        ? Center(child: Text(_copy.noAssistantPreferences))
+        ? Center(child: Text(_facts ? _copy.noPlayerFacts : _copy.noAssistantPreferences))
         : _preferenceList(preferences);
   }
 
   Widget _preferenceList(List<Map<String, dynamic>> preferences) => ListView(
         padding: const EdgeInsets.all(16),
         children: <Widget>[
-          Text(_copy.assistantPreferencesLead),
+          Text(_facts ? _copy.playerFactsLead : _copy.assistantPreferencesLead),
           if (_writeFailure != null) ...<Widget>[
             const SizedBox(height: 8),
             Text(
@@ -152,12 +168,12 @@ class _AssistantPreferencesScreenState
           trailing: Wrap(
             children: <Widget>[
               IconButton(
-                tooltip: _copy.editPreference,
+                tooltip: _facts ? _copy.editPlayerFact : _copy.editPreference,
                 icon: const Icon(Icons.edit_outlined),
                 onPressed: _writing ? null : () => _edit(preference),
               ),
               IconButton(
-                tooltip: _copy.deletePreference,
+                tooltip: _facts ? _copy.deletePlayerFact : _copy.deletePreference,
                 icon: const Icon(Icons.delete_outline),
                 onPressed:
                     _writing ? null : () => _delete(preference['id'] as String),
@@ -171,12 +187,16 @@ class _AssistantPreferencesScreenState
 class _AssistantPreferenceEditDialog extends StatefulWidget {
   const _AssistantPreferenceEditDialog({
     required this.initialText,
-    required this.copy,
+    required this.title,
+    required this.saveLabel,
+    required this.cancelLabel,
     required this.onSave,
   });
 
   final String initialText;
-  final SettingsCopy copy;
+  final String title;
+  final String saveLabel;
+  final String cancelLabel;
   final Future<FailureMessage?> Function(String text) onSave;
 
   @override
@@ -219,7 +239,7 @@ class _AssistantPreferenceEditDialogState
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: Text(widget.copy.editPreference),
+        title: Text(widget.title),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
@@ -242,7 +262,7 @@ class _AssistantPreferenceEditDialogState
         actions: <Widget>[
           TextButton(
             onPressed: _saving ? null : () => Navigator.of(context).pop(),
-            child: Text(widget.copy.cancel),
+            child: Text(widget.cancelLabel),
           ),
           FilledButton(
             onPressed: _saving ? null : _save,
@@ -251,7 +271,7 @@ class _AssistantPreferenceEditDialogState
                     dimension: 18,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : Text(widget.copy.savePreference),
+                : Text(widget.saveLabel),
           ),
         ],
       );

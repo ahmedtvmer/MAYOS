@@ -285,6 +285,38 @@ void main() {
     expect(fake.assistantPreferences, isEmpty);
   });
 
+  testWidgets('Player facts Settings list, edit and delete confirmed facts (#899)',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = FakeMayosApi()
+      ..issuedToken = 'token-alice'
+      ..currentUsername = 'alice'
+      ..playerFacts.add(<String, dynamic>{
+        'id': 'fact-one',
+        'text': 'Works night shifts',
+        'created_at': '2026-11-28T10:00:00+00:00',
+        'updated_at': '2026-11-28T10:00:00+00:00',
+      });
+    await _pumpApp(
+      tester,
+      mode: AppMode.player,
+      size: const Size(390, 844),
+      fakeApi: fake,
+    );
+    await _expectVisible(tester, 'Facts about you');
+    await tester.tap(find.text('Facts about you').first);
+    await _pumpUntilFound(tester, find.text('Works night shifts'));
+    await tester.tap(find.byTooltip('Edit fact'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Works day shifts');
+    await tester.tap(find.text('Save fact'));
+    await tester.pumpAndSettle();
+    await _pumpUntilFound(tester, find.text('Works day shifts'));
+    expect(fake.playerFacts.single['text'], 'Works day shifts');
+    await tester.tap(find.byTooltip('Delete fact'));
+    await _pumpUntilFound(tester, find.text('No saved facts.'));
+    expect(fake.playerFacts, isEmpty);
+  });
+
   testWidgets('Assistant preference write completion after disposal is safe',
       (WidgetTester tester) async {
     final FakeMayosApi fake = FakeMayosApi()

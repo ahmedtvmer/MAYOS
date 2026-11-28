@@ -2291,6 +2291,17 @@ class AssistantPreferenceOut(BaseModel):
     updated_at: str
 
 
+class PlayerFactUpdateIn(BaseModel):
+    text: str = Field(min_length=1, max_length=200)
+
+
+class PlayerFactOut(BaseModel):
+    id: str
+    text: str
+    created_at: str
+    updated_at: str
+
+
 class ChatMessageOut(BaseModel):
     response_content: str
     program_updated: bool
