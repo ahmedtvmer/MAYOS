@@ -47,6 +47,18 @@ void main() {
         read('ios/Runner.xcodeproj/project.pbxproj')), hasLength(3));
   });
 
+  test('Google sign-in is set up for the iOS bundle (#920)', () {
+    // The "MAYOS iOS" OAuth client in Google Cloud project mayos1. A client
+    // id is public; Firebase's GoogleService-Info.plist (which also names it)
+    // carries an API key, so it is provided at build time, never committed.
+    const String clientId = '861223163331-v8rrum42m3e08frimes8q0u4p6lj3ra3';
+    final String info = read('ios/Runner/Info.plist');
+    expect(info, contains('<key>GIDClientID</key>\n\t<string>$clientId.apps.googleusercontent.com</string>'));
+    expect(info, contains('<string>com.googleusercontent.apps.$clientId</string>'));
+    expect(read('ios/Runner.xcodeproj/project.pbxproj'), contains('GoogleService-Info.plist in Resources'));
+    expect(read('../.gitignore'), contains('mobile/ios/Runner/GoogleService-Info.plist'));
+  });
+
   test('the icon is one opaque 1024 px image, as Apple asks', () {
     final String contents = read('ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json');
     expect(contents, contains('"size": "1024x1024"'));

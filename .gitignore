@@ -52,3 +52,7 @@ key.properties
 .claude/
 .codex/
 .superpowers/
+
+# Firebase client configs carry API keys: provided at build time, never committed.
+mobile/android/app/google-services.json
+mobile/ios/Runner/GoogleService-Info.plist
