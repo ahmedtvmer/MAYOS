@@ -58,6 +58,17 @@ def test_a_ledger_behind_the_current_version_still_migrates(fresh_store, monkeyp
         assert conn.execute("PRAGMA user_version").fetchone()[0] == CURRENT_LEDGER_SCHEMA_VERSION
 
 
+def test_a_missing_table_at_the_current_version_is_recreated(fresh_store):
+    with fresh_store.open_ledger("perf-937") as ledger:
+        ledger.set_assistant_memory("preferred_name", "Omar")
+    path = fresh_store.ledgers_dir / "perf-937.db"
+    with sqlite3.connect(path) as conn:
+        conn.execute("DROP TABLE assistant_memory")
+
+    with fresh_store.open_ledger("perf-937") as ledger:
+        assert ledger.get_assistant_memory() == {}  # the table is back, empty
+
+
 def test_a_recreated_ledger_is_set_up_again(fresh_store):
     with fresh_store.open_ledger("perf-937") as ledger:
         ledger.upsert_player_profile({"age": 30})
