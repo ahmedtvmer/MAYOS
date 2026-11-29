@@ -302,7 +302,7 @@ def api(tmp_path: Path, monkeypatch):
 
 
 def _register(client, username):
-    resp = client.post("/auth/register", json={"trainee_id": username, "password": "correct-horse-1"})
+    resp = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": username, "password": "correct-horse-1"})
     assert resp.status_code == 201, resp.text
     return {"Authorization": f"Bearer {resp.json()['access_token']}"}
 

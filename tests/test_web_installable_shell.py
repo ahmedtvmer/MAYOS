@@ -36,7 +36,7 @@ def test_assembled_app_manifest_and_ios_shell_support_installation(tmp_path):
     assert manifest["scope"] == "/app/"
     assert manifest["name"] == manifest["short_name"] == "MAYOS"
     assert manifest["display"] == "standalone"
-    assert manifest["theme_color"] == manifest["background_color"] == "#0A1422"
+    assert manifest["theme_color"] == manifest["background_color"] == "#141414"
     assert {(icon["sizes"], icon.get("purpose")) for icon in manifest["icons"]} == {
         ("192x192", None),
         ("512x512", None),

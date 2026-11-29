@@ -193,6 +193,7 @@ class AuthRepository {
     bool rememberMe = false,
     String? coachInviteCode,
     String displayLanguage = 'en',
+    bool acceptPrivacyPolicy = false,
   }) async {
     final Map<String, String>? firstTouch = await _registrationFirstTouch();
     return _establishSession(() async {
@@ -203,6 +204,7 @@ class AuthRepository {
         coachInviteCode: coachInviteCode,
         displayLanguage: displayLanguage,
         firstTouch: firstTouch,
+        acceptPrivacyPolicy: acceptPrivacyPolicy,
       );
       await _clearFirstTouchAfterRegistration();
       return tokens;
@@ -244,6 +246,7 @@ class AuthRepository {
     required String username,
     required String idToken,
     String displayLanguage = 'en',
+    bool acceptPrivacyPolicy = false,
   }) async {
     final Map<String, String>? firstTouch = await _registrationFirstTouch();
     return _establishSession(() async {
@@ -253,6 +256,7 @@ class AuthRepository {
         idToken: idToken,
         displayLanguage: displayLanguage,
         firstTouch: firstTouch,
+        acceptPrivacyPolicy: acceptPrivacyPolicy,
       );
       await _clearFirstTouchAfterRegistration();
       return tokens;

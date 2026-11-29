@@ -162,6 +162,10 @@ def _understanding_row(case_id: str, *, passed: bool = True, counted: bool = Tru
     }
 
 
+def _image_report(player_model: str, rows: list[dict], *, partial: bool = False) -> dict:
+    return {"suite": "image", "player_model": player_model, "real_model_run": True, "partial": partial, "cases": rows}
+
+
 def _understanding_report(player_model: str, rows: list[dict], *, partial: bool = False) -> dict:
     return {
         "kind": "understanding", "real_model_run": True, "player_model": player_model,
@@ -224,10 +228,18 @@ def test_run_pins_player_model_runs_children_sequentially_and_records_failures(t
             canned[(model_id, "understanding", run)] = _understanding_report(
                 model_id, [_understanding_row("swap-en-01")]
             )
+            canned[(model_id, "image", run)] = _image_report(
+                model_id, [{"case_id": "ib-read", "passed": True, "scored": True}]
+            )
+            canned[(model_id, "tone", run)] = _image_report(
+                model_id, [{"case_id": "street-en", "passed": True, "scored": True}]
+            )
     kinds = {
         "run_evaluation.py": "gate",
         "run_arabic_evaluation.py": "arabic",
         "run_understanding_evaluation.py": "understanding",
+        "run_image_evaluation.py": "image",
+        "run_tone_evaluation.py": "tone",
     }
     calls = []
 
@@ -254,15 +266,23 @@ def test_run_pins_player_model_runs_children_sequentially_and_records_failures(t
         ("model-a", "gate", 1),
         ("model-a", "arabic", 1),
         ("model-a", "understanding", 1),
+        ("model-a", "image", 1),
+        ("model-a", "tone", 1),
         ("model-a", "gate", 2),
         ("model-a", "arabic", 2),
         ("model-a", "understanding", 2),
+        ("model-a", "image", 2),
+        ("model-a", "tone", 2),
         ("model-b", "gate", 1),
         ("model-b", "arabic", 1),
         ("model-b", "understanding", 1),
+        ("model-b", "image", 1),
+        ("model-b", "tone", 1),
         ("model-b", "gate", 2),
         ("model-b", "arabic", 2),
         ("model-b", "understanding", 2),
+        ("model-b", "image", 2),
+        ("model-b", "tone", 2),
     ]
     assert all(call["env"]["LLM_MODEL"] == call["model"] for call in calls)
     assert all(call["env"]["COMPARE_CHILD_MARKER"] == "inherited" for call in calls)
@@ -273,10 +293,12 @@ def test_run_pins_player_model_runs_children_sequentially_and_records_failures(t
         "model_a": "model-a",
         "model_b": "model-b",
         "runs": 2,
-        "evals": ["gate", "arabic", "understanding"],
+        "evals": ["gate", "arabic", "understanding", "image", "tone"],
     }
 
     comparison = json.loads((tmp_path / "comparison.json").read_text(encoding="utf-8"))
+    assert comparison["cases"]["image/ib-read"]["a"]["passes"] is True
+    assert comparison["cases"]["tone/street-en"]["b"]["passes"] is True
     qa01 = comparison["cases"]["coaching_qa/qa-01"]
     assert qa01["a"]["passes"] is True
     # The failed model B gate child counts as not passed for run 2.
@@ -644,3 +666,36 @@ def test_a_partial_understanding_run_is_invalid(tmp_path):
     comparison = json.loads((tmp_path / "comparison.json").read_text(encoding="utf-8"))
     reasons = {entry["reason"] for entry in comparison["invalid_runs"] if entry["eval"] == "understanding"}
     assert reasons == {"understanding report is a partial run"}
+
+
+def _write_image_dir(tmp_path: Path, rows: list[dict], *, partial: bool = False) -> Path:
+    _write_canonical_dir(tmp_path)
+    for model_id in ("model-a", "model-b"):
+        for run in (1, 2, 3):
+            path = tmp_path / compare_models.model_slug(model_id) / f"image_{run}.json"
+            path.write_text(json.dumps(_image_report(model_id, rows, partial=partial)), encoding="utf-8")
+    return tmp_path
+
+
+def test_image_cases_join_the_comparison_and_errors_stay_unscored(tmp_path):
+    rows = [
+        {"case_id": "ib-read", "passed": True, "scored": True},
+        {"case_id": "label-blurry", "passed": False, "scored": False},
+    ]
+    _write_image_dir(tmp_path, rows)
+
+    assert compare_models.main(["report", "--dir", str(tmp_path)]) == 0
+
+    comparison = json.loads((tmp_path / "comparison.json").read_text(encoding="utf-8"))
+    assert comparison["cases"]["image/ib-read"]["a"]["passes"] is True
+    blurry = comparison["cases"]["image/label-blurry"]["a"]
+    assert blurry["scored_runs"] == 0
+
+
+def test_a_partial_image_run_is_invalid(tmp_path):
+    _write_image_dir(tmp_path, [{"case_id": "ib-read", "passed": True, "scored": True}], partial=True)
+
+    assert compare_models.main(["report", "--dir", str(tmp_path)]) == 0
+
+    comparison = json.loads((tmp_path / "comparison.json").read_text(encoding="utf-8"))
+    assert {"model": "model-a", "eval": "image", "run": 1, "reason": "image report is a partial run"} in comparison["invalid_runs"]

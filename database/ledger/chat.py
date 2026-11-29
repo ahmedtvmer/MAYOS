@@ -13,6 +13,17 @@ from database.ledger.assistant_feedback import (
 )
 
 from agent.chat_markers import is_session_pointer_text
+
+MAX_PLAYER_FACTS = 50
+MAX_PLAYER_FACT_CHARS = 200
+PLAYER_FACT_OFFER_SECONDS = 1800
+
+
+def _clean_player_fact(text: str) -> str:
+    cleaned = " ".join(str(text or "").split())
+    if not cleaned or len(cleaned) > MAX_PLAYER_FACT_CHARS:
+        raise ValueError("A Player fact must be between 1 and 200 characters.")
+    return cleaned
 from core.arabic import normalize_arabic_text
 
 MAX_CHAT_HISTORY_SEARCH_RESULTS = 10
@@ -376,6 +387,133 @@ class LedgerChatMixin:
             self._commit_ledger()
             return True
         return False
+
+    def list_player_facts(self) -> list[dict[str, Any]]:
+        """Facts the Player confirmed in chat, oldest first (#899)."""
+        rows = self.conn.execute(
+            "SELECT id, text, created_at, updated_at FROM player_facts ORDER BY created_at, id"
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def add_player_fact(self, text: str) -> dict[str, Any] | None:
+        """Saves one confirmed fact; None at the limit of MAX_PLAYER_FACTS."""
+        cleaned = _clean_player_fact(text)
+        now = datetime.now(UTC).isoformat()
+        with self.ledger_transaction():
+            if self.conn.execute("SELECT COUNT(*) FROM player_facts").fetchone()[0] >= MAX_PLAYER_FACTS:
+                return None
+            fact_id = str(uuid.uuid4())
+            self.conn.execute(
+                "INSERT INTO player_facts (id, text, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                (fact_id, cleaned, now, now),
+            )
+        return {"id": fact_id, "text": cleaned, "created_at": now, "updated_at": now}
+
+    def update_player_fact(self, fact_id: str, text: str) -> dict[str, Any] | None:
+        cleaned = _clean_player_fact(text)
+        now = datetime.now(UTC).isoformat()
+        cursor = self.conn.execute(
+            "UPDATE player_facts SET text = ?, updated_at = ? WHERE id = ?", (cleaned, now, fact_id)
+        )
+        if cursor.rowcount != 1:
+            return None
+        row = self.conn.execute(
+            "SELECT id, text, created_at, updated_at FROM player_facts WHERE id = ?", (fact_id,)
+        ).fetchone()
+        self._commit_ledger()
+        return dict(row)
+
+    def delete_player_fact(self, fact_id: str) -> bool:
+        cursor = self.conn.execute("DELETE FROM player_facts WHERE id = ?", (fact_id,))
+        if cursor.rowcount == 1:
+            self._commit_ledger()
+            return True
+        return False
+
+    def set_pending_player_fact(self, text: str) -> str:
+        """Holds one fact offer until the Player answers it; replaces any older offer."""
+        cleaned = _clean_player_fact(text)
+        offer_id = str(uuid.uuid4())
+        self.conn.execute(
+            "INSERT INTO player_fact_pending (id, offer_id, text, shown, created_at) VALUES (1, ?, ?, 0, ?)"
+            " ON CONFLICT(id) DO UPDATE SET offer_id = excluded.offer_id, text = excluded.text,"
+            " shown = 0, created_at = excluded.created_at",
+            (offer_id, cleaned, datetime.now(UTC).isoformat()),
+        )
+        self._commit_ledger()
+        return offer_id
+
+    def mark_pending_player_fact_shown(self, offer_id: str) -> None:
+        self.conn.execute(
+            "UPDATE player_fact_pending SET shown = 1 WHERE id = 1 AND offer_id = ?", (offer_id,)
+        )
+        self._commit_ledger()
+
+    def get_pending_player_fact(self) -> dict[str, Any] | None:
+        """The open fact offer, or None once it is older than PLAYER_FACT_OFFER_SECONDS."""
+        row = self.conn.execute(
+            "SELECT offer_id, text, shown, created_at FROM player_fact_pending WHERE id = 1"
+        ).fetchone()
+        if row is None:
+            return None
+        try:
+            created = datetime.fromisoformat(row["created_at"])
+        except (TypeError, ValueError):
+            created = None
+        if created is None or (datetime.now(UTC) - created).total_seconds() > PLAYER_FACT_OFFER_SECONDS:
+            self.clear_pending_player_fact()
+            return None
+        return {"offer_id": row["offer_id"], "text": row["text"], "shown": bool(row["shown"])}
+
+    def clear_pending_player_fact(self) -> None:
+        self.conn.execute("DELETE FROM player_fact_pending WHERE id = 1")
+        self._commit_ledger()
+
+    _TONE_STATE_COLUMNS = (
+        "dialect", "dialect_candidate", "dialect_count",
+        "register", "register_candidate", "register_count", "quiet_count",
+    )
+
+    def get_player_tone_state(self) -> dict[str, Any]:
+        """The saved tone plus the streak counters (#899); empty when nothing is learned."""
+        row = self.conn.execute(
+            f"SELECT {', '.join(self._TONE_STATE_COLUMNS)} FROM player_tone WHERE id = 1"
+        ).fetchone()
+        if row is None:
+            return {column: (0 if column.endswith("_count") else None) for column in self._TONE_STATE_COLUMNS}
+        return dict(zip(self._TONE_STATE_COLUMNS, tuple(row)))
+
+    def save_player_tone_state(self, state: dict[str, Any]) -> None:
+        values = [
+            int(state.get(column) or 0) if column.endswith("_count") else state.get(column)
+            for column in self._TONE_STATE_COLUMNS
+        ]
+        self.conn.execute(
+            f"INSERT INTO player_tone (id, {', '.join(self._TONE_STATE_COLUMNS)}, updated_at)"
+            f" VALUES (1, {', '.join('?' for _ in self._TONE_STATE_COLUMNS)}, ?)"
+            " ON CONFLICT(id) DO UPDATE SET "
+            + ", ".join(f"{column} = excluded.{column}" for column in self._TONE_STATE_COLUMNS)
+            + ", updated_at = excluded.updated_at",
+            (*values, datetime.now(UTC).isoformat()),
+        )
+        self._commit_ledger()
+
+    def get_player_tone(self) -> dict[str, Any]:
+        state = self.get_player_tone_state()
+        return {"dialect": state["dialect"], "register": state["register"]}
+
+    def set_player_tone(self, dialect: str | None, register: str | None) -> dict[str, Any]:
+        """The Player's own choice in Settings; it resets the streaks."""
+        from agent.player_tone import DIALECTS, REGISTERS
+
+        if dialect not in (None, *DIALECTS) or register not in (None, *REGISTERS):
+            raise ValueError("Unsupported tone")
+        self.save_player_tone_state({"dialect": dialect, "register": register})
+        return self.get_player_tone()
+
+    def clear_player_tone(self) -> None:
+        self.conn.execute("DELETE FROM player_tone WHERE id = 1")
+        self._commit_ledger()
 
     def closest_assistant_preference(self, query: str) -> dict[str, Any] | None:
         preferences = self.list_assistant_preferences()

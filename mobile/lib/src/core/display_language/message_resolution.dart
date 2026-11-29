@@ -135,6 +135,7 @@ const Map<String, Set<String>> _paramKeys = <String, Set<String>>{
 
   'auth.invalid_credentials.v1': <String>{},
   'auth.username_taken.v1': <String>{},
+  'auth.privacy_policy_required.v1': <String>{},
   'auth.invalid_or_expired_token.v1': <String>{},
   'auth.invalid_signup_ticket.v1': <String>{},
   'auth.signup_ticket_missing.v1': <String>{},

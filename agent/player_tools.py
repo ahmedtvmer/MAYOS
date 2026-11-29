@@ -17,7 +17,7 @@ from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field, model_validator
 
 from database.ledger.profile import PLAYER_PROFILE_STORAGE_DEFAULTS
-from database.ledger.chat import MAX_CHAT_HISTORY_SEARCH_RESULTS
+from database.ledger.chat import MAX_CHAT_HISTORY_SEARCH_RESULTS, MAX_PLAYER_FACTS
 from core.effort import rir_from_rpe
 from core.muscle_volume import (
     MAIN_MUSCLE_GROUPS,
@@ -129,6 +129,12 @@ class CardioArgs(BaseModel):
         default=None,
         description="today, yesterday or YYYY-MM-DD: the window of days ends on this day",
     )
+
+
+class PlayerFactProposalArgs(BaseModel):
+    """One lasting fact the Player just stated about themselves (#899)."""
+
+    fact: str = Field(min_length=1, max_length=200)
 
 
 class ChatHistorySearchArgs(BaseModel):
@@ -1217,6 +1223,24 @@ def _read_program_rationale(ledger: Any, args: ProgramRationaleArgs) -> dict[str
     return read_program_rationale(program, args)
 
 
+PLAYER_FACT_TOOL = "propose_player_fact"
+
+
+def _propose_player_fact(ledger: Any, args: PlayerFactProposalArgs) -> dict[str, Any]:
+    """Holds the fact for the Player's yes or no; nothing is saved here (#899)."""
+    fact = " ".join(args.fact.split())
+    saved = {" ".join(item["text"].casefold().split()) for item in ledger.list_player_facts()}
+    if fact.casefold() in saved:
+        return {"status": "already_saved"}
+    if len(saved) >= MAX_PLAYER_FACTS:
+        return {"status": "limit_reached"}
+    ledger.set_pending_player_fact(fact)
+    return {
+        "status": "offer_added",
+        "note": "MAYOS adds the yes/no save question after your reply. Do not ask it or say it is saved.",
+    }
+
+
 PLAYER_READ_TOOL_REGISTRY: tuple[PlayerReadTool, ...] = (
     PlayerReadTool(
         name="get_player_profile",
@@ -1383,6 +1407,22 @@ PLAYER_READ_TOOL_REGISTRY: tuple[PlayerReadTool, ...] = (
         reader=_read_assistant_preferences,
         status_en="Checking your saved preferences…",
         status_ar="ببص على تفضيلاتك المحفوظة…",
+    ),
+    PlayerReadTool(
+        name=PLAYER_FACT_TOOL,
+        description=(
+            "Offer to remember a lasting fact the player just stated about themselves in the latest "
+            "message, such as their work shifts, fasting, family or time limits, or equipment their "
+            "gym lacks. Nothing is saved unless the player confirms. Never call it for questions, "
+            "hypotheticals, one-off states (tired or busy today), pain or injuries, facts already in "
+            "the Player card, or body weight, goals and training days (the app stores those). "
+            "fact: a short sentence in the player's language, at most 200 characters."
+        ),
+        args_schema=PlayerFactProposalArgs,
+        reader=_propose_player_fact,
+        args_reader=_propose_player_fact,
+        status_en="Noting that…",
+        status_ar="باخد بالي من ده…",
     ),
     PlayerReadTool(
         name="search_chat_history",

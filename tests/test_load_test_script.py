@@ -137,7 +137,7 @@ def test_ramp_up_staggers_measured_requests_and_is_reported(monkeypatch):
     class RecordingTransport(httpx.AsyncBaseTransport):
         async def handle_async_request(self, request):
             if request.url.path == "/auth/register":
-                return httpx.Response(200, json={"access_token": str(next(tokens))})
+                return httpx.Response(200, json={"accept_privacy_policy": True, "access_token": str(next(tokens))})
             if request.url.path == "/programs/active":
                 return httpx.Response(200, json={"days": [{"day_order": 1, "exercises": ["squat"]}]})
             assert request.url.path == "/workouts/sessions"

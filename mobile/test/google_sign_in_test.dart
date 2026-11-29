@@ -22,6 +22,7 @@ import 'support/auth_harness.dart';
 import 'support/fake_api_adapter.dart';
 import 'support/fake_google_auth.dart';
 import 'support/fake_mayos_api.dart';
+import 'package:mayos_mobile/src/features/player/auth/auth_widgets.dart';
 
 /// Google sign-in and the first-sign-up username picker (#115): the SDK and
 /// the service are both faked, so every flow runs offline.
@@ -450,6 +451,8 @@ void main() {
     await _awaitAvailability(tester);
     fake.googleTicketExpired = true;
 
+    await _acceptPrivacyPolicy(tester, 'google_signup_accept_privacy_policy');
+
     await tester.tap(find.byKey(const Key('google_signup_submit')));
     await _pumpUntilFound(
         tester, find.text('Your Google sign-up expired. Please try again.'));
@@ -493,6 +496,8 @@ void main() {
     await _openPicker(tester);
     await _awaitAvailability(tester);
 
+    await _acceptPrivacyPolicy(tester, 'google_signup_accept_privacy_policy');
+
     await tester.tap(find.byKey(const Key('google_signup_submit')));
     await _pumpUntilFound(tester, find.text('Verify your recovery email'));
 
@@ -511,6 +516,7 @@ void main() {
 
     await _openPicker(tester);
     await _awaitAvailability(tester);
+    await _acceptPrivacyPolicy(tester, 'google_signup_accept_privacy_policy');
     await tester.tap(find.byKey(const Key('google_signup_submit')));
     await _pumpUntilFound(
         tester, find.byKey(const Key('onboarding_disclosure_continue')));
@@ -636,6 +642,8 @@ void main() {
     await _awaitAvailability(tester);
     fake.googleTakenUsernames.add('alice');
 
+    await _acceptPrivacyPolicy(tester, 'google_signup_accept_privacy_policy');
+
     await tester.tap(find.byKey(const Key('google_signup_submit')));
     await _pumpUntilFound(tester, find.text('That username is taken.'));
 
@@ -658,6 +666,8 @@ void main() {
     await _openPicker(tester);
     await _awaitAvailability(tester);
 
+    await _acceptPrivacyPolicy(tester, 'google_signup_accept_privacy_policy');
+
     await tester.tap(find.byKey(const Key('google_signup_submit')));
     await _pumpUntilFound(tester, find.text(kGoogleAlreadyLinkedMessage));
 
@@ -677,6 +687,7 @@ void main() {
     await _awaitAvailability(tester);
     await container.read(displayLanguageProvider.notifier).choose('ar');
     await tester.pump();
+    await _acceptPrivacyPolicy(tester, 'google_signup_accept_privacy_policy');
     await tester.tap(find.byKey(const Key('google_signup_submit')));
     await _pumpUntilFound(
       tester,
@@ -699,6 +710,7 @@ void main() {
     await _awaitAvailability(tester);
     await container.read(displayLanguageProvider.notifier).choose('ar');
     await tester.pump();
+    await _acceptPrivacyPolicy(tester, 'google_signup_accept_privacy_policy');
     await tester.tap(find.byKey(const Key('google_signup_submit')));
     await _pumpUntilFound(
       tester,
@@ -784,4 +796,14 @@ class _FakeGoogleAccount implements GoogleSignInAccount {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+
+/// Ticks the sign-up Privacy Policy box when it isn't ticked yet (#880).
+Future<void> _acceptPrivacyPolicy(WidgetTester tester, String key) async {
+  final Finder row = find.byKey(Key(key));
+  if (tester.widget<AuthConsentRow>(row).value) return;
+  await tester.ensureVisible(row);
+  await tester.tap(row);
+  await tester.pump();
 }

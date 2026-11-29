@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 11;
+const int currentFeatureRelease = 12;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -63,6 +63,17 @@ List<String> validateFeatureEntries(
 }
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
+  FeatureEntry(
+    id: 'player_facts',
+    titleEn: 'Your assistant talks like a gym buddy',
+    sentenceEn: 'It talks the way you write, uses your name and asks before remembering something lasting, like your work shifts; see or change both in Settings.',
+    titleAr: 'المساعد بقى بيكلمك زي صاحبك في الجيم',
+    sentenceAr: 'بيكلمك بنفس طريقتك، وبيناديك باسمك، وبيسألك قبل ما يفتكر معلومة ثابتة عنك زي مواعيد شغلك؛ وتقدر تشوف ده وتغيّره من الإعدادات.',
+    target: 'player_facts',
+    location: TourRouteLocation(settingsPath),
+    release: 12,
+    audience: 'lifter',
+  ),
   FeatureEntry(
     id: 'new_look',
     titleEn: 'A new look',

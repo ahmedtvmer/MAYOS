@@ -839,6 +839,7 @@ class ApiClient {
     String? coachInviteCode,
     String displayLanguage = 'en',
     Map<String, String>? firstTouch,
+    bool acceptPrivacyPolicy = false,
   }) async {
     final response = await _send(
       () => _dio.post<dynamic>(
@@ -850,6 +851,7 @@ class ApiClient {
           if (coachInviteCode != null) 'coach_invite_code': coachInviteCode,
           'display_language': displayLanguage,
           if (firstTouch != null && firstTouch.isNotEmpty) 'first_touch': firstTouch,
+          'accept_privacy_policy': acceptPrivacyPolicy,
         },
         options: Options(extra: {_skipAuth: true}),
       ),
@@ -970,6 +972,7 @@ class ApiClient {
     required String idToken,
     String displayLanguage = 'en',
     Map<String, String>? firstTouch,
+    bool acceptPrivacyPolicy = false,
   }) async {
     final response = await _send(
       () => _dio.post<dynamic>(
@@ -980,6 +983,7 @@ class ApiClient {
           'id_token': idToken,
           'display_language': displayLanguage,
           if (firstTouch != null && firstTouch.isNotEmpty) 'first_touch': firstTouch,
+          'accept_privacy_policy': acceptPrivacyPolicy,
         },
         options: Options(extra: {_skipAuth: true}),
       ),
@@ -3701,6 +3705,75 @@ class ApiClient {
         '/chat/preferences/${Uri.encodeComponent(preferenceId)}',
       ),
     );
+  }
+
+  /// Facts the Player confirmed in chat (#899).
+  Future<List<Map<String, dynamic>>> playerFacts() async {
+    final response = await _send(() => _dio.get<dynamic>('/chat/facts'));
+    final dynamic body = response.data;
+    if (body is! List<dynamic> ||
+        body.any((dynamic row) => row is! Map<String, dynamic>)) {
+      const String message = 'The service returned invalid Player fact data.';
+      throw ApiException(
+        message,
+        failureMessage: _invalidServiceDataFailure(message),
+      );
+    }
+    return body.cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> updatePlayerFact(String factId, String text) async {
+    final response = await _send(
+      () => _dio.put<dynamic>(
+        '/chat/facts/${Uri.encodeComponent(factId)}',
+        data: <String, dynamic>{'text': text},
+      ),
+    );
+    if (response.data is! Map<String, dynamic>) {
+      const String message = 'The service returned invalid Player fact data.';
+      throw ApiException(
+        message,
+        failureMessage: _invalidServiceDataFailure(message),
+      );
+    }
+    return response.data as Map<String, dynamic>;
+  }
+
+  Future<void> deletePlayerFact(String factId) async {
+    await _send(
+      () => _dio.delete<dynamic>('/chat/facts/${Uri.encodeComponent(factId)}'),
+    );
+  }
+
+  /// How the assistant talks to the Player: `dialect` and `register`, each null until learned (#899).
+  Future<Map<String, dynamic>> playerTone() async {
+    final response = await _send(() => _dio.get<dynamic>('/chat/tone'));
+    return _playerToneBody(response.data);
+  }
+
+  Future<Map<String, dynamic>> updatePlayerTone({String? dialect, String? register}) async {
+    final response = await _send(
+      () => _dio.put<dynamic>(
+        '/chat/tone',
+        data: <String, dynamic>{'dialect': dialect, 'register': register},
+      ),
+    );
+    return _playerToneBody(response.data);
+  }
+
+  Future<void> clearPlayerTone() async {
+    await _send(() => _dio.delete<dynamic>('/chat/tone'));
+  }
+
+  Map<String, dynamic> _playerToneBody(dynamic body) {
+    if (body is! Map<String, dynamic>) {
+      const String message = 'The service returned invalid tone data.';
+      throw ApiException(
+        message,
+        failureMessage: _invalidServiceDataFailure(message),
+      );
+    }
+    return body;
   }
 
   /// Streams one player-assistant turn as decoded SSE events.

@@ -64,7 +64,7 @@ def api(tmp_path: Path, monkeypatch):
 def _register(api_client, ledger_id, password="correct-horse-1", *, display_language="en"):
     resp = api_client.post(
         "/auth/register",
-        json={
+        json={"accept_privacy_policy": True, 
             "trainee_id": ledger_id,
             "password": password,
             "display_language": display_language,

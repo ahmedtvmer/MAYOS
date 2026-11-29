@@ -60,9 +60,9 @@ def test_healthz(client):
 
 
 def test_register_login_roundtrip(client):
-    assert client.post("/auth/register", json={"trainee_id": "Alice!", "password": "correct-horse-1"}).status_code == 201
-    assert client.post("/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"}).status_code == 409
-    assert client.post("/auth/register", json={"trainee_id": "shorty", "password": "short"}).status_code == 422
+    assert client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "Alice!", "password": "correct-horse-1"}).status_code == 201
+    assert client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"}).status_code == 409
+    assert client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "shorty", "password": "short"}).status_code == 422
     login = client.post("/auth/login", json={"trainee_id": "alice", "password": "correct-horse-1"})
     assert login.status_code == 200
     assert login.json()["trainee_id"] == "alice"
@@ -120,7 +120,7 @@ def test_bodyless_http_exceptions_keep_204_and_304_responses(client):
 
 
 def test_rate_limit_error_has_structured_metadata(client):
-    client.post("/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"})
+    client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"})
     responses = [
         client.post("/auth/login", json={"trainee_id": "alice", "password": "correct-horse-1"})
         for _ in range(7)
@@ -148,7 +148,7 @@ def test_login_failures_during_cooldown_do_not_extend_lock(client, monkeypatch):
     from datetime import UTC, datetime, timedelta
     from service import auth as auth_service
 
-    client.post("/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"})
+    client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"})
     monkeypatch.setenv("LOGIN_LOCKOUT_THRESHOLD", "1")
     monkeypatch.setenv("LOGIN_LOCKOUT_COOLDOWN_SECONDS", "60")
     initial = datetime(2026, 1, 1, tzinfo=UTC)
@@ -181,7 +181,7 @@ def test_login_failures_during_cooldown_do_not_extend_lock(client, monkeypatch):
 
 
 def test_login_lockout_refuses_correct_password_and_matches_unknown_shape(client, monkeypatch):
-    client.post("/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"})
+    client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"})
     monkeypatch.setenv("LOGIN_LOCKOUT_THRESHOLD", "2")
     monkeypatch.setenv("LOGIN_LOCKOUT_WINDOW_SECONDS", "900")
     monkeypatch.setenv("LOGIN_LOCKOUT_COOLDOWN_SECONDS", "900")
@@ -289,7 +289,7 @@ def test_model_limit_refusal_has_structured_metadata_before_chat_stream(client, 
     from service.model_limits import DAILY_TOKEN_LIMIT_DETAIL, ModelLimitExceeded
     from svc.routers import chat as chat_router
 
-    client.post("/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"})
+    client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"})
 
     def refuse(*_args, **_kwargs):
         raise ModelLimitExceeded(DAILY_TOKEN_LIMIT_DETAIL, "daily_tokens")
@@ -312,7 +312,7 @@ def test_remember_me_token_lifetime(client, monkeypatch):
 
     registered = client.post(
         "/auth/register",
-        json={"trainee_id": "alice", "password": "correct-horse-1", "remember_me": True},
+        json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1", "remember_me": True},
     )
     assert registered.status_code == 201
     assert lifetime_hours(registered.json()["access_token"]) == 720  # 30 days remembered
@@ -348,8 +348,8 @@ def test_cross_user_isolation_with_real_jwt(tmp_path, monkeypatch):
     app.dependency_overrides[get_db] = lambda: db
     try:
         with TestClient(app) as api:
-            alice = api.post("/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"}).json()
-            bob_token = api.post("/auth/register", json={"trainee_id": "bob", "password": "correct-horse-2"}).json()["access_token"]
+            alice = api.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"}).json()
+            bob_token = api.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "bob", "password": "correct-horse-2"}).json()["access_token"]
             alice_headers = {"Authorization": f"Bearer {alice['access_token']}"}
             bob_headers = {"Authorization": f"Bearer {bob_token}"}
             assert api.put("/profile", json={"current_goal": "AliceGoal"}, headers=alice_headers).status_code == 200
@@ -391,7 +391,7 @@ def test_active_program_served_for_returning_user(tmp_path, monkeypatch):
     app, db = _real_jwt_app(tmp_path, monkeypatch)
     try:
         with TestClient(app) as api:
-            token = api.post("/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"}).json()["access_token"]
+            token = api.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"}).json()["access_token"]
             headers = {"Authorization": f"Bearer {token}"}
             db.switch_user("alice")
             db.ledger.upsert_player_profile({"current_goal": "Strength"})
@@ -483,7 +483,7 @@ def test_workout_commit_detects_prs_and_dashboard_serves_them(tmp_path, monkeypa
     try:
         with TestClient(app) as api:
             token = api.post(
-                "/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"}
+                "/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"}
             ).json()["access_token"]
             headers = {"Authorization": f"Bearer {token}"}
             db.switch_user("alice")
@@ -536,7 +536,7 @@ def test_session_export_csv_json_and_404(tmp_path, monkeypatch):
     try:
         with TestClient(app) as api:
             token = api.post(
-                "/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"}
+                "/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"}
             ).json()["access_token"]
             headers = {"Authorization": f"Bearer {token}"}
 
@@ -591,7 +591,7 @@ def test_logout_revokes_token(tmp_path, monkeypatch):
     app, db = _real_jwt_app(tmp_path, monkeypatch)
     try:
         with TestClient(app) as api:
-            token = api.post("/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"}).json()["access_token"]
+            token = api.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"}).json()["access_token"]
             headers = {"Authorization": f"Bearer {token}"}
             assert api.get("/dashboard/exercises", headers=headers).status_code == 200
             assert api.post("/auth/logout", headers=headers).status_code == 204
@@ -613,7 +613,7 @@ def test_revoked_token_rejected_on_routes_without_a_ledger(tmp_path, monkeypatch
     try:
         with TestClient(app) as api:
             token = api.post(
-                "/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"}
+                "/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"}
             ).json()["access_token"]
             headers = {"Authorization": f"Bearer {token}"}
             assert api.get("/auth/email", headers=headers).status_code == 200
@@ -637,7 +637,7 @@ def test_expired_token_rejected(tmp_path, monkeypatch):
     app, db = _real_jwt_app(tmp_path, monkeypatch)
     try:
         with TestClient(app) as api:
-            api.post("/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"})
+            api.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"})
             stale = create_access_token("alice", expires_hours=-1)
             assert api.get("/dashboard/exercises", headers={"Authorization": f"Bearer {stale}"}).status_code == 401
     finally:
@@ -647,14 +647,14 @@ def test_expired_token_rejected(tmp_path, monkeypatch):
 
 
 def test_login_rate_limit(client):
-    client.post("/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"})
+    client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"})
     statuses = [client.post("/auth/login", json={"trainee_id": "alice", "password": "correct-horse-1"}).status_code for _ in range(7)]
     assert statuses.count(200) == 5
     assert statuses.count(429) == 2
 
 
 def test_profile_crud_without_body_identity(client):
-    client.post("/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"})
+    client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"})
     assert client.get("/profile").status_code == 404
     # A body-supplied identity must be ignored: schemas reject it and the JWT subject wins.
     identity_attempt = client.put(
@@ -673,7 +673,7 @@ def test_profile_crud_without_body_identity(client):
 
 
 def test_profile_injury_records_create_and_update_through_http(client):
-    client.post("/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"})
+    client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"})
     assert client.put("/profile", json={"current_goal": "Strength"}).status_code == 200
 
     created = client.post(
@@ -708,7 +708,7 @@ def test_profile_injury_records_create_and_update_through_http(client):
 
 
 def test_profile_injury_rejects_unknown_area_and_status(client):
-    client.post("/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"})
+    client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"})
     assert client.put("/profile", json={"current_goal": "Strength"}).status_code == 200
     assert client.post(
         "/profile/injuries", json={"body_area": "finger", "description": "Pain"}
@@ -733,7 +733,7 @@ def test_injury_followup_and_player_reported_clearance_use_http_chat_seam(client
     )
     monkeypatch.setattr(assistant_graph, "llm", model)
     assert client.post(
-        "/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"}
+        "/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"}
     ).status_code == 201
     assert client.put("/profile", json={"current_goal": "Strength"}).status_code == 200
 
@@ -860,7 +860,7 @@ def test_ambiguous_and_unmatched_exercise_clearances_wait_for_selection_and_stay
 
     monkeypatch.setattr(embeddings, "get_embedding_model", lambda: FakeEmbeddings())
     assert client.post(
-        "/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"}
+        "/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"}
     ).status_code == 201
     assert client.put("/profile", json={"current_goal": "Strength"}).status_code == 200
     db = client.app.state.test_db
@@ -925,7 +925,7 @@ def test_arabic_clearance_candidate_name_is_accepted_through_http_chat(client, m
     model = ScriptedChatModel(default_turn="A model reply cannot write a clearance.")
     monkeypatch.setattr(assistant_graph, "llm", model)
     assert client.post(
-        "/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"}
+        "/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"}
     ).status_code == 201
     injury = client.post(
         "/profile/injuries",
@@ -971,7 +971,7 @@ def test_clearance_exercise_question_stops_after_two_asks_until_player_reopens(
     model = ScriptedChatModel(default_turn="MODEL RAN")
     monkeypatch.setattr(assistant_graph, "llm", model)
     assert client.post(
-        "/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"}
+        "/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"}
     ).status_code == 201
     assert client.put("/profile", json={"current_goal": "Strength"}).status_code == 200
     db = client.app.state.test_db
@@ -1028,7 +1028,7 @@ def test_clearance_exercise_question_stops_after_two_asks_until_player_reopens(
 
 
 def test_assistant_style_api_roundtrip_and_refusals(client):
-    client.post("/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"})
+    client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"})
     assert client.put("/profile", json={"current_goal": "Strength"}).status_code == 200
 
     saved = client.put(
@@ -1066,7 +1066,7 @@ def test_assistant_style_api_roundtrip_and_refusals(client):
 
 
 def test_dashboard_empty_ledger(client):
-    client.post("/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"})
+    client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"})
     volume = client.get("/dashboard/volume").json()
     assert volume["Quads"] == 0.0
     assert client.get("/dashboard/exercises").json() == []
@@ -1083,7 +1083,7 @@ def test_dashboard_empty_ledger(client):
 def test_chat_history_and_turn(client, monkeypatch):
     from svc.routers import chat as chat_router
 
-    client.post("/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"})
+    client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"})
 
     def fake_turn(state, **kwargs):
         state["response_content"] = "Keep elbows tucked."
@@ -1127,7 +1127,7 @@ def test_chat_api_uses_message_language_then_display_fallback_and_preserves_hist
     monkeypatch.setattr(assistant_graph, "llm", model)
     registered = client.post(
         "/auth/register",
-        json={
+        json={"accept_privacy_policy": True, 
             "trainee_id": "alice",
             "password": "correct-horse-1",
             "display_language": "ar",
@@ -1162,7 +1162,7 @@ def test_chat_api_uses_message_language_then_display_fallback_and_preserves_hist
     assert arabic_done["response_content"] == "Second response retained."
     assert "Reply language for this turn: Arabic" in model.calls[2]["messages"][0].content
     assert "Display language fallback: English" in model.calls[2]["messages"][0].content
-    assert "polite everyday Egyptian" in model.calls[2]["messages"][0].content
+    assert "everyday Egyptian Arabic replies" in model.calls[2]["messages"][0].content
 
     assert db.set_account_display_language(account["account_id"], "ar")
     fallback_done = send("👍")
@@ -1195,7 +1195,7 @@ def test_arabic_chat_keeps_fixed_safety_response_outside_model(client, monkeypat
     monkeypatch.setattr(assistant_graph, "llm", model)
     registered = client.post(
         "/auth/register",
-        json={
+        json={"accept_privacy_policy": True, 
             "trainee_id": "alice",
             "password": "correct-horse-1",
             "display_language": "en",
@@ -1237,7 +1237,7 @@ def test_arabic_routine_slot_update_reply_uses_egyptian_copy_over_http(
 
     registered = client.post(
         "/auth/register",
-        json={
+        json={"accept_privacy_policy": True, 
             "trainee_id": "alice",
             "password": "correct-horse-1",
             "display_language": "ar",
@@ -1393,7 +1393,7 @@ def test_arabic_routine_slot_update_reply_uses_egyptian_copy_over_http(
 def test_chat_error_frame_never_leaks(client, monkeypatch):
     from svc.routers import chat as chat_router
 
-    client.post("/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"})
+    client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"})
 
     def boom(state):
         raise RuntimeError("internal database secret")
@@ -1421,7 +1421,7 @@ def test_chat_error_frame_uses_the_reply_language(client, monkeypatch, content, 
     from svc.routers import chat as chat_router
     from utils.text_scrubber import pipeline_error_response
 
-    client.post("/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"})
+    client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"})
 
     def boom(state, **_kwargs):
         raise RuntimeError("internal database secret")
@@ -1444,7 +1444,7 @@ def test_chat_stream_disconnect_still_persists_reply(client, monkeypatch):
 
     from svc.routers import chat as chat_router
 
-    client.post("/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"})
+    client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"})
 
     release = threading.Event()
 
@@ -1475,7 +1475,7 @@ def test_chat_stream_disconnect_still_persists_reply(client, monkeypatch):
 
 
 def test_workouts_require_program(client):
-    client.post("/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"})
+    client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"})
     assert client.get("/dashboard/volume").status_code == 200
 
 
@@ -1512,7 +1512,7 @@ def test_legacy_onboarding_routes_are_absent_from_inventory_and_return_404(clien
 
 
 def test_removed_legacy_routes_return_not_found(client):
-    client.post("/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"})
+    client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"})
     assert client.put("/profile", json={"current_goal": "Strength"}).status_code == 200
     profile_before = client.get("/profile").json()
 

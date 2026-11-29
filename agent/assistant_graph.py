@@ -95,6 +95,8 @@ from agent.player_prompt import (
     prompt_token_count as _prompt_token_count,
     valid_preferred_name as _valid_preferred_name,
 )
+from agent import player_facts, player_tone
+from agent.player_card import build_player_card
 from agent.player_tools import (
     MAX_PLAYER_TOOL_ROUNDS,
     build_player_read_tools,
@@ -3980,6 +3982,8 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
     franco_swap_query = _franco_explicit_swap_query(query)
 
     ledger, _store = _graph_context(config)
+    if ledger is not None:
+        player_tone.observe(ledger, query)
     active_program = ledger.get_active_program() if ledger is not None else None
     routing_context = _SwapRoutingContext(
         _store, active_program, allow_catalog_swap_exemption
@@ -4079,6 +4083,19 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         return {"intent": "program_edit", "intent_metadata": {"raw_query": query}}
 
     if ledger is not None:
+        fact_reply = player_facts.confirmation_reply(
+            ledger,
+            query,
+            next(
+                (_get_message_text(item) for item in reversed(state.get("messages", [])[:-1])
+                 if isinstance(item, AIMessage)),
+                "",
+            ),
+            _tool_reply_language(state),
+        )
+        if fact_reply is not None:
+            return {"intent": "telemetry_intercept", "intent_metadata": {
+                "response_content": fact_reply["response_content"]}}
         movement_restriction_intent = _movement_restriction_chat_intent(
             query, ledger, _graph_context(config)[1], state
         )
@@ -7327,9 +7344,37 @@ def _count_display_tokens(text: str) -> int:
     return max(1, len(text) // 4)
 
 
-def build_prompt_payload(state: Dict[str, Any]) -> list[BaseMessage]:
+def _with_player_card(state: Dict[str, Any], config: dict[str, Any] | None) -> Dict[str, Any]:
+    """Adds the code-built Player card for this turn (#899); absent without a ledger."""
+    ledger, store = _graph_context(config)
+    if ledger is None:
+        return state
+    try:
+        card = build_player_card(ledger, store)
+    except Exception:
+        logger.exception("Player card could not be built")
+        return state
+    return {
+        **state,
+        "player_card": card.render(),
+        "player_tone": _saved_player_tone(ledger),
+    }
+
+
+def _saved_player_tone(ledger: Any) -> dict[str, Any]:
+    """The saved tone for the turn's tone line (#899); empty when the ledger can't say."""
+    try:
+        return dict(ledger.get_player_tone() or {})
+    except Exception:
+        logger.exception("Player tone could not be read")
+        return {}
+
+
+def build_prompt_payload(
+    state: Dict[str, Any], config: dict[str, Any] | None = None
+) -> list[BaseMessage]:
     return build_player_chat_prompt(
-        state,
+        _with_player_card(state, config),
         prompt_token_count=_prompt_token_count,
         prompt_budget=_prompt_budget,
     )
@@ -7904,7 +7949,7 @@ def _pipeline_error_reply(state: AssistantState) -> str:
 
 def generation_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     try:
-        payload = build_prompt_payload(state)
+        payload = build_prompt_payload(state, config)
         response = _invoke_player_tool_loop(state, config, payload)
         content = finalize_coach_output(response.content)
         if _finish_limited(response):
@@ -8229,6 +8274,24 @@ def _can_append_physician_followup(
     return not reply.endswith(("?", "؟"))
 
 
+def _player_fact_offer_chunk(
+    ledger: Any, query: str, state: AssistantState, content: str, can_append: bool
+) -> str | None:
+    """The fixed save question for a fact the model proposed this turn (#899)."""
+    if not callable(getattr(ledger, "get_pending_player_fact", None)):
+        return None
+    try:
+        if not can_append:
+            if ledger.get_pending_player_fact() is not None:
+                ledger.clear_pending_player_fact()
+            return None
+        language = resolve_reply_language(query, state.get("display_language", "en"))
+        return player_facts.offer_chunk(ledger, query, language, content)
+    except Exception:  # noqa: BLE001 - a failed offer must never fail the delivered reply
+        logger.exception("Could not add the Player fact offer")
+        return None
+
+
 def _mark_physician_followup_asked(ledger: Any, injury_id: str) -> bool:
     from service import injuries as injuries_service
 
@@ -8325,7 +8388,7 @@ def stream_assistant_turn(
             result = handlers[intent](state, config)
             telemetry = {}
         else:
-            payload = build_prompt_payload(state)
+            payload = build_prompt_payload(state, config)
             tools, definitions = build_player_read_tools(ledger, store, state.get("player_account_id"))
             bound_model = llm.bind_tools(tools)
             routed_context = RoutedContext(list(payload))
@@ -8448,6 +8511,15 @@ def stream_assistant_turn(
                 visible.append(followup_chunk)
                 content += followup_chunk
                 yield followup_chunk
+    if ledger is not None:
+        fact_chunk = _player_fact_offer_chunk(
+            ledger, query, state, content,
+            _can_append_physician_followup(intent, content, pending_area_clarification),
+        )
+        if fact_chunk:
+            visible.append(fact_chunk)
+            content += fact_chunk
+            yield fact_chunk
     state.update(
         response_content=content,
         program_updated=bool(result and result.get("program_updated")),

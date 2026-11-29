@@ -55,7 +55,7 @@ def food_api(api, tmp_path):  # noqa: F811
                           "staple_roles", "portion_label", "portion_grams", "reviewed"], curated)
     _csv(paths.recipes, ["id", "display_name", "ingredient_fdc_id", "grams"], [])
     seed_food_library(db.catalog_conn, paths)
-    registered = client.post("/auth/register", json={"trainee_id": "food-player", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "food-player", "password": "correct-horse-1"}).json()
     headers = {"Authorization": f"Bearer {registered['access_token']}"}
     _seed_profile(db, "food-player", age=30, target=None)
     response = client.post("/nutrition/setup", headers=headers, json={
@@ -166,7 +166,7 @@ def test_empty_query_returns_private_recent_and_frequent_visible_foods(food_api)
     with db.catalog_transaction():
         db.catalog_conn.execute("UPDATE foods SET hidden=1 WHERE id='egg'")
     assert "egg" not in [food["id"] for food in client.get("/nutrition/foods", headers=headers).json()["foods"]]
-    registered = client.post("/auth/register", json={"trainee_id": "other-food-player", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "other-food-player", "password": "correct-horse-1"}).json()
     other = {"Authorization": f"Bearer {registered['access_token']}"}
     assert client.get("/nutrition/foods", headers=other).json()["foods"] == []
     assert client.get("/nutrition/food-log", headers=other).json()["entries"] == []
@@ -301,7 +301,7 @@ def test_old_entries_are_read_only_and_other_players_cannot_mutate_them(food_api
     body = {"quantity": 200, "unit": "grams", "meal_label": "dinner"}
     assert client.put(f"/nutrition/food-log/{added['id']}", headers=headers, json=body).status_code == 403
     assert client.delete(f"/nutrition/food-log/{added['id']}", headers=headers).status_code == 403
-    registered = client.post("/auth/register", json={"trainee_id": "food-intruder", "password": "correct-horse-1"}).json()
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "food-intruder", "password": "correct-horse-1"}).json()
     other = {"Authorization": f"Bearer {registered['access_token']}"}
     assert client.put(f"/nutrition/food-log/{added['id']}", headers=other, json=body).status_code == 404
     assert client.delete(f"/nutrition/food-log/{added['id']}", headers=other).status_code == 404
@@ -415,7 +415,7 @@ def test_personal_food_is_owner_only_searchable_and_logs_a_density_snapshot(food
         assert portion["grams"] == 400
         assert portion["nutrients"]["energy_kcal"] == 600
     assert client.get("/nutrition/foods", headers=headers).json()["foods"][0]["id"] == food["id"]
-    registered = client.post("/auth/register", json={
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, 
         "trainee_id": "personal-food-outsider", "password": "correct-horse-1",
     }).json()
     other = {"Authorization": f"Bearer {registered['access_token']}"}
@@ -527,7 +527,7 @@ def test_new_entry_kinds_share_the_write_window_and_private_mutations(food_api, 
     body = ({"energy_kcal": 200, "meal_label": "lunch"} if kind == "quick_add" else
             {"quantity": 200, "unit": "grams", "meal_label": "lunch"})
     assert client.put(path, headers=headers, json=body).status_code == 200
-    registered = client.post("/auth/register", json={
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, 
         "trainee_id": "new-kind-outsider", "password": "correct-horse-1",
     }).json()
     other = {"Authorization": f"Bearer {registered['access_token']}"}
@@ -592,7 +592,7 @@ def test_copy_meal_rolls_back_every_insert_on_failure_and_cannot_read_another_pl
     client, db, headers, today = food_api
     assert _add(client, headers, today - timedelta(days=1)).status_code == 201
     assert _add(client, headers, today - timedelta(days=1), "rice").status_code == 201
-    registered = client.post("/auth/register", json={
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, 
         "trainee_id": "copy-outsider", "password": "correct-horse-1",
     }).json()
     other = {"Authorization": f"Bearer {registered['access_token']}"}

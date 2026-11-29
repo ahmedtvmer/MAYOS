@@ -15,7 +15,7 @@ from tests.test_meals_api import meals_api, _enable, _ledger_id  # noqa: F401
 @pytest.fixture
 def coach_draft_api(meals_api):
     client, db, player_headers, _today = meals_api
-    registered = client.post("/auth/register", json={
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, 
         "trainee_id": "nutrition-coach", "password": "correct-horse-1"}).json()
     coach_headers = {"Authorization": f"Bearer {registered['access_token']}"}
     invitation = coach_service.issue_coach_invite(db, "nutrition-coach", actor="cli")
@@ -77,7 +77,7 @@ def test_draft_autosaves_without_changing_player_plan_and_rejects_stale_saves(co
 def test_draft_is_private_and_discarded_when_assignment_ends(coach_draft_api):
     client, db, headers, player, path = coach_draft_api
     _start(coach_draft_api)
-    stranger = client.post("/auth/register", json={"trainee_id": "other-nutrition-coach", "password": "correct-horse-1"}).json()
+    stranger = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "other-nutrition-coach", "password": "correct-horse-1"}).json()
     other_headers = {"Authorization": f"Bearer {stranger['access_token']}"}
     token = coach_service.issue_coach_invite(db, "other-nutrition-coach", actor="cli")["token"]
     client.post("/coach/invite/redeem", headers=other_headers, json={"token": token})

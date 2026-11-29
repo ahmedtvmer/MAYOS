@@ -91,6 +91,14 @@ Your training record is stored privately for your account and includes:
   retain deleted rows for up to 30 days.
 - Your **training schedule** and any schedule pauses.
 - Your **assistant chat** (your messages and the assistant's replies).
+- **Facts about you** that you confirmed in chat (for example your work
+  shifts). They are saved only after you say yes, and you can edit or delete
+  them in Settings. Deleting your chat history keeps them.
+- **How you talk in chat**: the language (Egyptian Arabic, formal Arabic,
+  Franco or English) and the tone (street-casual, friendly or formal) that
+  MAYOS learns from your chat messages so the assistant can talk the same way.
+  Only these fixed choices are saved, never your words. You can change or clear
+  them in Settings. Deleting your chat history keeps them.
 - **Offline workout drafts** held on your device until they sync.
 
 Nutrition data can reveal health information. This includes health-screening
@@ -116,6 +124,8 @@ holds no personal data.
   minutes, sent to your recovery email. This is not the only email we may send:
   product announcements may go to your verified contact address only while you
   have opted in, and you can withdraw consent in Settings at any time.
+- A **notice when this policy changes** how your data is used, sent once to
+  your verified recovery email.
 - A **notice to your coach** when you redeem their invite; it contains your
   username, and nothing about your training.
 - A **notice to your coach** when you ask them for a program change; it says
@@ -170,13 +180,18 @@ id, the player/coach role, the model, the purpose, input/output token counts
 and the estimated cost. These rows carry **no username and no contact details**
 and are kept after deletion for cost reconciliation.
 
-### Owner access
+### MAYOS access
 
-The owner can see account metadata — your username, account dates, capabilities,
-plan, masked recovery email, model usage, and the app build you last used —
-through an owner-only admin page.
-Recovery-email lookups and owner actions are audited. That page never shows your
-training content or chats.
+MAYOS can read all of your data through an admin-only page: your account
+details (username, account dates, capabilities, plan, masked recovery email,
+model usage and the app build you last used), your Training ledger (workouts,
+programs, Nutrition plans, food logs, injuries and health-screening answers)
+and your assistant chat. MAYOS uses this to improve the assistant, to check that
+its advice is safe, to fix errors and to support you. Only authorized MAYOS
+staff can open this page, and your data is never sold or used for advertising.
+Recovery-email lookups and admin actions are audited, and each time your data
+is opened, this is recorded in the audit log. You accept this when you create
+an account. Coaches still never see your assistant chat.
 
 ### Service logs
 
@@ -235,8 +250,9 @@ While the assignment is **active**, your coach sees:
   acknowledgement state and your roster-facing counts (new and acknowledged
   alerts, current streak, next follow-up date);
 - **program requests** you send, with their state.
-- Your **assistant chat is private**. A coach never sees your conversation with
-  the MAYOS assistant, and no coach-facing feature sends it anywhere.
+- Your **assistant chat is private from coaches**. A coach never sees your
+  conversation with the MAYOS assistant, and no coach-facing feature sends it
+  anywhere. Only MAYOS can read it (see MAYOS access).
 - **Ending the assignment** — by you or by your coach — cuts off access
   immediately, including to the history you accumulated before it ended.
 - Records that are part of *your* history stay with you: the check-ins your
@@ -252,16 +268,21 @@ DeepInfra by default, configured by the operator). When a hosted provider is
 configured, the following is sent to it:
 
 - **Assistant chat**: your message, the last 10 chat messages (excluding
-  session pointers), your preferred name if set, and your Assistant style and
-  custom instructions. If relevant, the assistant can retrieve saved Assistant
-  preferences and selected profile, training-history, active-program, or
-  body-weight trend details, Nutrition targets and adherence, or one recent
-  Food log day from your Player ledger and send those results to the hosted
-  model. A Food log lookup covers one day within the last 14 Player-local days,
-  including today, and can include Personal food names, amounts, meal labels,
-  logged times, nutrient values and daily totals. Health-screening answers are
-  not included. These facts are retrieved only when relevant; they are not
-  injected into every turn. It does **not**
+  session pointers), your preferred name if set, your Assistant style and
+  custom instructions, and a short **Player card** that MAYOS builds from your
+  Player ledger on every turn: your preferred name, age, sex, training age,
+  goals, equipment and training days; how you talk in chat; your active
+  injuries, Exercise clearances and Movement restrictions; your active program's
+  split and next day name, the date and day name of your last session, the
+  exercises you logged in the last 28 days, any training pause or deload; today's
+  Nutrition targets and Food log totals; and your saved Assistant preferences
+  and the facts about you that you confirmed in chat. If relevant, the assistant
+  can also retrieve more profile, training-history, active-program or body-weight
+  trend details, Nutrition targets and adherence, or one recent Food log day and
+  send those results to the hosted model. A Food log lookup covers one day within
+  the last 14 Player-local days, including today, and can include Personal food
+  names, amounts, meal labels, logged times, nutrient values and daily totals.
+  Health-screening answers are not included. It does **not**
   include your username, recovery email, your coach's name or contact details, your
   coach's private notes, or anything a coach wrote about you.
 - **Checkpoint review wording (when enabled)**: only the reduced training totals
