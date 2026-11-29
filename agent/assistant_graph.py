@@ -4024,6 +4024,44 @@ def _confirmed_chat_change(state: AssistantState, config: dict[str, Any] | None)
     return {**result, "messages": routed["messages"]}
 
 
+def _checked_reply_numbers(reply: str, model_messages: Sequence[BaseMessage], state: AssistantState) -> str:
+    """The reply with every Player-data figure backed by this turn's sources (#902).
+
+    ``MAYOS_REPLY_NUMBER_CHECK``: ``off`` returns the reply; ``log`` only logs what
+    would be blocked (by kind, never content); ``enforce`` regenerates once with a
+    correction note, then falls back to the reply without the unverified sentences.
+    """
+    from agent import reply_numbers
+
+    check_mode = reply_numbers.mode()
+    if check_mode == "off" or not reply.strip():
+        return reply
+    try:
+        sources = [_get_message_text(message) for message in model_messages]
+        flagged = reply_numbers.unsupported(reply, sources)
+        if not flagged:
+            return reply
+        kinds = sorted({number.kind for number in flagged})
+        if check_mode == "log":
+            logger.info("[REPLY_NUMBERS] would_block kinds=%s count=%d", ",".join(kinds), len(flagged))
+            return reply
+        retry = llm.invoke([*model_messages, AIMessage(content=reply),
+                            HumanMessage(content=reply_numbers.correction_note(flagged, reply))])
+        rewritten = finalize_coach_output(str(getattr(retry, "content", "") or ""))
+        if rewritten.strip() and not reply_numbers.unsupported(rewritten, sources):
+            logger.info("[REPLY_NUMBERS] regenerated kinds=%s", ",".join(kinds))
+            return rewritten
+        logger.info("[REPLY_NUMBERS] fallback kinds=%s", ",".join(kinds))
+        return reply_numbers.without_flagged_sentences(
+            rewritten if rewritten.strip() else reply,
+            reply_numbers.unsupported(rewritten, sources) if rewritten.strip() else flagged,
+            _tool_reply_language(state),
+        )
+    except Exception:
+        logger.exception("Reply number check failed; the reply is kept")
+        return reply
+
+
 def _offer_chat_change(state: AssistantState, config: dict[str, Any] | None, reply: str) -> str | None:
     """A short code-built yes/no question for a change the model's reply names (#933, #934).
 
@@ -8677,6 +8715,12 @@ def stream_assistant_turn(
         visible.append(piece)
         yield piece
     content = "".join(visible)
+    if result is None and routed_context is not None:
+        # Player-data figures must come from what the model was given (#902).
+        checked = _checked_reply_numbers(content, routed_context.messages, state)
+        if checked != content:
+            content = checked
+            visible[:] = [content]
     if result is None and ledger is not None:
         # The model's own answer streamed; a change it names becomes a one-word question (#933).
         offered = _offer_chat_change(state, config, content)

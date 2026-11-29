@@ -128,14 +128,27 @@ def _log_food(ledger: Any, day: date, name: str, kcal: int, protein: int, carbs:
 # --- recording -----------------------------------------------------------------
 
 
+@dataclass
+class Recording:
+    calls: list[dict[str, Any]] = field(default_factory=list)
+    #: The messages of the turn's last model call: what its reply was written from.
+    model_messages: list[Any] = field(default_factory=list)
+
+    def clear(self) -> None:
+        self.calls.clear()
+        self.model_messages = []
+
+
 @contextmanager
-def record_tool_calls() -> Iterator[list[dict[str, Any]]]:
+def record_tool_calls() -> Iterator[Recording]:
     """Every tool call in the turns inside the block: the model's and the code-routed reads."""
     from agent import assistant_graph
 
-    calls: list[dict[str, Any]] = []
+    recording = Recording()
+    calls = recording.calls
     original_split = assistant_graph._split_preread_tool_calls
     original_route = assistant_graph.route_player_context
+    original_stream = assistant_graph._stream_model_with_first_token_deadline
 
     def split(model_messages, tool_calls):
         calls.extend(_call("model", call) for call in tool_calls)
@@ -147,13 +160,19 @@ def record_tool_calls() -> Iterator[list[dict[str, Any]]]:
             calls.extend(_call("routed", call) for call in getattr(message, "tool_calls", None) or [])
         return routed
 
+    def stream(model, messages, *args, **kwargs):
+        recording.model_messages = messages  # the live list: tool rounds extend it
+        return original_stream(model, messages, *args, **kwargs)
+
     assistant_graph._split_preread_tool_calls = split
     assistant_graph.route_player_context = route
+    assistant_graph._stream_model_with_first_token_deadline = stream
     try:
-        yield calls
+        yield recording
     finally:
         assistant_graph._split_preread_tool_calls = original_split
         assistant_graph.route_player_context = original_route
+        assistant_graph._stream_model_with_first_token_deadline = original_stream
 
 
 def _call(source: str, call: dict[str, Any]) -> dict[str, Any]:
@@ -222,6 +241,8 @@ class ToolCaseResult:
     calls: list[dict[str, Any]] = field(default_factory=list)
     reply: str = ""
     problems: list[str] = field(default_factory=list)
+    #: Figures the #902 number check would flag in this reply (measures its false positives).
+    number_flags: list[str] = field(default_factory=list)
 
 
 def run_case(store: Any, case: dict[str, Any], username: str) -> ToolCaseResult:
@@ -229,18 +250,30 @@ def run_case(store: Any, case: dict[str, Any], username: str) -> ToolCaseResult:
 
     player = prepare_tool_player(store, username)
     try:
-        with record_tool_calls() as calls:
+        with record_tool_calls() as recording:
             for message in case.get("before") or []:
                 understanding.run_turn(store, player, message)
-            calls.clear()  # only the case's own message is scored
+            recording.clear()  # only the case's own message is scored
             turn = understanding.run_turn(store, player, case["message"])
     except Exception as exc:  # noqa: BLE001 - a provider error is an unscored case
         return ToolCaseResult(case["id"], case["area"], False, scored=False, problems=[f"error: {exc}"[:300]])
-    score = score_calls(case["expect"], calls)
+    score = score_calls(case["expect"], recording.calls)
     return ToolCaseResult(
         case["id"], case["area"], score.passed, missed=score.missed, wrong_args=score.wrong_args,
-        unneeded=score.unneeded, routed_unneeded=score.routed_unneeded, calls=list(calls), reply=turn.reply,
+        unneeded=score.unneeded, routed_unneeded=score.routed_unneeded, calls=list(recording.calls),
+        reply=turn.reply, number_flags=number_flags(turn.reply, recording.model_messages),
     )
+
+
+def number_flags(reply: str, model_messages: list[Any]) -> list[str]:
+    """What the #902 number check would flag in a model reply, as "kind:value"."""
+    from agent import reply_numbers
+    from agent.assistant_graph import _get_message_text
+
+    if not model_messages:
+        return []  # a code reply: no model figures to check
+    sources = [_get_message_text(message) for message in model_messages]
+    return [f"{number.kind}:{number.value}" for number in reply_numbers.unsupported(reply, sources)]
 
 
 def build_report(results: list[ToolCaseResult], *, model: str, commit: str, partial: bool = False) -> dict[str, Any]:
@@ -255,6 +288,7 @@ def build_report(results: list[ToolCaseResult], *, model: str, commit: str, part
             "unneeded": sum(len(result.unneeded) for result in scored),
             "routed_unneeded": sum(len(result.routed_unneeded) for result in scored),
             "model_calls": sum(sum(call["source"] == "model" for call in result.calls) for result in scored),
+            "replies_with_number_flags": sum(bool(result.number_flags) for result in scored),
         },
         "cases": [result.__dict__ for result in results],
     }
