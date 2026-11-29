@@ -182,6 +182,27 @@ void main() {
     expect(fake.chatFeedbackVoteCount, 2);
   });
 
+  testWidgets('⋯ → Copy copies the reply without hidden offer markers (#935)',
+      (tester) async {
+    const String offerId = '0b5a6c1e-2f3d-4e5f-8a9b-0c1d2e3f4a5b';
+    final FakeMayosApi fake = _fakePlayer('alice')
+      ..chatReplyChunks = <String>[
+        "Got it. I'll swap Kneeling Crunch for Plank in your program. Shall I do it?\n<!--change-offer:$offerId-->",
+      ];
+    fake.chatFeedbackContext = json.decode(json.encode(_signedContext))
+        as Map<String, dynamic>;
+    await _pumpChat(tester, fake, store: InMemoryChatCacheStore(), seedHistory: const []);
+    await _sendAMessage(tester, fake, 'any tips for my abs?');
+
+    await tester.tap(find.byKey(const Key('assistant_feedback_menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('assistant_feedback_copy')));
+    await tester.pumpAndSettle();
+
+    expect(clipboardData,
+        "Got it. I'll swap Kneeling Crunch for Plank in your program. Shall I do it?");
+  });
+
   testWidgets('👎 opens the optional reasons sheet and closing keeps the vote',
       (tester) async {
     final FakeMayosApi fake = _fakePlayer('alice');
