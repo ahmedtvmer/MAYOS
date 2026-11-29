@@ -129,7 +129,9 @@ def test_program_questions_arrive_scoped_before_first_model_answer(
         assert [sum(exercise["sets"] for day in result["days"] for exercise in day["exercises"])
                 for result in results] == [5, 5]
     payload = "\n".join(str(message.content) for message in model.calls[0]["messages"])
-    assert "ROUTER_PRIVATE_GOAL" not in payload
+    # The goal is on the Player card (ADR 123) and nowhere else in the payload.
+    assert payload.count("ROUTER_PRIVATE_GOAL") == 1
+    assert 'current goal "ROUTER_PRIVATE_GOAL"' in payload
     assert "ROUTER_PRIVATE_INJURY" not in payload
     assert "get_active_program" in model.calls[0]["tools"]
 

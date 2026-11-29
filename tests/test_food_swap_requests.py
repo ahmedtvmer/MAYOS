@@ -141,7 +141,7 @@ def test_foreign_coach_cannot_list_or_decide_or_read_player_requests(swap_queue)
     client, db, _coach, player, assignment_id, _target, _plan = swap_queue
     record = _create(swap_queue)
     registered = client.post('/auth/register', json={
-        'trainee_id': 'foreign-swap-coach', 'password': 'correct-horse-1'}).json()
+        'accept_privacy_policy': True, 'trainee_id': 'foreign-swap-coach', 'password': 'correct-horse-1'}).json()
     stranger = {'Authorization': f'Bearer {registered["access_token"]}'}
     token = coach_service.issue_coach_invite(db, 'foreign-swap-coach', actor='cli')['token']
     assert client.post('/coach/invite/redeem', headers=stranger, json={'token': token}).status_code == 200

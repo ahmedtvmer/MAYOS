@@ -1162,7 +1162,7 @@ def test_chat_api_uses_message_language_then_display_fallback_and_preserves_hist
     assert arabic_done["response_content"] == "Second response retained."
     assert "Reply language for this turn: Arabic" in model.calls[2]["messages"][0].content
     assert "Display language fallback: English" in model.calls[2]["messages"][0].content
-    assert "polite everyday Egyptian" in model.calls[2]["messages"][0].content
+    assert "everyday Egyptian Arabic replies" in model.calls[2]["messages"][0].content
 
     assert db.set_account_display_language(account["account_id"], "ar")
     fallback_done = send("👍")
