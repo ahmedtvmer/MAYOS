@@ -162,7 +162,7 @@ def test_an_unknown_exercise_is_named_and_nothing_is_offered(program_store, monk
     _before, _question, state = _offered(program_store, monkeypatch, reply=reply, question="apply this program")
 
     assert "Dragon Flag Deluxe" in state["response_content"]
-    assert "مفيش حاجة اتغيرت" in state["response_content"]
+    assert "Nothing changed" in state["response_content"]  # English question, English reply
     assert program_store.ledger.get_pending_chat_change() is None
 
 
