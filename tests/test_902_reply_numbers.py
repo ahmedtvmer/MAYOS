@@ -78,7 +78,7 @@ HONEST = "No Kneeling Crunch sets are logged yet, so start light."
 
 def _run(program_store, monkeypatch, check_mode, turns):
     monkeypatch.setenv("MAYOS_REPLY_NUMBER_CHECK", check_mode)
-    _seed_program(program_store, {"Leg Day": ["Kneeling Crunch", "barbell squat"]})
+    _seed_program(program_store, {"Leg Day": ["Kneeling Crunch", "barbell squat", "leg press"]})
     model = ScriptedChatModel(turns)
     monkeypatch.setattr(assistant_graph, "llm", model)
     state = _turn("how heavy should my kneeling crunch be?")

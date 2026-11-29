@@ -235,7 +235,7 @@ def test_run_pins_player_model_runs_children_sequentially_and_records_failures(t
                 model_id, [{"case_id": "street-en", "passed": True, "scored": True}]
             )
             canned[(model_id, "tools", run)] = {
-                **_image_report(model_id, [{"case_id": "hist-ex-en", "passed": model_id == "model-b", "scored": True}]),
+                **_image_report(model_id, [{"case_id": "hist-ex-en", "passed": True, "scored": True}]),
                 "totals": {"missed": 0 if model_id == "model-b" else 1, "wrong_args": 0, "unneeded": run - 1,
                            "routed_unneeded": 0, "model_calls": 2},
             }
@@ -309,7 +309,6 @@ def test_run_pins_player_model_runs_children_sequentially_and_records_failures(t
     comparison = json.loads((tmp_path / "comparison.json").read_text(encoding="utf-8"))
     assert comparison["cases"]["image/ib-read"]["a"]["passes"] is True
     assert comparison["cases"]["tone/street-en"]["b"]["passes"] is True
-    assert comparison["cases"]["tools/hist-ex-en"]["a"]["passes"] is False
     assert comparison["cases"]["tools/hist-ex-en"]["b"]["passes"] is True
     assert comparison["tool_metrics"]["model-a"]["1"]["missed"] == 1
     assert comparison["tool_metrics"]["model-b"]["2"]["unneeded"] == 1

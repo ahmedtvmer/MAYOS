@@ -71,7 +71,7 @@ def test_alternatives_allowed_and_forbidden_tools():
 
 
 def test_the_recorder_captures_the_models_tool_calls_on_a_real_turn(program_store, monkeypatch):
-    _seed_program(program_store, {"Leg Day": ["Kneeling Crunch", "barbell squat"]})
+    _seed_program(program_store, {"Leg Day": ["Kneeling Crunch", "barbell squat", "leg press"]})
     model = ScriptedChatModel([
         ToolCallsTurn(calls=[{"name": "get_workout_history",
                               "args": {"scope": "exercise", "exercise": "kneeling crunch"}, "id": "h1"}]),
