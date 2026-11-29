@@ -75,7 +75,15 @@ void main() {
     await tester.enterText(fields.at(0), 'alice');
     await tester.enterText(fields.at(1), 'correct-horse-1');
     await tester.enterText(fields.at(2), 'correct-horse-1');
-    await tester.tap(find.widgetWithText(FilledButton, 'Create account'));
+    // Sign-up needs the Privacy Policy accepted (#880).
+    final Finder acceptPolicy =
+        find.byKey(const Key('register_accept_privacy_policy'));
+    await tester.ensureVisible(acceptPolicy);
+    await tester.tap(acceptPolicy);
+    await tester.pump();
+    final Finder submit = find.widgetWithText(FilledButton, 'Create account');
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
 
     // The unverified account reaches onboarding, where its privacy notice
     // still gates every answer.

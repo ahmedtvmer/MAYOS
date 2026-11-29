@@ -131,6 +131,9 @@ void main() {
       lessThan(120),
     );
 
+    // The #880 acceptance row pushes the link below the test screen's fold.
+    await tester.ensureVisible(policy);
+    await tester.pumpAndSettle();
     await tester.tap(policy);
     await tester.pumpAndSettle();
     expect(launcher.urls, <String>[privacyPolicyUrl]);
