@@ -272,6 +272,16 @@ class LedgerChatMixin:
     def clear_pending_nutrition_rebuild(self) -> None:
         self._clear_pending_rebuild("nutrition_rebuild")
 
+    def set_pending_chat_change(self, change: dict[str, Any], offer_text: str) -> None:
+        """Chat offered a Program change and waits for a one-word yes or no (#933)."""
+        self._set_pending_rebuild("chat_change", change, offer_text)
+
+    def get_pending_chat_change(self) -> dict[str, Any] | None:
+        return self._get_pending_rebuild("chat_change")
+
+    def clear_pending_chat_change(self) -> None:
+        self._clear_pending_rebuild("chat_change")
+
     def get_pending_goal_weak_point_suggestion(self) -> dict[str, Any] | None:
         row = self.conn.execute(
             "SELECT muscles_json, offer_id, kind, offer_text, created_at "
