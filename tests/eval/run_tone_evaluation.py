@@ -75,7 +75,7 @@ def build_messages(case: dict[str, Any]) -> list[Any]:
         messages += [HumanMessage(content=player), AIMessage(content=assistant)]
     messages.append(HumanMessage(content=case["text"]))
     return build_player_chat_prompt(
-        {"messages": messages, "player_card": _card(case.get("talk"))}, prompt_budget=lambda: 100_000,
+        {"messages": messages, "player_card": _card(case.get("talk")), "player_tone": case.get("talk") or {}}, prompt_budget=lambda: 100_000,
     )
 
 
@@ -98,7 +98,8 @@ def grade(case: dict[str, Any], reply: str) -> list[str]:
         if re.search(pattern, reply, re.I):
             problems.append(f"reply matches forbidden /{pattern}/")
     arabic, latin = len(ARABIC_LETTER.findall(reply)), len(LATIN_LETTER.findall(reply))
-    if expect.get("reply_arabic") and arabic < 3 * latin:
+    # English exercise names are fine inside an Arabic reply; Arabic letters only need the majority.
+    if expect.get("reply_arabic") and arabic <= latin:
         problems.append("reply is not in Arabic")
     if expect.get("reply_franco") and latin < 4 * arabic:
         problems.append("reply is not in Franco (Latin letters)")

@@ -7357,7 +7357,17 @@ def _with_player_card(state: Dict[str, Any], config: dict[str, Any] | None) -> D
     return {
         **state,
         "player_card": card.render(),
+        "player_tone": _saved_player_tone(ledger),
     }
+
+
+def _saved_player_tone(ledger: Any) -> dict[str, Any]:
+    """The saved tone for the turn's tone line (#899); empty when the ledger can't say."""
+    try:
+        return dict(ledger.get_player_tone() or {})
+    except Exception:
+        logger.exception("Player tone could not be read")
+        return {}
 
 
 def build_prompt_payload(

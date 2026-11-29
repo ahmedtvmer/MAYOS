@@ -128,6 +128,31 @@ def test_prompt_mirrors_street_words_but_never_insults():
     assert "no street slang" not in core
 
 
+@pytest.mark.parametrize("message,saved,line", [
+    ("يسطا انا اتمرنت شيست", None, "Tone for this turn: street-casual."),
+    ("bro how many sets for chest?", None, "Tone for this turn: street-casual."),
+    ("طب والراحة بين السيتات كام؟", {"dialect": "egyptian", "register": "street"},
+     "Tone for this turn: street-casual."),
+    ("لو سمحت حضرتك عايز البرنامج", {"dialect": "egyptian", "register": "street"},
+     "Tone for this turn: formal; no street words."),
+])
+def test_the_turn_gets_a_tone_line_from_the_latest_message_then_the_saved_tone(message, saved, line):
+    payload = build_player_chat_prompt(
+        {"messages": [HumanMessage(content=message)], "player_tone": saved}, prompt_budget=lambda: 100_000,
+    )
+
+    assert line in payload[0].content
+    assert payload[0].content.count("Tone for this turn:") == 1
+
+
+def test_a_plain_turn_without_a_saved_tone_gets_no_tone_line():
+    payload = build_player_chat_prompt(
+        {"messages": [HumanMessage(content="how many sets for chest?")]}, prompt_budget=lambda: 100_000,
+    )
+
+    assert "Tone for this turn:" not in payload[0].content
+
+
 def test_chat_learns_the_tone_and_the_next_prompt_carries_it(api, monkeypatch):
     from agent import assistant_graph
 
@@ -146,7 +171,9 @@ def test_chat_learns_the_tone_and_the_next_prompt_carries_it(api, monkeypatch):
     assert client.delete("/chat/history", headers=headers).status_code == 204
     with client.stream("POST", "/chat/messages", headers=headers, json={"content": "what now?"}) as response:
         response.read()
-    assert "Talk: Egyptian Arabic, street-casual" in model.calls[-1]["messages"][0].content
+    system = model.calls[-1]["messages"][0].content
+    assert "Talk: Egyptian Arabic, street-casual" in system
+    assert "Tone for this turn: street-casual." in system  # saved tone, plain latest message
 
 
 def test_tone_api_sets_validates_and_clears(api):
