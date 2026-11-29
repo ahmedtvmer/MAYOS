@@ -6,7 +6,10 @@
 # 1. Teams > Integrations > App Store Connect: add the App Store Connect API key
 #    (App Manager role) under the name "MAYOS App Store Connect".
 # 2. Environment variables, group "mayos_ios" (all marked secure):
-#    GOOGLE_WEB_CLIENT_ID, SENTRY_APP_DSN, optional POSTHOG_CLIENT_KEY.
+#    GOOGLE_WEB_CLIENT_ID, SENTRY_APP_DSN, optional POSTHOG_CLIENT_KEY, and
+#    GOOGLE_SERVICE_INFO_PLIST_BASE64 (base64 of Firebase's
+#    GoogleService-Info.plist for the iOS app; it carries an API key, so it is
+#    gitignored and written in here).
 # Secrets never live in this repository.
 workflows:
   ios-testflight:
@@ -32,6 +35,13 @@ workflows:
       - name: Install packages
         working_directory: mobile
         script: flutter pub get
+      - name: Write the Firebase config
+        script: |
+          if [ -z "${GOOGLE_SERVICE_INFO_PLIST_BASE64:-}" ]; then
+            echo "error: GOOGLE_SERVICE_INFO_PLIST_BASE64 is unset" >&2
+            exit 1
+          fi
+          echo "$GOOGLE_SERVICE_INFO_PLIST_BASE64" | base64 --decode > mobile/ios/Runner/GoogleService-Info.plist
       - name: Use the App Store profiles
         script: xcode-project use-profiles
       - name: Build the iOS app

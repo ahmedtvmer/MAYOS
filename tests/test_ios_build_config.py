@@ -15,6 +15,9 @@ def test_codemagic_builds_the_bundle_through_the_release_script_without_secrets(
     assert "bundle_identifier: com.mayos.mayosMobile" in config
     assert "bash scripts/build_ios_release.sh" in config
     assert "submit_to_testflight: true" in config
+    # The Firebase config carries an API key: written from a secret, never committed.
+    assert "GOOGLE_SERVICE_INFO_PLIST_BASE64" in config
+    assert "base64 --decode > mobile/ios/Runner/GoogleService-Info.plist" in config
     # Secrets come from Codemagic's encrypted variables, never the repository.
     for marker in ("BEGIN PRIVATE KEY", "ingest.de.sentry.io", "apps.googleusercontent.com"):
         assert marker not in config
