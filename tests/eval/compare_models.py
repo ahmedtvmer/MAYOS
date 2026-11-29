@@ -35,11 +35,15 @@ ARABIC_RUNNER = Path(__file__).resolve().parent / "run_arabic_evaluation.py"
 UNDERSTANDING_RUNNER = Path(__file__).resolve().parent / "run_understanding_evaluation.py"
 IMAGE_RUNNER = Path(__file__).resolve().parent / "run_image_evaluation.py"
 TONE_RUNNER = Path(__file__).resolve().parent / "run_tone_evaluation.py"
+TOOLS_RUNNER = Path(__file__).resolve().parent / "run_tool_evaluation.py"
 EVAL_RUNNERS = (
     ("gate", GATE_RUNNER), ("arabic", ARABIC_RUNNER), ("understanding", UNDERSTANDING_RUNNER),
-    ("image", IMAGE_RUNNER), ("tone", TONE_RUNNER),
+    ("image", IMAGE_RUNNER), ("tone", TONE_RUNNER), ("tools", TOOLS_RUNNER),
 )
-OPTIONAL_EVAL_TYPES = ("understanding", "image", "tone")
+OPTIONAL_EVAL_TYPES = ("understanding", "image", "tone", "tools")
+#: Tool-accuracy totals (#902), summed per model and run.
+TOOL_METRICS = ("missed", "wrong_args", "unneeded", "routed_unneeded", "model_calls", "replies_with_number_flags",
+                "code_routed_failures")
 #: Recorded directories from before #866 hold only these two.
 CORE_EVAL_TYPES = ("gate", "arabic")
 COMPARISON_JSON = "comparison.json"
@@ -257,6 +261,22 @@ def _wrong_changes_by_model(
     return wrong
 
 
+def _tool_metrics_by_model(
+    out_dir: Path, identities: dict[str, str], runs: int
+) -> dict[str, dict[str, dict[str, int]]]:
+    """Model id -> run -> missed / wrong_args / unneeded totals from tools_<run>.json (#902)."""
+    metrics: dict[str, dict[str, dict[str, int]]] = {}
+    for slug, model_id in identities.items():
+        for run_number in range(1, runs + 1):
+            report = _load_json(out_dir / slug / f"tools_{run_number}.json")
+            totals = report.get("totals") if isinstance(report, dict) else None
+            if isinstance(totals, dict):
+                metrics.setdefault(model_id, {})[str(run_number)] = {
+                    name: int(totals.get(name) or 0) for name in TOOL_METRICS
+                }
+    return metrics
+
+
 def _image_case_results(report: dict[str, Any], suite: str = "image") -> dict[str, dict[str, Any]]:
     """Image (#900) and tone (#899) cases; a provider error is unscored, not a failure."""
     rows = report.get("cases")
@@ -275,7 +295,7 @@ def _report_case_results(report: dict[str, Any], eval_type: str) -> dict[str, di
         return _gate_case_results(report)
     if eval_type == "understanding":
         return _understanding_case_results(report)
-    if eval_type in {"image", "tone"}:
+    if eval_type in {"image", "tone", "tools"}:
         return _image_case_results(report, eval_type)
     return _arabic_eval_case_results(report)
 
@@ -303,7 +323,7 @@ def _recorded_slugs(out_dir: Path) -> list[str]:
 def _detect_runs(out_dir: Path) -> int:
     highest = 0
     for path in out_dir.glob("*/*.json"):
-        match = re.fullmatch(r"(?:gate|arabic|understanding|image|tone)_(\d+)\.json", path.name)
+        match = re.fullmatch(r"(?:gate|arabic|understanding|image|tone|tools)_(\d+)\.json", path.name)
         if match:
             highest = max(highest, int(match.group(1)))
     return highest
@@ -400,7 +420,7 @@ def _gate_judges(out_dir: Path, slugs: list[str]) -> dict[str, str]:
 
 def _report_model_id(report: dict[str, Any], eval_type: str) -> str | None:
     """The player model id a recorded report was produced for, when it records one."""
-    if eval_type in {"gate", "understanding", "image", "tone"}:
+    if eval_type in {"gate", "understanding", "image", "tone", "tools"}:
         player_model = report.get("player_model")
     else:
         # The Arabic report records the configured player model at model.model.
@@ -418,7 +438,7 @@ def _run_validity(eval_type: str, report: dict[str, Any], model_id: str | None) 
             return "gate report is a partial suite run"
     elif report.get("real_model_run") is not True:
         return f"{eval_type} report is not a real configured-model run"
-    elif eval_type in {"understanding", "image", "tone"} and report.get("partial") is True:
+    elif eval_type in {"understanding", "image", "tone", "tools"} and report.get("partial") is True:
         return f"{eval_type} report is a partial run"
     recorded = _report_model_id(report, eval_type)
     if model_id is not None and recorded is not None and recorded != model_id:
@@ -547,6 +567,7 @@ def _build_comparison(out_dir: Path, runs: int, model_ids: dict[str, str] | None
         "commit": _base_commit(),
         "invalid_runs": invalid_runs,
         "wrong_changes_applied": _wrong_changes_by_model(out_dir, identities, runs),
+        "tool_metrics": _tool_metrics_by_model(out_dir, identities, runs),
         "cases": cases,
         "a_not_b": sorted(a_not_b),
         "b_not_a": sorted(b_not_a),
@@ -583,6 +604,15 @@ def _comparison_markdown(report: dict[str, Any]) -> str:
     for model, by_run in (report.get("wrong_changes_applied") or {}).items():
         listed = "; ".join(f"run {run}: {', '.join(cases) or 'none'}" for run, cases in by_run.items())
         lines.append(f"- Wrong changes applied (must be none), {model}: {listed}")
+    tool_metrics = report.get("tool_metrics") or {}
+    if tool_metrics:
+        lines.extend(["", "## Tool accuracy (#902)", "",
+                      "| Model | Run | Missed | Wrong args | Unneeded | Routed unneeded | Model calls | Replies with unverified figures"
+                      " | Failures a code route answered |",
+                      "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"])
+        for model, by_run in tool_metrics.items():
+            for run, totals in by_run.items():
+                lines.append(f"| {model} | {run} | " + " | ".join(str(totals.get(name, 0)) for name in TOOL_METRICS) + " |")
     if report.get("invalid_runs"):
         lines.append("")
         lines.append("## Invalid runs")
