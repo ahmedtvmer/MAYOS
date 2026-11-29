@@ -95,7 +95,7 @@ from agent.player_prompt import (
     prompt_token_count as _prompt_token_count,
     valid_preferred_name as _valid_preferred_name,
 )
-from agent import player_facts, player_tone
+from agent import chat_change_offer, player_facts, player_tone
 from agent.player_card import build_player_card
 from agent.player_tools import (
     MAX_PLAYER_TOOL_ROUNDS,
@@ -3965,7 +3965,188 @@ def _pending_swap_question_route(
 
 def router_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     """Routes the turn, then applies the one program-authority gate (#860)."""
+    confirmed = _confirmed_chat_change(state, config)
+    if confirmed is not None:
+        return confirmed
+    offered = _chat_own_program_offer(state, config)
+    if offered is not None:
+        return {"intent": "telemetry_intercept", "intent_metadata": {"response_content": offered}}
     return _apply_program_authority_gate(_route_player_turn(state, config), state, config)
+
+
+def _confirmed_chat_change(state: AssistantState, config: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The Player's one-word answer to a Program change chat offered (#933, #934); None otherwise.
+
+    Any other message drops the offer, so a later "yes" can't run it by surprise.
+    """
+    ledger, store = _graph_context(config)
+    getter = getattr(ledger, "get_pending_chat_change", None)
+    pending = getter() if callable(getter) else None
+    messages = list(state.get("messages", []))
+    if pending is None or not messages:
+        return None
+    latest_assistant = next(
+        (_get_message_text(item) for item in reversed(messages[:-1]) if isinstance(item, AIMessage)), ""
+    )
+    answer = chat_change_offer.answer(
+        _get_message_text(messages[-1]), latest_assistant, str(pending.get("offer_id") or "")
+    )
+    ledger.clear_pending_chat_change()
+    if answer is None:
+        return None
+    language = pending.get("language") or _tool_reply_language(state)
+
+    def reply(text: str, **extra: Any) -> dict[str, Any]:
+        return {"intent": "telemetry_intercept", "intent_metadata": {"response_content": text, **extra}}
+
+    if answer == "no":
+        return reply(chat_change_offer.cancelled_text(language))
+    program = ledger.get_active_program()
+    if program is None or getattr(program, "version", None) != pending.get("program_version"):
+        return reply(chat_change_offer.stale_text(language))
+    if pending.get("type") == "own_program":
+        from service.chat_own_program import save_own_program
+
+        error = save_own_program(
+            store, ledger, state.get("player_account_id"), pending["days"], pending["program_version"]
+        )
+        if error == "coach_controlled":
+            return reply(chat_change_offer.blocked_text(error, language))
+        if error is not None:
+            return reply(chat_change_offer.stale_text(language))
+        return reply(chat_change_offer.saved_own_program_text(len(pending["days"]), language), program_updated=True)
+    # A saved command runs exactly as if the Player had typed it: same parsers, same checks.
+    command = HumanMessage(content=str(pending["command"]), id=getattr(messages[-1], "id", None))
+    routed = {**state, "messages": [*messages[:-1], command]}
+    result = _apply_program_authority_gate(_route_player_turn(routed, config), routed, config)
+    # The whole list: the graph's reducer replaces the answer by id, and the streaming
+    # path's plain dict update gets the same history with the command last.
+    return {**result, "messages": routed["messages"]}
+
+
+def _offer_chat_change(state: AssistantState, config: dict[str, Any] | None, reply: str) -> str | None:
+    """A short code-built yes/no question for a change the model's reply names (#933, #934).
+
+    The model's prompt and tools never change for this; only its finished reply is read.
+    None keeps the reply word for word.
+    """
+    ledger, store = _graph_context(config)
+    if ledger is None or store is None or not callable(getattr(ledger, "set_pending_chat_change", None)):
+        return None
+    try:
+        program = ledger.get_active_program()
+        if program is None:
+            return None
+        language = _tool_reply_language(state)
+        account_id = state.get("player_account_id")
+        query = _get_message_text(state["messages"][-1]) if state.get("messages") else ""
+        own = _own_program_offer(state, ledger, store, program, reply, query, language)
+        if own is not None:
+            return own
+        context = _SwapRoutingContext(store, program)
+        for match in chat_change_offer._QUOTED_RE.finditer(reply):
+            command = next(group for group in match.groups() if group).strip(" .،,")
+            parts = _explicit_named_swap_parts(command, context)
+            if parts is None:
+                continue
+            source, target = (part.strip() for part in parts)
+            if not _swap_source_is_on_program(source, context) or _unique_catalog_exercise_id(target, store) is None:
+                continue
+            if not programs_service.player_controls_program(store, ledger, account_id):
+                return None
+            offer_id = chat_change_offer.new_offer_id()
+            question = chat_change_offer.swap_offer_text(source, target, language, offer_id)
+            kept = _without_sentence(reply, match.start(), match.end())
+            text = f"{kept}\n\n{question}" if kept else question
+            ledger.set_pending_chat_change({
+                "type": "command", "offer_id": offer_id, "command": command,
+                "program_version": program.version, "language": language,
+            }, text)
+            return text
+    except Exception:
+        logger.exception("Chat change offer failed; the model reply is kept")
+    return None
+
+
+#: The Player asks to apply something ("نفذلي", "طبّق", "apply this", "use this program").
+_APPLY_REQUEST_RE = re.compile(
+    r"نف[ذّ]|طب[قّ]|حط|حطه|حطها|غي[رّ]|بد[لّ]|اعمل(?:لي|لى)?\s*(?:البرنامج|التمارين|ده|دي)|خليه"
+    r"|\b(?:apply|use|set|put|make|change|replace|switch)\b",
+    re.IGNORECASE,
+)
+
+
+#: "these" / "this one": the Player points at a program already in the chat.
+_REFERENT_RE = re.compile(r"(?:^|\s)(?:ده|دي|دى|دول|دا)(?:\s|$|[.!؟?،,])|\b(?:this|these|that|it|them)\b", re.IGNORECASE)
+#: How far back a program the Player points at may be.
+OWN_PROGRAM_LOOKBACK = 6
+
+
+def _chat_own_program_offer(state: AssistantState, config: dict[str, Any] | None) -> str | None:
+    """#934 without a model call: "apply these" over a program already in the chat.
+
+    The program is the Player's latest message or one of the last few messages;
+    code reads it, so no model tokens are spent writing it out again.
+    """
+    ledger, store = _graph_context(config)
+    messages = list(state.get("messages", []))
+    if ledger is None or store is None or not messages or not callable(getattr(ledger, "set_pending_chat_change", None)):
+        return None
+    from service.chat_own_program import parse_own_program
+
+    query = _get_message_text(messages[-1])
+    normalized = RE_ARABIC_DIACRITICS.sub("", query)
+    if not _APPLY_REQUEST_RE.search(normalized):
+        return None
+    source = query if parse_own_program(query) is not None else None
+    if source is None and _REFERENT_RE.search(normalized):
+        source = next((text for item in reversed(messages[-(OWN_PROGRAM_LOOKBACK + 1):-1])
+                       if parse_own_program(text := _get_message_text(item)) is not None), None)
+    if source is None:
+        return None
+    try:
+        program = ledger.get_active_program()
+        if program is None:
+            return None
+        return _own_program_offer(state, ledger, store, program, source, query, _tool_reply_language(state),
+                                  requested=True)
+    except Exception:
+        logger.exception("Chat own-program offer failed; the turn goes to the model")
+        return None
+
+
+def _own_program_offer(state, ledger, store, program, reply, query, language, *, requested=False) -> str | None:
+    from service.chat_own_program import parse_own_program, plan_own_program
+
+    if not requested and "«" not in reply and not _APPLY_REQUEST_RE.search(RE_ARABIC_DIACRITICS.sub("", query)):
+        return None  # a sample program the Player only asked about stays the model's answer
+    parsed = parse_own_program(reply)
+    if parsed is None:
+        return None
+    plan = plan_own_program(store, ledger, state.get("player_account_id"), parsed)
+    if plan.blocked:
+        return chat_change_offer.blocked_text(plan.blocked, language)
+    if plan.unknown:
+        return chat_change_offer.unknown_exercises_text(plan.unknown, language)
+    offer_id = chat_change_offer.new_offer_id()
+    text = chat_change_offer.own_program_offer_text(plan.days, language, offer_id)
+    ledger.set_pending_chat_change({
+        "type": "own_program", "offer_id": offer_id, "days": plan.days,
+        "program_version": program.version, "language": language,
+    }, text)
+    return text
+
+
+_SENTENCE_END = ".!?؟\n"
+
+
+def _without_sentence(reply: str, start: int, end: int) -> str:
+    """The reply without the sentence that holds the command at ``start:end``."""
+    left = max((reply.rfind(mark, 0, start) for mark in _SENTENCE_END), default=-1) + 1
+    right_marks = [index for mark in _SENTENCE_END if (index := reply.find(mark, end)) != -1]
+    right = min(right_marks) + 1 if right_marks else len(reply)
+    kept = (reply[:left] + reply[right:]).strip()
+    return re.sub(r"\n{3,}", "\n\n", kept).rstrip(" :،,")
 
 
 def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -7955,6 +8136,7 @@ def generation_node(state: AssistantState, config: dict[str, Any] | None = None)
         if _finish_limited(response):
             content = _trim_to_last_complete_sentence(content)
             content = f"{content}\n\n{OUTPUT_LIMIT_RESPONSE}" if content else OUTPUT_LIMIT_RESPONSE
+        content = _offer_chat_change(state, config, content) or content
         return {"response_content": content, "program_updated": False, "messages": [AIMessage(content=content)]}
     except PromptBudgetError as exc:
         return _response(str(exc))
@@ -8495,6 +8677,12 @@ def stream_assistant_turn(
         visible.append(piece)
         yield piece
     content = "".join(visible)
+    if result is None and ledger is not None:
+        # The model's own answer streamed; a change it names becomes a one-word question (#933).
+        offered = _offer_chat_change(state, config, content)
+        if offered is not None:
+            content = offered
+            visible[:] = [content]
     if ledger is not None and _can_append_physician_followup(
         intent, content, pending_area_clarification
     ):
