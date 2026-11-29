@@ -94,7 +94,7 @@ def test_the_recorder_captures_the_models_tool_calls_on_a_real_turn(program_stor
 def test_the_report_sums_the_metrics_over_scored_cases():
     results = [
         tools.ToolCaseResult("a", "history", False, missed=["get_workout_history"],
-                             calls=[_call("get_player_profile")]),
+                             calls=[_call("get_player_profile")], route="arabic_swap_clarification"),
         tools.ToolCaseResult("b", "general", True),
         tools.ToolCaseResult("c", "general", False, scored=False, unneeded=["x"]),
     ]
@@ -103,5 +103,6 @@ def test_the_report_sums_the_metrics_over_scored_cases():
 
     assert report["suite"] == "tools" and report["real_model_run"] is True
     assert report["totals"] == {"missed": 1, "wrong_args": 0, "unneeded": 0, "routed_unneeded": 0,
-                                "model_calls": 1, "replies_with_number_flags": 0}
+                                "model_calls": 1, "replies_with_number_flags": 0, "code_routed_failures": 1}
+    assert report["cases"][0]["code_routed"] is True and report["cases"][1]["code_routed"] is False
     assert (report["passed"], report["scored"], report["total"]) == (1, 2, 3)

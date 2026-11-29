@@ -42,7 +42,10 @@ def mode() -> str:
 
 
 def _normalize(text: str) -> str:
-    return (text or "").translate(_EASTERN).replace("٬", "")
+    # Thousands separators go first: "1,240 kcal" is 1240, not 1.24 (a comma before three
+    # digits); "2,5 kg" stays a decimal.
+    text = (text or "").translate(_EASTERN).replace("٬", "")
+    return re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text)
 
 
 def _value(raw: str) -> float | str:

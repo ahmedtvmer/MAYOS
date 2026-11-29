@@ -25,6 +25,8 @@ from pathlib import Path
 from typing import Any, Iterator
 
 DATASET_PATH = Path(__file__).resolve().parent / "datasets" / "tool_cases.json"
+#: Routes where the hosted model writes the answer and chooses its tools.
+MODEL_ROUTES = frozenset({"", "coaching_qa", "exercise_history_fallback"})
 PROGRAM_KEY = "five_day"
 SESSION_DAYS_AGO = (20, 18, 16, 15, 13, 11, 9, 8, 6, 4, 2)
 WEIGHTS_DAYS_AGO = {21: 81.4, 17: 81.1, 14: 80.8, 10: 80.6, 7: 80.3, 3: 80.1, 0: 79.9}
@@ -243,6 +245,12 @@ class ToolCaseResult:
     problems: list[str] = field(default_factory=list)
     #: Figures the #902 number check would flag in this reply (measures its false positives).
     number_flags: list[str] = field(default_factory=list)
+    #: The route that answered: a code route never reaches the model, so its misses are code's.
+    route: str = ""
+
+    @property
+    def code_routed(self) -> bool:
+        return self.route not in MODEL_ROUTES
 
 
 def run_case(store: Any, case: dict[str, Any], username: str) -> ToolCaseResult:
@@ -261,7 +269,7 @@ def run_case(store: Any, case: dict[str, Any], username: str) -> ToolCaseResult:
     return ToolCaseResult(
         case["id"], case["area"], score.passed, missed=score.missed, wrong_args=score.wrong_args,
         unneeded=score.unneeded, routed_unneeded=score.routed_unneeded, calls=list(recording.calls),
-        reply=turn.reply, number_flags=number_flags(turn.reply, recording.model_messages),
+        reply=turn.reply, number_flags=number_flags(turn.reply, recording.model_messages), route=turn.intent,
     )
 
 
@@ -289,6 +297,8 @@ def build_report(results: list[ToolCaseResult], *, model: str, commit: str, part
             "routed_unneeded": sum(len(result.routed_unneeded) for result in scored),
             "model_calls": sum(sum(call["source"] == "model" for call in result.calls) for result in scored),
             "replies_with_number_flags": sum(bool(result.number_flags) for result in scored),
+            # Failed cases a code route answered before the model was asked (see #939).
+            "code_routed_failures": sum(not result.passed and result.code_routed for result in scored),
         },
-        "cases": [result.__dict__ for result in results],
+        "cases": [{**result.__dict__, "code_routed": result.code_routed} for result in results],
     }

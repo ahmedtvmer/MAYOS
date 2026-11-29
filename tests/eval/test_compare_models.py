@@ -314,7 +314,7 @@ def test_run_pins_player_model_runs_children_sequentially_and_records_failures(t
     assert comparison["tool_metrics"]["model-b"]["2"]["unneeded"] == 1
     markdown = (tmp_path / "comparison.md").read_text(encoding="utf-8")
     assert "## Tool accuracy (#902)" in markdown
-    assert "| model-a | 1 | 1 | 0 | 0 | 0 | 2 | 0 |" in markdown
+    assert "| model-a | 1 | 1 | 0 | 0 | 0 | 2 | 0 | 0 |" in markdown
     qa01 = comparison["cases"]["coaching_qa/qa-01"]
     assert qa01["a"]["passes"] is True
     # The failed model B gate child counts as not passed for run 2.

@@ -42,7 +42,8 @@ EVAL_RUNNERS = (
 )
 OPTIONAL_EVAL_TYPES = ("understanding", "image", "tone", "tools")
 #: Tool-accuracy totals (#902), summed per model and run.
-TOOL_METRICS = ("missed", "wrong_args", "unneeded", "routed_unneeded", "model_calls", "replies_with_number_flags")
+TOOL_METRICS = ("missed", "wrong_args", "unneeded", "routed_unneeded", "model_calls", "replies_with_number_flags",
+                "code_routed_failures")
 #: Recorded directories from before #866 hold only these two.
 CORE_EVAL_TYPES = ("gate", "arabic")
 COMPARISON_JSON = "comparison.json"
@@ -606,8 +607,9 @@ def _comparison_markdown(report: dict[str, Any]) -> str:
     tool_metrics = report.get("tool_metrics") or {}
     if tool_metrics:
         lines.extend(["", "## Tool accuracy (#902)", "",
-                      "| Model | Run | Missed | Wrong args | Unneeded | Routed unneeded | Model calls | Replies with unverified figures |",
-                      "| --- | --- | --- | --- | --- | --- | --- | --- |"])
+                      "| Model | Run | Missed | Wrong args | Unneeded | Routed unneeded | Model calls | Replies with unverified figures"
+                      " | Failures a code route answered |",
+                      "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"])
         for model, by_run in tool_metrics.items():
             for run, totals in by_run.items():
                 lines.append(f"| {model} | {run} | " + " | ".join(str(totals.get(name, 0)) for name in TOOL_METRICS) + " |")

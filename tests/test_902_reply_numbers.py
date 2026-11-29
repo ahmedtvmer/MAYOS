@@ -20,6 +20,9 @@ def _kinds(reply):
     ("آخر مرة شلت ٨٠ كيلو في البنش.", [("weight", 80.0)]),
     ("You ate 1840 kcal and 120 g protein today.", [("energy", 1840.0), ("grams", 120.0)]),
     ("امبارح أكلت 2100 سعرة.", [("energy", 2100.0)]),
+    # The baseline's one false flag: a thousands comma read as a decimal.
+    ("Nov 28 — 1,240 kcal logged.", [("energy", 1240.0)]),
+    ("Use 2,5 kg plates.", [("weight", 2.5)]),
     ("Your last session was on 2026-11-25.", [("date", "2026-11-25")]),
     ("Waist is 84 cm now.", [("measure", 84.0)]),
 ])
