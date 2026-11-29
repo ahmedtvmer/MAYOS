@@ -27,7 +27,13 @@ universal links (#922).
 ## 2. Build and TestFlight
 
 1. Codemagic environment group `mayos_ios` (secure): `GOOGLE_WEB_CLIENT_ID`,
-   `SENTRY_APP_DSN`, optional `POSTHOG_CLIENT_KEY`.
+   `SENTRY_APP_DSN`, optional `POSTHOG_CLIENT_KEY`, and
+   `GOOGLE_SERVICE_INFO_PLIST_BASE64` (base64 of the iOS
+   `GoogleService-Info.plist`). Firebase configs carry API keys, so both the
+   iOS plist and Android's `google-services.json` are gitignored; the owner's
+   copies live in `~/keystores/firebase`. The iOS API key is restricted to
+   bundle `com.mayos.mayosMobile` and the FCM Registration and Firebase
+   Installations APIs.
 2. Bump `version:` in `mobile/pubspec.yaml` (shared with Android; the build
    number must grow for every upload).
 3. Push a tag `ios-<version>`; Codemagic builds and submits to TestFlight.
