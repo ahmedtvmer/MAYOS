@@ -16,15 +16,18 @@ from agent.ProgramState import MAX_EXERCISES_PER_DAY, MAX_PROGRAM_DAYS, Persiste
 from service.program_edit import player_set_prescription
 from service.programs import player_controls_program
 
-#: "اليوم 1 - Push:" / "يوم 2: Pull" / "Day 3 – Legs + Abs:"
+_ORDINALS = {"الأول": 1, "الاول": 1, "التاني": 2, "الثاني": 2, "التالت": 3, "الثالث": 3,
+             "الرابع": 4, "الخامس": 5}
+#: "اليوم 1 - Push:" / "يوم 2: Pull" / "Day 3 – Legs + Abs:" / "Day 1 (Push):" / "اليوم الأول - Push:"
 _DAY_HEADER_RE = re.compile(
-    r"(?:اليوم|يوم|day)\s*(?P<order>\d{1,2})\s*[-–—:]\s*(?P<name>[^:\n«»]{1,40}?)\s*:",
+    r"(?:اليوم|يوم|day)\s*(?:(?P<order>\d{1,2})|(?P<word>" + "|".join(_ORDINALS) + r"))"
+    r"\s*(?:[-–—:]|\()\s*(?P<name>[^:\n«»()]{1,40}?)\s*\)?\s*:",
     re.IGNORECASE,
 )
-#: "Leg presses 3", "Leg presses x3", "Leg presses: 3 sets", "Leg presses 3 سيت"
+#: "Leg presses 3", "Leg presses x3", "Leg presses: 3 sets", "Leg press 3x10", "Leg press 3 sets of 8-12"
 _ITEM_RE = re.compile(
-    r"^(?P<name>[A-Za-z][A-Za-z0-9 '’\-+/().&]*?[A-Za-z)])\s*(?:[x×:]\s*)?(?P<sets>\d{1,2})"
-    r"\s*(?:sets?|سيتات|سيت)?$",
+    r"^(?P<name>[A-Za-z][A-Za-z0-9 '’\-+/().&]*?[A-Za-z)])\s*(?:[x×:-]\s*)?(?P<sets>\d{1,2})"
+    r"\s*(?:sets?|سيتات|سيت)?(?:\s*(?:[x×*]|of)\s*\d{1,2}(?:\s*[-–]\s*\d{1,2})?\s*(?:reps?|عدات|عدة)?)?$",
     re.IGNORECASE,
 )
 _NOISE_RE = re.compile(r"\*\*|__|«|»|“|”|الجزء\s*\d+\s*:?|part\s*\d+\s*:?", re.IGNORECASE)
@@ -57,7 +60,8 @@ def parse_own_program(text: str) -> list[OwnProgramDay] | None:
         if not items or len(items) > MAX_EXERCISES_PER_DAY:
             return None
         days.append(OwnProgramDay(" ".join(header.group("name").split()), tuple(items)))
-    if [int(h.group("order")) for h in headers] != list(range(1, len(headers) + 1)):
+    orders = [int(h.group("order")) if h.group("order") else _ORDINALS[h.group("word")] for h in headers]
+    if orders != list(range(1, len(headers) + 1)):
         return None
     return days
 

@@ -176,6 +176,52 @@ def test_a_sample_program_the_player_only_asked_about_stays_the_models_answer(pr
     assert program_store.ledger.get_pending_chat_change() is None
 
 
+PLAYER_PASTE = ("Day 1 (Push): Incline Dumbbell Press 3x8, Chest Fly 2x12\n"
+                "Day 2 (Core): Kneeling Crunch 3 sets of 10-15, Plank 3")
+
+
+def test_apply_these_over_a_pasted_program_spends_no_model_tokens(program_store, monkeypatch):
+    """The report's case: the program is already in the chat, so code reads it, not the model."""
+    before = _seed_program(program_store, LEG_DAY)
+    model = _scripted(monkeypatch, default_turn="must not be called")
+    history = [HumanMessage(content=PLAYER_PASTE), AIMessage(content="Nice split.")]
+
+    state, _ = _run(program_store, [*history, HumanMessage(content="نفذلى التمارين دى من غير ما ابعت الماسدج")])
+
+    assert model.calls == []
+    offer = state["response_content"]
+    assert offer.startswith("تمام. هغيّر برنامجك لـ يومين: Push، Core (4 تمرين). أنفّذ؟")
+
+    state, _ = _run(program_store, [*history, HumanMessage(content="نفذلى التمارين دى"),
+                                    AIMessage(content=offer), HumanMessage(content="yes")])
+
+    after = program_store.ledger.get_active_program()
+    assert model.calls == []
+    assert after.version == before.version + 1
+    assert [(e.exercise_name, e.target_sets) for e in after.days[0].exercises] == [
+        ("Incline Dumbbell Press", 3), ("Chest Fly", 2)]
+
+
+def test_a_program_in_the_message_itself_is_offered_without_the_model(program_store, monkeypatch):
+    _seed_program(program_store, LEG_DAY)
+    model = _scripted(monkeypatch, default_turn="must not be called")
+
+    state, _ = _run(program_store, [HumanMessage(content=f"apply this program:\n{PLAYER_PASTE}")])
+
+    assert model.calls == []
+    assert "Shall I do it?" in state["response_content"]
+
+
+def test_an_apply_word_without_a_program_in_the_chat_goes_to_the_model(program_store, monkeypatch):
+    _seed_program(program_store, LEG_DAY)
+    model = _scripted(monkeypatch, default_turn="Use RPE 8 on your top sets.")
+
+    state, _ = _run(program_store, [HumanMessage(content="how should I apply RPE to this?")])
+
+    assert model.calls
+    assert state["response_content"] == "Use RPE 8 on your top sets."
+
+
 # --- The model does not change ------------------------------------------------------
 
 

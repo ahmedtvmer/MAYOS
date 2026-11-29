@@ -3968,6 +3968,9 @@ def router_node(state: AssistantState, config: dict[str, Any] | None = None) -> 
     confirmed = _confirmed_chat_change(state, config)
     if confirmed is not None:
         return confirmed
+    offered = _chat_own_program_offer(state, config)
+    if offered is not None:
+        return {"intent": "telemetry_intercept", "intent_metadata": {"response_content": offered}}
     return _apply_program_authority_gate(_route_player_turn(state, config), state, config)
 
 
@@ -4073,10 +4076,49 @@ _APPLY_REQUEST_RE = re.compile(
 )
 
 
-def _own_program_offer(state, ledger, store, program, reply, query, language) -> str | None:
+#: "these" / "this one": the Player points at a program already in the chat.
+_REFERENT_RE = re.compile(r"(?:^|\s)(?:ده|دي|دى|دول|دا)(?:\s|$|[.!؟?،,])|\b(?:this|these|that|it|them)\b", re.IGNORECASE)
+#: How far back a program the Player points at may be.
+OWN_PROGRAM_LOOKBACK = 6
+
+
+def _chat_own_program_offer(state: AssistantState, config: dict[str, Any] | None) -> str | None:
+    """#934 without a model call: "apply these" over a program already in the chat.
+
+    The program is the Player's latest message or one of the last few messages;
+    code reads it, so no model tokens are spent writing it out again.
+    """
+    ledger, store = _graph_context(config)
+    messages = list(state.get("messages", []))
+    if ledger is None or store is None or not messages or not callable(getattr(ledger, "set_pending_chat_change", None)):
+        return None
+    from service.chat_own_program import parse_own_program
+
+    query = _get_message_text(messages[-1])
+    normalized = RE_ARABIC_DIACRITICS.sub("", query)
+    if not _APPLY_REQUEST_RE.search(normalized):
+        return None
+    source = query if parse_own_program(query) is not None else None
+    if source is None and _REFERENT_RE.search(normalized):
+        source = next((text for item in reversed(messages[-(OWN_PROGRAM_LOOKBACK + 1):-1])
+                       if parse_own_program(text := _get_message_text(item)) is not None), None)
+    if source is None:
+        return None
+    try:
+        program = ledger.get_active_program()
+        if program is None:
+            return None
+        return _own_program_offer(state, ledger, store, program, source, query, _tool_reply_language(state),
+                                  requested=True)
+    except Exception:
+        logger.exception("Chat own-program offer failed; the turn goes to the model")
+        return None
+
+
+def _own_program_offer(state, ledger, store, program, reply, query, language, *, requested=False) -> str | None:
     from service.chat_own_program import parse_own_program, plan_own_program
 
-    if "«" not in reply and not _APPLY_REQUEST_RE.search(RE_ARABIC_DIACRITICS.sub("", query)):
+    if not requested and "«" not in reply and not _APPLY_REQUEST_RE.search(RE_ARABIC_DIACRITICS.sub("", query)):
         return None  # a sample program the Player only asked about stays the model's answer
     parsed = parse_own_program(reply)
     if parsed is None:
