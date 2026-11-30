@@ -233,7 +233,10 @@ async def admin_usage_page(request: Request, db: Annotated[Any, Depends(get_db)]
     if session is None:
         return not_found_response()
     report = await asyncio.to_thread(model_metering_service.usage_dashboard_report, db, _utc_now())
-    body = _admin_nav(session.csrf_token, security.login_alert_failed, "usage") + _usage_page(report)
+    off_topic_rows = await asyncio.to_thread(_off_topic_rows, db)
+    body = _admin_nav(session.csrf_token, security.login_alert_failed, "usage") + _usage_page(
+        report, off_topic_rows
+    )
     return _document("Usage and cost", body)
 
 
@@ -1032,13 +1035,14 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-def _usage_page(report: dict[str, Any]) -> str:
+def _usage_page(report: dict[str, Any], off_topic_rows: list[dict[str, Any]] | None = None) -> str:
     empty_note = '<p class="note">No usage recorded yet.</p>' if not report["has_usage"] else ""
     return (
         '<main class="usage-page"><h1>Usage and cost</h1>'
         + empty_note
         + _spend_alert_panel(report["spend_alert"])
         + _limit_hits_panel(report["limit_hits"])
+        + _off_topic_panel(off_topic_rows or [])
         + '<h2>Model usage totals</h2><div class="usage-period-grid">'
         + "".join(_usage_period_panel(period) for period in report["periods"])
         + "</div>"
@@ -1089,6 +1093,39 @@ def _limit_hits_panel(counts: dict[str, Any]) -> str:
         '<section class="health-panel usage-panel" data-limit-hits><h2>Limit hits this UTC month</h2>'
         f'<p>Daily token cap: {counts["daily_tokens"]:,} · Rate limit: {counts["rate"]:,}</p>'
         f'{table}</section>'
+    )
+
+
+def _off_topic_rows(db: Any) -> list[dict[str, Any]]:
+    """Off-topic chat counts per lifter (#950), with the account name."""
+    rows = []
+    for row in db.off_topic_summary():
+        account = db.get_account(row["account_id"]) or {}
+        rows.append({**row, "username": account.get("username"), "deleted": not account})
+    return rows
+
+
+def _off_topic_panel(rows: list[dict[str, Any]]) -> str:
+    """Counts only, never message text. Paused: 5 or more in the latest day (#950)."""
+    from service.off_topic import PAUSE_AT
+
+    if not rows:
+        table = "<p>No off-topic chat messages in the last 7 days.</p>"
+    else:
+        body = "".join(
+            f"<tr><td>{_usage_account_link(row)}</td><td>{row['recent_day']:,}</td>"
+            f"<td>{row['week']:,}</td><td>{'Paused' if row['recent_day'] >= PAUSE_AT else ''}</td></tr>"
+            for row in rows
+        )
+        table = (
+            '<div class="table-scroll"><table class="usage-table"><thead><tr><th>Account</th>'
+            "<th>Latest day (last 24 h)</th><th>Last 7 days</th><th>Chat</th></tr></thead>"
+            f"<tbody>{body}</tbody></table></div>"
+        )
+    return (
+        '<section class="health-panel usage-panel" data-off-topic><h2>Off-topic chat</h2>'
+        f"<p>A warning at 3 off-topic messages in a lifter's local day; chat pauses at {PAUSE_AT}.</p>"
+        f"{table}</section>"
     )
 
 

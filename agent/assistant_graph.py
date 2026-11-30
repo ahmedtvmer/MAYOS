@@ -118,6 +118,7 @@ from service.inference_metrics import record_failure, record_first_token
 from database.exercise_library.names import near_miss_exercise_ids
 from database.shared import _normalize_exercise_name
 from service import nutrition as nutrition_service
+from service import off_topic
 from service import programs as programs_service
 from service.program_requests import MAX_REASON_CHARS
 from service.program_substitution import ProgramSubstitution, substitute_program_exercise
@@ -838,6 +839,7 @@ class AssistantState(TypedDict):
     coach_tone: str
     custom_instructions: str
     display_language: NotRequired[DisplayLanguage]
+    off_topic: NotRequired[bool]
     preferred_name: str | None
     telemetry_context: str | None
     weight_context: NotRequired[str | None]
@@ -4053,6 +4055,13 @@ def _pending_swap_question_route(
 
 def router_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     """Routes the turn, then applies the one program-authority gate (#860)."""
+    paused = _off_topic_paused_reply(state, config)
+    if paused is not None:
+        return {
+            "intent": "telemetry_intercept",
+            "intent_metadata": {"response_content": paused},
+            "off_topic": True,
+        }
     confirmed = _confirmed_chat_change(state, config)
     if confirmed is not None:
         return confirmed
@@ -4060,6 +4069,32 @@ def router_node(state: AssistantState, config: dict[str, Any] | None = None) -> 
     if offered is not None:
         return {"intent": "telemetry_intercept", "intent_metadata": {"response_content": offered}}
     return _apply_program_authority_gate(_route_player_turn(state, config), state, config)
+
+
+def _off_topic_paused_reply(state: AssistantState, config: dict[str, Any] | None) -> str | None:
+    """The fixed paused reply after 5 off-topic messages in the local day (#950)."""
+    ledger, store = _graph_context(config)
+    messages = list(state.get("messages", []))
+    if ledger is None or store is None or not messages:
+        return None
+    day = off_topic.local_day(ledger, str(state.get("trainee_id") or ""))
+    try:
+        return off_topic.paused_reply(
+            store, state.get("player_account_id"), day, _get_message_text(messages[-1])
+        )
+    except Exception:
+        logger.exception("Off-topic pause check failed; the turn continues")
+        return None
+
+
+def _off_topic_turn_reply(state: AssistantState, ledger: Any, store: Any, query: str) -> str:
+    """Counts the off-topic message and returns its code-built reply (#950)."""
+    day = off_topic.local_day(ledger, str(state.get("trainee_id") or "")) if ledger is not None else ""
+    try:
+        return off_topic.off_topic_reply(store, state.get("player_account_id"), day, query)
+    except Exception:
+        logger.exception("Off-topic count failed; replying without counting")
+        return off_topic.REPLIES[off_topic.script_of(query)][0]
 
 
 def _confirmed_chat_change(state: AssistantState, config: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -7717,12 +7752,14 @@ class _PlayerStreamOutput:
     pending_output: str = ""
     round_visible_count: int = 0
     first_visible_released: bool = False
+    off_topic: bool = False
 
     def begin_answer(self) -> None:
         self.round_visible_count = len(self.visible)
         self.scrubber = CoachOutputScrubber()
         self.pending_output = ""
         self.first_visible_released = False
+        self.off_topic = False
 
     def add_text(self, text: str) -> Generator[str, None, None]:
         for character in text:
@@ -7760,6 +7797,12 @@ class _PlayerStreamOutput:
         cleaned = self.scrubber.finish()
         if cleaned:
             self.pending_output += cleaned.translate(_WESTERN_DIGITS)
+        if len(self.visible) == self.round_visible_count and off_topic.is_marker(self.pending_output):
+            # The model judged the message out of scope (#950). The marker is
+            # never shown; the caller replaces it with a code-built reply.
+            self.off_topic = True
+            self.pending_output = ""
+            return
         if limited:
             # An early clause cannot be withdrawn after it reaches the Player.
             # Keep it, discard any unfinished continuation, and append the limit notice.
@@ -8253,6 +8296,14 @@ def generation_node(state: AssistantState, config: dict[str, Any] | None = None)
         payload = build_prompt_payload(state, config)
         response = _invoke_player_tool_loop(state, config, payload)
         content = finalize_coach_output(response.content)
+        if off_topic.is_marker(content):
+            ledger, store = _graph_context(config)
+            query = _get_message_text(list(state.get("messages", []))[-1])
+            content = _off_topic_turn_reply(state, ledger, store, query)
+            return {
+                "response_content": content, "program_updated": False, "off_topic": True,
+                "messages": [AIMessage(content=content)],
+            }
         if _finish_limited(response):
             content = _trim_to_last_complete_sentence(content)
             content = f"{content}\n\n{OUTPUT_LIMIT_RESPONSE}" if content else OUTPUT_LIMIT_RESPONSE
@@ -8755,7 +8806,11 @@ def stream_assistant_turn(
                 **telemetry,
             )
             telemetry_recorded = True
-        if result is not None:
+            if stream_output.off_topic:
+                result = _response(_off_topic_turn_reply(state, ledger, store, query))
+                state["off_topic"] = True
+                intent = "off_topic"
+        if result is not None and not telemetry_recorded:
             _record_telemetry_event(
                 intent, router_ms, user_id=state.get("trainee_id", "default")
             )
@@ -8812,7 +8867,7 @@ def stream_assistant_turn(
         if offered is not None:
             content = offered
             visible[:] = [content]
-    if ledger is not None and _can_append_physician_followup(
+    if ledger is not None and not state.get("off_topic") and _can_append_physician_followup(
         intent, content, pending_area_clarification
     ):
         followup = _pending_physician_followup(ledger, query)
@@ -8828,7 +8883,7 @@ def stream_assistant_turn(
                 visible.append(followup_chunk)
                 content += followup_chunk
                 yield followup_chunk
-    if ledger is not None:
+    if ledger is not None and not state.get("off_topic"):
         fact_chunk = _player_fact_offer_chunk(
             ledger, query, state, content,
             _can_append_physician_followup(intent, content, pending_area_clarification),

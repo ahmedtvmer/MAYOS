@@ -908,6 +908,20 @@ class SchemaMixin:
                 CREATE INDEX IF NOT EXISTS idx_ai_allowance_turns_account_day
                     ON ai_allowance_turns(account_id, capability, updated_at, outcome);
 
+                -- Off-topic chat messages per Player local day (#950): the count drives
+                -- the warning (3rd) and the pause (5th); last_variant keeps the rotating
+                -- reply from repeating. Counts only, never message text.
+                CREATE TABLE IF NOT EXISTS off_topic_days (
+                    account_id TEXT NOT NULL,
+                    local_day TEXT NOT NULL,
+                    count INTEGER NOT NULL DEFAULT 0,
+                    last_variant INTEGER NOT NULL DEFAULT -1,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (account_id, local_day)
+                );
+                CREATE INDEX IF NOT EXISTS idx_off_topic_days_updated
+                    ON off_topic_days(updated_at);
+
                 -- Model-limit refusals are operational metadata, retained for 400 days.
                 CREATE TABLE IF NOT EXISTS model_limit_hits (
                     id TEXT PRIMARY KEY,
