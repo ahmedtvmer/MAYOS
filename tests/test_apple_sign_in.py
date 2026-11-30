@@ -119,7 +119,8 @@ def test_apple_and_google_tickets_never_cross(api):
     client, db, _ = api
     ticket = _sign_in(client).json()["signup_ticket"]
     assert client.post("/auth/google/complete",
-                       json={"signup_ticket": ticket, "username": "crossed"}).status_code == 401
+                       json={"signup_ticket": ticket, "username": "crossed",
+                             "accept_privacy_policy": True}).status_code == 401
     assert db.get_active_account_by_username("crossed") is None
 
 
