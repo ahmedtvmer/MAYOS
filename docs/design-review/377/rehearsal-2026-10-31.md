@@ -125,7 +125,8 @@ were raised on staging for the run and then restored to `5/minute`.
 ## Still open in #377
 
 - Owner browser checks: Google sign-in, TOTP admin login with real IP, password-reset link.
-- Automatic-rollback exercise, and the restore drill from the `rehearsal/` replicas.
+- Automatic-rollback exercise. The restore drill passed on production backups on
+  2026-11-30: [restore-drill-2026-11-30.md](restore-drill-2026-11-30.md).
 - Profiling the request hot path, then repeating the load test with ramp-up.
 - UptimeRobot on `/readyz`.
 - Wipe: test accounts, the copied data, the `rehearsal/` R2 prefix, the owner's

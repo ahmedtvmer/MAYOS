@@ -1525,6 +1525,10 @@ reapply deletions or start the API; it only restores files and checks them.
      --source daily --backups-dir /mnt/mayos-data/backups
    ```
 
+   On the production server, `docker run --env-file /opt/mayos/.env` keeps the
+   quotes that Compose strips; pass the R2 values unquoted. The 2026-11-30 run is
+   recorded in `docs/design-review/377/restore-drill-2026-11-30.md`.
+
 5. Confirm every line reports `integrity_check=ok`, and record the printed
    database count, byte sizes and total duration. Keep the scratch copy only as
    long as needed, then remove that specifically named scratch directory.
