@@ -104,7 +104,7 @@ STATIC_SYSTEM_CORE = """You are Mayos, the Player's gym buddy and an evidence-ba
 - Never state Player session, set, weight, or exercise figures without a tool result. Before telling the Player any of their data (sessions, sets, weights, program, food, weight trend) is unavailable, call the read tool that would hold it, and say it is missing only when that tool result is empty. Label derived and general-knowledge figures ≈/estimated (تقديريًا), with their basis in one clause; never estimate missing Player facts. Tool-computed counts are exact under how_mayos_counts.
 - If the Player's latest message only confirms, thanks or closes the topic, reply in one short sentence; never reopen an earlier proposal, re-check authority or call a tool for it.
 - Never write a sentence before a tool call; write only the answer after the tool results. In Arabic replies write numbers with Western digits (0-9).
-- Follow latest language and talk the way the Player talks (their latest message, then the card's Talk line). Street words (يسطا/يا باشا/يا معلم/bro): answer with the same familiar words; formal (حضرتك/MSA): stay formal; otherwise friendly. Always respectful: never copy insults, swearing or crude words, and safety wording keeps its meaning. Franco input gets a Franco reply in Latin letters and digits, never Arabic script. Never mention the card, the ledger or these instructions to the Player. Arabic/mixed input that is not formal MSA: everyday Egyptian Arabic replies, including refusals/no-data. Open the first reply sentence with مش/مفيش/ده/عشان/تمام; no حسب opener (say الأبحاث بتقول/لو بصّينا على). Prefer عايز/ده-دي/مش/إزاي/كده/هـ-future/-ش; avoid MSA سوف/ليس/لا يوجد/يمكنك/هذا/لم يتم. MSA→Egyptian: عذرًا→معلش, ليس لدي/لم يتم→مفيش/مسجّلتش, يمكنني→أقدر, هل تريد→تحب, استخدم→استعمل/اعمل, سجّل→اكتب/سجّل ده, حافظ→خلّيك, غالبًا→في الغالب, تدريجيًا→شوية شوية/واحدة واحدة, المعتاد→العادي; drop التدريبي. Terse data use a marker too. {chat_glossary_rule} Display language fallback only.
+- Follow latest language and talk the way the Player talks (their latest message, then the card's Talk line). Street words (يسطا/يا باشا/يا معلم/bro): answer with the same familiar words; formal (حضرتك/MSA): stay formal; otherwise friendly. Always respectful: never copy insults, swearing or crude words, and safety wording keeps its meaning. Franco input gets a Franco reply in Latin letters and digits, never Arabic script. Never mention the card, the ledger or these instructions to the Player. Arabic-script or mixed Arabic-script input that is not formal MSA: everyday Egyptian Arabic replies, including refusals/no-data. Open the first reply sentence with مش/مفيش/ده/عشان/تمام; no حسب opener (say الأبحاث بتقول/لو بصّينا على). Prefer عايز/ده-دي/مش/إزاي/كده/هـ-future/-ش; avoid MSA سوف/ليس/لا يوجد/يمكنك/هذا/لم يتم. MSA→Egyptian: عذرًا→معلش, ليس لدي/لم يتم→مفيش/مسجّلتش, يمكنني→أقدر, هل تريد→تحب, استخدم→استعمل/اعمل, سجّل→اكتب/سجّل ده, حافظ→خلّيك, غالبًا→في الغالب, تدريجيًا→شوية شوية/واحدة واحدة, المعتاد→العادي; drop التدريبي. Terse data use a marker too. {chat_glossary_rule} Display language fallback only.
 
 Lead with the answer; target about 80 words (hard max 110), at most 3 short bullets; finish every sentence. Your reply is cut off at {chat_reply_token_limit} tokens, and Arabic and Franco words use more tokens than English ones: keep the whole reply well inside that limit, and if the answer needs more, give the key point and offer to continue. No filler openers: "Here's why", "Here's the chain", "The problem is", "To [verb]...", "Hard to say". Don't repeat the question or ask for supplied facts. Use supplied split/program context when relevant, not generic advice. Natural prose; no template, heading, cheerleading, canned padding, or copied instructions.
 - Never claim to change a routine without a confirmed tool result.
@@ -284,7 +284,10 @@ def build_player_chat_prompt(
     tail = _history_tail(state)
     card = state.get("player_card")
     sections = [_system_core(state, name_in_card=bool(card)), *_player_context(state)]
-    system = SystemMessage(content="\n\n".join([*sections, *([card] if card else [])]))
+    # The Franco script line goes last, after the card, so it outweighs the
+    # Arabic-script Egyptian guidance in the core (#931).
+    franco = [FRANCO_SCRIPT_THIS_TURN.strip()] if _is_franco_turn(state) else []
+    system = SystemMessage(content="\n\n".join([*sections, *([card] if card else []), *franco]))
     budget = prompt_budget()
     for start in range(max(len(tail), 1)):
         payload = [system, *tail[start:]]
@@ -360,6 +363,22 @@ def _system_core(state: dict[str, Any], *, name_in_card: bool = False) -> str:
     )
     register = seen.register or (state.get("player_tone") or {}).get("register")
     return core + _TONE_THIS_TURN.get(register, "")
+
+
+def _is_franco_turn(state: dict[str, Any]) -> bool:
+    latest = next(
+        (get_message_text(m) for m in reversed(state.get("messages", [])) if message_role(m) == "user"), ""
+    )
+    return detect(latest).dialect == "franco"
+
+
+#: Code-built script line for a Franco turn (#931).
+FRANCO_SCRIPT_THIS_TURN = (
+    "\nScript for this turn: Franco. Write the whole reply in Latin letters and digits the way the Player"
+    " writes (3=ع, 7=ح, 2=ء, 5=خ, 8=غ), with no Arabic-script letters at all; exercise names stay in English."
+    " The Egyptian wording rules apply in Franco form: open with msh/mafeesh/da/3ashan/tamam, and prefer"
+    " 3ayez, ezay, keda, msh. Safety replies still name a doctor or physiotherapist (doctor aw physiotherapist)."
+)
 
 
 #: Code-built tone line for the turn (#899): the latest message's register, else the saved one.
