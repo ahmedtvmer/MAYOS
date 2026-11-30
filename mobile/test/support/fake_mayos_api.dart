@@ -224,6 +224,10 @@ class FakeMayosApi {
   bool googleCompleteLegacyAlreadyLinked = false;
   final Set<String> googleTakenUsernames = <String>{};
   int googleSignInRequests = 0;
+
+  /// Sign in with Apple requests (#919); they share the Google answers.
+  final List<Map<String, dynamic>> appleSignInBodies = <Map<String, dynamic>>[];
+  final List<Map<String, dynamic>> appleCompleteBodies = <Map<String, dynamic>>[];
   int usernameAvailableRequests = 0;
   int googleCompleteRequests = 0;
   bool googleCompleteRecoveryEmailVerified = false;
@@ -952,6 +956,12 @@ class FakeMayosApi {
       case '/auth/google':
         return _googleSignIn(request);
       case '/auth/google/complete':
+        return _googleComplete(request);
+      case '/auth/apple':
+        appleSignInBodies.add(Map<String, dynamic>.from(request.body));
+        return _googleSignIn(request);
+      case '/auth/apple/complete':
+        appleCompleteBodies.add(Map<String, dynamic>.from(request.body));
         return _googleComplete(request);
       case '/auth/google/link':
         return _googleLink(request);

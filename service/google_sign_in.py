@@ -46,6 +46,8 @@ class GoogleSignupCompletion(NamedTuple):
     identity: GoogleIdentity | None = None
     recovery_email_conflict: bool = False
     first_touch: dict[str, Any] | None = None
+    # "google" or "apple" (#919); both share this sign-in and signup path.
+    provider: str = "google"
     privacy_policy_version: str | None = None
 
 
@@ -129,7 +131,7 @@ def suggest_username(db: Any, given_name: Any) -> str:
     return candidate
 
 
-def sign_in(db: Any, identity: GoogleIdentity) -> dict[str, Any]:
+def sign_in(db: Any, identity: GoogleIdentity, provider: str = PROVIDER) -> dict[str, Any]:
     """Resolves a verified Google identity to a session or a signup suggestion.
 
     The link is keyed on ``(google, subject)`` and matched to a **live**
@@ -143,12 +145,12 @@ def sign_in(db: Any, identity: GoogleIdentity) -> dict[str, Any]:
     before the session is issued, so nobody is stranded behind the registry's
     ledger gate.
     """
-    account_id = db.get_linked_sign_in_account_id(PROVIDER, identity.sub)
+    account_id = db.get_linked_sign_in_account_id(provider, identity.sub)
     account = db.get_account(account_id) if account_id else None
     if db.is_live_account(account):
         auth_service.clear_account_login_failures(db, account["account_id"])
         db.update_linked_sign_in_email(
-            PROVIDER, identity.sub, _normalized_google_email(identity), identity.email_verified is True
+            provider, identity.sub, _normalized_google_email(identity), identity.email_verified is True
         )
         _verify_matching_recovery_email(db, account["account_id"], identity)
         return {
@@ -188,18 +190,19 @@ def complete_signup(db: Any, completion: GoogleSignupCompletion) -> dict[str, An
     the requested username matches the committed account.
     """
     clean = validate_username(completion.username)
-    healed = _self_heal(db, completion.subject, clean)
+    provider = completion.provider
+    healed = _self_heal(db, completion.subject, clean, provider)
     if healed is not None:
         return healed
     first_touch = acquisition.normalize_first_touch(completion.first_touch)
     linked_at = datetime.now(UTC).isoformat()
     with db.catalog_transaction(immediate=True):
-        existing_id = db.get_linked_sign_in_account_id(PROVIDER, completion.subject)
+        existing_id = db.get_linked_sign_in_account_id(provider, completion.subject)
         if existing_id is not None:
             if db.is_live_account(db.get_account(existing_id)):
                 raise GoogleAccountAlreadyLinkedError(ALREADY_LINKED)
             # A dead account's link is replaced here, in the same transaction.
-            db.remove_linked_sign_in(PROVIDER, completion.subject)
+            db.remove_linked_sign_in(provider, completion.subject)
         if not _is_free(db, clean):
             raise UsernameTakenError(USERNAME_TAKEN)
         account_id = db.create_account(clean, display_language=completion.display_language)
@@ -209,9 +212,9 @@ def complete_signup(db: Any, completion: GoogleSignupCompletion) -> dict[str, An
         if completion.privacy_policy_version is not None:
             db.record_privacy_policy_acceptance(account_id, completion.privacy_policy_version, linked_at)
         try:
-            db.link_sign_in(PROVIDER, completion.subject, account_id, linked_at=linked_at)
+            db.link_sign_in(provider, completion.subject, account_id, linked_at=linked_at)
             db.update_linked_sign_in_email(
-                PROVIDER,
+                provider,
                 completion.subject,
                 _normalized_google_email(completion.identity),
                 bool(completion.identity and completion.identity.email_verified is True),
@@ -359,7 +362,7 @@ def unlink_account(db: Any, account_id: str) -> dict[str, Any]:
     return {"ok": True, "message": "Google account disconnected."}
 
 
-def _self_heal(db: Any, subject: str, expected_username: str) -> dict[str, Any] | None:
+def _self_heal(db: Any, subject: str, expected_username: str, provider: str = PROVIDER) -> dict[str, Any] | None:
     """Repairs a completion retry only for its originally requested username.
 
     A completion may have committed the account and the link and then died
@@ -367,7 +370,7 @@ def _self_heal(db: Any, subject: str, expected_username: str) -> dict[str, Any] 
     ledger and issues the session; a different username keeps the linked
     account conflict instead of adopting that account as its own retry.
     """
-    account_id = db.get_linked_sign_in_account_id(PROVIDER, subject)
+    account_id = db.get_linked_sign_in_account_id(provider, subject)
     account = db.get_account(account_id) if account_id else None
     if (
         not db.is_live_account(account)

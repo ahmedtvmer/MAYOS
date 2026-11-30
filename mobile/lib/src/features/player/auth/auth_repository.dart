@@ -227,7 +227,20 @@ class AuthRepository {
   /// uses, so a Google sign-in lands exactly like a password one.
   Future<GoogleSignInFlowResult> signInWithGoogle(
       {required String idToken}) async {
-    final GoogleAuthStart start = await _api.googleSignIn(idToken: idToken);
+    return _signInFlow(await _api.googleSignIn(idToken: idToken));
+  }
+
+  /// Sign in with Apple (#919): the same session-or-ticket answer as Google.
+  Future<GoogleSignInFlowResult> signInWithApple({
+    required String idToken,
+    required String nonce,
+    String? givenName,
+  }) async {
+    return _signInFlow(await _api.appleSignIn(
+        idToken: idToken, nonce: nonce, givenName: givenName));
+  }
+
+  Future<GoogleSignInFlowResult> _signInFlow(GoogleAuthStart start) async {
     if (start case GoogleAuthSession(:final tokens)) {
       return GoogleAccountReady(await _establishSession(() async => tokens));
     }
@@ -246,6 +259,8 @@ class AuthRepository {
     required String username,
     required String idToken,
     String displayLanguage = 'en',
+    String provider = 'google',
+    String? nonce,
     bool acceptPrivacyPolicy = false,
   }) async {
     final Map<String, String>? firstTouch = await _registrationFirstTouch();
@@ -256,6 +271,8 @@ class AuthRepository {
         idToken: idToken,
         displayLanguage: displayLanguage,
         firstTouch: firstTouch,
+        provider: provider,
+        nonce: nonce,
         acceptPrivacyPolicy: acceptPrivacyPolicy,
       );
       await _clearFirstTouchAfterRegistration();
@@ -336,9 +353,21 @@ class AuthRepository {
 
   /// The Google-proof deletion a Google-only account uses (#114): the same
   /// erase path, only the proof differs. A refusal changes nothing locally.
-  Future<void> deleteAccountWithGoogle({required String googleIdToken}) async {
+  Future<void> deleteAccountWithGoogle({required String googleIdToken}) =>
+      _deleteWithProof(() => _api.deleteAccountWithGoogle(googleIdToken: googleIdToken));
+
+  /// The Apple-proof deletion an Apple-only account uses (#919).
+  Future<void> deleteAccountWithApple({
+    required String idToken,
+    required String nonce,
+    required String authorizationCode,
+  }) =>
+      _deleteWithProof(() => _api.deleteAccountWithApple(
+          idToken: idToken, nonce: nonce, authorizationCode: authorizationCode));
+
+  Future<void> _deleteWithProof(Future<void> Function() delete) async {
     final String? accountId = _knownAccountId ?? await _localAccountId();
-    await _api.deleteAccountWithGoogle(googleIdToken: googleIdToken);
+    await delete();
     await _endSession();
     await _erasePrivateAccountData(accountId);
     if (!_usesPlatformTokenStorage) await _waitForRestoreWrites();

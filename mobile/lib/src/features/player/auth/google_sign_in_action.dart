@@ -29,6 +29,12 @@ mixin GoogleSignInAction<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         () => ref.read(authControllerProvider.notifier).continueWithGoogle());
   }
 
+  /// One "Sign in with Apple" tap on iOS (#919): same picker and notices.
+  Future<void> continueWithApple() async {
+    await _runGoogleFlow(
+        () => ref.read(authControllerProvider.notifier).continueWithApple());
+  }
+
   /// Handles Google's `authenticationEvents` when the web button completes.
   Future<void> continueWithGoogleOutcome(GoogleAuthOutcome outcome) async {
     await _runGoogleFlow(() => ref

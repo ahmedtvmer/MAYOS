@@ -8,6 +8,7 @@ import '../../../core/app_failure.dart';
 import '../../../core/connectivity_message.dart';
 import '../../../core/display_language/catalog.dart';
 import '../../../core/models.dart';
+import 'apple_auth_gateway.dart';
 import 'auth_repository.dart';
 import 'google_auth_gateway.dart';
 
@@ -22,12 +23,18 @@ class PendingGoogleSignup {
     required this.suggestedUsername,
     required this.idToken,
     this.existingAccountHint = false,
+    this.provider = 'google',
+    this.nonce,
   });
 
   final String signupTicket;
   final String suggestedUsername;
   final String idToken;
   final bool existingAccountHint;
+
+  /// 'google' or 'apple' (#919); Apple completions also send their nonce.
+  final String provider;
+  final String? nonce;
 }
 
 /// What one "Continue with Google" tap produced (#115).
@@ -224,8 +231,10 @@ class AuthController extends StateNotifier<AuthState> {
     this._repository,
     this._events,
     this._accountDeletedEvents,
-    this._google,
-  ) : super(const AuthState.loading()) {
+    this._google, {
+    AppleAuthGateway? apple,
+  })  : _apple = apple ?? const NativeAppleAuthGateway(),
+        super(const AuthState.loading()) {
     _events.addListener(_onUnauthorized);
     _accountDeletedEvents.addListener(_onAccountDeleted);
   }
@@ -234,6 +243,10 @@ class AuthController extends StateNotifier<AuthState> {
   final UnauthorizedEvents _events;
   final AccountDeletedEvents _accountDeletedEvents;
   final GoogleAuthGateway _google;
+  final AppleAuthGateway _apple;
+
+  /// True where the Apple button is offered (iOS).
+  bool get appleSignInAvailable => _apple.isAvailable;
 
   PendingGoogleSignup? _pendingSignup;
   int _displayLanguageRevision = 0;
@@ -621,6 +634,73 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
+  /// One "Sign in with Apple" tap (#919): the same session-or-picker result
+  /// as Google, sharing the username picker.
+  Future<ContinueWithGoogleResult> continueWithApple() async {
+    final AppleAuthOutcome outcome = await _apple.authenticate();
+    switch (outcome) {
+      case AppleAuthCanceled():
+        return const GoogleSignInDismissed();
+      case AppleAuthFailed(:final message):
+        return GoogleSignInRefused(message);
+      case AppleAuthSuccess():
+        break;
+    }
+    await _waitForSessionCleanup();
+    _cancelRestore();
+    try {
+      final GoogleSignInFlowResult result = await _repository.signInWithApple(
+        idToken: outcome.identityToken,
+        nonce: outcome.rawNonce,
+        givenName: outcome.givenName,
+      );
+      if (result case GoogleAccountReady(:final session)) {
+        _applySession(session);
+        return const GoogleSignInDone();
+      }
+      final GoogleUsernameRequired required = result as GoogleUsernameRequired;
+      _pendingSignup = PendingGoogleSignup(
+        signupTicket: required.signupTicket,
+        suggestedUsername: required.suggestedUsername,
+        idToken: required.idToken,
+        existingAccountHint: required.existingAccountHint,
+        provider: 'apple',
+        nonce: outcome.rawNonce,
+      );
+      return const GoogleSignUpPrompt();
+    } on ApiException catch (error) {
+      return GoogleSignInRefused(error.message, failureMessage: apiFailureMessage(error));
+    }
+  }
+
+  /// Deletion of an Apple-only account: a fresh Apple sign-in is the proof,
+  /// and its authorization code lets the server revoke the token (#919).
+  Future<DeleteWithGoogleResult> deleteAccountWithApple() async {
+    final AppleAuthOutcome outcome = await _apple.authenticate();
+    switch (outcome) {
+      case AppleAuthCanceled():
+        return const DeleteWithGoogleDismissed();
+      case AppleAuthFailed(:final message):
+        return DeleteWithGoogleRefused(message);
+      case AppleAuthSuccess():
+        break;
+    }
+    try {
+      await _repository.deleteAccountWithApple(
+        idToken: outcome.identityToken,
+        nonce: outcome.rawNonce,
+        authorizationCode: outcome.authorizationCode,
+      );
+    } on ApiException catch (error) {
+      final FailureMessage failure = mutationFailureMessage(error);
+      return DeleteWithGoogleRefused(failure.englishText, failureMessage: failure);
+    }
+    _cancelRestore();
+    state = const AuthState.unauthenticated(
+        'Your account was deleted. Create a new account or sign in.');
+    return const DeleteWithGoogleDone();
+  }
+
   /// Live availability for the picker, authorised by the pending ticket.
   Future<bool> googleUsernameAvailable(String username) {
     final PendingGoogleSignup? pending = _pendingSignup;
@@ -651,6 +731,8 @@ class AuthController extends StateNotifier<AuthState> {
         username: username,
         idToken: pending.idToken,
         displayLanguage: displayLanguage,
+        provider: pending.provider,
+        nonce: pending.nonce,
         acceptPrivacyPolicy: acceptPrivacyPolicy,
       );
       _pendingSignup = null;

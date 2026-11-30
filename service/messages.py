@@ -89,6 +89,7 @@ ERROR_MESSAGE_PARAM_ALLOWLISTS = {
     "chat.failed.v1": frozenset(),
     "google.account_already_linked.v1": frozenset(),
     "google.invalid_token.v1": frozenset(),
+    "apple.invalid_token.v1": frozenset(),
     "google.linked_elsewhere.v1": frozenset(),
     "google.different_account.v1": frozenset(),
     "google.unlink_password_required.v1": frozenset(),

@@ -913,7 +913,30 @@ class ApiClient {
         options: Options(extra: {_skipAuth: true}),
       ),
     );
-    final dynamic data = response.data;
+    return _authStart(response.data, idToken);
+  }
+
+  /// `POST /auth/apple` (#919): the same answer shape as Google sign-in.
+  Future<GoogleAuthStart> appleSignIn({
+    required String idToken,
+    required String nonce,
+    String? givenName,
+  }) async {
+    final response = await _send(
+      () => _dio.post<dynamic>(
+        '/auth/apple',
+        data: <String, dynamic>{
+          'id_token': idToken,
+          'nonce': nonce,
+          if (givenName != null && givenName.isNotEmpty) 'given_name': givenName,
+        },
+        options: Options(extra: {_skipAuth: true}),
+      ),
+    );
+    return _authStart(response.data, idToken);
+  }
+
+  GoogleAuthStart _authStart(dynamic data, String idToken) {
     if (data is! Map<String, dynamic>) {
       const String message =
           'The service returned an invalid Google sign-in answer.';
@@ -972,15 +995,19 @@ class ApiClient {
     required String idToken,
     String displayLanguage = 'en',
     Map<String, String>? firstTouch,
+    String provider = 'google',
+    String? nonce,
     bool acceptPrivacyPolicy = false,
   }) async {
     final response = await _send(
       () => _dio.post<dynamic>(
-        '/auth/google/complete',
+        // Apple signups complete at /auth/apple/complete (#919).
+        '/auth/$provider/complete',
         data: <String, dynamic>{
           'signup_ticket': signupTicket,
           'username': username,
           'id_token': idToken,
+          if (nonce != null) 'nonce': nonce,
           'display_language': displayLanguage,
           if (firstTouch != null && firstTouch.isNotEmpty) 'first_touch': firstTouch,
           'accept_privacy_policy': acceptPrivacyPolicy,
@@ -2366,6 +2393,25 @@ class ApiClient {
       () => _dio.delete<dynamic>(
         '/auth/account',
         data: <String, dynamic>{'google_id_token': googleIdToken},
+      ),
+    );
+  }
+
+  /// Deletion proved by a fresh Apple sign-in (#919). The authorization code
+  /// lets the server revoke the Apple token, as Apple requires.
+  Future<void> deleteAccountWithApple({
+    required String idToken,
+    required String nonce,
+    required String authorizationCode,
+  }) async {
+    await _send(
+      () => _dio.delete<dynamic>(
+        '/auth/account',
+        data: <String, dynamic>{
+          'apple_id_token': idToken,
+          'apple_nonce': nonce,
+          'apple_authorization_code': authorizationCode,
+        },
       ),
     );
   }

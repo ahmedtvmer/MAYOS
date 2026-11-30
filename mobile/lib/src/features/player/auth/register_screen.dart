@@ -16,6 +16,7 @@ import '../../../providers.dart';
 import '../../../router.dart';
 import 'auth_widgets.dart';
 import 'google_sign_in_action.dart';
+import 'apple_sign_in_section.dart';
 import 'google_sign_in_button.dart';
 
 class RegisterScreen extends ConsumerStatefulWidget {
@@ -138,6 +139,11 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
           loading: googleBusy,
           onPressed: googleBusy ? null : continueWithGoogle,
           onWebOutcome: continueWithGoogleOutcome,
+        ),
+        AppleSignInSection(
+          key: const Key('register_apple'),
+          loading: googleBusy,
+          onPressed: googleBusy ? null : continueWithApple,
         ),
         MayosTextField(
           fieldKey: const Key('register_username'),
