@@ -176,6 +176,9 @@ def _r2_media_response(name: str, client: Any, bucket: str, request: Request) ->
     if _is_conditional(request):
         validators = _validator_headers(_head_r2_media(name, client, bucket))
         if _not_modified(request, validators):
+            # A 304 has no body, so it must not declare the object's length:
+            # Uvicorn would fail the reply as shorter than promised (#945).
+            validators.pop("Content-Length", None)
             return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=validators)
     remote_object = _get_r2_media(name, client, bucket)
     headers = _validator_headers(remote_object)
