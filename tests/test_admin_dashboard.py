@@ -47,8 +47,7 @@ def admin_api(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("SKIP_LLM_LOAD", "true")
     monkeypatch.setenv("TESTING", "1")
     monkeypatch.setenv("JWT_SECRET", TEST_JWT_SECRET)
-    monkeypatch.setenv("FLY_APP_NAME", "admin-tests")
-    monkeypatch.delenv("MAYOS_CLIENT_IP_HEADER", raising=False)
+    monkeypatch.setenv("MAYOS_CLIENT_IP_HEADER", "cf-connecting-ip")
     monkeypatch.setenv("ADMIN_USERNAME", ADMIN_USERNAME)
     monkeypatch.setenv("ADMIN_PASSWORD_HASH", ADMIN_PASSWORD_HASH)
     monkeypatch.setenv("ADMIN_TOTP_SECRET", TOTP_SECRET_BASE32)
@@ -112,7 +111,7 @@ def _submit_account_delete(client, account_id, csrf, username, code, reason):
             "totp_code": code,
             "reason": reason,
         },
-        headers={"Fly-Client-IP": "203.0.113.8"},
+        headers={"CF-Connecting-IP": "203.0.113.8"},
         follow_redirects=False,
     )
 
@@ -134,7 +133,7 @@ def _login(
             "password": password,
             "totp_code": code if code is not None else _totp(TOTP_SECRET, timestamp),
         },
-        headers={"Fly-Client-IP": client_ip, "User-Agent": "MAYOS admin test/1.0"},
+        headers={"CF-Connecting-IP": client_ip, "User-Agent": "MAYOS admin test/1.0"},
         follow_redirects=False,
     )
 
@@ -642,7 +641,7 @@ def test_per_ip_lockout_logs_once_and_does_not_block_another_ip(admin_api):
 
 def test_ipv6_admin_lockout_uses_network_and_audit_keeps_full_address(admin_api, monkeypatch):
     client, _, now, _ = admin_api
-    monkeypatch.setenv("MAYOS_CLIENT_IP_HEADER", "fly-client-ip")
+    monkeypatch.setenv("MAYOS_CLIENT_IP_HEADER", "cf-connecting-ip")
     for _ in range(5):
         assert _login(
             client,
@@ -833,7 +832,7 @@ def test_totp_verifies_rfc_6238_sha1_vector():
 def test_client_ip_is_normalized(monkeypatch):
     from starlette.requests import Request
 
-    monkeypatch.setenv("FLY_APP_NAME", "admin-tests")
+    monkeypatch.setenv("MAYOS_CLIENT_IP_HEADER", "cf-connecting-ip")
     request = Request(
         {
             "type": "http",
@@ -842,7 +841,7 @@ def test_client_ip_is_normalized(monkeypatch):
             "path": "/",
             "raw_path": b"/",
             "query_string": b"",
-            "headers": [(b"fly-client-ip", b"2001:0db8:0:0::1")],
+            "headers": [(b"cf-connecting-ip", b"2001:0db8:0:0::1")],
             "client": ("127.0.0.1", 54321),
             "server": ("test", 443),
         }
@@ -1017,7 +1016,7 @@ def test_recovery_email_lookup_is_exact_masked_and_audited_without_email(admin_a
     found = client.post(
         "/admin/accounts/email",
         data={"csrf_token": csrf, "email": " ALICE@EXAMPLE.COM "},
-        headers={"Fly-Client-IP": "203.0.113.9"},
+        headers={"CF-Connecting-IP": "203.0.113.9"},
         follow_redirects=False,
     )
     assert found.status_code == 303
@@ -1029,7 +1028,7 @@ def test_recovery_email_lookup_is_exact_masked_and_audited_without_email(admin_a
     partial = client.post(
         "/admin/accounts/email",
         data={"csrf_token": csrf, "email": "alice@exa"},
-        headers={"Fly-Client-IP": "203.0.113.9"},
+        headers={"CF-Connecting-IP": "203.0.113.9"},
         follow_redirects=False,
     )
     assert partial.status_code == 303
@@ -2107,7 +2106,7 @@ def test_owner_delete_requires_login_csrf_and_live_account(admin_api):
     assert client.post(
         delete_url,
         data={"csrf_token": _csrf(page.text)},
-        headers={"Fly-Client-IP": "203.0.113.8"},
+        headers={"CF-Connecting-IP": "203.0.113.8"},
     ).status_code == 404
 
 

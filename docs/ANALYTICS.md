@@ -63,7 +63,7 @@ Keys, PostHog project settings and the release-build defines are set up in
   shows On or Off and offers no turn-on action. Retain this objection route,
   registry writer, and person-update helper after retiring the legacy app API.
 - `env` uses one of `development`, `production`, or `test` from `MAYOS_ENV`;
-  the default is `development`. Fly sets `MAYOS_ENV=production` explicitly.
+  the default is `development`. The production server sets `MAYOS_ENV=production` explicitly.
   `TESTING=1` or no `POSTHOG_API_KEY` disables sends.
   `POSTHOG_HOST` can override the default EU endpoint
   (`https://eu.i.posthog.com`).

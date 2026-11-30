@@ -389,7 +389,7 @@ def test_restore_does_not_quarantine_live_account_ledgers(api):
 
 
 # --------------------------------------------------------------------------
-# 5. Boot-time scheduled restore (Fly: the only volume-owning writer)
+# 5. Boot-time scheduled restore (the API is the only writer of /data)
 # --------------------------------------------------------------------------
 
 
@@ -449,7 +449,7 @@ def test_boot_restore_of_pre_deletion_snapshot_keeps_identity_deleted(api):
     assert _delete(client, token, "correct-horse-1").status_code == 200
     assert not db.ledger_exists("alice")
 
-    # Schedule the restore an operator would use on Fly, then boot.
+    # Schedule the restore an operator would use on the server, then boot.
     schedule_restore(db.backups_dir, snapshot)
     result = apply_pending_restore(db)
     assert result is not None

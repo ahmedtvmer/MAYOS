@@ -42,7 +42,6 @@ def api(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("JWT_SECRET", TEST_JWT_SECRET)
     monkeypatch.delenv("MAYOS_CLIENT_IP_HEADER", raising=False)
     monkeypatch.delenv("PRIVACY_CONTACT_EMAIL", raising=False)
-    monkeypatch.delenv("FLY_APP_NAME", raising=False)
     monkeypatch.delenv("LEGACY_PUBLIC_HOST", raising=False)
     monkeypatch.delenv("CANONICAL_PUBLIC_HOST", raising=False)
     limiter._storage.reset()
@@ -439,7 +438,7 @@ def test_privacy_page_style_is_hash_scoped(api):
 def test_policy_source_file_exists_and_every_section_is_served(api):
     """``docs/PRIVACY_POLICY.md`` ships in the image and drives the page.
 
-    The Fly image is built with ``COPY . .`` and does not dockerignore
+    The production image is built with ``COPY . .`` and does not dockerignore
     ``docs/``, so the Markdown master copy is present next to the code; this
     pins both halves of that contract — the file exists, and every section it
     declares is what ``GET /privacy`` renders.
@@ -819,7 +818,7 @@ def test_every_other_refusal_spends_one_bcrypt(api, monkeypatch):
 
 
 # --------------------------------------------------------------------------
-# Rate-limit key: one bucket per client, on and off Fly (#43)
+# Rate-limit key: one bucket per client, with and without a trusted proxy header (#43)
 # --------------------------------------------------------------------------
 
 
@@ -837,26 +836,29 @@ def _rate_request(headers: dict | None = None, client=("203.0.113.9", 51000)) ->
     )
 
 
-def test_rate_limit_key_uses_the_socket_address_off_fly(monkeypatch):
-    monkeypatch.delenv("FLY_APP_NAME", raising=False)
-    # A forgeable header must not move the bucket when we are not behind Fly.
+def test_rate_limit_key_uses_the_socket_address_without_a_trusted_header(monkeypatch):
+    monkeypatch.delenv("MAYOS_CLIENT_IP_HEADER", raising=False)
+    # The retired Fly variable no longer makes Fly-Client-IP trusted (#574).
+    monkeypatch.setenv("FLY_APP_NAME", "mayos-api")
+    # A forgeable header must not move the bucket when no proxy header is trusted.
     assert _key(_rate_request(headers={"fly-client-ip": "198.51.100.7"})) == "203.0.113.9"
+    assert _key(_rate_request(headers={"cf-connecting-ip": "198.51.100.7"})) == "203.0.113.9"
     assert _key(_rate_request()) == "203.0.113.9"
 
 
-def test_rate_limit_key_uses_fly_client_ip_on_fly(monkeypatch):
-    monkeypatch.setenv("FLY_APP_NAME", "mayos-api")
-    assert _key(_rate_request(headers={"fly-client-ip": "198.51.100.7"})) == "198.51.100.7"
+def test_rate_limit_key_uses_the_configured_proxy_header(monkeypatch):
+    monkeypatch.setenv("MAYOS_CLIENT_IP_HEADER", "cf-connecting-ip")
+    assert _key(_rate_request(headers={"cf-connecting-ip": "198.51.100.7"})) == "198.51.100.7"
     # Two callers behind one proxy address must not share a bucket.
-    assert _key(_rate_request(headers={"fly-client-ip": "198.51.100.8"})) == "198.51.100.8"
+    assert _key(_rate_request(headers={"cf-connecting-ip": "198.51.100.8"})) == "198.51.100.8"
     # No header (direct connection): fall back to the socket address.
     assert _key(_rate_request()) == "203.0.113.9"
 
 
 def test_rate_limit_key_uses_ip_when_bearer_cannot_be_verified(monkeypatch):
-    monkeypatch.setenv("FLY_APP_NAME", "mayos-api")
+    monkeypatch.setenv("MAYOS_CLIENT_IP_HEADER", "cf-connecting-ip")
     token = "Bearer " + "a" * 40
-    key = _key(_rate_request(headers={"fly-client-ip": "198.51.100.7", "authorization": token}))
+    key = _key(_rate_request(headers={"cf-connecting-ip": "198.51.100.7", "authorization": token}))
     assert key == "198.51.100.7"
 
 

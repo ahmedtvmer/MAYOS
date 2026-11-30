@@ -473,8 +473,8 @@ def schedule_restore(
 ) -> Path:
     """Validates a snapshot and atomically writes a pending-restore marker.
 
-    This makes restore a boot-time step of the API Machine: the operator cannot
-    scale the only volume-owning writer to zero to run an offline restore, and
+    This makes restore a boot-time step of the API: the operator cannot
+    stop the only writer of /data to run an offline restore in place, and
     restoring while it serves is unsafe. The marker is written atomically (temp
     file + ``os.replace``) so a crash cannot leave a half-written request, and
     it lives beside the daily snapshots, never inside one.

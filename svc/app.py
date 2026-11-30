@@ -425,8 +425,8 @@ async def lifespan(app: FastAPI):
 
         push_task = asyncio.create_task(_periodic_loop(app.state.db, push_interval, run_push_sweep, PUSH_SWEEP_JOB))
 
-    # Daily online backups run in this same always-on API Machine, because a
-    # detached Machine cannot mount /data (#41). The job creates at most one
+    # Daily online backups run in this same always-on API process, because a
+    # separate job could not safely write /data (#41). The job creates at most one
     # snapshot per UTC day, so the default hourly cadence just retries a failed
     # day sooner. 0 disables the loop.
     backup_interval = configured_interval_seconds(DAILY_BACKUP_JOB)
