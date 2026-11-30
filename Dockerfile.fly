@@ -1,8 +1,9 @@
-# Fly.io production image for the MAYOS API (hosted LLM backend).
+# Production image for the MAYOS API (hosted LLM backend), built on the server
+# by deploy/compose.server.yaml. The name is historical (Fly.io, retired in #574).
 #
 # FastAPI service with hosted OpenAI-compatible chat inference.
 # The catalog, ledgers, and backup work area live on the mounted /data volume via
-# MAYOS_DATA_DIR (see fly.toml and docs/DEPLOYMENT.md).
+# MAYOS_DATA_DIR (see deploy/compose.server.yaml and docs/DEPLOYMENT.md).
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -45,7 +46,7 @@ COPY core/embeddings.py /app/core/embeddings.py
 RUN python -c "from core.embeddings import download_model_files, download_arabic_model_files; download_model_files(); download_arabic_model_files()"
 ENV HF_HUB_OFFLINE=1
 
-# Explicit COPY instructions make the Fly build fail fast when any library
+# Explicit COPY instructions make the image build fail fast when any library
 # input is missing. USDA and curation files accompany the exercise seed files.
 COPY data/processed_exercises.csv /app/data/processed_exercises.csv
 COPY data/exercise_curation.csv /app/data/exercise_curation.csv
@@ -62,5 +63,5 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=90s \
   CMD curl -f http://localhost:8000/healthz || exit 1
 
-# One Uvicorn worker: SQLite is a single writer and the API Machine owns the volume.
+# One Uvicorn worker: SQLite is a single writer and the API container owns /data.
 CMD ["uvicorn", "svc.app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

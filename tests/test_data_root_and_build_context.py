@@ -1,17 +1,16 @@
-"""Fly.io trial storage contract tests.
+"""Production data-root and image build-context contract tests.
 
 Behavioral FastAPI tests at the agreed seam: a temporary directory stands in for
 the mounted volume and a real SQLite catalog/ledger is created on it. Register
 and login touch only SQLite, so no LLM or external service is involved.
 
-Also pins the build context of the Fly image (issue #165): catalog pictures
+Also pins the build context of the production image (issue #165): catalog pictures
 and GIFs are served from R2, and only the seed and curation CSVs ship under
 ``data/``.
 """
 
 import os
 import re
-import tomllib
 from pathlib import Path
 
 import pytest
@@ -109,16 +108,6 @@ def _require_persistent_env(monkeypatch, data_dir: Path):
     monkeypatch.setenv("MAYOS_REQUIRE_PERSISTENT_DATA", "true")
 
 
-def test_volume_snapshots_disabled_on_every_mount():
-    """ADR 015/044: Fly scheduled snapshots stay off; backups are owned by #41."""
-    fly_toml = Path(__file__).resolve().parent.parent / "fly.toml"
-    config = tomllib.loads(fly_toml.read_text())
-    mounts = config.get("mounts", [])
-    assert mounts, "fly.toml declares no [[mounts]]"
-    for mount in mounts:
-        assert mount.get("scheduled_snapshots") is False, f"mount {mount.get('source')} has snapshots enabled"
-
-
 def test_required_persistent_root_accepts_real_mount(monkeypatch, tmp_path):
     data_dir = tmp_path / "data"
     data_dir.mkdir()
@@ -194,7 +183,7 @@ def _dockerignore_rules(path: Path = REPO_ROOT / ".dockerignore") -> list[tuple[
 
 
 def _in_build_context(path: str, rules: list[tuple[bool, re.Pattern]]) -> bool:
-    """True when `fly deploy` would send `path` to `docker build`.
+    """True when the image build would send `path` to `docker build`.
 
     Walks every prefix from the context root down to the path itself, last
     matching rule wins across the whole walk: a later `!` rule re-includes

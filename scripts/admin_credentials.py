@@ -1,4 +1,4 @@
-"""Generate the Fly secrets for the separate owner dashboard identity."""
+"""Generate the server secrets for the separate owner dashboard identity."""
 
 import base64
 import getpass

@@ -1,6 +1,9 @@
 # Production server setup
 
 This checklist prepares MAYOS on a Contabo Cloud VPS behind a Cloudflare Tunnel.
+Its Fly.io steps record the 2026-11-08 move from Fly (#378); Fly was shut down
+on 2026-11-30 (#574). For a future host move, read "the Fly Machine" as the
+current production server.
 It requires the owned domain and Cloudflare zone from #132. All hostnames are
 configuration; this guide does not choose a domain.
 

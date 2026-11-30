@@ -35,7 +35,7 @@ shell or password manager.
    POSTHOG_CLIENT_KEY="phc_<public-project-key>"
    ```
 
-   Never paste it into `.env`, `fly.toml`, an issue, or a commit.
+   Never paste it into `.env`, an issue, or a commit.
 
 ## 3. Pages project (direct upload, no Git integration)
 
@@ -61,19 +61,17 @@ dashboard shows, with `https://` and no trailing slash, in every step below.
 Preview deployments (`<hash>.<project>.pages.dev`) are deliberately not added
 to any allow-list.
 
-## 4. Fly: allow the Pages origin (CORS)
+## 4. API: allow the Pages origin (CORS)
 
 The API allows browser origins from `UI_BASE_URL`, a comma-separated list
-(`svc/app.py` `web_origins()`). It is not a secret, so set it in `fly.toml`:
+(`svc/app.py` `web_origins()`). Set it in the server's `/opt/mayos/.env` and
+restart the API ([DEPLOYMENT.md §10](DEPLOYMENT.md#10-api-operations-on-the-production-server)):
 
-```toml
-[env]
-  UI_BASE_URL = "https://mayos.online,https://www.mayos.online,https://mayos.pages.dev"
+```bash
+UI_BASE_URL=https://mayos.online,https://www.mayos.online,https://mayos.pages.dev
 ```
 
-The first origin is also the `/register` redirect target. `fly.toml` carries
-these production origins. A `UI_BASE_URL` Fly secret overrides `[env]` in
-`fly.toml`, so update or unset any existing secret during deployment.
+The first origin is also the `/register` redirect target.
 
 Check it from any terminal; the response must echo the apex origin:
 
@@ -114,9 +112,9 @@ equals `www.mayos.online` and dynamic target
 preserve the query string. These are dashboard rules, not Pages `_redirects`
 entries, which cannot match on hostname.
 
-## 8. Fly custom domain for the API
+## 8. API custom domain
 
-The owner has attached `api.mayos.online` to Fly and issued its certificate. For
-reference, the Fly steps are `fly certs add api.mayos.online` and DNS-only A/AAAA
-records pointing to the Fly app's assigned addresses. Keep the records
-DNS-only; Cloudflare proxying can prevent Fly certificate validation.
+`api.mayos.online` is served by the production server through its Cloudflare
+Tunnel ([DEPLOYMENT.md §14](DEPLOYMENT.md#14-production-server-deployment-380)).
+The old Fly certificate and `mayos-api.fly.dev` host were retired with Fly on
+2026-11-30 (#574).

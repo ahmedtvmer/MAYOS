@@ -99,12 +99,12 @@ snapshot date before starting.
    Verify its old token receives `401` with `{"error":"account_deleted"}`,
    its live Training ledger is absent, and the durable `deletions.db` record
    exists.
-4. Restore the pre-deletion snapshot. On the volume-owning Fly Machine, schedule
-   the boot-time restore and restart the Machine:
+4. Restore the pre-deletion snapshot. On the production server, schedule the
+   boot-time restore and restart the API:
 
    ```bash
-   python scripts/restore_backup.py --latest --on-next-boot
-   fly machine restart <machine-id>
+   sudo docker exec mayos-api-1 python scripts/restore_backup.py --latest --on-next-boot
+   sudo docker restart mayos-api-1
    ```
 
    For a local or staging restore with the API stopped, use
