@@ -134,6 +134,9 @@ def test_conditional_requests_return_304_without_streaming_body(monkeypatch, cli
     assert by_etag.content == by_date.content == b""
     assert by_etag.headers["etag"] == first.headers["etag"]
     assert by_etag.headers["cache-control"] == media.MEDIA_CACHE_CONTROL
+    # No body, so no declared length: Uvicorn rejects a 304 that promises bytes (#945).
+    assert "content-length" not in by_etag.headers
+    assert "content-length" not in by_date.headers
     assert [operation for operation, _, _ in s3.calls] == ["get", "head", "head"]
 
 
