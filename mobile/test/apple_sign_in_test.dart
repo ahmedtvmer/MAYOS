@@ -78,11 +78,17 @@ void main() {
 
     await tester.enterText(find.byKey(const Key('google_signup_username')), 'sara_lifts');
     await _pumpUntilFound(tester, find.text('This username is free.'));
+    // Sign-up needs the Privacy Policy accepted, as with Google (#880).
+    final Finder privacy = find.byKey(const Key('google_signup_accept_privacy_policy'));
+    await tester.ensureVisible(privacy);
+    await tester.tap(privacy);
+    await tester.pump();
     await tester.tap(find.byKey(const Key('google_signup_submit')));
     await _pumpUntilFound(tester, find.text('Home'));
 
     expect(fake.appleCompleteBodies.single['nonce'], 'raw-nonce-0123456789');
     expect(fake.appleCompleteBodies.single['username'], 'sara_lifts');
+    expect(fake.appleCompleteBodies.single['accept_privacy_policy'], isTrue);
     expect(container.read(authControllerProvider).status, AuthStatus.authenticated);
   });
 
