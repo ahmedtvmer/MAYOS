@@ -35,7 +35,8 @@ def test_every_script_has_rotating_replies_in_its_own_script():
 
 
 def test_the_prompt_defines_the_scope_and_the_marker():
-    assert "reply with exactly OFF_TOPIC and nothing else, and call no tool" in STATIC_SYSTEM_CORE
+    assert "your whole reply is exactly OFF_TOPIC and nothing else: no answer, no explanation, no tool call" in STATIC_SYSTEM_CORE
+    assert "(even 2+2)" in STATIC_SYSTEM_CORE and "writing or fixing code" in STATIC_SYSTEM_CORE
     assert "general health" in STATIC_SYSTEM_CORE and "football" in STATIC_SYSTEM_CORE
 
 
