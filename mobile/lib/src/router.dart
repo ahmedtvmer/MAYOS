@@ -71,6 +71,7 @@ const String settingsPath = '/settings';
 const String recoveryEmailSettingsPath = '/settings/recovery-email';
 const String personalizationPath = '/personalization';
 const String assistantPreferencesPath = '/assistant-preferences';
+const String playerFactsPath = '/player-facts';
 const String lifterPlanPath = '/lifter-plan';
 const String coachPlanPath = '/coach-plan';
 const String profilePath = '/profile';
@@ -519,6 +520,18 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((ref) {
                 title: (String languageCode) =>
                     SettingsCopy(languageCode).assistantPreferences,
                 body: const AssistantPreferencesScreen(),
+              ),
+            ),
+      ),
+      GoRoute(
+        path: playerFactsPath,
+        builder: (BuildContext context, GoRouterState state) =>
+            _withRecoveryEmailReminder(
+              state,
+              _localizedPlayerPage(
+                title: (String languageCode) =>
+                    SettingsCopy(languageCode).playerFacts,
+                body: const AssistantPreferencesScreen(facts: true),
               ),
             ),
       ),

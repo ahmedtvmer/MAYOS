@@ -19,6 +19,7 @@ from service import google_sign_in as google_service
 from service import password_reset as reset_service
 from service.email_verification import GENERIC_CODE_ERROR
 from service import plans as plans_service
+from service.privacy_policy import POLICY_VERSION
 from service.messages import MessageMetadata
 from svc.auth import (
     create_access_token,
@@ -126,9 +127,21 @@ def _record_account_created(
     )
 
 
+def _require_privacy_policy(accepted: bool) -> None:
+    """Sign-up needs the Privacy Policy accepted; an older app gets a clear 400 (#880)."""
+    if not accepted:
+        raise message_http_exception(
+            status.HTTP_400_BAD_REQUEST,
+            "Accept the Privacy Policy to create an account. If you don't see the check box, update the app.",
+            MessageMetadata("auth.privacy_policy_required.v1"),
+        )
+
+
 @router.post("/register", response_model=TokenOut, status_code=status.HTTP_201_CREATED)
 @limiter.limit(REGISTER_LIMIT, key_func=_ip_key)
 async def register(request: Request, body: TraineeIn, db: Annotated[Any, Depends(get_db)]):
+    _require_privacy_policy(body.accept_privacy_policy)
+
     def _run():
         result = auth_service.register_player(
             db,
@@ -138,6 +151,7 @@ async def register(request: Request, body: TraineeIn, db: Annotated[Any, Depends
                 coach_invite_code=body.coach_invite_code,
                 display_language=body.display_language,
                 first_touch=_first_touch_payload(body),
+                privacy_policy_version=POLICY_VERSION,
             ),
         )
         if not result["ok"]:
@@ -298,6 +312,7 @@ async def google_complete(
     An invalid username is a 400; a taken username or a subject linked
     concurrently is a 409, and the losing request creates no account.
     """
+    _require_privacy_policy(body.accept_privacy_policy)
     try:
         claims = signup_ticket_claims(body.signup_ticket)
     except jwt.PyJWTError:
@@ -327,6 +342,7 @@ async def google_complete(
                     identity=identity,
                     recovery_email_conflict=claims.get("recovery_email_conflict") is True,
                     first_touch=_first_touch_payload(body),
+                    privacy_policy_version=POLICY_VERSION,
                 ),
             )
         except ValueError as exc:

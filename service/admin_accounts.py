@@ -156,3 +156,44 @@ def account_metadata(db: Any, account: dict[str, Any], now: datetime | None = No
         "usage_all_time": model_metering.account_usage_totals(db, account_id),
         "limit_hits_month": db.count_model_limit_hits(account_id, month_start.isoformat()),
     }
+
+
+#: Newest chat messages and set rows shown on the owner data page (#880).
+OWNER_VIEW_CHAT_LIMIT = 500
+OWNER_VIEW_SET_LIMIT = 500
+
+
+def _jsonable(value: Any) -> Any:
+    """Ledger rows, Pydantic models and plain values as JSON-ready data."""
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json")
+    if isinstance(value, dict):
+        return {str(key): _jsonable(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(item) for item in value]
+    if hasattr(value, "keys"):  # sqlite3.Row
+        return {key: _jsonable(value[key]) for key in value.keys()}
+    return str(value)
+
+
+def player_data_snapshot(db: Any, account: dict[str, Any]) -> dict[str, Any] | None:
+    """Read-only Training ledger view for the owner (#880); None when there is no ledger.
+
+    The caller writes the owner audit record before it calls this.
+    """
+    if not db.ledger_exists(account["ledger_id"]):
+        return None
+    with db.open_ledger(account["ledger_id"]) as ledger:
+        sets = ledger.get_session_log()
+        return {
+            "profile": _jsonable(ledger.get_player_profile()),
+            "program": _jsonable(ledger.get_active_program()),
+            "nutrition_plan": _jsonable(ledger.get_active_nutrition_plan()),
+            "nutrition_screening": _jsonable(ledger.get_nutrition_screening()),
+            "injuries": _jsonable(ledger.list_injury_records()),
+            "sets": _jsonable(sets[-OWNER_VIEW_SET_LIMIT:]),
+            "set_count": len(sets),
+            "chat": _jsonable(ledger.get_chat_history(limit=OWNER_VIEW_CHAT_LIMIT)),
+        }

@@ -725,6 +725,78 @@ void main() {
     expect(find.text('Yes, keep them out'), findsOneWidget);
   });
 
+  testWidgets('Player fact offer sends yes with its offer id (#899)',
+      (tester) async {
+    const String offerId = '0b5a6c1e-2f3d-4e5f-8a9b-0c1d2e3f4a5b';
+    final FakeMayosApi fake = _fakePlayer('alice')
+      ..chatReplyChunks = <String>[
+        'Train before your shift.\n\nShould I remember this about you? “Works night shifts”. Reply yes or no.\n<!--fact-offer:$offerId-->',
+      ];
+    await _pumpChat(tester, fake, store: InMemoryChatCacheStore(), scopeKey: UniqueKey());
+    await _acceptDisclosure(tester);
+    await tester.enterText(find.byKey(const Key('chat_composer')), 'I work night shifts');
+    await tester.tap(find.byKey(const Key('chat_send')));
+    await _pumpUntilFound(tester, find.byKey(const Key('chat_confirm_player_fact')));
+    expect(find.byKey(const Key('chat_decline_player_fact')), findsOneWidget);
+    expect(find.text('Yes, remember it'), findsOneWidget);
+    fake.chatReplyChunks = <String>['Saved: “Works night shifts”. You can edit or delete it in Settings.'];
+    await tester.tap(find.byKey(const Key('chat_confirm_player_fact')));
+    await _pumpUntilFound(tester, find.textContaining('You can edit or delete it in Settings.'));
+    expect(
+      fake.chatHistory.any((Map<String, dynamic> row) => row['content'] == 'yes $offerId'),
+      isTrue,
+    );
+  });
+
+  testWidgets('Program change offer answers with one tap and closes after it (#933)',
+      (tester) async {
+    const String offerId = '1c6b7d2f-3a4e-4f60-9b0c-1d2e3f4a5b6c';
+    final FakeMayosApi fake = _fakePlayer('alice')
+      ..chatReplyChunks = <String>[
+        "Got it. I'll swap Kneeling Crunch for Plank in your program. Shall I do it?\n<!--change-offer:$offerId-->",
+      ];
+    await _pumpChat(tester, fake, store: InMemoryChatCacheStore(), scopeKey: UniqueKey());
+    await _acceptDisclosure(tester);
+    await tester.enterText(find.byKey(const Key('chat_composer')), 'any tips for my abs?');
+    await tester.tap(find.byKey(const Key('chat_send')));
+    await _pumpUntilFound(tester, find.byKey(const Key('chat_confirm_change')));
+    expect(find.text('Yes, do it'), findsOneWidget);
+    expect(find.byKey(const Key('chat_decline_change')), findsOneWidget);
+
+    fake.chatReplyChunks = <String>['Swapped Kneeling Crunch for Plank on Leg Day.'];
+    await tester.tap(find.byKey(const Key('chat_confirm_change')));
+    await _pumpUntilFound(tester, find.textContaining('Swapped Kneeling Crunch for Plank'));
+
+    expect(
+      fake.chatHistory.any((Map<String, dynamic> row) => row['content'] == 'yes $offerId'),
+      isTrue,
+    );
+    // The offer is no longer the latest message, so its buttons are off.
+    final FilledButton yes =
+        tester.widget<FilledButton>(find.byKey(const Key('chat_confirm_change')));
+    expect(yes.onPressed, isNull);
+  });
+
+  testWidgets('chat text can be selected across Player and assistant messages (#935)',
+      (tester) async {
+    final FakeMayosApi fake = _fakePlayer('alice')
+      ..chatReplyChunks = <String>['Rest 2-3 minutes between sets.'];
+    await _pumpChat(tester, fake, store: InMemoryChatCacheStore(), scopeKey: UniqueKey());
+    await _acceptDisclosure(tester);
+    await tester.enterText(find.byKey(const Key('chat_composer')), 'how long should I rest?');
+    await tester.tap(find.byKey(const Key('chat_send')));
+    await _pumpUntilFound(tester, _chatMarkdown('Rest 2-3 minutes between sets.'));
+
+    final Finder area = find.byKey(const Key('chat_selection_area'));
+    expect(area, findsOneWidget);
+    expect(find.descendant(of: area, matching: find.text('how long should I rest?')), findsOneWidget);
+    expect(find.descendant(of: area, matching: _chatMarkdown('Rest 2-3 minutes between sets.')),
+        findsOneWidget);
+    // One selection area for the chat, so a paragraph is not its own selectable island.
+    expect(tester.widget<MayosMarkdown>(_chatMarkdown('Rest 2-3 minutes between sets.')).selectable,
+        isFalse);
+  });
+
   testWidgets('refusal action opens a prefilled request form for confirmation',
       (tester) async {
     const String question = 'swap bench press for dumbbell press';

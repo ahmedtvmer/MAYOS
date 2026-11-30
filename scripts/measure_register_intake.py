@@ -80,7 +80,7 @@ async def _collect_samples(client, phases, args):
     registration_samples, answer_samples = [], []
     for index in range(args.samples):
         registered = await _request_sample(phases, registration_samples, lambda: client.post(
-            "/auth/register", json={"trainee_id": f"perf-register-{index}", "password": "timing-only-password-123"},
+            "/auth/register", json={"accept_privacy_policy": True, "trainee_id": f"perf-register-{index}", "password": "timing-only-password-123"},
         ))
         headers = {"Authorization": f"Bearer {registered.json()['access_token']}"}
         disclosure = await client.post("/onboarding/intake/disclosure", headers=headers)

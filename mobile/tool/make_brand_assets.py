@@ -20,7 +20,7 @@ import json
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageEnhance, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageEnhance, ImageFont
 
 MOBILE = Path(sys.argv[1])
 CHARCOAL = (0x14, 0x14, 0x14)
@@ -43,7 +43,7 @@ def _offset_line(p, q, d):
 
 
 def _intersect(a1, a2, b1, b2):
-    x1, y1 = a1; x2, y2 = a2; x3, y3 = b1; x4, y4 = b2
+    (x1, y1), (x2, y2), (x3, y3), (x4, y4) = a1, a2, b1, b2
     den = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4)
     t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / den
     return x1 + t * (x2 - x1), y1 + t * (y2 - y1)
@@ -51,8 +51,8 @@ def _intersect(a1, a2, b1, b2):
 
 def _v_polygon():
     p0, p1, p2 = V
-    l0 = _offset_line(p0, p1, HALF); l1 = _offset_line(p1, p2, HALF)
-    r0 = _offset_line(p0, p1, -HALF); r1 = _offset_line(p1, p2, -HALF)
+    l0, l1 = _offset_line(p0, p1, HALF), _offset_line(p1, p2, HALF)
+    r0, r1 = _offset_line(p0, p1, -HALF), _offset_line(p1, p2, -HALF)
     return [l0[0], _intersect(*l0, *l1), l1[1], r1[1], _intersect(*r0, *r1), r0[0]]
 
 
@@ -65,7 +65,8 @@ def draw_mark(img, colour, box):
     oy = y0 + ((y1 - y0) - bh * s) / 2 - BOUNDS[1] * s
     big = Image.new("L", (img.width * SS, img.height * SS), 0)
     d = ImageDraw.Draw(big)
-    T = lambda x, y: ((ox + x * s) * SS, (oy + y * s) * SS)
+    def T(x, y):
+        return ((ox + x * s) * SS, (oy + y * s) * SS)
     for (a, b, c, e), r in BARS:
         d.rounded_rectangle([T(a, b), T(c, e)], radius=r * s * SS, fill=255)
     d.polygon([T(*pt) for pt in _v_polygon()], fill=255)

@@ -143,7 +143,7 @@ def api(tmp_path: Path, monkeypatch):
 
 
 def _register(client, username: str, password: str = "correct-horse-1") -> str:
-    resp = client.post("/auth/register", json={"trainee_id": username, "password": password})
+    resp = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": username, "password": password})
     assert resp.status_code == 201, resp.text
     return resp.json()["access_token"]
 
@@ -2023,6 +2023,10 @@ def test_unknown_model_cost_is_zero():
     assert compute_cost("Qwen/Qwen3.5-9B", 1_000_000, 1_000_000) == pytest.approx(0.25)
     assert compute_cost("Qwen/Qwen3.5-27B", 1_000_000, 1_000_000) == pytest.approx(2.86)
     assert compute_cost("deepseek-ai/DeepSeek-V4-Flash", 1_000_000, 1_000_000) == pytest.approx(0.27)
+    assert compute_cost("deepseek-ai/DeepSeek-V4.1-Flash", 1_000_000, 1_000_000) == pytest.approx(0.80)
+    assert compute_cost(
+        "deepseek-ai/DeepSeek-V4.1-Flash", 1_000_000, 0, cached_input_tokens=500_000
+    ) == pytest.approx(0.103)
 
 
 def test_missing_provider_usage_is_flagged_estimated(api):

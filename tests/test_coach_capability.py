@@ -52,7 +52,7 @@ def api(tmp_path: Path, monkeypatch):
 
 
 def _register(client, username, password="correct-horse-1"):
-    resp = client.post("/auth/register", json={"trainee_id": username, "password": password})
+    resp = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": username, "password": password})
     assert resp.status_code == 201, resp.text
     return resp.json()
 
@@ -207,7 +207,7 @@ def test_coach_invite_redemption_returns_saved_display_language(api):
     client, db, _ = api
     registered = client.post(
         "/auth/register",
-        json={
+        json={"accept_privacy_policy": True, 
             "trainee_id": "arabic-coach",
             "password": "correct-horse-1",
             "display_language": "ar",
@@ -226,7 +226,7 @@ def test_coach_invite_redemption_returns_saved_display_language(api):
 
 def test_coach_invite_redemption_returns_google_email_and_product_consent(api):
     client, db, _ = api
-    registered = client.post("/auth/register", json={"trainee_id": "coach-contact", "password": "correct-horse-1"})
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "coach-contact", "password": "correct-horse-1"})
     account = db.get_active_account_by_username("coach-contact")
     db.link_sign_in("google", "coach-contact-sub", account["account_id"])
     db.update_linked_sign_in_email("google", "coach-contact-sub", "coach@gmail.com", True)
@@ -499,17 +499,17 @@ def test_new_account_invite_holds_username_and_registers_coach(api):
     assert issued["username"] == "futurecoach"
 
     held = client.post(
-        "/auth/register", json={"trainee_id": "FUTURECOACH", "password": "correct-horse-1"}
+        "/auth/register", json={"accept_privacy_policy": True, "trainee_id": "FUTURECOACH", "password": "correct-horse-1"}
     )
     taken = client.post(
-        "/auth/register", json={"trainee_id": "alreadytaken", "password": "correct-horse-1"}
+        "/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alreadytaken", "password": "correct-horse-1"}
     )
     assert held.status_code == 409
     assert (held.status_code, held.json()) == (taken.status_code, taken.json())
 
     response = client.post(
         "/auth/register",
-        json={
+        json={"accept_privacy_policy": True, 
             "trainee_id": "FUTURECOACH",
             "password": "correct-horse-1",
             "coach_invite_code": issued["token"],
@@ -644,7 +644,7 @@ def test_invalid_new_account_code_creates_nothing(api, monkeypatch, case):
     elif case == "used":
         first = client.post(
             "/auth/register",
-            json={"trainee_id": "heldname", "password": "correct-horse-1", "coach_invite_code": code},
+            json={"accept_privacy_policy": True, "trainee_id": "heldname", "password": "correct-horse-1", "coach_invite_code": code},
         )
         assert first.status_code == 201
         deleted = client.request(
@@ -657,7 +657,7 @@ def test_invalid_new_account_code_creates_nothing(api, monkeypatch, case):
 
     response = client.post(
         "/auth/register",
-        json={"trainee_id": username, "password": "correct-horse-1", "coach_invite_code": code},
+        json={"accept_privacy_policy": True, "trainee_id": username, "password": "correct-horse-1", "coach_invite_code": code},
     )
     assert response.status_code == 400
     assert response.json() == {
@@ -715,7 +715,7 @@ def test_expired_new_account_invite_releases_username(api, monkeypatch):
     monkeypatch.setattr("database.registry.accounts.datetime", ExpiredDateTime)
     monkeypatch.setattr("database.registry.coach_invites.datetime", ExpiredDateTime)
     response = client.post(
-        "/auth/register", json={"trainee_id": "released", "password": "correct-horse-1"}
+        "/auth/register", json={"accept_privacy_policy": True, "trainee_id": "released", "password": "correct-horse-1"}
     )
     assert response.status_code == 201, response.text
     assert client.get("/coach/profile", headers=_authed(response.json()["access_token"])).status_code == 403
@@ -732,7 +732,7 @@ def test_taken_and_held_usernames_keep_conflict_precedence_over_weak_password(ap
         assert result["code"] == "username_taken"
 
     response = client.post(
-        "/auth/register", json={"trainee_id": "occupiedweak", "password": "correct-horse-1"}
+        "/auth/register", json={"accept_privacy_policy": True, "trainee_id": "occupiedweak", "password": "correct-horse-1"}
     )
     assert response.status_code == 409
 

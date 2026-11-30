@@ -718,18 +718,19 @@ def test_live_arabic_history_targets_remain_history_routes(
     }
     # #766: the vocabulary rule routes these lexically — the Arabic classifier
     # is never called (the scripted classification documents the intended target).
-    model = ScriptedChatModel([])
+    # No session is logged, so the model answers from the log (#939).
+    model = ScriptedChatModel(default_turn="No sets logged yet.")
     monkeypatch.setattr("agent.assistant_graph.llm", model)
     state = _turn(message)
 
     "".join(stream_assistant_turn(state, ledger=fresh_store.ledger, store=fresh_store))
 
-    assert state["intent"] == "exercise_history"
+    assert state["intent"] in {"exercise_history", "exercise_history_fallback"}
     assert state["intent_metadata"]["arabic_history"] is True
     assert state["intent_metadata"]["history_exercise_id"] in program_exercise_ids
     assert classification["history_exercise"] in state["intent_metadata"]["history_exercise_name"]
     assert state["program_updated"] is False
-    assert model.calls == []
+    assert all(call["mode"] != "structured" for call in model.calls)  # no classifier call
 
 
 def test_arabic_train_or_rest_advice_overrides_misclassified_history(
@@ -888,7 +889,8 @@ def test_arabic_program_and_technique_questions_stay_off_the_history_route(
     )
 
     assert routed["intent"] == "coaching_qa"
-    assert len(model.calls) == 1  # only the Arabic classifier ran, no history hijack
+    # At most the Arabic classifier ran, no history hijack; a food question skips it (#939).
+    assert len(model.calls) <= 1
     assert fresh_store.ledger.get_active_program().version == before.version
 
 

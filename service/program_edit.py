@@ -373,37 +373,47 @@ def _resize_set_groups(groups: list[dict[str, Any]], target_sets: int) -> list[d
 
 
 def _prepare_added_prescriptions(db: Any, ledger: Any, day: dict[str, Any], requested: list[ProgramEditExercise]) -> None:
-    from agent.program_rules import exercise_mechanic, get_target_rep_window
-    profile = ledger.get_player_profile() or {}
-    from agent.program_blueprints import (
-        REST_SECONDS_RANGES_BY_CLASS,
-        TARGET_RIR_BY_EXPERIENCE_AND_CLASS,
-        WARMUP_SET_RANGES_BY_CLASS,
-    )
-    level = experience_level_for_training_age(float(profile.get("training_age_years") or 0))
     for exercise, item in zip(day["exercises"], requested):
         if item.source_index >= 0:
             continue
         if item.prescription is not None:
             exercise.update(deepcopy(item.prescription))
             continue
-        row = db.get_exercise_library_entry(item.exercise_id)
-        mechanic = exercise_mechanic(row)
-        prescription_class = "calf_abs" if (row.get("primary_muscle") or "").lower() in {"calves", "abs"} else ("medium_compound" if mechanic == "compound" else "isolation")
-        rir = TARGET_RIR_BY_EXPERIENCE_AND_CLASS[(level, prescription_class)]
-        warmup_sets = WARMUP_SET_RANGES_BY_CLASS[prescription_class][0]
-        rest_min, rest_max = REST_SECONDS_RANGES_BY_CLASS[prescription_class]
-        reps = get_target_rep_window(mechanic, profile.get("rep_preference", "balanced"))
-        exercise.update({"exercise_name": row["name"], "target_reps_min": reps[0], "target_reps_max": reps[1],
-            "target_rpe": 10 - rir, "rest_seconds": (rest_min + rest_max) // 2, "warmup_sets": warmup_sets,
-            "set_groups": [{"sets": item.target_sets, "reps_min": reps[0], "reps_max": reps[1], "target_rir": rir}]})
-        exercise["program_edit_prescription_rationale"] = {
-            "sets": {"code": SETS_PLAYER_EDIT, "params": {"count": item.target_sets}},
+        exercise.update(player_set_prescription(db, ledger, item.exercise_id, item.target_sets))
+
+
+def player_set_prescription(db: Any, ledger: Any, exercise_id: str, target_sets: int) -> dict[str, Any]:
+    """Reps, effort, rest and warm-ups for an exercise the Player added with a set count.
+
+    Used by Program tab edits and by a Player's own program from chat (#934).
+    """
+    from agent.program_rules import exercise_mechanic, get_target_rep_window
+    from agent.program_blueprints import (
+        REST_SECONDS_RANGES_BY_CLASS,
+        TARGET_RIR_BY_EXPERIENCE_AND_CLASS,
+        WARMUP_SET_RANGES_BY_CLASS,
+    )
+    profile = ledger.get_player_profile() or {}
+    level = experience_level_for_training_age(float(profile.get("training_age_years") or 0))
+    row = db.get_exercise_library_entry(exercise_id)
+    mechanic = exercise_mechanic(row)
+    prescription_class = "calf_abs" if (row.get("primary_muscle") or "").lower() in {"calves", "abs"} else ("medium_compound" if mechanic == "compound" else "isolation")
+    rir = TARGET_RIR_BY_EXPERIENCE_AND_CLASS[(level, prescription_class)]
+    warmup_sets = WARMUP_SET_RANGES_BY_CLASS[prescription_class][0]
+    rest_min, rest_max = REST_SECONDS_RANGES_BY_CLASS[prescription_class]
+    reps = get_target_rep_window(mechanic, profile.get("rep_preference", "balanced"))
+    return {
+        "exercise_name": row["name"], "target_reps_min": reps[0], "target_reps_max": reps[1],
+        "target_rpe": 10 - rir, "rest_seconds": (rest_min + rest_max) // 2, "warmup_sets": warmup_sets,
+        "set_groups": [{"sets": target_sets, "reps_min": reps[0], "reps_max": reps[1], "target_rir": rir}],
+        "program_edit_prescription_rationale": {
+            "sets": {"code": SETS_PLAYER_EDIT, "params": {"count": target_sets}},
             "reps": {"code": "reps.rep_preference", "params": {"rep_preference": profile.get("rep_preference", "balanced"), "rep_min": reps[0], "rep_max": reps[1], "movement_class": mechanic}},
             "rir": {"code": "rir.experience_level", "params": {"experience_level": level, "target_rir": rir, "prescription_class": prescription_class}},
             "rest": {"code": "rest.movement_class", "params": {"rest_seconds": (rest_min + rest_max) // 2, "prescription_class": prescription_class}},
             "warmup": {"code": "warmup.template", "params": {"count": warmup_sets, "prescription_class": prescription_class}},
-        }
+        },
+    }
 
 
 def _updated_program_result(ledger: Any, previous_version: int) -> dict[str, Any]:

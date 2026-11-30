@@ -315,10 +315,35 @@ void main() {
         find.byKey(const Key('register_password')), 'correct-horse-1');
     await tester.enterText(
         find.byKey(const Key('register_confirm')), 'different-horse');
+    await _acceptPrivacyPolicy(tester, 'register_accept_privacy_policy');
     await tester.tap(find.byKey(const Key('register_submit')));
     await tester.pump();
 
     expect(find.text('Passwords do not match.'), findsOneWidget);
+    expect(
+      fake.adapter.requests.any((FakeRequest r) => r.path == '/auth/register'),
+      isFalse,
+    );
+  });
+
+  testWidgets('registration needs the Privacy Policy accepted (#880)',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = FakeMayosApi();
+    await _pumpAuth(tester, fake);
+
+    await tester.tap(find.text('Create an account'));
+    await _pumpUntilFound(tester, find.text('Create account'));
+    await tester.enterText(find.byKey(const Key('register_username')), 'alice');
+    await tester.enterText(
+        find.byKey(const Key('register_password')), 'correct-horse-1');
+    await tester.enterText(
+        find.byKey(const Key('register_confirm')), 'correct-horse-1');
+    await tester.ensureVisible(find.byKey(const Key('register_submit')));
+    await tester.tap(find.byKey(const Key('register_submit')));
+    await tester.pump();
+
+    expect(find.text('Agree to the Privacy Policy to create an account.'),
+        findsOneWidget);
     expect(
       fake.adapter.requests.any((FakeRequest r) => r.path == '/auth/register'),
       isFalse,
@@ -337,6 +362,7 @@ void main() {
         find.byKey(const Key('register_password')), 'correct-horse-1');
     await tester.enterText(
         find.byKey(const Key('register_confirm')), 'correct-horse-1');
+    await _acceptPrivacyPolicy(tester, 'register_accept_privacy_policy');
     await tester.tap(find.byKey(const Key('register_submit')));
 
     await _pumpUntilFound(tester, find.text('Verify your recovery email'));
@@ -374,6 +400,7 @@ void main() {
         find.byKey(const Key('register_confirm')), 'correct-horse-1');
     await tester.enterText(find.byKey(const Key('register_coach_invite_code')),
         'coach-code-123456');
+    await _acceptPrivacyPolicy(tester, 'register_accept_privacy_policy');
     await tester.tap(find.byKey(const Key('register_submit')));
     await _pumpUntilFound(tester, find.text('Verify your recovery email'));
     expect(fake.lastRegistrationCoachInviteCode, 'coach-code-123456');
@@ -406,6 +433,7 @@ void main() {
         find.byKey(const Key('register_confirm')), 'correct-horse-1');
     await tester.enterText(find.byKey(const Key('register_coach_invite_code')),
         'wrong-code-123456');
+    await _acceptPrivacyPolicy(tester, 'register_accept_privacy_policy');
     await tester.tap(find.byKey(const Key('register_submit')));
     await _pumpUntilFound(tester,
         find.text("This coach invite code isn't valid for this username"));
@@ -424,6 +452,7 @@ void main() {
         find.byKey(const Key('register_password')), 'correct-horse-1');
     await tester.enterText(
         find.byKey(const Key('register_confirm')), 'correct-horse-1');
+    await _acceptPrivacyPolicy(tester, 'register_accept_privacy_policy');
     await tester.tap(find.byKey(const Key('register_submit')));
     await _pumpUntilFound(tester, find.text('Verify your recovery email'));
     await tester.tap(find.text('Verify now'));
@@ -834,4 +863,14 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+}
+
+
+/// Ticks the sign-up Privacy Policy box when it isn't ticked yet (#880).
+Future<void> _acceptPrivacyPolicy(WidgetTester tester, String key) async {
+  final Finder row = find.byKey(Key(key));
+  if (tester.widget<AuthConsentRow>(row).value) return;
+  await tester.ensureVisible(row);
+  await tester.tap(row);
+  await tester.pump();
 }

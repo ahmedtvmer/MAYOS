@@ -234,6 +234,8 @@ class TraineeIn(BaseModel):
     coach_invite_code: str | None = None
     display_language: DisplayLanguage = "en"
     first_touch: FirstTouchIn | None = None
+    # Required true on /auth/register; ignored on /auth/login (#880).
+    accept_privacy_policy: bool = False
 
 
 class TokenOut(BaseModel):
@@ -289,6 +291,7 @@ class GoogleCompleteIn(BaseModel):
     display_language: DisplayLanguage = "en"
     id_token: str | None = None
     first_touch: FirstTouchIn | None = None
+    accept_privacy_policy: bool = False
 
 
 class GoogleLinkIn(BaseModel):
@@ -2286,6 +2289,28 @@ class AssistantPreferenceOut(BaseModel):
     text: str
     created_at: str
     updated_at: str
+
+
+class PlayerFactUpdateIn(BaseModel):
+    text: str = Field(min_length=1, max_length=200)
+
+
+class PlayerFactOut(BaseModel):
+    id: str
+    text: str
+    created_at: str
+    updated_at: str
+
+
+class PlayerToneIn(BaseModel):
+    """How the Player wants the assistant to talk (#899); None leaves that part to chat."""
+
+    dialect: Literal["egyptian", "msa", "franco", "english"] | None = None
+    register: Literal["street", "friendly", "formal"] | None = None
+
+
+class PlayerToneOut(PlayerToneIn):
+    pass
 
 
 class ChatMessageOut(BaseModel):

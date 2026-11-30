@@ -148,3 +148,37 @@ def test_maintenance_notice_dry_run_needs_no_dates_and_previews_both_languages(t
     assert "Recipients: 2" in output
     assert "MAYOS maintenance on Monday 16 November" in output
     assert "صيانة MAYOS يوم الاثنين 16 نوفمبر" in output
+
+
+def test_privacy_policy_notice_reaches_each_account_once_across_reruns(
+    tmp_path, monkeypatch, caplog, capsys
+):
+    catalog_path, account_ids = _build_catalog(tmp_path)
+    monkeypatch.setenv("SMTP_HOST", "")
+    args = _catalog_args(catalog_path, tmp_path) + ["--template", "privacy-policy-1.17", "--send"]
+
+    with caplog.at_level(logging.INFO, logger="service.email_sender"):
+        first = announce_move.main(args)
+    first_output = capsys.readouterr().out
+    assert first == 0
+    assert "Recipients: 2" in first_output
+    assert "We updated the MAYOS Privacy Policy" in caplog.text
+    assert "https://api.mayos.online/privacy" in caplog.text
+    assert "https://api.mayos.online/account/delete-request" in caplog.text
+    assert "حدّثنا سياسة الخصوصية في MAYOS" in caplog.text
+
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="service.email_sender"):
+        second = announce_move.main(args)
+    assert second == 0
+    assert "Recipients: 0" in capsys.readouterr().out
+    assert "CONSOLE email backend:" not in caplog.text
+
+    with sqlite3.connect(catalog_path) as conn:
+        delivered = {
+            row[0]
+            for row in conn.execute(
+                "SELECT account_id FROM announcement_deliveries WHERE template = 'privacy-policy-1.17'"
+            )
+        }
+    assert delivered == {account_ids["english-player"], account_ids["arabic-coach"]}

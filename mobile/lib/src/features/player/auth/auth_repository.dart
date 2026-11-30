@@ -193,6 +193,7 @@ class AuthRepository {
     bool rememberMe = false,
     String? coachInviteCode,
     String displayLanguage = 'en',
+    bool acceptPrivacyPolicy = false,
   }) async {
     final Map<String, String>? firstTouch = await _registrationFirstTouch();
     return _establishSession(() async {
@@ -203,6 +204,7 @@ class AuthRepository {
         coachInviteCode: coachInviteCode,
         displayLanguage: displayLanguage,
         firstTouch: firstTouch,
+        acceptPrivacyPolicy: acceptPrivacyPolicy,
       );
       await _clearFirstTouchAfterRegistration();
       return tokens;
@@ -244,6 +246,7 @@ class AuthRepository {
     required String username,
     required String idToken,
     String displayLanguage = 'en',
+    bool acceptPrivacyPolicy = false,
   }) async {
     final Map<String, String>? firstTouch = await _registrationFirstTouch();
     return _establishSession(() async {
@@ -253,6 +256,7 @@ class AuthRepository {
         idToken: idToken,
         displayLanguage: displayLanguage,
         firstTouch: firstTouch,
+        acceptPrivacyPolicy: acceptPrivacyPolicy,
       );
       await _clearFirstTouchAfterRegistration();
       return tokens;
@@ -684,15 +688,17 @@ class AuthRepository {
 
   Future<AccountSession> _currentSession(
       {bool retryTransportFailures = true}) async {
-    final Account account = await _api.currentAccount(
-      retryTransportFailures: retryTransportFailures,
-    );
-    final bool onboarded = await _api.hasProfile(
-      retryTransportFailures: retryTransportFailures,
-    );
-    final String? email = (await _api.recoveryEmailDetails(
-      retryTransportFailures: retryTransportFailures,
-    )).email;
+    // The three reads are independent, so they share one round trip instead of
+    // three in a row before Home can start loading. Future.wait rethrows the
+    // first ApiException unchanged, so callers keep their 401/offline handling.
+    final List<Object?> results = await Future.wait<Object?>(<Future<Object?>>[
+      _api.currentAccount(retryTransportFailures: retryTransportFailures),
+      _api.hasProfile(retryTransportFailures: retryTransportFailures),
+      _api.recoveryEmailDetails(retryTransportFailures: retryTransportFailures),
+    ]);
+    final Account account = results[0]! as Account;
+    final bool onboarded = results[1]! as bool;
+    final String? email = (results[2]! as RecoveryEmailDetails).email;
     return AccountSession(
       account: account,
       onboarded: onboarded,

@@ -45,7 +45,7 @@ def client(tmp_path: Path, monkeypatch):
     app = create_app()
     app.dependency_overrides[get_db] = lambda: db
     with TestClient(app) as test_client:
-        test_client.post("/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"})
+        test_client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"})
     account = db.get_active_account_by_username("alice")
 
     def _verified_player():

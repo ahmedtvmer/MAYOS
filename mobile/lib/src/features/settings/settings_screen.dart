@@ -224,6 +224,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                       subtitle: ui.assistantPreferencesLead,
                       onTap: () => context.push(assistantPreferencesPath),
                     ),
+                    Divider(height: 1, color: c.border),
+                    TourTarget(
+                      id: 'player_facts',
+                      child: MayosSettingsTile(
+                        key: const Key('player_facts_entry'),
+                        icon: Icons.person_pin_outlined,
+                        title: ui.playerFacts,
+                        subtitle: ui.playerFactsLead,
+                        onTap: () => context.push(playerFactsPath),
+                      ),
+                    ),
                   ],
                 ),
               ),

@@ -28,6 +28,12 @@ DEFAULT_MODEL_PRICING: dict[str, dict[str, float]] = {
         "cached_input": 0.018,
         "output": 0.18,
     },
+    # DeepInfra list price checked 2026-11-28 (#900).
+    "deepseek-ai/DeepSeek-V4.1-Flash": {
+        "input": 0.20,
+        "cached_input": 0.006,
+        "output": 0.60,
+    },
 }
 
 #: Models already warned about, so an unpriced model does not spam the log.

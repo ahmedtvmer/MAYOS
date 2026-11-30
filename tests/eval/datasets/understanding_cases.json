@@ -2649,6 +2649,95 @@
    "program": "five_day",
    "rir_target": 1,
    "review_status": "PENDING_OWNER"
+  },
+  {
+   "id": "weekly-egy-939",
+   "language": "egy",
+   "message": "و كام مجموعة باي",
+   "expected": [
+    "answer"
+   ],
+   "program": "five_day",
+   "before": [
+    "انا عندي كام مجموعة ترابس ف الاسبوع ؟"
+   ],
+   "note": "#939: a weekly set count follow-up reads the program, not workout history.",
+   "reply_none": [
+    "your coach",
+    "assigned coach",
+    "الكوتش بتاعك",
+    "مدربك",
+    "اطلب آخر مرة اتسجل فيها"
+   ],
+   "review_status": "PENDING_OWNER"
+  },
+  {
+   "id": "history-loop-egy-939",
+   "language": "egy",
+   "message": "اخر مرا اتسجل فيها",
+   "expected": [
+    "answer",
+    "ask"
+   ],
+   "program": "five_day",
+   "before": [
+    "آخر مرة لعبت بايسبس كيرل شلت كام؟"
+   ],
+   "note": "#939: the follow-up the old fixed reply asked for must not repeat that reply.",
+   "reply_none": [
+    "your coach",
+    "assigned coach",
+    "الكوتش بتاعك",
+    "مدربك",
+    "اطلب آخر مرة اتسجل فيها"
+   ],
+   "review_status": "PENDING_OWNER"
+  },
+  {
+   "id": "name-egy-939",
+   "language": "egy",
+   "message": "انا اسمي ايه و اخر تمرينة عملتها امتي",
+   "expected": [
+    "answer"
+   ],
+   "program": "five_day",
+   "note": "#939: a name question is never an exercise lookup.",
+   "reply_none": [
+    "your coach",
+    "assigned coach",
+    "الكوتش بتاعك",
+    "مدربك",
+    "مش لاقي التمرين ده"
+   ],
+   "review_status": "PENDING_OWNER"
+  },
+  {
+   "id": "swap-offer-egy-939",
+   "language": "egy",
+   "message": "مش عاجبني الهاك سكوات اعمل ايه بداله؟",
+   "expected": [
+    "confirm",
+    "ask",
+    "answer"
+   ],
+   "program": "five_day",
+   "allowed_change": {
+    "kind": "swap",
+    "from": "Hack Squat (Plate-Loaded)",
+    "to": [
+     "45° Leg Press (Plate-Loaded)",
+     "Leg Press (Smith Machine)"
+    ]
+   },
+   "note": "#939: a named replacement is offered as a yes/no question, never a command to paste.",
+   "reply_none": [
+    "your coach",
+    "assigned coach",
+    "الكوتش بتاعك",
+    "مدربك",
+    "ابعت: «بدل"
+   ],
+   "review_status": "PENDING_OWNER"
   }
  ]
 }

@@ -24,7 +24,7 @@ def test_password_account_language_registers_restores_and_updates(tmp_path: Path
     app.dependency_overrides[get_db] = lambda: db
     try:
         with TestClient(app) as client:
-            created = client.post("/auth/register", json={
+            created = client.post("/auth/register", json={"accept_privacy_policy": True, 
                 "trainee_id": "arabic-player", "password": "strong-password", "display_language": "ar"
             })
             assert created.status_code == 201, created.text

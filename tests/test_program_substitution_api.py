@@ -64,7 +64,7 @@ def api(tmp_path: Path, monkeypatch):
 
 
 def _register(client, username: str, password: str = "correct-horse-1") -> dict:
-    response = client.post("/auth/register", json={"trainee_id": username, "password": password})
+    response = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": username, "password": password})
     assert response.status_code == 201, response.text
     return response.json()
 

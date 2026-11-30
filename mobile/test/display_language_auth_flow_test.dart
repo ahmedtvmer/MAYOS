@@ -24,6 +24,7 @@ import 'support/auth_harness.dart';
 import 'support/fake_google_auth.dart';
 import 'support/in_memory_browser_key_value_store.dart';
 import 'support/fake_mayos_api.dart';
+import 'package:mayos_mobile/src/features/player/auth/auth_widgets.dart';
 
 void main() {
   testWidgets('login failure follows the selected display language',
@@ -893,6 +894,7 @@ void main() {
     await _enter(tester, const Key('register_username'), 'arabic_player');
     await _enter(tester, const Key('register_password'), 'password-123');
     await _enter(tester, const Key('register_confirm'), 'password-123');
+    await _acceptPrivacyPolicy(tester, 'register_accept_privacy_policy');
     await tester.tap(find.byKey(const Key('register_submit')));
     await tester.pumpAndSettle();
 
@@ -900,6 +902,7 @@ void main() {
     final request = fake.adapter.requests
         .singleWhere((request) => request.path == '/auth/register');
     expect(request.body['display_language'], 'ar');
+    expect(request.body['accept_privacy_policy'], isTrue);
     expect(Directionality.of(tester.element(find.byType(Scaffold).first)),
         TextDirection.rtl);
   });
@@ -923,12 +926,14 @@ void main() {
     expect(find.byKey(const Key('google_signup_username')), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
+    await _acceptPrivacyPolicy(tester, 'google_signup_accept_privacy_policy');
     await tester.tap(find.byKey(const Key('google_signup_submit')));
     await tester.pumpAndSettle();
 
     final request = fake.adapter.requests
         .singleWhere((request) => request.path == '/auth/google/complete');
     expect(request.body['display_language'], 'ar');
+    expect(request.body['accept_privacy_policy'], isTrue);
     expect(fake.displayLanguage, 'ar');
     expect(Directionality.of(tester.element(find.byType(Scaffold).first)),
         TextDirection.rtl);
@@ -1074,4 +1079,14 @@ class _ObservedDisplayLanguageStore extends InMemoryDisplayLanguageStore {
     if (!accountRead.isCompleted) accountRead.complete();
     return cached;
   }
+}
+
+
+/// Ticks the sign-up Privacy Policy box when it isn't ticked yet (#880).
+Future<void> _acceptPrivacyPolicy(WidgetTester tester, String key) async {
+  final Finder row = find.byKey(Key(key));
+  if (tester.widget<AuthConsentRow>(row).value) return;
+  await tester.ensureVisible(row);
+  await tester.tap(row);
+  await tester.pump();
 }

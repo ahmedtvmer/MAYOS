@@ -436,6 +436,7 @@ class AuthController extends StateNotifier<AuthState> {
     bool rememberMe = false,
     String? coachInviteCode,
     String displayLanguage = 'en',
+    bool acceptPrivacyPolicy = false,
   }) async {
     await _waitForSessionCleanup();
     _cancelRestore();
@@ -445,6 +446,7 @@ class AuthController extends StateNotifier<AuthState> {
       rememberMe: rememberMe,
       coachInviteCode: coachInviteCode,
       displayLanguage: displayLanguage,
+      acceptPrivacyPolicy: acceptPrivacyPolicy,
     );
     _applySession(session);
   }
@@ -634,7 +636,9 @@ class AuthController extends StateNotifier<AuthState> {
 
   /// Picks the username and creates the account behind the pending ticket.
   Future<CompleteGoogleSignupResult> completeGoogleSignup(
-      {required String username, String displayLanguage = 'en'}) async {
+      {required String username,
+      String displayLanguage = 'en',
+      bool acceptPrivacyPolicy = false}) async {
     await _waitForSessionCleanup();
     _cancelRestore();
     final PendingGoogleSignup? pending = _pendingSignup;
@@ -647,6 +651,7 @@ class AuthController extends StateNotifier<AuthState> {
         username: username,
         idToken: pending.idToken,
         displayLanguage: displayLanguage,
+        acceptPrivacyPolicy: acceptPrivacyPolicy,
       );
       _pendingSignup = null;
       _applySession(session);
