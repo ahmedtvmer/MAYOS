@@ -23,6 +23,7 @@ from agent.player_prompt import (
     QWEN_NON_ARABIC_CHARACTER_TOKEN_RATE,
 )
 from core.reply_language import CHAT_GLOSSARY_RULE
+from utils.player_output_budgets import PLAYER_CHAT_REPLY_MAX_OUTPUT_TOKENS
 
 #: Held-out fixtures per calibrated player model id: (LLM_MODEL, fixture file).
 TOKEN_SAMPLE_FIXTURES = [
@@ -72,6 +73,9 @@ def test_player_prompt_mirrors_the_player_tone_and_keeps_egyptian_guidance():
 
 def test_player_prompt_pins_natural_answer_length_and_grounded_openers():
     assert "Lead with the answer; target about 80 words (hard max 110)" in STATIC_SYSTEM_CORE
+    # The model is told the real output cap, so replies are not cut off (#947).
+    assert f"Your reply is cut off at {PLAYER_CHAT_REPLY_MAX_OUTPUT_TOKENS} tokens" in STATIC_SYSTEM_CORE
+    assert "{chat_reply_token_limit}" not in STATIC_SYSTEM_CORE
     assert "at most 3 short bullets" in STATIC_SYSTEM_CORE
     assert "finish every sentence" in STATIC_SYSTEM_CORE
     assert all(
