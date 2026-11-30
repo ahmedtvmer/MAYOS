@@ -8339,6 +8339,9 @@ def composite_intent_node(state: AssistantState, config: dict[str, Any] | None =
 
         try:
             res = handler(sub_state, config)
+            if res.get("intent") == "exercise_history_fallback":
+                # History code can't answer: the model answers this part with its history tool.
+                res = generation_node({**sub_state, **res}, config)
             if res.get("program_updated"):
                 any_program_updated = True
                 program_change = res.get("program_change", program_change)
