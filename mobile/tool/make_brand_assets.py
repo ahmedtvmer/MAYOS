@@ -7,12 +7,16 @@ needed. Re-running rewrites the icons from the geometry.
 Usage (from the repo root):
     python mobile/tool/make_brand_assets.py mobile
     python mobile/tool/make_brand_assets.py mobile --wallpaper   # one-off
+    python mobile/tool/make_brand_assets.py mobile --ios         # iOS only
+
+iOS (#918) gets its icon and launch image in `ios/Runner/Assets.xcassets`.
 
 `--wallpaper` converts the gym photos to black and white. It was run once on
 2026-11-27 (see `mobile/assets/ATTRIBUTION.md`); running it again would boost
 the contrast a second time, so it is off by default. Afterwards run
 `dart run flutter_launcher_icons` in `mobile/` to refresh the Android mipmaps.
 """
+import json
 import sys
 from pathlib import Path
 
@@ -126,7 +130,38 @@ def lockup_png(dst, height=480, gap=20):
     img.save(dst, optimize=True)
 
 
+def ios_assets(mobile):
+    """iOS icon and launch image (#918).
+
+    Apple wants one opaque 1024 px icon and rounds the corners itself, so the
+    tile is full-bleed charcoal with the mark at the rounded icon's scale. The
+    launch image is the splash lockup; the storyboard paints the charcoal.
+    """
+    assets = mobile / "ios/Runner/Assets.xcassets"
+    icons = assets / "AppIcon.appiconset"
+    for old in icons.glob("Icon-App-*.png"):
+        old.unlink()
+    square(1024, CHARCOAL, 392 * 0.742 / 512).convert("RGB").save(icons / "AppIcon-1024.png", optimize=True)
+    (icons / "Contents.json").write_text(json.dumps({
+        "images": [{"filename": "AppIcon-1024.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"}],
+        "info": {"author": "xcode", "version": 1},
+    }, indent=2) + chr(10), encoding="utf-8")
+    launch = assets / "LaunchImage.imageset"
+    master = launch / "_lockup.png"
+    lockup_png(master)
+    source = Image.open(master)
+    for scale, name in ((1, "LaunchImage.png"), (2, "LaunchImage@2x.png"), (3, "LaunchImage@3x.png")):
+        height = 120 * scale  # 120 pt tall, like the Android splash lockup
+        width = round(source.width * height / source.height)
+        source.resize((width, height), Image.LANCZOS).save(launch / name, optimize=True)
+    master.unlink()
+
+
 if __name__ == "__main__":
+    if "--ios" in sys.argv[2:]:
+        ios_assets(MOBILE)
+        print("ios done")
+        sys.exit(0)
     web = MOBILE / "web"
     if "--wallpaper" in sys.argv[2:]:
         greyscale_wallpaper(MOBILE / "assets/images/gym-wallpaper.jpg", MOBILE / "assets/images/gym-wallpaper.jpg")
