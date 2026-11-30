@@ -89,14 +89,16 @@ SVG set in `assets/brand/` at the repo root: `app-icon-charcoal.svg` (the
 home-screen icon: the logo red `#B3001B` mark on a `#141414` tile; it was
 `#E63946` until Thomas asked for the logo red on 2026-11-28), `app-icon-red.svg`,
 and the mark alone in `#B3001B` (`mark-red.svg`), `#E63946`, white and charcoal.
+Since #951 (Thomas, 2026-11-30) each side ends in a short bar with a collar, so
+the M reads as a loaded dumbbell; the tight box is x 10–502, y 136–376.
 Every icon (Android launcher, web, favicon, Play Store) comes from
 `mobile/tool/make_brand_assets.py`, then `dart run flutter_launcher_icons`.
 
 **In the app the mark is drawn, not shipped as an image.** `MayosBrandMark`
 (`lib/src/core/ui/mayos_logo.dart`) paints the SVG's geometry (four rounded
-bars and a mitred V, in the 512-unit space) with a `CustomPainter`, so it is
-sharp at every size and needs no per-theme file. It is always the logo red
-`#B3001B`; its width is 5/3 of its height.
+plates, two bar ends with collars and a mitred V, in the 512-unit space) with a
+`CustomPainter`, so it is sharp at every size and needs no per-theme file. It
+is always the logo red `#B3001B`; its width is 492/240 of its height.
 
 `MayosBrandLockup` stacks the mark over "MAYOS" in the wordmark face
 (`MayosWordmark`, the A drawn as Λ), letter-spaced 0.42em, white on dark and

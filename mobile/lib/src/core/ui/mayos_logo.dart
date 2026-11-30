@@ -19,9 +19,10 @@ enum MayosBrandVariant {
 /// is drawn, not shipped as an image, so it stays sharp at every size and
 /// never needs a per-theme file.
 abstract final class _MarkGeometry {
-  /// Tight box around the artwork: x 56–456, y 136–376 (5:3).
-  static const Rect bounds = Rect.fromLTWH(56, 136, 400, 240);
-  static const double aspectRatio = 400 / 240;
+  /// Tight box around the artwork, bar ends included: x 10–502, y 136–376
+  /// (492 × 240, #951).
+  static const Rect bounds = Rect.fromLTWH(10, 136, 492, 240);
+  static const double aspectRatio = 492 / 240;
 
   static const List<Offset> v = <Offset>[
     Offset(144, 176),
@@ -36,6 +37,11 @@ abstract final class _MarkGeometry {
     RRect.fromLTRBR(332, 138, 404, 374, const Radius.circular(36)),
     RRect.fromLTRBR(60, 192, 100, 320, const Radius.circular(20)),
     RRect.fromLTRBR(412, 192, 452, 320, const Radius.circular(20)),
+    // Bar ends and their collars, so the M reads as a loaded dumbbell (#951).
+    RRect.fromLTRBR(10, 245, 68, 267, const Radius.circular(11)),
+    RRect.fromLTRBR(444, 245, 502, 267, const Radius.circular(11)),
+    RRect.fromLTRBR(34, 226, 48, 286, const Radius.circular(6)),
+    RRect.fromLTRBR(464, 226, 478, 286, const Radius.circular(6)),
   ];
 }
 
@@ -80,7 +86,7 @@ class _MarkPainter extends CustomPainter {
 }
 
 /// The MAYOS dumbbell M on its own, in the logo red. [size] is its height;
-/// the width follows the artwork's 5:3 shape. Used in the app header (alone,
+/// the width follows the artwork's 492:240 shape (bar ends included, #951). Used in the app header (alone,
 /// with no word under it), onboarding and the install prompt.
 class MayosBrandMark extends StatelessWidget {
   const MayosBrandMark({

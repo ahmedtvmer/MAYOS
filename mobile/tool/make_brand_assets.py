@@ -31,8 +31,14 @@ SS = 4  # supersampling
 
 V = [(144, 176), (256, 330), (368, 176)]
 HALF = 17
-BARS = [((108, 138, 180, 374), 36), ((332, 138, 404, 374), 36), ((60, 192, 100, 320), 20), ((412, 192, 452, 320), 20)]
-BOUNDS = (56, 136, 456, 376)  # tight box, 400 x 240
+BARS = [((108, 138, 180, 374), 36), ((332, 138, 404, 374), 36), ((60, 192, 100, 320), 20), ((412, 192, 452, 320), 20),
+        # Bar ends and collars (#951).
+        ((10, 245, 68, 267), 11), ((444, 245, 502, 267), 11), ((34, 226, 48, 286), 6), ((464, 226, 478, 286), 6)]
+BOUNDS = (10, 136, 502, 376)  # tight box, 492 x 240
+MARK_W = BOUNDS[2] - BOUNDS[0]
+MARK_H = BOUNDS[3] - BOUNDS[1]
+# The rounded tile shows the mark at the SVG's 0.70 scale (app-icon-charcoal.svg).
+TILE_SCALE = 0.70
 
 
 def _offset_line(p, q, d):
@@ -78,19 +84,19 @@ def square(size, bg, frac, colour=ICON_RED):
     """Full-bleed square icon; mark width = frac of the side."""
     img = Image.new("RGBA", (size, size), bg + (255,) if bg else (0, 0, 0, 0))
     w = size * frac
-    h = w * 240 / 400
+    h = w * MARK_H / MARK_W
     draw_mark(img, colour, ((size - w) / 2, (size - h) / 2, (size + w) / 2, (size + h) / 2))
     return img
 
 
 def rounded_icon(size):
-    """The app-icon-charcoal tile: rx 112/512, mark at the SVG's own scale (57%)."""
+    """The app-icon-charcoal tile: rx 112/512, mark at the SVG's own 0.70 scale."""
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     big = Image.new("L", (size * SS, size * SS), 0)
     ImageDraw.Draw(big).rounded_rectangle([0, 0, size * SS - 1, size * SS - 1], radius=112 / 512 * size * SS, fill=255)
     img.paste(Image.new("RGBA", img.size, CHARCOAL + (255,)), (0, 0), big.resize(img.size, Image.LANCZOS))
-    w = size * (392 * 0.742 / 512)
-    h = w * 240 / 400
+    w = size * (MARK_W * TILE_SCALE / 512)
+    h = w * MARK_H / MARK_W
     draw_mark(img, ICON_RED, ((size - w) / 2, (size - h) / 2, (size + w) / 2, (size + h) / 2))
     return img
 
@@ -116,7 +122,7 @@ def lockup_png(dst, height=480, gap=20):
     letters = "MAYOS"
     advances = [font.getlength(ch) for ch in letters]
     word_w = sum(advances) + spacing * (len(letters) - 1)
-    mark_w = mark_h * 400 / 240
+    mark_w = mark_h * MARK_W / MARK_H
     W = int(round(max(mark_w, word_w))) + 2
     img = Image.new("RGBA", (W, int(round(height))), (0, 0, 0, 0))
     draw_mark(img, LOGO_RED, ((W - mark_w) / 2, 0, (W + mark_w) / 2, mark_h))
@@ -141,7 +147,7 @@ def ios_assets(mobile):
     icons = assets / "AppIcon.appiconset"
     for old in icons.glob("Icon-App-*.png"):
         old.unlink()
-    square(1024, CHARCOAL, 392 * 0.742 / 512).convert("RGB").save(icons / "AppIcon-1024.png", optimize=True)
+    square(1024, CHARCOAL, MARK_W * TILE_SCALE / 512).convert("RGB").save(icons / "AppIcon-1024.png", optimize=True)
     (icons / "Contents.json").write_text(json.dumps({
         "images": [{"filename": "AppIcon-1024.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"}],
         "info": {"author": "xcode", "version": 1},
@@ -168,12 +174,12 @@ if __name__ == "__main__":
         greyscale_wallpaper(web / "mayos-loading-wallpaper.jpg", web / "mayos-loading-wallpaper.jpg")
     rounded_icon(192).save(web / "mayos-icon-192.png", optimize=True)
     rounded_icon(512).save(web / "mayos-icon-512.png", optimize=True)
-    square(512, CHARCOAL, 0.50).convert("RGB").save(web / "mayos-icon-512-maskable.png", optimize=True)
-    square(180, CHARCOAL, 0.62).convert("RGB").save(web / "apple-touch-icon.png", optimize=True)
-    square(32, CHARCOAL, 0.80).convert("RGB").save(web / "favicon.png", optimize=True)
+    square(512, CHARCOAL, 0.62).convert("RGB").save(web / "mayos-icon-512-maskable.png", optimize=True)
+    square(180, CHARCOAL, 0.72).convert("RGB").save(web / "apple-touch-icon.png", optimize=True)
+    square(32, CHARCOAL, 0.92).convert("RGB").save(web / "favicon.png", optimize=True)
     lockup_png(web / "mayos-lockup-white.png")
     # Android launcher sources for flutter_launcher_icons.
     rounded_icon(1024).save(MOBILE / "assets/mayos-android-logo.png", optimize=True)
-    # Adaptive foreground: 108dp canvas, mark inside the 66dp safe zone (~38% width).
-    square(1024, None, 0.38).save(MOBILE / "assets/mayos-android-logo-foreground.png", optimize=True)
+    # Adaptive foreground: 108dp canvas, mark inside the 66dp safe zone (~46% width with bar ends).
+    square(1024, None, 0.46).save(MOBILE / "assets/mayos-android-logo-foreground.png", optimize=True)
     print("done")

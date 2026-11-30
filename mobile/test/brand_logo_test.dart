@@ -47,7 +47,7 @@ void main() {
 
   group('MayosBrandMark', () {
     for (final Brightness brightness in Brightness.values) {
-      testWidgets('is the logo red with a 5:3 shape in ${brightness.name}',
+      testWidgets('is the logo red with a 492:240 shape in ${brightness.name}',
           (WidgetTester tester) async {
         await _pumpThemed(tester, const MayosBrandMark(size: 30),
             brightness: brightness);
@@ -56,7 +56,8 @@ void main() {
         expect(mark.color, _logoRed);
         final Size size = tester.getSize(find.byType(MayosBrandMark));
         expect(size.height, 30);
-        expect(size.width, closeTo(50, 0.01));
+        // 30 × 492 / 240: the bar ends and collars widen the mark (#951).
+        expect(size.width, closeTo(61.5, 0.01));
       });
     }
   });
