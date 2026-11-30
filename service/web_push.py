@@ -1,4 +1,7 @@
-"""VAPID delivery and minute sweep; no network work runs in domain transactions."""
+"""Push outbox delivery and minute sweep; no network work runs in domain transactions.
+
+Browsers receive Web Push (VAPID); the Android app receives FCM (#749).
+"""
 
 import json
 import logging
@@ -9,6 +12,7 @@ from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from database import push as storage
+from service import fcm_push
 from service.push_messages import EVENT_COPY, ROUTES, choose_reminder
 from service.schedule import timezone_for_versions
 from service.attendance import is_expected_day
@@ -29,6 +33,7 @@ DELIVERY_COLUMN_MAPPING = {
     "endpoint": "s.endpoint",
     "keys_json": "s.keys_json",
     "state": "d.state",
+    "channel": "s.channel",
 }
 
 
@@ -40,8 +45,19 @@ class DeliveryClaim:
 
 
 def configured():
+    """True when browser Web Push (VAPID) can send."""
     return all(os.getenv(name, "").strip() for name in
                ("VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT"))
+
+
+def configured_channels():
+    """The subscription channels this server can deliver to right now."""
+    channels = []
+    if configured():
+        channels.append(storage.WEBPUSH)
+    if fcm_push.configured():
+        channels.append(storage.FCM)
+    return tuple(channels)
 
 
 def queue_event(conn, account_id, event, key, now=None):
@@ -159,20 +175,28 @@ def account_preferences(db, account_id):
     return prefs
 
 
-def deliver_pending(db, now=None, sender=None):
-    if not configured():
+def deliver_pending(db, now=None, sender=None, fcm_sender=None):
+    """Send due deliveries; ``sender`` is Web Push and ``fcm_sender`` is FCM.
+
+    A delivery for a channel without credentials stays pending, so it is sent
+    once that channel is configured instead of being consumed.
+    """
+    channels = configured_channels()
+    if not channels:
         return 0
     fixed_now = now
     now = now or datetime.now(UTC)
-    sender = sender or _webpush
+    senders = {storage.WEBPUSH: sender or _webpush, storage.FCM: fcm_sender or fcm_push.send}
     with db.catalog_locked() as conn:
         columns = ", ".join(DELIVERY_COLUMN_MAPPING.values())
+        placeholders = ", ".join("?" for _ in channels)
         rows = [_delivery_from_row(row) for row in conn.execute(
             f"SELECT {columns} FROM push_deliveries d "
             "JOIN push_events e USING(event_id) JOIN push_subscriptions s USING(subscription_id) "
             "JOIN accounts a ON a.account_id=e.account_id "
-            "WHERE a.status='active' AND d.state='pending' AND d.next_attempt<=? LIMIT 100", (now.isoformat(),))]
-    return sum(_deliver_one(db, row, fixed_now or datetime.now(UTC), sender) for row in rows)
+            f"WHERE a.status='active' AND d.state='pending' AND d.next_attempt<=? AND s.channel IN ({placeholders}) "
+            "LIMIT 100", (now.isoformat(), *channels))]
+    return sum(_deliver_one(db, row, fixed_now or datetime.now(UTC), senders[row["channel"]]) for row in rows)
 
 
 def _delivery_preferences(db, claim, now):
@@ -243,8 +267,9 @@ def _deliver_one(db, row, now, sender):
         payload["ttl"] = _delivery_ttl(now, prefs)
         sender(dict(endpoint=row["endpoint"], keys=json.loads(row["keys_json"])), payload)
     except Exception as error:
-        # WebPushException/transport failures may include credentials in their
-        # text. Keep the boundary broad, persist retry state and log only status.
+        # WebPushException/FcmSendError/transport failures may include
+        # credentials in their text. Keep the boundary broad, persist retry
+        # state and log only status.
         _delivery_failed(db, claim, now, getattr(getattr(error, "response", None), "status_code", None))
         return 0
     return int(_finish(db, claim, "sent", now))
@@ -278,7 +303,8 @@ def _delivery_failed(db, claim, now, status):
         _finish(db, claim, "failed", now)
     else:
         _finish(db, claim, "pending", now + timedelta(minutes=2 ** claim.attempts))
-    logger.warning("Web Push delivery failed (HTTP %s)", status or "unavailable")
+    logger.warning("Push delivery failed (%s, HTTP %s)", row.get("channel", storage.WEBPUSH),
+                   status or "unavailable")
 
 
 def drain_push_intents(db, ledger):
@@ -324,7 +350,7 @@ def _sweep_player(db, account_id, now):
 def run_sweep(db, now=None):
     delivery_now = now
     now = now or datetime.now(UTC)
-    if not configured():
+    if not configured_channels():
         return {"reminders": 0, "sent": 0}
     with db.catalog_locked() as conn:
         ids = [row[0] for row in conn.execute("SELECT DISTINCT account_id FROM push_subscriptions")]
