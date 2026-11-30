@@ -33,6 +33,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
   final TextEditingController _confirm = TextEditingController();
   final TextEditingController _coachInviteCode = TextEditingController();
   bool _rememberMe = false;
+  bool _acceptedPrivacyPolicy = false;
   bool _showCoachInviteCode = false;
   bool _busy = false;
   String? _error;
@@ -57,6 +58,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
           () => _error = newPasswordValidationMessage(passwordError, copy));
       return;
     }
+    if (!_acceptedPrivacyPolicy) {
+      final MayosCopy copy = MayosCopy(ref.read(displayLanguageProvider));
+      setState(() {
+        _apiFailure = null;
+        _error = copy.acceptPrivacyPolicyRequired;
+      });
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -72,6 +81,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
                     ? _coachInviteCode.text.trim()
                     : null,
             displayLanguage: ref.read(displayLanguageProvider),
+            acceptPrivacyPolicy: _acceptedPrivacyPolicy,
           );
       TextInput.finishAutofillContext();
     } on ApiException catch (error) {
@@ -181,6 +191,15 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
           value: _rememberMe,
           enabled: !_busy,
           onChanged: (bool value) => setState(() => _rememberMe = value),
+        ),
+        // Sign-up needs the Privacy Policy accepted; the server refuses it otherwise (#880).
+        AuthConsentRow(
+          key: const Key('register_accept_privacy_policy'),
+          label: copy.acceptPrivacyPolicy,
+          value: _acceptedPrivacyPolicy,
+          enabled: !_busy,
+          onChanged: (bool value) =>
+              setState(() => _acceptedPrivacyPolicy = value),
         ),
         // The policy link sits with the consent control, not in the action bar,
         // so the disclosure is read where the account is created (#43).

@@ -20,7 +20,7 @@ from utils.equipment_access import (
 logger = MayosLogger().get_logger(__name__)
 
 # Current target schema version for all user ledgers
-CURRENT_LEDGER_SCHEMA_VERSION: int = 67
+CURRENT_LEDGER_SCHEMA_VERSION: int = 68
 
 MEAL_SETUP_DDL: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS meal_setup ("
@@ -120,6 +120,34 @@ ASSISTANT_PREFERENCES_DDL: tuple[str, ...] = (
     " id TEXT PRIMARY KEY CHECK (id = 'forget'),"
     " preference_id TEXT NOT NULL,"
     " created_at TEXT NOT NULL"
+    ")",
+)
+
+# Lasting facts the Player confirmed in chat; shown in the Player card (#899).
+PLAYER_FACTS_DDL: tuple[str, ...] = (
+    "CREATE TABLE IF NOT EXISTS player_facts ("
+    " id TEXT PRIMARY KEY,"
+    " text TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 200),"
+    " created_at TEXT NOT NULL,"
+    " updated_at TEXT NOT NULL"
+    ")",
+    "CREATE INDEX IF NOT EXISTS idx_player_facts_created ON player_facts(created_at, id)",
+    "CREATE TABLE IF NOT EXISTS player_fact_pending ("
+    " id INTEGER PRIMARY KEY CHECK (id = 1),"
+    " offer_id TEXT NOT NULL,"
+    " text TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 200),"
+    " shown INTEGER NOT NULL DEFAULT 0 CHECK (shown IN (0, 1)),"
+    " created_at TEXT NOT NULL"
+    ")",
+    # How the Player talks (fixed choices only), learned from chat or set in Settings.
+    "CREATE TABLE IF NOT EXISTS player_tone ("
+    " id INTEGER PRIMARY KEY CHECK (id = 1),"
+    " dialect TEXT CHECK (dialect IN ('egyptian', 'msa', 'franco', 'english')),"
+    " register TEXT CHECK (register IN ('street', 'friendly', 'formal')),"
+    " dialect_candidate TEXT, dialect_count INTEGER NOT NULL DEFAULT 0,"
+    " register_candidate TEXT, register_count INTEGER NOT NULL DEFAULT 0,"
+    " quiet_count INTEGER NOT NULL DEFAULT 0,"
+    " updated_at TEXT NOT NULL"
     ")",
 )
 
@@ -1509,6 +1537,12 @@ def _migrate_v66_to_v67(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+def _migrate_v67_to_v68(conn: sqlite3.Connection) -> None:
+    """Adds confirmed Player facts and the one pending fact offer (#899). Starts empty."""
+    for statement in PLAYER_FACTS_DDL:
+        conn.execute(statement)
+
+
 def get_ledger_schema_version(conn: sqlite3.Connection) -> int:
     """Reads the current user_version PRAGMA from the SQLite connection."""
     cursor = conn.cursor()
@@ -1672,6 +1706,7 @@ MIGRATION_REGISTRY: dict[int, MigrationCallable] = {
     64: _migrate_v64_to_v65,
     65: _migrate_v65_to_v66,
     66: _migrate_v66_to_v67,
+    67: _migrate_v67_to_v68,
 }
 
 

@@ -43,6 +43,7 @@ class PlayerRegistration:
     coach_invite_code: str | None = None
     display_language: str = "en"
     first_touch: dict[str, Any] | None = None
+    privacy_policy_version: str | None = None
 
 
 def validate_password(password: Any) -> str:
@@ -60,6 +61,11 @@ def verify_password(password: str, password_hash: str) -> bool:
         return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
     except (ValueError, TypeError):
         return False
+
+
+def _record_policy_acceptance(db: Any, account_id: str, version: str | None) -> None:
+    if version is not None:
+        db.record_privacy_policy_acceptance(account_id, version, datetime.now(UTC).isoformat())
 
 
 def register_player(
@@ -102,6 +108,7 @@ def register_player(
             if account is not None:
                 account_id = account["account_id"]
                 db.record_first_touch_acquisition_once(account_id, normalized_first_touch)
+                _record_policy_acceptance(db, account_id, registration.privacy_policy_version)
         if account is None:
             return {"ok": False, "error": GENERIC_NEW_ACCOUNT_INVITE_ERROR, "code": "invalid_coach_invite"}
     else:
@@ -122,6 +129,7 @@ def register_player(
             )
             if account_id is not None:
                 db.record_first_touch_acquisition_once(account_id, normalized_first_touch)
+                _record_policy_acceptance(db, account_id, registration.privacy_policy_version)
     if account_id is None:
         return {"ok": False, "error": USERNAME_TAKEN, "code": "username_taken"}
     account = db.get_account(account_id) or {}

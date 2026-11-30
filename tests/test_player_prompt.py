@@ -46,10 +46,11 @@ def test_player_prompt_matches_experience_based_effort_and_rest_prescriptions():
     assert all(rest in prompt for rest in ("3-4 minutes", "2-3 minutes", "1.5-2 minutes"))
 
 
-def test_player_prompt_pins_polite_egyptian_register_for_all_arabic_replies():
+def test_player_prompt_mirrors_the_player_tone_and_keeps_egyptian_guidance():
     assert (
-        "Arabic/mixed input, even in MSA: polite everyday Egyptian Arabic replies, including refusals/no-data; no street slang."
+        "Arabic/mixed input that is not formal MSA: everyday Egyptian Arabic replies, including refusals/no-data."
     ) in STATIC_SYSTEM_CORE
+    assert "never copy insults, swearing or crude words" in STATIC_SYSTEM_CORE
     assert "Open the first reply sentence with مش/مفيش/ده/عشان/تمام; no حسب opener" in STATIC_SYSTEM_CORE
     assert "عايز/ده-دي/مش/إزاي/كده/هـ-future/-ش" in STATIC_SYSTEM_CORE
     assert "avoid MSA سوف/ليس/لا يوجد/يمكنك/هذا/لم يتم" in STATIC_SYSTEM_CORE
@@ -66,7 +67,7 @@ def test_player_prompt_pins_polite_egyptian_register_for_all_arabic_replies():
         )
     )
     assert "Terse data use a marker too." in STATIC_SYSTEM_CORE
-    assert "no street slang." in STATIC_SYSTEM_CORE
+    assert "no street slang" not in STATIC_SYSTEM_CORE  # the Player's tone is mirrored (ADR 123)
 
 
 def test_player_prompt_pins_natural_answer_length_and_grounded_openers():

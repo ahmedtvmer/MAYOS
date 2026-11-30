@@ -348,7 +348,7 @@ def test_historical_scoring_keeps_the_timezone_effective_on_the_logged_day(adher
 
 def test_targets_created_after_a_logged_day_do_not_retroactively_score_it(adherence_api):
     client, db, _headers, clock, _ledger_id = adherence_api
-    registered = client.post("/auth/register", json={
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, 
         "trainee_id": "late-targets-player", "password": "correct-horse-1",
     })
     assert registered.status_code == 201, registered.text

@@ -875,7 +875,7 @@ def _register_account(client, db, username):
     limiter.reset()
     response = client.post(
         "/auth/register",
-        json={"trainee_id": username, "password": "correct-horse-1"},
+        json={"accept_privacy_policy": True, "trainee_id": username, "password": "correct-horse-1"},
     )
     assert response.status_code == 201, response.text
     account = db.get_active_account_by_username(username)
@@ -3281,3 +3281,40 @@ def test_coach_invite_cli_records_issuance_in_admin_audit(admin_api, capsys, cap
     assert audit.status_code == 200
     assert "<strong>Actor:</strong> cli" in audit.text
     assert code not in audit.text + caplog.text
+
+
+def test_owner_data_page_shows_chat_and_training_data_and_audits_each_open(admin_api):
+    """#880: the owner reads a Player's chat and ledger; every open is audited."""
+    client, db, now, _ = admin_api
+    account, _headers = _register_account(client, db, "data-player")
+    with db.open_ledger(account["ledger_id"]) as ledger:
+        ledger.add_chat_message("user", "ركبتي واجعاني <b>شوية</b>")
+        ledger.add_chat_message("assistant", "Rest the knee today.")
+
+    assert client.get(f"/admin/accounts/{account['account_id']}/data").status_code == 404
+    assert _login(client, now[0]).status_code == 303
+    detail = client.get(f"/admin/accounts/{account['account_id']}")
+    assert f'href="/admin/accounts/{account["account_id"]}/data"' in detail.text
+
+    page = client.get(f"/admin/accounts/{account['account_id']}/data")
+    assert page.status_code == 200
+    assert "ركبتي واجعاني &lt;b&gt;شوية&lt;/b&gt;" in page.text
+    assert "<b>شوية</b>" not in page.text
+    assert "Rest the knee today." in page.text
+    assert "<h2>Injuries</h2>" in page.text and "<h2>Training log</h2>" in page.text
+    client.get(f"/admin/accounts/{account['account_id']}/data")
+
+    rows = db.catalog_conn.execute(
+        "SELECT target_account_id FROM audit_log WHERE action = 'account_data_viewed'"
+    ).fetchall()
+    assert [row[0] for row in rows] == [account["account_id"], account["account_id"]]
+
+
+def test_owner_data_page_is_not_reachable_with_a_player_token(admin_api):
+    client, db, _now, _ = admin_api
+    account, headers = _register_account(client, db, "token-player")
+    response = client.get(f"/admin/accounts/{account['account_id']}/data", headers=headers)
+    assert response.status_code == 404
+    assert db.catalog_conn.execute(
+        "SELECT COUNT(*) FROM audit_log WHERE action = 'account_data_viewed'"
+    ).fetchone()[0] == 0

@@ -1,12 +1,17 @@
-"""One-off owner announcements for the server move (ADR 072, ticket #373).
+"""One-off owner announcements (server move: ADR 072, #373; policy notice: #880).
+
+Each Account gets each template once: a delivery is recorded after it is sent,
+so a rerun after a failure skips Accounts that already have it.
 
 Usage:
+    python scripts/announce_move.py --template privacy-policy-1.17 --dry-run
     python scripts/announce_move.py --template update-required --move-date 2026-11-03 --dry-run
     python scripts/announce_move.py --template move-day --window "2026-11-03 08:00–10:00 Cairo time" --send
 """
 
 import argparse
 import os
+from datetime import UTC, datetime
 import sqlite3
 import sys
 from dataclasses import dataclass
@@ -26,8 +31,57 @@ from utils.logger import MayosLogger  # noqa: E402
 
 logger = MayosLogger().get_logger(__name__)
 DEFAULT_PLAY_URL = "https://play.google.com/store/apps/details?id=com.mayos.mayos_mobile"
+DEFAULT_PRIVACY_URL = "https://api.mayos.online/privacy"
 
 TEMPLATES = {
+    "privacy-policy-1.17": {
+        "en": {
+            "subject": "We updated the MAYOS Privacy Policy",
+            "body": (
+                "Hello,\n\n"
+                "We updated the MAYOS Privacy Policy (version 1.17). The main changes:\n\n"
+                "MAYOS can now read all of your data: your account details, your "
+                "training ledger (workouts, programs, Nutrition plans, food logs, injuries and "
+                "health-screening answers) and your assistant chat. This is used to improve the "
+                "assistant, to check that its advice is safe, to fix errors and to support you. "
+                "Only authorized MAYOS staff have this access, your data is never sold or used for "
+                "advertising, and each time your data is opened it is recorded in an audit log. "
+                "By continuing to use MAYOS, you accept the updated policy. "
+                "Coaches still never see your assistant chat.\n\n"
+                "The assistant now also gets a short summary built from your training ledger with "
+                "every message: your name, profile, injuries, current program, recent sessions and "
+                "today's Nutrition, plus facts about you that you confirmed in chat. It also learns how "
+                "you talk (your language and tone, never your words) so it can talk to you the same "
+                "way. It asks before saving a fact, and you can see or change all of this in Settings.\n\n"
+                "Read the full policy here:\n{privacy_url}\n\n"
+                "If you don't agree, you can delete your account in Settings, or here:\n"
+                "{privacy_url_base}/account/delete-request\n\n"
+                "Thank you,\nThe MAYOS team"
+            ),
+        },
+        "ar": {
+            "subject": "حدّثنا سياسة الخصوصية في MAYOS",
+            "body": (
+                "أهلاً،\n\n"
+                "حدّثنا سياسة الخصوصية في MAYOS (الإصدار 1.17). أهم التغييرات:\n\n"
+                "MAYOS يقدر دلوقتي يقرا كل بياناتك: بيانات حسابك، وسجل تدريبك (التمارين والبرامج "
+                "وخطط التغذية وسجل الأكل والإصابات وإجابات أسئلة الصحة)، ومحادثتك مع المساعد. "
+                "ده بيستخدم عشان نحسّن المساعد، ونتأكد إن نصايحه آمنة، ونصلّح الأخطاء، ونساعدك. "
+                "الصلاحية دي لفريق MAYOS المصرّح له بس، وبياناتك عمرها ما هتتباع أو تستخدم في إعلانات، "
+                "وكل مرة حد يفتح بياناتك بتتسجل في سجل المراجعة. "
+                "لو كمّلت استخدام MAYOS، تبقى موافق على السياسة الجديدة. "
+                "الكوتش لسه عمره ما بيشوف محادثتك مع المساعد.\n\n"
+                "كمان المساعد بقى بياخد مع كل رسالة ملخص قصير من سجل تدريبك: اسمك، وبياناتك، وإصاباتك، "
+                "وبرنامجك الحالي، وآخر تمارينك، وتغذية النهارده، والمعلومات اللي أكدتها عنك في المحادثة. "
+                "وبيتعلم طريقة كلامك (اللغة والأسلوب بس، مش كلامك نفسه) عشان يكلمك بنفس الطريقة. "
+                "المساعد بيسألك قبل ما يحفظ أي معلومة، وتقدر تشوف ده كله وتغيّره من الإعدادات.\n\n"
+                "اقرا السياسة كاملة من هنا:\n{privacy_url}\n\n"
+                "لو مش موافق، تقدر تمسح حسابك من الإعدادات، أو من هنا:\n"
+                "{privacy_url_base}/account/delete-request\n\n"
+                "شكرًا،\nفريق MAYOS"
+            ),
+        },
+    },
     "update-required": {
         "en": {
             "subject": "Please update MAYOS before the move",
@@ -102,6 +156,7 @@ class AnnouncementRequest:
     move_date: str | None
     window: str | None
     play_url: str
+    privacy_url: str = DEFAULT_PRIVACY_URL
 
 
 @dataclass(frozen=True)
@@ -136,6 +191,8 @@ def _render_email(request: AnnouncementRequest, language: str) -> tuple[str, str
         "date_phrase": date_phrase,
         "window": request.window or "",
         "play_url": request.play_url,
+        "privacy_url": request.privacy_url,
+        "privacy_url_base": request.privacy_url.removesuffix("/privacy"),
     }
     return template["subject"], template["body"].format(**values)
 
@@ -155,6 +212,7 @@ def _print_previews(request: AnnouncementRequest) -> None:
 
 
 def _deliver_recipients(
+    db: DatabaseManager,
     request: AnnouncementRequest,
     recipients: list[AnnouncementRecipient],
     rendered: dict[str, tuple[str, str]],
@@ -165,6 +223,7 @@ def _deliver_recipients(
         subject, body = rendered[recipient.language]
         delivered = email_sender.send_announcement_email(recipient.email, subject, body, account_id=recipient.account_id)
         if delivered:
+            db.record_announcement_sent(recipient.account_id, request.template, datetime.now(UTC).isoformat())
             sent += 1
             logger.info("Announcement email sent account_id=%s template=%s", recipient.account_id, request.template)
         else:
@@ -175,7 +234,7 @@ def _deliver_recipients(
 
 def _send_announcements(db: DatabaseManager, request: AnnouncementRequest, recipients: list[AnnouncementRecipient]) -> int:
     rendered = {language: _render_email(request, language) for language in ("en", "ar")}
-    sent, failed = _deliver_recipients(request, recipients, rendered)
+    sent, failed = _deliver_recipients(db, request, recipients, rendered)
     reason = f"template={request.template}; recipients={len(recipients)}; sent={sent}; failed={failed}"
     try:
         audit_log.write_audit_entry(db, audit_log.AuditEvent(actor="cli", action="announcement_email_run", reason=reason))
@@ -201,6 +260,7 @@ def _request_from_args(parser: argparse.ArgumentParser, args: argparse.Namespace
         move_date=args.move_date,
         window=args.window,
         play_url=args.play_url,
+        privacy_url=args.privacy_url,
     )
 
 
@@ -213,6 +273,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--move-date", help="Move date shown in the update-required and optional move-day email.")
     parser.add_argument("--window", help="Move-day downtime window, including its timezone.")
     parser.add_argument("--play-url", default=DEFAULT_PLAY_URL, help="Google Play URL for the update-required email.")
+    parser.add_argument("--privacy-url", default=DEFAULT_PRIVACY_URL, help="Public Privacy Policy URL for the policy notice.")
     parser.add_argument("--catalog", default=os.getenv("CATALOG_PATH", str(DEFAULT_CATALOG_PATH)))
     parser.add_argument("--users-dir", dest="ledgers_dir", default=os.getenv("USERS_DIR", str(DEFAULT_LEDGERS_DIR)))
     parser.add_argument("--backups-dir", default=os.getenv("BACKUPS_DIR", str(DEFAULT_BACKUPS_DIR)))
@@ -220,7 +281,10 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _run_request(db: DatabaseManager, request: AnnouncementRequest) -> int:
-    recipients = _eligible_recipients(db)
+    recipients = [
+        recipient for recipient in _eligible_recipients(db)
+        if not db.announcement_sent(recipient.account_id, request.template)
+    ]
     _print_summary(recipients)
     if request.mode == "dry-run":
         _print_previews(request)

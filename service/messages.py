@@ -97,6 +97,7 @@ ERROR_MESSAGE_PARAM_ALLOWLISTS = {
     "program.movement_restricted.v1": frozenset(),
     "auth.invalid_credentials.v1": frozenset(),
     "auth.username_taken.v1": frozenset(),
+    "auth.privacy_policy_required.v1": frozenset(),
     "auth.invalid_or_expired_token.v1": frozenset(),
     "auth.invalid_signup_ticket.v1": frozenset(),
     "auth.signup_ticket_missing.v1": frozenset(),

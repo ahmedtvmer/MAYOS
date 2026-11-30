@@ -52,7 +52,7 @@ def api(tmp_path: Path, monkeypatch):
 
 
 def _register(client, username, password="correct-horse-1"):
-    resp = client.post("/auth/register", json={"trainee_id": username, "password": password})
+    resp = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": username, "password": password})
     assert resp.status_code == 201, resp.text
     return resp.json()
 
@@ -216,7 +216,7 @@ def test_username_can_be_reused_after_deletion(api):
 def test_local_ledger_without_account_is_not_adopted(api):
     client, db, ledgers_dir = api
     (ledgers_dir / "ghost.db").write_bytes(b"")
-    resp = client.post("/auth/register", json={"trainee_id": "ghost", "password": "correct-horse-1"})
+    resp = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "ghost", "password": "correct-horse-1"})
     assert resp.status_code == 409
     assert db.get_active_account_by_username("ghost") is None
 

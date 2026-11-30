@@ -56,7 +56,7 @@ def test_missing_mount_rejects_readiness_and_writes(clean_db, monkeypatch, tmp_p
     with TestClient(create_app(), raise_server_exceptions=False) as client:
         assert client.get("/healthz").status_code == 200
         assert client.get("/readyz").status_code == 503
-        response = client.post("/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"})
+        response = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"})
 
     # A valid-looking request must fail, not silently provision ephemeral state.
     assert response.status_code >= 500
@@ -69,7 +69,7 @@ def test_mounted_root_persists_account_across_restart(clean_db, monkeypatch, tmp
     _prepare_env(monkeypatch, data_dir)
 
     with TestClient(create_app(), raise_server_exceptions=False) as client:
-        created = client.post("/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"})
+        created = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"})
     assert created.status_code == 201
     assert (data_dir / "catalog.db").is_file()
     assert (data_dir / "users" / "alice.db").is_file()
@@ -78,7 +78,7 @@ def test_mounted_root_persists_account_across_restart(clean_db, monkeypatch, tmp
     # mounted root. The account must survive.
     _start_fresh_db(monkeypatch)
     with TestClient(create_app(), raise_server_exceptions=False) as client:
-        duplicate = client.post("/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"})
+        duplicate = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"})
         login = client.post("/auth/login", json={"trainee_id": "alice", "password": "correct-horse-1"})
     assert duplicate.status_code == 409
     assert login.status_code == 200

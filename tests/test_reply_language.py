@@ -101,7 +101,7 @@ def test_player_prompt_names_resolved_language_and_shared_glossary():
 
     assert "Reply language for this turn: Arabic" in payload[0].content
     assert "Display language fallback: English" in payload[0].content
-    assert "polite everyday Egyptian Arabic" in payload[0].content
+    assert "everyday Egyptian Arabic replies" in payload[0].content
     assert "برنامج تدريبي" in payload[0].content
     assert "سيتات" in payload[0].content
     assert "عدّات" in payload[0].content

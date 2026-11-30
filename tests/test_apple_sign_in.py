@@ -106,7 +106,8 @@ def test_first_apple_sign_in_picks_a_username_then_signs_straight_in(api):
     ticket = first.json()["signup_ticket"]
     assert first.json()["suggested_username"].startswith("sara")
     done = client.post("/auth/apple/complete",
-                       json={"signup_ticket": ticket, "username": "sara_lifts", "id_token": "token", "nonce": NONCE})
+                       json={"signup_ticket": ticket, "username": "sara_lifts", "id_token": "token", "nonce": NONCE,
+                             "accept_privacy_policy": True})
     assert done.status_code == 200, done.text
     account = db.get_active_account_by_username("sara_lifts")
     assert db.get_linked_sign_in_account_id("apple", "apple-sub-1") == account["account_id"]
@@ -133,7 +134,7 @@ def test_a_rejected_token_and_an_unconfigured_server_are_refused(api, monkeypatc
 def test_an_apple_account_deletes_with_a_fresh_apple_proof_and_revokes(api, monkeypatch):
     client, db, fake = api
     ticket = _sign_in(client).json()["signup_ticket"]
-    token = client.post("/auth/apple/complete", json={"signup_ticket": ticket, "username": "leaver"}).json()
+    token = client.post("/auth/apple/complete", json={"signup_ticket": ticket, "username": "leaver", "accept_privacy_policy": True}).json()
     revoked = []
     monkeypatch.setattr(apple_service, "revoke", lambda code, client=None: revoked.append(code) or True)
     headers = {"Authorization": f"Bearer {token['access_token']}"}
@@ -153,8 +154,16 @@ def test_an_apple_account_deletes_with_a_fresh_apple_proof_and_revokes(api, monk
 def test_deletion_takes_exactly_one_proof(api):
     client, _, _ = api
     ticket = _sign_in(client).json()["signup_ticket"]
-    token = client.post("/auth/apple/complete", json={"signup_ticket": ticket, "username": "twoproofs"}).json()
+    token = client.post("/auth/apple/complete", json={"signup_ticket": ticket, "username": "twoproofs", "accept_privacy_policy": True}).json()
     headers = {"Authorization": f"Bearer {token['access_token']}"}
     both = client.request("DELETE", "/auth/account", headers=headers,
                           json={"password": "x", "apple_id_token": "token", "apple_nonce": NONCE})
     assert both.status_code == 422
+
+
+def test_apple_signup_needs_the_privacy_policy_accepted(api):
+    client, db, _ = api
+    ticket = _sign_in(client).json()["signup_ticket"]
+    refused = client.post("/auth/apple/complete", json={"signup_ticket": ticket, "username": "no_policy"})
+    assert refused.status_code == 400, refused.text
+    assert db.get_active_account_by_username("no_policy") is None

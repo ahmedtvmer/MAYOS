@@ -72,7 +72,7 @@ def api(tmp_path: Path, monkeypatch):
 def _register(client, username, password="correct-horse-1", remember_me=False):
     resp = client.post(
         "/auth/register",
-        json={"trainee_id": username, "password": password, "remember_me": remember_me},
+        json={"accept_privacy_policy": True, "trainee_id": username, "password": password, "remember_me": remember_me},
     )
     assert resp.status_code == 201, resp.text
     return resp.json()

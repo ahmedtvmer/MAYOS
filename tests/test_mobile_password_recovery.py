@@ -46,7 +46,7 @@ def api(tmp_path: Path, monkeypatch):
 
 
 def _register(api_client, ledger_id, password="correct-horse-1"):
-    resp = api_client.post("/auth/register", json={"trainee_id": ledger_id, "password": password})
+    resp = api_client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": ledger_id, "password": password})
     assert resp.status_code == 201, resp.text
     return resp.json()["access_token"]
 

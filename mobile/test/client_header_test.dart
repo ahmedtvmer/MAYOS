@@ -7,6 +7,11 @@ import 'package:mayos_mobile/src/core/token_store.dart';
 import 'support/fake_api_adapter.dart';
 
 void main() {
+  test('an iPhone reports ios, not unknown (#922)', () {
+    expect(resolveClientPlatform(isWeb: false, platform: TargetPlatform.iOS), 'ios');
+    expect(resolveClientPlatform(isWeb: false, platform: TargetPlatform.linux), 'unknown');
+  });
+
   test('client header names Android and web with the app version', () {
     expect(
       ApiClient.clientPlatformLabel(

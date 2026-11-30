@@ -88,7 +88,7 @@ def test_review_model_input_excludes_account_and_ledger_private_text(
         with TestClient(app) as client:
             registered = client.post(
                 "/auth/register",
-                json={"trainee_id": PLAYER_USERNAME, "password": "correct-horse-1"},
+                json={"accept_privacy_policy": True, "trainee_id": PLAYER_USERNAME, "password": "correct-horse-1"},
             )
             assert registered.status_code == 201, registered.text
             account = db.get_active_account_by_username(PLAYER_USERNAME)

@@ -85,7 +85,7 @@ def test_subscription_refresh_and_delete_are_account_scoped(fresh_store, monkeyp
     with TestClient(app) as client:
         headers = []
         for username in ("push-one", "push-two"):
-            response = client.post("/auth/register", json={"trainee_id": username, "password": "correct-horse-1"})
+            response = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": username, "password": "correct-horse-1"})
             assert response.status_code == 201, response.text
             headers.append({"Authorization": f"Bearer {response.json()['access_token']}"})
         body = dict(device_id="phone", endpoint="https://fcm.googleapis.com/one", keys=KEYS)

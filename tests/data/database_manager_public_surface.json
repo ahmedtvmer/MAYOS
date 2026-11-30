@@ -21,6 +21,10 @@
       "kind": "method",
       "signature": "(self, account_id: str) -> bool"
     },
+    "announcement_sent": {
+      "kind": "method",
+      "signature": "(self, account_id: str, template: str) -> bool"
+    },
     "bump_account_session_epoch": {
       "kind": "method",
       "signature": "(self, account_id: str) -> int | None"
@@ -493,6 +497,10 @@
       "kind": "method",
       "signature": "(self, account_id: str, ledger_id: str, deleted_at: str | None = None) -> None"
     },
+    "record_announcement_sent": {
+      "kind": "method",
+      "signature": "(self, account_id: str, template: str, sent_at: str) -> None"
+    },
     "record_first_touch_acquisition_once": {
       "kind": "method",
       "signature": "(self, account_id: str, first_touch: dict[str, str | None]) -> None"
@@ -508,6 +516,10 @@
     "record_model_usage": {
       "kind": "method",
       "signature": "(self, account_id: str | None, role: str, model: str, input_tokens: int, output_tokens: int, cost_usd: float, estimated: bool, purpose: str | None = None, created_at: str | None = None, turn_id: str | None = None, cached_input_tokens: int = 0) -> None"
+    },
+    "record_privacy_policy_acceptance": {
+      "kind": "method",
+      "signature": "(self, account_id: str, version: str, accepted_at: str) -> None"
     },
     "record_roster_ai_disclosure": {
       "kind": "method",

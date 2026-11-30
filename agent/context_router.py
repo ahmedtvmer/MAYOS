@@ -31,6 +31,7 @@ ROUTED_CONTEXT_FALLBACK_RESERVE_BYTES = MAX_TOOL_RESULT_BYTES * MAX_PLAYER_TOOL_
 PROGRAM_TOPIC = "program_what_how_many"
 NUTRITION_TOPIC = "nutrition"
 CARDIO_TOPIC = "cardio_history"
+WORKOUT_HISTORY_TOPIC = "workout_history"
 _PROGRAM = re.compile(r"\b(?:program|routine|split|(?:training|workout) plan)\b|برنامج|برنامجي|تقسيم", re.I)
 _QUESTION = re.compile(
     r"\b(?:what|how|which|show|list|tell|check|read|retrieve|review|summari[sz]e|compare|"
@@ -653,6 +654,42 @@ def _personal_log_decision(text: str, original_text: str, ledger: Any) -> _Perso
     return _PersonalLogDecision(intent, period, reader, args)
 
 
+# Past training the Player asks about: "what did I lift last workout", "عملت إيه آخر تمرين" (#899).
+_WORKOUT_PAST = re.compile(
+    r"\b(?:did\s+i|have\s+i|i\s+(?:did|lifted|logged|trained|benched|squatted|pressed|pulled))\b|"
+    r"\b(?:my\s+)?(?:last|latest|previous|recent)\s+(?:workouts?|sessions?|training|lifts?)\b|"
+    r"(?<!\w)(?:عملت|رفعت|لعبت|شلت|سجلت|اتمرنت|تمرنت)(?:ه|ها|هم)?(?!\w)|"
+    r"(?<!\w)(?:اخر|اخرة)\s+(?:تمرين|تمرينه|جلسة|جلسه|حصة|حصه)(?!\w)|"
+    r"(?<!\w)تمرين\s+(?:امبارح|مبارح|امس)(?!\w)",
+    re.IGNORECASE,
+)
+_WORKOUT_RECENT = re.compile(
+    r"\b(?:this|last|past)\s+week\b|\blast\s+\d+\s+(?:days|sessions|workouts)\b|"
+    r"(?<!\w)(?:الاسبوع\s+ده|الاسبوع\s+اللي\s+فات|الاسبوع\s+الماضي)(?!\w)",
+    re.IGNORECASE,
+)
+
+
+def _workout_history_call(text: str, original_text: str, ledger: Any, store: Any) -> dict[str, Any] | None:
+    """One get_workout_history read for a clear past-training question, or None."""
+    if not _WORKOUT_PAST.search(text) or not _is_question(text, original_text):
+        return None
+    if _HYPOTHETICAL_CONTEXT.search(text) or _NUTRITION_TERMS.search(text) or _CARDIO_WORD.search(text):
+        return None
+    exercises = _exercise_mentions(text, _program_days(ledger), store)
+    if len({mention.key for mention in exercises}) == 1:
+        args: dict[str, Any] = {"scope": "exercise", "exercise": exercises[0].key}
+    elif _FOOD_LOG_DATE.search(original_text):
+        args = {"scope": "date", "date": _FOOD_LOG_DATE.search(original_text).group()}
+    elif _FOOD_LOG_YESTERDAY.search(text):
+        args = {"scope": "date", "date": "yesterday"}
+    elif _WORKOUT_RECENT.search(text):
+        args = {"scope": "recent_sessions", "limit": 5}
+    else:
+        args = {"scope": "last_session"}
+    return {"name": "get_workout_history", "args": args, "id": "context-history-1", "type": "tool_call"}
+
+
 def _route_tool_context(
     messages: Sequence[BaseMessage], calls: Sequence[dict[str, Any]], topic: str,
     tool_context: dict[str, Any],
@@ -672,6 +709,7 @@ def _piece_name(call: dict[str, Any]) -> str:
         "get_player_food_log": "nutrition.food_log",
         "get_player_nutrition_trend": "nutrition.trend",
         "get_player_cardio": "cardio.recent",
+        "get_workout_history": "workout.history",
     }.get(name, "player.read")
 
 
@@ -696,6 +734,9 @@ def route_player_context(
                   "id": "context-1", "type": "tool_call"}]
         topic = CARDIO_TOPIC if personal_route.reader == "get_player_cardio" else NUTRITION_TOPIC
         return _route_tool_context(messages, calls, topic, tool_context)
+    history_call = _workout_history_call(text, latest, ledger, store)
+    if history_call is not None:
+        return _route_tool_context(messages, [history_call], WORKOUT_HISTORY_TOPIC, tool_context)
     if not _program_question(text, ledger, store):
         return RoutedContext(list(messages))
     scopes = _program_scopes(text, ledger, store)

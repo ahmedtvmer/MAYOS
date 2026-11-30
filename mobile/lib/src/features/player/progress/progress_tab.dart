@@ -125,13 +125,17 @@ class _ProgressTabState extends ConsumerState<ProgressTab>
       _loadError = null;
       _notice = null;
     });
+    // Read providers before any await: the tab can close while this loads, and
+    // `ref` must not be used after that (Sentry MAYOS-APP-1, build +5).
+    final ApiClient api = ref.read(apiClientProvider);
     await Future.wait<void>(<Future<void>>[
       _loadCheckpoints(),
       _loadWeightTrend(),
     ]);
+    if (!mounted) return;
     final List<LoggedExercise> exercises;
     try {
-      exercises = await ref.read(apiClientProvider).loggedExercises();
+      exercises = await api.loggedExercises();
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() {

@@ -768,7 +768,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         ),
     ];
     final bool empty = _messages.isEmpty && _streamingText == null;
-    return CustomScrollView(
+    // Any chat text can be selected and copied, Player and assistant alike (#935).
+    return SelectionArea(
+      key: const Key('chat_selection_area'),
+      child: CustomScrollView(
       slivers: <Widget>[
         if (banners.isNotEmpty)
           SliverToBoxAdapter(
@@ -795,6 +798,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
             ),
           ),
       ],
+      ),
     );
   }
 
@@ -859,6 +863,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     );
   }
 
+  /// The message as the Player reads it: hidden offer markers removed (#935).
+  static String _copyableText(String content) =>
+      content.replaceAll(RegExp(r'<!--[^>]*-->'), '').trim();
+
+
   Widget _assistantReplyContent(ChatMessage message) {
     final ProgramRequestDraft? suggestion = message.requestSuggestion;
     final Map<String, dynamic>? editPreview = message.programEditPreview;
@@ -871,6 +880,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       if (found != null) { newestOfferId = found; break; }
     }
     final bool supersededOffer = offerId != null && newestOfferId != offerId;
+    // A fact offer lasts only until the Player's next message (#899).
+    final String? factOfferId =
+        RegExp(r'<!--fact-offer:([0-9a-f-]{36})-->').firstMatch(message.content)?.group(1);
+    final bool factOfferOpen = factOfferId != null &&
+        _messages.isNotEmpty &&
+        _messages.last.id == message.id;
+    // A Program change offer: one tap answers it, until the Player's next message (#933).
+    final String? changeOfferId =
+        RegExp(r'<!--change-offer:([0-9a-f-]{36})-->').firstMatch(message.content)?.group(1);
+    final bool changeOfferOpen = changeOfferId != null &&
+        _messages.isNotEmpty &&
+        _messages.last.id == message.id;
     final bool reported =
         message.feedback?.reported == true && !_revealedReported.contains(message.id);
     if (reported) {
@@ -885,6 +906,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         MayosMarkdown(
           key: ValueKey<String>(message.id),
           source: message.content,
+          // The chat's SelectionArea selects across paragraphs and messages (#935).
+          selectable: false,
         ),
         if (message.content.contains('Should I keep these out of your program?') ||
             message.content.contains('هل أستبعد هذه الحركات من برنامجك؟')) ...<Widget>[
@@ -899,6 +922,36 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               key: const Key('chat_decline_movement_restrictions'),
               onPressed: _sending || supersededOffer || offerId == null ? null : () => _sendContent('no $offerId'),
               child: Text(_chatCopy(context).isArabic ? 'لا' : 'No'),
+            ),
+          ]),
+        ],
+        if (factOfferId != null) ...<Widget>[
+          const SizedBox(height: MayosSpacing.xs),
+          Wrap(spacing: MayosSpacing.xs, children: <Widget>[
+            OutlinedButton(
+              key: const Key('chat_confirm_player_fact'),
+              onPressed: _sending || !factOfferOpen ? null : () => _sendContent('yes $factOfferId'),
+              child: Text(_chatCopy(context).isArabic ? 'أيوه، افتكرها' : 'Yes, remember it'),
+            ),
+            TextButton(
+              key: const Key('chat_decline_player_fact'),
+              onPressed: _sending || !factOfferOpen ? null : () => _sendContent('no $factOfferId'),
+              child: Text(_chatCopy(context).isArabic ? 'لأ' : 'No'),
+            ),
+          ]),
+        ],
+        if (changeOfferId != null) ...<Widget>[
+          const SizedBox(height: MayosSpacing.xs),
+          Wrap(spacing: MayosSpacing.xs, children: <Widget>[
+            FilledButton(
+              key: const Key('chat_confirm_change'),
+              onPressed: _sending || !changeOfferOpen ? null : () => _sendContent('yes $changeOfferId'),
+              child: Text(_chatCopy(context).isArabic ? 'آه، نفّذ' : 'Yes, do it'),
+            ),
+            OutlinedButton(
+              key: const Key('chat_decline_change'),
+              onPressed: _sending || !changeOfferOpen ? null : () => _sendContent('no $changeOfferId'),
+              child: Text(_chatCopy(context).isArabic ? 'لأ' : 'No'),
             ),
           ]),
         ],
@@ -925,7 +978,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           TourTarget(
             id: 'assistant_feedback_vote_buttons',
             child: AssistantFeedbackBar(
-              replyText: message.content,
+              replyText: _copyableText(message.content),
               vote: message.feedback?.vote,
               onVote: (String? vote,
                       {List<String> reasons = const <String>[], String? note}) =>

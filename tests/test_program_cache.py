@@ -118,7 +118,7 @@ def test_active_program_api_reads_the_revision_backed_store(fresh_store, monkeyp
     with TestClient(app) as client:
         registered = client.post(
             "/auth/register",
-            json={"trainee_id": "cache-api-player", "password": "correct-horse-1"},
+            json={"accept_privacy_policy": True, "trainee_id": "cache-api-player", "password": "correct-horse-1"},
         )
         assert registered.status_code == 201, registered.text
         headers = {"Authorization": f"Bearer {registered.json()['access_token']}"}
@@ -158,7 +158,7 @@ def test_active_program_api_reads_the_revision_backed_store(fresh_store, monkeyp
         assert deleted.status_code == 200, deleted.text
         replacement = client.post(
             "/auth/register",
-            json={"trainee_id": "cache-api-player", "password": "correct-horse-1"},
+            json={"accept_privacy_policy": True, "trainee_id": "cache-api-player", "password": "correct-horse-1"},
         )
         assert replacement.status_code == 201, replacement.text
         new_account = fresh_store.get_active_account_by_username("cache-api-player")

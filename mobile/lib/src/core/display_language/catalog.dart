@@ -53,7 +53,7 @@ class MayosCopy {
   String get whatsNewTitle => isArabic ? 'ما الجديد' : "What's new";
   String whatsNewRelease(int release) => switch (release) {
         1 || 4 => isArabic ? 'أكتوبر 2026' : 'October 2026',
-        6 || 7 || 8 || 9 || 10 => isArabic ? 'نوفمبر 2026' : 'November 2026',
+        6 || 7 || 8 || 9 || 10 || 11 || 12 => isArabic ? 'نوفمبر 2026' : 'November 2026',
         _ => isArabic ? 'إصدار $release' : 'Release $release',
       };
   String get whatsNewProfile => whatsNewTitle;
@@ -373,8 +373,8 @@ class MayosCopy {
       ? 'وافق على الإفصاح لبدء المحادثة.'
       : 'Accept the disclosure to start chatting.';
   String get hostedChatDisclosure => isArabic
-      ? 'يستخدم المساعد نموذج ذكاء اصطناعي مستضاف. تُرسل رسالتك وآخر 10 رسائل واسمك المفضل وإعدادات المساعد إلى مزوده. تُرسل أيضًا تفاصيل الملف أو البرنامج وتفضيلات المساعد وتفاصيل التغذية وسجل الطعام، بما فيها أسماء أطعمتك الخاصة، التي يبحث عنها في هذه الرسالة للإجابة. قد يكشف النص الحر هويتك؛ تجنب كتابة ما لا ترغب في معالجته هناك.'
-      : 'Chat uses a hosted AI model. It receives your message, last 10 chat messages, preferred name and assistant settings. Profile or program details, saved preferences, Nutrition details and Food log entries, including your Personal food names, it looks up for this turn are sent too. Free text can identify you; avoid details you do not want processed there.';
+      ? 'يستخدم المساعد نموذج ذكاء اصطناعي مستضاف. مع كل رسالة تُرسل إلى مزوده رسالتك وآخر 10 رسائل واسمك المفضل وإعدادات المساعد، وملخص قصير لبيانات تدريبك: ملفك وإصاباتك وبرنامجك وآخر تمارينك وتغذية اليوم والتفضيلات والمعلومات التي حفظتها. تُرسل أيضًا أي تفاصيل إضافية يبحث عنها في هذه الرسالة، بما فيها سجل الطعام وأسماء أطعمتك الخاصة. قد يكشف النص الحر هويتك؛ تجنب كتابة ما لا ترغب في معالجته هناك.'
+      : 'Chat uses a hosted AI model. Every message sends it your message, last 10 chat messages, preferred name, assistant settings and a short summary of your training data: profile, injuries, program, recent workouts, today’s Nutrition, and the preferences and facts you saved. More details it looks up for this turn, including Food log entries and your Personal food names, are sent too. Free text can identify you; avoid details you do not want processed there.';
   String get acceptDisclosureToEnableChat => isArabic
       ? 'وافق على الإفصاح أعلاه لتفعيل المحادثة.'
       : 'Accept the disclosure above to enable chat.';
@@ -1255,6 +1255,12 @@ class MayosCopy {
   String get passwordLengthHint => isArabic
       ? '$kMinPasswordLength أحرف على الأقل'
       : 'At least $kMinPasswordLength characters';
+  String get acceptPrivacyPolicy => isArabic
+      ? 'أوافق على سياسة الخصوصية'
+      : 'I agree to the Privacy Policy';
+  String get acceptPrivacyPolicyRequired => isArabic
+      ? 'وافق على سياسة الخصوصية عشان تعمل حساب.'
+      : 'Agree to the Privacy Policy to create an account.';
   String get keepMeSignedIn =>
       isArabic ? 'إبقائي مسجلًا للدخول' : 'Keep me signed in';
   String get iHaveCoachInvite => isArabic
