@@ -76,3 +76,31 @@ def build_asset_links() -> list[dict[str, object]] | None:
             },
         }
     ]
+
+
+# --- iOS universal links (#922) ---------------------------------------------
+DEFAULT_IOS_BUNDLE_ID = "com.mayos.mayosMobile"
+#: The same paths the Android app links open (AndroidManifest.xml).
+APP_LINK_PATHS = ("/reset-password", "/register")
+
+
+def build_apple_app_site_association() -> dict[str, object] | None:
+    """The iOS association file, or ``None`` until the Apple team id is set.
+
+    Like the Android statement, an unconfigured service serves nothing rather
+    than a file that would fail Apple's verification.
+    """
+    team = os.getenv("APPLE_TEAM_ID", "").strip()
+    if not team:
+        return None
+    bundle = os.getenv("APPLE_BUNDLE_ID", DEFAULT_IOS_BUNDLE_ID).strip() or DEFAULT_IOS_BUNDLE_ID
+    return {
+        "applinks": {
+            "details": [
+                {
+                    "appIDs": [f"{team}.{bundle}"],
+                    "components": [{"/": path} for path in APP_LINK_PATHS],
+                }
+            ]
+        }
+    }

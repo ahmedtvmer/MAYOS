@@ -89,6 +89,7 @@ _APP_VERSION_POLICY_EXEMPT_PATHS = frozenset(
         "/reset-password",
         "/register",
         "/.well-known/assetlinks.json",
+        "/.well-known/apple-app-site-association",
         "/app/version-policy",
     }
 )

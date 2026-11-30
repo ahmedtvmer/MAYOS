@@ -47,6 +47,10 @@ void main() {
         read('ios/Runner.xcodeproj/project.pbxproj')), hasLength(3));
   });
 
+  test('universal links cover the API host (#922)', () {
+    expect(read('ios/Runner/Runner.entitlements'), contains('applinks:api.mayos.online'));
+  });
+
   test('the icon is one opaque 1024 px image, as Apple asks', () {
     final String contents = read('ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json');
     expect(contents, contains('"size": "1024x1024"'));
