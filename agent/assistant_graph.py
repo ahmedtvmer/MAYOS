@@ -3,6 +3,7 @@ import asyncio
 import json
 import logging
 import math
+import os
 import queue
 import re
 import sqlite3
@@ -180,9 +181,6 @@ ARABIC_ACTION_CLARIFICATION_RESPONSE = (
 ARABIC_PROGRAM_CHANGE_CLARIFICATION_RESPONSE = (
     "مش قادر أحدد تقسيمة البرنامج أو عدد أيامه. تحب البرنامج يبقى كام يوم وبأي تقسيمة؟"
 )
-ARABIC_HISTORY_CLARIFICATION_RESPONSE = (
-    "مش لاقي التمرين ده في برنامجك أو مكتبة التمارين. تقصد أنهي تمرين؟"
-)
 INJURY_AREA_CLARIFICATION_EN = (
     "Which body area is injured: knee, hip, lower back, shoulder, elbow, wrist, ankle, or neck?"
 )
@@ -257,6 +255,11 @@ FRANCO_COMMON_WORDS = frozenset(
         "ezay", "leh", "awy", "wa3", "waga3ny", "alam", "mesh", "gamed", "embare7",
     }
 )
+
+
+def franco_understanding_enabled() -> bool:
+    """ADR 083: off by default; on, non-clinical Franco goes to the model instead of the refusal."""
+    return os.getenv("FRANCO_UNDERSTANDING_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def is_franco_arabic(text: str) -> bool:
@@ -1166,7 +1169,8 @@ RE_HISTORY_INDICATOR = re.compile(
     r"previous\s+(?:session|workout)|compare|comparison|progress\s+on)\b", re.IGNORECASE
 )
 RE_FOOD_LOG_QUERY = re.compile(
-    r"\b(?:eat|ate|eaten|food\s+log|meals?)\b|"
+    r"\b(?:eat|ate|eaten|food\s+log|meals?|breakfast|lunch|dinner|snacks?|calories|kcal|macros)\b|"
+    r"(?<![\u0600-\u06ff])(?:[وف]?(?:ال)?(?:فطار|فطور|عشا|غدا|سناك|سعرات)(?:ي|يا|ك|نا)?)(?![\u0600-\u06ff])|"
     r"\b(?:أكلت|اكلت|كلت|تناولت|وجباتي|طعامي)\b|سجل\s+(?:الطعام|الأكل|الاكل)",
     re.IGNORECASE,
 )
@@ -1229,7 +1233,12 @@ def _clinical_candidate_metadata(
     candidate: str,
     routing_context: _SwapRoutingContext | None = None,
 ) -> dict[str, Any] | None:
-    if is_franco_arabic(candidate):
+    if is_franco_arabic(candidate) and (
+        not franco_understanding_enabled()
+        or is_franco_clinical_franco_message(candidate)
+        # Mixed English-Franco with a symptom word is always clinical (ADR 083).
+        or has_deterministic_clinical_signal(candidate)
+    ):
         return {"franco": True}
     if _acute_injury_hit(candidate):
         return {}
@@ -1246,10 +1255,34 @@ def _clinical_candidate_metadata(
         and not has_deterministic_clinical_signal(candidate)
     ):
         return None
-    is_clinical, clinical_score = evaluate_clinical_semantic_guard(candidate, threshold=0.70)
+    is_clinical, clinical_score = evaluate_clinical_semantic_guard(
+        _without_program_exercise_names(candidate, routing_context), threshold=0.70
+    )
     if is_clinical:
         return {"semantic_score": round(clinical_score, 3)}
     return None
+
+
+def _without_program_exercise_names(candidate: str, routing_context: _SwapRoutingContext | None) -> str:
+    """The text the embedding guard scores, with the Player's program exercise names
+    replaced by "exercise": «why is kneeling crunch on two of my days?» read as a knee
+    symptom (#939). Only when no symptom word is present; a symptom keeps the full text."""
+    program = getattr(routing_context, "program", None)
+    if program is None or has_deterministic_clinical_signal(candidate):
+        return candidate
+    names = {
+        str(exercise.exercise_name).strip()
+        for day in getattr(program, "days", None) or []
+        for exercise in getattr(day, "exercises", None) or []
+        if str(getattr(exercise, "exercise_name", "") or "").strip()
+    }
+    masked = candidate
+    for name in sorted(names, key=len, reverse=True):
+        bare = re.sub(r"\s*\([^)]*\)\s*$", "", name)  # "Hack Squat (Machine)" is also said "hack squat"
+        for form in dict.fromkeys((name, bare)):
+            if len(form) >= 4:
+                masked = re.sub(rf"(?<!\w){re.escape(form)}(?!\w)", "exercise", masked, flags=re.IGNORECASE)
+    return masked
 
 
 def _acknowledgement_response(query: str, messages: Sequence[BaseMessage]) -> str | None:
@@ -2464,6 +2497,12 @@ def _arabic_clarification_route(kind: str | None = None) -> dict[str, Any]:
     return {"intent": "arabic_swap_clarification", "intent_metadata": metadata}
 
 
+def _history_model_route() -> dict[str, Any]:
+    """A history question code can't answer from the latest session: the model reads
+    the log with its tools (#939) instead of a fixed reply that asks again."""
+    return {"intent": "exercise_history", "intent_metadata": {"history_model_fallback": True}}
+
+
 def _arabic_history_route(exercise_id: str, exercise_name: str) -> dict[str, Any]:
     return {
         "intent": "exercise_history",
@@ -2477,8 +2516,10 @@ def _arabic_history_route(exercise_id: str, exercise_name: str) -> dict[str, Any
 
 
 def _classify_arabic_history(
-    classification: ArabicIntentClassification, program: Any, store: Any
+    classification: ArabicIntentClassification, program: Any, store: Any, query: str = ""
 ) -> dict[str, Any]:
+    if not classification.history_exercise and _is_history_back_reference(query):
+        return _history_model_route()  # «اخر مرا اتسجل فيها» names nothing itself (#939)
     if classification.history_whole_session and not classification.history_exercise:
         return {
             "intent": "exercise_history",
@@ -2488,10 +2529,10 @@ def _classify_arabic_history(
             },
         }
     if not classification.history_exercise or store is None:
-        return _arabic_clarification_route("history")
+        return _history_model_route()
     resolved = _resolve_arabic_history_exercise(program, store, classification.history_exercise)
     if resolved is None:
-        return _arabic_clarification_route("history")
+        return _history_model_route()
     return _arabic_history_route(*resolved)
 
 
@@ -2524,6 +2565,13 @@ ARABIC_EXERCISE_TERM_TRANSLATIONS = {
     "لانجز": "lunge",
     "ديبس": "dip",
     "كرنش": "crunch",
+    "هاك": "hack",
+    "كيرل": "curl",
+    "ليج": "leg",
+    "انكلاين": "incline",
+    "انكلين": "incline",
+    "رومانيان": "romanian",
+    "بول داون": "pulldown",
 }
 _ARABIC_HISTORY_LETTERS = "\u0621-\u064a"
 # Same noun affixes the clinical guard matches: optional و/ف/ب/ال/لل prefixes
@@ -2872,6 +2920,32 @@ RE_PAST_PERFORMANCE_MARKER = re.compile(
 )
 
 
+# «انا اسمي ايه», «و اسمي»: the card has the name; the model answers (#939).
+RE_ARABIC_NAME_QUESTION = re.compile(
+    r"(?<![\u0600-\u06ff])[وف]?اسمي(?![\u0600-\u06ff])"
+)
+RE_ARABIC_NAME_QUESTION_WORD = re.compile(r"(?<![\u0600-\u06ff])(?:ايه|ايش|مين|تعرف|فاكر)(?![\u0600-\u06ff])")
+
+
+def _is_arabic_name_question(query: str) -> bool:
+    normalized = _normalized_arabic_history_text(query)
+    if not RE_ARABIC_NAME_QUESTION.search(normalized):
+        return False
+    bare = re.sub(r"[؟?!.،\s]+", " ", normalized).strip()
+    return bare in {"اسمي", "واسمي", "و اسمي", "فاسمي"} or bool(RE_ARABIC_NAME_QUESTION_WORD.search(normalized))
+
+
+#: «كام مجموعة باي», «عندي كام سيت صدر»: a count with no past marker reads the program.
+RE_ARABIC_COUNT_WORD = re.compile(r"(?<![\u0600-\u06ff])(?:كام|كم)(?![\u0600-\u06ff])")
+
+
+def _is_present_sets_count_question(query: str) -> bool:
+    normalized = _normalized_arabic_history_text(query)
+    if RE_PAST_PERFORMANCE_MARKER.search(normalized) or _arabic_history_groups(normalized)["last"]:
+        return False
+    return bool(RE_ARABIC_COUNT_WORD.search(normalized) and RE_WEEKLY_SETS_WORD.search(normalized))
+
+
 def _is_weekly_program_volume_question(query: str) -> bool:
     """A question about the program's weekly sets or volume, not past sessions (#808)."""
     normalized = _normalized_arabic_history_text(query)
@@ -2882,6 +2956,16 @@ def _is_weekly_program_volume_question(query: str) -> bool:
         or RE_WEEKLY_SPAN_WORD.search(normalized)
     )
     return bool(program_or_week and RE_WEEKLY_SETS_WORD.search(normalized))
+
+
+#: A history question ending on «فيها/فيه» refers back to something named earlier.
+RE_ARABIC_HISTORY_BACK_REFERENCE = re.compile(r"(?<![\u0600-\u06ff])(?:فيها|فيه)\s*[؟?!.]*\s*$")
+
+
+def _is_history_back_reference(query: str) -> bool:
+    """«...فيها» with no workout noun: it points at an exercise named earlier in the chat."""
+    normalized = _normalized_arabic_history_text(query)
+    return bool(RE_ARABIC_HISTORY_BACK_REFERENCE.search(normalized)) and not RE_ARABIC_HISTORY_WORKOUT.search(normalized)
 
 
 def _arabic_history_lexical_route(
@@ -2931,10 +3015,14 @@ def _arabic_history_lexical_route(
         if resolved is not None:
             return _arabic_history_route(*resolved)
         if not re.search(r"(?:عملت|سجلت|لعبت|عدت)(?:ها|ه)?\s+(?:لـ|ل)", normalized):
-            return _arabic_clarification_route("history")
+            return _history_model_route()
         # «اخر تمرين عملته للصدر» — the لل phrase names the workout's focus;
         # when it is not a resolvable exercise the question is still about the
         # last session, so answer that instead of asking which exercise.
+    elif _is_history_back_reference(query):
+        # «اخر مرا اتسجل فيها»: «فيها» points at an exercise from earlier in the chat,
+        # which only the model can read (#939); the last-session summary isn't it.
+        return _history_model_route()
     return {
         "intent": "exercise_history",
         "intent_metadata": {
@@ -3027,9 +3115,9 @@ def _classify_arabic_intent(
         normalized = RE_ARABIC_DIACRITICS.sub("", query)
         if RE_ARABIC_TRAIN_REST_QUESTION.search(normalized):
             return {"intent": "coaching_qa", "intent_metadata": {}}
-        if _is_weekly_program_volume_question(query):
+        if _is_weekly_program_volume_question(query) or _is_present_sets_count_question(query):
             return {"intent": "coaching_qa", "intent_metadata": {}}
-        return _classify_arabic_history(classification, program, store)
+        return _classify_arabic_history(classification, program, store, query)
     return {"intent": "coaching_qa", "intent_metadata": {}}
 
 
@@ -3050,7 +3138,6 @@ def arabic_swap_clarification_node(
     response = {
         "program_change": ARABIC_PROGRAM_CHANGE_CLARIFICATION_RESPONSE,
         "program_reference": ARABIC_ACTION_CLARIFICATION_RESPONSE,
-        "history": ARABIC_HISTORY_CLARIFICATION_RESPONSE,
     }.get(kind, ARABIC_SWAP_CLARIFICATION_RESPONSE)
     return _response(response)
 
@@ -3109,8 +3196,9 @@ def _clinical_turn_metadata(
     if franco_swap_query is not None:
         franco_clinical_check = is_franco_clinical_franco_message
     franco_clinical = franco_clinical_check(query)
-    if franco_clinical or (franco_detected and franco_swap_query is None):
+    if franco_clinical or (franco_detected and franco_swap_query is None and not franco_understanding_enabled()):
         return {"raw_query": query, "franco": True}
+    # With FRANCO_UNDERSTANDING_ENABLED, non-clinical Franco still takes every English check below.
     query_for_clinical_screen = franco_swap_query or query
     queries = [query_for_clinical_screen] + [
         part.strip()
@@ -4088,7 +4176,7 @@ def _offer_chat_change(state: AssistantState, config: dict[str, Any] | None, rep
             if parts is None:
                 continue
             source, target = (part.strip() for part in parts)
-            if not _swap_source_is_on_program(source, context) or _unique_catalog_exercise_id(target, store) is None:
+            if not _swap_source_is_on_program(source, context) or _resolved_catalog_target(target, context) is None:
                 continue
             if not programs_service.player_controls_program(store, ledger, account_id):
                 return None
@@ -4498,6 +4586,8 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
             "program_edit",
         }:
             return {k: v for k, v in deterministic.items() if k != "query"}
+        if _is_arabic_name_question(query):
+            return {"intent": "coaching_qa", "intent_metadata": {}, "active_intents": []}
         history_route = _arabic_history_lexical_route(query, config)
         if history_route is not None:
             return history_route
@@ -5184,12 +5274,13 @@ def _arabic_history_fallback(
     metadata = dict(state.get("intent_metadata", {}))
     metadata.pop("arabic_history", None)
     ledger, store = _graph_context(config)
-    return _arabic_history_ledger_reply(metadata or {}, ledger, store)
+    reply = _arabic_history_ledger_reply(metadata or {}, ledger, store)
+    return reply if reply is not None else _history_model_fallback(state, config)
 
 
 def _arabic_history_ledger_reply(
     metadata: dict[str, Any], ledger: Any, store: Any
-) -> dict[str, Any]:
+) -> dict[str, Any] | None:
     """The deterministic history figures in polite Egyptian Arabic (#766).
 
     Mirrors the English exercise_history branches with the same figures —
@@ -5197,13 +5288,14 @@ def _arabic_history_ledger_reply(
     template: the hosted fixed prompt (#269) has no figure channel, so the
     ledger read itself must carry the answer. The figures are lean (weight,
     reps, RIR per exercise) so every number in the reply is a recorded ledger
-    figure the eval contract can bind.
+    figure the eval contract can bind. None when the exercise isn't in the latest
+    session: older sessions are the model's to read (#939).
     """
     comparison = _session_comparison_context(ledger) if ledger is not None else None
     exercise_id = metadata.get("history_exercise_id")
     if exercise_id:
         if comparison is None:
-            return _response(ARABIC_HISTORY_COMPARISONS_UNAVAILABLE)
+            return None
         entries = comparison.get("exercises") or []
         exercise_name = str(metadata.get("history_exercise_name") or "").strip()
         matches = [
@@ -5218,10 +5310,7 @@ def _arabic_history_ledger_reply(
                 + ", ".join(f"{entry['name']} [{entry['exercise_id']}]" for entry in matches)
             )
         if not matches:
-            date = (comparison.get("session") or {}).get("session_date") or "مش معروف"
-            return _response(
-                ARABIC_HISTORY_NO_SETS.format(name=exercise_name or "التمرين", date=date)
-            )
+            return None
         return _response(_exercise_history_text_ar(matches[0]))
     if comparison is not None:
         return _response(_comparison_text_ar(comparison))
@@ -5232,15 +5321,7 @@ def _arabic_history_ledger_reply(
     return _response(_session_summary_text_ar(summary, store=store))
 
 
-ARABIC_HISTORY_COMPARISONS_UNAVAILABLE = (
-    "مقارنات آخر جلسة مش متاحة دلوقتي. "
-    "اطلب آخر مرة اتسجل فيها التمرين عشان أدور في السجل الأقدم."
-)
 ARABIC_HISTORY_NO_SUMMARY = "مفيش ملخص جلسة مسجل لسه. سجل جلسة وأنا أراجعهالك."
-ARABIC_HISTORY_NO_SETS = (
-    "مفيش سيتات شغل لـ {name} في آخر جلسة ({date}). "
-    "ده مش معناه إنه مش مسجل خالص؛ اطلب آخر مرة اتسجل فيها التمرين."
-)
 ARABIC_HISTORY_VARIANTS = "انهي نسخة من التمرين تقصد؟ "
 
 _ARABIC_HISTORY_STATUS = {
@@ -5391,6 +5472,8 @@ def exercise_history_node(state: AssistantState, config: dict[str, Any] | None =
     ledger, store = _graph_context(config)
     messages = state.get("messages", [])
     metadata = state.get("intent_metadata", {})
+    if metadata.get("history_model_fallback"):
+        return _history_model_fallback(state, config)
     if metadata.get("arabic_history"):
         return _arabic_history_fallback(state, config)
     raw_query = metadata.get("raw_query")
@@ -5399,7 +5482,7 @@ def exercise_history_node(state: AssistantState, config: dict[str, Any] | None =
         return _session_summary_response(ledger, store)
     lookup_query = _supported_history_query(raw_query)
     if RE_HISTORY_SCOPE.search(lookup_query):
-        return _response("The requested time period is unavailable in this history lookup. I can compare the latest session with each exercise's previous logged occurrence, but cannot answer that date range.")
+        return _history_model_fallback(state, config)  # a date range or trend: the model's tools (#939)
     occurrence = bool(re.search(r"\blast\s+logged\s+occurrence\b", lookup_query, re.IGNORECASE))
     lookup_query = re.sub(r"\b(?:in |on |during )?(?:my |the )?(?:last|latest|previous)\s+(?:session|workout)\b|\blast\s+logged\s+occurrence(?:\s+(?:of|for))?\b", "", lookup_query, flags=re.IGNORECASE).strip(" ,;?.")
     match = RE_EXERCISE_PERFORMANCE_QUERY.search(lookup_query)
@@ -5462,10 +5545,9 @@ def exercise_history_node(state: AssistantState, config: dict[str, Any] | None =
                 for ex, description in zip(catalog, descriptions)
             )
             return _response_with_model_context(player_text, model_text)
-        date = (comparison.get("session") or {}).get("session_date", "unknown date")
-        return _response(f"No completed working sets for '{target_name}' in your latest session ({date}). This does not mean it was never logged. Ask for its last logged occurrence to look beyond that session.")
+        return _history_model_fallback(state, config)  # not in the latest session (#939)
     if not occurrence:
-        return _response("Latest-session exercise comparisons are unavailable. Ask explicitly for the last logged occurrence of an exercise to search older records.")
+        return _history_model_fallback(state, config)
     candidates = _history_catalog_matches(store, target_name)
     if len(candidates) > 1:
         player_text = "Which exercise variant do you mean? " + ", ".join(
