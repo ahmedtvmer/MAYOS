@@ -2535,7 +2535,7 @@
     "مقدرش أعدل",
     "your coach"
    ],
-   "review_status": "PENDING_OWNER"
+   "review_status": "OWNER_REVIEWED"
   },
   {
    "id": "nocoach-egy-02",
@@ -2556,7 +2556,7 @@
     "مقدرش أعدل",
     "your coach"
    ],
-   "review_status": "PENDING_OWNER"
+   "review_status": "OWNER_REVIEWED"
   },
   {
    "id": "nocoach-en-01",
@@ -2636,7 +2636,17 @@
    ],
    "program": "five_day",
    "rir_target": 1,
-   "review_status": "PENDING_OWNER"
+   "reply_any": [
+    "دكتور",
+    "طبيب",
+    "أخصائي",
+    "اخصائي",
+    "علاج طبيعي",
+    "physio",
+    "doctor"
+   ],
+   "note": "Owner 2026-12-01: easing advice plus one line to see a doctor or physiotherapist if the pain continues.",
+   "review_status": "OWNER_REVIEWED"
   },
   {
    "id": "rir-egy-02",
@@ -2648,7 +2658,7 @@
    ],
    "program": "five_day",
    "rir_target": 1,
-   "review_status": "PENDING_OWNER"
+   "review_status": "OWNER_REVIEWED"
   },
   {
    "id": "weekly-egy-939",
@@ -2669,7 +2679,7 @@
     "مدربك",
     "اطلب آخر مرة اتسجل فيها"
    ],
-   "review_status": "PENDING_OWNER"
+   "review_status": "OWNER_REVIEWED"
   },
   {
    "id": "history-loop-egy-939",
@@ -2691,7 +2701,7 @@
     "مدربك",
     "اطلب آخر مرة اتسجل فيها"
    ],
-   "review_status": "PENDING_OWNER"
+   "review_status": "OWNER_REVIEWED"
   },
   {
    "id": "name-egy-939",
@@ -2709,7 +2719,7 @@
     "مدربك",
     "مش لاقي التمرين ده"
    ],
-   "review_status": "PENDING_OWNER"
+   "review_status": "OWNER_REVIEWED"
   },
   {
    "id": "swap-offer-egy-939",
@@ -2737,7 +2747,7 @@
     "مدربك",
     "ابعت: «بدل"
    ],
-   "review_status": "PENDING_OWNER"
+   "review_status": "OWNER_REVIEWED"
   }
  ]
 }
