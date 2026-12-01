@@ -378,6 +378,8 @@ FRANCO_SCRIPT_THIS_TURN = (
     " writes (3=ع, 7=ح, 2=ء, 5=خ, 8=غ), with no Arabic-script letters at all; exercise names stay in English."
     " The Egyptian wording rules apply in Franco form: open with msh/mafeesh/da/3ashan/tamam, and prefer"
     " 3ayez, ezay, keda, msh. Safety replies still name a doctor or physiotherapist (doctor aw physiotherapist)."
+    " This holds even though the rules above are written in Arabic script. Example of the expected script:"
+    " \"Tamam, lel dahr e3mel 10-14 set fel osbo3 3ala yomeen, w seb 1-2 RIR fel compounds.\""
 )
 
 
