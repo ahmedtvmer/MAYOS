@@ -105,13 +105,13 @@
       "kind": "method",
       "signature": "(self, conn) -> None"
     },
-    "create_program_template": {
-      "kind": "method",
-      "signature": "(self, coach_account_id: str, fields: database.registry.program_templates.ProgramTemplateCreate) -> dict[str, typing.Any]"
-    },
     "create_program_request": {
       "kind": "method",
       "signature": "(self, request_id: str, assignment_id: str, coach_account_id: str, player_account_id: str, kind: str, program_version: int, day_name: str | None, exercise_id: str | None, replacement_exercise_id: str | None, desired_weekly_frequency: int | None, desired_split_preference: str | None, reason: str, now_iso: str, week_order: int | None = None, day_order: int | None = None) -> str"
+    },
+    "create_program_template": {
+      "kind": "method",
+      "signature": "(self, coach_account_id: str, fields: database.registry.program_templates.ProgramTemplateCreate) -> dict[str, typing.Any]"
     },
     "delete_account": {
       "kind": "method",
@@ -132,6 +132,10 @@
     "ensure_account_schema": {
       "kind": "method",
       "signature": "(self) -> None"
+    },
+    "exempt_turn_model_usage": {
+      "kind": "method",
+      "signature": "(self, turn_id: str, account_id: str) -> None"
     },
     "find_exercise_by_name": {
       "kind": "method",
@@ -164,14 +168,6 @@
     "get_account_email": {
       "kind": "method",
       "signature": "(self, account_id: str) -> str | None"
-    },
-    "get_linked_sign_in_email": {
-      "kind": "method",
-      "signature": "(self, account_id: str, provider: str = 'google') -> str | None"
-    },
-    "get_product_email_consent": {
-      "kind": "method",
-      "signature": "(self, account_id: str) -> tuple[bool, str | None]"
     },
     "get_accounts_by_ids": {
       "kind": "method",
@@ -249,13 +245,13 @@
       "kind": "method",
       "signature": "(self) -> list[tuple[str, str]]"
     },
-    "get_food_library_food": {
-      "kind": "method",
-      "signature": "(self, food_id)"
-    },
     "get_first_touch_acquisition": {
       "kind": "method",
       "signature": "(self, account_id: str) -> dict[str, str | None] | None"
+    },
+    "get_food_library_food": {
+      "kind": "method",
+      "signature": "(self, food_id)"
     },
     "get_latest_coach_alert_created_at": {
       "kind": "method",
@@ -264,6 +260,10 @@
     "get_linked_sign_in_account_id": {
       "kind": "method",
       "signature": "(self, provider: str, subject: str) -> str | None"
+    },
+    "get_linked_sign_in_email": {
+      "kind": "method",
+      "signature": "(self, account_id: str, provider: str = 'google') -> str | None"
     },
     "get_linked_sign_in_subject": {
       "kind": "method",
@@ -276,6 +276,10 @@
     "get_pending_recovery_email": {
       "kind": "method",
       "signature": "(self, account_id: str) -> str | None"
+    },
+    "get_product_email_consent": {
+      "kind": "method",
+      "signature": "(self, account_id: str) -> tuple[bool, str | None]"
     },
     "get_program_request": {
       "kind": "method",
@@ -373,10 +377,6 @@
       "kind": "method",
       "signature": "(self, *, include_deleted: bool = False) -> list[dict[str, typing.Any]]"
     },
-    "list_product_email_contacts": {
-      "kind": "method",
-      "signature": "(self) -> list[str]"
-    },
     "list_active_assignments_for_coach": {
       "kind": "method",
       "signature": "(self, coach_account_id: str) -> list[dict[str, typing.Any]]"
@@ -412,6 +412,10 @@
     "list_player_check_ins": {
       "kind": "method",
       "signature": "(self, player_account_id: str) -> list[dict[str, typing.Any]]"
+    },
+    "list_product_email_contacts": {
+      "kind": "method",
+      "signature": "(self) -> list[str]"
     },
     "list_program_requests_for_assignment": {
       "kind": "method",
@@ -460,6 +464,14 @@
     "model_usage_rows_for_turn": {
       "kind": "method",
       "signature": "(self, turn_id: str, account_id: str) -> list[dict[str, typing.Any]]"
+    },
+    "off_topic_count": {
+      "kind": "method",
+      "signature": "(self, account_id: str, local_day: str) -> int"
+    },
+    "off_topic_summary": {
+      "kind": "method",
+      "signature": "(self, now: datetime.datetime | None = None) -> list[dict[str, typing.Any]]"
     },
     "open_ledger": {
       "kind": "method",
@@ -517,6 +529,10 @@
       "kind": "method",
       "signature": "(self, account_id: str | None, role: str, model: str, input_tokens: int, output_tokens: int, cost_usd: float, estimated: bool, purpose: str | None = None, created_at: str | None = None, turn_id: str | None = None, cached_input_tokens: int = 0) -> None"
     },
+    "record_off_topic": {
+      "kind": "method",
+      "signature": "(self, account_id: str, local_day: str, variants: int) -> tuple[int, int]"
+    },
     "record_privacy_policy_acceptance": {
       "kind": "method",
       "signature": "(self, account_id: str, version: str, accepted_at: str) -> None"
@@ -565,13 +581,13 @@
       "kind": "method",
       "signature": "(self, assignment_id: str, kind: str, dedupe_key: str, now_iso: str) -> int"
     },
-    "resolve_program_requests_for_publish": {
-      "kind": "method",
-      "signature": "(self, responses: dict[str, str], resolved_by: str, now_iso: str) -> list[str]"
-    },
     "resolve_program_request": {
       "kind": "method",
       "signature": "(self, request_id: str, status: str, response: str | None, resolved_by: str, now_iso: str) -> dict[str, typing.Any]"
+    },
+    "resolve_program_requests_for_publish": {
+      "kind": "method",
+      "signature": "(self, responses: dict[str, str], resolved_by: str, now_iso: str) -> list[str]"
     },
     "revoke_coach_invite": {
       "kind": "method",
@@ -581,13 +597,13 @@
       "kind": "method",
       "signature": "(self, coach_account_id: str, query: str, limit: int | None = 10, equipment_categories: tuple[str, ...] = ()) -> list[dict[str, typing.Any]]"
     },
-    "search_similar_exercises": {
-      "kind": "method",
-      "signature": "(self, query_vector: list[float], limit: int = 5) -> list[dict[str, typing.Any]]"
-    },
     "search_food_library": {
       "kind": "method",
       "signature": "(self, query, usage=None, limit=50)"
+    },
+    "search_similar_exercises": {
+      "kind": "method",
+      "signature": "(self, query_vector: list[float], limit: int = 5) -> list[dict[str, typing.Any]]"
     },
     "set_account_analytics_allowed": {
       "kind": "method",
@@ -601,6 +617,10 @@
       "kind": "method",
       "signature": "(self, account_id: str, email: str) -> None"
     },
+    "set_account_last_seen_at": {
+      "kind": "method",
+      "signature": "(self, account_id: str, day: str, build: int | None = None) -> None"
+    },
     "set_account_tour_seen_version": {
       "kind": "method",
       "signature": "(self, account_id: str, version: int) -> bool"
@@ -609,14 +629,6 @@
       "kind": "method",
       "signature": "(self, account_id: str, release: int) -> bool"
     },
-    "set_product_email_consent": {
-      "kind": "method",
-      "signature": "(self, account_id: str, allowed: bool) -> bool"
-    },
-    "set_account_last_seen_at": {
-      "kind": "method",
-      "signature": "(self, account_id: str, day: str, build: int | None = None) -> None"
-    },
     "set_coach_stall_threshold": {
       "kind": "method",
       "signature": "(self, account_id: str, weeks: int) -> bool"
@@ -624,6 +636,10 @@
     "set_plan": {
       "kind": "method",
       "signature": "(self, account_id: str, capability: str, plan: str, status: str = 'active') -> None"
+    },
+    "set_product_email_consent": {
+      "kind": "method",
+      "signature": "(self, account_id: str, allowed: bool) -> bool"
     },
     "set_program_template_archived": {
       "kind": "method",
