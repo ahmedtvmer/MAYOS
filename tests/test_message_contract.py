@@ -30,7 +30,7 @@ def test_structured_message_codes_match_dart_resolver_and_server_allowlists():
 
     code_prefixes = (
         "coach_alert|http|ai_limit|ai_allowance|chat|google|workout|auth|assignment|"
-        "assignment_notice|program_import|program|program_request|intake|coach|media|recovery|coach_invite|app"
+        "assignment_notice|program_import|program|program_request|intake|coach|media|recovery|coach_invite|app|apple"
     )
     service_codes = set(
         re.findall(rf'"((?:{code_prefixes})\.[^"]+)"', service_source)
@@ -76,6 +76,7 @@ def test_structured_message_codes_match_dart_resolver_and_server_allowlists():
                 "coach.",
                 "media.",
                 "google.",
+                "apple.",
                 "recovery.",
                 "coach_invite.",
             )
