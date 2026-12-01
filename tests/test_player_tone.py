@@ -116,6 +116,24 @@ def test_franco_message_gets_a_franco_reply_language():
     assert "Reply language for this turn: Franco (Egyptian Arabic in Latin letters" in payload[0].content
 
 
+@pytest.mark.parametrize("message,franco", [
+    ("ya basha ana 3ayez a3raf el program", True),
+    ("a3mel kam set lel dahr fel osbo3?", True),
+    ("يسطا انا اتمرنت شيست", False),
+    ("how many sets for chest?", False),
+])
+def test_only_a_franco_turn_ends_with_the_franco_script_line(message, franco):
+    # #931: the Arabic-script Egyptian rules otherwise win and the reply comes back in Arabic script.
+    from agent.player_prompt import FRANCO_SCRIPT_THIS_TURN
+
+    core = build_player_chat_prompt(
+        {"messages": [HumanMessage(content=message)]}, prompt_budget=lambda: 100_000,
+    )[0].content
+
+    assert core.endswith(FRANCO_SCRIPT_THIS_TURN.strip()) is franco
+    assert ("no Arabic-script letters at all" in core) is franco
+
+
 def test_prompt_mirrors_street_words_but_never_insults():
     payload = build_player_chat_prompt(
         {"messages": [HumanMessage(content="يسطا انا اتمرنت شيست")]}, prompt_budget=lambda: 100_000,
