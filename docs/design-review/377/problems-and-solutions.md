@@ -196,6 +196,11 @@ Earlier 1-second idle readings were 1.7% CPU (27 MiB) at 15 ledgers and
   retries when the app reconnects.
 - **Status.** CPU growth addressed by #600. Memory is unaffected by interval
   tuning and remains open in #616.
+- **Memory measured (2026-11-30, #616).** Litestream 0.5.18 on the production
+  server, 2,000 synthetic ledgers: 1,300 MiB on the first run, 680 MiB after a
+  restart, 474 MiB with 1,250 of them stopped, and 280 MiB with only 750 after
+  a restart. The first-snapshot memory is never returned, so a restart halves
+  it; stopping idle ledgers (ADR 099) cuts it further without a restart.
 
 ## Test environment
 
