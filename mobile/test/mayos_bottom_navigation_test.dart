@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mayos_mobile/src/core/theme/mayos_spacing.dart';
 import 'package:mayos_mobile/src/core/theme/mayos_theme.dart';
 import 'package:mayos_mobile/src/core/ui/mayos_bottom_navigation.dart';
 
@@ -47,6 +48,7 @@ Future<void> _pumpBar(
   double width = 360,
   double textScale = 1.0,
   bool disableAnimations = false,
+  double bottomInset = 0,
   ValueChanged<int>? onSelected,
 }) async {
   tester.view.physicalSize = Size(width, 640);
@@ -62,6 +64,8 @@ Future<void> _pumpBar(
           size: Size(width, 640),
           textScaler: TextScaler.linear(textScale),
           disableAnimations: disableAnimations,
+          padding: EdgeInsets.only(bottom: bottomInset),
+          viewPadding: EdgeInsets.only(bottom: bottomInset),
         ),
         child: Directionality(
           textDirection: direction,
@@ -177,5 +181,24 @@ void main() {
     );
     expect(find.text('3'), findsOneWidget);
     expect(find.bySemanticsLabel('Alerts'), findsOneWidget);
+  });
+
+  testWidgets('an iPhone 15 home indicator adds only half its inset under the bar',
+      (WidgetTester tester) async {
+    await _pumpBar(tester, items: _english, index: 0, width: 393, bottomInset: 34);
+    final Rect bar = tester.getRect(find.byType(MayosBottomNavigation));
+    expect(bar.height, MayosLayout.phoneBottomNavigationHeight + 17);
+    expect(bar.bottom, 640);
+    final double labelBottom = tester.getRect(find.text('Home')).bottom;
+    expect(640 - labelBottom, lessThan(30),
+        reason: 'no tall empty strip under the labels');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('without a system inset the bar keeps its own height',
+      (WidgetTester tester) async {
+    await _pumpBar(tester, items: _english, index: 0);
+    final Rect bar = tester.getRect(find.byType(MayosBottomNavigation));
+    expect(bar.height, MayosLayout.phoneBottomNavigationHeight);
   });
 }
