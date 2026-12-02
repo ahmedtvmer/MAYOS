@@ -25,9 +25,11 @@
   }
 
   function skipSignedIn() {
-    // The account-deletion page must stay reachable for signed-in visitors
-    // too: someone may need the public form for another device or account.
-    if (document.body && document.body.dataset.page === 'account-deletion') {
+    // The account-deletion and terms pages must stay reachable for signed-in
+    // visitors too: someone may need the public form for another device or
+    // account, or want to read the terms they accepted.
+    var page = document.body && document.body.dataset.page;
+    if (page === 'account-deletion' || page === 'terms') {
       return false;
     }
     try {
