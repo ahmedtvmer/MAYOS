@@ -80,7 +80,7 @@ def test_register_login_roundtrip(client):
 def test_connection_failure_batch_is_authenticated_bounded_and_route_only(client):
     registration = client.post(
         "/auth/register",
-        json={"trainee_id": "failure-report", "password": "correct-horse-1"},
+        json={"accept_privacy_policy": True, "trainee_id": "failure-report", "password": "correct-horse-1"},
     )
     headers = {"Authorization": f"Bearer {registration.json()['access_token']}"}
     event = {
@@ -178,7 +178,7 @@ def test_connection_failure_upload_is_rate_limited_per_authenticated_account(cli
     client.app.state.db = client.app.state.test_db
     registration = client.post(
         "/auth/register",
-        json={"trainee_id": "failure-rate", "password": "correct-horse-1"},
+        json={"accept_privacy_policy": True, "trainee_id": "failure-rate", "password": "correct-horse-1"},
     )
     headers = {"Authorization": f"Bearer {registration.json()['access_token']}"}
     payload = {
@@ -202,7 +202,7 @@ def test_connection_failure_upload_is_rate_limited_per_authenticated_account(cli
     assert [response.status_code for response in responses] == [202] * 10 + [429]
     other_registration = client.post(
         "/auth/register",
-        json={"trainee_id": "failure-other", "password": "correct-horse-1"},
+        json={"accept_privacy_policy": True, "trainee_id": "failure-other", "password": "correct-horse-1"},
     )
     other_headers = {"Authorization": f"Bearer {other_registration.json()['access_token']}"}
     assert client.post(
@@ -215,7 +215,7 @@ def test_delayed_connection_failures_keep_event_hour_and_survive_flush(client):
 
     registration = client.post(
         "/auth/register",
-        json={"trainee_id": "delayed-report", "password": "correct-horse-1"},
+        json={"accept_privacy_policy": True, "trainee_id": "delayed-report", "password": "correct-horse-1"},
     )
     headers = {"Authorization": f"Bearer {registration.json()['access_token']}"}
     now = datetime.now(UTC)
