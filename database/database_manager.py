@@ -37,6 +37,7 @@ from database.account_deletion import AccountDeletionMixin
 from database.registry.accounts import RegistryAccountsMixin
 from database.registry.linked_sign_ins import RegistryLinkedSignInsMixin
 from database.registry.plans import RegistryPlansMixin
+from database.registry.off_topic import RegistryOffTopicMixin
 from database.registry.recovery import RegistryRecoveryMixin
 from database.registry.coach_invites import RegistryCoachInvitesMixin
 from database.registry.assignments import RegistryAssignmentsMixin
@@ -76,6 +77,7 @@ class DatabaseManager(
     RegistryAccountsMixin,
     RegistryLinkedSignInsMixin,
     RegistryPlansMixin,
+    RegistryOffTopicMixin,
     RegistryRecoveryMixin,
     RegistryCoachInvitesMixin,
     RegistryAssignmentsMixin,

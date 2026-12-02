@@ -5,6 +5,7 @@ without changing the persisted contract.
 """
 
 import asyncio
+import logging
 import json
 import queue
 import threading
@@ -51,6 +52,7 @@ from svc.schemas import (
 )
 from utils.text_scrubber import pipeline_error_response
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/chat", tags=["chat"])
 
 
@@ -296,6 +298,12 @@ def _run_turn(
                         if disconnected.is_set():
                             break
                 reply = state.get("response_content")
+                if state.get("off_topic"):
+                    # Off-topic and paused turns never use the allowance (#950).
+                    try:
+                        db.exempt_turn_model_usage(turn.turn_id, account_id)
+                    except Exception:
+                        logger.exception("Could not exempt an off-topic turn from the allowance")
                 # Persist the reply exactly once, with the metadata feedback
                 # re-derivation needs. Metadata and redaction terms are best
                 # effort: a failure never breaks the turn and never re-persists.
