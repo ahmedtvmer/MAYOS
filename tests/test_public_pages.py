@@ -42,7 +42,6 @@ def api(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("JWT_SECRET", TEST_JWT_SECRET)
     monkeypatch.delenv("MAYOS_CLIENT_IP_HEADER", raising=False)
     monkeypatch.delenv("PRIVACY_CONTACT_EMAIL", raising=False)
-    monkeypatch.delenv("FLY_APP_NAME", raising=False)
     monkeypatch.delenv("LEGACY_PUBLIC_HOST", raising=False)
     monkeypatch.delenv("CANONICAL_PUBLIC_HOST", raising=False)
     limiter._storage.reset()
@@ -74,7 +73,7 @@ def api(tmp_path: Path, monkeypatch):
 
 
 def _register(client: TestClient, username: str = "alice", password: str = "correct-horse-1") -> dict:
-    response = client.post("/auth/register", json={"trainee_id": username, "password": password})
+    response = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": username, "password": password})
     assert response.status_code == 201, response.text
     return response.json()
 
@@ -371,7 +370,10 @@ def test_privacy_page_discloses_coach_access_hosted_ai_and_retention(api):
     assert "deletion record" in body
     # Deletion is offered in-app and at the external URL.
     assert 'href="/account/delete-request"' in body
-    assert "Settings &rarr; Profile &rarr; Delete account" in body or "Settings → Profile → Delete account" in body
+    assert (
+        "Settings &rarr; Linked sign-in &rarr; Danger zone &rarr; Delete account" in body
+        or "Settings → Linked sign-in → Danger zone → Delete account" in body
+    )
     # Analytics: the processor, minimisation, and permanent historical opt-outs.
     assert "PostHog (EU Cloud)" in body
     assert "never contain free text" in body
@@ -436,7 +438,7 @@ def test_privacy_page_style_is_hash_scoped(api):
 def test_policy_source_file_exists_and_every_section_is_served(api):
     """``docs/PRIVACY_POLICY.md`` ships in the image and drives the page.
 
-    The Fly image is built with ``COPY . .`` and does not dockerignore
+    The production image is built with ``COPY . .`` and does not dockerignore
     ``docs/``, so the Markdown master copy is present next to the code; this
     pins both halves of that contract — the file exists, and every section it
     declares is what ``GET /privacy`` renders.
@@ -462,9 +464,9 @@ def test_policy_source_file_exists_and_every_section_is_served(api):
     # wraps across lines and bolds its lead-ins.
     flat = " ".join(source.split()).replace("**", "")
     from service import privacy_policy
-    assert privacy_policy.POLICY_VERSION == "1.13"
-    assert privacy_policy.POLICY_EFFECTIVE_DATE == "2026-11-10"
-    assert "Effective date: 2026-11-10 — Policy version 1.13" in body
+    assert privacy_policy.POLICY_VERSION == "1.18"
+    assert privacy_policy.POLICY_EFFECTIVE_DATE == "2026-12-02"
+    assert "Effective date: 2026-12-02 — Policy version 1.18" in body
     assert "Germany (Contabo)" in flat and "fly.io" not in flat.lower()
     assert "This is the only email sent to you." not in flat
     for phrase in (
@@ -474,11 +476,15 @@ def test_policy_source_file_exists_and_every_section_is_served(api):
         "/account/delete-request",
         "Imported history (existing records only): these records may include the source file name, a snapshot fingerprint, per-table row counts, the opt-in reference, and the import time",
         "MAYOS does not accept new history imports",
+        "The upload is read once to build an import review and is not stored",
         "deleted with your account",
         "last day you used the app",
-        "owner-only admin page",
-        "Recovery-email lookups and owner actions are audited",
-        "never shows your training content or chats",
+        "admin-only page",
+        "Recovery-email lookups and admin actions are audited",
+        "MAYOS can read all of your data",
+        "each time your data is opened, this is recorded in the audit log",
+        "Only authorized MAYOS staff can open this page",
+        "A notice when this policy changes how your data is used",
         "verified Google email",
         "keep a verified Google email as your recovery email",
         "already used as another account's recovery email",
@@ -500,8 +506,40 @@ def test_policy_source_file_exists_and_every_section_is_served(api):
         "never food names, food ids, entry details or Personal food records",
         "Nutrition setup, health-screening answers, target versions, pace proposals, adherence, Water log, Food log entries, Personal foods",
         "copies of your ledger are removed separately; failed cleanup is retried",
+        # Error reporting processor (#750): what Sentry receives and what it
+        # never carries.
+        "Error reporting (Sentry)",
+        "pseudonymous, one-way-hashed account id",
+        "screenshots, view hierarchies and session replays are disabled",
+        # Assistant feedback/reports ship with #748 (in the same release as
+        # this ticket), so the policy describes them in public-document
+        # wording: plain title, present tense, no issue numbers or
+        # "planned / not yet shipped" phrasing. Push tokens (#749) are
+        # deliberately absent: #749 must add that section when push ships.
+        "Assistant reply feedback and reports",
+        "When you vote (👍/👎) on or report an assistant reply",
+        "the reply's message id and text",
+        "the owner's Discord",
+        "the exchange you rated (your message and the assistant's reply)",
+        "never includes your username, recovery email or account id",
+        "Deleting your account removes the feedback and reports",
+        # The landing site's public deletion page is another route to the form.
+        "Delete account",
     ):
         assert phrase in flat, f"missing from {POLICY_PATH.name}: {phrase!r}"
+    # The policy describes only what ships. Push notifications (#749) have no
+    # section yet; the guard keeps ticket numbers and pre-release framing out.
+    for banned in (
+        "#748",
+        "#749",
+        "upcoming release",
+        "not yet shipped",
+        "FCM",
+        "Firebase Cloud Messaging",
+        "push notification",
+    ):
+        assert banned not in flat.lower(), f"leaked into {POLICY_PATH.name}: {banned!r}"
+    assert not re.search(r"\bplanned\b", flat, re.IGNORECASE)
     assert "This is the only email sent to you." not in flat
 
 
@@ -780,7 +818,7 @@ def test_every_other_refusal_spends_one_bcrypt(api, monkeypatch):
 
 
 # --------------------------------------------------------------------------
-# Rate-limit key: one bucket per client, on and off Fly (#43)
+# Rate-limit key: one bucket per client, with and without a trusted proxy header (#43)
 # --------------------------------------------------------------------------
 
 
@@ -798,26 +836,29 @@ def _rate_request(headers: dict | None = None, client=("203.0.113.9", 51000)) ->
     )
 
 
-def test_rate_limit_key_uses_the_socket_address_off_fly(monkeypatch):
-    monkeypatch.delenv("FLY_APP_NAME", raising=False)
-    # A forgeable header must not move the bucket when we are not behind Fly.
+def test_rate_limit_key_uses_the_socket_address_without_a_trusted_header(monkeypatch):
+    monkeypatch.delenv("MAYOS_CLIENT_IP_HEADER", raising=False)
+    # The retired Fly variable no longer makes Fly-Client-IP trusted (#574).
+    monkeypatch.setenv("FLY_APP_NAME", "mayos-api")
+    # A forgeable header must not move the bucket when no proxy header is trusted.
     assert _key(_rate_request(headers={"fly-client-ip": "198.51.100.7"})) == "203.0.113.9"
+    assert _key(_rate_request(headers={"cf-connecting-ip": "198.51.100.7"})) == "203.0.113.9"
     assert _key(_rate_request()) == "203.0.113.9"
 
 
-def test_rate_limit_key_uses_fly_client_ip_on_fly(monkeypatch):
-    monkeypatch.setenv("FLY_APP_NAME", "mayos-api")
-    assert _key(_rate_request(headers={"fly-client-ip": "198.51.100.7"})) == "198.51.100.7"
+def test_rate_limit_key_uses_the_configured_proxy_header(monkeypatch):
+    monkeypatch.setenv("MAYOS_CLIENT_IP_HEADER", "cf-connecting-ip")
+    assert _key(_rate_request(headers={"cf-connecting-ip": "198.51.100.7"})) == "198.51.100.7"
     # Two callers behind one proxy address must not share a bucket.
-    assert _key(_rate_request(headers={"fly-client-ip": "198.51.100.8"})) == "198.51.100.8"
+    assert _key(_rate_request(headers={"cf-connecting-ip": "198.51.100.8"})) == "198.51.100.8"
     # No header (direct connection): fall back to the socket address.
     assert _key(_rate_request()) == "203.0.113.9"
 
 
 def test_rate_limit_key_uses_ip_when_bearer_cannot_be_verified(monkeypatch):
-    monkeypatch.setenv("FLY_APP_NAME", "mayos-api")
+    monkeypatch.setenv("MAYOS_CLIENT_IP_HEADER", "cf-connecting-ip")
     token = "Bearer " + "a" * 40
-    key = _key(_rate_request(headers={"fly-client-ip": "198.51.100.7", "authorization": token}))
+    key = _key(_rate_request(headers={"cf-connecting-ip": "198.51.100.7", "authorization": token}))
     assert key == "198.51.100.7"
 
 
@@ -834,3 +875,17 @@ def test_render_markdown_escapes_html_and_keeps_safe_links():
     assert "<strong>bold</strong>" in rendered
     assert '<a href="/privacy">x</a>' in rendered
     assert "<a href=\"javascript" not in rendered
+
+
+def test_apple_app_site_association_is_served_once_the_team_is_known(api, monkeypatch):
+    """iOS universal links (#922): no file until APPLE_TEAM_ID is set."""
+    client, _db = api
+    monkeypatch.delenv("APPLE_TEAM_ID", raising=False)
+    assert client.get("/.well-known/apple-app-site-association").status_code == 404
+    monkeypatch.setenv("APPLE_TEAM_ID", "TEAM123456")
+    response = client.get("/.well-known/apple-app-site-association", follow_redirects=False)
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/json")
+    details = response.json()["applinks"]["details"][0]
+    assert details["appIDs"] == ["TEAM123456.com.mayos.mayosMobile"]
+    assert [component["/"] for component in details["components"]] == ["/reset-password", "/register"]

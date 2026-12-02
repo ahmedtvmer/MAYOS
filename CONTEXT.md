@@ -161,6 +161,30 @@ Search filters may match one or more Primary muscles; the source row's
 `target_muscle` remains a separate catalog field.
 _Arabic_: العضلة الأساسية
 
+**Lats**:
+The latissimus dorsi, a separate Main muscle group.
+_Arabic_: اللاتس (الظهر العريض)
+
+**Traps**:
+The upper, middle and lower trapezius, including rhomboids and the mid/upper-back region, as one Main muscle group.
+_Arabic_: الترابيس
+
+**Main muscle group**:
+The single volume-counting group credited for a muscle: chest, lats, shoulders,
+rear delts, traps (including rhomboids and mid/upper back), quads, hamstrings,
+glutes, biceps, triceps, calves or core. Upper chest maps to chest; latissimus
+dorsi maps to lats; upper/mid back, rhomboids and trapezius map to traps; front
+and side delts map to shoulders; rear delts stay separate; abs and obliques map
+to core. A generic source label of `back` is ambiguous and receives no credit
+unless a more specific target muscle resolves it. A set can credit several
+distinct groups, but each group receives at most one credit for that exercise.
+
+**Exercise muscle credit**:
+The per-exercise contribution of one working set to a Main muscle group. The
+default is 1 for the Primary muscle's group and 0.5 for each distinct helper
+group. A reviewed exercise override replaces those defaults and applies to all
+Players.
+
 **Primary action**:
 The main joint action curated for an Exercise library row, such as Knee
 Extension or Shoulder Flexion. Search filters match the Primary action only;
@@ -195,7 +219,7 @@ An alternative name a player may search by that resolves to one exercise in the 
 An Exercise library row excluded from Player and Coach search, Replace browse, program generation, and substitution suggestions. Its stable id remains readable in existing Training programs and workout history; when marked as a duplicate, those reads show the kept Exercise's display name.
 
 **Exercise curation file**:
-The MAYOS-owned `data/exercise_curation.csv`, keyed by Exercise library id. It holds reviewed Exercise display names and aliases, with curated fields such as Primary muscle kept beside the source row.
+The MAYOS-owned `data/exercise_curation.csv`, keyed by Exercise library id. It holds reviewed Exercise display names, aliases, Primary muscle values and per-exercise Main muscle credit overrides beside the source row.
 
 **Equipment category**:
 The derived category for an Exercise library row, computed from its Equipment value: Free weight, Machine, Cable, Bodyweight, Band, or Other. It describes the kind of equipment and is separate from Equipment access.
@@ -260,7 +284,10 @@ The recorded reason for a Training program's Split, its day order, and each exer
 _Avoid_: Explanation, reasoning trace
 
 **Test set**:
-The first working set of an exercise in a generated Training program, prescribed at a higher RIR than the following working sets. It counts toward weekly working sets. An exercise with only one set uses the working RIR, and deloads use the deload RIR on every set. This is an internal term, never labelled to the Player.
+Formerly the first working set of an exercise in a generated Training program, prescribed at a higher RIR than the following working sets. New generated programs no longer have one (#823): each exercise is one row of working sets. Older programs keep their stored Test set until regenerated, and load progression still recognizes it by its recorded rule. This is an internal term, never labelled to the Player.
+
+**Effort before a related compound**:
+In a generated Training program, an isolation exercise placed before a later compound that works the same main muscle (leg extension before squat) trains every set at RIR 2, or at its working RIR when that is easier, so it does not take away from the compound.
 
 **Program week**:
 An ordered group of Training program days. A Coach-authored Training program may contain multiple Program weeks; each week has its own ordered days. The Player advances to the next Program week only after committing every day in the current week on the active program version. Calendar dates, missed days, and Schedule pauses do not move the Player between weeks. When a new program version is published, the Player's current `(week_order, day_order)` carries forward and clamps to an existing week/day if edits removed its position. An automatic Training program has one repeating Program week.
@@ -354,7 +381,7 @@ An account's chosen English or Arabic language for the app and MAYOS messages, i
 _Avoid_: Locale (implementation term), app language
 
 **Franco-Arabic**:
-Arabic written in Latin letters and digits, such as "3ayez a8ayar el bench". The assistant does not act on or answer it, and asks the person to write in Arabic or English instead.
+Arabic written in Latin letters and digits, such as "3ayez a8ayar el bench". The assistant recognizes an explicit, fully named exercise-swap request when clinical screening finds no symptoms. Other Franco-Arabic input receives the existing request to write in Arabic or English; clinical Franco-Arabic remains screened before routing.
 _Avoid_: Arabizi, Franco
 
 **Linked sign-in**:
@@ -410,8 +437,15 @@ A scheduled training day that no workout satisfied within its grace period. One 
 A run of consecutive missed expected days, measured over the sequence of expected days. Paused and non-expected days are skipped and neither break nor extend it. It drives coach alerts.
 
 **Weekly streak**:
-A run of consecutive weeks, starting Saturday in the player's timezone, in each of which the player completed at least as many workouts as they had expected training days, or as their program's weekly frequency when they keep no Training schedule. Fully paused weeks neither break nor extend it, and the week in progress never breaks it. It is the player-facing counterpart of the Missed-day streak.
+A run of consecutive weeks, starting Saturday in the player's timezone, in each of which the player completed at least one workout. Fully paused weeks neither break nor extend it, and the week in progress never breaks it. The player's longest streak is kept beside it. A finished week that keeps it earns XP. The Checkpoint review's Consistency part measures expected workouts completed instead (ADR 121).
 _Arabic_: أسابيع الالتزام المتتالية
+
+**XP**:
+Points a player earns for training the way their plan says: completing a planned workout, doing its prescribed sets, keeping effort within its targets, setting personal records, logging Cardio and keeping the Weekly streak. Going heavier or harder earns nothing extra, deload workouts earn full XP, only one workout a day counts, imported history earns none, and XP never decreases (ADR 121).
+
+**Rank**:
+A named level reached by total XP: Rookie, Regular, Committed, Dedicated, Veteran, Elite, Legend. Ranks have no numbers and are never compared between players.
+_Arabic_: الرتبة (مبتدئ، منتظم، ملتزم، مثابر، محترف، نخبة، أسطورة)
 
 **Weekly volume**:
 A player's working sets per muscle group over the last 7 days, each set counting fully toward its exercise's target muscle and partly toward its secondary muscles. Warm-up sets never count.
@@ -499,8 +533,8 @@ A named place in a Player's eating day, such as Breakfast, Lunch, Dinner or Snac
 _Arabic_: وجبة
 
 **Staple food**:
-A food MAYOS curates as a default choice for a meal role, such as eggs or ful for a breakfast protein. Each role has an ordered list; the first one the Player's Food restrictions allow is suggested and the next ones are its swaps. It is the food counterpart of a Staple exercise.
-Optional per-food minimum and maximum grams per meal override the meal generator's per-category defaults (#682).
+A food MAYOS curates as a default choice for a meal role, such as eggs or ful for a breakfast protein. Each role has an ordered list. Meals use curated cooked Food library rows, except raw salad vegetables and fruit. Generation scores a bounded selection of allowed foods and realistic portions across Meal slots against the day's targets: ±2% for calories, ±5% for protein, and ±10% for carbs and fat. It returns the closest day found with a plain gap note when outside those tolerances, without exceeding portion limits; the search can miss a better feasible day (ADR 107). Normal amounts break equal-fit ties before curation order. Foods are also offered as swaps. It is the food counterpart of a Staple exercise.
+Optional per-food minimum and maximum grams per meal override the meal generator's per-category defaults (#682). Counted foods use half or whole curated household portions; without a curated portion they use grams. Coach-authored meals keep the Coach's exact grams (ADR 107).
 _Arabic_: طعام أساسي
 
 **Food restriction**:

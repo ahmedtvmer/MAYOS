@@ -38,6 +38,7 @@ import '../../../core/workout_equipment.dart';
 import '../../../core/workout_storage.dart';
 import '../../../providers.dart';
 import '../../../router.dart';
+import '../exercise/exercise_detail_screen.dart';
 import '../exercise_picker_dialog.dart';
 import 'active_workout_controller.dart';
 import 'draft_sync_service.dart';
@@ -53,6 +54,7 @@ import 'unusual_workout_duration.dart';
 import 'pr_celebration.dart';
 import 'web_workout_committer.dart';
 import '../tour/tour_targets.dart';
+import '../xp/xp_widgets.dart';
 
 // The frozen previous working set and the cell weight format live beside the
 // Active workout (`core/active_workout.dart`); the cell/hint mapping, the
@@ -70,15 +72,24 @@ import '../tour/tour_targets.dart';
 /// can never push the bottom bar (or the keypad) off the screen.
 const double _kMessageSlotMaxHeightFraction = 1 / 3;
 
-/// The logger's shared route for linked exercises and warm-up movements.
-void openLoggerExerciseDetail(
+/// The logger's way into the shared exercise screen for linked exercises and
+/// warm-up movements. A working exercise offers its Alternatives tab, whose
+/// "Swap this exercise" resolves to [ExerciseDetailResult.swap] so the
+/// logger runs its existing Replace exercise flow (#803).
+Future<ExerciseDetailResult?> openLoggerExerciseDetail(
   BuildContext context, {
   required String exerciseId,
   int? dayOrder,
+  bool offerSwap = false,
 }) {
-  final String path = '$exerciseDetailPath/${Uri.encodeComponent(exerciseId)}';
-  context.push(
-    dayOrder == null ? '$path?library=1' : '$path?day=$dayOrder',
+  return openExerciseDetail(
+    context,
+    exerciseId,
+    ExerciseDetailOptions(
+      dayOrder: dayOrder,
+      showProgram: dayOrder != null,
+      offer: offerSwap ? ExerciseDetailOffer.swap : ExerciseDetailOffer.none,
+    ),
   );
 }
 
@@ -208,6 +219,7 @@ class _WorkoutDurationConfirmationState
             child: Text(isArabic ? 'رجوع' : 'Back'),
           ),
           FilledButton(
+            key: const ValueKey<String>('logger.duration.confirm'),
             onPressed: _hours == 0 && _minutes == 0 ||
                     _hours > 24 ||
                     _minutes > 59 ||
@@ -221,6 +233,7 @@ class _WorkoutDurationConfirmationState
         ]
       : <Widget>[
           TextButton(
+            key: const ValueKey<String>('logger.duration.edit'),
             onPressed: () => setState(() => _editing = true),
             child: Text(isArabic ? 'تعديل' : 'Edit'),
           ),
@@ -357,6 +370,10 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen>
   WorkoutSummary? _summary;
   String? _summaryDraftId;
   int? _checkpointNumber;
+
+  /// The saved workout's XP from the commit response (#796); null before a
+  /// save and for a draft that syncs later.
+  WorkoutXp? _workoutXp;
   CheckpointReview? _checkpointReview;
   bool _saving = false;
   bool _finishInFlight = false;
@@ -577,7 +594,7 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen>
         if (!mounted) return;
         setState(() {
           _loading = false;
-          _loadError = _copy.trainingDayUnavailableOffline;
+          _loadError = _copy.trainingDayNotSaved;
           _fromCache = fromCache;
         });
         return;
@@ -1366,6 +1383,7 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen>
   }
 
   Future<void> _save() async {
+    if (_saving) return;
     if (ref.read(webDirectWorkoutCommitEnabledProvider)) {
       await _saveWebWorkout();
       return;
@@ -1483,6 +1501,9 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen>
         }
         _checkpointNumber = reachedCheckpoint ?? _checkpointNumber;
         _checkpointReview = checkpointReview;
+        if (result.status == WebWorkoutCommitStatus.committed) {
+          _workoutXp = WorkoutXp.tryParse(result.response?['xp']);
+        }
         switch (result.status) {
           case WebWorkoutCommitStatus.committed:
             _summaryAction = _SummaryAction.done;
@@ -1614,6 +1635,7 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen>
       _summaryDraftId = null;
       _checkpointNumber = null;
       _checkpointReview = null;
+      _workoutXp = null;
       _error = null;
       _summaryAction = _SummaryAction.save;
     });
@@ -1890,7 +1912,7 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen>
           ),
           if (_fromCache) ...<Widget>[
             const SizedBox(height: MayosSpacing.sm),
-            const _OfflineLoggerNotice(),
+            const _SavedProgramNotice(),
           ],
           if (workout.deload != null) ...<Widget>[
             const SizedBox(height: MayosSpacing.md),
@@ -1921,10 +1943,10 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen>
                 onOpenDetail: workout.warmupMovements[i].exerciseId == null ||
                         workout.warmupMovements[i].exerciseId!.isEmpty
                     ? null
-                    : () => openLoggerExerciseDetail(
+                    : () => unawaited(openLoggerExerciseDetail(
                           context,
                           exerciseId: workout.warmupMovements[i].exerciseId!,
-                        ),
+                        )),
               ),
             MayosSectionHeader(
               key: const ValueKey<String>('logger.exercises.section'),
@@ -2019,11 +2041,11 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen>
               linkedExerciseId.isEmpty ||
               exercise.isCoachExercise
           ? null
-          : () => openLoggerExerciseDetail(
-                context,
-                exerciseId: linkedExerciseId,
-                dayOrder: exercise.unplanned ? null : workout.dayOrder,
-              ),
+          : () => unawaited(_openWorkingExerciseDetail(
+                exerciseIndex,
+                linkedExerciseId,
+                exercise.unplanned ? null : workout.dayOrder,
+              )),
       onRemove: exercise.unplanned && !isReplacement
           ? () => unawaited(_onRemoveExercise(exerciseIndex))
           : null,
@@ -2099,6 +2121,24 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen>
       }
     }
     return null;
+  }
+
+  /// The shared exercise screen for a working exercise; its "Swap this
+  /// exercise" runs the existing Replace exercise flow (#803).
+  Future<void> _openWorkingExerciseDetail(
+    int exerciseIndex,
+    String exerciseId,
+    int? dayOrder,
+  ) async {
+    final ExerciseDetailResult? result = await openLoggerExerciseDetail(
+      context,
+      exerciseId: exerciseId,
+      dayOrder: dayOrder,
+      offerSwap: true,
+    );
+    if (result == ExerciseDetailResult.swap && mounted) {
+      await _onReplaceExercise(exerciseIndex);
+    }
   }
 
   /// **Replace exercise** (#162/#171): pick a catalog entry, persist the
@@ -2656,6 +2696,15 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen>
             _checkpointCelebration(),
             const SizedBox(height: MayosSpacing.md),
           ],
+          if (action == _SummaryAction.done) ...<Widget>[
+            // XP from the commit response; a draft gets its XP when it syncs
+            // (#796).
+            if (_workoutXp case final WorkoutXp xp)
+              WorkoutXpCard(xp: xp)
+            else
+              _MessageLine(xpCopyOf(context).xpAfterSync, danger: false),
+            const SizedBox(height: MayosSpacing.md),
+          ],
           _buildStats(summary),
           if (summary.trainingLines.isNotEmpty) ...<Widget>[
             const SizedBox(height: MayosSpacing.md),
@@ -3024,9 +3073,8 @@ class _MessageLine extends StatelessWidget {
   }
 }
 
-/// The offline banner for the logger, matching the Program tab's treatment.
-class _OfflineLoggerNotice extends StatelessWidget {
-  const _OfflineLoggerNotice();
+class _SavedProgramNotice extends StatelessWidget {
+  const _SavedProgramNotice();
 
   @override
   Widget build(BuildContext context) {
@@ -3043,11 +3091,11 @@ class _OfflineLoggerNotice extends StatelessWidget {
       ),
       child: Row(
         children: <Widget>[
-          Icon(Icons.cloud_off, size: 18, color: c.textSecondary),
+          Icon(Icons.history, size: 18, color: c.textSecondary),
           const SizedBox(width: MayosSpacing.xs),
           Expanded(
             child: Text(
-              workoutCopyOf(context).offlineCachedProgram,
+              workoutCopyOf(context).savedProgramNote,
               style: MayosTypography.of(context).bodySecondary.copyWith(
                 color: c.textSecondary,
               ),

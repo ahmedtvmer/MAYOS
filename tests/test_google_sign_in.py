@@ -107,7 +107,7 @@ def _sign_in_for_ticket(client, id_token: str = "alice-token:Alfred") -> dict:
 def _create_account_with_recovery_email(client, db, username: str, email: str):
     registered = client.post(
         "/auth/register",
-        json={"trainee_id": username, "password": "StrongPass123"},
+        json={"accept_privacy_policy": True, "trainee_id": username, "password": "StrongPass123"},
     )
     assert registered.status_code == 201, registered.text
     updated = client.post(
@@ -155,7 +155,7 @@ def test_first_sign_in_creates_account_only_after_the_username_is_picked(api):
 
     completed = client.post(
         "/auth/google/complete",
-        json={"signup_ticket": ticket, "username": signup["suggested_username"], "display_language": "ar"},
+        json={"accept_privacy_policy": True, "signup_ticket": ticket, "username": signup["suggested_username"], "display_language": "ar"},
     )
     assert completed.status_code == 200, completed.text
     assert completed.json()["trainee_id"] == "alfred"
@@ -187,13 +187,13 @@ def test_google_signup_conflict_keeps_legacy_detail_and_adds_machine_code(api):
     signup = _sign_in_for_ticket(client, "race-token:Race")
     first = client.post(
         "/auth/google/complete",
-        json={"signup_ticket": signup["signup_ticket"], "username": "first-player"},
+        json={"accept_privacy_policy": True, "signup_ticket": signup["signup_ticket"], "username": "first-player"},
     )
     assert first.status_code == 200, first.text
 
     conflict = client.post(
         "/auth/google/complete",
-        json={"signup_ticket": signup["signup_ticket"], "username": "second-player"},
+        json={"accept_privacy_policy": True, "signup_ticket": signup["signup_ticket"], "username": "second-player"},
     )
     assert conflict.status_code == 409
     assert conflict.json()["detail"] == google_service.ALREADY_LINKED
@@ -206,7 +206,7 @@ def test_returning_google_sign_in_goes_straight_in_with_remember_me(api):
     signup = _sign_in_for_ticket(client, "bob-token:Bob")
     completed = client.post(
         "/auth/google/complete",
-        json={"signup_ticket": signup["signup_ticket"], "username": "bob", "display_language": "ar"},
+        json={"accept_privacy_policy": True, "signup_ticket": signup["signup_ticket"], "username": "bob", "display_language": "ar"},
     )
     assert completed.status_code == 200
 
@@ -246,7 +246,7 @@ def test_linking_refuses_account_deleted_before_link_transaction(api, monkeypatc
     _client, db, _verifier = api
     registered = _client.post(
         "/auth/register",
-        json={"trainee_id": "linkrace", "password": "StrongPass123"},
+        json={"accept_privacy_policy": True, "trainee_id": "linkrace", "password": "StrongPass123"},
     )
     assert registered.status_code == 201
     account = db.get_active_account_by_username("linkrace")
@@ -281,7 +281,7 @@ def test_google_sign_in_refreshes_changed_normalized_link_email(api):
     signup = _sign_in_for_ticket(client, "changing-email-token")
     complete = client.post(
         "/auth/google/complete",
-        json={"signup_ticket": signup["signup_ticket"], "username": "changing-email", "id_token": "changing-email-token"},
+        json={"accept_privacy_policy": True, "signup_ticket": signup["signup_ticket"], "username": "changing-email", "id_token": "changing-email-token"},
     )
     assert complete.status_code == 200
     account = db.get_active_account_by_username("changing-email")
@@ -305,7 +305,7 @@ def test_google_sign_in_refreshes_changed_normalized_link_email(api):
 
 def test_product_email_consent_is_opt_in_and_cleared_on_withdrawal(api):
     client, db, _verifier = api
-    registered = client.post("/auth/register", json={"trainee_id": "consent-player", "password": "StrongPass123"})
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "consent-player", "password": "StrongPass123"})
     assert registered.status_code == 201
     headers = _headers(registered.json()["access_token"])
     me = client.get("/auth/me", headers=headers)
@@ -322,7 +322,7 @@ def test_product_email_consent_is_opt_in_and_cleared_on_withdrawal(api):
 
 def test_account_deletion_removes_google_email_and_product_consent(api):
     client, db, _verifier = api
-    registered = client.post("/auth/register", json={"trainee_id": "deletecontact", "password": "StrongPass123"})
+    registered = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "deletecontact", "password": "StrongPass123"})
     assert registered.status_code == 201
     account = db.get_active_account_by_username("deletecontact")
     db.link_sign_in("google", "deletecontact-sub", account["account_id"])
@@ -398,7 +398,7 @@ def test_verified_unused_google_email_is_the_new_verified_recovery_email(api, ca
     assert ticket["id_token_sha256"] == hashlib.sha256(b"verified-unused").hexdigest()
     complete = client.post(
         "/auth/google/complete",
-        json={
+        json={"accept_privacy_policy": True, 
             "signup_ticket": signup["signup_ticket"],
             "username": "new-player",
             "id_token": "verified-unused",
@@ -436,7 +436,7 @@ def test_signup_email_taken_after_sign_in_is_not_saved(api):
     _create_account_with_recovery_email(client, db, "later-owner", google_email)
     complete = client.post(
         "/auth/google/complete",
-        json={
+        json={"accept_privacy_policy": True, 
             "signup_ticket": signup["signup_ticket"],
             "username": "new-player",
             "id_token": "claimed-after-signin",
@@ -471,7 +471,7 @@ def test_email_conflict_hint_keeps_google_email_out_of_recovery_but_stores_link_
 
     complete = client.post(
         "/auth/google/complete",
-        json={
+        json={"accept_privacy_policy": True, 
             "signup_ticket": signup["signup_ticket"],
             "username": "separate-player",
             "id_token": "separate-account",
@@ -508,7 +508,7 @@ def test_google_signup_without_verified_email_keeps_recovery_email_empty(api, em
     signup = _sign_in_for_ticket(client, "no-verified-email")
     complete = client.post(
         "/auth/google/complete",
-        json={
+        json={"accept_privacy_policy": True, 
             "signup_ticket": signup["signup_ticket"],
             "username": "plain-player",
             "id_token": "no-verified-email",
@@ -540,7 +540,7 @@ def test_google_signup_refuses_a_same_subject_token_substitution(api):
     signup = _sign_in_for_ticket(client, "original-token")
     substituted = client.post(
         "/auth/google/complete",
-        json={
+        json={"accept_privacy_policy": True, 
             "signup_ticket": signup["signup_ticket"],
             "username": "token-player",
             "id_token": "replacement-token",
@@ -560,7 +560,7 @@ def test_google_signup_rejects_expired_or_wrong_audience_completion_token(api, b
 
     complete = client.post(
         "/auth/google/complete",
-        json={
+        json={"accept_privacy_policy": True, 
             "signup_ticket": signup["signup_ticket"],
             "username": "invalid-token-player",
             "id_token": bad_id_token,
@@ -584,7 +584,7 @@ def test_google_signup_string_email_verified_does_not_store_email(api):
 
     complete = client.post(
         "/auth/google/complete",
-        json={
+        json={"accept_privacy_policy": True, 
             "signup_ticket": signup["signup_ticket"],
             "username": "string-verified-player",
             "id_token": "string-email-verified",
@@ -611,7 +611,7 @@ def test_google_signup_without_completion_token_keeps_verified_email_empty(api):
 
     complete = client.post(
         "/auth/google/complete",
-        json={"signup_ticket": signup["signup_ticket"], "username": "tokenless-player"},
+        json={"accept_privacy_policy": True, "signup_ticket": signup["signup_ticket"], "username": "tokenless-player"},
     )
 
     assert complete.status_code == 200, complete.text
@@ -627,7 +627,7 @@ def test_google_sign_in_and_connect_do_not_verify_without_boolean_true(api, oper
     client, db, verifier = api
     registered = client.post(
         "/auth/register",
-        json={"trainee_id": f"negative-{operation}", "password": "StrongPass123"},
+        json={"accept_privacy_policy": True, "trainee_id": f"negative-{operation}", "password": "StrongPass123"},
     )
     assert registered.status_code == 201, registered.text
     account = db.get_active_account_by_username(f"negative-{operation}")
@@ -693,7 +693,7 @@ def test_google_signup_rolls_back_account_link_and_recovery_email_after_write_fa
     monkeypatch.setattr(db, "mark_recovery_email_verified_if_matches", fail_after_mark)
     complete = client.post(
         "/auth/google/complete",
-        json={
+        json={"accept_privacy_policy": True, 
             "signup_ticket": signup["signup_ticket"],
             "username": "rollback-player",
             "id_token": "rollback-token",
@@ -724,7 +724,7 @@ def test_google_signup_rejects_an_id_token_for_another_subject(api):
 
     response = client.post(
         "/auth/google/complete",
-        json={
+        json={"accept_privacy_policy": True, 
             "signup_ticket": signup["signup_ticket"],
             "username": "ticket-player",
             "id_token": "different-subject",
@@ -747,7 +747,7 @@ def test_google_sign_in_and_connect_verify_only_a_matching_recovery_email(
     client, db, verifier = api
     registered = client.post(
         "/auth/register",
-        json={"trainee_id": f"google-{operation}", "password": "StrongPass123"},
+        json={"accept_privacy_policy": True, "trainee_id": f"google-{operation}", "password": "StrongPass123"},
     )
     assert registered.status_code == 201, registered.text
     account = db.get_active_account_by_username(f"google-{operation}")
@@ -937,7 +937,7 @@ def test_expired_tampered_and_wrong_audience_tickets_are_refused(api):
     )
 
     for bad in (expired, wrong_audience, missing_exp, tampered, "not-a-jwt"):
-        complete = client.post("/auth/google/complete", json={"signup_ticket": bad, "username": "alice"})
+        complete = client.post("/auth/google/complete", json={"accept_privacy_policy": True, "signup_ticket": bad, "username": "alice"})
         assert complete.status_code == 401, complete.text
         availability = client.get(
             "/auth/username-available",
@@ -964,7 +964,7 @@ def test_signup_ticket_is_never_a_session_token(api):
 def test_session_token_is_not_a_signup_ticket(api):
     client, _, _verifier = api
     session_token = client.post(
-        "/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"}
+        "/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"}
     ).json()["access_token"]
 
     availability = client.get(
@@ -975,7 +975,7 @@ def test_session_token_is_not_a_signup_ticket(api):
     assert availability.status_code == 401
     complete = client.post(
         "/auth/google/complete",
-        json={"signup_ticket": session_token, "username": "bob"},
+        json={"accept_privacy_policy": True, "signup_ticket": session_token, "username": "bob"},
     )
     assert complete.status_code == 401
     assert len(_accounts(client)) == 1
@@ -983,7 +983,7 @@ def test_session_token_is_not_a_signup_ticket(api):
 
 def test_username_available_reports_taken_and_refuses_invalid_input(api):
     client, _, _verifier = api
-    client.post("/auth/register", json={"trainee_id": "taken-name", "password": "correct-horse-1"})
+    client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "taken-name", "password": "correct-horse-1"})
     ticket = _sign_in_for_ticket(client)["signup_ticket"]
 
     taken = client.get(
@@ -1010,7 +1010,7 @@ def test_complete_refuses_invalid_username_with_a_clear_error(api):
     ticket = _sign_in_for_ticket(client)["signup_ticket"]
 
     for invalid in ("ab", "a" * 31, "no spaces", "punct!"):
-        response = client.post("/auth/google/complete", json={"signup_ticket": ticket, "username": invalid})
+        response = client.post("/auth/google/complete", json={"accept_privacy_policy": True, "signup_ticket": ticket, "username": invalid})
         assert response.status_code == 400, (invalid, response.status_code)
         assert "3–30" in response.json()["detail"]
     assert _accounts(client) == []
@@ -1020,7 +1020,7 @@ def test_complete_refuses_invalid_username_with_a_clear_error(api):
     # Only lowercasing is applied; the account is created exactly as picked.
     completed = client.post(
         "/auth/google/complete",
-        json={"signup_ticket": ticket, "username": "MiXeD-Name_2"},
+        json={"accept_privacy_policy": True, "signup_ticket": ticket, "username": "MiXeD-Name_2"},
     )
     assert completed.status_code == 200, completed.text
     assert completed.json()["trainee_id"] == "mixed-name_2"
@@ -1029,10 +1029,10 @@ def test_complete_refuses_invalid_username_with_a_clear_error(api):
 
 def test_taken_username_returns_conflict(api):
     client, db, _verifier = api
-    client.post("/auth/register", json={"trainee_id": "busy", "password": "correct-horse-1"})
+    client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "busy", "password": "correct-horse-1"})
     ticket = _sign_in_for_ticket(client)["signup_ticket"]
 
-    response = client.post("/auth/google/complete", json={"signup_ticket": ticket, "username": "busy"})
+    response = client.post("/auth/google/complete", json={"accept_privacy_policy": True, "signup_ticket": ticket, "username": "busy"})
     assert response.status_code == 409
     # The refused completion created no account and no link.
     assert len(_accounts(client)) == 1
@@ -1066,7 +1066,7 @@ def _account_without_ledger(api, id_token: str, username: str) -> dict:
     ticket = _sign_in_for_ticket(client, id_token)["signup_ticket"]
     # Server-side failures return 502; the TestClient default re-raises them.
     faulty = TestClient(client.app, raise_server_exceptions=False)
-    response = faulty.post("/auth/google/complete", json={"signup_ticket": ticket, "username": username})
+    response = faulty.post("/auth/google/complete", json={"accept_privacy_policy": True, "signup_ticket": ticket, "username": username})
     assert response.status_code == 502, response.text
     account = db.get_active_account_by_username(username)
     assert account is not None
@@ -1084,7 +1084,7 @@ def test_retry_of_complete_self_heals_an_account_whose_ledger_never_materialised
     # session for the already-linked account, creating nothing new.
     retry = client.post(
         "/auth/google/complete",
-        json={"signup_ticket": state["ticket"], "username": "helen"},
+        json={"accept_privacy_policy": True, "signup_ticket": state["ticket"], "username": "helen"},
     )
     assert retry.status_code == 200, retry.text
     assert retry.json()["trainee_id"] == "helen"
@@ -1100,7 +1100,7 @@ def test_retry_of_complete_with_different_username_returns_conflict(api, monkeyp
 
     retry = client.post(
         "/auth/google/complete",
-        json={"signup_ticket": state["ticket"], "username": "different-name"},
+        json={"accept_privacy_policy": True, "signup_ticket": state["ticket"], "username": "different-name"},
     )
 
     assert retry.status_code == 409
@@ -1126,7 +1126,7 @@ def test_next_google_sign_in_self_heals_an_account_whose_ledger_never_materialis
 
 def test_suggestion_is_suffixed_when_taken_and_is_never_stored(api):
     client, db, _verifier = api
-    client.post("/auth/register", json={"trainee_id": "alfred", "password": "correct-horse-1"})
+    client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alfred", "password": "correct-horse-1"})
 
     signup = _sign_in_for_ticket(client, "dave-token:Alfred")
     assert signup["suggested_username"] == "alfred-2"
@@ -1196,7 +1196,7 @@ def test_password_login_for_google_only_account_is_refused(api):
     client, db, _verifier = api
     signup = _sign_in_for_ticket(client, "gina-token:Gina")
     assert client.post(
-        "/auth/google/complete", json={"signup_ticket": signup["signup_ticket"], "username": "gina"}
+        "/auth/google/complete", json={"accept_privacy_policy": True, "signup_ticket": signup["signup_ticket"], "username": "gina"}
     ).status_code == 200
     account = db.get_active_account_by_username("gina")
     assert account is not None
@@ -1265,12 +1265,12 @@ def test_google_endpoints_return_503_when_unconfigured_and_nothing_else_changes(
     ).status_code == 503
     assert client.post(
         "/auth/google/complete",
-        json={"signup_ticket": ticket, "username": "alice"},
+        json={"accept_privacy_policy": True, "signup_ticket": ticket, "username": "alice"},
     ).status_code == 503
     assert _accounts(client) == []
 
     # Everything else keeps working exactly as before.
-    assert client.post("/auth/register", json={"trainee_id": "alice", "password": "correct-horse-1"}).status_code == 201
+    assert client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "alice", "password": "correct-horse-1"}).status_code == 201
     assert client.post("/auth/login", json={"trainee_id": "alice", "password": "correct-horse-1"}).status_code == 200
 
     # Exactly one place decides "unconfigured → 503": the routes' shared gate.

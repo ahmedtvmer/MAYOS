@@ -8,7 +8,22 @@ from datetime import UTC, date, datetime, timedelta
 from difflib import SequenceMatcher
 from typing import Any
 
+from database.ledger.assistant_feedback import (
+    ASSISTANT_FEEDBACK_ROW_DISPOSABLE_PREDICATE,
+)
+
 from agent.chat_markers import is_session_pointer_text
+
+MAX_PLAYER_FACTS = 50
+MAX_PLAYER_FACT_CHARS = 200
+PLAYER_FACT_OFFER_SECONDS = 1800
+
+
+def _clean_player_fact(text: str) -> str:
+    cleaned = " ".join(str(text or "").split())
+    if not cleaned or len(cleaned) > MAX_PLAYER_FACT_CHARS:
+        raise ValueError("A Player fact must be between 1 and 200 characters.")
+    return cleaned
 from core.arabic import normalize_arabic_text
 
 MAX_CHAT_HISTORY_SEARCH_RESULTS = 10
@@ -144,10 +159,133 @@ class LedgerChatMixin:
         )
         self._commit_ledger()
 
+    def set_pending_swap_question(self, question: dict[str, Any], question_text: str) -> None:
+        """Chat asked which exercise a swap means (#858). One pending question
+        at a time: any newer chat question replaces it."""
+        self.conn.execute(
+            "INSERT INTO assistant_goal_weak_point_pending "
+            "(id, muscles_json, offer_id, kind, offer_text, created_at) VALUES (1, ?, ?, 'swap_question', ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET muscles_json = excluded.muscles_json, "
+            "offer_id = excluded.offer_id, kind = excluded.kind, offer_text = excluded.offer_text, "
+            "created_at = excluded.created_at",
+            (json.dumps(question, ensure_ascii=False), str(uuid.uuid4()), question_text,
+             datetime.now(UTC).isoformat()),
+        )
+        self._commit_ledger()
+
+    def get_pending_swap_question(self) -> dict[str, Any] | None:
+        row = self.conn.execute(
+            "SELECT muscles_json, offer_text, created_at FROM assistant_goal_weak_point_pending "
+            "WHERE id = 1 AND kind = 'swap_question'"
+        ).fetchone()
+        if row is None:
+            return None
+        try:
+            created = datetime.fromisoformat(row["created_at"])
+            question = json.loads(row["muscles_json"])
+        except (TypeError, ValueError, json.JSONDecodeError):
+            self.clear_pending_swap_question()
+            return None
+        if (datetime.now(UTC) - created).total_seconds() > 1800 or not isinstance(question, dict):
+            self.clear_pending_swap_question()
+            return None
+        return {**question, "question_text": row["offer_text"]}
+
+    def clear_pending_swap_question(self) -> None:
+        self.conn.execute(
+            "DELETE FROM assistant_goal_weak_point_pending WHERE id = 1 AND kind = 'swap_question'"
+        )
+        self._commit_ledger()
+
+    def _set_pending_rebuild(self, kind: str, rebuild: dict[str, Any], offer_text: str) -> None:
+        """Chat showed a rebuild and waits for yes or no (#867, #861).
+        One pending question at a time: any newer chat question replaces it."""
+        self.conn.execute(
+            "INSERT INTO assistant_goal_weak_point_pending "
+            "(id, muscles_json, offer_id, kind, offer_text, created_at) VALUES (1, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET muscles_json = excluded.muscles_json, "
+            "offer_id = excluded.offer_id, kind = excluded.kind, offer_text = excluded.offer_text, "
+            "created_at = excluded.created_at",
+            (json.dumps(rebuild, ensure_ascii=False), str(uuid.uuid4()), kind, offer_text,
+             datetime.now(UTC).isoformat()),
+        )
+        self._commit_ledger()
+
+    def _get_pending_rebuild(self, kind: str) -> dict[str, Any] | None:
+        row = self.conn.execute(
+            "SELECT muscles_json, offer_text, created_at FROM assistant_goal_weak_point_pending "
+            "WHERE id = 1 AND kind = ?",
+            (kind,),
+        ).fetchone()
+        if row is None:
+            return None
+        try:
+            created = datetime.fromisoformat(row["created_at"])
+            rebuild = json.loads(row["muscles_json"])
+        except (TypeError, ValueError, json.JSONDecodeError):
+            self._clear_pending_rebuild(kind)
+            return None
+        if (datetime.now(UTC) - created).total_seconds() > 1800 or not isinstance(rebuild, dict):
+            self._clear_pending_rebuild(kind)
+            return None
+        return {**rebuild, "offer_text": row["offer_text"]}
+
+    def _clear_pending_rebuild(self, kind: str) -> None:
+        self.conn.execute(
+            "DELETE FROM assistant_goal_weak_point_pending WHERE id = 1 AND kind = ?", (kind,)
+        )
+        self._commit_ledger()
+
+    def set_pending_program_rebuild(self, rebuild: dict[str, Any], offer_text: str) -> None:
+        self._set_pending_rebuild("program_rebuild", rebuild, offer_text)
+
+    def get_pending_program_rebuild(self) -> dict[str, Any] | None:
+        return self._get_pending_rebuild("program_rebuild")
+
+    def update_pending_program_rebuild(self, offer_text: str, program_version: Any) -> None:
+        """A combined reply carries the rebuild offer; keep its text and the
+        program version the offer was shown against (#867)."""
+        row = self.conn.execute(
+            "SELECT muscles_json FROM assistant_goal_weak_point_pending "
+            "WHERE id = 1 AND kind = 'program_rebuild'"
+        ).fetchone()
+        if row is None:
+            return
+        rebuild = {**json.loads(row["muscles_json"]), "program_version": program_version}
+        self.conn.execute(
+            "UPDATE assistant_goal_weak_point_pending SET muscles_json = ?, offer_text = ? "
+            "WHERE id = 1 AND kind = 'program_rebuild'",
+            (json.dumps(rebuild, ensure_ascii=False), offer_text),
+        )
+        self._commit_ledger()
+
+    def clear_pending_program_rebuild(self) -> None:
+        self._clear_pending_rebuild("program_rebuild")
+
+    def set_pending_nutrition_rebuild(self, rebuild: dict[str, Any], offer_text: str) -> None:
+        """Chat showed a Nutrition plan rebuild and waits for yes or no (#861)."""
+        self._set_pending_rebuild("nutrition_rebuild", rebuild, offer_text)
+
+    def get_pending_nutrition_rebuild(self) -> dict[str, Any] | None:
+        return self._get_pending_rebuild("nutrition_rebuild")
+
+    def clear_pending_nutrition_rebuild(self) -> None:
+        self._clear_pending_rebuild("nutrition_rebuild")
+
+    def set_pending_chat_change(self, change: dict[str, Any], offer_text: str) -> None:
+        """Chat offered a Program change and waits for a one-word yes or no (#933)."""
+        self._set_pending_rebuild("chat_change", change, offer_text)
+
+    def get_pending_chat_change(self) -> dict[str, Any] | None:
+        return self._get_pending_rebuild("chat_change")
+
+    def clear_pending_chat_change(self) -> None:
+        self._clear_pending_rebuild("chat_change")
+
     def get_pending_goal_weak_point_suggestion(self) -> dict[str, Any] | None:
         row = self.conn.execute(
             "SELECT muscles_json, offer_id, kind, offer_text, created_at "
-            "FROM assistant_goal_weak_point_pending WHERE id = 1"
+            "FROM assistant_goal_weak_point_pending WHERE id = 1 AND kind NOT IN ('swap_question', 'program_rebuild', 'nutrition_rebuild')"
         ).fetchone()
         if row is None:
             return None
@@ -260,6 +398,133 @@ class LedgerChatMixin:
             return True
         return False
 
+    def list_player_facts(self) -> list[dict[str, Any]]:
+        """Facts the Player confirmed in chat, oldest first (#899)."""
+        rows = self.conn.execute(
+            "SELECT id, text, created_at, updated_at FROM player_facts ORDER BY created_at, id"
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def add_player_fact(self, text: str) -> dict[str, Any] | None:
+        """Saves one confirmed fact; None at the limit of MAX_PLAYER_FACTS."""
+        cleaned = _clean_player_fact(text)
+        now = datetime.now(UTC).isoformat()
+        with self.ledger_transaction():
+            if self.conn.execute("SELECT COUNT(*) FROM player_facts").fetchone()[0] >= MAX_PLAYER_FACTS:
+                return None
+            fact_id = str(uuid.uuid4())
+            self.conn.execute(
+                "INSERT INTO player_facts (id, text, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                (fact_id, cleaned, now, now),
+            )
+        return {"id": fact_id, "text": cleaned, "created_at": now, "updated_at": now}
+
+    def update_player_fact(self, fact_id: str, text: str) -> dict[str, Any] | None:
+        cleaned = _clean_player_fact(text)
+        now = datetime.now(UTC).isoformat()
+        cursor = self.conn.execute(
+            "UPDATE player_facts SET text = ?, updated_at = ? WHERE id = ?", (cleaned, now, fact_id)
+        )
+        if cursor.rowcount != 1:
+            return None
+        row = self.conn.execute(
+            "SELECT id, text, created_at, updated_at FROM player_facts WHERE id = ?", (fact_id,)
+        ).fetchone()
+        self._commit_ledger()
+        return dict(row)
+
+    def delete_player_fact(self, fact_id: str) -> bool:
+        cursor = self.conn.execute("DELETE FROM player_facts WHERE id = ?", (fact_id,))
+        if cursor.rowcount == 1:
+            self._commit_ledger()
+            return True
+        return False
+
+    def set_pending_player_fact(self, text: str) -> str:
+        """Holds one fact offer until the Player answers it; replaces any older offer."""
+        cleaned = _clean_player_fact(text)
+        offer_id = str(uuid.uuid4())
+        self.conn.execute(
+            "INSERT INTO player_fact_pending (id, offer_id, text, shown, created_at) VALUES (1, ?, ?, 0, ?)"
+            " ON CONFLICT(id) DO UPDATE SET offer_id = excluded.offer_id, text = excluded.text,"
+            " shown = 0, created_at = excluded.created_at",
+            (offer_id, cleaned, datetime.now(UTC).isoformat()),
+        )
+        self._commit_ledger()
+        return offer_id
+
+    def mark_pending_player_fact_shown(self, offer_id: str) -> None:
+        self.conn.execute(
+            "UPDATE player_fact_pending SET shown = 1 WHERE id = 1 AND offer_id = ?", (offer_id,)
+        )
+        self._commit_ledger()
+
+    def get_pending_player_fact(self) -> dict[str, Any] | None:
+        """The open fact offer, or None once it is older than PLAYER_FACT_OFFER_SECONDS."""
+        row = self.conn.execute(
+            "SELECT offer_id, text, shown, created_at FROM player_fact_pending WHERE id = 1"
+        ).fetchone()
+        if row is None:
+            return None
+        try:
+            created = datetime.fromisoformat(row["created_at"])
+        except (TypeError, ValueError):
+            created = None
+        if created is None or (datetime.now(UTC) - created).total_seconds() > PLAYER_FACT_OFFER_SECONDS:
+            self.clear_pending_player_fact()
+            return None
+        return {"offer_id": row["offer_id"], "text": row["text"], "shown": bool(row["shown"])}
+
+    def clear_pending_player_fact(self) -> None:
+        self.conn.execute("DELETE FROM player_fact_pending WHERE id = 1")
+        self._commit_ledger()
+
+    _TONE_STATE_COLUMNS = (
+        "dialect", "dialect_candidate", "dialect_count",
+        "register", "register_candidate", "register_count", "quiet_count",
+    )
+
+    def get_player_tone_state(self) -> dict[str, Any]:
+        """The saved tone plus the streak counters (#899); empty when nothing is learned."""
+        row = self.conn.execute(
+            f"SELECT {', '.join(self._TONE_STATE_COLUMNS)} FROM player_tone WHERE id = 1"
+        ).fetchone()
+        if row is None:
+            return {column: (0 if column.endswith("_count") else None) for column in self._TONE_STATE_COLUMNS}
+        return dict(zip(self._TONE_STATE_COLUMNS, tuple(row)))
+
+    def save_player_tone_state(self, state: dict[str, Any]) -> None:
+        values = [
+            int(state.get(column) or 0) if column.endswith("_count") else state.get(column)
+            for column in self._TONE_STATE_COLUMNS
+        ]
+        self.conn.execute(
+            f"INSERT INTO player_tone (id, {', '.join(self._TONE_STATE_COLUMNS)}, updated_at)"
+            f" VALUES (1, {', '.join('?' for _ in self._TONE_STATE_COLUMNS)}, ?)"
+            " ON CONFLICT(id) DO UPDATE SET "
+            + ", ".join(f"{column} = excluded.{column}" for column in self._TONE_STATE_COLUMNS)
+            + ", updated_at = excluded.updated_at",
+            (*values, datetime.now(UTC).isoformat()),
+        )
+        self._commit_ledger()
+
+    def get_player_tone(self) -> dict[str, Any]:
+        state = self.get_player_tone_state()
+        return {"dialect": state["dialect"], "register": state["register"]}
+
+    def set_player_tone(self, dialect: str | None, register: str | None) -> dict[str, Any]:
+        """The Player's own choice in Settings; it resets the streaks."""
+        from agent.player_tone import DIALECTS, REGISTERS
+
+        if dialect not in (None, *DIALECTS) or register not in (None, *REGISTERS):
+            raise ValueError("Unsupported tone")
+        self.save_player_tone_state({"dialect": dialect, "register": register})
+        return self.get_player_tone()
+
+    def clear_player_tone(self) -> None:
+        self.conn.execute("DELETE FROM player_tone WHERE id = 1")
+        self._commit_ledger()
+
     def closest_assistant_preference(self, query: str) -> dict[str, Any] | None:
         preferences = self.list_assistant_preferences()
         if not preferences:
@@ -295,13 +560,27 @@ class LedgerChatMixin:
         self.conn.execute("DELETE FROM assistant_preference_pending WHERE id = 'forget'")
         self._commit_ledger()
 
-    def add_chat_message(self, role: str, content: str) -> str:
+    def add_chat_message(
+        self,
+        role: str,
+        content: str,
+        *,
+        feedback_metadata: dict[str, Any] | None = None,
+    ) -> str:
         msg_id = str(uuid.uuid4())
         created_at = datetime.now(UTC).isoformat()
         with self.ledger_transaction():
             self.conn.execute(
-                "INSERT INTO chat_history (id, role, content, created_at) VALUES (?, ?, ?, ?)",
-                (msg_id, role, content, created_at),
+                "INSERT INTO chat_history "
+                "(id, role, content, created_at, reply_language, assistant_route, assistant_model, "
+                "assistant_prompt_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    msg_id, role, content, created_at,
+                    (feedback_metadata or {}).get("language"),
+                    (feedback_metadata or {}).get("route"),
+                    (feedback_metadata or {}).get("model"),
+                    (feedback_metadata or {}).get("prompt_version"),
+                ),
             )
             search_text = _chat_search_text(role, content)
             if search_text is not None:
@@ -316,10 +595,14 @@ class LedgerChatMixin:
         cursor = self.conn.cursor()
         if limit:
             cursor.execute(
-                "SELECT id, role, content, created_at FROM chat_history ORDER BY created_at DESC LIMIT ?", (limit,)
+                "SELECT id, role, content, created_at, reply_language, assistant_route, assistant_model, "
+                "assistant_prompt_version FROM chat_history ORDER BY created_at DESC LIMIT ?", (limit,)
             )
             return [dict(r) for r in reversed(cursor.fetchall())]
-        cursor.execute("SELECT id, role, content, created_at FROM chat_history ORDER BY created_at ASC")
+        cursor.execute(
+            "SELECT id, role, content, created_at, reply_language, assistant_route, assistant_model, "
+            "assistant_prompt_version FROM chat_history ORDER BY created_at ASC"
+        )
         return [dict(r) for r in cursor.fetchall()]
 
     def search_chat_history(
@@ -347,4 +630,13 @@ class LedgerChatMixin:
             self.conn.execute("DELETE FROM chat_history_fts")
             self.conn.execute("DELETE FROM assistant_preference_pending")
             self.conn.execute("DELETE FROM assistant_goal_weak_point_pending")
+            # A row may go only when nothing on it is still owed — no report
+            # pending AND no 👎 send pending — so Clear chat cascades the
+            # replies while undelivered reports and undelivered 👎 feedback
+            # survive for the owner (#748, #764). The predicate is shared with
+            # the retry cleanup so the two can never drift.
+            self.conn.execute(
+                "DELETE FROM assistant_reply_feedback "
+                f"WHERE {ASSISTANT_FEEDBACK_ROW_DISPOSABLE_PREDICATE}"
+            )
             self._commit_ledger()

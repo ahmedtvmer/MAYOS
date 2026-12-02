@@ -7,6 +7,9 @@ import '../../../core/display_language/food_log_copy.dart';
 import '../../../core/food_log_models.dart';
 import '../../../providers.dart';
 import 'food_nutrient_fields.dart';
+import '../../../core/connectivity_message.dart';
+import '../../../core/display_language/copy_context.dart';
+import '../../../core/ui/mayos_error_text.dart';
 
 class PersonalFoodScreen extends ConsumerStatefulWidget {
   const PersonalFoodScreen({this.initialName = '', super.key});
@@ -74,7 +77,7 @@ class _PersonalFoodScreenState extends ConsumerState<PersonalFoodScreen> {
         Navigator.of(context).pop(food);
       }
     } on ApiException catch (error) {
-      if (mounted) setState(() { _saving = false; _error = error.message; });
+      if (mounted) setState(() { _saving = false; _error = displayCopyOf(context).failureMessage(apiFailureMessage(error)); });
     }
   }
 
@@ -113,7 +116,7 @@ class _PersonalFoodScreenState extends ConsumerState<PersonalFoodScreen> {
           FoodNutrientFields(controllers: _fields, copy: copy,
             onChanged: () => setState(() {}), enabled: !_saving),
           if (!_valid) Text(copy.invalidNutrients),
-          if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          if (_error != null) MayosErrorText(_error!),
           const SizedBox(height: 20),
           FilledButton(onPressed: _saving || !_valid ? null : _save,
             child: Text(_saving ? copy.saving : copy.save)),

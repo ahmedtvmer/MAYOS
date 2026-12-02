@@ -96,10 +96,19 @@ def test_phase1_tier1_explicit_swaps():
         ("substitute pull-ups to lat pulldown", "pull-ups", "lat pulldown"),
         ("switch out seated cable row instead of chest supported row", "seated cable row", "chest supported row"),
     ]
+    catalog_names = {
+        name.casefold()
+        for _, source, target in queries
+        for name in (source, target)
+    }
+    store = MagicMock()
+    store.find_unique_exercise_id_by_exact_name.side_effect = lambda name: (
+        name.casefold() if name.casefold() in catalog_names else None
+    )
 
     for q, expected_src, expected_tgt in queries:
         state = {"messages": [HumanMessage(content=q)]}
-        res = router_node(state)  # type: ignore
+        res = router_node(state, {"configurable": {"store": store}})  # type: ignore
 
         assert res["intent"] == "exercise_substitution", f"Failed intent for: {q}"
         meta = res["intent_metadata"]
@@ -362,6 +371,8 @@ def test_phase2_streaming_generator_qa(fresh_store, monkeypatch):
     }
 
     monkeypatch.setattr("agent.assistant_graph.llm", model)
+    # Sentence-level release on its own; the #802 opening hold has its own tests.
+    monkeypatch.setattr("agent.assistant_graph._TOOL_PREAMBLE_HOLD_CHARS", 0)
     generator = stream_assistant_turn(state, ledger=fresh_store.ledger, store=fresh_store)
     first = next(generator)
     # Complete sentences stream as soon as their boundary is known, so a capped

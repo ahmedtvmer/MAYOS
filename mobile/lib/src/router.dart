@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
 
 import 'core/app_mode.dart';
 import 'core/error_reporting.dart';
 import 'core/api_client.dart';
+import 'core/connectivity.dart';
 import 'core/display_language/assignment_copy.dart';
 import 'core/display_language/catalog.dart';
 import 'core/display_language/controller.dart';
@@ -31,6 +35,7 @@ import 'features/player/auth/reset_password_screen.dart';
 import 'features/player/chat/chat_screen.dart';
 import 'features/player/exercise/exercise_detail_screen.dart';
 import 'features/player/onboarding/onboarding_screen.dart';
+import 'features/player/nutrition/food_swap_requests.dart';
 import 'features/player/onboarding/rest_alert_permission_screen.dart';
 import 'features/player/plan/plan_screen.dart';
 import 'features/player/profile/profile_screen.dart';
@@ -66,11 +71,13 @@ const String settingsPath = '/settings';
 const String recoveryEmailSettingsPath = '/settings/recovery-email';
 const String personalizationPath = '/personalization';
 const String assistantPreferencesPath = '/assistant-preferences';
+const String playerFactsPath = '/player-facts';
 const String lifterPlanPath = '/lifter-plan';
 const String coachPlanPath = '/coach-plan';
 const String profilePath = '/profile';
 const String featureGuidePath = '/feature-guide';
 const String whatsNewPath = '/whats-new';
+const String foodSwapRequestsPath = '/food-swap-requests';
 const String coachPath = '/coach';
 const String coachRosterRoutePath = 'roster';
 const String coachAssignmentRoutePath = ':assignmentId';
@@ -377,6 +384,36 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((ref) {
       if (uri.path == appUpdateRequiredPath) return splashPath;
       final String location =
           uri.hasQuery ? '${uri.path}?${uri.query}' : uri.path;
+      final account = ref.read(authControllerProvider).session?.account;
+      final mode = ref.read(appModeControllerProvider);
+      final carrying = const <String>{splashPath, loginPath, registerPath,
+        googleSignupPath, recoveryEmailPath}.contains(uri.path);
+      final requested = carrying
+          ? _carriedTarget(uri.queryParameters['from']) ?? location : location;
+      final desired = notificationModeFor(requested, account);
+      if (account != null && mode.isResolvedFor(account.accountId) &&
+          desired != null && desired != mode.mode) {
+        // A notification click lands on the other role's destination. The
+        // switch applies synchronously and the mode listener re-runs the
+        // redirect with the switched mode, so this evaluation must not await:
+        // an async redirect turns every route commit into a multi-microtask
+        // chain, and an auth/mode refresh that lands mid-chain re-parses the
+        // stale provider location with the new state — dropping carried deep
+        // links (#127) and racing roster starts in widget tests.
+        unawaited(() async {
+          try {
+            await ref.read(appModeControllerProvider.notifier).setMode(
+              desired, accountId: account.accountId, isCoach: account.isCoach,
+            );
+          } on Object catch (error, stackTrace) {
+            // The mode store already swallows its own storage failures and the
+            // in-memory mode is applied; the next syncAccount or notification
+            // redirect saves it again. Anything reaching here is unexpected,
+            // so report it instead of hiding it (#756).
+            unawaited(Sentry.captureException(error, stackTrace: stackTrace));
+          }
+        }());
+      }
       return redirectFor(ref.read(authControllerProvider), location,
           ref.read(appModeControllerProvider),
           from: uri.queryParameters['from']);
@@ -388,7 +425,7 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: splashPath,
         builder: (BuildContext context, GoRouterState state) =>
-            const SplashScreen(),
+            const SplashScreen(statusBanner: OfflineBannerSlot()),
       ),
       GoRoute(
         path: appUpdateRequiredPath,
@@ -442,7 +479,8 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: homePath,
         builder: (BuildContext context, GoRouterState state) =>
-            _withRecoveryEmailReminder(state, const PlayerShell()),
+            _withRecoveryEmailReminder(
+              state, PlayerShell(pushTab: state.uri.queryParameters['push'])),
       ),
       GoRoute(
         path: settingsPath,
@@ -482,6 +520,18 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((ref) {
                 title: (String languageCode) =>
                     SettingsCopy(languageCode).assistantPreferences,
                 body: const AssistantPreferencesScreen(),
+              ),
+            ),
+      ),
+      GoRoute(
+        path: playerFactsPath,
+        builder: (BuildContext context, GoRouterState state) =>
+            _withRecoveryEmailReminder(
+              state,
+              _localizedPlayerPage(
+                title: (String languageCode) =>
+                    SettingsCopy(languageCode).playerFacts,
+                body: const AssistantPreferencesScreen(facts: true),
               ),
             ),
       ),
@@ -529,6 +579,11 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: whatsNewPath,
         builder: (BuildContext context, GoRouterState state) => const WhatsNewScreen(),
+      ),
+      GoRoute(
+        path: foodSwapRequestsPath,
+        builder: (BuildContext context, GoRouterState state) =>
+            _withRecoveryEmailReminder(state, const FoodSwapRequestsScreen()),
       ),
       GoRoute(
         path: chatPath,
@@ -725,13 +780,25 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((ref) {
               state,
               ExerciseDetailScreen(
                 exerciseId: state.pathParameters['id'] ?? '',
-                dayOrder: int.tryParse(state.uri.queryParameters['day'] ?? ''),
-                showProgram: state.uri.queryParameters['library'] != '1',
-                showHistory: state.uri.queryParameters['coach'] != '1',
-                initialTab: state.uri.queryParameters['tab'] ?? 'overview',
+                options: ExerciseDetailOptions.fromQuery(
+                  state.uri.queryParameters,
+                ),
               ),
             ),
       ),
     ],
   );
 });
+
+/// Only explicit notification destinations can change the account's mode.
+AppMode? notificationModeFor(String location, Account? account) {
+  if (account == null) return null;
+  if (account.isCoach && const <String>{
+    '/coach/alerts?push=coach', '/coach/requests?push=coach',
+  }.contains(location)) return AppMode.coach;
+  if (account.capabilities.player && const <String>{
+    '/home?push=player', '/home?push=program', '/home?push=nutrition',
+    '/player-notifications?push=player', '/food-swap-requests?push=player',
+  }.contains(location)) return AppMode.player;
+  return null;
+}

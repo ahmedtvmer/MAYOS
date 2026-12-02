@@ -3,21 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MAYOS — تمرينك. مدروس.</title>
-  <meta name="description" content="يبني ميوس برنامج تمرينك بالذكاء الاصطناعي حسب هدفك ووقتك والأدوات المتاحة لك. سجّل كل مجموعة وتابع قوتك وهي تزيد.">
+  <title data-copy="page_title" data-en="MAYOS — Your training. Engineered." data-ar="MAYOS — تمرينك. مدروس.">MAYOS — تمرينك. مدروس.</title>
+  <meta name="description" data-copy="page_description" data-en="MAYOS uses AI to build your training program around your goal, schedule and equipment. Log every set and watch your strength grow." data-ar="يبني ميوس برنامج تمرينك بالذكاء الاصطناعي حسب هدفك ووقتك والأدوات المتاحة لك. سجّل كل مجموعة وتابع قوتك وهي تزيد." content="يبني ميوس برنامج تمرينك بالذكاء الاصطناعي حسب هدفك ووقتك والأدوات المتاحة لك. سجّل كل مجموعة وتابع قوتك وهي تزيد.">
   <meta property="og:title" content="MAYOS — Progress. Engineered.">
   <meta property="og:description" content="MAYOS uses AI to build your training program around your goal, schedule and equipment.">
   <meta property="og:type" content="website">
   <meta property="og:image" content="/hero.webp">
-  <meta name="theme-color" content="#070E19">
+  <meta name="theme-color" content="#0D0D0E">
   <link rel="preload" as="image" href="/screen-logger.webp" fetchpriority="high">
   <link rel="preload" as="font" href="/IBMPlexSansArabic-Regular.woff2" type="font/woff2" crossorigin>
   <style>
     @font-face{font-family:MayosWordmark;src:url('/MayosWordmark.woff2') format('woff2');font-weight:600;font-display:swap}
+    @font-face{font-family:BaiJamjuree;src:url('/BaiJamjuree-Bold.woff2') format('woff2');font-weight:700;font-display:swap}
     @font-face{font-family:Inter;src:url('/Inter-Variable.woff2') format('woff2');font-weight:400 800;font-display:swap}
     @font-face{font-family:Arabic;src:url('/IBMPlexSansArabic-Regular.woff2') format('woff2');font-weight:400;font-display:swap}
     @font-face{font-family:Arabic;src:url('/IBMPlexSansArabic-SemiBold.woff2') format('woff2');font-weight:600 800;font-display:swap}
-    :root{color-scheme:dark;--ink:#070E19;--canvas:#0A1422;--surface:#101D2E;--raised:#14243A;--line:#1E3150;--line-hot:rgba(47,107,255,.5);--text:#F3F6FB;--secondary:#A7B6CB;--muted:#6F8199;--accent:#2F6BFF;--accent-hi:#6B95FF;--pressed:#2257DE;--focus:#8FB3FF;--gutter:20px;--wide:1180px}
+    :root{color-scheme:dark;--ink:#0D0D0E;--canvas:#141414;--surface:#1C1C1E;--raised:#252528;--line:#2B2B30;--line-hot:rgba(179,0,27,.6);--text:#F5F5F4;--secondary:#B3B3BA;--muted:#85858E;--accent:#B3001B;--accent-hi:#B3001B;--pressed:#8F0016;--focus:#F5F5F4;--gutter:20px;--wide:1180px}
     *{box-sizing:border-box}
     html{scroll-behavior:smooth;background:var(--ink)}
     body{margin:0;background:var(--ink);color:var(--text);font:400 16px/1.6 Inter,Arabic,system-ui,sans-serif;text-align:start;-webkit-font-smoothing:antialiased}
@@ -27,34 +28,34 @@
     a:focus-visible,button:focus-visible{outline:3px solid var(--focus);outline-offset:3px;border-radius:8px}
     .shell{width:min(100% - 2*var(--gutter),var(--wide));margin-inline:auto}
     .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-    .display{font-family:Inter,Arabic,sans-serif;font-weight:800;letter-spacing:-.03em}
+    .display{font-family:BaiJamjuree,Inter,Arabic,sans-serif;font-weight:700;letter-spacing:-.01em}
     html[lang="ar"] .display{font-family:Arabic,Inter,sans-serif;letter-spacing:0}
 
     /* Navbar */
     .topbar{position:absolute;inset-inline:0;top:0;z-index:5}
     .topbar .shell{height:76px;display:flex;align-items:center;gap:20px}
     .brand{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:44px;text-decoration:none}
-    .brand img{width:32px;height:32px;object-fit:contain;filter:invert(1)}
+    .brand .mark{width:40px;height:24px}
     .brand-word{font:600 11px/1 MayosWordmark,Inter,sans-serif;letter-spacing:.24em;margin-inline-start:.24em}
     .nav-links{display:flex;gap:4px;margin-inline-start:auto}
     .nav-links a{min-height:44px;display:inline-flex;align-items:center;padding-inline:12px;color:var(--secondary);text-decoration:none;font-size:15px;transition:color .15s}
     .nav-links a:hover{color:var(--text)}
     .nav-actions{display:flex;align-items:center;gap:10px}
-    .language{min-height:44px;padding:0 14px;border:1px solid var(--line);background:rgba(16,29,46,.6);color:var(--text);border-radius:10px;cursor:pointer;transition:border-color .15s}
+    .language{min-height:44px;padding:0 14px;border:1px solid var(--line);background:rgba(28,28,30,.6);color:var(--text);border-radius:10px;cursor:pointer;transition:border-color .15s}
     .language:hover{border-color:var(--line-hot)}
     .btn{display:inline-flex;align-items:center;justify-content:center;min-height:50px;padding:0 26px;border-radius:12px;font-weight:600;text-decoration:none;transition:background .15s,transform .15s}
-    .btn-primary{background:var(--accent);color:#fff;box-shadow:0 10px 30px -12px rgba(47,107,255,.9)}
+    .btn-primary{background:var(--accent);color:#fff;box-shadow:0 10px 30px -12px rgba(179,0,27,.9)}
     .btn-primary:hover{background:var(--pressed);transform:translateY(-1px)}
     .btn-small{min-height:44px;padding:0 18px;border-radius:10px}
 
     /* Hero */
     .hero{position:relative;isolation:isolate;overflow:hidden;padding-block:120px 72px}
     /* The splash screen's gym wallpaper: blurred 6px under a 60% black overlay, then the brand glow. */
-    .hero:before{content:"";position:absolute;inset:-12px;z-index:-2;background:#0A1422 url('/hero.webp') center 40%/cover no-repeat;filter:blur(10px) brightness(.8);transform:scale(1.04)}
-    .hero:after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,transparent 60%,var(--ink) 99%),linear-gradient(90deg,rgba(7,14,25,.75),rgba(7,14,25,.2) 55%,transparent),radial-gradient(50% 60% at 68% 38%,rgba(47,107,255,.26),transparent 70%),linear-gradient(180deg,rgba(0,0,0,.62),rgba(0,0,0,.62))}
-    html[dir="rtl"] .hero:after{background:linear-gradient(180deg,transparent 60%,var(--ink) 99%),linear-gradient(270deg,rgba(7,14,25,.75),rgba(7,14,25,.2) 55%,transparent),radial-gradient(50% 60% at 32% 38%,rgba(47,107,255,.26),transparent 70%),linear-gradient(180deg,rgba(0,0,0,.62),rgba(0,0,0,.62))}
+    .hero:before{content:"";position:absolute;inset:-12px;z-index:-2;background:#141414 url('/hero.webp') center 40%/cover no-repeat;filter:blur(10px) brightness(.8);transform:scale(1.04)}
+    .hero:after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,transparent 60%,var(--ink) 99%),linear-gradient(90deg,rgba(13,13,14,.75),rgba(13,13,14,.2) 55%,transparent),radial-gradient(50% 60% at 68% 38%,rgba(179,0,27,.26),transparent 70%),linear-gradient(180deg,rgba(0,0,0,.62),rgba(0,0,0,.62))}
+    html[dir="rtl"] .hero:after{background:linear-gradient(180deg,transparent 60%,var(--ink) 99%),linear-gradient(270deg,rgba(13,13,14,.75),rgba(13,13,14,.2) 55%,transparent),radial-gradient(50% 60% at 32% 38%,rgba(179,0,27,.26),transparent 70%),linear-gradient(180deg,rgba(0,0,0,.62),rgba(0,0,0,.62))}
     .hero-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);align-items:center;gap:48px}
-    .eyebrow{display:inline-flex;align-items:center;gap:8px;margin:0 0 18px;padding:6px 12px;border:1px solid var(--line);border-radius:99px;background:rgba(47,107,255,.08);color:var(--accent-hi);font-weight:600;font-size:14px}
+    .eyebrow{display:inline-flex;align-items:center;gap:8px;margin:0 0 18px;padding:6px 12px;border:1px solid var(--line);border-radius:99px;background:rgba(179,0,27,.08);color:var(--accent-hi);font-weight:600;font-size:14px}
     .eyebrow svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
     h1{margin:0;font-size:clamp(44px,5.6vw,72px);line-height:1.02}
     html[lang="ar"] h1{line-height:1.2}
@@ -65,11 +66,11 @@
     .benefits{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;margin:40px 0 0;padding:24px 0 0;list-style:none;border-block-start:1px solid var(--line)}
     .benefits h2{margin:10px 0 4px;font-size:15px;font-weight:700}
     .benefits p{margin:0;color:var(--secondary);font-size:14px;line-height:1.5}
-    .icon{display:grid;place-items:center;width:40px;height:40px;border-radius:11px;background:rgba(47,107,255,.14);color:var(--accent-hi)}
+    .icon{display:grid;place-items:center;width:40px;height:40px;border-radius:11px;background:rgba(179,0,27,.14);color:var(--accent-hi)}
     .icon svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 
     .phones{position:relative;height:620px}
-    .phone{position:absolute;margin:0;width:285px;padding:8px;border-radius:42px;background:linear-gradient(160deg,#2C3E5A,#0C1626 55%);box-shadow:0 40px 80px -28px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.07) inset}
+    .phone{position:absolute;margin:0;width:285px;padding:8px;border-radius:42px;background:linear-gradient(160deg,#3D3D44,#18181A 55%);box-shadow:0 40px 80px -28px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.07) inset}
     .phone img{width:100%;aspect-ratio:1236/2600;object-fit:cover;object-position:top;border-radius:34px;background:var(--canvas)}
     .phone-front{inset-inline-start:4%;top:0;z-index:2}
     .phone-back{inset-inline-end:2%;top:64px;transform:rotate(3deg);opacity:.96}
@@ -80,8 +81,8 @@
     .section-head{max-width:920px;margin:0 auto 36px;text-align:center}
     .section-head h2{margin:0;font-size:clamp(30px,3.6vw,42px);line-height:1.12}
     .section-head p{margin:12px 0 0;color:var(--secondary);font-size:17px}
-    .card{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);align-items:center;gap:40px;padding:34px 44px;border:1px solid var(--line);border-radius:26px;background:radial-gradient(80% 120% at 100% 0%,rgba(47,107,255,.16),transparent 60%),linear-gradient(180deg,var(--surface),var(--canvas));overflow:hidden;transition:border-color .2s}
-    html[dir="rtl"] .card{background:radial-gradient(80% 120% at 0% 0%,rgba(47,107,255,.16),transparent 60%),linear-gradient(180deg,var(--surface),var(--canvas))}
+    .card{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);align-items:center;gap:40px;padding:34px 44px;border:1px solid var(--line);border-radius:26px;background:radial-gradient(80% 120% at 100% 0%,rgba(179,0,27,.16),transparent 60%),linear-gradient(180deg,var(--surface),var(--canvas));overflow:hidden;transition:border-color .2s}
+    html[dir="rtl"] .card{background:radial-gradient(80% 120% at 0% 0%,rgba(179,0,27,.16),transparent 60%),linear-gradient(180deg,var(--surface),var(--canvas))}
     .card:hover{border-color:var(--line-hot)}
     .card+.card{margin-block-start:20px}
     .card-label{margin:0 0 10px;color:var(--accent-hi);font-weight:600;font-size:14px}
@@ -95,22 +96,22 @@
     .duo .phone{position:relative;width:min(47%,270px);border-radius:34px;padding:7px}
     .duo .phone img{aspect-ratio:600/888;border-radius:27px}
     .duo .phone+.phone{margin-block-start:32px}
-    .desk{margin:0;padding:8px;border:1px solid var(--line);border-radius:18px;background:#0C1626;box-shadow:0 40px 80px -30px rgba(0,0,0,.9)}
+    .desk{margin:0;padding:8px;border:1px solid var(--line);border-radius:18px;background:#18181A;box-shadow:0 40px 80px -30px rgba(0,0,0,.9)}
     .desk img{border-radius:11px;width:100%;aspect-ratio:1300/731}
     .card-coach{grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr)}
     .card-coach .card-media{order:-1}
 
     /* Bottom CTA */
     .cta{padding-block:0 64px}
-    .cta-box{display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap;padding:36px 48px;border:1px solid var(--line);border-radius:26px;background:linear-gradient(100deg,rgba(47,107,255,.24),rgba(16,29,46,.6) 60%)}
-    html[dir="rtl"] .cta-box{background:linear-gradient(260deg,rgba(47,107,255,.24),rgba(16,29,46,.6) 60%)}
+    .cta-box{display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap;padding:36px 48px;border:1px solid var(--line);border-radius:26px;background:linear-gradient(100deg,rgba(179,0,27,.24),rgba(28,28,30,.6) 60%)}
+    html[dir="rtl"] .cta-box{background:linear-gradient(260deg,rgba(179,0,27,.24),rgba(28,28,30,.6) 60%)}
     .cta-box h2{margin:0;font-size:clamp(26px,3vw,36px);line-height:1.15}
     .cta-box p{margin:8px 0 0;color:var(--secondary)}
 
     /* Footer */
     .footer{border-block-start:1px solid var(--line);padding-block:20px 28px;color:var(--muted);font-size:14px}
     .footer .shell{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap}
-    .footer .brand img{width:24px;height:24px}
+    .footer .brand .mark{width:30px;height:18px}
     .footer .brand-word{font-size:9px;color:var(--text)}
     .footer-links{display:flex;align-items:center;gap:4px 20px;flex-wrap:wrap;margin-inline-start:auto}
     .socials{display:flex;gap:10px}
@@ -120,8 +121,8 @@
     .social .stroke{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
     .social .stroke .dot{fill:currentColor;stroke:none}
     .social .fill{fill:currentColor}
-    #privacy-link{min-height:44px;display:inline-flex;align-items:center;color:var(--secondary);text-decoration:none}
-    #privacy-link:hover{color:var(--text)}
+    .footer-link{min-height:44px;display:inline-flex;align-items:center;color:var(--secondary);text-decoration:none}
+    .footer-link:hover{color:var(--text)}
     .copyright{width:100%;margin:4px 0 0}
 
     #coach-contact-en{display:none}
@@ -169,7 +170,7 @@
 <body>
   <header class="topbar">
     <nav class="shell" aria-label="التنقل الرئيسي">
-      <a class="brand" href="/" aria-label="MAYOS"><img src="/mayos-mark.webp" alt=""><span class="brand-word">MAYOS</span></a>
+      <a class="brand" href="/" aria-label="MAYOS"><svg class="mark" viewBox="56 136 400 240" aria-hidden="true"><polyline points="144,176 256,330 368,176" fill="none" stroke="#B3001B" stroke-width="34" stroke-linejoin="miter" stroke-miterlimit="12"/><rect x="108" y="138" width="72" height="236" rx="36" fill="#B3001B"/><rect x="332" y="138" width="72" height="236" rx="36" fill="#B3001B"/><rect x="60" y="192" width="40" height="128" rx="20" fill="#B3001B"/><rect x="412" y="192" width="40" height="128" rx="20" fill="#B3001B"/></svg><span class="brand-word">MAYOS</span></a>
       <div class="nav-links">
         <a href="#lifters" data-copy="nav_lifters" data-en="For lifters" data-ar="للاعبين">للاعبين</a>
         <a href="#coaches" data-copy="nav_coaches" data-en="For coaches" data-ar="للمدربين">للمدربين</a>
@@ -197,8 +198,8 @@
         </div>
 
         <div class="phones">
-          <figure class="phone phone-front"><img src="/screen-logger.webp" width="720" height="1515" data-alt-en="MAYOS workout logger with bench press sets of 80 kg logged" data-alt-ar="شاشة تسجيل التمرين في ميوس مع مجموعات بنش برس بوزن 80 كجم" alt="شاشة تسجيل التمرين في ميوس مع مجموعات بنش برس بوزن 80 كجم"></figure>
-          <figure class="phone phone-back"><img src="/screen-home.webp" width="720" height="1515" data-alt-en="MAYOS home screen with the next session and this week's volume" data-alt-ar="الشاشة الرئيسية في ميوس مع الجلسة القادمة وحجم هذا الأسبوع" alt="الشاشة الرئيسية في ميوس مع الجلسة القادمة وحجم هذا الأسبوع"></figure>
+          <figure class="phone phone-front"><img src="/screen-logger.webp" width="720" height="1515" data-alt-en="MAYOS workout logger with today's sets ready to log" data-alt-ar="شاشة تسجيل التمرين في ميوس مع مجموعات اليوم جاهزة للتسجيل" alt="شاشة تسجيل التمرين في ميوس مع مجموعات اليوم جاهزة للتسجيل"></figure>
+          <figure class="phone phone-back"><img src="/screen-home.webp" width="720" height="1515" data-alt-en="MAYOS home screen with the next session and its exercises" data-alt-ar="الشاشة الرئيسية في ميوس مع الجلسة القادمة وتمارينها" alt="الشاشة الرئيسية في ميوس مع الجلسة القادمة وتمارينها"></figure>
         </div>
       </div>
     </section>
@@ -224,7 +225,7 @@
           </div>
           <div class="card-media duo">
             <figure class="phone"><img src="/screen-program.webp" width="600" height="888" loading="lazy" decoding="async" data-alt-en="MAYOS program screen showing Day 1 exercises" data-alt-ar="شاشة البرنامج في ميوس مع تمارين اليوم الأول" alt="شاشة البرنامج في ميوس مع تمارين اليوم الأول"></figure>
-            <figure class="phone"><img src="/screen-progress.webp" width="600" height="888" loading="lazy" decoding="async" data-alt-en="MAYOS progress screen with an estimated 1RM chart for bench press" data-alt-ar="شاشة التقدّم في ميوس مع رسم الحد الأقصى التقديري للبنش برس" alt="شاشة التقدّم في ميوس مع رسم الحد الأقصى التقديري للبنش برس"></figure>
+            <figure class="phone"><img src="/screen-progress.webp" width="600" height="888" loading="lazy" decoding="async" data-alt-en="MAYOS progress screen with weekly working sets per muscle" data-alt-ar="شاشة التقدّم في ميوس مع المجموعات الأسبوعية لكل عضلة" alt="شاشة التقدّم في ميوس مع المجموعات الأسبوعية لكل عضلة"></figure>
           </div>
         </article>
 
@@ -238,9 +239,9 @@
               <li data-copy="coach_3" data-en="Alerts when a player misses sessions" data-ar="تنبيهات عندما يفوّت اللاعب جلساته"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>تنبيهات عندما يفوّت اللاعب جلساته</li>
               <li data-copy="coach_4" data-en="An AI assistant that drafts programs with you" data-ar="مساعد ذكي يكتب مسودات البرامج معك"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>مساعد ذكي يكتب مسودات البرامج معك</li>
             </ul>
-            <div class="card-actions"><a id="coach-contact-en" class="btn btn-primary btn-small" href="mailto:@@BUSINESS_EMAIL@@?subject=MAYOS%20coach%20request" data-track="landing_coach_contact" data-copy="coach_action" data-en="Request coach access" data-ar="اطلب حساب مدرب">اطلب حساب مدرب</a><a id="coach-contact-ar" class="btn btn-primary btn-small" href="mailto:@@BUSINESS_EMAIL@@?subject=%D8%B7%D9%84%D8%A8%20%D8%A7%D9%86%D8%B6%D9%85%D8%A7%D9%85%20%D9%85%D8%AF%D8%B1%D8%A8%20%D8%A5%D9%84%D9%89%20%D9%85%D9%8A%D9%88%D8%B3" data-track="landing_coach_contact" data-copy="coach_action" data-en="Request coach access" data-ar="اطلب حساب مدرب">اطلب حساب مدرب</a><a class="text-link" data-contact="instagram" href="https://instagram.com/@@INSTAGRAM_HANDLE@@" data-copy="coach_instagram" data-en="or message us on Instagram" data-ar="أو راسلنا على إنستغرام">أو راسلنا على إنستغرام</a></div>
+            <div class="card-actions"><a id="coach-contact-en" class="btn btn-primary btn-small" href="mailto:@@BUSINESS_EMAIL@@?subject=MAYOS%20coach%20request" data-track="landing_coach_contact" data-copy="coach_action" data-en="Request coach access" data-ar="اطلب حساب مدرب">اطلب حساب مدرب</a><a id="coach-contact-ar" class="btn btn-primary btn-small" href="mailto:@@BUSINESS_EMAIL@@?subject=%D8%B7%D9%84%D8%A8%20%D8%A7%D9%86%D8%B6%D9%85%D8%A7%D9%85%20%D9%85%D8%AF%D8%B1%D8%A8%20%D8%A5%D9%84%D9%89%20%D9%85%D9%8A%D9%88%D8%B3" data-track="landing_coach_contact" data-copy="coach_action" data-en="Request coach access" data-ar="اطلب حساب مدرب">اطلب حساب مدرب</a><a class="text-link" data-contact="instagram" href="https://www.instagram.com/@@INSTAGRAM_HANDLE@@" data-copy="coach_instagram" data-en="or message us on Instagram" data-ar="أو راسلنا على إنستغرام">أو راسلنا على إنستغرام</a></div>
           </div>
-          <figure class="card-media desk"><img src="/screen-coach.webp" width="1300" height="731" loading="lazy" decoding="async" data-alt-en="MAYOS coach roster with missed-session flags and a player's overview" data-alt-ar="قائمة لاعبي المدرب في ميوس مع تنبيهات الجلسات الفائتة وملخّص أحد اللاعبين" alt="قائمة لاعبي المدرب في ميوس مع تنبيهات الجلسات الفائتة وملخّص أحد اللاعبين"></figure>
+          <figure class="card-media desk"><img src="/screen-coach.webp" width="1300" height="731" loading="lazy" decoding="async" data-alt-en="MAYOS coach roster with a player's latest session and weekly volume" data-alt-ar="قائمة لاعبي المدرب في ميوس مع آخر جلسة لأحد اللاعبين وحجمه الأسبوعي" alt="قائمة لاعبي المدرب في ميوس مع آخر جلسة لأحد اللاعبين وحجمه الأسبوعي"></figure>
         </article>
       </div>
     </section>
@@ -258,15 +259,17 @@
 
   <footer class="footer">
     <div class="shell">
-      <a class="brand" href="/" aria-label="MAYOS"><img src="/mayos-mark.webp" alt=""><span class="brand-word">MAYOS</span></a>
+      <a class="brand" href="/" aria-label="MAYOS"><svg class="mark" viewBox="56 136 400 240" aria-hidden="true"><polyline points="144,176 256,330 368,176" fill="none" stroke="#B3001B" stroke-width="34" stroke-linejoin="miter" stroke-miterlimit="12"/><rect x="108" y="138" width="72" height="236" rx="36" fill="#B3001B"/><rect x="332" y="138" width="72" height="236" rx="36" fill="#B3001B"/><rect x="60" y="192" width="40" height="128" rx="20" fill="#B3001B"/><rect x="412" y="192" width="40" height="128" rx="20" fill="#B3001B"/></svg><span class="brand-word">MAYOS</span></a>
       <h2 class="sr-only" data-copy="contact_heading" data-en="Contact" data-ar="تواصل معنا">تواصل معنا</h2>
       <div class="footer-links">
         <div class="socials">
           <a class="social" data-contact="email" href="mailto:@@BUSINESS_EMAIL@@" aria-label="Email @@BUSINESS_EMAIL@@" title="@@BUSINESS_EMAIL@@"><svg viewBox="0 0 24 24" aria-hidden="true" class="stroke"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3.5 7l8.5 6 8.5-6"/></svg></a>
-          <a class="social" data-contact="instagram" href="https://instagram.com/@@INSTAGRAM_HANDLE@@" aria-label="Instagram @@@INSTAGRAM_HANDLE@@" title="Instagram @@@INSTAGRAM_HANDLE@@"><svg viewBox="0 0 24 24" aria-hidden="true" class="stroke"><rect x="3" y="3" width="18" height="18" rx="5.5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.4" cy="6.6" r="1.1" class="dot"/></svg></a>
-          <a class="social" data-contact="tiktok" href="https://tiktok.com/@@@TIKTOK_HANDLE@@" aria-label="TikTok @@@TIKTOK_HANDLE@@" title="TikTok @@@TIKTOK_HANDLE@@"><svg viewBox="0 0 24 24" aria-hidden="true" class="fill"><path d="M12.53.02C13.84 0 15.14.01 16.44 0c.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/></svg></a>
+          <a class="social" data-contact="instagram" href="https://www.instagram.com/@@INSTAGRAM_HANDLE@@" aria-label="Instagram @@@INSTAGRAM_HANDLE@@" title="Instagram @@@INSTAGRAM_HANDLE@@"><svg viewBox="0 0 24 24" aria-hidden="true" class="stroke"><rect x="3" y="3" width="18" height="18" rx="5.5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.4" cy="6.6" r="1.1" class="dot"/></svg></a>
+          <a class="social" data-contact="tiktok" href="https://www.tiktok.com/@@@TIKTOK_HANDLE@@" aria-label="TikTok @@@TIKTOK_HANDLE@@" title="TikTok @@@TIKTOK_HANDLE@@"><svg viewBox="0 0 24 24" aria-hidden="true" class="fill"><path d="M12.53.02C13.84 0 15.14.01 16.44 0c.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/></svg></a>
         </div>
-        <a id="privacy-link" href="@@API_BASE_URL@@/privacy" data-copy="privacy" data-en="Privacy policy" data-ar="سياسة الخصوصية">سياسة الخصوصية</a>
+        <a id="privacy-link" class="footer-link" href="@@API_BASE_URL@@/privacy" data-copy="privacy" data-en="Privacy policy" data-ar="سياسة الخصوصية">سياسة الخصوصية</a>
+        <a id="deletion-link" class="footer-link" href="/account-deletion" data-copy="deletion" data-en="Delete account" data-ar="حذف الحساب">حذف الحساب</a>
+        <a id="terms-link" class="footer-link" href="/terms" data-copy="terms" data-en="Terms of Service" data-ar="شروط الاستخدام">شروط الاستخدام</a>
       </div>
       <p class="copyright">© <span id="year">2026</span> MAYOS · ميوس</p>
     </div>

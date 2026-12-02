@@ -8,10 +8,13 @@ import '../../../core/app_failure.dart';
 import '../../../core/connectivity_message.dart';
 import '../../../core/display_language/catalog.dart';
 import '../../../core/models.dart';
+import 'apple_auth_gateway.dart';
 import 'auth_repository.dart';
 import 'google_auth_gateway.dart';
 
 enum AuthStatus { loading, unauthenticated, authenticated }
+
+enum SavedSessionIssue { offline, serviceProblem }
 
 /// The first Google sign-up waiting for its nudge or username choice (#174).
 class PendingGoogleSignup {
@@ -20,12 +23,18 @@ class PendingGoogleSignup {
     required this.suggestedUsername,
     required this.idToken,
     this.existingAccountHint = false,
+    this.provider = 'google',
+    this.nonce,
   });
 
   final String signupTicket;
   final String suggestedUsername;
   final String idToken;
   final bool existingAccountHint;
+
+  /// 'google' or 'apple' (#919); Apple completions also send their nonce.
+  final String provider;
+  final String? nonce;
 }
 
 /// What one "Continue with Google" tap produced (#115).
@@ -154,9 +163,10 @@ const String kGoogleAlreadyLinkedMessage =
 @immutable
 class AuthState {
   const AuthState._(this.status, this.session, this.notice, this.noticeFailure,
-      [this.isOffline = false]);
+      [this.savedSessionIssue]);
 
-  const AuthState.loading() : this._(AuthStatus.loading, null, null, null);
+  const AuthState.loading({SavedSessionIssue? savedSessionIssue})
+      : this._(AuthStatus.loading, null, null, null, savedSessionIssue);
 
   const AuthState.unauthenticated([String? notice])
       : this._(AuthStatus.unauthenticated, null, notice, null);
@@ -167,12 +177,16 @@ class AuthState {
   ) : this._(AuthStatus.unauthenticated, null, notice, noticeFailure);
 
   const AuthState.authenticated(AccountSession session,
-      {String? notice, bool offline = false})
-      : this._(AuthStatus.authenticated, session, notice, null, offline);
+      {String? notice, SavedSessionIssue? savedSessionIssue})
+      : this._(AuthStatus.authenticated, session, notice, null,
+            savedSessionIssue);
 
   final AuthStatus status;
   final AccountSession? session;
-  final bool isOffline;
+  final SavedSessionIssue? savedSessionIssue;
+
+  bool get isShowingSavedData =>
+      status == AuthStatus.authenticated && savedSessionIssue != null;
 
   /// A one-shot message to show on the login screen (for example, after account
   /// deletion). It is not a session: [isAuthenticated] ignores it.
@@ -217,8 +231,10 @@ class AuthController extends StateNotifier<AuthState> {
     this._repository,
     this._events,
     this._accountDeletedEvents,
-    this._google,
-  ) : super(const AuthState.loading()) {
+    this._google, {
+    AppleAuthGateway? apple,
+  })  : _apple = apple ?? const NativeAppleAuthGateway(),
+        super(const AuthState.loading()) {
     _events.addListener(_onUnauthorized);
     _accountDeletedEvents.addListener(_onAccountDeleted);
   }
@@ -227,6 +243,10 @@ class AuthController extends StateNotifier<AuthState> {
   final UnauthorizedEvents _events;
   final AccountDeletedEvents _accountDeletedEvents;
   final GoogleAuthGateway _google;
+  final AppleAuthGateway _apple;
+
+  /// True where the Apple button is offered (iOS).
+  bool get appleSignInAvailable => _apple.isAvailable;
 
   PendingGoogleSignup? _pendingSignup;
   int _displayLanguageRevision = 0;
@@ -241,8 +261,12 @@ class AuthController extends StateNotifier<AuthState> {
     final AccountSession? session = state.session;
     if (session == null) return;
     _needsSessionConfirmation = true;
-    if (!state.isOffline) {
-      state = AuthState.authenticated(session, offline: true);
+    if (state.savedSessionIssue == null) {
+      state = AuthState.authenticated(
+        session,
+        notice: state.notice,
+        savedSessionIssue: SavedSessionIssue.offline,
+      );
     }
     _scheduleRestore();
   }
@@ -287,6 +311,7 @@ class AuthController extends StateNotifier<AuthState> {
     } on ApiException catch (error) {
       if (!mounted || revision != _sessionRevision) return;
       if (_isTransientFailure(error)) {
+        _showSavedSessionIssue(error);
         _scheduleRestore();
       } else {
         _endUnconfirmedSession(error);
@@ -317,7 +342,9 @@ class AuthController extends StateNotifier<AuthState> {
       return session == null;
     } on ApiException catch (error) {
       if (!_isCurrentRestore(revision)) return _isUnauthenticated();
-      if (_isTransientFailure(error)) return _restoreSavedSession(revision);
+      if (_isTransientFailure(error)) {
+        return _restoreSavedSession(revision, error);
+      }
       _endUnconfirmedSession(error);
       return true;
     } on Object {
@@ -343,19 +370,43 @@ class AuthController extends StateNotifier<AuthState> {
         : AuthState.unauthenticated(state.notice);
   }
 
-  Future<bool> _restoreSavedSession(int revision) async {
+  Future<bool> _restoreSavedSession(
+    int revision,
+    ApiException error,
+  ) async {
     if (!_isCurrentRestore(revision)) return _isUnauthenticated();
     final AccountSession? saved = await _repository.savedSession();
     if (!_isCurrentRestore(revision)) return _isUnauthenticated();
     // Older installs without a saved Account stay on splash until online.
     _needsSessionConfirmation = true;
     state = saved == null
-        ? const AuthState.loading()
-        : AuthState.authenticated(saved, offline: true);
+        ? AuthState.loading(savedSessionIssue: _savedSessionIssue(error))
+        : AuthState.authenticated(
+            saved,
+            savedSessionIssue: _savedSessionIssue(error),
+          );
     if (saved != null) _repository.useSavedData();
     _scheduleRestore();
     return false;
   }
+
+  void _showSavedSessionIssue(ApiException error) {
+    final AccountSession? session = state.session;
+    if (session == null) {
+      state = AuthState.loading(savedSessionIssue: _savedSessionIssue(error));
+      return;
+    }
+    state = AuthState.authenticated(
+      session,
+      notice: state.notice,
+      savedSessionIssue: _savedSessionIssue(error),
+    );
+  }
+
+  SavedSessionIssue _savedSessionIssue(ApiException error) =>
+      error.statusCode != null && error.statusCode! >= 500
+          ? SavedSessionIssue.serviceProblem
+          : SavedSessionIssue.offline;
 
   /// The server was not reached, or answered 5xx while restarting (a tunnel
   /// 502 included): the saved session stays. Any other answer is a refusal.
@@ -385,7 +436,9 @@ class AuthController extends StateNotifier<AuthState> {
     state = AuthState.authenticated(
       session,
       notice: notice,
-      offline: _needsSessionConfirmation,
+      savedSessionIssue: _needsSessionConfirmation
+          ? state.savedSessionIssue ?? SavedSessionIssue.offline
+          : null,
     );
     if (!_needsSessionConfirmation) unawaited(_repository.saveSession(session));
   }
@@ -396,6 +449,7 @@ class AuthController extends StateNotifier<AuthState> {
     bool rememberMe = false,
     String? coachInviteCode,
     String displayLanguage = 'en',
+    bool acceptPrivacyPolicy = false,
   }) async {
     await _waitForSessionCleanup();
     _cancelRestore();
@@ -405,6 +459,7 @@ class AuthController extends StateNotifier<AuthState> {
       rememberMe: rememberMe,
       coachInviteCode: coachInviteCode,
       displayLanguage: displayLanguage,
+      acceptPrivacyPolicy: acceptPrivacyPolicy,
     );
     _applySession(session);
   }
@@ -426,6 +481,7 @@ class AuthController extends StateNotifier<AuthState> {
 
   Future<void> logout() async {
     _cancelRestore();
+    await _repository.detachPushDevice();
     final String? accountId = state.session?.account.accountId;
     state = const AuthState.unauthenticated();
     await _repository.logout(accountId: accountId);
@@ -578,6 +634,73 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
+  /// One "Sign in with Apple" tap (#919): the same session-or-picker result
+  /// as Google, sharing the username picker.
+  Future<ContinueWithGoogleResult> continueWithApple() async {
+    final AppleAuthOutcome outcome = await _apple.authenticate();
+    switch (outcome) {
+      case AppleAuthCanceled():
+        return const GoogleSignInDismissed();
+      case AppleAuthFailed(:final message):
+        return GoogleSignInRefused(message);
+      case AppleAuthSuccess():
+        break;
+    }
+    await _waitForSessionCleanup();
+    _cancelRestore();
+    try {
+      final GoogleSignInFlowResult result = await _repository.signInWithApple(
+        idToken: outcome.identityToken,
+        nonce: outcome.rawNonce,
+        givenName: outcome.givenName,
+      );
+      if (result case GoogleAccountReady(:final session)) {
+        _applySession(session);
+        return const GoogleSignInDone();
+      }
+      final GoogleUsernameRequired required = result as GoogleUsernameRequired;
+      _pendingSignup = PendingGoogleSignup(
+        signupTicket: required.signupTicket,
+        suggestedUsername: required.suggestedUsername,
+        idToken: required.idToken,
+        existingAccountHint: required.existingAccountHint,
+        provider: 'apple',
+        nonce: outcome.rawNonce,
+      );
+      return const GoogleSignUpPrompt();
+    } on ApiException catch (error) {
+      return GoogleSignInRefused(error.message, failureMessage: apiFailureMessage(error));
+    }
+  }
+
+  /// Deletion of an Apple-only account: a fresh Apple sign-in is the proof,
+  /// and its authorization code lets the server revoke the token (#919).
+  Future<DeleteWithGoogleResult> deleteAccountWithApple() async {
+    final AppleAuthOutcome outcome = await _apple.authenticate();
+    switch (outcome) {
+      case AppleAuthCanceled():
+        return const DeleteWithGoogleDismissed();
+      case AppleAuthFailed(:final message):
+        return DeleteWithGoogleRefused(message);
+      case AppleAuthSuccess():
+        break;
+    }
+    try {
+      await _repository.deleteAccountWithApple(
+        idToken: outcome.identityToken,
+        nonce: outcome.rawNonce,
+        authorizationCode: outcome.authorizationCode,
+      );
+    } on ApiException catch (error) {
+      final FailureMessage failure = mutationFailureMessage(error);
+      return DeleteWithGoogleRefused(failure.englishText, failureMessage: failure);
+    }
+    _cancelRestore();
+    state = const AuthState.unauthenticated(
+        'Your account was deleted. Create a new account or sign in.');
+    return const DeleteWithGoogleDone();
+  }
+
   /// Live availability for the picker, authorised by the pending ticket.
   Future<bool> googleUsernameAvailable(String username) {
     final PendingGoogleSignup? pending = _pendingSignup;
@@ -593,7 +716,9 @@ class AuthController extends StateNotifier<AuthState> {
 
   /// Picks the username and creates the account behind the pending ticket.
   Future<CompleteGoogleSignupResult> completeGoogleSignup(
-      {required String username, String displayLanguage = 'en'}) async {
+      {required String username,
+      String displayLanguage = 'en',
+      bool acceptPrivacyPolicy = false}) async {
     await _waitForSessionCleanup();
     _cancelRestore();
     final PendingGoogleSignup? pending = _pendingSignup;
@@ -606,6 +731,9 @@ class AuthController extends StateNotifier<AuthState> {
         username: username,
         idToken: pending.idToken,
         displayLanguage: displayLanguage,
+        provider: pending.provider,
+        nonce: pending.nonce,
+        acceptPrivacyPolicy: acceptPrivacyPolicy,
       );
       _pendingSignup = null;
       _applySession(session);

@@ -23,10 +23,12 @@ import '../../../core/ui/mayos_card.dart';
 import '../../../core/ui/mayos_markdown.dart';
 import '../../../core/ui/mayos_scaffold.dart';
 import '../../../core/ui/mayos_text_field.dart';
+import '../../../core/ui/assistant_feedback.dart';
 import '../../../core/ui/first_strong_direction.dart';
 import '../../../core/workout_storage.dart';
 import '../../../providers.dart';
 import '../assignment/program_request_dialog.dart';
+import '../auth/auth_controller.dart';
 import '../tour/tour_targets.dart';
 
 /// Hosted player-assistant chat (#37, ADR 016/036).
@@ -226,6 +228,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   String? _failedContent;
   bool _retryAddsBubble = true;
   final Set<String> _resolvedProgramEditPreviews = <String>{};
+  final Set<String> _revealedReported = <String>{};
   late StateController<bool> _playerChatStreaming;
 
   String? get _accountId =>
@@ -277,9 +280,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     // the screen render (treated as no acceptance and an empty cache).
     bool accepted = false;
     List<ChatMessage> cached = <ChatMessage>[];
+    // Read providers before any await: the screen can be disposed mid-load
+    // (#894), and `ref` must not be used after that.
+    final ChatCacheStore store = _store;
     try {
-      accepted = await _store.readDisclosureAccepted(accountId);
-      cached = await _store.readHistory(accountId);
+      accepted = await store.readDisclosureAccepted(accountId);
+      cached = await store.readHistory(accountId);
     } on Object {
       accepted = false;
       cached = <ChatMessage>[];
@@ -289,27 +295,33 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       _disclosureLoaded = true;
       _messages = cached;
     });
+    if (!mounted) return;
     await _loadHistory();
   }
 
   Future<void> _loadHistory() async {
+    if (!mounted) return;
     final String? accountId = _accountId;
     if (accountId == null) return;
+    // Read providers before any await (#894): the screen can be disposed while
+    // history loads, and `ref` must not be used after that.
+    final ApiClient api = ref.read(apiClientProvider);
+    final ChatCacheStore store = _store;
+    final AuthController auth = ref.read(authControllerProvider.notifier);
     _setStateIfMounted(() {
       _loadingHistory = true;
       _historyFailure = null;
     });
     try {
-      final List<ChatMessage> fresh =
-          await ref.read(apiClientProvider).chatHistory();
-      await _store.writeHistory(accountId, fresh);
+      final List<ChatMessage> fresh = await api.chatHistory();
+      await store.writeHistory(accountId, fresh);
       _setStateIfMounted(() {
         _messages = fresh;
         _offline = false;
         _historyFailure = null;
         _loadingHistory = false;
       });
-      unawaited(ref.read(authControllerProvider.notifier).refreshAccount());
+      unawaited(auth.refreshAccount());
     } on ApiException catch (error) {
       _setStateIfMounted(() {
         _loadingHistory = false;
@@ -317,6 +329,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           // Network failure: keep the cached history and read-only offline.
           _offline = true;
         } else {
+          _offline = false;
           _historyFailure = apiFailureMessage(error);
         }
       });
@@ -408,10 +421,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               :final String responseContent,
               :final bool programUpdated,
               :final bool movementRestrictionsUpdated,
+              :final bool nutritionUpdated,
               :final String outcome,
               :final AiAllowance? lifterAllowance,
               :final ProgramRequestDraft? requestSuggestion,
-              :final Map<String, dynamic>? programEditPreview
+              :final Map<String, dynamic>? programEditPreview,
+              :final AssistantFeedbackContext? feedbackContext
             ):
             if (outcome == 'truncated') {
               finished = true;
@@ -441,6 +456,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                   content: reply,
                   requestSuggestion: requestSuggestion,
                   programEditPreview: programEditPreview,
+                  feedbackContext: feedbackContext,
                 ),
               ];
               _streamingText = null;
@@ -458,6 +474,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
             if (movementRestrictionsUpdated) {
               unawaited(ref.read(activeWorkoutControllerProvider.notifier)
                   .refreshMovementRestrictionAnnotations());
+            }
+            if (nutritionUpdated) {
+              ref.read(playerNutritionRevisionProvider.notifier).state++;
             }
           case ChatError(
               :final String detail,
@@ -749,7 +768,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         ),
     ];
     final bool empty = _messages.isEmpty && _streamingText == null;
-    return CustomScrollView(
+    // Any chat text can be selected and copied, Player and assistant alike (#935).
+    return SelectionArea(
+      key: const Key('chat_selection_area'),
+      child: CustomScrollView(
       slivers: <Widget>[
         if (banners.isNotEmpty)
           SliverToBoxAdapter(
@@ -776,6 +798,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
             ),
           ),
       ],
+      ),
     );
   }
 
@@ -840,6 +863,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     );
   }
 
+  /// The message as the Player reads it: hidden offer markers removed (#935).
+  static String _copyableText(String content) =>
+      content.replaceAll(RegExp(r'<!--[^>]*-->'), '').trim();
+
+
   Widget _assistantReplyContent(ChatMessage message) {
     final ProgramRequestDraft? suggestion = message.requestSuggestion;
     final Map<String, dynamic>? editPreview = message.programEditPreview;
@@ -852,12 +880,34 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       if (found != null) { newestOfferId = found; break; }
     }
     final bool supersededOffer = offerId != null && newestOfferId != offerId;
+    // A fact offer lasts only until the Player's next message (#899).
+    final String? factOfferId =
+        RegExp(r'<!--fact-offer:([0-9a-f-]{36})-->').firstMatch(message.content)?.group(1);
+    final bool factOfferOpen = factOfferId != null &&
+        _messages.isNotEmpty &&
+        _messages.last.id == message.id;
+    // A Program change offer: one tap answers it, until the Player's next message (#933).
+    final String? changeOfferId =
+        RegExp(r'<!--change-offer:([0-9a-f-]{36})-->').firstMatch(message.content)?.group(1);
+    final bool changeOfferOpen = changeOfferId != null &&
+        _messages.isNotEmpty &&
+        _messages.last.id == message.id;
+    final bool reported =
+        message.feedback?.reported == true && !_revealedReported.contains(message.id);
+    if (reported) {
+      return AssistantReportedCard(
+        onShowAnyway: () =>
+            _setStateIfMounted(() => _revealedReported.add(message.id)),
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         MayosMarkdown(
           key: ValueKey<String>(message.id),
           source: message.content,
+          // The chat's SelectionArea selects across paragraphs and messages (#935).
+          selectable: false,
         ),
         if (message.content.contains('Should I keep these out of your program?') ||
             message.content.contains('هل أستبعد هذه الحركات من برنامجك؟')) ...<Widget>[
@@ -872,6 +922,36 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               key: const Key('chat_decline_movement_restrictions'),
               onPressed: _sending || supersededOffer || offerId == null ? null : () => _sendContent('no $offerId'),
               child: Text(_chatCopy(context).isArabic ? 'لا' : 'No'),
+            ),
+          ]),
+        ],
+        if (factOfferId != null) ...<Widget>[
+          const SizedBox(height: MayosSpacing.xs),
+          Wrap(spacing: MayosSpacing.xs, children: <Widget>[
+            OutlinedButton(
+              key: const Key('chat_confirm_player_fact'),
+              onPressed: _sending || !factOfferOpen ? null : () => _sendContent('yes $factOfferId'),
+              child: Text(_chatCopy(context).isArabic ? 'أيوه، افتكرها' : 'Yes, remember it'),
+            ),
+            TextButton(
+              key: const Key('chat_decline_player_fact'),
+              onPressed: _sending || !factOfferOpen ? null : () => _sendContent('no $factOfferId'),
+              child: Text(_chatCopy(context).isArabic ? 'لأ' : 'No'),
+            ),
+          ]),
+        ],
+        if (changeOfferId != null) ...<Widget>[
+          const SizedBox(height: MayosSpacing.xs),
+          Wrap(spacing: MayosSpacing.xs, children: <Widget>[
+            FilledButton(
+              key: const Key('chat_confirm_change'),
+              onPressed: _sending || !changeOfferOpen ? null : () => _sendContent('yes $changeOfferId'),
+              child: Text(_chatCopy(context).isArabic ? 'آه، نفّذ' : 'Yes, do it'),
+            ),
+            OutlinedButton(
+              key: const Key('chat_decline_change'),
+              onPressed: _sending || !changeOfferOpen ? null : () => _sendContent('no $changeOfferId'),
+              child: Text(_chatCopy(context).isArabic ? 'لأ' : 'No'),
             ),
           ]),
         ],
@@ -894,7 +974,100 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
             onDecision: (bool confirm, List<String> selected) =>
                 _decideProgramEdit(editPreview, confirm, selected),
           ),
+        if (message.feedback != null || message.feedbackContext != null)
+          TourTarget(
+            id: 'assistant_feedback_vote_buttons',
+            child: AssistantFeedbackBar(
+              replyText: _copyableText(message.content),
+              vote: message.feedback?.vote,
+              onVote: (String? vote,
+                      {List<String> reasons = const <String>[], String? note}) =>
+                  _voteOnReply(message, vote, reasons: reasons, note: note),
+              onReport: (List<String> reasons, String? note) =>
+                  _reportReply(message, reasons, note),
+            ),
+          ),
       ],
+    );
+  }
+
+  /// Applies one feedback state to a stored message and re-caches the history,
+  /// so a restart restores the vote/report bar exactly as left.
+  void _applyFeedbackState(String messageId, ChatFeedbackState feedback) {
+    _setStateIfMounted(() {
+      _messages = <ChatMessage>[
+        for (final ChatMessage item in _messages)
+          if (item.id == messageId) item.copyWith(feedback: feedback) else item,
+      ];
+    });
+    final String? accountId = _accountId;
+    if (accountId != null) {
+      unawaited(_store.writeHistory(accountId, _messages));
+    }
+  }
+
+  Future<void> _voteOnReply(
+    ChatMessage message,
+    String? vote, {
+    List<String> reasons = const <String>[],
+    String? note,
+  }) async {
+    try {
+      await ref.read(apiClientProvider).voteChatFeedback(
+            context: message.feedbackContext,
+            messageId: message.feedbackContext == null ? message.id : null,
+            vote: vote,
+            reasons: reasons,
+            note: note,
+          );
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(
+          displayCopyOf(context).failureMessage(apiFailureMessage(error)),
+        ),
+      ));
+      return;
+    }
+    _applyFeedbackState(
+      message.id,
+      ChatFeedbackState(
+        feedbackId: message.feedback?.feedbackId ?? message.id,
+        vote: vote,
+        reported: message.feedback?.reported ?? false,
+      ),
+    );
+  }
+
+  Future<void> _reportReply(ChatMessage message, List<String> reasons, String? note) async {
+    try {
+      await ref.read(apiClientProvider).reportChatFeedback(
+            context: message.feedbackContext,
+            messageId: message.feedbackContext == null ? message.id : null,
+            reasons: reasons,
+            note: note,
+          );
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(
+          displayCopyOf(context).failureMessage(apiFailureMessage(error)),
+        ),
+      ));
+      return;
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      key: const Key('chat_report_sent'),
+      content: Text(displayCopyOf(context).assistantFeedbackReportSent),
+    ));
+    _applyFeedbackState(
+      message.id,
+      ChatFeedbackState(
+        feedbackId: message.feedback?.feedbackId ?? message.id,
+        vote: message.feedback?.vote,
+        reported: true,
+      ),
     );
   }
 
@@ -985,67 +1158,89 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     final String? helperText =
         helperLines.isEmpty ? null : helperLines.join('\n');
     final MayosThemeExtension c = MayosTheme.of(context);
+    // The "Rate assistant replies" spotlight targets the vote bar, which only
+    // exists under an assistant reply. With no rateable reply yet (an empty
+    // chat), the composer carries the same TourTarget id so Show me still
+    // lands here — where the first rated reply's bar will appear.
+    final bool hasRateableReply = _messages.any(
+      (ChatMessage message) =>
+          message.role == 'assistant' &&
+          !message.isDebriefPointer &&
+          (message.feedback != null || message.feedbackContext != null),
+    );
+    final Widget composerRow = Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: <Widget>[
+        Expanded(
+          child: TourTarget(
+            id: 'whats_new_assistant_why',
+            child: MayosTextField(
+              fieldKey: const Key('chat_composer'),
+              controller: _controller,
+              enabled: _composerEnabled,
+              minLines: 1,
+              maxLines: 4,
+              maxLength: chatMessageMaxChars,
+              maxLengthEnforcement: MaxLengthEnforcement.enforced,
+              inputFormatters: const <TextInputFormatter>[
+                ChatMessageCodePointLengthFormatter(),
+              ],
+              hideCounter: true,
+              textInputAction: TextInputAction.newline,
+              hint: _offline ? copy.offline : copy.messageAssistant,
+              helperText: helperText,
+              onChanged: (_) => _setStateIfMounted(() {}),
+              onSubmitted: (_) => _send(),
+            ),
+          ),
+        ),
+        const SizedBox(width: MayosSpacing.xs),
+        Semantics(
+          label: copy.send,
+          button: true,
+          child: IconButton.filled(
+            key: const Key('chat_send'),
+            tooltip: copy.send,
+            style: IconButton.styleFrom(
+              backgroundColor: c.accent,
+              foregroundColor: c.onAccent,
+              disabledBackgroundColor: c.surfaceSunken,
+              disabledForegroundColor: c.textDisabled,
+              minimumSize: const Size(kMayosMinTapTarget, kMayosMinTapTarget),
+            ),
+            onPressed: _composerEnabled ? _send : null,
+            icon: _sending
+                ? SizedBox(
+                    height: 18,
+                    width: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: c.onAccent,
+                    ),
+                  )
+                : const Icon(Icons.send),
+          ),
+        ),
+      ],
+    );
     return SafeArea(
       key: const Key('chat_composer_bar'),
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(MayosSpacing.sm, MayosSpacing.xxs,
             MayosSpacing.sm, MayosSpacing.xs),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: <Widget>[
-            Expanded(
-              child: TourTarget(
-                id: 'whats_new_assistant_why',
-                child: MayosTextField(
-                  fieldKey: const Key('chat_composer'),
-                  controller: _controller,
-                  enabled: _composerEnabled,
-                  minLines: 1,
-                  maxLines: 4,
-                  maxLength: chatMessageMaxChars,
-                  maxLengthEnforcement: MaxLengthEnforcement.enforced,
-                  inputFormatters: const <TextInputFormatter>[
-                    ChatMessageCodePointLengthFormatter(),
-                  ],
-                  hideCounter: true,
-                  textInputAction: TextInputAction.newline,
-                  hint: _offline ? copy.offline : copy.messageAssistant,
-                  helperText: helperText,
-                  onChanged: (_) => _setStateIfMounted(() {}),
-                  onSubmitted: (_) => _send(),
-                ),
-              ),
-            ),
-            const SizedBox(width: MayosSpacing.xs),
-            Semantics(
-              label: copy.send,
-              button: true,
-              child: IconButton.filled(
-                key: const Key('chat_send'),
-                tooltip: copy.send,
-                style: IconButton.styleFrom(
-                  backgroundColor: c.accent,
-                  foregroundColor: c.onAccent,
-                  disabledBackgroundColor: c.surfaceSunken,
-                  disabledForegroundColor: c.textDisabled,
-                  minimumSize:
-                      const Size(kMayosMinTapTarget, kMayosMinTapTarget),
-                ),
-                onPressed: _composerEnabled ? _send : null,
-                icon: _sending
-                    ? SizedBox(
-                        height: 18,
-                        width: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: c.onAccent,
-                        ),
-                      )
-                    : const Icon(Icons.send),
-              ),
-            ),
-          ],
+        // One TourTarget whose id switches (TourTarget unregisters the old id
+        // and registers the new one in didUpdateWidget, keeping this subtree
+        // mounted): while no rateable reply exists it carries the feedback
+        // entry's target id so Show me lands here; once a reply's vote bar
+        // exists, the bar takes the id over and the composer falls back to a
+        // stable unused id — so the composer never remounts and never loses
+        // focus or text when the first rateable reply arrives (#748).
+        child: TourTarget(
+          id: hasRateableReply
+              ? 'chat_composer'
+              : 'assistant_feedback_vote_buttons',
+          child: composerRow,
         ),
       ),
     );
@@ -1095,7 +1290,8 @@ class _DebriefCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: MayosSpacing.xs),
       child: MayosCard(
         key: const Key('chat_debrief'),
-        color: c.accentSubtle,
+        color: c.surfaceElevated,
+        borderColor: c.selectedBorder,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[

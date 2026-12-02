@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -24,6 +26,7 @@ import '../../../core/weight_limits.dart';
 import '../../../providers.dart';
 import '../tour/tour_targets.dart';
 import '../../../router.dart';
+import '../exercise/exercise_detail_screen.dart';
 import 'progress_chart.dart';
 
 /// The player Progress tab (#48).
@@ -47,7 +50,7 @@ class ProgressTab extends ConsumerStatefulWidget {
 class _ProgressTabState extends ConsumerState<ProgressTab>
     with RefetchOnReconnect<ProgressTab> {
   @override
-  Future<void> refreshAfterReconnect() => _load();
+  Future<void> refreshAfterReconnect() => _load(quiet: true);
 
   static const List<int> _volumePeriods = <int>[7, 28, 90];
 
@@ -98,6 +101,10 @@ class _ProgressTabState extends ConsumerState<ProgressTab>
       final List<CheckpointReviewListItem> reviews =
           await ref.read(apiClientProvider).checkpointReviews();
       if (!mounted) return;
+      ref.read(pendingCheckpointReviewProvider.notifier).state = reviews
+          .where((CheckpointReviewListItem review) => !review.opened)
+          .map((CheckpointReviewListItem review) => review.checkpoint)
+          .firstOrNull;
       setState(() {
         _checkpointReviews = reviews;
         _checkpointLoading = false;
@@ -111,19 +118,24 @@ class _ProgressTabState extends ConsumerState<ProgressTab>
     }
   }
 
-  Future<void> _load() async {
+  /// [quiet] refreshes loaded progress in place, without the spinner (#894).
+  Future<void> _load({bool quiet = false}) async {
     setState(() {
-      _loading = true;
+      _loading = !quiet || _exercises.isEmpty;
       _loadError = null;
       _notice = null;
     });
+    // Read providers before any await: the tab can close while this loads, and
+    // `ref` must not be used after that (Sentry MAYOS-APP-1, build +5).
+    final ApiClient api = ref.read(apiClientProvider);
     await Future.wait<void>(<Future<void>>[
       _loadCheckpoints(),
       _loadWeightTrend(),
     ]);
+    if (!mounted) return;
     final List<LoggedExercise> exercises;
     try {
-      exercises = await ref.read(apiClientProvider).loggedExercises();
+      exercises = await api.loggedExercises();
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -668,8 +680,13 @@ class _StrengthSection extends StatelessWidget {
             icon: Icons.arrow_forward,
             variant: MayosButtonVariant.secondary,
             expand: false,
-            onPressed: () =>
-                context.push('$exerciseDetailPath/$selectedId?tab=history'),
+            onPressed: selectedId == null
+                ? null
+                : () => unawaited(openExerciseDetail(
+                      context,
+                      selectedId!,
+                      const ExerciseDetailOptions(initialTab: 'history'),
+                    )),
           ),
         ],
       ],

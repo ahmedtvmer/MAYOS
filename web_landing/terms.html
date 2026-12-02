@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-copy="page_title" data-en="MAYOS Terms of Service" data-ar="شروط استخدام ميوس">شروط استخدام ميوس</title>
+  <meta name="description" data-copy="page_description" data-en="The terms for using MAYOS, the training app." data-ar="شروط استخدام ميوس، تطبيق التدريب.">
+  <meta name="theme-color" content="#0D0D0E">
+  <link rel="preload" as="font" href="/IBMPlexSansArabic-Regular.woff2" type="font/woff2" crossorigin>
+  <style>
+    @font-face{font-family:BaiJamjuree;src:url('/BaiJamjuree-Bold.woff2') format('woff2');font-weight:700;font-display:swap}
+    @font-face{font-family:Inter;src:url('/Inter-Variable.woff2') format('woff2');font-weight:400 800;font-display:swap}
+    @font-face{font-family:Arabic;src:url('/IBMPlexSansArabic-Regular.woff2') format('woff2');font-weight:400;font-display:swap}
+    @font-face{font-family:Arabic;src:url('/IBMPlexSansArabic-SemiBold.woff2') format('woff2');font-weight:600 800;font-display:swap}
+    :root{color-scheme:dark;--ink:#0D0D0E;--canvas:#141414;--surface:#1C1C1E;--raised:#252528;--line:#2B2B30;--line-hot:rgba(179,0,27,.6);--text:#F5F5F4;--secondary:#B3B3BA;--muted:#85858E;--accent:#B3001B;--accent-hi:#B3001B;--pressed:#8F0016;--focus:#F5F5F4;--gutter:20px;--wide:760px}
+    *{box-sizing:border-box}
+    html{background:var(--ink)}
+    body{margin:0;background:var(--ink);color:var(--text);font:400 16px/1.6 Inter,Arabic,system-ui,sans-serif;text-align:start;-webkit-font-smoothing:antialiased}
+    html[lang="ar"] body{font-family:Arabic,Inter,system-ui,sans-serif}
+    img{display:block;max-width:100%}
+    a,button{font:inherit;color:inherit}
+    a:focus-visible,button:focus-visible{outline:3px solid var(--focus);outline-offset:3px;border-radius:8px}
+    .shell{width:min(100% - 2*var(--gutter),var(--wide));margin-inline:auto}
+    .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+    .display{font-family:BaiJamjuree,Inter,Arabic,sans-serif;font-weight:700;letter-spacing:-.01em}
+    html[lang="ar"] .display{font-family:Arabic,Inter,sans-serif;letter-spacing:0}
+
+    .topbar{position:absolute;inset-inline:0;top:0;z-index:5}
+    .topbar .shell{height:76px;display:flex;align-items:center;gap:20px}
+    .brand{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:44px;text-decoration:none}
+    .brand .mark{width:40px;height:24px}
+    .brand-word{font:600 11px/1 Inter,Arabic,sans-serif;letter-spacing:.24em;margin-inline-start:.24em}
+    .nav-actions{margin-inline-start:auto}
+    .language{min-height:44px;padding:0 14px;border:1px solid var(--line);background:rgba(28,28,30,.6);color:var(--text);border-radius:10px;cursor:pointer;transition:border-color .15s}
+    .language:hover{border-color:var(--line-hot)}
+
+    main{padding-block:110px 48px}
+    h1{margin:0 0 10px;font-size:clamp(30px,4vw,44px);line-height:1.15}
+    .lead{margin:0;color:var(--secondary);font-size:17px}
+    .card{margin-block-start:26px;padding:26px 30px;border:1px solid var(--line);border-radius:22px;background:linear-gradient(180deg,var(--surface),var(--canvas))}
+    .card h2{margin:0 0 10px;font-size:19px;font-weight:700}
+    .card p{margin:8px 0;color:var(--secondary)}
+    .card strong{color:var(--text);font-weight:600}
+    .steps{margin:10px 0 0;padding:0;list-style:none}
+    .steps li{display:flex;gap:12px;align-items:flex-start;padding-block:5px;color:var(--secondary)}
+    .steps svg{flex:none;width:20px;height:20px;margin-block-start:2px;fill:none;stroke:var(--accent-hi);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+    .actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;margin-block-start:14px}
+    .btn{display:inline-flex;align-items:center;justify-content:center;min-height:50px;padding:0 26px;border-radius:12px;font-weight:600;text-decoration:none;transition:background .15s,transform .15s}
+    .btn-primary{background:var(--accent);color:#fff;box-shadow:0 10px 30px -12px rgba(179,0,27,.9)}
+    .btn-primary:hover{background:var(--pressed);transform:translateY(-1px)}
+    .btn-small{min-height:44px;padding:0 18px;border-radius:10px}
+    .text-link{display:inline-flex;align-items:center;min-height:44px;color:var(--secondary);font-size:15px;text-decoration:none}
+    .text-link:hover{color:var(--text)}
+    .note{margin-block-start:20px;padding:14px 18px;border:1px solid var(--line);border-radius:14px;background:rgba(179,0,27,.08);color:var(--secondary);font-size:15px}
+    .terms ul{margin:8px 0;padding-inline-start:22px;color:var(--secondary)}
+    .terms li{margin-block:6px}
+    .terms a{color:var(--text)}
+    .meta{margin:6px 0 0;color:var(--muted);font-size:15px}
+    .footer{border-block-start:1px solid var(--line);padding-block:20px 28px;color:var(--muted);font-size:14px}
+    .footer .shell{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap}
+    .footer .brand .mark{width:30px;height:18px}
+    .footer .brand-word{font-size:9px;color:var(--text)}
+    .footer-links{display:flex;align-items:center;gap:4px 20px;flex-wrap:wrap;margin-inline-start:auto}
+    .footer-link{min-height:44px;display:inline-flex;align-items:center;color:var(--secondary);text-decoration:none}
+    .footer-link:hover{color:var(--text)}
+    .copyright{width:100%;margin:4px 0 0}
+
+    @media(max-width:760px){
+      .card{padding:22px}
+      main{padding-block:100px 36px}
+    }
+  </style>
+  <script src="/landing-config.js" defer></script>
+  <script src="/landing.js" defer></script>
+</head>
+<body data-page="terms">
+  <header class="topbar">
+    <nav class="shell" aria-label="التنقل الرئيسي">
+      <a class="brand" href="/" aria-label="MAYOS"><svg class="mark" viewBox="56 136 400 240" aria-hidden="true"><polyline points="144,176 256,330 368,176" fill="none" stroke="#B3001B" stroke-width="34" stroke-linejoin="miter" stroke-miterlimit="12"/><rect x="108" y="138" width="72" height="236" rx="36" fill="#B3001B"/><rect x="332" y="138" width="72" height="236" rx="36" fill="#B3001B"/><rect x="60" y="192" width="40" height="128" rx="20" fill="#B3001B"/><rect x="412" y="192" width="40" height="128" rx="20" fill="#B3001B"/></svg><span class="brand-word">MAYOS</span></a>
+      <div class="nav-actions">
+        <button class="language" id="language-toggle" type="button" aria-label="Change language to English" data-copy="language_toggle" data-en="العربية" data-ar="English">English</button>
+      </div>
+    </nav>
+  </header>
+
+  <main class="terms">
+    <div class="shell">
+      <h1 id="terms-title" class="display" data-copy="heading" data-en="Terms of Service" data-ar="شروط الاستخدام">شروط الاستخدام</h1>
+      <p class="meta" data-copy="meta" data-en="Effective 2 December 2026 · Version 1.0" data-ar="سارية من 2 ديسمبر 2026 · الإصدار 1.0">سارية من 2 ديسمبر 2026 · الإصدار 1.0</p>
+      <section class="card" aria-labelledby="s1-title">
+        <h2 id="s1-title" data-copy="s1_title" data-en="1. About these terms" data-ar="1. عن هذه الشروط">1. عن هذه الشروط</h2>
+        <p data-copy="s1_1" data-rich="true" data-en="These terms are the agreement between you and the MAYOS project (&quot;MAYOS&quot;, &quot;we&quot;, &quot;us&quot;) for your use of the MAYOS mobile app, the web app at mayos.online/app, and the website at mayos.online (together, the &quot;service&quot;). By creating an account or using the service you accept these terms and our &lt;a href=&quot;@@API_BASE_URL@@/privacy&quot;&gt;Privacy Policy&lt;/a&gt;, which explains what data we collect and how we use it. If you do not accept them, do not use the service." data-ar="هذه الشروط اتفاق بينك وبين مشروع ميوس (&quot;ميوس&quot; أو &quot;نحن&quot;) على استخدامك لتطبيق ميوس على الهاتف، وتطبيق الويب على mayos.online/app، والموقع mayos.online (ويُشار إليها معًا بـ&quot;الخدمة&quot;). بإنشاء حساب أو استخدام الخدمة فإنك تقبل هذه الشروط و&lt;a href=&quot;@@API_BASE_URL@@/privacy&quot;&gt;سياسة الخصوصية&lt;/a&gt; التي تشرح البيانات التي نجمعها وكيف نستخدمها. إذا لم تقبلها، فلا تستخدم الخدمة.">هذه الشروط اتفاق بينك وبين مشروع ميوس ("ميوس" أو "نحن") على استخدامك لتطبيق ميوس على الهاتف، وتطبيق الويب على mayos.online/app، والموقع mayos.online (ويُشار إليها معًا بـ"الخدمة"). بإنشاء حساب أو استخدام الخدمة فإنك تقبل هذه الشروط و<a href="@@API_BASE_URL@@/privacy">سياسة الخصوصية</a> التي تشرح البيانات التي نجمعها وكيف نستخدمها. إذا لم تقبلها، فلا تستخدم الخدمة.</p>
+      </section>
+      <section class="card" aria-labelledby="s2-title">
+        <h2 id="s2-title" data-copy="s2_title" data-en="2. The service and the closed trial" data-ar="2. الخدمة والتجربة المغلقة">2. الخدمة والتجربة المغلقة</h2>
+        <p data-copy="s2_1" data-en="MAYOS is a training app. It helps you plan and log workouts, follow a Training program, track nutrition, and talk to an AI gym assistant, and it lets a Coach you choose follow your training." data-ar="ميوس تطبيق تدريب. يساعدك على تخطيط تمارينك وتسجيلها، واتباع برنامج تدريبي، ومتابعة تغذيتك، والتحدث مع مساعد ذكي للجيم، ويتيح لمدرب تختاره أن يتابع تدريبك.">ميوس تطبيق تدريب. يساعدك على تخطيط تمارينك وتسجيلها، واتباع برنامج تدريبي، ومتابعة تغذيتك، والتحدث مع مساعد ذكي للجيم، ويتيح لمدرب تختاره أن يتابع تدريبك.</p>
+        <p data-copy="s2_2" data-rich="true" data-en="The service is currently offered as a &lt;strong&gt;free, invitation-only closed trial&lt;/strong&gt;. Nothing is sold during the trial. Because it is a trial, features can change, be limited, or be removed, the service can be unavailable at times, and we may end the trial. We will tell you in the app or by email before we start charging for anything, and paid features will only apply if you choose them." data-ar="تُقدَّم الخدمة حاليًا &lt;strong&gt;كتجربة مغلقة مجانية بالدعوة فقط&lt;/strong&gt;، ولا يُباع أي شيء خلالها. ولأنها تجربة، فقد تتغير الميزات أو تُقيَّد أو تُزال، وقد تتوقف الخدمة أحيانًا، وقد ننهي التجربة. سنخبرك داخل التطبيق أو بالبريد الإلكتروني قبل أن نبدأ في فرض أي رسوم، ولن تنطبق الميزات المدفوعة إلا إذا اخترتها.">تُقدَّم الخدمة حاليًا <strong>كتجربة مغلقة مجانية بالدعوة فقط</strong>، ولا يُباع أي شيء خلالها. ولأنها تجربة، فقد تتغير الميزات أو تُقيَّد أو تُزال، وقد تتوقف الخدمة أحيانًا، وقد ننهي التجربة. سنخبرك داخل التطبيق أو بالبريد الإلكتروني قبل أن نبدأ في فرض أي رسوم، ولن تنطبق الميزات المدفوعة إلا إذا اخترتها.</p>
+      </section>
+      <section class="card" aria-labelledby="s3-title">
+        <h2 id="s3-title" data-copy="s3_title" data-en="3. Who can use MAYOS" data-ar="3. من يمكنه استخدام ميوس">3. من يمكنه استخدام ميوس</h2>
+        <ul>
+          <li data-copy="s3_1" data-rich="true" data-en="You must be &lt;strong&gt;at least 16 years old&lt;/strong&gt;. MAYOS is not directed at children." data-ar="يجب أن يكون عمرك &lt;strong&gt;16 عامًا على الأقل&lt;/strong&gt;. ميوس غير موجّه للأطفال.">يجب أن يكون عمرك <strong>16 عامًا على الأقل</strong>. ميوس غير موجّه للأطفال.</li>
+          <li data-copy="s3_2" data-en="You must give accurate information when you create your account and keep your recovery email up to date." data-ar="يجب أن تقدّم معلومات صحيحة عند إنشاء حسابك وأن تُبقي بريد الاسترداد محدّثًا.">يجب أن تقدّم معلومات صحيحة عند إنشاء حسابك وأن تُبقي بريد الاسترداد محدّثًا.</li>
+          <li data-copy="s3_3" data-en="One person per account. Do not share your account or use someone else&#x27;s." data-ar="حساب واحد لكل شخص. لا تشارك حسابك ولا تستخدم حساب غيرك.">حساب واحد لكل شخص. لا تشارك حسابك ولا تستخدم حساب غيرك.</li>
+        </ul>
+      </section>
+      <section class="card" aria-labelledby="s4-title">
+        <h2 id="s4-title" data-copy="s4_title" data-en="4. Your account" data-ar="4. حسابك">4. حسابك</h2>
+        <p data-copy="s4_1" data-rich="true" data-en="You are responsible for keeping your password secret and for what happens in your account. If you think someone else has access to it, change your password at once; this signs out every session. You can delete your account at any time in Settings or with the &lt;a href=&quot;@@API_BASE_URL@@/account/delete-request&quot;&gt;deletion form&lt;/a&gt;. Deletion is immediate and cannot be undone. The Privacy Policy explains what is deleted and what is kept." data-ar="أنت مسؤول عن الحفاظ على سرية كلمة المرور وعمّا يحدث في حسابك. إذا اعتقدت أن شخصًا آخر يمكنه الوصول إليه، فغيّر كلمة المرور فورًا؛ فهذا يُنهي كل الجلسات. يمكنك حذف حسابك في أي وقت من الإعدادات أو من خلال &lt;a href=&quot;@@API_BASE_URL@@/account/delete-request&quot;&gt;نموذج الحذف&lt;/a&gt;. الحذف فوري ولا يمكن التراجع عنه. وتشرح سياسة الخصوصية ما يُحذف وما يُحتفظ به.">أنت مسؤول عن الحفاظ على سرية كلمة المرور وعمّا يحدث في حسابك. إذا اعتقدت أن شخصًا آخر يمكنه الوصول إليه، فغيّر كلمة المرور فورًا؛ فهذا يُنهي كل الجلسات. يمكنك حذف حسابك في أي وقت من الإعدادات أو من خلال <a href="@@API_BASE_URL@@/account/delete-request">نموذج الحذف</a>. الحذف فوري ولا يمكن التراجع عنه. وتشرح سياسة الخصوصية ما يُحذف وما يُحتفظ به.</p>
+      </section>
+      <section class="card" aria-labelledby="s5-title">
+        <h2 id="s5-title" data-copy="s5_title" data-en="5. Health and safety" data-ar="5. الصحة والسلامة">5. الصحة والسلامة</h2>
+        <p data-copy="s5_1" data-rich="true" data-en="&lt;strong&gt;MAYOS is not a medical service.&lt;/strong&gt; Training programs, nutrition targets and assistant replies are general fitness information. They are not medical advice, diagnosis or treatment, and they do not replace a doctor, physiotherapist or registered dietitian." data-ar="&lt;strong&gt;ميوس ليس خدمة طبية.&lt;/strong&gt; البرامج التدريبية وأهداف التغذية وردود المساعد معلومات لياقة عامة، وليست نصيحة طبية أو تشخيصًا أو علاجًا، ولا تغني عن الطبيب أو أخصائي العلاج الطبيعي أو أخصائي التغذية."><strong>ميوس ليس خدمة طبية.</strong> البرامج التدريبية وأهداف التغذية وردود المساعد معلومات لياقة عامة، وليست نصيحة طبية أو تشخيصًا أو علاجًا، ولا تغني عن الطبيب أو أخصائي العلاج الطبيعي أو أخصائي التغذية.</p>
+        <ul>
+          <li data-copy="s5_2" data-en="Talk to a doctor before you start a new training or nutrition program, especially if you have a medical condition, an injury, are pregnant or breastfeeding, or have had an eating disorder." data-ar="استشر طبيبًا قبل أن تبدأ برنامجًا تدريبيًا أو غذائيًا جديدًا، خاصة إذا كانت لديك حالة صحية أو إصابة، أو كنتِ حاملًا أو مرضعًا، أو سبق أن عانيت من اضطراب في الأكل.">استشر طبيبًا قبل أن تبدأ برنامجًا تدريبيًا أو غذائيًا جديدًا، خاصة إذا كانت لديك حالة صحية أو إصابة، أو كنتِ حاملًا أو مرضعًا، أو سبق أن عانيت من اضطراب في الأكل.</li>
+          <li data-copy="s5_3" data-en="Stop exercising and get medical help if you feel pain, dizziness, chest pain, numbness or anything unusual. The assistant will refer you to a doctor or physiotherapist for pain or injury; it does not give rehabilitation advice." data-ar="توقف عن التمرين واطلب المساعدة الطبية إذا شعرت بألم أو دوخة أو ألم في الصدر أو تنميل أو أي شيء غير معتاد. سيحيلك المساعد إلى طبيب أو أخصائي علاج طبيعي عند الألم أو الإصابة، ولا يقدّم نصائح تأهيل.">توقف عن التمرين واطلب المساعدة الطبية إذا شعرت بألم أو دوخة أو ألم في الصدر أو تنميل أو أي شيء غير معتاد. سيحيلك المساعد إلى طبيب أو أخصائي علاج طبيعي عند الألم أو الإصابة، ولا يقدّم نصائح تأهيل.</li>
+          <li data-copy="s5_4" data-en="Use correct technique, warm up, and choose weights you can control. You train at your own risk and are responsible for your own safety and your own decisions." data-ar="استخدم الأداء الصحيح، وقم بالإحماء، واختر أوزانًا تستطيع التحكم فيها. أنت تتدرب على مسؤوليتك، وأنت مسؤول عن سلامتك وقراراتك.">استخدم الأداء الصحيح، وقم بالإحماء، واختر أوزانًا تستطيع التحكم فيها. أنت تتدرب على مسؤوليتك، وأنت مسؤول عن سلامتك وقراراتك.</li>
+          <li data-copy="s5_5" data-en="Nutrition targets are estimates from the information you give. They are not suitable for everyone, which is why the app asks health-screening questions first." data-ar="أهداف التغذية تقديرات مبنية على المعلومات التي تقدّمها، ولا تناسب الجميع، ولذلك يطرح التطبيق أسئلة فحص صحي أولًا.">أهداف التغذية تقديرات مبنية على المعلومات التي تقدّمها، ولا تناسب الجميع، ولذلك يطرح التطبيق أسئلة فحص صحي أولًا.</li>
+        </ul>
+      </section>
+      <section class="card" aria-labelledby="s6-title">
+        <h2 id="s6-title" data-copy="s6_title" data-en="6. The AI assistant" data-ar="6. المساعد الذكي">6. المساعد الذكي</h2>
+        <ul>
+          <li data-copy="s6_1" data-rich="true" data-en="&lt;strong&gt;AI can be wrong.&lt;/strong&gt; Replies are generated by an AI model and can contain mistakes. Check anything important, and never follow advice that feels unsafe. You can report a reply from the chat." data-ar="&lt;strong&gt;الذكاء الاصطناعي قد يخطئ.&lt;/strong&gt; الردود يولّدها نموذج ذكاء اصطناعي وقد تحتوي على أخطاء. تحقّق من أي أمر مهم، ولا تتبع أبدًا نصيحة تبدو غير آمنة. يمكنك الإبلاغ عن أي رد من المحادثة."><strong>الذكاء الاصطناعي قد يخطئ.</strong> الردود يولّدها نموذج ذكاء اصطناعي وقد تحتوي على أخطاء. تحقّق من أي أمر مهم، ولا تتبع أبدًا نصيحة تبدو غير آمنة. يمكنك الإبلاغ عن أي رد من المحادثة.</li>
+          <li data-copy="s6_2" data-rich="true" data-en="&lt;strong&gt;What it is for.&lt;/strong&gt; The assistant answers questions about training, exercise technique, programs, nutrition, supplements, sleep, recovery, general health, and the MAYOS app. It does not answer other topics, such as politics, religion, news, homework, general maths or code." data-ar="&lt;strong&gt;الغرض منه.&lt;/strong&gt; يجيب المساعد عن الأسئلة المتعلقة بالتدريب، وأداء التمارين، والبرامج، والتغذية، والمكملات، والنوم، والاستشفاء، والصحة العامة، وتطبيق ميوس. ولا يجيب عن موضوعات أخرى مثل السياسة أو الدين أو الأخبار أو الواجبات الدراسية أو الحساب العام أو البرمجة."><strong>الغرض منه.</strong> يجيب المساعد عن الأسئلة المتعلقة بالتدريب، وأداء التمارين، والبرامج، والتغذية، والمكملات، والنوم، والاستشفاء، والصحة العامة، وتطبيق ميوس. ولا يجيب عن موضوعات أخرى مثل السياسة أو الدين أو الأخبار أو الواجبات الدراسية أو الحساب العام أو البرمجة.</li>
+          <li data-copy="s6_3" data-rich="true" data-en="&lt;strong&gt;Off-topic messages.&lt;/strong&gt; Off-topic messages get a short redirect. After 3 off-topic messages in a day you get a warning; after 5, chat pauses until midnight in your time zone. Off-topic messages do not use your daily allowance." data-ar="&lt;strong&gt;الرسائل خارج الموضوع.&lt;/strong&gt; تحصل الرسائل خارج الموضوع على رد قصير يعيدك إلى التدريب. بعد 3 رسائل خارج الموضوع في اليوم تصلك رسالة تحذير، وبعد 5 تتوقف المحادثة حتى منتصف الليل حسب منطقتك الزمنية. ولا تُحتسب هذه الرسائل من رصيدك اليومي."><strong>الرسائل خارج الموضوع.</strong> تحصل الرسائل خارج الموضوع على رد قصير يعيدك إلى التدريب. بعد 3 رسائل خارج الموضوع في اليوم تصلك رسالة تحذير، وبعد 5 تتوقف المحادثة حتى منتصف الليل حسب منطقتك الزمنية. ولا تُحتسب هذه الرسائل من رصيدك اليومي.</li>
+          <li data-copy="s6_4" data-rich="true" data-en="&lt;strong&gt;Daily allowance.&lt;/strong&gt; Assistant use has a daily limit per account so the service stays available to everyone. The app shows when you reach it; it resets every day." data-ar="&lt;strong&gt;الرصيد اليومي.&lt;/strong&gt; لاستخدام المساعد حدّ يومي لكل حساب حتى تبقى الخدمة متاحة للجميع. يُظهر لك التطبيق متى تصل إليه، ويتجدد كل يوم."><strong>الرصيد اليومي.</strong> لاستخدام المساعد حدّ يومي لكل حساب حتى تبقى الخدمة متاحة للجميع. يُظهر لك التطبيق متى تصل إليه، ويتجدد كل يوم.</li>
+          <li data-copy="s6_5" data-rich="true" data-en="&lt;strong&gt;Changes only with your confirmation.&lt;/strong&gt; The assistant only changes your program or saves facts about you when you confirm it in the app." data-ar="&lt;strong&gt;لا تغيير دون تأكيدك.&lt;/strong&gt; لا يغيّر المساعد برنامجك ولا يحفظ معلومات عنك إلا بعد أن تؤكد ذلك في التطبيق."><strong>لا تغيير دون تأكيدك.</strong> لا يغيّر المساعد برنامجك ولا يحفظ معلومات عنك إلا بعد أن تؤكد ذلك في التطبيق.</li>
+          <li data-copy="s6_6" data-rich="true" data-en="&lt;strong&gt;Hosted model provider.&lt;/strong&gt; To answer you, your messages and a short summary of your training are sent to a hosted AI model provider, as described in the Privacy Policy. Do not put names, addresses, phone numbers or other identifying details in chat." data-ar="&lt;strong&gt;مزوّد النموذج المستضاف.&lt;/strong&gt; للرد عليك، تُرسل رسائلك وملخص قصير لتدريبك إلى مزوّد نماذج ذكاء اصطناعي مستضاف، كما توضح سياسة الخصوصية. لا تكتب في المحادثة أسماء أو عناوين أو أرقام هواتف أو أي بيانات تعرّف بك."><strong>مزوّد النموذج المستضاف.</strong> للرد عليك، تُرسل رسائلك وملخص قصير لتدريبك إلى مزوّد نماذج ذكاء اصطناعي مستضاف، كما توضح سياسة الخصوصية. لا تكتب في المحادثة أسماء أو عناوين أو أرقام هواتف أو أي بيانات تعرّف بك.</li>
+        </ul>
+      </section>
+      <section class="card" aria-labelledby="s7-title">
+        <h2 id="s7-title" data-copy="s7_title" data-en="7. Coaches and Players" data-ar="7. المدربون واللاعبون">7. المدربون واللاعبون</h2>
+        <ul>
+          <li data-copy="s7_1" data-en="A Coach can see your training only after you accept their invite, and only while that Assignment is active. The invite shows what the Coach will see. You or your Coach can end the Assignment at any time, and access ends at once. A Coach never sees your assistant chat." data-ar="لا يستطيع المدرب رؤية تدريبك إلا بعد أن تقبل دعوته، وطالما بقي ارتباطكما قائمًا. تُظهر الدعوة ما سيراه المدرب. يمكنك أنت أو مدربك إنهاء الارتباط في أي وقت، وينتهي الوصول فورًا. ولا يرى المدرب أبدًا محادثتك مع المساعد.">لا يستطيع المدرب رؤية تدريبك إلا بعد أن تقبل دعوته، وطالما بقي ارتباطكما قائمًا. تُظهر الدعوة ما سيراه المدرب. يمكنك أنت أو مدربك إنهاء الارتباط في أي وقت، وينتهي الوصول فورًا. ولا يرى المدرب أبدًا محادثتك مع المساعد.</li>
+          <li data-copy="s7_2" data-en="Coaches give their own advice. MAYOS does not currently verify Coaches&#x27; qualifications and is not responsible for a Coach&#x27;s programs or advice, or for anything a Coach and a Player agree outside the app. We may add Coach verification later, and we will update these terms when we do." data-ar="يقدّم المدربون نصائحهم الخاصة. لا يتحقق ميوس حاليًا من مؤهلات المدربين، وليس مسؤولًا عن برامج المدرب أو نصائحه، ولا عن أي اتفاق بين مدرب ولاعب خارج التطبيق. قد نضيف التحقق من المدربين لاحقًا، وسنحدّث هذه الشروط عندئذٍ.">يقدّم المدربون نصائحهم الخاصة. لا يتحقق ميوس حاليًا من مؤهلات المدربين، وليس مسؤولًا عن برامج المدرب أو نصائحه، ولا عن أي اتفاق بين مدرب ولاعب خارج التطبيق. قد نضيف التحقق من المدربين لاحقًا، وسنحدّث هذه الشروط عندئذٍ.</li>
+          <li data-copy="s7_3" data-en="If you coach in MAYOS, you must have each Player&#x27;s agreement, use their data only to coach them, keep it private, and keep names, contact details and health information out of notes and imported files unless the Player agrees." data-ar="إذا كنت مدربًا على ميوس، فيجب أن تحصل على موافقة كل لاعب، وأن تستخدم بياناته لتدريبه فقط، وأن تحافظ على خصوصيتها، وألا تضع أسماء أو بيانات اتصال أو معلومات صحية في الملاحظات أو الملفات المستوردة إلا بموافقة اللاعب.">إذا كنت مدربًا على ميوس، فيجب أن تحصل على موافقة كل لاعب، وأن تستخدم بياناته لتدريبه فقط، وأن تحافظ على خصوصيتها، وألا تضع أسماء أو بيانات اتصال أو معلومات صحية في الملاحظات أو الملفات المستوردة إلا بموافقة اللاعب.</li>
+        </ul>
+      </section>
+      <section class="card" aria-labelledby="s8-title">
+        <h2 id="s8-title" data-copy="s8_title" data-en="8. Acceptable use" data-ar="8. الاستخدام المقبول">8. الاستخدام المقبول</h2>
+        <p data-copy="s8_1" data-en="You agree not to:" data-ar="توافق على ألا:">توافق على ألا:</p>
+        <ul>
+          <li data-copy="s8_2" data-en="break the law, or harass, threaten or abuse anyone, including through notes, chat or feedback;" data-ar="تخالف القانون، أو تضايق أحدًا أو تهدده أو تسيء إليه، بما في ذلك عبر الملاحظات أو المحادثة أو التقييمات؛">تخالف القانون، أو تضايق أحدًا أو تهدده أو تسيء إليه، بما في ذلك عبر الملاحظات أو المحادثة أو التقييمات؛</li>
+          <li data-copy="s8_3" data-en="try to make the assistant produce harmful, unsafe or unrelated content, or get around its limits;" data-ar="تحاول دفع المساعد إلى إنتاج محتوى ضار أو غير آمن أو خارج موضوعه، أو التحايل على حدوده؛">تحاول دفع المساعد إلى إنتاج محتوى ضار أو غير آمن أو خارج موضوعه، أو التحايل على حدوده؛</li>
+          <li data-copy="s8_4" data-en="access accounts or data that are not yours, or test, probe or attack the service&#x27;s security;" data-ar="تصل إلى حسابات أو بيانات لا تخصك، أو تختبر أمان الخدمة أو تفحصه أو تهاجمه؛">تصل إلى حسابات أو بيانات لا تخصك، أو تختبر أمان الخدمة أو تفحصه أو تهاجمه؛</li>
+          <li data-copy="s8_5" data-en="copy, scrape, resell, reverse-engineer or overload the service, or use automated tools against it;" data-ar="تنسخ الخدمة أو تجمع بياناتها آليًا أو تعيد بيعها أو تفكك شيفرتها أو تُثقل عليها، أو تستخدم أدوات آلية ضدها؛">تنسخ الخدمة أو تجمع بياناتها آليًا أو تعيد بيعها أو تفكك شيفرتها أو تُثقل عليها، أو تستخدم أدوات آلية ضدها؛</li>
+          <li data-copy="s8_6" data-en="upload content you have no right to share, or anyone&#x27;s personal data without their agreement." data-ar="ترفع محتوى لا يحق لك مشاركته، أو بيانات شخصية لأي شخص دون موافقته.">ترفع محتوى لا يحق لك مشاركته، أو بيانات شخصية لأي شخص دون موافقته.</li>
+        </ul>
+        <p data-copy="s8_7" data-en="We may limit, suspend or close an account that breaks these terms or puts other people or the service at risk. When we can, we will tell you why first." data-ar="يجوز لنا تقييد أو إيقاف أو إغلاق أي حساب يخالف هذه الشروط أو يعرّض الآخرين أو الخدمة للخطر، وسنخبرك بالسبب أولًا متى أمكن ذلك.">يجوز لنا تقييد أو إيقاف أو إغلاق أي حساب يخالف هذه الشروط أو يعرّض الآخرين أو الخدمة للخطر، وسنخبرك بالسبب أولًا متى أمكن ذلك.</p>
+      </section>
+      <section class="card" aria-labelledby="s9-title">
+        <h2 id="s9-title" data-copy="s9_title" data-en="9. Your content" data-ar="9. محتواك">9. محتواك</h2>
+        <p data-copy="s9_1" data-en="Your training data, food logs, messages and notes stay yours. You give us permission to store, process and display them only to run the service for you (and for your Coach, while an Assignment is active), to keep it safe, and to improve it, as the Privacy Policy describes. We do not sell your data or use it for advertising." data-ar="تظل بيانات تدريبك وسجلات طعامك ورسائلك وملاحظاتك ملكًا لك. وتمنحنا الإذن بتخزينها ومعالجتها وعرضها فقط لتشغيل الخدمة لك (ولمدربك طالما كان الارتباط قائمًا)، وللحفاظ على أمانها، ولتحسينها، كما توضح سياسة الخصوصية. نحن لا نبيع بياناتك ولا نستخدمها في الإعلانات.">تظل بيانات تدريبك وسجلات طعامك ورسائلك وملاحظاتك ملكًا لك. وتمنحنا الإذن بتخزينها ومعالجتها وعرضها فقط لتشغيل الخدمة لك (ولمدربك طالما كان الارتباط قائمًا)، وللحفاظ على أمانها، ولتحسينها، كما توضح سياسة الخصوصية. نحن لا نبيع بياناتك ولا نستخدمها في الإعلانات.</p>
+      </section>
+      <section class="card" aria-labelledby="s10-title">
+        <h2 id="s10-title" data-copy="s10_title" data-en="10. Our content" data-ar="10. محتوانا">10. محتوانا</h2>
+        <p data-copy="s10_1" data-en="The app, its design, the MAYOS name and logo, the Exercise library, exercise demonstrations and the Food library belong to MAYOS or its licensors. You may use them only inside the service, for your own training." data-ar="التطبيق وتصميمه واسم ميوس وشعاره ومكتبة التمارين وعروض التمارين ومكتبة الأطعمة مملوكة لميوس أو للجهات المرخِّصة له. ويمكنك استخدامها داخل الخدمة فقط، ولتدريبك الشخصي.">التطبيق وتصميمه واسم ميوس وشعاره ومكتبة التمارين وعروض التمارين ومكتبة الأطعمة مملوكة لميوس أو للجهات المرخِّصة له. ويمكنك استخدامها داخل الخدمة فقط، ولتدريبك الشخصي.</p>
+      </section>
+      <section class="card" aria-labelledby="s11-title">
+        <h2 id="s11-title" data-copy="s11_title" data-en="11. Availability and changes to the service" data-ar="11. إتاحة الخدمة وتغييرها">11. إتاحة الخدمة وتغييرها</h2>
+        <p data-copy="s11_1" data-en="We work to keep MAYOS running and your data backed up, but we cannot promise the service will always be available, error-free or unchanged. We may change, pause or stop features or the whole service. If we stop the service, we will tell you in advance where we can, so you have time to see your data." data-ar="نعمل على إبقاء ميوس يعمل وعلى نسخ بياناتك احتياطيًا، لكن لا يمكننا أن نعد بأن تكون الخدمة متاحة دائمًا أو خالية من الأخطاء أو دون تغيير. يجوز لنا تغيير الميزات أو إيقافها مؤقتًا أو نهائيًا، أو إيقاف الخدمة كلها. وإذا أوقفنا الخدمة، فسنخبرك مسبقًا متى أمكن، حتى يتاح لك وقت للاطلاع على بياناتك.">نعمل على إبقاء ميوس يعمل وعلى نسخ بياناتك احتياطيًا، لكن لا يمكننا أن نعد بأن تكون الخدمة متاحة دائمًا أو خالية من الأخطاء أو دون تغيير. يجوز لنا تغيير الميزات أو إيقافها مؤقتًا أو نهائيًا، أو إيقاف الخدمة كلها. وإذا أوقفنا الخدمة، فسنخبرك مسبقًا متى أمكن، حتى يتاح لك وقت للاطلاع على بياناتك.</p>
+      </section>
+      <section class="card" aria-labelledby="s12-title">
+        <h2 id="s12-title" data-copy="s12_title" data-en="12. Disclaimers and limits of liability" data-ar="12. إخلاء المسؤولية وحدودها">12. إخلاء المسؤولية وحدودها</h2>
+        <p data-copy="s12_1" data-en="The service is provided &quot;as is&quot; and &quot;as available&quot;. To the fullest extent the law allows, MAYOS gives no warranties, and is not liable for injury, loss or damage arising from your training, your nutrition, advice from the assistant or a Coach, or your use of or inability to use the service. Nothing in these terms limits any right you have that the law does not allow to be limited." data-ar="تُقدَّم الخدمة &quot;كما هي&quot; و&quot;حسب توفرها&quot;. وإلى أقصى حد يسمح به القانون، لا يقدّم ميوس أي ضمانات، ولا يتحمل المسؤولية عن أي إصابة أو خسارة أو ضرر ينشأ عن تدريبك أو تغذيتك أو نصائح المساعد أو المدرب أو عن استخدامك للخدمة أو تعذّر استخدامها. ولا يقيّد شيء في هذه الشروط أي حق لك لا يجيز القانون تقييده.">تُقدَّم الخدمة "كما هي" و"حسب توفرها". وإلى أقصى حد يسمح به القانون، لا يقدّم ميوس أي ضمانات، ولا يتحمل المسؤولية عن أي إصابة أو خسارة أو ضرر ينشأ عن تدريبك أو تغذيتك أو نصائح المساعد أو المدرب أو عن استخدامك للخدمة أو تعذّر استخدامها. ولا يقيّد شيء في هذه الشروط أي حق لك لا يجيز القانون تقييده.</p>
+      </section>
+      <section class="card" aria-labelledby="s13-title">
+        <h2 id="s13-title" data-copy="s13_title" data-en="13. Governing law" data-ar="13. القانون الواجب التطبيق">13. القانون الواجب التطبيق</h2>
+        <p data-copy="s13_1" data-en="These terms are governed by the laws of the Arab Republic of Egypt. Disputes go to the courts of Cairo, Egypt, unless the law where you live gives you the right to bring them there." data-ar="تخضع هذه الشروط لقوانين جمهورية مصر العربية، وتختص محاكم القاهرة بنظر أي نزاع، ما لم يمنحك قانون بلد إقامتك الحق في رفعه هناك.">تخضع هذه الشروط لقوانين جمهورية مصر العربية، وتختص محاكم القاهرة بنظر أي نزاع، ما لم يمنحك قانون بلد إقامتك الحق في رفعه هناك.</p>
+      </section>
+      <section class="card" aria-labelledby="s14-title">
+        <h2 id="s14-title" data-copy="s14_title" data-en="14. Changes to these terms" data-ar="14. تغيير هذه الشروط">14. تغيير هذه الشروط</h2>
+        <p data-copy="s14_1" data-en="We may update these terms. The version and effective date at the top show the current terms. If a change materially affects you, we will tell you in the app or by email before it takes effect. If you keep using the service after that, you accept the new terms; if you do not accept them, you can delete your account." data-ar="قد نحدّث هذه الشروط. ويبيّن الإصدار وتاريخ السريان في أعلى الصفحة الشروط الحالية. وإذا أثّر أي تغيير عليك تأثيرًا جوهريًا، فسنخبرك داخل التطبيق أو بالبريد الإلكتروني قبل سريانه. واستمرارك في استخدام الخدمة بعد ذلك يعني قبولك للشروط الجديدة؛ وإن لم تقبلها، يمكنك حذف حسابك.">قد نحدّث هذه الشروط. ويبيّن الإصدار وتاريخ السريان في أعلى الصفحة الشروط الحالية. وإذا أثّر أي تغيير عليك تأثيرًا جوهريًا، فسنخبرك داخل التطبيق أو بالبريد الإلكتروني قبل سريانه. واستمرارك في استخدام الخدمة بعد ذلك يعني قبولك للشروط الجديدة؛ وإن لم تقبلها، يمكنك حذف حسابك.</p>
+      </section>
+      <section class="card" aria-labelledby="s15-title">
+        <h2 id="s15-title" data-copy="s15_title" data-en="15. Contact" data-ar="15. التواصل">15. التواصل</h2>
+        <p data-copy="s15_1" data-rich="true" data-en="Questions about these terms: &lt;a href=&quot;mailto:@@BUSINESS_EMAIL@@&quot;&gt;@@BUSINESS_EMAIL@@&lt;/a&gt;." data-ar="للأسئلة حول هذه الشروط: &lt;a href=&quot;mailto:@@BUSINESS_EMAIL@@&quot;&gt;@@BUSINESS_EMAIL@@&lt;/a&gt;.">للأسئلة حول هذه الشروط: <a href="mailto:@@BUSINESS_EMAIL@@">@@BUSINESS_EMAIL@@</a>.</p>
+      </section>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="shell">
+      <a class="brand" href="/" aria-label="MAYOS"><svg class="mark" viewBox="56 136 400 240" aria-hidden="true"><polyline points="144,176 256,330 368,176" fill="none" stroke="#B3001B" stroke-width="34" stroke-linejoin="miter" stroke-miterlimit="12"/><rect x="108" y="138" width="72" height="236" rx="36" fill="#B3001B"/><rect x="332" y="138" width="72" height="236" rx="36" fill="#B3001B"/><rect x="60" y="192" width="40" height="128" rx="20" fill="#B3001B"/><rect x="412" y="192" width="40" height="128" rx="20" fill="#B3001B"/></svg><span class="brand-word">MAYOS</span></a>
+      <div class="footer-links">
+        <a id="back-link" class="footer-link" href="/" data-copy="back" data-en="Back to mayos.online" data-ar="العودة إلى mayos.online">العودة إلى mayos.online</a>
+        <a id="deletion-link" class="footer-link" href="/account-deletion" data-copy="deletion" data-en="Delete account" data-ar="حذف الحساب">حذف الحساب</a>
+        <a id="privacy-link" class="footer-link" href="@@API_BASE_URL@@/privacy" data-copy="privacy" data-en="Privacy policy" data-ar="سياسة الخصوصية">سياسة الخصوصية</a>
+      </div>
+      <p class="copyright">© <span id="year">2026</span> MAYOS · ميوس</p>
+    </div>
+  </footer>
+</body>
+</html>

@@ -37,7 +37,8 @@ def staging_server(tmp_path):
     worker.write_text(
         STAGING.read_text(encoding="utf-8")
         .replace("/opt/mayos", root.as_posix())
-        .replace("/mnt/mayos-data/staging", data.as_posix()),
+        .replace("/mnt/mayos-data/staging", data.as_posix())
+        .replace("/usr/local/libexec/mayos", (tmp_path / "libexec").as_posix()),
         encoding="utf-8",
     )
     bin_dir = tmp_path / "bin"
@@ -47,7 +48,14 @@ def staging_server(tmp_path):
     _executable(bin_dir / "docker", r'''
 printf '%s\n' "$*" >> "$DOCKER_LOG"
 case "$1" in
-  ps) if [[ "${HAS_CONTAINER:-0}" == 1 ]]; then printf 'staging-api\n'; fi ;;
+  ps)
+    if [[ "${HAS_CONTAINER:-0}" != 1 ]]; then exit 0; fi
+    case "$*" in
+      *'service=api-staging'*) [[ "${ONLY_OLD:-0}" == 1 ]] || printf 'staging-new\n' ;;
+      *'service=api'*) printf 'staging-old\n' ;;
+      *)
+        if [[ "${ONLY_OLD:-0}" == 1 ]]; then printf 'staging-old\n'; else printf 'staging-old\nstaging-new\n'; fi ;;
+    esac ;;
   inspect)
     case "$3" in
       *State.Running*) printf '%s\n' "${RUNNING:-true}" ;;
@@ -58,8 +66,8 @@ case "$1" in
     esac ;;
   compose)
     case " $* " in
-      *' config --format json '*) printf '{"services":{"api":{"labels":{"online.mayos.staging.ttl-hours":"%s"}}}}\n' "${TTL_HOURS:-4}" ;;
-      *' exec -T api '*) printf '{"ready":true}\n' ;;
+      *' config --format json '*) printf '{"services":{"api-staging":{"labels":{"online.mayos.staging.ttl-hours":"%s"}}}}\n' "${TTL_HOURS:-4}" ;;
+      *' exec -T api-staging '*) printf '{"ready":true}\n' ;;
     esac ;;
   image)
     if [[ "$2" == ls ]]; then printf '%s' "${IMAGE_LIST:-}"; fi ;;
@@ -222,8 +230,10 @@ def test_autostop_obeys_container_age_and_configured_ttl(
     result = subprocess.run(["bash", str(worker), "autostop"], env=env, text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
     calls = log.read_text(encoding="utf-8")
-    assert ("stop --time 60 staging-api" in calls) is stopped
-    assert ("rm staging-api" in calls) is stopped
+    assert ("stop --time 60 staging-old" in calls) is stopped
+    assert ("rm staging-old" in calls) is stopped
+    assert ("stop --time 60 staging-new" in calls) is stopped
+    assert ("rm staging-new" in calls) is stopped
     assert "com.docker.compose.project=mayos-staging" in calls
     assert "com.docker.compose.project=mayos " not in calls
 
@@ -239,7 +249,7 @@ def test_autostop_rejects_invalid_ttl_without_stopping(staging_server, ttl):
 
 
 def test_staging_status_reports_commit_start_and_expiry(staging_server):
-    _, _, _, worker, _, env = staging_server
+    _, _, _, worker, log, env = staging_server
     env["HAS_CONTAINER"] = "1"
     result = subprocess.run(["bash", str(worker), "status"], env=env, text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
@@ -247,6 +257,23 @@ def test_staging_status_reports_commit_start_and_expiry(staging_server):
     assert f"Commit: {'a' * 40}" in result.stdout
     assert "Started: 2026-11-08T00:00:00Z" in result.stdout
     assert "Auto-stops: 2026-11-08T04:00:00Z" in result.stdout
+    # status reads the renamed api-staging service container, never the
+    # pre-rename "api" one (#763).
+    calls = log.read_text(encoding="utf-8")
+    assert "staging-new" in calls
+    assert "staging-old" not in calls
+
+
+def test_staging_status_falls_back_to_pre_rename_container(staging_server):
+    """A container started before the #763 rename is still readable."""
+    _, _, _, worker, log, env = staging_server
+    env.update({"HAS_CONTAINER": "1", "ONLY_OLD": "1"})
+    result = subprocess.run(["bash", str(worker), "status"], env=env, text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert "Staging running: true" in result.stdout
+    calls = log.read_text(encoding="utf-8")
+    assert "staging-old" in calls
+    assert "staging-new" not in calls
 
 
 def test_staging_down_removes_only_its_container(staging_server):
@@ -260,8 +287,9 @@ def test_staging_down_removes_only_its_container(staging_server):
     result = subprocess.run(["bash", str(worker), "down"], env=env, text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
     assert log.read_text(encoding="utf-8").splitlines() == [
-        "ps -aq --filter label=com.docker.compose.project=mayos-staging --filter label=com.docker.compose.service=api",
-        "stop --time 60 staging-api", "rm staging-api",
+        "ps -aq --filter label=com.docker.compose.project=mayos-staging",
+        "stop --time 60 staging-old", "rm staging-old",
+        "stop --time 60 staging-new", "rm staging-new",
     ]
     assert production_history.read_text(encoding="utf-8") == "production rollback state\n"
     assert production_env.read_text(encoding="utf-8") == "MAYOS_IMAGE_TAG=production\n"
@@ -307,7 +335,7 @@ def test_staging_up_bounds_build_checks_ready_and_keeps_two_images(staging_serve
     calls = log.read_text(encoding="utf-8")
     assert "--driver-opt memory=1536m,memory-swap=1536m" in calls
     assert "buildx rm mayos-staging-builder" in calls
-    assert "--force-recreate api" in calls
+    assert "--force-recreate --remove-orphans api-staging" in calls
     assert "http://localhost:8000/readyz" in calls
     assert f"image rm mayos-api-staging:{old_tag}" in calls
     assert f"image rm mayos-api-staging:{previous_tag}" not in calls
@@ -320,6 +348,45 @@ def test_staging_up_bounds_build_checks_ready_and_keeps_two_images(staging_serve
     assert "builder prune" not in calls
     assert all(path.read_text(encoding="utf-8") == "production state\n" for path in production_files)
     assert not (root / "state" / "deploy.lock").exists()
+
+
+@pytest.mark.parametrize("installed", ["same", "outdated", "missing"])
+def test_staging_up_warns_when_the_autostop_timer_runs_an_outdated_copy(staging_server, installed):
+    """The timer's root-owned copy missed the #763 rename and never stopped staging."""
+    root, state, _, worker, _, env = staging_server
+    upload = state / "upload.abcdefgh"
+    (upload / "deploy").mkdir(parents=True)
+    (upload / "deploy" / "compose.staging.yaml").write_text("services: {}\n", encoding="utf-8")
+    (upload / "deploy" / "staging_server.bash").write_text("current script\n", encoding="utf-8")
+    (upload / "data").mkdir()
+    for name in ("processed_exercises.csv", "food_library.csv", "food_portions.csv"):
+        (upload / "data" / name).write_bytes(b"synthetic checkout fixture\n")
+    copy = worker.parent / "libexec" / "staging_server.bash"
+    if installed != "missing":
+        copy.parent.mkdir()
+        copy.write_text("current script\n" if installed == "same" else "old script\n", encoding="utf-8")
+    env["HAS_CONTAINER"] = "1"
+    result = subprocess.run(
+        ["bash", str(worker), "up", str(upload), "aaaaaaaaaaaa-20261108120000-1", "a" * 40],
+        env=env, text=True, capture_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    if installed == "same":
+        assert "autostop timer" not in result.stderr
+    else:
+        assert "autostop timer runs an outdated" in result.stderr
+        deployed = state / "app" / "deploy" / "staging_server.bash"
+        assert f"sudo install -D -o root -g root -m 0644 {deployed.as_posix()} {copy.as_posix()}" in result.stderr
+    assert copy.exists() == (installed != "missing")
+    assert "Staging running: true" in result.stdout
+
+
+def test_staging_status_skips_the_copy_check_before_any_deploy(staging_server):
+    _, _, _, worker, _, env = staging_server
+    result = subprocess.run(["bash", str(worker), "status"], env=env, text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "Staging is off.\n"
+    assert result.stderr == ""
 
 
 @pytest.mark.parametrize("name", ["processed_exercises.csv", "food_library.csv", "food_portions.csv"])
@@ -366,15 +433,17 @@ def test_staging_compose_isolates_data_secrets_and_runtime_settings():
     staging = yaml.safe_load(staging_path.read_text(encoding="utf-8"))
     production = yaml.safe_load((ROOT / "deploy" / "compose.server.yaml").read_text(encoding="utf-8"))
     assert staging["name"] == "mayos-staging"
-    assert set(staging["services"]) == {"api"}
-    api = staging["services"]["api"]
+    assert set(staging["services"]) == {"api-staging"}
+    api = staging["services"]["api-staging"]
     assert api["env_file"] == ["/opt/mayos/staging.env"]
     assert "/opt/mayos/.env" not in staging_path.read_text(encoding="utf-8")
     assert api["environment"] == {
         "JWT_SECRET": "${JWT_SECRET:?set JWT_SECRET in /opt/mayos/staging.env}",
         "ANONYMOUS_ID_SECRET": "${ANONYMOUS_ID_SECRET:?set ANONYMOUS_ID_SECRET in /opt/mayos/staging.env}",
         "MAYOS_ENV": "staging", "SENTRY_ENVIRONMENT": "staging", "MAYOS_LITESTREAM": "false",
-        "DISCORD_ALERT_WEBHOOK_URL": "", "SMTP_HOST": "", "MAYOS_DATA_DIR": "/data",
+        "DISCORD_ALERT_WEBHOOK_URL": "", "DISCORD_FEEDBACK_WEBHOOK_URL": "", "SMTP_HOST": "",
+        "VAPID_PUBLIC_KEY": "", "VAPID_PRIVATE_KEY": "", "VAPID_SUBJECT": "",
+        "MAYOS_DATA_DIR": "/data",
         "MAYOS_REQUIRE_PERSISTENT_DATA": "true", "MAYOS_CLIENT_IP_HEADER": "cf-connecting-ip",
         "RESET_LINK_BASE_URL": "https://${MAYOS_STAGING_HOSTNAME:?set MAYOS_STAGING_HOSTNAME in /opt/mayos/staging.env}",
     }
@@ -397,6 +466,24 @@ def test_staging_compose_isolates_data_secrets_and_runtime_settings():
     assert api["image"].startswith("mayos-api-staging:")
 
 
+def test_staging_names_never_collide_with_production_service_names():
+    """#763: Compose adds the service name as a network alias, so a staging
+    service or alias named like a production service would capture that
+    service's traffic on the shared mayos_default network."""
+    staging = yaml.safe_load((ROOT / "deploy" / "compose.staging.yaml").read_text(encoding="utf-8"))
+    production = yaml.safe_load((ROOT / "deploy" / "compose.server.yaml").read_text(encoding="utf-8"))
+    production_names = set(production["services"])
+    staging_names = set(staging["services"])
+    staging_aliases = set()
+    for service in staging["services"].values():
+        for network in (service.get("networks") or {}).values():
+            if isinstance(network, dict):
+                staging_aliases.update(network.get("aliases") or [])
+    collisions = (staging_names | staging_aliases) & production_names
+    assert not collisions, f"staging names collide with production services on mayos_default: {sorted(collisions)}"
+    assert "api-staging" in staging_aliases
+
+
 def test_staging_autostop_units_are_installed_alongside_queue_units():
     unit_root = ROOT / "deploy" / "systemd"
     timer = (unit_root / "mayos-staging-autostop.timer").read_text(encoding="utf-8")
@@ -409,3 +496,18 @@ def test_staging_autostop_units_are_installed_alongside_queue_units():
         assert f"deploy/systemd/{name} /etc/systemd/system/" in docs
     assert "deploy/staging_server.bash /usr/local/libexec/mayos/staging_server.bash" in docs
     assert "systemctl enable --now mayos-staging-autostop.timer" in docs
+
+
+
+def test_staging_keeps_its_sentry_key_so_the_sentry_start_up_code_runs_843():
+    """Staging must run the Sentry init path production runs (#843).
+
+    Compose may override other settings, but never blank ``SENTRY_DSN``: the
+    key comes from staging.env (the separate mayos-api-staging project) and
+    events are labelled as staging.
+    """
+    compose = yaml.safe_load((Path(__file__).parents[1] / "deploy" / "compose.staging.yaml").read_text(encoding="utf-8"))
+    service = compose["services"]["api-staging"]
+    assert "/opt/mayos/staging.env" in service["env_file"]
+    assert "SENTRY_DSN" not in service["environment"]
+    assert service["environment"]["SENTRY_ENVIRONMENT"] == "staging"

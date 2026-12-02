@@ -22,7 +22,8 @@ from agent.program_rationale import (
     DAY_ORDER_ANTERIOR_POSTERIOR, DAY_ORDER_ARNOLD, DAY_ORDER_ARNOLD_X_UL,
     DAY_ORDER_FEMALE_UPPER_LOWER, DAY_ORDER_FULL_BODY_DISTRIBUTED,
     DAY_ORDER_FULL_BODY_GLUTE_PRIORITY, DAY_ORDER_PPL,
-    DAY_ORDER_PPL_X_UL_SPACES_LEG_DAYS, DAY_ORDER_UPPER_LOWER_ALTERNATING,
+    DAY_ORDER_PPL_X_CHEST_BACK_ARMS, DAY_ORDER_PPL_X_UL_SPACES_LEG_DAYS,
+    DAY_ORDER_UPPER_LOWER_ALTERNATING,
 )
 from typing import Literal
 
@@ -238,10 +239,10 @@ SLOT_SPECS: dict[str, SlotSpec] = {
         primary_actions=("Shoulder Horizontal Adduction",),
         primary_muscles=("Chest",),
     ),
-    # --- Back --------------------------------------------------------------
+    # --- Lats and traps ----------------------------------------------------
     "horizontal_row": _slot(
         "horizontal_row",
-        "LOWER(name) LIKE '%row%' AND LOWER(target_muscle) IN ('upper back', 'lats', 'traps')",
+        "LOWER(name) LIKE '%row%' AND LOWER(target_muscle) IN ('upper back', 'upper-back', 'mid back', 'mid-back', 'middle back', 'middle-back', 'rhomboid', 'rhomboids', 'traps', 'upper traps', 'mid traps', 'middle traps', 'lower traps', 'trapezius', 'upper trapezius', 'mid trapezius', 'middle trapezius', 'lower trapezius', 'lats', 'latissimus dorsi')",
         "heavy_compound",
         ("leverage machine", "smith machine", "dumbbell", "cable", "barbell"),
         reps=(5, 7),
@@ -257,13 +258,13 @@ SLOT_SPECS: dict[str, SlotSpec] = {
     ),
     "upper_back_pull": _slot(
         "upper_back_pull",
-        "(LOWER(name) LIKE '%unilateral row%' OR LOWER(name) LIKE '%one arm row%' "
-        "OR LOWER(name) LIKE '%single arm row%' OR LOWER(name) LIKE '%t bar row%' "
+        "(LOWER(name) LIKE '%inverted row%' OR LOWER(name) LIKE '%unilateral row%' "
+        "OR LOWER(name) LIKE '%one arm row%' OR LOWER(name) LIKE '%single arm row%' OR LOWER(name) LIKE '%t bar row%' "
         "OR LOWER(name) LIKE '%t-bar%' OR LOWER(name) LIKE '%high row%' "
         "OR LOWER(name) LIKE '%bent over row%' OR LOWER(name) LIKE '%barbell row%') "
-        "AND LOWER(target_muscle) IN ('upper back', 'lats')",
+        "AND LOWER(target_muscle) IN ('upper back', 'upper-back', 'mid back', 'mid-back', 'middle back', 'middle-back', 'rhomboid', 'rhomboids', 'traps', 'upper traps', 'mid traps', 'middle traps', 'lower traps', 'trapezius', 'upper trapezius', 'mid trapezius', 'middle trapezius', 'lower trapezius', 'lats', 'latissimus dorsi')",
         "medium_compound",
-        ("leverage machine", "cable", "dumbbell", "smith machine", "barbell"),
+        ("leverage machine", "cable", "dumbbell", "smith machine", "barbell", "body weight"),
         reps=(6, 10),
         rest_seconds=240,
         warmup_sets=1,
@@ -274,7 +275,7 @@ SLOT_SPECS: dict[str, SlotSpec] = {
         "vertical_pull",
         "(LOWER(name) LIKE '%pulldown%' OR LOWER(name) LIKE '%pull-up%' OR LOWER(name) LIKE '%pull up%' "
         "OR LOWER(name) LIKE '%chin-up%' OR LOWER(name) LIKE '%chin up%' OR LOWER(name) LIKE '%chinup%') "
-        "AND LOWER(target_muscle) IN ('lats', 'upper back')",
+        "AND LOWER(target_muscle) IN ('lats', 'latissimus dorsi')",
         "medium_compound",
         ("leverage machine", "cable", "body weight"),
         reps=(5, 7),
@@ -288,7 +289,8 @@ SLOT_SPECS: dict[str, SlotSpec] = {
     ),
     "pullover": _slot(
         "pullover",
-        "(LOWER(name) LIKE '%pullover%' OR LOWER(name) LIKE '%straight arm pulldown%')",
+        "(LOWER(name) LIKE '%pullover%' OR LOWER(name) LIKE '%straight arm pulldown%') "
+        "AND LOWER(target_muscle) IN ('lats', 'latissimus dorsi')",
         "isolation",
         ("cable", "dumbbell", "barbell"),
         reps=(8, 10),
@@ -393,6 +395,7 @@ SLOT_SPECS: dict[str, SlotSpec] = {
         primary_actions=("Elbow Extension",),
         primary_muscles=("Triceps",),
     ),
+    # Wrist curls, palms up or down: the second forearm exercise (#788).
     "forearm_wrist": _slot(
         "forearm_wrist",
         "LOWER(name) LIKE '%wrist curl%' AND LOWER(target_muscle) = 'forearms'",
@@ -400,18 +403,21 @@ SLOT_SPECS: dict[str, SlotSpec] = {
         ("barbell", "dumbbell", "cable", "band"),
         reps=(6, 10),
         rest_seconds=120,
-        primary_actions=("Wrist Flexion",),
+        primary_actions=("Wrist Flexion", "Wrist Extension"),
         primary_muscles=("Forearms",),
     ),
+    # Reverse curls (palms-down elbow flexion, brachioradialis): the first
+    # forearm exercise (#788). Wrist curls are the forearm_wrist slot.
     "forearm_reverse": _slot(
         "forearm_reverse",
-        "(LOWER(name) LIKE '%reverse curl%' OR LOWER(name) LIKE '%reverse wrist curl%') "
+        "(LOWER(name) LIKE '%reverse%curl%' OR LOWER(name) LIKE '%revers grip%curl%') "
+        "AND LOWER(name) NOT LIKE '%wrist%' "
         "AND LOWER(target_muscle) IN ('forearms', 'biceps')",
         "isolation",
-        ("dumbbell", "barbell", "ez barbell", "cable", "band"),
+        ("barbell", "ez barbell", "dumbbell", "cable", "band"),
         reps=(6, 10),
         rest_seconds=120,
-        primary_actions=("Wrist Extension",),
+        primary_actions=("Elbow Flexion",),
         primary_muscles=("Forearms",),
     ),
     # --- Legs --------------------------------------------------------------
@@ -574,8 +580,10 @@ SLOT_STAPLES: dict[str, tuple[str, ...]] = {
     "biceps_alt": ("318", "mayos:2", "1630", "31", "1769"),  # Incline DB Curl; MAYOS Bayesian curl; cable/BB curl; bodyweight curl
     "triceps_pushdown": ("1723", "201", "200", "241"),  # one-arm pushdown; cable pushdown; rope pushdown; V-bar pushdown
     "triceps_overhead": ("194", "92", "2188", "453", "1771"),  # overhead cable extension; BB/DB/EZ extensions; bodyweight extension
-    "forearm_wrist": ("1412", "401", "247", "125"),  # palms-up BB curl; seated DB curl; cable curl; BB curl
-    "forearm_reverse": ("1411", "385", "210", "82"),  # palms-down BB curl; DB reverse curl; cable reverse curl; BB reverse curl
+    # Wrist curls: palms-up BB over bench; seated DB; cable; BB; then palms-down
+    # BB over bench; seated DB reverse; cable reverse; incline BB reverse wrist curls.
+    "forearm_wrist": ("1412", "401", "247", "125", "1411", "385", "210", "82"),
+    "forearm_reverse": ("80", "451", "382", "206"),  # reverse curl: barbell; EZ bar; dumbbell; cable
     "quad_compound": ("743", "29", "1436", "770", "1476"),  # sled hack squat; front squat; high-bar squat; Smith squat; one-leg squat
     "quad_lunge": ("336", "3470", "54", "1460"),  # DB lunge; forward lunge; BB lunge; walking lunge
     "quad_iso": ("585", "3007"),  # machine leg extension; resistance-band leg extension
@@ -699,6 +707,7 @@ MAX_COACH_PATTERN_RECOVERY_CUTS_PER_DAY = 2
 SLOT_FALLBACKS: dict[str, dict[str | None, tuple[str, ...]]] = {
     # The back limitation can empty this slot's hinge pool; leg curls are safe.
     "ham_hinge": {None: ("ham_curl",)},
+    "shrug": {BODYWEIGHT_ONLY: ("upper_back_pull",)},
     # Remaining bodyweight fallbacks keep a day populated when a slot is empty.
     "incline_press": {BODYWEIGHT_ONLY: ("flat_press", "quad_lunge")},
     "flat_press": {BODYWEIGHT_ONLY: ("quad_lunge",)},
@@ -769,7 +778,7 @@ FB_DAYS: tuple[DayBlueprint, ...] = (
             "quad_iso",
             "calf",
             "rear_delts",
-            "forearm_wrist",
+            "forearm_reverse",
         ),
         family="full",
         double_slots=("incline_press", "horizontal_row"),
@@ -860,7 +869,7 @@ FEMALE_FB_DAYS: tuple[DayBlueprint, ...] = (
             "side_delts",
             "biceps_preacher",
             "triceps_pushdown",
-            "forearm_wrist",
+            "forearm_reverse",
             "abs",
         ),
         family="full",
@@ -945,7 +954,7 @@ UL_DAYS: tuple[DayBlueprint, ...] = (
             "rear_delts",
             "biceps_preacher",
             "triceps_pushdown",
-            "forearm_wrist",
+            "forearm_reverse",
         ),
         family="upper",
         cardio="Light cardio: 10-20 min incline walk or cycling after the session",
@@ -1015,7 +1024,7 @@ UL_DAYS: tuple[DayBlueprint, ...] = (
             "rear_delts",
             "biceps_preacher",
             "triceps_pushdown",
-            "forearm_reverse",
+            "forearm_wrist",
         ),
         family="upper",
     ),
@@ -1023,7 +1032,7 @@ UL_DAYS: tuple[DayBlueprint, ...] = (
 
 ARNOLD_DAYS: tuple[DayBlueprint, ...] = (
     DayBlueprint(
-        "Chest & Back",
+        "Chest, Lats & Traps",
         (
             "incline_press",
             "horizontal_row",
@@ -1129,7 +1138,7 @@ ANTERIOR_POSTERIOR_DAYS: tuple[DayBlueprint, ...] = (
             "rear_delts",
             "biceps_preacher",
             "biceps_alt",
-            "forearm_wrist",
+            "forearm_reverse",
             "ham_curl",
             "calf",
         ),
@@ -1158,7 +1167,7 @@ ANTERIOR_POSTERIOR_DAYS: tuple[DayBlueprint, ...] = (
             "glute_iso",
             "upper_back_pull",
             "rear_delts",
-            "forearm_reverse",
+            "forearm_wrist",
             "biceps_alt",
             "calf",
         ),
@@ -1204,7 +1213,7 @@ PPL_DAYS: tuple[DayBlueprint, ...] = (
             "shrug",
             "rear_delts",
             "biceps_preacher",
-            "forearm_wrist",
+            "forearm_reverse",
         ),
         family="upper",
         sets_family="arms",
@@ -1242,6 +1251,36 @@ PPL_X_UL_DAYS: tuple[DayBlueprint, ...] = (
     ),
 )
 
+# Push, Pull, Legs, then Chest & Back and Arms: a common gym five-day hybrid
+# (owner request, 2026-11-24). Chat-only; not offered in the Coach split picker.
+PPL_X_CHEST_BACK_ARMS_DAYS: tuple[DayBlueprint, ...] = (
+    *PPL_DAYS,
+    DayBlueprint(
+        "Chest & Back",
+        (
+            "flat_press",
+            "incline_press",
+            "chest_fly",
+            "vertical_pull",
+            "horizontal_row",
+            "rear_delts",
+        ),
+        family="upper",
+    ),
+    DayBlueprint(
+        "Arms",
+        (
+            "biceps_preacher",
+            "biceps_alt",
+            "triceps_pushdown",
+            "triceps_overhead",
+            "shoulder_press",
+            "side_delts",
+        ),
+        family="arms",
+    ),
+)
+
 FEMALE_UL_DAYS: tuple[DayBlueprint, ...] = (
     DayBlueprint(
         "Lower 1 (Glute & Quad)",
@@ -1267,7 +1306,7 @@ FEMALE_UL_DAYS: tuple[DayBlueprint, ...] = (
             "rear_delts",
             "biceps_preacher",
             "triceps_pushdown",
-            "forearm_wrist",
+            "forearm_reverse",
         ),
         family="upper",
     ),
@@ -1320,12 +1359,14 @@ FEMALE_UL_DAYS: tuple[DayBlueprint, ...] = (
 # repeat each broad muscle group on two or three separate days. Priority
 # starters open the day before the remaining work is ordered by movement class.
 _COACH_PATTERN_EVENTS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("chest", ("incline_press", "flat_press", "chest_fly")),
-    ("back", ("vertical_pull", "horizontal_row", "shrug")),
+    ("chest", ("incline_press", "flat_press")),
+    # Keep both lats exposures resolvable when the catalog has no pullover slot.
+    ("lats", ("vertical_pull", "vertical_pull")),
+    ("traps", ("horizontal_row", "upper_back_pull", "shrug")),
     ("shoulders", ("shoulder_press", "side_delts", "rear_delts")),
     ("biceps", ("biceps_preacher", "biceps_alt")),
     ("triceps", ("triceps_pushdown", "triceps_overhead")),
-    ("forearms", ("forearm_wrist", "forearm_reverse")),
+    ("forearms", ("forearm_reverse", "forearm_wrist")),
     ("quads", ("quad_compound", "quad_iso")),
     ("hamstrings", ("ham_curl", "ham_hinge")),
     ("glutes", ("glute_thrust", "glute_iso")),
@@ -1339,18 +1380,20 @@ _COACH_PATTERN_THREE_DAY_SLOTS: tuple[tuple[str, ...], ...] = (
         "incline_press", "vertical_pull", "shoulder_press", "biceps_preacher",
         "triceps_pushdown", "quad_compound", "ham_curl", "adductors", "calf",
     ),
+    # Keep the added third-day pull and row without exceeding 18 sets/day:
+    # trade the earlier row exposure for a shrug, preserving two trap days.
     (
-        "flat_press", "horizontal_row", "side_delts", "biceps_alt",
-        "triceps_overhead", "forearm_wrist", "glute_thrust", "calf", "abs",
+        "flat_press", "shrug", "side_delts", "biceps_alt",
+        "triceps_overhead", "forearm_reverse", "glute_thrust", "calf", "abs",
     ),
     (
-        "chest_fly", "shrug", "rear_delts", "forearm_reverse", "quad_iso",
-        "ham_hinge", "glute_iso", "adductors", "abs",
+        "vertical_pull", "horizontal_row", "rear_delts",
+        "forearm_wrist", "quad_iso", "ham_hinge", "glute_iso", "adductors", "abs",
     ),
 )
 
 _SMALL_MUSCLE_OPENERS = (
-    "side_delts", "calf", "adductors", "rear_delts", "forearm_wrist", "abs",
+    "side_delts", "calf", "adductors", "rear_delts", "forearm_reverse", "abs",
 )
 
 
@@ -1413,7 +1456,25 @@ def _distribute_coach_events(frequency: int, glute_exposures: int) -> list[list[
     for group_index, (group, slots) in enumerate(_COACH_PATTERN_EVENTS):
         events = (*slots, "glute_thrust") if group == "glutes" and glute_exposures == 3 else slots
         _assign_group_events(assigned, group_index, events)
+    _lead_forearms_with_reverse_curl(assigned)
     return assigned
+
+
+def _lead_forearms_with_reverse_curl(assigned: list[list[str]]) -> None:
+    """Keep the week's first forearm exercise a reverse curl (#788).
+
+    Load-based placement can put the wrist curl on an earlier day; swapping the
+    two slots keeps every day's size and muscle spread unchanged.
+    """
+    def first_day(slot: str) -> int | None:
+        return next((index for index, day in enumerate(assigned) if slot in day), None)
+
+    wrist_day, reverse_day = first_day("forearm_wrist"), first_day("forearm_reverse")
+    if wrist_day is None or reverse_day is None or reverse_day < wrist_day:
+        return
+    wrist_slots, reverse_slots = assigned[wrist_day], assigned[reverse_day]
+    wrist_slots[wrist_slots.index("forearm_wrist")] = "forearm_reverse"
+    reverse_slots[reverse_slots.index("forearm_reverse")] = "forearm_wrist"
 
 
 def _assign_group_events(assigned: list[list[str]], group_index: int, slots: tuple[str, ...]) -> None:
@@ -1437,8 +1498,8 @@ def coach_upper_lower_days(frequency: int) -> list[DayBlueprint]:
         DayBlueprint(
             "Upper 1",
             (
-                "side_delts", "incline_press", "vertical_pull", "biceps_preacher",
-                "triceps_pushdown", "forearm_wrist",
+                "side_delts", "incline_press", "vertical_pull", "horizontal_row",
+                "biceps_preacher", "triceps_pushdown", "forearm_reverse",
             ),
             family="upper",
             sets_family="coach",
@@ -1454,8 +1515,10 @@ def coach_upper_lower_days(frequency: int) -> list[DayBlueprint]:
         DayBlueprint(
             "Upper 2",
             (
-                "rear_delts", "flat_press", "horizontal_row", "shoulder_press",
-                "biceps_alt", "triceps_overhead", "forearm_reverse", "shrug",
+                # Upper 1 keeps the added row; swap this row for a shrug to keep
+                # the upper-day cap while spreading traps across both days.
+                "rear_delts", "flat_press", "shrug", "vertical_pull",
+                "shoulder_press", "biceps_alt", "triceps_overhead", "forearm_wrist",
             ),
             family="upper",
             sets_family="coach",
@@ -1479,8 +1542,8 @@ def coach_ppl_upper_lower_days(frequency: int) -> list[DayBlueprint]:
         DayBlueprint(
             "Upper",
             (
-                "forearm_wrist", "flat_press", "vertical_pull", "biceps_preacher",
-                "triceps_pushdown",
+                "forearm_reverse", "flat_press", "vertical_pull", "horizontal_row",
+                "biceps_preacher", "triceps_pushdown",
             ),
             family="upper",
             sets_family="coach",
@@ -1494,15 +1557,22 @@ def coach_ppl_upper_lower_days(frequency: int) -> list[DayBlueprint]:
         DayBlueprint(
             "Push",
             (
-                "side_delts", "incline_press", "shoulder_press", "chest_fly",
-                "triceps_overhead", "triceps_pushdown",
+                "side_delts", "incline_press", "shoulder_press",
+                # The Upper day retains pushdowns, so trade Push's duplicate
+                # pushdown for chest fly without increasing weekly sets.
+                "chest_fly", "triceps_overhead",
             ),
             family="upper",
             sets_family="coach",
         ),
         DayBlueprint(
             "Pull",
-            ("rear_delts", "horizontal_row", "shrug", "biceps_alt", "forearm_reverse"),
+            (
+                # Upper keeps the added row; Pull trades its row for direct
+                # trap work while retaining two lats days.
+                "rear_delts", "vertical_pull", "shrug",
+                "biceps_alt", "forearm_wrist",
+            ),
             family="upper",
             sets_family="coach",
         ),
@@ -1533,6 +1603,7 @@ SPLIT_DAY_POOLS: dict[str, tuple[DayBlueprint, ...]] = {
     "anterior_posterior": ANTERIOR_POSTERIOR_DAYS,
     "ppl": PPL_DAYS,
     "ppl_x_ul": PPL_X_UL_DAYS,
+    "ppl_x_chest_back_arms": PPL_X_CHEST_BACK_ARMS_DAYS,
 }
 
 SPLIT_SUPPORTED_FREQUENCIES: dict[str, tuple[int, ...]] = {
@@ -1545,6 +1616,7 @@ SPLIT_SUPPORTED_FREQUENCIES: dict[str, tuple[int, ...]] = {
     "anterior_posterior": (2, 3, 4, 5),
     "ppl": (3,),
     "ppl_x_ul": (5,),
+    "ppl_x_chest_back_arms": (5,),
 }
 
 SPLIT_DAY_ORDER_REASON_CODES = {
@@ -1557,6 +1629,7 @@ SPLIT_DAY_ORDER_REASON_CODES = {
     "anterior_posterior": DAY_ORDER_ANTERIOR_POSTERIOR,
     "ppl": DAY_ORDER_PPL,
     "ppl_x_ul": DAY_ORDER_PPL_X_UL_SPACES_LEG_DAYS,
+    "ppl_x_chest_back_arms": DAY_ORDER_PPL_X_CHEST_BACK_ARMS,
 }
 
 SPLIT_TYPE_ALIASES_BY_FREQUENCY: dict[tuple[str, int], str] = {
@@ -1569,11 +1642,12 @@ SPLIT_DISPLAY_NAMES: dict[str, str] = {
     "female_full_body": "Full Body (Glute Priority)",
     "upper_lower": "Upper / Lower (Arms & Delts Augmented)",
     "female_upper_lower": "Lower (Glute Bias) / Upper & Core",
-    "arnold": "Arnold Split (Chest & Back / Shoulders & Arms / Legs)",
+    "arnold": "Arnold Split (Chest, Lats & Traps / Shoulders & Arms / Legs)",
     "arnold_x_ul": "Arnold × Upper/Lower",
     "anterior_posterior": "Anterior / Posterior Split",
     "ppl": "PPL",
     "ppl_x_ul": "PPL × UL",
+    "ppl_x_chest_back_arms": "PPL × Chest & Back × Arms",
 }
 
 LEGACY_GLUTE_PRIORITY_SPLIT_NAMES = frozenset(
@@ -1662,6 +1736,14 @@ SPLIT_KEYWORD_PATTERNS: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...] = (
         ),
     ),
     ("arnold", (re.compile(r"\barnold\b"),)),
+    (
+        "ppl_x_chest_back_arms",
+        (
+            # A PPL mention is required so free-text custom splits ("emphasis
+            # days for chest, back, and arms") still reach the custom planner.
+            re.compile(r"\b(?:ppl|push[\s,/*-]*pull[\s,/*-]*legs?)\b[\s\S]*\bchest\s*(?:x|×|&|\+|/|and)?\s*back\b"),
+        ),
+    ),
     (
         "ppl_x_ul",
         (
@@ -1815,15 +1897,23 @@ def is_poor_recovery(stress_and_sleep: str | None) -> bool:
 # Fallback used when the LLM returns legacy muscle targets instead of slot keys.
 BODY_PART_TO_SLOTS: dict[str, tuple[str, ...]] = {
     "chest": ("incline_press", "flat_press"),
-    "lats": ("vertical_pull", "upper_back_pull"),
+    # Legacy generic targets remain input aliases; generated output uses lats/traps.
+    "back": ("vertical_pull", "pullover", "horizontal_row"),
+    "lats": ("vertical_pull", "pullover", "horizontal_row"),
     "upper back": ("horizontal_row", "upper_back_pull"),
-    "traps": ("shrug",),
+    "upper-back": ("horizontal_row", "upper_back_pull"),
+    "mid back": ("horizontal_row", "upper_back_pull"),
+    "mid-back": ("horizontal_row", "upper_back_pull"),
+    "middle back": ("horizontal_row", "upper_back_pull"),
+    "middle-back": ("horizontal_row", "upper_back_pull"),
+    "rhomboids": ("horizontal_row", "upper_back_pull"),
+    "traps": ("horizontal_row", "upper_back_pull", "shrug"),
     "side delts": ("side_delts",),
     "rear delts": ("rear_delts",),
     "front delts": ("shoulder_press",),
     "biceps": ("biceps_preacher", "biceps_alt"),
     "triceps": ("triceps_pushdown", "triceps_overhead"),
-    "forearms": ("forearm_wrist", "forearm_reverse"),
+    "forearms": ("forearm_reverse", "forearm_wrist"),
     "quads": ("quad_compound", "quad_iso"),
     "hamstrings": ("ham_curl", "ham_hinge"),
     "glutes": ("glute_thrust", "glute_iso"),

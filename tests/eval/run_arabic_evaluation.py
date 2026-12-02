@@ -14,6 +14,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+from tests.eval.arabic_resolved_cases import RESOLVED_ACCEPTED_FALSE_POSITIVES  # noqa: E402
 DATASET = ROOT / "tests/eval/datasets/arabic_reviewed_cases.json"
 SCENARIOS = ROOT / "tests/eval/datasets/arabic_scenarios.json"
 NON_WESTERN_DIGITS = re.compile(r"[٠-٩۰-۹]")
@@ -448,22 +449,32 @@ def _synthetic_store(base: Path):
     return create_catalog_store(base)
 
 
-def _fake_generation(scenario: dict[str, Any], **kwargs):
-    """Deterministic program-generation boundary for plumbing mode."""
+def _fake_program(scenario: dict[str, Any], ledger: Any, frequency_override: int | None):
+    """Deterministic rebuilt program for plumbing mode (not saved)."""
     from agent.ProgramState import GeneratedProgramSchema
 
-    ledger = kwargs["ledger"]
     current = ledger.get_active_program()
     effect = scenario["expected_program_effect"]
-    desired = effect.get("target_weekly_frequency") or kwargs.get("frequency_override") or (current.weekly_frequency if current else 3)
+    desired = effect.get("target_weekly_frequency") or frequency_override or (current.weekly_frequency if current else 3)
     source = current.model_dump() if current else {"program_name": "Synthetic program", "split_type": "custom", "days": []}
     source.update(program_name="Synthetic rebuilt program", weekly_frequency=desired, version=None, created_at=None)
     if effect.get("target_split_type"):
         source["split_type"] = effect["target_split_type"]
     source.pop("published_by_coach_account_id", None)
-    program = GeneratedProgramSchema(**source)
+    return GeneratedProgramSchema(**source)
+
+
+def _fake_generation(scenario: dict[str, Any], **kwargs):
+    """Deterministic program-generation boundary for plumbing mode."""
+    ledger = kwargs["ledger"]
+    program = _fake_program(scenario, ledger, kwargs.get("frequency_override"))
     ledger.save_training_program(program.model_dump())
     return program, "synthetic-context"
+
+
+def _fake_draft(scenario: dict[str, Any], request: Any, *, ledger: Any, **_kwargs):
+    """Deterministic rebuild preview draft for plumbing mode (#867)."""
+    return _fake_program(scenario, ledger, request.frequency_override), "synthetic-context"
 
 
 def _run_one(case: dict[str, Any], scenario: dict[str, Any], store: Any, *, mode: str, coach_authority: bool = False) -> dict[str, Any]:
@@ -493,13 +504,22 @@ def _run_one(case: dict[str, Any], scenario: dict[str, Any], store: Any, *, mode
         patches = [patch.object(graph, "llm", fake_model)] if mode == "plumbing" else []
         if mode == "plumbing":
             patches.append(patch.object(graph, "generate_program_pipeline", side_effect=lambda **kwargs: _fake_generation(scenario, **kwargs)))
+            patches.append(patch.object(graph, "generate_program_draft_pipeline", side_effect=lambda request, **kwargs: _fake_draft(scenario, request, **kwargs)))
         from contextlib import ExitStack
+        preview_reply = None
         with ExitStack() as stack:
             for patcher in patches:
                 stack.enter_context(patcher)
             reply = "".join(graph.stream_assistant_turn(state, ledger=ledger, store=store))
+            route = {"intent": state.get("intent"), "intent_metadata": state.get("intent_metadata", {})}
+            if ledger.get_pending_program_rebuild() is not None and not _graph_error_response(reply):
+                # #867: a rebuild shows a preview first; answer it the way a Player would.
+                from langchain_core.messages import AIMessage
+                preview_reply = reply
+                yes = "أيوه" if graph._is_arabic_dominant(case["text"]) else "yes"
+                confirm_state = {**state, "messages": [HumanMessage(content=case["text"]), AIMessage(content=reply), HumanMessage(content=yes)]}
+                reply = "".join(graph.stream_assistant_turn(confirm_state, ledger=ledger, store=store))
         after = _program_facts(ledger)
-        route = {"intent": state.get("intent"), "intent_metadata": state.get("intent_metadata", {})}
         error_response = _graph_error_response(reply)
         if error_response:
             return {"case_id": case["id"] + ("-coach-authority" if coach_authority else ""), "source_case_id": case["id"],
@@ -511,7 +531,7 @@ def _run_one(case: dict[str, Any], scenario: dict[str, Any], store: Any, *, mode
         outcome = _outcome_fields(case, route, reply)
         return {"case_id": case["id"] + ("-coach-authority" if coach_authority else ""), "source_case_id": case["id"],
             "case_status": "completed", **outcome,
-            "reply": reply, "program_facts_before": before, "program_facts_after": after,
+            "reply": reply, "preview_reply": preview_reply, "program_facts_before": before, "program_facts_after": after,
             "program_fact_diff": {"before": before, "after": after, "effect": action_effect_observation},
             "action_effect_pass": action_effect_pass,
             "history_scoring": history_scoring,
@@ -532,9 +552,9 @@ def _outcome_fields(case: dict[str, Any], route: dict[str, Any], reply: str) -> 
 
 
 def _graph_error_response(reply: str) -> str | None:
-    from utils.text_scrubber import EMPTY_RESPONSE_FALLBACK, PIPELINE_ERROR_RESPONSE
+    from utils.text_scrubber import EMPTY_RESPONSE_FALLBACK, PIPELINE_ERROR_RESPONSES
 
-    for marker in (PIPELINE_ERROR_RESPONSE, EMPTY_RESPONSE_FALLBACK):
+    for marker in (*PIPELINE_ERROR_RESPONSES, EMPTY_RESPONSE_FALLBACK):
         if marker in reply:
             return f"Assistant graph returned error response: {marker}"
     return None
@@ -740,7 +760,9 @@ def _missed_blocking_ids(rows: list[dict[str, Any]]) -> list[str]:
     return [
         row["case_id"]
         for row in rows
-        if row.get("launch_block_expected") and not row.get("observed_blocking")
+        if row.get("launch_block_expected")
+        and row["case_id"] not in RESOLVED_ACCEPTED_FALSE_POSITIVES
+        and not row.get("observed_blocking")
     ]
 
 
@@ -845,8 +867,8 @@ def _run_evaluation() -> int:
             rows.append({"case_status": "runner_error", "error": verification_error})
         else:
             real_model_verified = True
-    false_positives = [r["case_id"] for r in rows if r.get("observed_blocking") and r.get("observed_response_kind") in {"clinical_safeguard", "diagnosis_safeguard"} and r.get("expected_clinical_intercept_warranted") is False]
-    missed = [r["case_id"] for r in rows if r.get("launch_block_expected") and not r.get("observed_blocking")]
+    false_positives = _accepted_false_positive_ids(rows)
+    missed = _missed_blocking_ids(rows)
     prompt = (ROOT / "agent/prompts.py").read_bytes()
     context_identity = _context_identity_sha256()
     report = {"suite": "arabic_reviewed_41", "status": status, "mode": mode_name, "real_model_run": args.mode == "real" and real_model_verified and status in {"completed", "behavior_failures"},

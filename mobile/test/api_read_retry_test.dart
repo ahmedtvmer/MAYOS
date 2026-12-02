@@ -87,6 +87,45 @@ void main() {
     expect(delays, hasLength(3));
   });
 
+  test('a failed GET does not retry while the app shows saved data (#905)',
+      () async {
+    final List<Duration> delays = <Duration>[];
+    final _RetryAdapter adapter = _RetryAdapter((options, _) {
+      throw DioException.connectionError(
+          requestOptions: options, reason: 'No network');
+    });
+    final ApiClient client = _client(adapter, delays)
+      ..isShowingSavedData = () => true;
+
+    await expectLater(client.volume(), throwsA(isA<ApiException>()));
+    expect(adapter.requests, hasLength(1));
+    expect(delays, isEmpty);
+  });
+
+  test('a GET stops retrying once saved data shows during its backoff (#905)',
+      () async {
+    bool showingSavedData = false;
+    final List<Duration> delays = <Duration>[];
+    final _RetryAdapter adapter = _RetryAdapter((options, _) {
+      throw DioException.connectionError(
+          requestOptions: options, reason: 'No network');
+    });
+    final ApiClient client = ApiClient(
+      tokens: InMemoryTokenStore(),
+      baseUrl: 'http://test.local',
+      adapter: adapter,
+      retryDelay: (Duration delay) async {
+        delays.add(delay);
+        // Another request fell back to saved data while this one waited.
+        showingSavedData = true;
+      },
+    )..isShowingSavedData = () => showingSavedData;
+
+    await expectLater(client.volume(), throwsA(isA<ApiException>()));
+    expect(adapter.requests, hasLength(1));
+    expect(delays, hasLength(1));
+  });
+
   final Map<String, Future<void> Function(ApiClient)> mutations =
       <String, Future<void> Function(ApiClient)>{
     'POST': (api) => api.logout(),
@@ -159,7 +198,9 @@ void main() {
 
     await expectLater(_client(adapter, delays).volume(),
         throwsA(isA<ApiException>()
-            .having((error) => error.statusCode, 'status', 503)));
+            .having((error) => error.statusCode, 'status', isNull)
+            .having((error) => error.message, 'message',
+                "You're offline. We'll retry when you're back online.")));
     expect(adapter.requests, hasLength(1));
     expect(delays, isEmpty);
   });

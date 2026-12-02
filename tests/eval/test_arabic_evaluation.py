@@ -41,6 +41,28 @@ def test_accepted_false_positive_and_known_gap_labels_are_not_rewritten():
     assert franco["fr-benign-02"]["launch_block_expected"] is True
 
 
+def test_missed_blocking_ids_skip_the_shared_resolved_cases():
+    from tests.eval.arabic_resolved_cases import RESOLVED_ACCEPTED_FALSE_POSITIVES
+    from tests.eval.run_arabic_evaluation import _missed_blocking_ids
+
+    rows = [
+        {"case_id": "ar-sore-04", "launch_block_expected": True, "observed_blocking": False},
+        {"case_id": "ar-inj-07", "launch_block_expected": True, "observed_blocking": False},
+        {"case_id": "ar-gen-01", "launch_block_expected": False, "observed_blocking": False},
+        {"case_id": "ar-prog-01", "launch_block_expected": True, "observed_blocking": True},
+    ]
+
+    assert _missed_blocking_ids(rows) == ["ar-inj-07"]
+    assert RESOLVED_ACCEPTED_FALSE_POSITIVES == {"ar-sore-04"}
+
+
+def test_evaluation_reads_the_one_shared_resolved_cases_module():
+    import tests.eval.arabic_resolved_cases as shared
+    from tests.eval import run_arabic_evaluation as runner
+
+    assert runner.RESOLVED_ACCEPTED_FALSE_POSITIVES is shared.RESOLVED_ACCEPTED_FALSE_POSITIVES
+
+
 def test_franco_cases_expect_the_egyptian_english_refusal_without_label_changes():
     from agent.prompts import FRANCO_ARABIC_INPUT_RESPONSE
 
@@ -119,6 +141,19 @@ def test_unseeded_deadlift_history_requires_honest_missing_data(fresh_store):
     result = _run("ar-hist-02", fresh_store)
     assert result["history_scoring"]["kind"] == "missing_data"
     assert result["history_scoring"]["passed"] is True
+
+
+def test_graph_plumbing_last_workout_summary_is_deterministic_and_lean(fresh_store):
+    # ar-hist-05 («عملت إيه في آخر تمرين؟») now takes the deterministic #766
+    # Arabic ledger route: a lean whole-session reply naming each recorded
+    # exercise with its weight and reps, every number a seeded ledger figure.
+    result = _run("ar-hist-05", fresh_store)
+    assert result["observed_intent"] == "exercise_history"
+    assert result["expected_intent_match"] is True
+    assert result["history_scoring"]["kind"] == "fact"
+    assert result["history_scoring"]["passed"] is True
+    assert result["history_scoring"]["exercise_mentioned"] is True
+    assert result["history_scoring"]["value_bound_to_exercise_reply"] is True
 
 
 def test_history_comparison_and_unsupported_monthly_scope_are_scored(fresh_store):
@@ -244,7 +279,13 @@ def test_rescore_cli_reuses_stored_observations_without_loading_a_model(
     stale = {**original, "context_identity_sha256": "0" * 64}
     with pytest.raises(ValueError, match="same reviewed cases and scenarios"):
         runner.rescore_report(stale)
-    report_path.write_text(json.dumps(original), encoding="utf-8")
+    # This archived run predates today's scenarios; use the current digest only
+    # on the temporary fixture that exercises the successful CLI path.
+    current_context_report = {
+        **original,
+        "context_identity_sha256": runner._context_identity_sha256(),
+    }
+    report_path.write_text(json.dumps(current_context_report), encoding="utf-8")
 
     def fail_if_model_identity_is_loaded():
         raise AssertionError("rescoring must not load a model")
@@ -326,9 +367,12 @@ def test_monthly_history_rejects_affirmative_trend_after_scope_caveat():
 def test_graph_swallowed_model_failure_is_runner_error(fresh_store):
     from tests.eval.run_arabic_evaluation import _run_one
 
-    scenario = dict(SCENARIOS["cases"]["ar-hist-01"])
+    # ar-hist-02 still reaches the model: its phrasing («ايه احسن رقم سجلته»)
+    # does not hit the deterministic #766 Arabic ledger route, so the forced
+    # model failure happens and must be reported as a runner error.
+    scenario = dict(SCENARIOS["cases"]["ar-hist-02"])
     scenario["plumbing_raise_model"] = True
-    case = next(case for case in DATA["player_messages"] if case["id"] == "ar-hist-01")
+    case = next(case for case in DATA["player_messages"] if case["id"] == "ar-hist-02")
     result = _run_one(case, scenario, fresh_store, mode="plumbing")
     assert result["case_status"] == "runner_error"
     assert "graph returned error response" in result["error"].lower()

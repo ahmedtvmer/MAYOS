@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mayos_mobile/src/features/player/tour/feature_list.dart';
 import 'package:mayos_mobile/src/features/player/tour/tour_targets.dart';
+import 'package:mayos_mobile/src/router.dart';
 
 Set<String> _registeredTargetIds() {
   final Directory lib = Directory('lib');
@@ -86,6 +87,21 @@ void main() {
     expect(entry.target, 'home');
   });
 
+  test('assistant exercise search is bilingual in release 7', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'assistant_exercise_lookup',
+    );
+    expect(entry.titleEn, 'Search exercises by the name you know');
+    expect(entry.sentenceEn, contains('nicknames'));
+    expect(entry.titleAr, isNotEmpty);
+    expect(entry.sentenceAr, isNotEmpty);
+    expect(entry.target, 'whats_new_assistant_why');
+    expect(entry.location, const TourRouteLocation(chatPath));
+    expect(entry.release, 7);
+    expect(currentFeatureRelease, greaterThanOrEqualTo(7));
+    expect(entry.audience, 'lifter');
+  });
+
   test('Food log has bilingual copy and a Nutrition target from release 5', () {
     final FeatureEntry entry = featureList.singleWhere((FeatureEntry entry) => entry.id == 'food_log');
     expect(entry.release, 5);
@@ -95,6 +111,73 @@ void main() {
     expect(entry.sentenceAr, isNotEmpty);
     expect(entry.target, 'food_log');
     expect(entry.location, const TourShellTabLocation(tabIndex: 2));
+    expect(entry.audience, 'lifter');
+  });
+
+  test('Cable Y-Raise demo is a bilingual exercise detail target in release 7', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'cable_y_raise_demo',
+    );
+    expect(entry.titleEn, 'Cable Y-Raise demo');
+    expect(entry.sentenceEn,
+        'See a still image and animated demo of the Cable Y-Raise.');
+    expect(entry.titleAr, 'عرض Cable Y-Raise');
+    expect(entry.sentenceAr,
+        'شاهد صورة ثابتة وصورة متحركة توضّحان تمرين Cable Y-Raise.');
+    expect(entry.target, 'exercise_demo_media');
+    expect(entry.location, const TourRouteLocation('/exercise/mayos:3'));
+    expect(entry.release, 7);
+    expect(currentFeatureRelease, greaterThanOrEqualTo(7));
+    expect(entry.audience, 'lifter');
+  });
+
+  test('Meal setup and the planned meal table are discoverable in release 7', () {
+    final FeatureEntry entry = featureList.singleWhere((FeatureEntry entry) => entry.id == 'meal_setup');
+    expect(entry.release, 7);
+    expect(currentFeatureRelease, greaterThanOrEqualTo(7));
+    expect(entry.titleEn, 'Meal setup and Food restrictions');
+    expect(entry.titleAr, 'إعداد الوجبات والقيود الغذائية');
+    expect(entry.sentenceEn, isNotEmpty);
+    expect(entry.sentenceAr, isNotEmpty);
+    expect(entry.sentenceEn, contains('on by default'));
+    expect(entry.sentenceEn, contains('day table'));
+    expect(entry.sentenceEn, contains('Coach swap'));
+    expect(entry.sentenceEn, contains('Swap beside food names'));
+    expect(entry.target, 'meal_setup');
+    expect(entry.location, const TourShellTabLocation(tabIndex: 2));
+    expect(entry.audience, 'lifter');
+  });
+
+  test('Spec B2 swap requests and assistant meals are discoverable in release 6', () {
+    final Map<String, String> targets = <String, String>{
+      'food_swap_requests': 'food_swap_requests', 'assistant_meals': 'assistant',
+    };
+    for (final MapEntry<String, String> feature in targets.entries) {
+      final FeatureEntry entry = featureList.singleWhere((FeatureEntry entry) => entry.id == feature.key);
+      expect(entry.release, 6);
+      expect(entry.titleEn, isNotEmpty);
+      expect(entry.titleAr, isNotEmpty);
+      expect(entry.sentenceEn, contains('coach'));
+      expect(entry.sentenceAr, isNotEmpty);
+      expect(entry.target, feature.value);
+      expect(entry.location, feature.key == 'assistant_meals'
+        ? const TourShellTabLocation(tabIndex: 0) : const TourRouteLocation(foodSwapRequestsPath));
+      expect(entry.audience, 'lifter');
+    }
+  });
+
+  test('Cardio and Nutrition logs are discoverable in release 7', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'assistant_personal_logs',
+    );
+    expect(entry.release, 7);
+    expect(entry.titleEn, 'Ask about your Cardio and Nutrition logs');
+    expect(entry.titleAr, isNotEmpty);
+    expect(entry.sentenceEn, contains('what you ate'));
+    expect(entry.sentenceAr, isNotEmpty);
+    expect(entry.target, 'assistant');
+    expect(entry.location, const TourShellTabLocation(tabIndex: 0));
+    expect(currentFeatureRelease, greaterThanOrEqualTo(7));
     expect(entry.audience, 'lifter');
   });
 

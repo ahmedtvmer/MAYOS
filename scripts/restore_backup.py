@@ -2,14 +2,13 @@
 
 Two modes:
 
-* **Scheduled boot-time restore (Fly).** ``--on-next-boot`` only validates the
-  snapshot and atomically writes a pending-restore marker; the API Machine
-  applies it on its next boot, before it serves. This is required on Fly because
-  the single API Machine is the only writer that can mount ``/data`` and cannot
-  be scaled to zero for an offline restore:
+* **Scheduled boot-time restore (production server).** ``--on-next-boot`` only
+  validates the snapshot and atomically writes a pending-restore marker; the API
+  applies it on its next boot, before it serves. The API container is the only
+  writer of ``/data``, so restoring while it serves is unsafe:
 
-      python scripts/restore_backup.py --latest --on-next-boot
-      fly machine restart <id>        # or: fly apps restart mayos-api
+      sudo docker exec mayos-api-1 python scripts/restore_backup.py --latest --on-next-boot
+      sudo docker restart mayos-api-1
 
 * **Immediate restore (local/offline).** Without ``--on-next-boot`` the snapshot
   is restored right now, for use when the API is stopped and holds no catalog.
@@ -114,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
             logger.info("Restore scheduled from %s (marker %s).", snapshot, marker)
             print(
                 f"Restore scheduled from {snapshot}; it will apply on the next API boot. "
-                f"Now restart the API Machine (fly machine restart <id>) and verify."
+                f"Now restart the API (sudo docker restart mayos-api-1) and verify."
             )
             return 0
 

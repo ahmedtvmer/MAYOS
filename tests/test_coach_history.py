@@ -83,7 +83,7 @@ def api(tmp_path: Path, monkeypatch):
 
 
 def _register(client, username, password="correct-horse-1"):
-    resp = client.post("/auth/register", json={"trainee_id": username, "password": password})
+    resp = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": username, "password": password})
     assert resp.status_code == 201, resp.text
     return resp.json()
 
@@ -581,6 +581,10 @@ def test_roster_listing_is_catalog_only_and_shape_unchanged(api, monkeypatch):
         "pending_requests",
         "last_workout_on",
         "program_name",
+        # Cached catalog-side by the attendance evaluation (#795).
+        "rank",
+        "weekly_streak",
+        "week_paused",
     }
     assert rows[0]["assignment_id"] == assignment_id
     assert rows[0]["player_username"] == "p1"

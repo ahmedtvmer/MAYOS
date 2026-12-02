@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mayos_mobile/src/app.dart';
 import 'package:mayos_mobile/src/core/active_workout.dart';
+import 'package:mayos_mobile/src/features/player/exercise/exercise_detail_screen.dart';
 import 'package:mayos_mobile/src/core/app_mode.dart';
 import 'package:mayos_mobile/src/core/display_language/controller.dart';
 import 'package:mayos_mobile/src/core/device_timezone.dart';
@@ -18,6 +19,7 @@ import 'package:mayos_mobile/src/features/player/workout/active_workout_controll
 import 'package:mayos_mobile/src/features/player/workout/workout_logger_screen.dart';
 
 import 'support/fake_mayos_api.dart';
+import 'support/picker_preview.dart';
 import 'support/finish_flow_test_clock.dart';
 
 Future<void> _pumpUntilFound(WidgetTester tester, Finder finder,
@@ -342,6 +344,7 @@ Future<void> _chooseCableFly(WidgetTester tester) async {
   await _openSubstitutePicker(tester);
   await tester.tap(find.text('Cable Fly'));
   await tester.pumpAndSettle();
+  await usePreviewedExercise(tester);
 }
 
 void main() {
@@ -1442,6 +1445,7 @@ void main() {
 
       await _openSubstitutePicker(tester);
       await tester.tap(find.text('Cable Fly'));
+      await usePreviewedExercise(tester);
       await tester.pumpAndSettle();
 
       final Finder requestDialog = find.byType(AlertDialog);
@@ -1510,6 +1514,7 @@ void main() {
 
     await _openSubstitutePicker(tester);
     await tester.tap(find.text('Cable Fly'));
+    await usePreviewedExercise(tester);
     await tester.pumpAndSettle();
     fake.coachControlsProgram = false;
     await tester.enterText(
@@ -1538,6 +1543,7 @@ void main() {
     await _openSubstitutePicker(tester);
     fake.coachControlsProgram = true;
     await tester.tap(find.text('Cable Fly'));
+    await usePreviewedExercise(tester);
     await tester.pumpAndSettle();
 
     expect(
@@ -1622,6 +1628,34 @@ void main() {
         nextWorkout!.exercises.map((e) => e.exerciseId), contains('cable_fly'));
     expect(nextWorkout.exercises.map((e) => e.exerciseId),
         isNot(contains('bench_press')));
+  });
+
+  testWidgets('a picker candidate opens the shared exercise screen; Back changes nothing (#803)',
+      (tester) async {
+    final FakeMayosApi fake = _signedInFake();
+    await _pumpProgram(tester, fake);
+
+    await _openSubstitutePicker(tester);
+    await tester.tap(find.text('Cable Fly'));
+    await tester.pumpAndSettle();
+
+    final ExerciseDetailScreen preview =
+        tester.widget<ExerciseDetailScreen>(find.byType(ExerciseDetailScreen));
+    expect(preview.exerciseId, 'cable_fly');
+    expect(preview.offer, ExerciseDetailOffer.use);
+    expect(find.text('Use this exercise'), findsOneWidget);
+
+    // Back: the route pops without a result.
+    Navigator.of(tester.element(find.byType(ExerciseDetailScreen))).pop();
+    await tester.pumpAndSettle();
+    expect(find.byType(ExerciseDetailScreen), findsNothing);
+    expect(find.text('Cable Fly'), findsOneWidget); // still in the picker
+    expect(fake.programSubstitutionRequests, isEmpty);
+
+    await tester.tap(find.text('Cable Fly'));
+    await tester.pumpAndSettle();
+    await usePreviewedExercise(tester);
+    expect(find.byType(ExerciseDetailScreen), findsNothing);
   });
 
   testWidgets('other-day choice substitutes all occurrences', (tester) async {
@@ -1719,6 +1753,7 @@ void main() {
       await tester.tap(find.text(language == 'ar' ? 'بحث' : 'Search').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Bicep Curl').last);
+      await usePreviewedExercise(tester);
       await tester.pumpAndSettle();
       expect(find.text('Bicep Curl'), findsWidgets);
       expect(find.text('2'), findsWidgets);
@@ -1895,7 +1930,83 @@ void main() {
     expect((requested.single as Map<String, dynamic>)['target_sets'], 4);
   });
 
-  testWidgets('grouped day edit changes first group and keeps back-offs read-only',
+  List<Map<String, dynamic>> backoffDay() => <Map<String, dynamic>>[
+        <String, dynamic>{
+          'day_name': 'Upper 1',
+          'day_order': 1,
+          'warmup_exercises': <dynamic>[],
+          'exercises': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'exercise_id': 'bench_press', 'exercise_name': 'Bench Press',
+              'target_sets': 1, 'target_reps_min': 5, 'target_reps_max': 8,
+              'target_rpe': 8, 'rest_seconds': 90,
+              'set_groups': <Map<String, dynamic>>[
+                <String, dynamic>{'sets': 1, 'reps_min': 5, 'reps_max': 8, 'target_rir': 2},
+                <String, dynamic>{'sets': 2, 'reps_min': 8, 'reps_max': 12, 'target_rir': 3},
+              ],
+            },
+            <String, dynamic>{
+              'exercise_id': 'row', 'exercise_name': 'Barbell Row',
+              'target_sets': 3, 'target_reps_min': 8, 'target_reps_max': 12,
+              'target_rpe': 8, 'rest_seconds': 90,
+            },
+          ],
+        },
+      ];
+
+  testWidgets('Edit day sends an untouched back-off exercise as its total (#787)',
+      (tester) async {
+    final FakeMayosApi fake = _signedInFake()
+      ..programVersion = 1
+      ..programDaysOverride = backoffDay();
+    await _pumpProgram(tester, fake);
+
+    await tester.tap(find.byKey(const Key('program_edit_day_1')));
+    await tester.pumpAndSettle();
+    // Change only the other exercise; Bench Press (1 top set + 2 back-offs) is untouched.
+    await tester.tap(find.byKey(const Key('program_edit_decrease_1')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('program_edit_save_button')));
+    await tester.pumpAndSettle();
+
+    final List<dynamic> requested = fake.programEditRequests.single['exercises'] as List<dynamic>;
+    expect((requested[0] as Map<String, dynamic>)['target_sets'], 3);
+    expect((requested[1] as Map<String, dynamic>)['target_sets'], 2);
+  });
+
+  testWidgets('a refused day edit keeps the dialog open with the edits and names the exercise',
+      (tester) async {
+    final FakeMayosApi fake = _signedInFake()
+      ..programVersion = 1
+      ..programDaysOverride = backoffDay()
+      ..programEditRefusal = <String, dynamic>{
+        'detail': 'Working sets must be from 1 to 4.',
+        'code': 'invalid_set_count',
+        'message_code': 'program.edit.invalid_set_count.v1',
+        'message_params': <String, dynamic>{},
+        'message_fallback': 'Working sets must be from 1 to 4.',
+        'exercise_position': 1,
+      };
+    await _pumpProgram(tester, fake);
+
+    await tester.tap(find.byKey(const Key('program_edit_day_1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('program_edit_decrease_1')));
+    await tester.pump();
+    expect(find.bySemanticsLabel('Barbell Row: 2 working sets'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('program_edit_save_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('program_edit_save_button')), findsOneWidget);
+    expect(
+      find.text("Couldn't save Barbell Row: Working sets must be from 1 to 4."),
+      findsOneWidget,
+    );
+    expect(find.bySemanticsLabel('Barbell Row: 2 working sets'), findsOneWidget);
+    expect(fake.programEditRequests, isEmpty);
+  });
+
+  testWidgets('grouped day edit lowers to one set with no locked rows (#824)',
       (WidgetTester tester) async {
     final FakeMayosApi fake = _signedInFake()
       ..programVersion = 1
@@ -1924,15 +2035,14 @@ void main() {
 
     await tester.tap(find.byKey(const Key('program_edit_day_1')));
     await tester.pumpAndSettle();
-    expect(find.text('2 back-off sets stay as prescribed'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('program_edit_decrease_0')));
-    await tester.pump();
-    expect(find.bySemanticsLabel('Bench Press: 4 working sets'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('program_edit_decrease_0')));
-    await tester.pump();
-    expect(find.bySemanticsLabel('Bench Press: 3 working sets'), findsOneWidget);
+    expect(find.textContaining('back-off'), findsNothing);
+    for (final int sets in <int>[4, 3, 2, 1]) {
+      await tester.tap(find.byKey(const Key('program_edit_decrease_0')));
+      await tester.pump();
+      expect(find.bySemanticsLabel('Bench Press: $sets ${sets == 1 ? 'working set' : 'working sets'}'), findsOneWidget);
+    }
     expect(tester.widget<IconButton>(find.byKey(const Key('program_edit_decrease_0'))).onPressed, isNull);
-    expect(find.text('2 back-off sets stay as prescribed'), findsOneWidget);
+    expect(find.textContaining('back-off'), findsNothing);
     await tester.tap(find.byKey(const Key('program_edit_save_button')));
     await tester.pumpAndSettle();
 
@@ -1940,7 +2050,7 @@ void main() {
       <String, dynamic>{
         'source_index': 0,
         'exercise_id': 'bench_press',
-        'target_sets': 3,
+        'target_sets': 1,
       },
     ]);
   });

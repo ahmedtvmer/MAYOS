@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, kIsWeb, kReleaseMode, TargetPlatform;
 import 'package:flutter/material.dart'
@@ -26,6 +28,7 @@ import 'core/saved_player_data.dart';
 import 'core/saved_player_reads.dart';
 import 'core/personal_records.dart';
 import 'core/rest_alert_permission_access.dart';
+import 'core/local_reminders.dart';
 import 'core/rest_alerts.dart';
 import 'core/rest_alert_permission_prompt_store.dart';
 import 'core/rest_length.dart';
@@ -39,6 +42,7 @@ import 'core/workout_start_notice_store.dart';
 import 'core/workout_storage.dart';
 import 'features/coach/coach_assistant_state.dart';
 import 'features/player/auth/auth_controller.dart';
+import 'features/player/auth/apple_auth_gateway.dart';
 import 'features/player/auth/auth_repository.dart';
 import 'features/player/auth/google_auth_gateway.dart';
 import 'features/player/workout/active_workout_controller.dart';
@@ -117,9 +121,9 @@ final Provider<ApiClient> apiClientProvider = Provider<ApiClient>((ref) {
     ),
   );
   ref.onDispose(client.dispose);
-  client.dio.interceptors.add(
-    SavedPlayerReads(tokens, ref.watch(savedPlayerDataStoreProvider)),
-  );
+  final SavedPlayerDataStore savedData = ref.watch(savedPlayerDataStoreProvider);
+  client.dio.interceptors.add(SavedPlayerReads(tokens, savedData));
+  client.isShowingSavedData = () => savedData.offline;
   final UnauthorizedEvents unauthorized =
       ref.watch(unauthorizedEventsProvider);
   final AccountDeletedEvents accountDeleted =
@@ -204,6 +208,7 @@ final StateNotifierProvider<AuthController, AuthState> authControllerProvider =
     ref.watch(unauthorizedEventsProvider),
     ref.watch(accountDeletedEventsProvider),
     ref.watch(googleAuthGatewayProvider),
+    apple: ref.watch(appleAuthGatewayProvider),
   );
   final SavedPlayerDataStore saved = ref.watch(savedPlayerDataStoreProvider);
   void onSavedData() {
@@ -218,6 +223,10 @@ final StateNotifierProvider<AuthController, AuthState> authControllerProvider =
 /// the web half (#127) plugs in behind the same interface.
 final Provider<GoogleAuthGateway> googleAuthGatewayProvider =
     Provider<GoogleAuthGateway>((ref) => GoogleSdkAuthGateway());
+
+/// Sign in with Apple (#919); offered on iOS only.
+final Provider<AppleAuthGateway> appleAuthGatewayProvider =
+    Provider<AppleAuthGateway>((ref) => const NativeAppleAuthGateway());
 
 /// Device-level persistence of the last Player mode / Coach mode per account
 /// (issue #119).
@@ -366,6 +375,28 @@ final Provider<WorkoutCacheStore> workoutCacheStoreProvider =
       : InMemoryWorkoutCacheStore(),
 );
 
+/// A rank a workout commit reached, waiting for its celebration on Home
+/// (#796). Set from the commit response's `xp.rank_up`, cleared when shown.
+final StateProvider<PlayerRank?> pendingRankUpProvider =
+    StateProvider<PlayerRank?>((ref) => null);
+
+/// Accepts one committed workout's response: the training status cache, and a
+/// rank-up for the celebration (#796). Both save paths use it: the web direct
+/// commit and a draft synced later.
+Future<void> acceptWorkoutCommit(
+  Ref ref,
+  String accountId,
+  Map<String, dynamic> response,
+) async {
+  final PlayerRank? rankUp = WorkoutXp.tryParse(response['xp'])?.rankUp;
+  if (rankUp != null) {
+    ref.read(pendingRankUpProvider.notifier).state = rankUp;
+  }
+  await ref.read(trainingStatusProvider.notifier).acceptCommit(accountId, response);
+  // Today is trained: the refreshed plan drops today's reminder (#840).
+  unawaited(ref.read(localReminderSyncProvider).sync());
+}
+
 /// Last-known server training status, loaded at app start and persisted with
 /// the Android workout cache for the Finish summary (#220).
 final StateNotifierProvider<TrainingStatusController, TrainingStatus?>
@@ -440,6 +471,68 @@ final StateProvider<int> playerShellTabProvider = StateProvider<int>(
   (ref) => PlayerShellTab.home.index,
 );
 
+/// The Checkpoint number of the Player's first unopened review, or null when
+/// none waits. Home and Progress set it from the reviews they already load,
+/// and opening that review clears it; the Progress tab shows a dot while it is
+/// set (#789). It resets when the account changes, so one account's waiting
+/// review never shows a dot for another (#794).
+/// The last web push status read for this device, kept for the session so
+/// opening Settings again does not fetch it again (#756). Push actions in
+/// Settings refresh it; it resets when the account changes.
+final StateProvider<({String deviceId, Map<String, dynamic> status})?>
+    pushStatusCacheProvider =
+    StateProvider<({String deviceId, Map<String, dynamic> status})?>((ref) {
+  _resetOnAccountChange(ref, () => ref.controller.state = null);
+  return null;
+});
+
+/// Schedules workout reminders as local notifications on Android (#840).
+final Provider<LocalReminderScheduler> localReminderSchedulerProvider =
+    Provider<LocalReminderScheduler>((ref) {
+  return platformLocalReminderScheduler(
+    channelName: () => ref.read(displayLanguageProvider).startsWith('ar')
+        ? 'تذكيرات التدريب'
+        : 'Workout reminders',
+    channelDescription: () => ref.read(displayLanguageProvider).startsWith('ar')
+        ? 'تذكيرات في أيام تدريبك'
+        : 'Reminders on your training days',
+  );
+});
+
+/// Refreshes this device's offline workout reminders from the server plan (#840).
+///
+/// Only a signed-in Player fetches a plan; signing out clears this device's
+/// reminders so another account's never fire here.
+final Provider<LocalReminderSync> localReminderSyncProvider =
+    Provider<LocalReminderSync>((ref) {
+  final LocalReminderSync sync = LocalReminderSync(
+    scheduler: ref.watch(localReminderSchedulerProvider),
+    fetchPlan: () => ref.read(apiClientProvider).localReminders(),
+    canSync: () =>
+        ref.read(authControllerProvider).session?.account.capabilities.player ==
+        true,
+  );
+  ref.listen<String?>(
+    authControllerProvider.select(
+      (AuthState state) => state.session?.account.accountId,
+    ),
+    (String? previous, String? next) {
+      if (next == null) {
+        unawaited(sync.clear());
+      } else if (previous != next) {
+        unawaited(sync.sync());
+      }
+    },
+  );
+  return sync;
+});
+
+final StateProvider<int?> pendingCheckpointReviewProvider =
+    StateProvider<int?>((ref) {
+  _resetOnAccountChange(ref, () => ref.controller.state = null);
+  return null;
+});
+
 /// Carries My coach's committed Assignment response to mounted Player tabs
 /// without requiring a second API read.
 class PlayerAssignmentUpdate {
@@ -483,6 +576,14 @@ final StateProvider<int> coachNewAlertsCountProvider = StateProvider<int>((
   _resetOnAccountChange(ref, () => ref.controller.state = 0);
   return 0;
 });
+
+/// Bumped when chat saves a Nutrition plan rebuild (#861). The Player's
+/// Nutrition tab stays alive in the shell, so it listens and reloads.
+///
+/// Only chat bumps it; the Nutrition tab never does, so a bump cannot loop.
+final StateProvider<int> playerNutritionRevisionProvider = StateProvider<int>(
+  (ref) => 0,
+);
 
 /// Bumped whenever a coaching action changes what a roster row shows
 /// (acknowledge/resolve on either the player page or the Alerts tab, and a
@@ -587,9 +688,8 @@ final ChangeNotifierProvider<DraftSyncService> draftSyncServiceProvider =
     api: ref.watch(apiClientProvider),
     store: ref.watch(draftStoreProvider),
     analytics: ref.watch(analyticsClientProvider),
-    onCommit: (String accountId, Map<String, dynamic> response) => ref
-        .read(trainingStatusProvider.notifier)
-        .acceptCommit(accountId, response),
+    onCommit: (String accountId, Map<String, dynamic> response) =>
+        acceptWorkoutCommit(ref, accountId, response),
   );
   ref.listen<AuthState>(authControllerProvider, (
     AuthState? previous,
@@ -735,8 +835,7 @@ final Provider<WebWorkoutCommitter> webWorkoutCommitterProvider =
   (ref) => WebWorkoutCommitter(
     api: ref.watch(apiClientProvider),
     controller: ref.watch(activeWorkoutControllerProvider.notifier),
-    onCommit: (String accountId, Map<String, dynamic> response) => ref
-        .read(trainingStatusProvider.notifier)
-        .acceptCommit(accountId, response),
+    onCommit: (String accountId, Map<String, dynamic> response) =>
+        acceptWorkoutCommit(ref, accountId, response),
   ),
 );

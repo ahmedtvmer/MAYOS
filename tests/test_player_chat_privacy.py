@@ -22,6 +22,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from langchain_core.messages import HumanMessage
 from agent import assistant_graph
 from agent import player_prompt
 from agent import player_tools
@@ -32,9 +33,8 @@ from agent.ProgramState import (
     PersistedProgramExerciseSchema, program_exercise_working_sets,
 )
 from agent import program_generator, program_rules
-from agent.focus_muscles import FOCUS_REVIEW_MUSCLES
 from agent.program_prescription import MAX_PROGRAM_WEEKS
-from core.weak_points import WEAK_POINT_MUSCLES
+from core.muscle_volume import MAIN_MUSCLE_GROUPS
 from core.movement_restrictions import MOVEMENT_RESTRICTIONS
 from database.database_manager import DatabaseManager
 from service import coach as coach_service
@@ -129,7 +129,7 @@ def api(tmp_path: Path, monkeypatch):
 
 
 def _register(client, username, password="correct-horse-1"):
-    resp = client.post("/auth/register", json={"trainee_id": username, "password": password})
+    resp = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": username, "password": password})
     assert resp.status_code == 201, resp.text
     return resp.json()
 
@@ -196,7 +196,7 @@ def test_chat_sse_done_frame_contains_structured_program_edit_preview(api):
     assert '"id"' in response.text and '"days"' in response.text
 
 
-def test_active_program_tool_context_reports_player_authority_without_coach(api, monkeypatch):
+def test_active_program_tool_context_omits_authority_without_coach(api, monkeypatch):
     client, db = api
     _force_free_form_coaching_intent(monkeypatch)
     registered = _register(client, "player-authority-chat")
@@ -216,7 +216,8 @@ def test_active_program_tool_context_reports_player_authority_without_coach(api,
         json={"content": "Who controls my program?"})
 
     assert response.status_code == 200
-    assert '"program_authority":"player"' in _last_rendered(model)
+    # #860: program authority left the model's tool results entirely.
+    assert "program_authority" not in _last_rendered(model)
 
 
 def test_chat_history_hides_preview_after_coach_takes_program_authority(api):
@@ -244,12 +245,12 @@ def _force_free_form_coaching_intent(monkeypatch):
     monkeypatch.setattr(
         assistant_graph,
         "_classify_intent_with_llm",
-        lambda _query: assistant_graph.IntentClassification(intent="coaching_qa"),
+        lambda _query, *_context: assistant_graph.IntentClassification(intent="coaching_qa"),
     )
     monkeypatch.setattr(
         assistant_graph,
         "_classify_arabic_intent",
-        lambda _query, _config: {"intent": "coaching_qa", "intent_metadata": {}},
+        lambda _query, _config, *_context: {"intent": "coaching_qa", "intent_metadata": {}},
     )
 
 
@@ -258,7 +259,10 @@ def test_chat_writes_weak_points_in_english_and_arabic_without_guessing(api, mon
     headers = _authed(_register(client, "chat-weakpoints")["access_token"])
     for request_text, expected in (
         ("My weak points are chest and upper chest", ["chest", "upper_chest"]),
-        ("نقاط ضعفي هي الصدر والظهر", ["chest", "back"]),
+        ("نقاط ضعفي هي الصدر والظهر", ["chest", "lats"]),
+        ("My weak point is rear delts", ["rear_delts"]),
+        ("نقطة ضعفي هي الأكتاف الخلفية", ["rear_delts"]),
+        ("My weak points are lats and traps", ["lats", "traps"]),
     ):
         response = client.post(
             "/chat/messages", headers=headers, json={"content": request_text}
@@ -270,7 +274,6 @@ def test_chat_writes_weak_points_in_english_and_arabic_without_guessing(api, mon
         assert [point["muscle"] for point in profile["weak_points"]] == expected
 
     for invalid_request in (
-        "My weak points are traps",
         "My weak points are chest and chest",
         "My weak points are chest, back and quads",
     ):
@@ -281,7 +284,7 @@ def test_chat_writes_weak_points_in_english_and_arabic_without_guessing(api, mon
         )
         assert response.status_code == 200, response.text
         profile = client.get("/profile", headers=headers).json()
-        assert [point["muscle"] for point in profile["weak_points"]] == ["chest", "back"]
+        assert [point["muscle"] for point in profile["weak_points"]] == ["lats", "traps"]
 
 
 @pytest.mark.parametrize(
@@ -290,10 +293,8 @@ def test_chat_writes_weak_points_in_english_and_arabic_without_guessing(api, mon
         ("Change my current goal to grow my glutes", "yes", ["glutes"], "Weak point"),
         ("Change my current goal to build my shoulders", "ماشي", ["shoulders"], "Weak point"),
         ("My goal is grow my abs", "تمام", ["abs"], "Weak point"),
+        ("My goal is grow my rear delts", "yes", ["rear_delts"], "rear delts"),
         ("غيّر هدفي الحالي إلى عايز صدر أكبر", "أيوه", ["chest"], "نقطة ضعف"),
-        ("هدفي أكبر صدري", "نعم", ["chest"], "نقطة ضعف"),
-        ("عايز أكبر صدري", "ايوة", ["chest"], "نقطة ضعف"),
-        ("نفسي أكبر دراعاتي", "تمام", ["biceps", "triceps"], "نقطة ضعف"),
     ],
 )
 def test_goal_change_chat_offers_and_saves_named_weak_points(
@@ -325,6 +326,177 @@ def test_goal_change_chat_offers_and_saves_named_weak_points(
     assert client.get("/programs/active", headers=headers).json()[
         "regeneration_offer_reason"
     ] == "focus_muscles_changed"
+
+
+def _save_goal_chat_program(db: DatabaseManager, username: str) -> None:
+    from agent.program_generator import PROGRAM_DESIGN_VERSION
+
+    db.switch_user(username)
+    db.ledger.save_training_program({
+        "program_name": "Current plan",
+        "split_type": "Full Body",
+        "weekly_frequency": 4,
+        "design_version": PROGRAM_DESIGN_VERSION,
+        "days": [_day_plan().model_dump()],
+    })
+
+
+@pytest.mark.parametrize(
+    ("goal_request", "yes", "expected", "goal_text", "offer_fragment"),
+    [
+        ("عايز أكبر الأكتاف الخلفية", "أيوه", ["rear_delts"], "أكبر الأكتاف الخلفية", "الأكتاف الخلفية"),
+        ("هدفي أكبر صدري", "نعم", ["chest"], "أكبر صدري", "نقطة ضعف"),
+        ("عايز أكبر صدري", "ايوة", ["chest"], "أكبر صدري", "نقطة ضعف"),
+        ("نفسي أكبر دراعاتي", "تمام", ["biceps", "triceps"], "أكبر دراعاتي", "نقطة ضعف"),
+    ],
+)
+def test_inferred_goal_change_asks_then_saves_on_confirmation(
+    api, monkeypatch, goal_request, yes, expected, goal_text, offer_fragment
+):
+    client, db = api
+    username = f"goal-inferred-{expected[0]}"
+    headers = _authed(_register(client, username)["access_token"])
+    monkeypatch.setattr(
+        "service.profile.generate_program_draft_pipeline",
+        lambda *_args, **_kwargs: (None, None),
+    )
+    _save_goal_chat_program(db, username)
+
+    asked = client.post("/chat/messages", headers=headers, json={"content": goal_request})
+    assert asked.status_code == 200, asked.text
+    assert "تحب أخلي" in _done_content(asked.text)
+    assert client.get("/profile", headers=headers).json().get("current_goal") is None
+
+    confirmed = client.post("/chat/messages", headers=headers, json={"content": yes})
+    assert confirmed.status_code == 200, confirmed.text
+    assert offer_fragment in _done_content(confirmed.text)
+    assert client.get("/profile", headers=headers).json()["current_goal"] == goal_text
+
+    saved = client.post("/chat/messages", headers=headers, json={"content": "أيوه"})
+    assert "حفظت" in _done_content(saved.text)
+    profile = client.get("/profile", headers=headers).json()
+    assert [point["muscle"] for point in profile["weak_points"]] == expected
+    assert client.get("/programs/active", headers=headers).json()[
+        "regeneration_offer_reason"
+    ] == "focus_muscles_changed"
+
+
+def test_declined_inferred_goal_change_writes_nothing(api, monkeypatch):
+    client, _db = api
+    headers = _authed(_register(client, "goal-inferred-decline")["access_token"])
+    monkeypatch.setattr(
+        "service.profile.generate_program_draft_pipeline",
+        lambda *_args, **_kwargs: (None, None),
+    )
+    asked = client.post("/chat/messages", headers=headers,
+                        json={"content": "عايز أكبر صدري"})
+    assert "تحب أخلي" in _done_content(asked.text)
+    declined = client.post("/chat/messages", headers=headers, json={"content": "لا"})
+    assert "سبت هدفك" in _done_content(declined.text)
+    profile = client.get("/profile", headers=headers).json()
+    assert profile.get("current_goal") is None
+    assert profile.get("weak_points") is None
+
+
+def test_unrelated_message_drops_pending_goal_change(api, monkeypatch):
+    client, _db = api
+    headers = _authed(_register(client, "goal-inferred-unrelated")["access_token"])
+    monkeypatch.setattr(
+        "service.profile.generate_program_draft_pipeline",
+        lambda *_args, **_kwargs: (None, None),
+    )
+    client.post("/chat/messages", headers=headers, json={"content": "عايز أكبر صدري"})
+    client.post("/chat/messages", headers=headers,
+                json={"content": "إيه أفضل وقت للكارديو؟"})
+    accepted = client.post("/chat/messages", headers=headers, json={"content": "أيوه"})
+    assert "هدفك" not in _done_content(accepted.text)
+    profile = client.get("/profile", headers=headers).json()
+    assert profile.get("current_goal") is None
+    assert profile.get("weak_points") is None
+
+
+@pytest.mark.parametrize(
+    ("message", "username"),
+    [
+        ("عايز أزود وزن البنش", "goal-inferred-barbell"),
+        ("عايز أزود حجم التمرين", "goal-inferred-volume"),
+    ],
+)
+def test_exercise_weight_and_volume_requests_ask_no_goal_question(api, message, username):
+    client, _db = api
+    headers = _authed(_register(client, username)["access_token"])
+    response = client.post("/chat/messages", headers=headers, json={"content": message})
+    assert response.status_code == 200, response.text
+    assert "تحب أخلي" not in _done_content(response.text)
+    assert client.get("/profile", headers=headers).json().get("current_goal") is None
+
+
+@pytest.mark.parametrize(
+    ("message", "username"),
+    [
+        ("عايز أزود وزني", "goal-inferred-own-weight"),
+        ("نفسي أكبر حجم جسمي", "goal-inferred-own-size"),
+    ],
+)
+def test_own_body_weight_and_size_still_ask_goal_question(api, message, username):
+    client, _db = api
+    headers = _authed(_register(client, username)["access_token"])
+    response = client.post("/chat/messages", headers=headers, json={"content": message})
+    assert response.status_code == 200, response.text
+    assert "تحب أخلي" in _done_content(response.text)
+    assert client.get("/profile", headers=headers).json().get("current_goal") is None
+
+
+@pytest.mark.parametrize(
+    ("goal_request", "goal_text", "offer_fragment"),
+    [
+        ("هدفي هو أكبر صدري", "أكبر صدري", "نقطة ضعف"),
+        ("my goal is to build my chest", "to build my chest", "Weak point"),
+    ],
+)
+def test_explicit_goal_statements_write_directly(
+    api, monkeypatch, goal_request, goal_text, offer_fragment
+):
+    client, db = api
+    username = f"goal-explicit-{goal_text.split()[0]}"
+    headers = _authed(_register(client, username)["access_token"])
+    monkeypatch.setattr(
+        "service.profile.generate_program_draft_pipeline",
+        lambda *_args, **_kwargs: (None, None),
+    )
+    _save_goal_chat_program(db, username)
+
+    response = client.post("/chat/messages", headers=headers, json={"content": goal_request})
+    assert response.status_code == 200, response.text
+    assert offer_fragment in _done_content(response.text)
+    assert client.get("/profile", headers=headers).json()["current_goal"] == goal_text
+    assert client.get("/profile", headers=headers).json().get("weak_points") is None
+
+
+def test_protein_increase_request_never_touches_goal_or_goal_route(api):
+    client, db = api
+    username = "goal-route-protein"
+    headers = _authed(_register(client, username)["access_token"])
+    state = {"messages": [HumanMessage(content="عايز أزود البروتين بعد التمرين")]}
+    with db.open_ledger(username) as ledger:
+        result = assistant_graph.router_node(
+            state, {"configurable": {"ledger": ledger, "store": db}}
+        )
+    assert result["intent"] != "telemetry_intercept"
+    assert client.get("/profile", headers=headers).json().get("current_goal") is None
+
+
+def test_training_days_increase_request_reaches_program_route(api):
+    client, db = api
+    username = "goal-route-days"
+    headers = _authed(_register(client, username)["access_token"])
+    state = {"messages": [HumanMessage(content="عايز أزود أيام التمرين لأربعة")]}
+    with db.open_ledger(username) as ledger:
+        result = assistant_graph.router_node(
+            state, {"configurable": {"ledger": ledger, "store": db}}
+        )
+    assert result["intent"] in {"program_edit", "program_mutation"}
+    assert client.get("/profile", headers=headers).json().get("current_goal") is None
 
 
 def test_declining_goal_weak_point_suggestion_does_not_save_it(api, monkeypatch):
@@ -636,10 +808,10 @@ def test_player_model_input_excludes_identifying_fields(api, monkeypatch):
         stream.read()
 
     rendered = _last_rendered(llm)
-    # Only the fixed prompt reaches the model; ledger facts wait for a tool call.
+    # The code-built Player card carries profile facts (ADR 123); raw field dumps do not.
     assert "How should I cue my bench?" in rendered
     assert "[TRAINEE CONTEXT]" not in rendered
-    assert "Hypertrophy" not in rendered
+    assert 'current goal "Hypertrophy"' in rendered
     assert "weekly_frequency" not in rendered
     assert "Prefer short answers." in rendered  # intended: user-authored instructions
     # Identifying account fields never do.
@@ -773,7 +945,7 @@ def test_tool_bound_chat_fetches_profile_and_program_only_after_parallel_calls(
                     {"name": "get_active_program", "args": {}, "id": "program-call"},
                 ]
             ),
-            "Your goal and training age are recorded. Leg Day trains quads.",
+            "Your goal and training age are recorded. Leg Day trains quads. Keep the squat pattern first while you are fresh, then finish with the accessory work at a steady pace.",
         ],
         chunk_size=14,
     )
@@ -788,23 +960,29 @@ def test_tool_bound_chat_fetches_profile_and_program_only_after_parallel_calls(
         body = response.read().decode("utf-8")
         assert response.status_code == 200
 
-    assert _done_content(body) == "Your goal and training age are recorded. Leg Day trains quads."
+    assert _done_content(body) == "Your goal and training age are recorded. Leg Day trains quads. Keep the squat pattern first while you are fresh, then finish with the accessory work at a steady pace."
     assert [name for name in model.calls[0]["tools"]] == [
         "get_player_profile",
         "get_active_program",
         "get_program_rationale",
         "get_player_weight_trend",
+        "get_player_nutrition_trend",
+        "get_player_cardio",
         "get_player_nutrition",
         "get_player_food_log",
+        "get_workout_history",
         "get_assistant_preferences",
+        "propose_player_fact",
         "search_chat_history",
     ]
     first_payload = "\n".join(
         str(getattr(message, "content", message)) for message in model.calls[0]["messages"]
     )
-    assert "PROFILE_GOAL_PRIVATE" not in first_payload
+    # The Player card carries the goal (ADR 123); free-text limitations wait for the tool.
+    assert "PROFILE_GOAL_PRIVATE" in first_payload
     assert "PROFILE_LIMITATION_PRIVATE" not in first_payload
-    assert "Squat" not in first_payload
+    for private_value in ("COACH_ACCOUNT_ID_PRIVATE", "PROGRAM_COACH_ID_PRIVATE", "PRIVATE COACH NOTE"):
+        assert private_value not in first_payload
 
     followup = model.calls[1]["messages"]
     tool_results = [message.content for message in followup if getattr(message, "type", "") == "tool"]
@@ -1109,12 +1287,18 @@ def test_turn_without_tool_call_sends_no_profile_telemetry_or_program_data(api, 
         "get_active_program",
         "get_program_rationale",
         "get_player_weight_trend",
+        "get_player_nutrition_trend",
+        "get_player_cardio",
         "get_player_nutrition",
         "get_player_food_log",
+        "get_workout_history",
         "get_assistant_preferences",
+        "propose_player_fact",
         "search_chat_history",
     )
-    assert "PROFILE_MUST_STAY_PRIVATE" not in payload
+    # Without a tool call only the Player card's facts reach the model (ADR 123): the goal,
+    # but not body weight or the program name, which a Coach can write.
+    assert 'current goal "PROFILE_MUST_STAY_PRIVATE"' in payload
     assert "PROGRAM_MUST_STAY_PRIVATE" not in payload
     assert "99" not in payload
     assert "[TRAINEE CONTEXT]" not in payload
@@ -1257,8 +1441,10 @@ def test_age_question_sends_body_without_injury_or_weak_point_data(api, monkeypa
     for call in model.calls:
         payload = "\n".join(str(message.content) for message in call["messages"])
         for forbidden in ("LIMITATION_TEXT_PRIVATE", "INJURY_RECORD_PRIVATE", "CLEARANCE_WORDING_PRIVATE",
-                          "biceps", "Knee flexion", "weak_points", "injuries_or_limitations"):
+                          "biceps", "weak_points", "injuries_or_limitations"):
             assert forbidden not in payload
+        # Movement restrictions are in the Player card's Safety block on every turn (ADR 123).
+        assert "- movement restrictions: Knee flexion" in payload
         assert "get_player_injuries" not in call["tools"]
     assert len(tool_messages[-1].content.encode("utf-8")) <= player_tools.MAX_TOOL_RESULT_BYTES
     assert model.calls[0]["messages"][0].content == model.calls[-1]["messages"][0].content
@@ -1436,7 +1622,8 @@ def test_unyielded_text_before_tool_call_is_discarded(api, monkeypatch):
     assert "I can't see those session figures yet." in token_text
 
 
-def test_yielded_text_before_tool_call_is_not_retracted(api, monkeypatch):
+def test_text_before_a_tool_call_is_never_shown(api, monkeypatch):
+    # #423 option (b), #802: a pre-tool preamble is withheld, not shown.
     _force_free_form_coaching_intent(monkeypatch)
     client, _db = api
     headers = _authed(_register(client, "tool-round-yielded-text")["access_token"])
@@ -1463,7 +1650,7 @@ def test_yielded_text_before_tool_call_is_not_retracted(api, monkeypatch):
         for line in body.splitlines()
         if line.startswith("data: ") and '"token"' in line
     )
-    assert "Your profile is ready." in token_text
+    assert "Your profile is ready." not in token_text
     assert "Your saved profile is ready." in token_text
 
 
@@ -1501,12 +1688,12 @@ def test_http_stream_emits_before_model_requests_final_chunk(api, monkeypatch):
             return self
 
         def stream(self, _messages):
-            yield AIMessageChunk(content="First sentence. ")
+            yield AIMessageChunk(content='First sentence keeps going long enough to pass the opening hold that withholds a possible tool-call preamble, so the Player sees it while the model is still writing. ')
             self.second_chunk_requested_after_first_token = first_token_sent.wait(timeout=5.0)
             yield AIMessageChunk(content="Second sentence.")
 
         async def astream(self, _messages):
-            yield AIMessageChunk(content="First sentence. ")
+            yield AIMessageChunk(content='First sentence keeps going long enough to pass the opening hold that withholds a possible tool-call preamble, so the Player sees it while the model is still writing. ')
             # Wait for the ASGI send, not just the model-queue acknowledgement (#630).
             # The event is a threading.Event; keep its wait off the model's event loop.
             self.second_chunk_requested_after_first_token = await asyncio.to_thread(
@@ -1530,7 +1717,7 @@ def test_http_stream_emits_before_model_requests_final_chunk(api, monkeypatch):
         if line.startswith("data: ") and '"token"' in line
     )
     assert model.second_chunk_requested_after_first_token
-    assert token_text == "First sentence. Second sentence."
+    assert token_text == 'First sentence keeps going long enough to pass the opening hold that withholds a possible tool-call preamble, so the Player sees it while the model is still writing. Second sentence.'
 
 
 def test_partial_profile_update_does_not_expose_storage_defaults(api, monkeypatch):
@@ -1675,10 +1862,13 @@ def test_tool_result_keeps_followup_payload_under_the_prompt_ceiling(api, monkey
     with db.open_ledger(username) as ledger:
         for _ in range(4):
             ledger.add_chat_message("assistant", "Earlier answer. " + "x" * 2_900)
-        # #524 trims the first four replies to 600 chars. Enlarging the five
-        # recent replies keeps the initial prompt within 4 bytes of its old size.
+        # #524 trims the first four replies to 600 chars. The five recent
+        # replies keep the initial prompt under the payload ceiling with
+        # ~780 bytes of headroom (re-tuned for the #767 prompt rule) while
+        # the ~2.7 KB Limitations result still overflows the follow-up
+        # budget and is truncated by cap_tool_results_for_prompt.
         for _ in range(5):
-            ledger.add_chat_message("assistant", "Earlier answer. " + "x" * 4_752)
+            ledger.add_chat_message("assistant", "Earlier answer. " + "x" * 4_600)
         ledger.upsert_player_profile(
             {"injuries_or_limitations": "PLAYER_LIMITATION " + "knee pain " * 260}
         )
@@ -1723,7 +1913,7 @@ def _seed_assistant_volume_catalog(db):
         conn.executemany(
             "INSERT INTO exercise_secondary_muscles (exercise_id, muscle) VALUES (?, ?)",
             [("row", "biceps"), ("row", "biceps"), ("row", "Biceps"),
-             ("row", "lats"), ("row", "upper back"),
+             ("row", "lats"), ("row", "upper back"), ("row", "rear delts"),
              ("volume-curl", "biceps"), ("bp", "triceps")],
         )
 
@@ -1768,7 +1958,9 @@ def test_indirect_biceps_question_receives_exact_tool_counts(api, monkeypatch, q
         assert [row["name"] for row in scoped["days"][0]["exercises"]] == ["Row", "Volume Curl"]
         row = scoped["days"][0]["exercises"][0]
         assert row["movement_pattern"] == "Shoulder Extension"
-        assert set(row["secondary_muscles"]) == {"biceps", "Biceps", "lats", "upper back"}
+        assert set(row["secondary_muscles"]) == {"biceps", "lats", "rear delts", "traps"}
+        assert row["muscle"] == "traps"
+        assert all("back" not in muscle for muscle in row["secondary_muscles"])
         assert row["sets"] == 4
         assert [group["sets"] for group in row["set_groups"]] == [1, 3]
         uncurated = json.loads(tool.invoke({"exercise_id": "sq"}))["days"][0]["exercises"][0]
@@ -1786,12 +1978,15 @@ def test_indirect_biceps_question_receives_exact_tool_counts(api, monkeypatch, q
     tool_result = json.loads(model.calls[-1]["messages"][-1].content)
     assert tool_result["weekly_volume_by_muscle"]["biceps"] == {"direct": 3, "indirect": 2, "total": 5}
     assert tool_result["weekly_volume_by_muscle"]["triceps"] == {"direct": 0, "indirect": 1, "total": 1}
-    assert tool_result["weekly_volume_by_muscle"]["back"] == {"direct": 4, "indirect": 0, "total": 4}
+    assert tool_result["weekly_volume_by_muscle"]["traps"] == {"direct": 4, "indirect": 0, "total": 4}
+    assert tool_result["weekly_volume_by_muscle"]["lats"] == {"direct": 0, "indirect": 2, "total": 2}
+    assert tool_result["weekly_volume_by_muscle"]["rear delts"] == {"direct": 0, "indirect": 2, "total": 2}
+    assert "back" not in tool_result["weekly_volume_by_muscle"]
     assert tool_result["how_mayos_counts"]["en"]
     assert tool_result["how_mayos_counts"]["ar"]
     initial = str(model.calls[0]["messages"][0].content)
+    # The card lists the next day's exercises (ADR 123); the volume counts come only from the tool.
     assert '"direct":3' not in initial
-    assert "Volume Curl" not in initial
 
 
 @pytest.mark.parametrize("has_program", [False, True])
@@ -1834,7 +2029,10 @@ def test_logged_tool_volume_equals_dashboard_for_same_player(api, monkeypatch, h
         dashboard = client.get("/dashboard/volume", headers=headers)
         assert dashboard.status_code == 200
         expected = dashboard.json()
-        assert expected["Back"] == 2
+        assert expected["Lats"] == 1
+        assert expected["Traps"] == 2
+        assert expected["Rear Delts"] == 1
+        assert "Back" not in expected
         assert expected["Biceps"] == 2
         assert expected["Triceps"] == 0.5
         assert expected["Chest"] == 1
@@ -1877,7 +2075,7 @@ def test_active_program_tool_returns_weekly_muscle_totals_and_scoped_day(fresh_s
     assert result["weekly_sets_by_muscle"]["triceps"] == 3
     assert result["message"]
     assert "day_name" in result["message"]
-    assert result["days"] == [{"day": "Pull", "muscles": ["biceps", "triceps", "not set"]}]
+    assert result["days"] == [{"day": "Pull", "muscles": ["biceps", "triceps"]}]
     assert "Curl" not in json.dumps(result)
     scoped = json.loads(tool.invoke({"day_name": "pull"}))
     assert scoped["days"][0]["day"] == "Pull"
@@ -1970,10 +2168,11 @@ def test_active_program_day_can_be_narrowed_to_one_complete_exercise(fresh_store
     ({"day_name": " pull "}, {"Pull": ["Curl", "Row", "Rear Fly"]}),
     ({"exercise_name": " curl "}, {"Pull": ["Curl"], "Arms": ["Curl"]}),
     ({"exercise_id": "curl-2"}, {"Arms": ["Curl"]}),
-    ({"muscle": " BICEPS "}, {"Pull": ["Curl"], "Arms": ["Curl"]}),
-    ({"muscle": "back"}, {"Pull": ["Row"]}),
+    ({"muscle": " BICEPS "}, {"Pull": ["Curl", "Row"], "Arms": ["Curl"]}),
+    ({"muscle": "back"}, {}),
+    ({"muscle": "traps"}, {"Pull": ["Row"]}),
     ({"muscle": "upper back"}, {"Pull": ["Row"]}),
-    ({"muscle": "shoulders"}, {"Pull": ["Rear Fly"], "Arms": ["Lateral Raise"]}),
+    ({"muscle": "shoulders"}, {"Arms": ["Lateral Raise"]}),
     ({"muscle": "side_delts"}, {"Arms": ["Lateral Raise"]}),
     ({"day_name": "Arms", "muscle": "biceps"}, {"Arms": ["Curl"]}),
     ({"day_name": "Pull", "exercise_id": "curl-2"}, {}),
@@ -2012,6 +2211,10 @@ def test_active_program_scope_returns_only_matching_prescriptions(fresh_store, s
     assert all("sets" in ex and "rest_seconds" in ex for day in decoded["days"] for ex in day["exercises"])
     assert "weekly_sets_by_muscle" not in decoded
     assert [day["day"] for day in decoded["days"]] == list(expected)
+    if scope.get("muscle") == "upper back":
+        row = decoded["days"][0]["exercises"][0]
+        assert row["muscle"] == "traps"
+        assert "back" not in row["muscle"]
 
 
 def test_active_program_overview_bounds_repeated_restriction_skips_to_selected_week(fresh_store):
@@ -2058,7 +2261,7 @@ def test_active_program_overview_bounds_repeated_restriction_skips_to_selected_w
     assert "first-week-only" in first_week["skipped_restricted_slots"]["Wrist loading"]
 
 
-def test_active_program_overview_and_scopes_preserve_coach_authority_fields(api):
+def test_active_program_overview_and_scopes_omit_coach_authority_fields(api):
     _client, db = api
     _assigned_player(api, "overview-coach-player")
     coach_id = db.get_active_account_by_username("coach")["account_id"]
@@ -2072,10 +2275,11 @@ def test_active_program_overview_and_scopes_preserve_coach_authority_fields(api)
         tool = next(tool for tool in tools if tool.name == "get_active_program")
         for scope in ({}, {"day_name": "Full A"}, {"exercise_id": "sq"}, {"muscle": "quads"}):
             decoded = json.loads(tool.invoke(scope))
-            assert decoded["program_authority"] == "coach"
-            assert decoded["coach"] == COACH_USERNAME
+            # #860: authority and the Coach name left the model's tool results.
+            assert "program_authority" not in decoded
+            assert "coach" not in decoded
             assert "auth" not in decoded
-        # The generic oversized fallback must preserve authority and volume facts.
+        # The generic oversized fallback keeps volume facts without authority.
         overview = json.loads(tool.invoke({}))
         oversized_day = {**_day_plan().model_dump(), "day_name": "x" * 5000}
         ledger.save_training_program({
@@ -2086,13 +2290,13 @@ def test_active_program_overview_and_scopes_preserve_coach_authority_fields(api)
         assert len(oversized.encode("utf-8")) <= player_tools.MAX_TOOL_RESULT_BYTES
         fallback = json.loads(oversized)
         assert fallback["status"] == "summary_only"
-        assert fallback["program_authority"] == "coach"
-        assert fallback["coach"] == COACH_USERNAME
+        assert "program_authority" not in fallback
+        assert "coach" not in fallback
         for key in ("weekly_volume_by_muscle", "logged_volume_7d", "how_mayos_counts"):
             assert fallback[key] == overview[key]
 
 
-def test_active_program_overview_preserves_days_and_unmapped_muscles_with_long_exercise_names(fresh_store):
+def test_active_program_overview_counts_main_groups_and_omits_unmapped_muscles_with_long_names(fresh_store):
     exercises = [
         ProgramExerciseSchema(
             exercise_id=f"exercise-{index}", exercise_name=f"Exercise {index} " + "x" * 1000,
@@ -2116,8 +2320,9 @@ def test_active_program_overview_preserves_days_and_unmapped_muscles_with_long_e
 
     decoded = json.loads(active_program_tool.invoke({}))
     assert decoded["status"] == "ok"
-    assert decoded["other_muscles"] == {"Traps": 2, "Lower Back": 2}
-    assert decoded["days"] == [{"day": "Pull", "muscles": ["Traps", "Lower Back", "not set"]}]
+    assert decoded["weekly_sets_by_muscle"]["traps"] == 2
+    assert decoded["days"] == [{"day": "Pull", "muscles": ["traps"]}]
+    assert "other_muscles" not in decoded
     assert "Exercise 0" not in json.dumps(decoded)
 
 
@@ -2169,27 +2374,25 @@ def test_generated_programs_fit_active_program_tool_cap_and_report_arm_sets(
             offset = scoped["next_offset"]
         assert [row["name"] for row in rows] == [exercise.exercise_name for exercise in day.exercises]
         for exercise, row in zip(day.exercises, rows, strict=True):
-            assert set(row["secondary_muscles"]) == {"biceps", "Biceps", "triceps", "delts"}
+            assert set(row["secondary_muscles"]) == {"biceps", "shoulders", "triceps"}
             catalog_entry = fresh_store.get_exercise_library_entry(exercise.exercise_id)
             assert row["movement_pattern"] == (catalog_entry["primary_action"] or None)
             if len({group.target_rir for group in exercise.set_groups}) > 1:
                 assert [group["rir"] for group in row["set_groups"]] == [
                     group.target_rir for group in exercise.set_groups
                 ]
-    targets = fresh_store.ledger.volume_review_exercise_targets(exercise_ids)
-    expected_sets = {}
-    expected_other = {}
+    credits_by_exercise = fresh_store.ledger.volume_review_exercise_credits(exercise_ids)
+    expected_sets = {group: 0.0 for group in MAIN_MUSCLE_GROUPS}
+    expected_direct = {group: 0.0 for group in MAIN_MUSCLE_GROUPS}
+    expected_indirect = {group: 0.0 for group in MAIN_MUSCLE_GROUPS}
     for day in program.days:
         for exercise in day.exercises:
-            muscle = (targets.get(exercise.exercise_id) or "").strip()
-            if muscle:
-                groups = [
-                    group for group, names in FOCUS_REVIEW_MUSCLES.items()
-                    if muscle.casefold() in {name.casefold() for name in names}
-                ]
-                target = expected_sets if groups else expected_other
-                for key in groups or [muscle]:
-                    target[key] = target.get(key, 0) + program_exercise_working_sets(exercise)
+            sets = program_exercise_working_sets(exercise)
+            for group, attribution in credits_by_exercise.get(exercise.exercise_id, {}).items():
+                weighted_sets = sets * float(attribution["credit"])
+                expected_sets[group] += weighted_sets
+                target = expected_direct if attribution["is_primary"] else expected_indirect
+                target[group] += weighted_sets
     for week_count in range(1, MAX_PROGRAM_WEEKS + 1):
         multiweek = PersistedProgramSchema(**{
             **program.model_dump(),
@@ -2202,6 +2405,7 @@ def test_generated_programs_fit_active_program_tool_cap_and_report_arm_sets(
             get_active_program=lambda: multiweek,
             get_program_position=lambda _program: SimpleNamespace(current_week=week_count),
             volume_review_exercise_targets=fresh_store.ledger.volume_review_exercise_targets,
+            volume_review_exercise_credits=fresh_store.ledger.volume_review_exercise_credits,
             get_player_profile=fresh_store.ledger.get_player_profile,
             program_exercise_metadata=fresh_store.ledger.program_exercise_metadata,
             conn=fresh_store.ledger.conn, ledger_id=fresh_store.ledger.ledger_id,
@@ -2219,23 +2423,21 @@ def test_generated_programs_fit_active_program_tool_cap_and_report_arm_sets(
             for day, stored_day in zip(decoded["days"], program.days):
                 expected_muscles = set()
                 for exercise in stored_day.exercises:
-                    muscle = targets.get(exercise.exercise_id)
-                    groups = [group for group, names in FOCUS_REVIEW_MUSCLES.items()
-                              if (muscle or "").casefold() in {name.casefold() for name in names}]
-                    expected_muscles.update(groups or [muscle or "not set"])
+                    expected_muscles.update(
+                        group for group, attribution in credits_by_exercise.get(
+                            exercise.exercise_id, {}
+                        ).items()
+                        if float(attribution["credit"]) > 0
+                    )
                 assert set(day["muscles"]) == expected_muscles
-            assert set(WEAK_POINT_MUSCLES).issubset(decoded["weekly_sets_by_muscle"])
-            for muscle, sets in expected_sets.items():
-                assert decoded["weekly_sets_by_muscle"][muscle] == sets
-            assert decoded["other_muscles"] == expected_other
-            assert decoded["weekly_sets_by_muscle"]["biceps"] == expected_sets["biceps"]
-            assert decoded["weekly_sets_by_muscle"]["triceps"] == expected_sets["triceps"]
-            all_sets = sum(program_exercise_working_sets(exercise) for day in program.days for exercise in day.exercises)
-            for muscle in ("biceps", "triceps"):
-                direct = expected_sets[muscle]
+            assert set(MAIN_MUSCLE_GROUPS).issubset(decoded["weekly_sets_by_muscle"])
+            for muscle, sets in expected_direct.items():
+                assert decoded["weekly_sets_by_muscle"][muscle] == round(sets, 2)
+            for muscle in MAIN_MUSCLE_GROUPS:
                 assert decoded["weekly_volume_by_muscle"][muscle] == {
-                    "direct": direct, "indirect": 0.5 * (all_sets - direct),
-                    "total": direct + 0.5 * (all_sets - direct),
+                    "direct": round(expected_direct[muscle], 2),
+                    "indirect": round(expected_indirect[muscle], 2),
+                    "total": round(expected_sets[muscle], 2),
                 }
             assert decoded["logged_volume_7d"]
             assert set(decoded["how_mayos_counts"]) == {"en", "ar"}
@@ -2259,24 +2461,20 @@ def test_ppl_upper_lower_muscle_totals_follow_volume_review_groups(fresh_store):
     response = tool.args_reader(fresh_store.ledger, player_tools.ActiveProgramArgs())
     summary = response["weekly_sets_by_muscle"]
     ids = sorted({exercise.exercise_id for day in program.days for exercise in day.exercises})
-    targets = fresh_store.ledger.volume_review_exercise_targets(ids)
-    expected = {group: 0 for group in FOCUS_REVIEW_MUSCLES}
-    slot_sets = {"incline_press": 0, "flat_press": 0, "chest_fly": 0}
+    expected_direct = {group: 0.0 for group in MAIN_MUSCLE_GROUPS}
+    credits_by_exercise = fresh_store.ledger.volume_review_exercise_credits(ids)
     for day in program.days:
         for exercise in day.exercises:
             sets = program_exercise_working_sets(exercise)
-            review_muscle = (targets.get(exercise.exercise_id) or "").casefold()
-            for group, review_names in FOCUS_REVIEW_MUSCLES.items():
-                if review_muscle in {name.casefold() for name in review_names}:
-                    expected[group] += sets
-            if exercise.slot_key in slot_sets:
-                slot_sets[exercise.slot_key] += sets
-    assert summary["back"] > 0
+            for group, attribution in credits_by_exercise.get(exercise.exercise_id, {}).items():
+                if attribution["is_primary"]:
+                    expected_direct[group] += sets * float(attribution["credit"])
+    assert summary["lats"] > 0
+    assert summary["traps"] > 0
     assert summary["shoulders"] > 0
-    assert summary["chest"] == sum(slot_sets.values())
-    assert summary["upper_chest"] == slot_sets["incline_press"]
-    assert summary["biceps"] == expected["biceps"]
-    assert summary["triceps"] == expected["triceps"]
+    assert summary["chest"] == expected_direct["chest"]
+    assert summary["biceps"] == expected_direct["biceps"]
+    assert summary["triceps"] == expected_direct["triceps"]
 
 
 @pytest.mark.parametrize(
@@ -2600,7 +2798,9 @@ def test_unresolved_history_reads_keep_the_hosted_fallback_without_injected_comp
     assert len(model.calls) == 1
     prompt = _last_rendered(model)
     assert "baseline=" not in prompt
-    assert "Squat" not in prompt
+    # The Player card points at the last session (ADR 123); its sets and no comparison are injected.
+    assert "1 exercise; get_workout_history has its sets." in prompt
+    assert "100 kg" not in prompt
 
 
 def test_all_exercises_followup_reaches_model_without_injected_comparison(api, monkeypatch):
@@ -2640,7 +2840,6 @@ def test_all_exercises_followup_reaches_model_without_injected_comparison(api, m
         for message in model.calls[1]["messages"]
     )
     assert "baseline=" not in second_prompt
-    assert "Squat" not in second_prompt
     assert "all of them" not in catalog_targets
 
 
@@ -2917,10 +3116,7 @@ def _seed_chat_program(db, player, *, split_type="Full Body", frequency=3, gende
 
 
 def _install_chat_program_generator(monkeypatch):
-    def generate_program(
-        *, user_split_override=None, rep_preference_override=None,
-        frequency_override=None, ledger, **_kwargs,
-    ):
+    def build_program(user_split_override, frequency_override, ledger):
         current_program = ledger.get_active_program()
         frequency = frequency_override or current_program.weekly_frequency
         profile = ledger.get_player_profile() or {}
@@ -2937,12 +3133,47 @@ def _install_chat_program_generator(monkeypatch):
                 for index in range(1, frequency + 1)
             ],
         )
+        return program, frequency
+
+    def generate_program(
+        *, user_split_override=None, rep_preference_override=None,
+        frequency_override=None, ledger, **_kwargs,
+    ):
+        program, frequency = build_program(user_split_override, frequency_override, ledger)
         if frequency != (ledger.get_player_profile() or {}).get("weekly_frequency"):
             ledger.update_player_frequency(frequency)
         ledger.save_training_program(program.model_dump())
         return program, ""
 
+    def draft_program(request, *, ledger, **_kwargs):
+        program, _frequency = build_program(
+            request.user_split_override, request.frequency_override, ledger
+        )
+        return program, ""
+
     monkeypatch.setattr(assistant_graph, "generate_program_pipeline", generate_program)
+    # #867: the rebuild preview drafts the same program without saving it.
+    monkeypatch.setattr(assistant_graph, "generate_program_draft_pipeline", draft_program)
+
+
+def _post_chat(client, headers, content):
+    with client.stream(
+        "POST", "/chat/messages", headers=headers, json={"content": content}
+    ) as response:
+        body = response.read().decode("utf-8")
+        assert response.status_code == 200
+    return body
+
+
+def _confirmed_rebuild(client, db, player, headers, content):
+    """#867: the request shows a preview; the program changes after «أيوه»."""
+    with db.open_ledger(player) as ledger:
+        version = ledger.get_active_program().version
+    _post_chat(client, headers, content)
+    with db.open_ledger(player) as ledger:
+        assert ledger.get_active_program().version == version
+        assert ledger.get_pending_program_rebuild() is not None
+    return _post_chat(client, headers, "أيوه")
 
 
 def test_arabic_program_change_runs_through_http_chat_with_validated_split(api, monkeypatch):
@@ -2956,12 +3187,7 @@ def test_arabic_program_change_runs_through_http_chat_with_validated_split(api, 
     )
     monkeypatch.setattr(assistant_graph, "llm", model)
 
-    with client.stream(
-        "POST", "/chat/messages", headers=headers,
-        json={"content": "غيّر البرنامج لتقسيمة Upper / Lower."},
-    ) as response:
-        body = response.read().decode("utf-8")
-        assert response.status_code == 200
+    body = _confirmed_rebuild(client, db, player, headers, "غيّر البرنامج لتقسيمة Upper / Lower.")
 
     with db.open_ledger(player) as ledger:
         after = ledger.get_active_program()
@@ -2994,12 +3220,7 @@ def test_arabic_frequency_change_runs_through_http_chat(
     model = ScriptedChatModel([{"intent": "program_change", "target_frequency": frequency}])
     monkeypatch.setattr(assistant_graph, "llm", model)
 
-    with client.stream(
-        "POST", "/chat/messages", headers=headers,
-        json={"content": message},
-    ) as response:
-        body = response.read().decode("utf-8")
-        assert response.status_code == 200
+    body = _confirmed_rebuild(client, db, player, headers, message)
 
     with db.open_ledger(player) as ledger:
         after = ledger.get_active_program()
@@ -3126,12 +3347,9 @@ def test_arabic_frequency_change_retires_glute_priority_split(api, monkeypatch, 
     )
     monkeypatch.setattr(assistant_graph, "llm", model)
 
-    with client.stream(
-        "POST", "/chat/messages", headers=headers,
-        json={"content": f"ظبّطلي البرنامج على {target_frequency} أيام."},
-    ) as response:
-        body = response.read().decode("utf-8")
-        assert response.status_code == 200
+    body = _confirmed_rebuild(
+        client, db, player, headers, f"ظبّطلي البرنامج على {target_frequency} أيام."
+    )
 
     with db.open_ledger(player) as ledger:
         after = ledger.get_active_program()
@@ -3157,12 +3375,7 @@ def test_arabic_history_fallback_does_not_inject_ledger_figures(api, monkeypatch
     headers = _authed(_register(client, player)["access_token"])
     _seed_chat_program(db, player)
     _seed_session(db, player, "2026-09-24T10:00:00+00:00")
-    model = ScriptedChatModel(
-        [
-            {"intent": "exercise_history", "history_exercise": "Squat"},
-            "مش ظاهر في الرسالة دي رقم موثّق لآخر مرة.",
-        ]
-    )
+    model = ScriptedChatModel(default_turn="MODEL GOT LEDGER FIGURES.")
     monkeypatch.setattr(assistant_graph, "llm", model)
     monkeypatch.setattr(assistant_graph, "_prompt_budget", lambda: 100_000)
 
@@ -3173,12 +3386,18 @@ def test_arabic_history_fallback_does_not_inject_ledger_figures(api, monkeypatch
         body = response.read().decode("utf-8")
         assert response.status_code == 200
 
-    assert _done_content(body) == "مش ظاهر في الرسالة دي رقم موثّق لآخر مرة."
-    grounded_context = _last_rendered(model)
-    assert "عملت كام في السكوات آخر مرة؟" in grounded_context
-    assert "Squat" not in grounded_context
-    assert "100 kg × 5 reps" not in grounded_context
-    assert "500 kg volume" not in grounded_context
+    # #766: the Arabic history question routes deterministically and is answered
+    # from the ledger figures path in Egyptian Arabic, exactly like the English
+    # route's figures. The model is never called, so no ledger figure can reach
+    # a model prompt.
+    assert model.calls == []
+    assert "MODEL GOT LEDGER FIGURES." not in body
+    reply = _done_content(body)
+    assert any("\u0600" <= character <= "\u06ff" for character in reply)
+    assert "Your last logged session" not in reply
+    assert "Squat" in reply
+    assert "100 kg × 5" in reply
+    assert "تكرار" in reply
 
 
 @pytest.mark.parametrize(
@@ -3201,7 +3420,8 @@ def test_arabic_history_fallback_does_not_inject_ledger_figures(api, monkeypatch
                 "source_exercise": "Imaginary Press",
                 "target_exercise": "Bench Press",
             },
-            "أنهي تمرين عايز تغيّره؟",
+            # #808: a named source that isn't in the program names the closest ones.
+            "Imaginary Press مش موجود في برنامجك. الأقرب: Bench Press، Row، Squat. تقصد أنهي واحد؟",
         ),
     ],
 )
@@ -3300,12 +3520,9 @@ def test_english_program_routing_remains_unchanged(api, monkeypatch):
     model = ScriptedChatModel()
     monkeypatch.setattr(assistant_graph, "llm", model)
 
-    with client.stream(
-        "POST", "/chat/messages", headers=headers,
-        json={"content": "switch routine to 4 days"},
-    ) as response:
-        body = response.read().decode("utf-8")
-        assert response.status_code == 200
+    offer = _post_chat(client, headers, "switch routine to 4 days")
+    assert "Reply yes to rebuild it" in _done_content(offer)
+    body = _post_chat(client, headers, "yes")
     assert "Rebuilt routine:" in _done_content(body)
     with db.open_ledger(player) as ledger:
         assert ledger.get_active_program().weekly_frequency == 4
@@ -3417,14 +3634,14 @@ def test_clinical_chat_records_injury_and_clarifies_only_area_replies(api, monke
     assert client.get("/profile/injuries", headers=headers).json()[0]["clarification_pending"] is True
 
     with client.stream(
-        "POST", "/chat/messages", headers=headers, json={"content": "Thanks."}
+        "POST", "/chat/messages", headers=headers, json={"content": "How long should I rest between sets?"}
     ) as response:
         body = response.read().decode("utf-8")
         assert response.status_code == 200
     assert _done_content(body) == "CHAT MODEL RAN"
 
     with client.stream(
-        "POST", "/chat/messages", headers=headers, json={"content": "Thanks."}
+        "POST", "/chat/messages", headers=headers, json={"content": "How long should I rest between sets?"}
     ) as response:
         body = response.read().decode("utf-8")
         assert response.status_code == 200
@@ -3433,7 +3650,7 @@ def test_clinical_chat_records_injury_and_clarifies_only_area_replies(api, monke
     )
 
     with client.stream(
-        "POST", "/chat/messages", headers=headers, json={"content": "Thanks."}
+        "POST", "/chat/messages", headers=headers, json={"content": "How long should I rest between sets?"}
     ) as response:
         body = response.read().decode("utf-8")
         assert response.status_code == 200
@@ -3505,7 +3722,7 @@ def test_pending_injury_clarification_expires_after_one_unrelated_turn(api, monk
     assert _done_content(body) == assistant_graph.CLINICAL_SAFEGUARD_RESPONSE
 
     with client.stream(
-        "POST", "/chat/messages", headers=headers, json={"content": "Thanks."}
+        "POST", "/chat/messages", headers=headers, json={"content": "How long should I rest between sets?"}
     ) as response:
         body = response.read().decode("utf-8")
         assert response.status_code == 200
@@ -3521,7 +3738,7 @@ def test_pending_injury_clarification_expires_after_one_unrelated_turn(api, monk
     assert client.get("/profile/injuries", headers=headers).json()[0]["clarification_pending"] is False
 
     with client.stream(
-        "POST", "/chat/messages", headers=headers, json={"content": "Thanks."}
+        "POST", "/chat/messages", headers=headers, json={"content": "How long should I rest between sets?"}
     ) as response:
         body = response.read().decode("utf-8")
         assert response.status_code == 200
@@ -3669,7 +3886,7 @@ def test_pending_injury_ordinary_area_chat_does_not_attach_area(api, monkeypatch
     assert record["clarification_pending"] is True
 
     with client.stream(
-        "POST", "/chat/messages", headers=headers, json={"content": "Thanks."}
+        "POST", "/chat/messages", headers=headers, json={"content": "How long should I rest between sets?"}
     ) as response:
         body = response.read().decode("utf-8")
         assert response.status_code == 200
@@ -3679,7 +3896,7 @@ def test_pending_injury_ordinary_area_chat_does_not_attach_area(api, monkeypatch
     assert record["clarification_pending"] is False
 
     with client.stream(
-        "POST", "/chat/messages", headers=headers, json={"content": "Thanks."}
+        "POST", "/chat/messages", headers=headers, json={"content": "How long should I rest between sets?"}
     ) as response:
         body = response.read().decode("utf-8")
         assert response.status_code == 200
@@ -3870,7 +4087,7 @@ def test_physician_followup_appends_without_swallowing_chat_and_reasks_for_area_
     )
 
     with client.stream(
-        "POST", "/chat/messages", headers=headers, json={"content": "Thanks."}
+        "POST", "/chat/messages", headers=headers, json={"content": "How long should I rest between sets?"}
     ) as response:
         body = response.read().decode("utf-8")
         assert response.status_code == 200
@@ -3953,7 +4170,7 @@ def test_physician_followup_only_skips_a_reply_ending_with_a_question_mark(
 
     with client.stream(
         "POST", "/chat/messages", headers=second_headers,
-        json={"content": "Thanks."},
+        json={"content": "How long should I rest between sets?"},
     ) as response:
         body = response.read().decode("utf-8")
         assert response.status_code == 200
@@ -4288,12 +4505,22 @@ def test_player_nutrition_tool_omits_targets_after_positive_rescreen(api, monkey
         for message in model_call["messages"]
         if getattr(message, "type", "") == "tool"
     ]
-    assert len(tool_messages) == 1
-    result = json.loads(tool_messages[0].content)
-    assert result["status"] == "blocked"
-    assert result["targets"] is None
-    assert "screening" not in result
-    assert "medical_condition" not in tool_messages[0].content
+    # #735 routes this question to get_player_nutrition before the first answer,
+    # so the turn pre-reads it (the router's 'context-1' call) and the model may
+    # still call the tool itself ('blocked-nutrition'); the pre-read result also
+    # reappears carried forward in the second model call's message history.
+    # Deduplicating by tool_call_id gives the turn's distinct nutrition lookups;
+    # every one of them must stay blocked without targets or screening data.
+    distinct_results = {
+        message.tool_call_id: message.content for message in tool_messages
+    }
+    assert set(distinct_results) == {"context-1", "blocked-nutrition"}
+    for content in distinct_results.values():
+        result = json.loads(content)
+        assert result["status"] == "blocked"
+        assert result["targets"] is None
+        assert "screening" not in result
+        assert "medical_condition" not in content
 
 
 def test_player_nutrition_tool_returns_ready_payload_for_player_local_window(api, monkeypatch):

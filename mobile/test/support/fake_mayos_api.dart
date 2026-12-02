@@ -4,6 +4,8 @@ import 'package:mayos_mobile/src/core/models.dart';
 
 import 'fake_api_adapter.dart';
 
+part 'fake_food_swap_requests.dart';
+
 String _equipmentCategoryForFake(Object? equipment) {
   switch ('$equipment'.trim().toLowerCase()) {
     case 'barbell':
@@ -79,6 +81,7 @@ class FakeMayosApi {
   String? currentUsername;
   bool tokenValid = true;
   bool loginNetworkFails = false;
+  bool loginServerError = false;
   bool displayLanguageUpdateFails = false;
   bool analyticsAllowed = true;
   int tourSeenVersion = 1;
@@ -119,6 +122,8 @@ class FakeMayosApi {
     'state': 'not_started', 'targets': null,
   };
   int waterGlasses = 0;
+  final Map<String, int> waterGlassesByDay = <String, int>{};
+  final Map<String, Map<String, dynamic>> foodLogPlannedMeals = <String, Map<String, dynamic>>{};
   bool waterChangeFails = false;
   String foodLogToday = '2026-11-05';
   final Map<String, List<Map<String, dynamic>>> foodLogEntries = <String, List<Map<String, dynamic>>>{};
@@ -126,6 +131,22 @@ class FakeMayosApi {
   bool foodSearchFails = false;
   bool foodLogFails = false;
   bool foodWriteFails = false;
+  bool mealSetupSaveFails = false;
+  Map<String, dynamic> plannedMealsState = <String, dynamic>{
+    'status': 'unavailable', 'reason': 'staples', 'enabled': false, 'meals': <dynamic>[],
+  };
+  Map<String, dynamic> foodSwapCandidatesState = <String, dynamic>{
+    'staples': <dynamic>[],
+    'search': <dynamic>[],
+  };
+  List<Map<String, dynamic>> generatedMeals = <Map<String, dynamic>>[];
+  Map<String, dynamic>? lastFoodSwapRequest;
+  Map<String, dynamic>? lastPlannedMealLog;
+  Map<String, dynamic> mealSetupState = <String, dynamic>{
+    'meal_count': 3, 'training_time': 'evening',
+    'restrictions': <String, dynamic>{'allergies': <String>[], 'dislikes': <String>[], 'vegetarian': false},
+    'disliked_foods': <Map<String, dynamic>>[],
+  };
   int _foodEntryId = 0;
   final List<Map<String, dynamic>> injuries = <Map<String, dynamic>>[];
   int _injuryId = 0;
@@ -203,6 +224,10 @@ class FakeMayosApi {
   bool googleCompleteLegacyAlreadyLinked = false;
   final Set<String> googleTakenUsernames = <String>{};
   int googleSignInRequests = 0;
+
+  /// Sign in with Apple requests (#919); they share the Google answers.
+  final List<Map<String, dynamic>> appleSignInBodies = <Map<String, dynamic>>[];
+  final List<Map<String, dynamic>> appleCompleteBodies = <Map<String, dynamic>>[];
   int usernameAvailableRequests = 0;
   int googleCompleteRequests = 0;
   bool googleCompleteRecoveryEmailVerified = false;
@@ -392,6 +417,8 @@ class FakeMayosApi {
   bool? coachPreparingProgram;
   bool substitutionVersionConflict = false;
   bool programEditVersionConflict = false;
+  // When set, `POST /programs/active/edits` refuses with this 400 body.
+  Map<String, dynamic>? programEditRefusal;
   // When true `GET /programs/active` returns an empty body (no active program).
   bool noActiveProgram = false;
   List<Map<String, dynamic>> volumeReviewPayload = <Map<String, dynamic>>[];
@@ -489,9 +516,12 @@ class FakeMayosApi {
   final List<Map<String, dynamic>> assistantPreferences =
       <Map<String, dynamic>>[];
   int assistantPreferenceWriteFailuresRemaining = 0;
+  final List<Map<String, dynamic>> playerFacts = <Map<String, dynamic>>[];
+  Map<String, dynamic> playerTone = <String, dynamic>{'dialect': null, 'register': null};
   int _chatSeq = 0;
   // When true, chat reads/sends fail as a dropped connection (offline).
   bool chatOffline = false;
+  int? chatHistoryFailureStatus;
   // When true, `POST /chat/messages` emits an SSE error frame after the user
   // message is stored (a failed turn; no assistant reply is persisted).
   bool chatSendError = false;
@@ -500,11 +530,23 @@ class FakeMayosApi {
   Map<String, dynamic>? chatRefusal;
   // When true, the done frame reports `program_updated: true`.
   bool chatProgramUpdated = false;
+  // When true, the done frame reports `nutrition_updated: true` (#861).
+  bool chatNutritionUpdated = false;
   Map<String, dynamic>? chatRequestSuggestion;
   Map<String, dynamic>? chatProgramEditPreview;
   Map<String, dynamic>? chatDoneAllowance;
   List<String> chatStatuses = <String>[];
   List<String> chatReplyChunks = <String>['Keep your ', 'elbows tucked.'];
+  // Assistant reply feedback (#748): the signed context rides the done frame;
+  // votes and reports mutate rows keyed by message id.
+  Map<String, dynamic>? chatFeedbackContext;
+  final Map<String, Map<String, dynamic>> chatFeedback =
+      <String, Map<String, dynamic>>{};
+  bool chatFeedbackOffline = false;
+  int chatFeedbackVoteCount = 0;
+  int chatFeedbackReportCount = 0;
+  // Signed context the fake puts on the coach assistant done frame (#748).
+  Map<String, dynamic>? coachFeedbackContext;
 
   // Exact method+path pairs that fail as a dropped connection (offline
   // program-changing action, spec AC3). Add via ``failOffline('POST', path)``.
@@ -581,6 +623,9 @@ class FakeMayosApi {
   /// When true, `GET /auth/me` fails with a transient 500 (token still valid).
   bool meFails = false;
 
+  /// When true, `GET /auth/me` times out before receiving a response.
+  bool meTimesOut = false;
+
   /// When set, `GET /auth/me` answers this non-401 refusal status instead.
   int? meRefusalStatus;
   // When true, intake confirmation returns null program fields (coach-controlled edge).
@@ -610,6 +655,8 @@ class FakeMayosApi {
 
   FakeResponse _handle(FakeRequest request) {
     final String path = request.path;
+    if (path.contains('/food-swap-requests')) return _foodSwapRequests(request);
+    if (path.endsWith('/nutrition/draft/foods')) return _foodSwapRequestFoods(request);
     if (path == '/nutrition/food-log/yesterday-meals') {
       return FakeResponse(200, <String, dynamic>{'today': foodLogToday,
         'meal_labels': _yesterdayFoodEntries.map((Map<String, dynamic> entry) => entry['meal_label']).toSet().toList()});
@@ -693,6 +740,24 @@ class FakeMayosApi {
     if (path.startsWith('/chat/preferences')) {
       return _assistantPreferences(request);
     }
+    if (path.startsWith('/chat/facts')) {
+      return _playerFacts(request);
+    }
+    if (path == '/chat/tone') {
+      if (!_authorized(request)) {
+        return const FakeResponse(401, <String, dynamic>{'detail': 'Unauthorized'});
+      }
+      if (request.method == 'PUT') {
+        playerTone = <String, dynamic>{
+          'dialect': request.body['dialect'],
+          'register': request.body['register'],
+        };
+      } else if (request.method == 'DELETE') {
+        playerTone = <String, dynamic>{'dialect': null, 'register': null};
+        return const FakeResponse(204, null);
+      }
+      return FakeResponse(200, playerTone);
+    }
     if (path == '/chat/program-edit-previews/decision') {
       return FakeResponse(200, <String, dynamic>{
         'cancelled': request.body['confirm'] != true,
@@ -702,11 +767,22 @@ class FakeMayosApi {
     if (path == '/chat/history') {
       return _chatHistoryResponse(request);
     }
+    if (path == '/chat/feedback/vote' || path == '/chat/feedback/report') {
+      return _chatFeedback(request);
+    }
     if (path.startsWith('/profile/injuries')) {
       return _injuries(request);
     }
     if (path == '/chat/messages') {
       return _chatMessage(request);
+    }
+    if (path.startsWith('/coach/assignments/') &&
+        path.endsWith('/assistant/feedback/vote')) {
+      return _coachFeedback(request, isReport: false);
+    }
+    if (path.startsWith('/coach/assignments/') &&
+        path.endsWith('/assistant/feedback/report')) {
+      return _coachFeedback(request, isReport: true);
     }
     if (path.startsWith('/coach/assignments/') && path.endsWith('/assistant')) {
       return _coachAssistant(request);
@@ -881,6 +957,12 @@ class FakeMayosApi {
         return _googleSignIn(request);
       case '/auth/google/complete':
         return _googleComplete(request);
+      case '/auth/apple':
+        appleSignInBodies.add(Map<String, dynamic>.from(request.body));
+        return _googleSignIn(request);
+      case '/auth/apple/complete':
+        appleCompleteBodies.add(Map<String, dynamic>.from(request.body));
+        return _googleComplete(request);
       case '/auth/google/link':
         return _googleLink(request);
       case '/auth/set-password':
@@ -999,6 +1081,67 @@ class FakeMayosApi {
         final String query = '${request.query['q'] ?? ''}'.toLowerCase();
         return FakeResponse(200, <String, dynamic>{'foods': foodSearchResults.where((Map<String, dynamic> food) =>
           query.isEmpty || '${food['name']} ${food['arabic_name']}'.toLowerCase().contains(query)).toList()});
+      case '/nutrition/meal-setup':
+        if (request.method == 'PUT') {
+          if (mealSetupSaveFails) return const FakeResponse(503, <String, dynamic>{'detail': 'Could not save Meal setup.'});
+          mealSetupState = <String, dynamic>{...request.body,
+            'disliked_foods': foodSearchResults.where((Map<String, dynamic> food) =>
+              (request.body['restrictions']['dislikes'] as List<dynamic>).contains(food['id'])).toList()};
+        }
+        return FakeResponse(200, mealSetupState);
+      case '/nutrition/meals':
+        return FakeResponse(200, <String, dynamic>{'date': foodLogToday, ...plannedMealsState});
+      case '/nutrition/meals/swap-candidates':
+        return FakeResponse(200, foodSwapCandidatesState);
+      case '/nutrition/meals/swap':
+        lastFoodSwapRequest = Map<String, dynamic>.from(request.body);
+        return FakeResponse(201, <String, dynamic>{'plan_version_id': 3});
+      case '/nutrition/meals/enable':
+        if (foodWriteFails) return const FakeResponse(503, <String, dynamic>{'detail': 'Could not update meals.'});
+        if (plannedMealsState['author'] == 'Coach') return const FakeResponse(403,
+          <String, dynamic>{'detail': 'Your Coach sets your meals.'});
+        if (plannedMealsState['enabled'] == true) return FakeResponse(200, plannedMealsState);
+        plannedMealsState = <String, dynamic>{...plannedMealsState, 'status': 'ready',
+          'date': foodLogToday, 'enabled': true,
+          'plan_version_id': (plannedMealsState['plan_version_id'] as num? ?? 1).toInt() + 1,
+          'meals': generatedMeals};
+        return FakeResponse(200, plannedMealsState);
+      case '/nutrition/meals/disable':
+        if (foodWriteFails) return const FakeResponse(503, <String, dynamic>{'detail': 'Could not update meals.'});
+        if (plannedMealsState['author'] == 'Coach') return const FakeResponse(403,
+          <String, dynamic>{'detail': 'Your Coach sets your meals.'});
+        if (plannedMealsState['enabled'] != true) return FakeResponse(200, plannedMealsState);
+        plannedMealsState = <String, dynamic>{...plannedMealsState, 'status': 'disabled',
+          'enabled': false,
+          'plan_version_id': (plannedMealsState['plan_version_id'] as num).toInt() + 1,
+          'meals': <dynamic>[]};
+        return FakeResponse(200, plannedMealsState);
+      case '/nutrition/meals/log':
+        if (foodWriteFails) return const FakeResponse(503, <String, dynamic>{'detail': 'Could not save food.'});
+        if (request.body['entry_date'] != foodLogToday ||
+            request.body['plan_version_id'] != plannedMealsState['plan_version_id']) {
+          return const FakeResponse(409, <String, dynamic>{'detail': 'The day or Nutrition plan changed. Refresh meals and try again.'});
+        }
+        lastPlannedMealLog = Map<String, dynamic>.from(request.body);
+        final Map<String, dynamic> meal = (plannedMealsState['meals'] as List<dynamic>)
+          .cast<Map<String, dynamic>>().firstWhere((Map<String, dynamic> meal) => meal['slot'] == request.body['slot']);
+          final String slot = meal['slot'] as String;
+          final String label = meal['log_label'] as String? ?? (slot.endsWith('_snack') ? 'snack' : slot);
+          final String time = <String, String>{'breakfast': '08:00', 'morning_snack': '10:00',
+            'lunch': '13:00', 'afternoon_snack': '16:00', 'dinner': '20:00'}[slot]
+            ?? <String, String>{'breakfast': '08:00', 'lunch': '13:00', 'dinner': '20:00', 'snack': '16:00'}[label]!;
+        final List<Map<String, dynamic>> copied = <Map<String, dynamic>>[
+          for (final Map<String, dynamic> food in (meal['foods'] as List<dynamic>).cast<Map<String, dynamic>>())
+            <String, dynamic>{...food, 'id': 'food-${++_foodEntryId}', 'food_id': food['id'],
+              'kind': 'library_food', 'entry_date': foodLogToday, 'quantity': food['grams'],
+              'unit': 'grams', 'meal_label': label, 'logged_time': time,
+              'nutrients': <String, dynamic>{
+                for (final String key in <String>['energy_kcal', 'protein_g', 'carbohydrate_g', 'fat_g'])
+                  key: (food['nutrients_per_100g'][key] as num) * (food['grams'] as num) / 100,
+              }},
+        ];
+        foodLogEntries.putIfAbsent(foodLogToday, () => <Map<String, dynamic>>[]).addAll(copied);
+        return FakeResponse(201, <String, dynamic>{'entries': copied});
       case '/nutrition/personal-foods':
         if (foodWriteFails) return const FakeResponse(503, <String, dynamic>{'detail': 'Could not save food.'});
         final double scale = request.body['basis'] == 'portion' ? 100 / (request.body['portion_grams'] as num) : 1;
@@ -1020,6 +1163,7 @@ class FakeMayosApi {
           return const FakeResponse(409, <String, dynamic>{'detail': 'Water glass count limit.'});
         }
         waterGlasses += request.method == 'DELETE' ? -1 : 1;
+        nutritionState['today_water_glasses'] = waterGlasses;
         return FakeResponse(200, <String, dynamic>{'today_water_glasses': waterGlasses});
       case '/nutrition/setup':
         if (!_authorized(request)) {
@@ -1045,24 +1189,48 @@ class FakeMayosApi {
       case '/nutrition/adherence':
         nutritionAdherenceValues.add(request.body['value'] as String);
         if (request.body['entry_date'] != null) {
-          nutritionState = <String, dynamic>{...nutritionState,
+          nutritionState = <String, dynamic>{
+            ...nutritionState,
             'adherence_days': <Map<String, dynamic>>[
-              for (final Map<String, dynamic> day in
-                  (nutritionState['adherence_days'] as List<dynamic>).cast<Map<String, dynamic>>())
+              for (final Map<String, dynamic> day
+                  in (nutritionState['adherence_days'] as List<dynamic>)
+                      .cast<Map<String, dynamic>>())
                 if (day['date'] == request.body['entry_date'])
-                  <String, dynamic>{...day, 'value': request.body['value'], 'source': 'answered'}
-                else day,
+                  <String, dynamic>{
+                    ...day,
+                    'value': request.body['value'],
+                    'source': 'answered'
+                  }
+                else
+                  day,
             ],
           };
           return FakeResponse(200, nutritionState);
         }
-        nutritionState = <String, dynamic>{...nutritionState,
+        nutritionState = <String, dynamic>{
+          ...nutritionState,
           'today_adherence': request.body['value'],
           'adherence_days': <Map<String, dynamic>>[
-            <String, dynamic>{'date': '2026-10-24', 'value': request.body['value']},
-            ...List<Map<String, dynamic>>.generate(6, (int index) => <String, dynamic>{
-              'date': '2026-10-${23 - index}', 'value': index == 0 ? 'roughly' : null,
-            }),
+            for (int offset = 6; offset >= 0; offset--)
+              <String, dynamic>{
+                'date': DateTime.parse(foodLogToday)
+                    .subtract(Duration(days: offset))
+                    .toIso8601String()
+                    .substring(0, 10),
+                'value': offset == 0
+                    ? request.body['value']
+                    : (nutritionState['adherence_days'] as List<dynamic>? ??
+                            <dynamic>[])
+                        .cast<Map<String, dynamic>>()
+                        .where((Map<String, dynamic> day) =>
+                            day['date'] ==
+                            DateTime.parse(foodLogToday)
+                                .subtract(Duration(days: offset))
+                                .toIso8601String()
+                                .substring(0, 10))
+                        .map((Map<String, dynamic> day) => day['value'])
+                        .firstOrNull,
+              },
           ],
         };
         return FakeResponse(200, nutritionState);
@@ -1346,6 +1514,9 @@ class FakeMayosApi {
     if (loginNetworkFails) {
       return const FakeResponse.networkFailure();
     }
+    if (loginServerError) {
+      return const FakeResponse(503);
+    }
     final String? username = request.body['trainee_id'] as String?;
     final String? password = request.body['password'] as String?;
     if (username == null || passwords[username] != password) {
@@ -1364,6 +1535,7 @@ class FakeMayosApi {
       return FakeResponse(
           refusal, <String, dynamic>{'detail': 'The request was refused.'});
     }
+    if (meTimesOut) return const FakeResponse.timeoutFailure();
     if (meFails) {
       return const FakeResponse(
           500, <String, dynamic>{'detail': 'The service is unavailable.'});
@@ -2019,6 +2191,8 @@ class FakeMayosApi {
           'outcome': coachAssistantOutcome,
         if ((coachAssistantAllowance ?? coachAiAllowance) != null)
           'coach_allowance': coachAssistantAllowance ?? coachAiAllowance,
+        if (coachFeedbackContext != null)
+          'feedback_context': coachFeedbackContext,
       })}\n\n',
     ]);
   }
@@ -2273,6 +2447,29 @@ class FakeMayosApi {
     return const FakeResponse(405, <String, dynamic>{'detail': 'Method not allowed'});
   }
 
+  FakeResponse _playerFacts(FakeRequest request) {
+    if (!_authorized(request)) {
+      return const FakeResponse(401, <String, dynamic>{'detail': 'Unauthorized'});
+    }
+    if (request.method == 'GET' && request.path == '/chat/facts') {
+      return FakeResponse(200, playerFacts);
+    }
+    final String id = Uri.decodeComponent(request.path.split('/').last);
+    final int index = playerFacts.indexWhere((row) => row['id'] == id);
+    if (index < 0) {
+      return const FakeResponse(404, <String, dynamic>{'detail': 'Not found'});
+    }
+    if (request.method == 'PUT') {
+      playerFacts[index]['text'] = request.body['text'] as String? ?? '';
+      return FakeResponse(200, playerFacts[index]);
+    }
+    if (request.method == 'DELETE') {
+      playerFacts.removeAt(index);
+      return const FakeResponse(204, null);
+    }
+    return const FakeResponse(405, <String, dynamic>{'detail': 'Method not allowed'});
+  }
+
   FakeResponse _chatHistoryResponse(FakeRequest request) {
     if (!_authorized(request)) {
       return const FakeResponse(
@@ -2281,8 +2478,16 @@ class FakeMayosApi {
     if (chatOffline) {
       return const FakeResponse.networkFailure();
     }
+    final int? failureStatus = chatHistoryFailureStatus;
+    if (failureStatus != null) {
+      return FakeResponse(
+        failureStatus,
+        const <String, dynamic>{'detail': 'Database not ready.'},
+      );
+    }
     if (request.method == 'DELETE') {
       chatHistory.clear();
+      chatFeedback.clear();
       return const FakeResponse(204);
     }
     // The service annotates each message with its `kind` (ADR 036), so the
@@ -2297,9 +2502,98 @@ class FakeMayosApi {
               row['role'] as String? ?? '',
               row['content'] as String? ?? '',
             ),
+            if (row['role'] == 'assistant')
+              'feedback': chatFeedback[row['id']] ??
+                  <String, dynamic>{
+                    'feedback_id': row['id'],
+                    'vote': null,
+                    'reported': false,
+                  },
           },
       ],
     );
+  }
+
+  FakeResponse _chatFeedback(FakeRequest request) {
+    if (!_authorized(request)) {
+      return const FakeResponse(
+          401, <String, dynamic>{'detail': 'Token has been revoked.'});
+    }
+    if (chatFeedbackOffline) {
+      return const FakeResponse.networkFailure();
+    }
+    final String path = request.path;
+    final dynamic context = request.body['context'];
+    final String? messageId =
+        context is Map<String, dynamic> && context['message_id'] is String
+            ? context['message_id'] as String
+            : request.body['message_id'] as String?;
+    if (messageId == null || messageId.isEmpty) {
+      return const FakeResponse(
+          400, <String, dynamic>{'detail': 'Invalid feedback context.'});
+    }
+    if (path.endsWith('/vote')) {
+      chatFeedbackVoteCount += 1;
+      final String? vote = request.body['vote'] as String?;
+      final Map<String, dynamic> row = chatFeedback[messageId] ??
+          <String, dynamic>{'feedback_id': messageId, 'vote': null, 'reported': false};
+      row['vote'] = vote;
+      chatFeedback[messageId] = row;
+      return FakeResponse(200, <String, dynamic>{
+        'feedback_id': row['feedback_id'],
+        'vote': vote,
+      });
+    }
+    final List<dynamic> reasons = request.body['reasons'] as List<dynamic>? ?? <dynamic>[];
+    if (reasons.isEmpty) {
+      return const FakeResponse(
+          422, <String, dynamic>{'detail': 'A reason is required.'});
+    }
+    chatFeedbackReportCount += 1;
+    final Map<String, dynamic> row = chatFeedback[messageId] ??
+        <String, dynamic>{'feedback_id': messageId, 'vote': null, 'reported': false};
+    row['reported'] = true;
+    chatFeedback[messageId] = row;
+    return FakeResponse(200, <String, dynamic>{
+      'feedback_id': row['feedback_id'],
+      'created': true,
+      'delivery_pending': false,
+    });
+  }
+
+  FakeResponse _coachFeedback(FakeRequest request, {required bool isReport}) {
+    if (!_authorized(request)) {
+      return const FakeResponse(
+          401, <String, dynamic>{'detail': 'Token has been revoked.'});
+    }
+    if (chatFeedbackOffline) {
+      return const FakeResponse.networkFailure();
+    }
+    final dynamic context = request.body['context'];
+    if (context is! Map<String, dynamic> ||
+        context['message_id'] is! String ||
+        (context['message_id'] as String).isEmpty) {
+      return const FakeResponse(
+          400, <String, dynamic>{'detail': 'Invalid feedback context.'});
+    }
+    if (isReport) {
+      final List<dynamic> reasons = request.body['reasons'] as List<dynamic>? ?? <dynamic>[];
+      if (reasons.isEmpty) {
+        return const FakeResponse(
+            422, <String, dynamic>{'detail': 'A reason is required.'});
+      }
+      chatFeedbackReportCount += 1;
+      return FakeResponse(200, <String, dynamic>{
+        'feedback_id': context['message_id'],
+        'created': true,
+        'delivery_pending': false,
+      });
+    }
+    chatFeedbackVoteCount += 1;
+    return FakeResponse(200, <String, dynamic>{
+      'feedback_id': context['message_id'],
+      'vote': request.body['vote'],
+    });
   }
 
   static String _chatKind(String role, String content) {
@@ -2374,6 +2668,9 @@ class FakeMayosApi {
       'content': reply,
       'created_at': '2026-09-26T12:00:01Z',
     });
+    final String feedbackJson = chatFeedbackContext == null
+        ? ''
+        : ', "feedback_context": ${jsonEncode(chatFeedbackContext)}';
     return FakeResponse(200, null, <String>[
       for (final String status in chatStatuses)
         'event: status\ndata: {"status": ${jsonEncode(status)}}\n\n',
@@ -2381,7 +2678,8 @@ class FakeMayosApi {
         'data: {"token": ${jsonEncode(chunk)}}\n\n',
       'data: {"done": true, "response_content": ${jsonEncode(reply)}, '
           '"program_updated": ${chatProgramUpdated ? 'true' : 'false'}, '
-          '"outcome": "completed"$suggestionJson$allowanceJson$programEditJson}\n\n',
+          '"nutrition_updated": ${chatNutritionUpdated ? 'true' : 'false'}, '
+          '"outcome": "completed"$suggestionJson$allowanceJson$programEditJson$feedbackJson}\n\n',
     ]);
   }
 
@@ -2417,9 +2715,11 @@ class FakeMayosApi {
   /// Newest-first schedule versions, including a past edit (#30).
   static List<Map<String, dynamic>> _defaultScheduleVersions() =>
       <Map<String, dynamic>>[
+        // Every weekday by default, so Home shows the next session whatever
+        // day a test runs; rest-day tests set their own schedule (#790).
         <String, dynamic>{
           'schedule_id': 'schedule-2',
-          'weekdays': <int>[1, 3, 5],
+          'weekdays': <int>[1, 2, 3, 4, 5, 6, 7],
           'timezone': 'Europe/London',
           'effective_from': '2026-09-01',
           'created_at': '2026-08-25T10:00:00Z',
@@ -4704,6 +5004,8 @@ class FakeMayosApi {
                       <String, String>{
                         'exercise_id': 'incline_db_press',
                         'exercise_name': 'Incline DB Press',
+                        'primary_muscle': 'Upper Chest',
+                        'equipment': 'dumbbell',
                       },
                     ],
                   },
@@ -4893,6 +5195,9 @@ class FakeMayosApi {
         'detail': 'The program changed since this edit was opened.',
         'code': 'program_changed',
       });
+    }
+    if (programEditRefusal != null) {
+      return FakeResponse(400, programEditRefusal!);
     }
     final Map<String, dynamic> payload =
         Map<String, dynamic>.from(request.body);
@@ -5450,6 +5755,26 @@ class FakeMayosApi {
       'image_path': 'images/cable_fly.jpg',
       'gif_path': 'videos/cable_fly.gif',
     },
+    'mayos:3': <String, dynamic>{
+      'id': 'mayos:3',
+      'name': 'Cable Y-Raise',
+      'category': 'shoulders',
+      'body_part': 'shoulders',
+      'equipment': 'cable',
+      'equipment_category': 'Cable',
+      'load_type': null,
+      'primary_muscle': 'Traps',
+      'primary_action': 'Shoulder Flexion',
+      'secondary_actions': <String>['Scapular Elevation'],
+      'primary_muscles': <String>['delts'],
+      'secondary_muscles': <String>['traps'],
+      'instructions': '1. Set two low cables with handles crossed in front of you.\n'
+          '2. Raise your straight arms outward and forward into a comfortable Y shape, '
+          'keeping your ribs settled and shoulders away from your ears.\n'
+          '3. Lower the handles slowly to the starting position.',
+      'image_path': 'images/mayos-3-cable-y-raise.jpg',
+      'gif_path': 'videos/mayos-3-cable-y-raise.gif',
+    },
     'machine_row': <String, dynamic>{
       'id': 'machine_row',
       'name': 'Machine Row',
@@ -5471,7 +5796,9 @@ class FakeMayosApi {
       return const FakeResponse(
           401, <String, dynamic>{'detail': 'Token has been revoked.'});
     }
-    final String id = request.path.replaceFirst('/workouts/exercises/', '');
+    final String id = Uri.decodeComponent(
+      request.path.replaceFirst('/workouts/exercises/', ''),
+    );
     final Map<String, dynamic>? detail = _exerciseDetails[id];
     if (detail == null) {
       return const FakeResponse(
@@ -5993,6 +6320,11 @@ class FakeMayosApi {
     return FakeResponse(200, <String, dynamic>{'date': date, 'today': foodLogToday,
       'editable': selected == today || selected == DateTime(today.year, today.month, today.day - 1),
       'entries': entries, 'totals': totals, 'targets': targets,
+      'water_glasses': date == foodLogToday ? waterGlasses : waterGlassesByDay[date] ?? 0,
+      'planned_meals': foodLogPlannedMeals[date],
+      'adherence': (nutritionState['adherence_days'] as List<dynamic>? ?? <dynamic>[])
+        .cast<Map<String, dynamic>>().where((Map<String, dynamic> entry) => entry['date'] == date)
+        .map((Map<String, dynamic> entry) => entry['value']).firstOrNull,
       'cardio_burned_kcal': selected == today ? nutritionState['cardio_burned_kcal'] ?? 0 : 0,
       'remaining': targets == null ? null : <String, dynamic>{
         for (final String key in targetKeys.keys)

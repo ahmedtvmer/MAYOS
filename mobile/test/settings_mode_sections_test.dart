@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mayos_mobile/src/app.dart';
 import 'package:mayos_mobile/src/core/api_client.dart';
 import 'package:mayos_mobile/src/core/app_mode.dart';
+import 'package:mayos_mobile/src/core/display_language/catalog.dart';
 import 'package:mayos_mobile/src/core/token_store.dart';
 import 'package:mayos_mobile/src/features/shared/mode_switch.dart';
 import 'package:mayos_mobile/src/providers.dart';
@@ -263,7 +264,7 @@ void main() {
     await tester.tap(find.text('Save preference'));
     await _pumpUntilFound(
       tester,
-      find.text('The service is unavailable. Please retry.'),
+      find.text(MayosCopy('en').serviceUnavailable),
     );
     expect(find.text('I train before breakfast'), findsOneWidget);
     expect(fake.assistantPreferences.single['text'], 'I train in the mornings');
@@ -276,12 +277,75 @@ void main() {
     await tester.tap(find.byTooltip('Delete preference'));
     await _pumpUntilFound(
       tester,
-      find.text('The service is unavailable. Please retry.'),
+      find.text(MayosCopy('en').serviceUnavailable),
     );
     expect(fake.assistantPreferences, hasLength(1));
     await tester.tap(find.byTooltip('Delete preference'));
     await _pumpUntilFound(tester, find.text('No saved preferences.'));
     expect(fake.assistantPreferences, isEmpty);
+  });
+
+  testWidgets('Player facts Settings list, edit and delete confirmed facts (#899)',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = FakeMayosApi()
+      ..issuedToken = 'token-alice'
+      ..currentUsername = 'alice'
+      ..playerFacts.add(<String, dynamic>{
+        'id': 'fact-one',
+        'text': 'Works night shifts',
+        'created_at': '2026-11-28T10:00:00+00:00',
+        'updated_at': '2026-11-28T10:00:00+00:00',
+      });
+    await _pumpApp(
+      tester,
+      mode: AppMode.player,
+      size: const Size(390, 844),
+      fakeApi: fake,
+    );
+    await _expectVisible(tester, 'What I know about you');
+    await tester.tap(find.text('What I know about you').first);
+    await _pumpUntilFound(tester, find.text('Works night shifts'));
+    await tester.tap(find.byTooltip('Edit fact'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Works day shifts');
+    await tester.tap(find.text('Save fact'));
+    await tester.pumpAndSettle();
+    await _pumpUntilFound(tester, find.text('Works day shifts'));
+    expect(fake.playerFacts.single['text'], 'Works day shifts');
+    await tester.tap(find.byTooltip('Delete fact'));
+    await _pumpUntilFound(tester, find.text('No saved facts.'));
+    expect(fake.playerFacts, isEmpty);
+  });
+
+  testWidgets('Learned tone shows in Settings and can be changed and cleared (#899)',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = FakeMayosApi()
+      ..issuedToken = 'token-alice'
+      ..currentUsername = 'alice'
+      ..playerTone = <String, dynamic>{'dialect': 'egyptian', 'register': 'street'};
+    await _pumpApp(
+      tester,
+      mode: AppMode.player,
+      size: const Size(390, 844),
+      fakeApi: fake,
+    );
+    await _expectVisible(tester, 'What I know about you');
+    await tester.tap(find.text('What I know about you').first);
+    await _pumpUntilFound(tester, find.text('Egyptian Arabic · Street-casual (يسطا، يا باشا)'));
+
+    await tester.tap(find.byKey(const Key('player-tone-change')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('player-tone-register')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Formal').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('player-tone-save')));
+    await _pumpUntilFound(tester, find.text('Egyptian Arabic · Formal'));
+    expect(fake.playerTone, <String, dynamic>{'dialect': 'egyptian', 'register': 'formal'});
+
+    await tester.tap(find.byKey(const Key('player-tone-clear')));
+    await _pumpUntilFound(tester, find.text('Not learned yet.'));
+    expect(fake.playerTone, <String, dynamic>{'dialect': null, 'register': null});
   });
 
   testWidgets('Assistant preference write completion after disposal is safe',
@@ -357,7 +421,10 @@ void main() {
     expect(find.byTooltip('حذف التفضيل'), findsOneWidget);
     fake.assistantPreferenceWriteFailuresRemaining = 1;
     await tester.tap(find.byTooltip('حذف التفضيل'));
-    await _pumpUntilFound(tester, find.text('الخدمة غير متاحة. حاول مجددًا.'));
+    await _pumpUntilFound(
+      tester,
+      find.text(MayosCopy('ar').serviceUnavailable),
+    );
     expect(fake.assistantPreferences, hasLength(1));
     await tester.tap(find.byTooltip('حذف التفضيل'));
     await _pumpUntilFound(tester, find.text('لا توجد تفضيلات محفوظة.'));
@@ -410,6 +477,7 @@ void main() {
         'Personalization',
         'Assistant style',
         'Assistant',
+        'Notifications',
         'Account',
       ]) {
         await _expectVisible(tester, label);
@@ -468,8 +536,16 @@ void main() {
     await _expectVisible(tester, 'Password');
     expect(find.text('Coach profile'), findsNothing);
     expect(find.text('Coach plan'), findsNothing);
-    expect(find.byKey(const Key('player_notifications_entry')), findsNothing);
-    expect(find.text('Notifications'), findsNothing);
+    // #333: Player-mode Settings shows the Notifications entry (only Coach
+    // mode hides it), so the tile is present and reachable here.
+    final Finder notificationsEntry =
+        find.byKey(const Key('player_notifications_entry'));
+    await tester.scrollUntilVisible(
+      notificationsEntry,
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(notificationsEntry, findsOneWidget);
   });
 
   testWidgets('Player Settings opens the Player notifications surface',

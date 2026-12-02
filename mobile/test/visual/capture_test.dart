@@ -53,8 +53,10 @@ class _Surface {
 
 Future<void> _loadFonts() async {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final FontLoader serif = FontLoader('PlayfairDisplay')
-    ..addFont(rootBundle.load('assets/fonts/PlayfairDisplay-Variable.ttf'));
+  final FontLoader serif = FontLoader('BaiJamjuree')
+    ..addFont(rootBundle.load('assets/fonts/BaiJamjuree-Medium.ttf'))
+    ..addFont(rootBundle.load('assets/fonts/BaiJamjuree-SemiBold.ttf'))
+    ..addFont(rootBundle.load('assets/fonts/BaiJamjuree-Bold.ttf'));
   final FontLoader sans = FontLoader('Inter')
     ..addFont(rootBundle.load('assets/fonts/Inter-Variable.ttf'));
   // The test bundle ships the Material icon font; without it, icons render as
@@ -111,10 +113,6 @@ void _setSize(WidgetTester tester, Size size) {
 Future<void> _precacheBrandImages(WidgetTester tester) async {
   final BuildContext context = tester.element(find.byType(MaterialApp));
   const List<String> assets = <String>[
-    'assets/brand/mayos-lockup-white.png',
-    'assets/brand/mayos-lockup-black.png',
-    'assets/brand/mayos-mark-white.png',
-    'assets/brand/mayos-mark-black.png',
     'assets/images/gym-wallpaper.jpg',
   ];
   await tester.runAsync(() async {

@@ -23,7 +23,12 @@ DEFAULT_CATALOG_PATH = _DATA_ROOT / "catalog.db"
 DEFAULT_LEDGERS_DIR = _DATA_ROOT / "users"
 DEFAULT_BACKUPS_DIR = _DATA_ROOT / "backups"
 
-from database.migration_manager import apply_lazy_migrations, prune_ledger_backups
+from database.migration_manager import (
+    CURRENT_LEDGER_SCHEMA_VERSION,
+    apply_lazy_migrations,
+    get_ledger_schema_version,
+    prune_ledger_backups,
+)
 from utils.logger import MayosLogger
 
 from database.schema.definitions import EMBEDDING_DIM as CATALOG_EMBEDDING_DIM
@@ -32,6 +37,7 @@ from database.account_deletion import AccountDeletionMixin
 from database.registry.accounts import RegistryAccountsMixin
 from database.registry.linked_sign_ins import RegistryLinkedSignInsMixin
 from database.registry.plans import RegistryPlansMixin
+from database.registry.off_topic import RegistryOffTopicMixin
 from database.registry.recovery import RegistryRecoveryMixin
 from database.registry.coach_invites import RegistryCoachInvitesMixin
 from database.registry.assignments import RegistryAssignmentsMixin
@@ -60,12 +66,18 @@ from database.shared import DEFAULT_CSV_PATH as DEFAULT_CSV_PATH  # noqa: F401  
 from database.shared import _normalize_exercise_name as _normalize_exercise_name  # noqa: F401
 
 
+def _main_schema_object_count(conn: sqlite3.Connection) -> int:
+    """Tables, indexes, views and triggers in the ledger file itself (not temp, not catalog)."""
+    return int(conn.execute("SELECT count(*) FROM main.sqlite_master").fetchone()[0])
+
+
 class DatabaseManager(
     SchemaMixin,
     AccountDeletionMixin,
     RegistryAccountsMixin,
     RegistryLinkedSignInsMixin,
     RegistryPlansMixin,
+    RegistryOffTopicMixin,
     RegistryRecoveryMixin,
     RegistryCoachInvitesMixin,
     RegistryAssignmentsMixin,
@@ -164,10 +176,31 @@ class DatabaseManager(
             "CREATE TEMP VIEW IF NOT EXISTS exercise_secondary_muscles AS SELECT * FROM catalog.exercise_secondary_muscles;"
         )
 
-        apply_lazy_migrations(new_conn, sanitized, self.ledgers_dir, self.backups_dir)
-        self._create_ledger_schema_on(new_conn)
-        prune_ledger_backups(self.backups_dir / sanitized, max_rolling=3)
+        if not self._ledger_schema_is_ready(sanitized, new_conn):
+            apply_lazy_migrations(new_conn, sanitized, self.ledgers_dir, self.backups_dir)
+            self._create_ledger_schema_on(new_conn)
+            prune_ledger_backups(self.backups_dir / sanitized, max_rolling=3)
+            self._ready_ledger_schemas[sanitized] = _main_schema_object_count(new_conn)
         return new_conn
+
+    def _ledger_schema_is_ready(self, sanitized: str, conn: sqlite3.Connection) -> bool:
+        """Whether this process already set the ledger up at the current schema (#937).
+
+        The migrations, the full ``CREATE ... IF NOT EXISTS`` schema and the backup
+        prune ran about 100 writes on every request, reads included. They now run on
+        a ledger's first open in each process, and again whenever its
+        ``user_version`` is not the current one (a new, restored or older ledger) or
+        a table or index is missing (its schema object count changed).
+        """
+        ready = getattr(self, "_ready_ledger_schemas", None)
+        if ready is None:
+            ready = self._ready_ledger_schemas = {}
+        recorded = ready.get(sanitized)
+        return (
+            recorded is not None
+            and get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION
+            and _main_schema_object_count(conn) == recorded
+        )
 
     @staticmethod
     def _create_ledger_exercise_view(conn: sqlite3.Connection) -> None:

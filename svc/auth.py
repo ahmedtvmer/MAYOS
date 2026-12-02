@@ -91,6 +91,7 @@ def create_signup_ticket(
     subject: str,
     recovery_email_conflict: bool = False,
     original_id_token: str | None = None,
+    provider: str = "google",
 ) -> str:
     """Signs a 15-minute Google signup ticket without carrying Google's email.
 
@@ -111,6 +112,9 @@ def create_signup_ticket(
         "nbf": now,
         "exp": now + timedelta(minutes=SIGNUP_TICKET_MINUTES),
     }
+    if provider != "google":
+        # Apple tickets name their provider (#919); a ticket without one is Google's.
+        payload["provider"] = provider
     if recovery_email_conflict is True:
         payload["recovery_email_conflict"] = True
     if original_id_token is not None:
@@ -143,6 +147,8 @@ def signup_ticket_claims(token: str) -> dict[str, Any]:
     subject = payload.get("sub")
     if not isinstance(subject, str) or not subject:
         raise jwt.InvalidTokenError("Signup ticket is missing subject.")
+    if payload.get("provider", "google") not in SIGNUP_PROVIDERS:
+        raise jwt.InvalidTokenError("Signup ticket has an unknown provider.")
     if type(payload.get("recovery_email_conflict", False)) is not bool:
         raise jwt.InvalidTokenError("Signup ticket has an invalid recovery-email marker.")
     token_digest = payload.get("id_token_sha256")
@@ -158,6 +164,14 @@ def signup_ticket_matches_id_token(claims: dict[str, Any], id_token: str) -> boo
         return False
     actual = hashlib.sha256(id_token.encode("utf-8")).hexdigest()
     return hmac.compare_digest(expected, actual)
+
+
+SIGNUP_PROVIDERS = ("google", "apple")
+
+
+def signup_ticket_provider(claims: dict[str, Any]) -> str:
+    """The provider a verified signup ticket was minted for (#919)."""
+    return str(claims.get("provider", "google"))
 
 
 def signup_ticket_subject(token: str) -> str:

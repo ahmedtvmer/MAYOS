@@ -30,6 +30,7 @@ from agent.program_blueprints import (
     UL_DAYS,
     WARMUP_FAMILIES,
     WARMUP_SPECS,
+    body_parts_to_slots,
     classify_goal,
     experience_level_for_training_age,
     is_fat_loss_goal,
@@ -47,6 +48,15 @@ from agent.program_rules import (
     resolve_split,
     valid_splits_for,
 )
+
+
+def test_legacy_muscle_targets_route_to_lats_and_traps_slots():
+    assert body_parts_to_slots(["lats"]) == [
+        "vertical_pull", "pullover", "horizontal_row",
+    ]
+    assert body_parts_to_slots(["traps", "upper back"]) == [
+        "horizontal_row", "upper_back_pull", "shrug",
+    ]
 
 
 def test_each_supported_split_frequency_has_authored_day_order_reason():
@@ -311,6 +321,19 @@ def test_weekly_muscle_coverage_guarantees(gender, frequency, preference):
     assert len(triceps_slots & slots) >= 2, f"Triceps direct work missing: {sorted(slots)}"
     assert {"forearm_wrist", "forearm_reverse"} & slots, "Forearm work missing"
     assert "shrug" in slots, "Shrug (Kelso nearest-match) work missing"
+    slots_by_day = {
+        day.day_name: {exercise.slot_key for exercise in day.exercises}
+        for day in program.days
+    }
+    if frequency == 3:
+        assert "shrug" in slots_by_day["Full Body #2"]
+        assert {"vertical_pull", "horizontal_row"} <= slots_by_day["Full Body #3"]
+    elif frequency == 4:
+        assert "horizontal_row" in slots_by_day["Upper 1"]
+        assert "shrug" in slots_by_day["Upper 2"]
+    else:
+        assert "chest_fly" in slots_by_day["Push"]
+        assert "shrug" in slots_by_day["Pull"]
 
 
 @pytest.mark.parametrize("gender,frequency", [("male", 3), ("female", 3)])
@@ -518,6 +541,36 @@ def test_generated_staples_do_not_use_known_wrong_name_matches(monkeypatch):
     )
 
 
+@pytest.mark.parametrize("preference", [None, "Full Body"])
+@pytest.mark.parametrize("frequency", [3, 4, 5])
+def test_the_first_forearm_exercise_is_a_reverse_curl(frequency, preference):
+    """#788: a reverse curl leads forearm work; wrist curls come second.
+
+    The Full Body choice spreads muscle groups by load, so it is checked too.
+    """
+    program = _generate("male", frequency, preference)
+    forearm = [
+        exercise
+        for day in program.days
+        for exercise in day.exercises
+        if exercise.slot_key in {"forearm_wrist", "forearm_reverse"}
+    ]
+    assert forearm, "Forearm work missing"
+    assert forearm[0].slot_key == "forearm_reverse"
+    assert forearm[0].exercise_id == "80"  # Reverse Curl (Barbell), the first staple
+    assert all(exercise.slot_key == "forearm_wrist" for exercise in forearm[1:])
+
+
+def test_forearm_staples_fit_their_slots():
+    from agent.focus_muscles import FOCUS_EXTRA_TABLE
+
+    assert FOCUS_EXTRA_TABLE["forearms"]["main_slot"] == "forearm_reverse"
+    assert SLOT_STAPLES["forearm_reverse"] == ("80", "451", "382", "206")
+    assert SLOT_STAPLES["forearm_wrist"][0] == "1412"
+    assert SLOT_SPECS["forearm_reverse"].primary_actions == ("Elbow Flexion",)
+    assert "Wrist Extension" in SLOT_SPECS["forearm_wrist"].primary_actions
+
+
 def test_no_duplicate_exercises_within_a_day():
     program = _generate("male", 4)
     for day in program.days:
@@ -573,12 +626,20 @@ def test_generation_prescribes_effort_by_experience(training_age_years, expected
         for exercise in day.exercises:
             exercise_class = prescription_class(SLOT_SPECS[exercise.slot_key])
             minimum_rir, maximum_rir = EXPECTED_RIR_RANGES[(expected_experience, exercise_class)]
-            actual_rir = exercise.set_groups[-1].target_rir
-            assert minimum_rir <= actual_rir <= maximum_rir, (day.day_name, exercise.slot_key)
-            assert exercise.target_rpe == 10 - exercise.set_groups[0].target_rir
+            assert len(exercise.set_groups) == 1, (day.day_name, exercise.slot_key)
+            actual_rir = exercise.set_groups[0].target_rir
+            assert exercise.target_rpe == 10 - actual_rir
             reason_day = next(item for item in program.program_rationale["days"] if item["day_order"] == day.day_order)
             reason = next(item["rationale"] for item in reason_day["exercises"] if item["exercise_id"] == exercise.exercise_id)
-            assert reason["prescription"]["rir"]["code"] == "rir.test_set_rule"
+            rir_reason = reason["prescription"]["rir"]
+            if rir_reason["code"] == "rir.before_related_compound":
+                # Trained before a related compound: RIR 2 unless working effort is easier (#823).
+                working_rir = rir_reason["params"]["working_rir"]
+                assert minimum_rir <= working_rir <= maximum_rir, (day.day_name, exercise.slot_key)
+                assert actual_rir == max(working_rir, 2.0), (day.day_name, exercise.slot_key)
+            else:
+                assert rir_reason["code"] == "rir.test_set_rule"
+                assert minimum_rir <= actual_rir <= maximum_rir, (day.day_name, exercise.slot_key)
 
 
 @pytest.mark.parametrize(
@@ -642,7 +703,7 @@ def test_arnold_split_preset_matches_sample_shape():
     assert plan is not None
     counts = [len(day.target_slots) for day in plan.days]
     assert counts == [7, 7, 7]
-    assert [day.day_name for day in plan.days] == ["Chest & Back", "Shoulders & Arms", "Legs"]
+    assert [day.day_name for day in plan.days] == ["Chest, Lats & Traps", "Shoulders & Arms", "Legs"]
 
 
 def test_arnold_x_ul_matches_belghamdi_day_sizes():
@@ -654,7 +715,7 @@ def test_arnold_x_ul_matches_belghamdi_day_sizes():
 def test_arnold_hybrid_is_only_available_at_five_days():
     plan_5 = get_split_plan("arnold", 5, "male")
     assert plan_5.split_name == "Arnold × Upper/Lower"
-    assert [day.day_name for day in plan_5.days] == ["Chest & Back", "Shoulders & Arms", "Lower A", "Upper", "Lower B"]
+    assert [day.day_name for day in plan_5.days] == ["Chest, Lats & Traps", "Shoulders & Arms", "Lower A", "Upper", "Lower B"]
     assert [len(day.target_slots) for day in plan_5.days] == [7, 7, 6, 7, 6]
 
     assert get_split_plan("arnold", 4, "male") is None
@@ -663,7 +724,7 @@ def test_arnold_hybrid_is_only_available_at_five_days():
 
     plan_3 = get_split_plan("arnold", 3, "male")
     assert plan_3 is not None
-    assert [day.day_name for day in plan_3.days] == ["Chest & Back", "Shoulders & Arms", "Legs"]
+    assert [day.day_name for day in plan_3.days] == ["Chest, Lats & Traps", "Shoulders & Arms", "Legs"]
 
 
 def test_five_day_ppl_upper_lower_has_balanced_volume():
@@ -676,15 +737,23 @@ def test_five_day_ppl_upper_lower_has_balanced_volume():
         for day in program.days
     }
     assert slots_by_day["Push"] == [
-        "side_delts", "incline_press", "shoulder_press", "chest_fly",
-        "triceps_overhead", "triceps_pushdown",
+        "incline_press", "side_delts", "shoulder_press", "chest_fly",
+        "triceps_overhead",
     ]
     assert slots_by_day["Upper"] == [
-        "forearm_wrist", "flat_press", "vertical_pull", "biceps_preacher",
-        "triceps_pushdown",
+        "flat_press", "vertical_pull", "horizontal_row", "forearm_reverse",
+        "biceps_preacher", "triceps_pushdown",
     ]
-    push_fly = next(exercise for exercise in program.days[2].exercises if exercise.slot_key == "chest_fly")
-    assert push_fly.exercise_id == "596"
+    assert slots_by_day["Lower"] == [
+        "quad_compound", "adductors", "ham_curl", "glute_thrust", "calf", "abs",
+    ]
+    assert slots_by_day["Pull"] == [
+        "vertical_pull", "rear_delts", "shrug", "biceps_alt", "forearm_wrist",
+    ]
+    assert {
+        day.day_name for day in program.days
+        if any(exercise.slot_key == "vertical_pull" for exercise in day.exercises)
+    } == {"Upper", "Pull"}
     chest_days = [
         [exercise for exercise in day.exercises if exercise.slot_key in {"incline_press", "flat_press", "chest_fly"}]
         for day in program.days
@@ -693,7 +762,7 @@ def test_five_day_ppl_upper_lower_has_balanced_volume():
     assert sum(bool(day) for day in chest_days) == 2
     totals = [sum(exercise.working_sets for exercise in day.exercises) for day in program.days]
     assert all(10 <= total <= 15 for total in totals), totals
-    assert totals == [10, 12, 12, 10, 12]
+    assert totals == [12, 12, 10, 10, 12]
     assert sum(totals) == 56
 
 
@@ -734,6 +803,49 @@ def test_keyword_matching_is_not_hijacked_by_body_part_phrases():
     assert match_split_keyword("total body") == "full_body"
     assert match_split_keyword("anterior posterior") == "anterior_posterior"
     assert match_split_keyword("arnold style") == "arnold"
+
+
+@pytest.mark.parametrize(
+    "preference",
+    [
+        "ppl, chest x back, full arms",
+        "PPL + chest & back + arms",
+        "push pull legs then chest and back and an arms day",
+        "change my routine from ppl ul to ppl chestxback fullarm",
+    ],
+)
+def test_ppl_chest_back_arms_requests_pick_the_new_split(preference):
+    assert match_split_keyword(preference) == "ppl_x_chest_back_arms"
+
+
+def test_ppl_chest_back_arms_keywords_leave_other_splits_alone():
+    assert match_split_keyword("ppl x ul") == "ppl_x_ul"
+    assert match_split_keyword("PPL upper/lower") == "ppl_x_ul"
+    assert match_split_keyword("push/pull/legs") == "ppl"
+    assert match_split_keyword("my chest and back are sore") is None
+
+
+def test_ppl_chest_back_arms_plan_has_five_named_days():
+    assert SPLIT_SUPPORTED_FREQUENCIES["ppl_x_chest_back_arms"] == (5,)
+    plan = get_split_plan("ppl_x_chest_back_arms", 5)
+    assert plan is not None
+    assert [day.day_name for day in plan.days] == ["Push", "Pull", "Legs", "Chest & Back", "Arms"]
+    assert plan.split_name == "PPL × Chest & Back × Arms"
+    assert get_split_plan("ppl_x_chest_back_arms", 4) is None
+    assert "ppl_x_chest_back_arms" not in {key for key, _ in valid_splits_for(5)}
+
+
+def test_ppl_chest_back_arms_program_covers_every_muscle_group():
+    program = _generate("male", 5, preference="ppl, chest x back, full arms")
+    assert [day.day_name for day in program.days] == ["Push", "Pull", "Legs", "Chest & Back", "Arms"]
+    slots = {exercise.slot_key for day in program.days for exercise in day.exercises}
+    for required in (
+        "incline_press", "flat_press", "chest_fly", "vertical_pull", "horizontal_row",
+        "side_delts", "rear_delts", "calf", "adductors", "abs", "shrug",
+    ):
+        assert required in slots, f"Weekly coverage missing '{required}': {sorted(slots)}"
+    assert {"biceps_preacher", "biceps_alt"} <= slots
+    assert {"triceps_pushdown", "triceps_overhead"} <= slots
 
 
 @pytest.mark.parametrize(

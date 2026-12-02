@@ -29,6 +29,41 @@ class SettingsCopy {
   String get assistantPreferencesLoadFailed => isArabic
       ? 'تعذر تحميل التفضيلات.'
       : 'Could not load preferences.';
+  String get playerFacts => isArabic ? 'ما أعرفه عنك' : 'What I know about you';
+  String get playerFactsLead => isArabic
+      ? 'معلومات أكدتها في المحادثة، ويستخدمها المساعد في كل رد.'
+      : 'Facts you confirmed in chat. The assistant uses them in every answer.';
+  String get editPlayerFact => isArabic ? 'تعديل المعلومة' : 'Edit fact';
+  String get deletePlayerFact => isArabic ? 'حذف المعلومة' : 'Delete fact';
+  String get savePlayerFact => isArabic ? 'حفظ المعلومة' : 'Save fact';
+  String get noPlayerFacts =>
+      isArabic ? 'لا توجد معلومات محفوظة.' : 'No saved facts.';
+  String get playerFactsLoadFailed =>
+      isArabic ? 'تعذر تحميل المعلومات.' : 'Could not load facts.';
+  String get playerTone => isArabic ? 'طريقة كلامي معك' : 'How I talk to you';
+  String get playerToneLead => isArabic
+      ? 'يتعلمها المساعد من طريقة كتابتك في المحادثة. يمكنك تغييرها أو مسحها هنا.'
+      : 'The assistant picks this up from how you write in chat. Change or clear it here.';
+  String get playerToneNotLearned => isArabic ? 'لم يتعلمها بعد.' : 'Not learned yet.';
+  String get playerToneLoadFailed =>
+      isArabic ? 'تعذر تحميل طريقة الكلام.' : 'Could not load how I talk to you.';
+  String get changePlayerTone => isArabic ? 'تغيير' : 'Change';
+  String get clearPlayerTone => isArabic ? 'مسح' : 'Clear';
+  String get savePlayerTone => isArabic ? 'حفظ' : 'Save';
+  String get playerToneLanguage => isArabic ? 'اللغة' : 'Language';
+  String get playerToneRegister => isArabic ? 'النبرة' : 'Tone';
+  String get playerToneFromChat => isArabic ? 'من المحادثة' : 'From chat';
+  String playerToneDialect(String value) => switch (value) {
+        'egyptian' => isArabic ? 'عامية مصرية' : 'Egyptian Arabic',
+        'msa' => isArabic ? 'فصحى' : 'Formal Arabic',
+        'franco' => isArabic ? 'فرانكو' : 'Franco',
+        _ => isArabic ? 'الإنجليزية' : 'English',
+      };
+  String playerToneRegisterLabel(String value) => switch (value) {
+        'street' => isArabic ? 'بلدي وقريب (يسطا، يا باشا)' : 'Street-casual (يسطا، يا باشا)',
+        'formal' => isArabic ? 'رسمي' : 'Formal',
+        _ => isArabic ? 'ودود' : 'Friendly',
+      };
   String get preferredName => isArabic ? 'الاسم المفضّل' : 'Preferred name';
   String get preferredNameLead => isArabic
       ? 'الاسم الذي يناديك به المساعد في المحادثة.'

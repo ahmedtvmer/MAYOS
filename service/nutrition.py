@@ -12,8 +12,17 @@ from core.nutrition_targets import (ACTIVITY_FACTORS, NutritionCalculationInput,
                                     calculate_fiber_water_targets, calculate_targets)
 from core.cardio_calories import estimate_cardio_calories
 from core.cardio_prescriptions import parse_legacy_cardio_prescription
+from core.meal_generator import meals_with_food_macros
 from database.ledger.nutrition import NutritionPlanVersion, NutritionSetup
+from database.ledger.nutrition_meals import (
+    generate_variants,
+    materialize_plan_meals,
+    meal_switch_enabled,
+    meals_still_allowed,
+    resolve_variant,
+)
 from service import nutrition_pace_check
+from service.nutrition_assistant_meals import meal_context
 
 
 SCREENING_KEYS = (
@@ -419,7 +428,11 @@ def read(
         nutrition_state = _read_without_plan(ledger, answers, language)
     else:
         training_day = _is_training_day(ledger, today)
+        active_plan = materialize_plan_meals(
+            ledger, active_plan, "training_day" if training_day else "rest_day",
+        )
         nutrition_state = _read_active_plan(active_plan, answers, training_day)
+        _read_plan_meals(ledger, active_plan, nutrition_state)
         profile = ledger.get_nutrition_profile()
         if profile and _profile_is_complete(profile):
             _fill_fiber_water_defaults(nutrition_state, float(profile["weight_kg"]))
@@ -435,12 +448,14 @@ def read(
                 nutrition_state["pending_goal"] = resolved
                 nutrition_state["pending_goal_reason"] = reason
     nutrition_state.update(_adherence_state(ledger, today))
+    if nutrition_state.get("meals") and not meals_still_allowed(ledger, nutrition_state["meals"]):
+        nutrition_state["meals"] = []
     if nutrition_state.get("state") == "ready":
         _apply_cardio_day_adjustment(ledger, nutrition_state, today)
     proposal = ledger.get_nutrition_pace_proposal()
     if proposal is not None:
-        active = ledger.get_active_nutrition_plan()
-        proposal["stale"] = active is None or int(active["id"]) != int(proposal["plan_version_id"])
+        baseline = ledger.get_active_nutrition_target_plan()
+        proposal["stale"] = baseline is None or int(proposal["plan_version_id"]) < int(baseline["id"])
         nutrition_state["pace_proposal"] = proposal
     else:
         nutrition_state["pace_proposal"] = None
@@ -538,7 +553,8 @@ def _accept_pace_proposal(ledger: Any, proposal: dict[str, Any],
     from service.nutrition_pace_check import (PaceCheckContext, _capped_calories,
                                               _recompute_macros, _with_rate_metadata)
     active = ledger.get_active_nutrition_plan()
-    if active is None or int(active["id"]) != int(proposal["plan_version_id"]):
+    baseline = ledger.get_active_nutrition_target_plan()
+    if baseline is None or int(proposal["plan_version_id"]) < int(baseline["id"]):
         raise ValueError("This pace proposal is stale because the Nutrition plan changed.")
     payload = proposal["payload"]
     profile = ledger.get_nutrition_profile() or {}
@@ -609,6 +625,7 @@ def assistant_projection(ledger: Any, today: date) -> dict[str, Any]:
         "adherence": _adherence_counts(adherence),
         "cardio_burned_kcal": nutrition_state.get("cardio_burned_kcal", 0),
         "cardio_adjustment_kcal": nutrition_state.get("cardio_adjustment_kcal", 0),
+        **meal_context(nutrition_state),
     }
 
 
@@ -764,15 +781,85 @@ def _read_without_plan(ledger: Any, answers: dict[str, bool] | None,
 
 
 def targets_for_day(ledger: Any, entry_date: date) -> dict[str, Any] | None:
+    selected = _selected_day_state(ledger, entry_date)
+    return selected[1]["targets"] if selected else None
+
+
+def state_for_day(ledger: Any, entry_date: date) -> dict[str, Any] | None:
+    selected = _selected_day_state(ledger, entry_date)
+    if selected is None:
+        return None
+    plan, state = selected
+    _read_saved_plan_meals(plan, state)
+    return state
+
+
+def screening_blocks_targets(ledger: Any) -> bool:
+    """True when the saved nutrition screening has a positive answer."""
     screening = ledger.get_nutrition_screening()
-    if screening and any(json.loads(screening[0]).values()):
+    return bool(screening and any(json.loads(screening[0]).values()))
+
+
+def _selected_day_state(ledger: Any, entry_date: date) -> tuple[Any, dict[str, Any]] | None:
+    if screening_blocks_targets(ledger):
         return None
     plan = ledger.get_nutrition_plan_before(_nutrition_day_end(ledger, entry_date))
     if plan is None:
         return None
     state = _read_active_plan(plan, None, _is_training_day(ledger, entry_date))
     _apply_cardio_day_adjustment(ledger, state, entry_date)
-    return state["targets"]
+    return plan, state
+
+
+def _read_saved_plan_meals(plan: Any, state: dict[str, Any]) -> None:
+    payload = json.loads(plan["meals_json"]) if plan["meals_json"] else None
+    state["meals_enabled"] = bool(payload and payload.get("enabled"))
+    state["meals_targets_changed"] = bool(payload and payload.get("targets_changed", False))
+    state["meals"] = []
+    state["day_totals"] = None
+    if not state["meals_enabled"]:
+        return
+    variant = payload.get("variants", {}).get(state["target_day_type"])
+    if variant is None:
+        return
+    state["meals"] = meals_with_food_macros(variant.get("meals", []))
+    state["day_totals"] = _variant_day_totals(variant)
+
+
+def _variant_day_totals(variant: dict[str, Any]) -> dict[str, Any] | None:
+    totals = variant.get("totals")
+    if totals:
+        return totals
+    meal_totals = [meal.get("totals") or {} for meal in variant.get("meals", [])]
+    if not meal_totals:
+        return None
+    shared_keys = set.intersection(*(set(totals) for totals in meal_totals))
+    return {
+        key: sum(float(totals[key]) for totals in meal_totals)
+        for key in meal_totals[0] if key in shared_keys
+    }
+
+
+def cardio_burned_for_day(ledger: Any, entry_date: date) -> int:
+    return _cardio_day_records(ledger, entry_date)[1]
+
+
+def cardio_adjustment_for_day(ledger: Any, entry_date: date) -> int:
+    selected = _selected_day_state(ledger, entry_date)
+    return int(selected[1].get("cardio_adjustment_kcal", 0)) if selected else 0
+
+
+def _read_plan_meals(ledger: Any, active_plan: Any, state: dict[str, Any]) -> None:
+    payload = json.loads(active_plan["meals_json"]) if active_plan["meals_json"] else None
+    state["meals_enabled"] = meal_switch_enabled(ledger, active_plan, payload)
+    state["meals_targets_changed"] = bool(payload and payload.get("targets_changed", False))
+    state["meals"] = []
+    if not state["meals_enabled"]:
+        return
+    if not payload or not payload.get("enabled"):
+        payload = generate_variants(ledger, json.loads(active_plan["targets_json"]), payload or {})
+    variant = resolve_variant(ledger, active_plan, payload, state["target_day_type"])
+    state["meals"] = meals_with_food_macros(variant.get("meals", []))
 
 
 def _nutrition_day_end(ledger: Any, entry_date: date) -> datetime:
@@ -835,3 +922,75 @@ def _recalculate_activity_targets(ledger: Any, training_profile: dict[str, Any],
     goal = active_plan["goal"]
     return _calculate_for(ledger, training_profile, training_profile.get("gender", "male"),
                           activity, goal, active_plan["intensity"] or "moderate")
+
+
+# Chat Nutrition plan rebuild (#861). Same formulas as setup and the activity
+# recalculation: the active plan's goal, intensity and Daily activity, with the
+# Player's current Training profile (weight, age, training days).
+REBUILD_TARGET_FIELDS = ("calories", "protein_g", "carbs_g", "fat_g")
+
+
+def coach_holds_nutrition_authority(store: Any, ledger: Any, player_account_id: str | None) -> bool:
+    """True while the assigned Coach holds Nutrition authority (#861)."""
+    active_plan = ledger.get_active_nutrition_plan()
+    if active_plan is None or active_plan["author"] != "Coach" or not player_account_id or store is None:
+        return False
+    assignment = store.get_active_assignment_for_player(player_account_id)
+    return bool(assignment and active_plan["authority_assignment_id"] == assignment.get("assignment_id"))
+
+
+def rebuild_preview(ledger: Any) -> dict[str, Any]:
+    """The rebuilt Nutrition targets, without saving.
+
+    ``state`` is ``ready`` (with ``before``, ``after`` and the active ``plan_id``),
+    ``unchanged``, ``no_plan``, or a setup state from ``MESSAGES``.
+    """
+    if screening_blocks_targets(ledger):
+        return {"state": "blocked"}
+    active_plan = ledger.get_active_nutrition_plan()
+    if active_plan is None:
+        return {"state": "no_plan"}
+    profile = ledger.get_nutrition_profile()
+    if not _profile_is_complete(profile):
+        return {"state": "incomplete"}
+    if int(profile["age"]) < 18:
+        return {"state": "under_18"}
+    before = json.loads(active_plan["targets_json"])
+    after = _recalculate_activity_targets(ledger, profile, active_plan, active_plan["daily_activity"])
+    if all(before.get(field) == after.get(field) for field in REBUILD_TARGET_FIELDS):
+        return {"state": "unchanged", "plan_id": active_plan["id"]}
+    return {"state": "ready", "plan_id": active_plan["id"],
+            "before": {field: before.get(field) for field in REBUILD_TARGET_FIELDS},
+            "after": {field: after.get(field) for field in REBUILD_TARGET_FIELDS}}
+
+
+def rebuild(ledger: Any, plan_id: Any) -> dict[str, Any]:
+    """Saves the rebuilt targets when the plan is still the one previewed.
+
+    ``state`` is ``rebuilt`` (with ``before``, ``after`` and ``meals``), ``stale``
+    when the plan changed since the preview, or a ``rebuild_preview`` state.
+    """
+    current = rebuild_preview(ledger)
+    if current.get("plan_id") != plan_id:
+        return {"state": "stale"} if current["state"] in {"ready", "unchanged"} else current
+    if current["state"] != "ready":
+        return current
+    active_plan = ledger.get_active_nutrition_plan()
+    profile = ledger.get_nutrition_profile()
+    targets = _recalculate_activity_targets(ledger, profile, active_plan, active_plan["daily_activity"])
+    source_snapshot = ledger.get_nutrition_goal_offer_snapshot(active_plan["id"])
+    with ledger.ledger_transaction():
+        ledger.save_nutrition_plan(NutritionPlanVersion(
+            active_plan["goal"], json.loads(active_plan["goal_reason_data_json"]),
+            active_plan["intensity"], active_plan["daily_activity"], targets,
+            goal_source_snapshot=json.loads(source_snapshot[0]) if source_snapshot else None,
+        ))
+    saved = ledger.get_active_nutrition_plan()
+    meals = json.loads(saved["meals_json"]) if saved["meals_json"] else None
+    return {"state": "rebuilt", "before": current["before"], "after": current["after"],
+            "meals": bool(meals and meals.get("enabled"))}
+
+
+def rebuild_setup_message(state: str, language: str) -> str | None:
+    """The fixed setup reply for a rebuild that cannot run, if one applies."""
+    return _message(state, language) if state in MESSAGES else None

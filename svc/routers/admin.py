@@ -6,6 +6,7 @@ import hashlib
 import html
 import io
 import ipaddress
+import json
 import math
 import os
 import re
@@ -232,7 +233,10 @@ async def admin_usage_page(request: Request, db: Annotated[Any, Depends(get_db)]
     if session is None:
         return not_found_response()
     report = await asyncio.to_thread(model_metering_service.usage_dashboard_report, db, _utc_now())
-    body = _admin_nav(session.csrf_token, security.login_alert_failed, "usage") + _usage_page(report)
+    off_topic_rows = await asyncio.to_thread(_off_topic_rows, db)
+    body = _admin_nav(session.csrf_token, security.login_alert_failed, "usage") + _usage_page(
+        report, off_topic_rows
+    )
     return _document("Usage and cost", body)
 
 
@@ -391,6 +395,36 @@ async def admin_account_detail(
         coach_email_result,
     )
     return _document(f"Account · {account['username']}", body)
+
+
+@router.get("/accounts/{account_id}/data", response_class=HTMLResponse, include_in_schema=False)
+async def admin_account_data(
+    request: Request,
+    account_id: str,
+    db: Annotated[Any, Depends(get_db)],
+):
+    """Read-only Training ledger and chat for one Account; every open is audited (#880)."""
+    security = request.app.state.admin_security
+    session = security.get_session(request.cookies.get(SESSION_COOKIE))
+    if session is None:
+        return not_found_response()
+    account = await asyncio.to_thread(_load_admin_account, db, account_id)
+    if account is None or account["deleted_at"] is not None:
+        return not_found_response()
+    # Audit first: when the record can't be written, the data isn't shown.
+    await _write_admin_audit(
+        db,
+        audit_log.AuditEvent(
+            actor=_owner_actor(security),
+            action="account_data_viewed",
+            target_account_id=account["account_id"],
+            source_ip=_source_ip(request),
+        ),
+    )
+    snapshot = await asyncio.to_thread(admin_accounts_service.player_data_snapshot, db, account)
+    body = _admin_nav(session.csrf_token, security.login_alert_failed, "accounts")
+    body += _account_data_page(account, snapshot)
+    return _document(f"Data · {account['username']}", body)
 
 
 @router.post("/accounts/{account_id}/analytics-off", include_in_schema=False)
@@ -1001,13 +1035,14 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-def _usage_page(report: dict[str, Any]) -> str:
+def _usage_page(report: dict[str, Any], off_topic_rows: list[dict[str, Any]] | None = None) -> str:
     empty_note = '<p class="note">No usage recorded yet.</p>' if not report["has_usage"] else ""
     return (
         '<main class="usage-page"><h1>Usage and cost</h1>'
         + empty_note
         + _spend_alert_panel(report["spend_alert"])
         + _limit_hits_panel(report["limit_hits"])
+        + _off_topic_panel(off_topic_rows or [])
         + '<h2>Model usage totals</h2><div class="usage-period-grid">'
         + "".join(_usage_period_panel(period) for period in report["periods"])
         + "</div>"
@@ -1058,6 +1093,39 @@ def _limit_hits_panel(counts: dict[str, Any]) -> str:
         '<section class="health-panel usage-panel" data-limit-hits><h2>Limit hits this UTC month</h2>'
         f'<p>Daily token cap: {counts["daily_tokens"]:,} · Rate limit: {counts["rate"]:,}</p>'
         f'{table}</section>'
+    )
+
+
+def _off_topic_rows(db: Any) -> list[dict[str, Any]]:
+    """Off-topic chat counts per lifter (#950), with the account name."""
+    rows = []
+    for row in db.off_topic_summary():
+        account = db.get_account(row["account_id"]) or {}
+        rows.append({**row, "username": account.get("username"), "deleted": not account})
+    return rows
+
+
+def _off_topic_panel(rows: list[dict[str, Any]]) -> str:
+    """Counts only, never message text. Paused: 5 or more in the latest day (#950)."""
+    from service.off_topic import PAUSE_AT
+
+    if not rows:
+        table = "<p>No off-topic chat messages in the last 7 days.</p>"
+    else:
+        body = "".join(
+            f"<tr><td>{_usage_account_link(row)}</td><td>{row['recent_day']:,}</td>"
+            f"<td>{row['week']:,}</td><td>{'Paused' if row['recent_day'] >= PAUSE_AT else ''}</td></tr>"
+            for row in rows
+        )
+        table = (
+            '<div class="table-scroll"><table class="usage-table"><thead><tr><th>Account</th>'
+            "<th>Latest day (last 24 h)</th><th>Last 7 days</th><th>Chat</th></tr></thead>"
+            f"<tbody>{body}</tbody></table></div>"
+        )
+    return (
+        '<section class="health-panel usage-panel" data-off-topic><h2>Off-topic chat</h2>'
+        f"<p>A warning at 3 off-topic messages in a lifter's local day; chat pauses at {PAUSE_AT}.</p>"
+        f"{table}</section>"
     )
 
 
@@ -1498,8 +1566,52 @@ def _account_detail_page(
         + "</ul>"
         + _password_card(account, metadata, csrf_token, reset_result)
         + _coach_access_card(account, csrf_token, coach_invites, coach_email_result)
+        + _account_data_card(account)
         + _account_analytics_card(account, csrf_token)
         + _account_delete_card(account)
+        + "</main>"
+    )
+
+
+def _account_data_card(account: dict[str, Any]) -> str:
+    account_id = html.escape(account["account_id"], quote=True)
+    return (
+        '<section class="health-panel"><h2>Player data</h2>'
+        '<p>Chat, training log, program, Nutrition plan and injuries. Opening it is recorded in the audit log.</p>'
+        f'<p><a href="/admin/accounts/{account_id}/data">Open Player data</a></p></section>'
+    )
+
+
+def _json_block(value: Any) -> str:
+    return "<pre>" + html.escape(json.dumps(value, ensure_ascii=False, indent=2, default=str)) + "</pre>"
+
+
+def _account_data_page(account: dict[str, Any], snapshot: dict[str, Any] | None) -> str:
+    heading = f"<main><h1>Player data · {html.escape(account['username'])}</h1>"
+    if snapshot is None:
+        return heading + "<p>This Account has no Training ledger.</p></main>"
+    chat_rows = "".join(
+        "<li><p><strong>" + html.escape(str(row.get("role", ""))) + "</strong> · "
+        + html.escape(str(row.get("created_at", "")))
+        + (" · " + html.escape(str(row["assistant_route"])) if row.get("assistant_route") else "")
+        + '</p><pre dir="auto">' + html.escape(str(row.get("content", ""))) + "</pre></li>"
+        for row in reversed(snapshot["chat"])
+    )
+    sets_note = (
+        f"<p>Newest {len(snapshot['sets'])} of {snapshot['set_count']} logged sets.</p>"
+        if snapshot["set_count"] > len(snapshot["sets"])
+        else f"<p>{snapshot['set_count']} logged sets.</p>"
+    )
+    return (
+        heading
+        + f"<h2>Assistant chat (newest first, up to {admin_accounts_service.OWNER_VIEW_CHAT_LIMIT})</h2>"
+        + (f"<ol>{chat_rows}</ol>" if chat_rows else "<p>No chat messages.</p>")
+        + "<h2>Injuries</h2>" + _json_block(snapshot["injuries"])
+        + "<h2>Program</h2>" + _json_block(snapshot["program"])
+        + "<h2>Nutrition plan</h2>" + _json_block(snapshot["nutrition_plan"])
+        + "<h2>Nutrition health screening</h2>" + _json_block(snapshot["nutrition_screening"])
+        + "<h2>Profile</h2>" + _json_block(snapshot["profile"])
+        + "<h2>Training log</h2>" + sets_note + _json_block(snapshot["sets"])
         + "</main>"
     )
 

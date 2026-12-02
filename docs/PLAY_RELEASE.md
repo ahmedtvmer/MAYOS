@@ -11,16 +11,19 @@ step is one command or one Play Console screen.
 | Purpose | URL |
 | :--- | :--- |
 | Privacy policy (also linked in-app: login, register, Settings → About) | `https://api.mayos.online/privacy` |
-| Account deletion request (also in-app: Settings → Profile → Delete account) | `https://api.mayos.online/account/delete-request` |
+| Account deletion request (also in-app: Settings → Linked sign-in → Danger zone → Delete account) | `https://api.mayos.online/account/delete-request` |
 
 ---
 
 ## 1. One-time API configuration
 
+Set it in the API's server environment (the `.env` the compose stack reads on
+the production host; see `docs/DEPLOYMENT.md` §3), then restart the API:
+
 ```bash
 # Owner contact rendered on GET /privacy. Without it the page still serves,
 # but with a placeholder and a warning in the logs.
-fly secrets set PRIVACY_CONTACT_EMAIL="you@example.com"
+PRIVACY_CONTACT_EMAIL=you@example.com
 ```
 
 - [ ] `PRIVACY_CONTACT_EMAIL` is set and the address is one you actually read.
@@ -91,7 +94,8 @@ keytool -list -v -keystore ~/keystores/mayos-upload -alias mayos-upload | grep -
       comma-separated:
 
 ```bash
-fly secrets set ANDROID_APP_SHA256_CERT_FINGERPRINTS="AA:BB:…,DD:EE:…"
+# In the API's server environment (docs/DEPLOYMENT.md §3), then restart the API:
+ANDROID_APP_SHA256_CERT_FINGERPRINTS=AA:BB:…,DD:EE:…
 ```
 
   Without them `/.well-known/assetlinks.json` returns 404 and the password-reset
@@ -101,18 +105,19 @@ fly secrets set ANDROID_APP_SHA256_CERT_FINGERPRINTS="AA:BB:…,DD:EE:…"
 ## 6. Build the signed artifact
 
 ```bash
-cd mobile
-flutter pub get
-GOOGLE_WEB_CLIENT_ID="<web-client-id>.apps.googleusercontent.com"
-POSTHOG_CLIENT_KEY="phc_<public-posthog-project-key>"   # same key as the web build; see DEPLOYMENT.md section 12
-flutter build appbundle --release \
-  -PappLinkHost=api.mayos.online \
-  --dart-define=MAYOS_API_BASE_URL=https://api.mayos.online \
-  --dart-define=GOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" \
-  --dart-define=POSTHOG_CLIENT_KEY="$POSTHOG_CLIENT_KEY"
-# → build/app/outputs/bundle/release/app-release.aab
+scripts/build_android_release.sh
+# → mobile/build/app/outputs/bundle/release/app-release.aab
 ```
 
+The script reads `GOOGLE_WEB_CLIENT_ID`, `SENTRY_APP_DSN` and optional
+`POSTHOG_CLIENT_KEY` from the shell or from `MAYOS_ANDROID_ENV` (default: the
+gitignored repo-root `.env`), and passes them with `MAYOS_API_BASE_URL`,
+`SENTRY_RELEASE=mayos-mobile@<versionName>+<versionCode>` and
+`SENTRY_ENVIRONMENT=production` (#895).
+
+- [ ] `SENTRY_APP_DSN` is the **mayos-app** project's DSN. The script refuses
+      to build when it is missing or equals the server `SENTRY_DSN`; build 3
+      reported app crashes to `mayos-api` with release `unknown` because of that.
 - [ ] `MAYOS_API_BASE_URL` is **required** in release builds
       (`mobile/lib/src/core/config.dart` fails fast without it) and must be
       https.
@@ -158,7 +163,7 @@ dart run flutter_launcher_icons
 
 - [ ] **Create the app** (free, app type: app; not a game).
 - [ ] **Default store listing**: title, short/full description, screenshots,
-      feature graphic. Describe it as a free invitation-only closed trial.
+      feature graphic, from `docs/play/STORE_LISTING.md` (EN and AR).
 - [ ] **Privacy policy URL**: `https://api.mayos.online/privacy`.
 - [ ] **App content → Data safety**: complete from §8 below.
 - [ ] **App content → Content rating**: complete the IARC questionnaire
@@ -178,6 +183,11 @@ dart run flutter_launcher_icons
       confirm no paid offers exist during the closed trial.
 
 ## 8. Data safety form (answer key, derived from `docs/PRIVACY_POLICY.md`)
+
+> **Superseded by `docs/play/DATA_SAFETY.md`**, which is kept in sync with the
+> current policy (Nutrition, health-screening answers, crash logs, reply
+> feedback). The table below is the original closed-trial key, kept for
+> history; fill the form from `docs/play/DATA_SAFETY.md`.
 
 The `play_install_referrer` library adds the Android
 `BIND_GET_INSTALL_REFERRER_SERVICE` permission. The app reads the Play install
@@ -202,7 +212,7 @@ referrer once per install and sends only parsed UTM labels during registration.
 | Data collected | The types in the table above: username, recovery email, health/fitness data, user content, logs, pseudonymous app interactions, and internal Account ids. No contacts, no location, no device identifiers, no advertising IDs |
 | Data shared | **No data sold, no data shared for advertising, no tracking.** Data *is* processed by service providers: the hosted model provider (AI features), the SMTP provider (emails), and PostHog EU (product analytics) |
 | Data processed securely | Yes — encrypted **in transit** (https/TLS) |
-| Data deletion available | **Yes**, both in-app (Settings → Profile → Delete account) and on the website (`https://api.mayos.online/account/delete-request`) |
+| Data deletion available | **Yes**, both in-app (Settings → Linked sign-in → Danger zone → Delete account) and on the website (`https://api.mayos.online/account/delete-request`) |
 | Required or optional | **Username and recovery email are required**; training, health, and AI content are optional; logs and analytics are collected automatically (existing analytics opt-outs remain off permanently) |
 | Purpose | App functionality, account management, security, AI features, and product analytics (PostHog EU); no advertising or third-party product improvement |
 | Independent verification | No |
@@ -218,7 +228,8 @@ safety form that contradicts the published policy.
       consent row.
 - [ ] Register, add a recovery email, complete onboarding.
 - [ ] Settings → About → **Privacy policy** opens the same URL.
-- [ ] Settings → Profile → **Delete account** works in-app.
+- [ ] Settings → Linked sign-in → Danger zone → **Delete account** works
+      in-app.
 - [ ] In a browser (no app), open `https://api.mayos.online/account/delete-request`,
       enter wrong credentials → generic refusal; then delete a throwaway
       account with the right credentials → success, and the username no longer

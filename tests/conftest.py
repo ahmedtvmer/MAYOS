@@ -20,9 +20,20 @@ os.environ["LLM_ENABLE_THINKING"] = ""
 # A developer's configured analytics key must never receive test traffic.
 # ``load_dotenv()`` does not override these already-present environment keys.
 os.environ["POSTHOG_API_KEY"] = ""
+os.environ["VAPID_PUBLIC_KEY"] = ""
+os.environ["VAPID_PRIVATE_KEY"] = ""
+os.environ["VAPID_SUBJECT"] = ""
 
 # Tests must not post Sentry alerts using a developer/server webhook from .env.
 os.environ["DISCORD_ALERT_WEBHOOK_URL"] = ""
+# Same for assistant reply reports (#748): the alert webhook above is also
+# their fallback, so both must start blank for tests to stay hermetic.
+os.environ["DISCORD_FEEDBACK_WEBHOOK_URL"] = ""
+
+# Tests must not report to the live Sentry project with a DSN from .env (#893):
+# tests that need a DSN set a fake one with monkeypatch.
+os.environ["SENTRY_DSN"] = ""
+os.environ["SENTRY_READ_TOKEN"] = ""
 
 # Same for outbound email: a developer `.env` with real SMTP settings must not
 # make tests send mail. ``service/email_sender._deliver`` treats an empty
@@ -70,6 +81,7 @@ def _install_scripted_chat_model(scripted_chat_model):
     model_downloader._judge_llm_instance = None
     model_downloader._coach_llm_instance = None
     model_downloader._coach_import_llm_instance = None
+    model_downloader._program_llm_instance = None
     return scripted_chat_model
 
 
@@ -213,6 +225,21 @@ def _test_seed_defaults(monkeypatch, synthetic_exercise_seed):
     monkeypatch.setattr(ExerciseSeedingMixin, "initialize_and_seed", initialize)
 
 
+@pytest.fixture(autouse=True)
+def _no_startup_food_library_refresh(monkeypatch):
+    """The startup Food refresh never reads the deployment's shipped inputs (#844).
+
+    Test catalogs seed from explicit fixture paths (``_test_seed_defaults``);
+    on a server that ships the licensed data files, the startup refresh would
+    otherwise rebuild every test catalog that was seeded from fixtures.
+    Tests of the refresh pin their own shipped paths
+    (tests/test_food_library_refresh.py).
+    """
+    from database.food_library import seeding
+
+    monkeypatch.setattr(seeding, "shipped_food_library_paths", lambda: None)
+
+
 @pytest.fixture(scope="session")
 def seeded_catalog(tmp_path_factory):
     """Build once from tracked seeds; copies contain no accounts or ledgers."""
@@ -270,22 +297,47 @@ def editable_catalog_rows(fresh_store):
         ).fetchall()
 
 
-@pytest.fixture
-def real_library_store(tmp_path):
-    """Optional full-library contracts whose names/relationships are not tracked."""
+@pytest.fixture(scope="module")
+def real_library_catalog(tmp_path_factory):
+    """Build one closed full-library snapshot for optional catalog contracts."""
     from database.database_manager import DatabaseManager
     from tests.catalog import ROOT, close_catalog_store, seed_catalog
 
     real_exercises = ROOT / "data" / "processed_exercises.csv"
     if not real_exercises.is_file():
         pytest.skip("Full-library contract requires optional licensed data/processed_exercises.csv; tracked sources do not supply its complete names/relationships")
+    directory = tmp_path_factory.mktemp("real-library-catalog")
     store = DatabaseManager(
-        catalog_path=tmp_path / "real-library.db",
+        catalog_path=directory / "real-library.db",
+        ledgers_dir=directory / "users",
+        backups_dir=directory / "backups",
+    )
+    try:
+        seed_catalog(store, csv_path=real_exercises)
+        checkpoint = store.catalog_conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        if checkpoint[0] != 0:
+            raise RuntimeError("Real exercise catalog checkpoint was blocked")
+        return store.catalog_path
+    finally:
+        close_catalog_store(store)
+
+
+@pytest.fixture
+def real_library_store(tmp_path, real_library_catalog):
+    """Give each full-library contract a writable copy of the shared snapshot."""
+    import shutil
+
+    from database.database_manager import DatabaseManager
+    from tests.catalog import close_catalog_store
+
+    catalog_path = tmp_path / "real-library.db"
+    shutil.copyfile(real_library_catalog, catalog_path)
+    store = DatabaseManager(
+        catalog_path=catalog_path,
         ledgers_dir=tmp_path / "users",
         backups_dir=tmp_path / "backups",
     )
     try:
-        seed_catalog(store, csv_path=real_exercises)
         yield store
     finally:
         close_catalog_store(store)
@@ -346,6 +398,7 @@ def seed_exercise_curation(tmp_path, monkeypatch):
             "load_type",
             "hidden",
             "duplicate_of",
+            "muscle_credits",
         ]
         with curation_path.open("w", newline="", encoding="utf-8") as curation_file:
             writer = csv.writer(curation_file)

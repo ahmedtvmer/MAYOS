@@ -8,18 +8,28 @@ from typing import Any
 
 from agent.prompts import DEFAULT_ASSISTANT_STYLE
 from database.exercise_library.curation import apply_exercise_curation
+from database.food_library import seeding as food_library_seeding
 from database.food_library.seeding import ensure_food_meal_limits_schema, ensure_food_search_schema
 from database.migration_manager import CURRENT_LEDGER_SCHEMA_VERSION
-from database.migration_manager import CHAT_HISTORY_FTS_DDL, FOOD_LOG_DDL, PERSONAL_FOODS_DDL
+from database.migration_manager import CHAT_HISTORY_FTS_DDL, CHAT_HISTORY_LEDGER_DDL, FOOD_LOG_DDL, MEAL_SETUP_DDL, PERSONAL_FOODS_DDL
 from database.migration_manager import (
     ASSISTANT_GOAL_WEAK_POINT_PENDING_DDL,
     ASSISTANT_PREFERENCES_DDL,
+    PLAYER_FACTS_DDL,
     PROGRAM_DESIGN_OFFER_DDL,
 )
 from database.migration_manager import PROGRAM_EXERCISE_LOAD_COLUMN, PROGRAM_EXERCISE_SET_GROUPS_COLUMN
 from database.migration_manager import VOLUME_REVIEWS_DDL
 from database.migration_manager import EQUIPMENT_ACCESS_DDL
 from database.migration_manager import CHECKPOINT_REVIEWS_DDL
+from database.ledger.nutrition_drafts import NUTRITION_DRAFTS_DDL
+from database.ledger.nutrition import (
+    NUTRITION_MEAL_GENERATION_CACHE_DDL,
+    NUTRITION_MEAL_PREFERENCE_DDL,
+)
+from database.ledger.assistant_feedback import ASSISTANT_FEEDBACK_DDL, PREFERRED_NAME_HISTORY_DDL
+from database.ledger.xp import XP_DDL
+from database.ledger.push import PUSH_INTENTS_DDL
 from database.migration_manager import DELOAD_CHOICES_DDL
 from database.migration_manager import INTAKE_DDL
 from database.migration_manager import INJURY_RECORDS_DDL
@@ -35,6 +45,8 @@ from database.migration_manager import WEIGHT_HISTORY_DDL
 from database.migration_manager import get_ledger_schema_version
 from database.migration_manager import set_ledger_schema_version
 from database.program_cache import ensure_revision_schema
+from database.food_swap_requests import ensure_schema as ensure_food_swap_request_schema
+from database.registry.nutrition_templates import NUTRITION_TEMPLATES_DDL
 
 EMBEDDING_DIM = 384
 
@@ -91,6 +103,11 @@ class SchemaMixin:
                     self.catalog_conn.cursor(),
                     self.curation_path if curation_path is None else curation_path,
                 )
+                # Same guard as the curation re-apply: only a real, initialized
+                # catalog refreshes its Food library from the shipped inputs
+                # (#844). Unchanged inputs do no work; missing inputs are a
+                # logged warning, never a startup failure.
+                food_library_seeding.refresh_catalog_food_library(self.catalog_conn)
 
     def create_catalog_schema(self, curation_path=None) -> None:
         with self._catalog_lock:
@@ -112,6 +129,15 @@ class SchemaMixin:
                     muscle TEXT NOT NULL,
                     FOREIGN KEY(exercise_id) REFERENCES exercises(id) ON DELETE CASCADE
                 );
+                CREATE TABLE IF NOT EXISTS exercise_muscle_credits (
+                    exercise_id TEXT NOT NULL,
+                    muscle TEXT NOT NULL,
+                    credit REAL NOT NULL CHECK (credit >= 0 AND credit <= 1),
+                    is_primary INTEGER NOT NULL CHECK (is_primary IN (0, 1)),
+                    source TEXT NOT NULL CHECK (source IN ('default', 'reviewed')),
+                    PRIMARY KEY(exercise_id, muscle),
+                    FOREIGN KEY(exercise_id) REFERENCES exercises(id) ON DELETE CASCADE
+                );
                 CREATE TABLE IF NOT EXISTS exercise_provenance (
                     exercise_id TEXT PRIMARY KEY,
                     provenance TEXT NOT NULL,
@@ -127,6 +153,7 @@ class SchemaMixin:
                     embedding float[{EMBEDDING_DIM}] distance_metric=cosine
                 );
                 CREATE INDEX IF NOT EXISTS idx_secondary_muscles_ex ON exercise_secondary_muscles(exercise_id);
+                CREATE INDEX IF NOT EXISTS idx_exercise_muscle_credits_ex ON exercise_muscle_credits(exercise_id);
             """)
             if self.catalog_conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='foods'"
@@ -181,6 +208,7 @@ class SchemaMixin:
                 daily_activity TEXT NOT NULL,
                 targets_json TEXT NOT NULL,
                 authority_assignment_id TEXT,
+                meals_json TEXT,
                 created_at TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS nutrition_screening (
@@ -347,17 +375,10 @@ class SchemaMixin:
             );
             CREATE INDEX IF NOT EXISTS idx_pr_exercise ON personal_records(exercise_id, record_type);
 
-            CREATE TABLE IF NOT EXISTS chat_history (
-                id TEXT PRIMARY KEY,
-                role TEXT CHECK(role IN ('user', 'assistant', 'system')) NOT NULL,
-                content TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            );
             CREATE TABLE IF NOT EXISTS assistant_memory (
                 key TEXT PRIMARY KEY CHECK (key = 'preferred_name'),
                 value TEXT NOT NULL CHECK (length(value) BETWEEN 1 AND 60 AND length(trim(value)) > 0)
             );
-            CREATE INDEX IF NOT EXISTS idx_chat_created ON chat_history(created_at);
             CREATE INDEX IF NOT EXISTS idx_sets_session ON workout_sets(session_id);
             CREATE INDEX IF NOT EXISTS idx_sets_exercise ON workout_sets(exercise_id);
             CREATE INDEX IF NOT EXISTS idx_sessions_date ON workout_sessions(session_date);
@@ -429,12 +450,22 @@ class SchemaMixin:
                 *WEIGHT_HISTORY_DDL,
                 *FOOD_LOG_DDL,
                 *PERSONAL_FOODS_DDL,
+                *CHAT_HISTORY_LEDGER_DDL,
                 *CHAT_HISTORY_FTS_DDL,
+                *MEAL_SETUP_DDL,
+                NUTRITION_DRAFTS_DDL,
+                NUTRITION_MEAL_GENERATION_CACHE_DDL,
+                PUSH_INTENTS_DDL,
+                NUTRITION_MEAL_PREFERENCE_DDL,
                 *EQUIPMENT_ACCESS_DDL,
                 *ASSISTANT_PREFERENCES_DDL,
                 *ASSISTANT_GOAL_WEAK_POINT_PENDING_DDL,
                 *VOLUME_REVIEWS_DDL,
                 *PROGRAM_DESIGN_OFFER_DDL,
+                *ASSISTANT_FEEDBACK_DDL,
+                *XP_DDL,
+                *PREFERRED_NAME_HISTORY_DDL,
+                *PLAYER_FACTS_DDL,
             )
         ))
         ensure_revision_schema(
@@ -502,6 +533,10 @@ class SchemaMixin:
                     email_hash TEXT PRIMARY KEY,
                     claimed_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS assistant_feedback_summary_weeks (
+                    week_start TEXT PRIMARY KEY,
+                    sent_at TEXT NOT NULL
+                );
 
                 CREATE TABLE IF NOT EXISTS account_login_failures (
                     account_id TEXT PRIMARY KEY,
@@ -525,7 +560,17 @@ class SchemaMixin:
                     display_language TEXT NOT NULL DEFAULT 'en' CHECK (display_language IN ('en', 'ar')),
                     tour_seen_version INTEGER NOT NULL DEFAULT 0,
                     tour_created_version INTEGER NOT NULL DEFAULT 0,
-                    whats_new_seen_release INTEGER NOT NULL DEFAULT 0
+                    whats_new_seen_release INTEGER NOT NULL DEFAULT 0,
+                    privacy_policy_version TEXT,
+                    privacy_policy_accepted_at TEXT
+                );
+                -- One row per Account and one-off announcement, so a rerun skips
+                -- Accounts that were already sent it (#880).
+                CREATE TABLE IF NOT EXISTS announcement_deliveries (
+                    account_id TEXT NOT NULL,
+                    template TEXT NOT NULL,
+                    sent_at TEXT NOT NULL,
+                    PRIMARY KEY (account_id, template)
                 );
                 CREATE TABLE IF NOT EXISTS account_analytics_preferences (
                     account_id TEXT PRIMARY KEY,
@@ -752,7 +797,10 @@ class SchemaMixin:
                     timezone TEXT,
                     last_workout_on TEXT,
                     program_name TEXT,
-                    stall_length INTEGER NOT NULL DEFAULT 0
+                    stall_length INTEGER NOT NULL DEFAULT 0,
+                    rank_id TEXT,
+                    weekly_streak INTEGER,
+                    week_paused INTEGER
                 );
 
                 -- Coach-recorded check-ins (ADR 031, ticket #32). Catalog-side immutable
@@ -860,6 +908,20 @@ class SchemaMixin:
                 CREATE INDEX IF NOT EXISTS idx_ai_allowance_turns_account_day
                     ON ai_allowance_turns(account_id, capability, updated_at, outcome);
 
+                -- Off-topic chat messages per Player local day (#950): the count drives
+                -- the warning (3rd) and the pause (5th); last_variant keeps the rotating
+                -- reply from repeating. Counts only, never message text.
+                CREATE TABLE IF NOT EXISTS off_topic_days (
+                    account_id TEXT NOT NULL,
+                    local_day TEXT NOT NULL,
+                    count INTEGER NOT NULL DEFAULT 0,
+                    last_variant INTEGER NOT NULL DEFAULT -1,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (account_id, local_day)
+                );
+                CREATE INDEX IF NOT EXISTS idx_off_topic_days_updated
+                    ON off_topic_days(updated_at);
+
                 -- Model-limit refusals are operational metadata, retained for 400 days.
                 CREATE TABLE IF NOT EXISTS model_limit_hits (
                     id TEXT PRIMARY KEY,
@@ -925,6 +987,7 @@ class SchemaMixin:
                 CREATE INDEX IF NOT EXISTS idx_linked_sign_ins_account
                     ON linked_sign_ins(account_id);
             """)
+            self.catalog_conn.executescript(NUTRITION_TEMPLATES_DDL)
             # ADR 056 removes claim-code credential material with the claim flow.
             self.catalog_conn.execute("DROP TABLE IF EXISTS account_claim_codes")
             self._create_coach_alerts_schema()
@@ -936,6 +999,7 @@ class SchemaMixin:
             self._ensure_accounts_last_seen_build()
             self._ensure_accounts_display_language()
             self._ensure_accounts_tour_versions()
+            self._ensure_accounts_privacy_policy()
             self._ensure_assignment_notice_summary_column()
             self._ensure_assignment_notice_summary_dismissed_at_column()
             self._ensure_assignment_notice_message_metadata_columns()
@@ -944,6 +1008,7 @@ class SchemaMixin:
             self._ensure_roster_attendance_last_workout_on()
             self._ensure_roster_attendance_program_name()
             self._ensure_roster_attendance_stall_length()
+            self._ensure_roster_attendance_rank_columns()
             self._ensure_coach_profiles_stall_threshold()
             self._ensure_model_spend_alert_columns()
             self._ensure_model_usage_turn_id_column()
@@ -951,6 +1016,7 @@ class SchemaMixin:
             self._ensure_linked_sign_in_account_provider()
             self._ensure_google_email_and_product_contact()
             self._ensure_program_request_week_columns()
+            ensure_food_swap_request_schema(self.catalog_conn)
             self._ensure_coach_invites_revoked_at()
             self.catalog_conn.execute("DROP TRIGGER IF EXISTS first_touch_acquisition_no_update")
             self.catalog_conn.execute(
@@ -968,6 +1034,10 @@ class SchemaMixin:
                 " AND OLD.referrer_host IS NEW.referrer_host"
                 ") BEGIN SELECT RAISE(ABORT, 'first-touch acquisition records are immutable'); END"
             )
+            self._commit_catalog()
+            from database.push import ensure_schema as ensure_push_schema
+
+            ensure_push_schema(self.catalog_conn)
             self._commit_catalog()
             self._account_schema_ready = True
 
@@ -1218,6 +1288,18 @@ class SchemaMixin:
         if columns and "timezone" not in columns:
             cursor.execute("ALTER TABLE roster_attendance ADD COLUMN timezone TEXT")
 
+    def _ensure_roster_attendance_rank_columns(self) -> None:
+        """Additive rank and Weekly streak cache on ``roster_attendance`` (#795)."""
+        cursor = self.catalog_conn.cursor()
+        columns = self._table_columns(cursor, "roster_attendance")
+        for column, declaration in (
+            ("rank_id", "TEXT"),
+            ("weekly_streak", "INTEGER"),
+            ("week_paused", "INTEGER"),
+        ):
+            if columns and column not in columns:
+                cursor.execute(f"ALTER TABLE roster_attendance ADD COLUMN {column} {declaration}")
+
     def _ensure_roster_attendance_last_workout_on(self) -> None:
         """Additive ``last_workout_on`` column on an existing ``roster_attendance`` (#118)."""
         cursor = self.catalog_conn.cursor()
@@ -1297,6 +1379,14 @@ class SchemaMixin:
             self.catalog_conn.execute(
                 "ALTER TABLE accounts ADD COLUMN whats_new_seen_release INTEGER NOT NULL DEFAULT 0"
             )
+
+    def _ensure_accounts_privacy_policy(self) -> None:
+        """The Privacy Policy version accepted at sign-up; older accounts stay NULL (#880)."""
+        columns = self._table_columns(self.catalog_conn.cursor(), "accounts")
+        if columns and "privacy_policy_version" not in columns:
+            self.catalog_conn.execute("ALTER TABLE accounts ADD COLUMN privacy_policy_version TEXT")
+        if columns and "privacy_policy_accepted_at" not in columns:
+            self.catalog_conn.execute("ALTER TABLE accounts ADD COLUMN privacy_policy_accepted_at TEXT")
 
     def _ensure_coach_invites_revoked_at(self) -> None:
         """Add revocation state to existing coach invite catalogs (#210)."""

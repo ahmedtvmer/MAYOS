@@ -25,17 +25,21 @@ from pathlib import Path
 from typing import Iterator
 
 from database.ledger.auth import LedgerAuthMixin
+from database.ledger.assistant_feedback import LedgerAssistantFeedbackMixin
 from database.ledger.checkpoint_reviews import LedgerCheckpointReviewsMixin
 from database.ledger.chat import LedgerChatMixin
 from database.ledger.debriefs import LedgerDebriefsMixin
 from database.ledger.onboarding import LedgerOnboardingMixin
 from database.ledger.nutrition import LedgerNutritionMixin
+from database.ledger.push import LedgerPushMixin
 from database.ledger.food_log import LedgerFoodLogMixin
+from database.ledger.meal_setup import LedgerMealSetupMixin
 from database.ledger.profile import LedgerProfileMixin
 from database.ledger.schedule import LedgerScheduleMixin
 from database.ledger.training_program import LedgerTrainingProgramMixin
 from database.ledger.volume_reviews import LedgerVolumeReviewsMixin
 from database.ledger.workouts import LedgerWorkoutsMixin
+from database.ledger.xp import LedgerXpMixin
 
 
 class TrainingLedger(
@@ -43,14 +47,18 @@ class TrainingLedger(
     LedgerTrainingProgramMixin,
     LedgerVolumeReviewsMixin,
     LedgerWorkoutsMixin,
+    LedgerXpMixin,
     LedgerCheckpointReviewsMixin,
     LedgerScheduleMixin,
     LedgerProfileMixin,
     LedgerOnboardingMixin,
     LedgerChatMixin,
+    LedgerAssistantFeedbackMixin,
     LedgerDebriefsMixin,
     LedgerNutritionMixin,
+    LedgerPushMixin,
     LedgerFoodLogMixin,
+    LedgerMealSetupMixin,
 ):
     """One player's ledger: a single connection plus the ledger operations on it."""
 

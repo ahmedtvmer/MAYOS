@@ -44,20 +44,35 @@ String resolveStructuredMessage({
       !_englishSpecificErrorCodes.contains(messageCode)) {
     return fallback;
   }
+  return resolveCatalogMessage(
+        messageCode: messageCode,
+        messageParams: messageParams,
+        displayLanguage: displayLanguage,
+      ) ??
+      fallback;
+}
+
+/// Resolves a message only when its code and parameters have catalog copy.
+/// Unlike [resolveStructuredMessage], this also returns catalog English copy
+/// instead of trusting a server-supplied fallback.
+String? resolveCatalogMessage({
+  required Object? messageCode,
+  required Object? messageParams,
+  required String displayLanguage,
+}) {
   if (messageCode is! String || messageParams is! Map<String, dynamic>) {
-    return fallback;
+    return null;
   }
   final Set<String>? allowedParams = _paramKeys[messageCode];
   if (allowedParams == null || !_hasExactKeys(messageParams, allowedParams)) {
-    return fallback;
+    return null;
   }
   final _MessageTemplate? template = _templates[messageCode];
-  // The shared import handler uses the registry key to select localized copy.
-  return template?.call(
+  final String? message = template?.call(
         <String, dynamic>{...messageParams, '_message_code': messageCode},
-        copy,
-      ) ??
-      fallback;
+        MessageCopy(displayLanguage),
+      );
+  return message?.trim().isNotEmpty == true ? message : null;
 }
 
 bool _hasExactKeys(Map<String, dynamic> params, Set<String> allowed) =>
@@ -113,6 +128,7 @@ const Map<String, Set<String>> _paramKeys = <String, Set<String>>{
   'chat.failed.v1': <String>{},
   'google.account_already_linked.v1': <String>{},
   'google.invalid_token.v1': <String>{},
+  'apple.invalid_token.v1': <String>{},
   'google.linked_elsewhere.v1': <String>{},
   'google.different_account.v1': <String>{},
   'google.unlink_password_required.v1': <String>{},
@@ -120,6 +136,7 @@ const Map<String, Set<String>> _paramKeys = <String, Set<String>>{
 
   'auth.invalid_credentials.v1': <String>{},
   'auth.username_taken.v1': <String>{},
+  'auth.privacy_policy_required.v1': <String>{},
   'auth.invalid_or_expired_token.v1': <String>{},
   'auth.invalid_signup_ticket.v1': <String>{},
   'auth.signup_ticket_missing.v1': <String>{},

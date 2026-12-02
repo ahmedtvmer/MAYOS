@@ -131,6 +131,9 @@ void main() {
       lessThan(120),
     );
 
+    // The #880 acceptance row pushes the link below the test screen's fold.
+    await tester.ensureVisible(policy);
+    await tester.pumpAndSettle();
     await tester.tap(policy);
     await tester.pumpAndSettle();
     expect(launcher.urls, <String>[privacyPolicyUrl]);
@@ -152,6 +155,10 @@ void main() {
         matching: find.byType(Scrollable),
       ),
     );
+    // The push card (#742) adds a row above the account section, so the last
+    // drag's settle can leave the tile just below the fold; re-ensure it.
+    await tester.ensureVisible(find.text('Privacy policy'));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('Privacy policy'));
     await tester.pumpAndSettle();

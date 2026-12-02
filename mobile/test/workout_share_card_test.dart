@@ -650,6 +650,26 @@ void main() {
     expect(logoPlacement.alignment.resolve(TextDirection.rtl), Alignment.bottomLeft);
   });
 
+  for (final String language in <String>['en', 'ar']) {
+    testWidgets('the drawn logo sits in its bottom corner ($language)',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: SizedBox(
+        width: 360, child: WorkoutShareCard(languageCode: language, dayName: null,
+          stats: const WorkoutSummaryStats(exercisesDone: 0, workingSets: 0,
+            totalVolumeKg: 0), records: const <WorkoutRecord>[]),
+      ))));
+      final Rect card = tester.getRect(find.byType(WorkoutShareCard));
+      final Rect logo = tester.getRect(
+        find.byKey(const ValueKey<String>('workoutCard.logo')));
+      expect(logo.width, lessThan(card.width / 3));
+      if (language == 'en') {
+        expect(card.right - logo.right, lessThan(40));
+      } else {
+        expect(logo.left - card.left, lessThan(40));
+      }
+    });
+  }
+
   testWidgets('capture actions keep Save distinct from Share',
       (WidgetTester tester) async {
     final _FakeWorkoutCardActions actions = _FakeWorkoutCardActions();

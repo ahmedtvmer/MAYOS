@@ -339,6 +339,10 @@ class AccountDeletionMixin:
                 "DELETE FROM program_templates WHERE coach_account_id = ?",
                 (account_id,),
             )
+            cursor.execute(
+                "DELETE FROM nutrition_templates WHERE coach_account_id = ?",
+                (account_id,),
+            )
             cursor.execute("DELETE FROM account_plans WHERE account_id = ?", (account_id,))
             cursor.execute(
                 "DELETE FROM assignment_invites"
@@ -393,6 +397,7 @@ class AccountDeletionMixin:
                 "DELETE FROM coach_alerts WHERE coach_account_id = ? OR player_account_id = ?",
                 (account_id, account_id),
             )
+            cursor.execute("DELETE FROM off_topic_days WHERE account_id = ?", (account_id,))
             if assignment_ids:
                 placeholders = ",".join("?" for _ in assignment_ids)
                 cursor.execute(

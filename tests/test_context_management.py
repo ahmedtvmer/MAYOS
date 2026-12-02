@@ -164,11 +164,11 @@ def test_history_followup_routes_to_exercise_history(graph, comparison, query):
     routed = graph.router_node(request)
     assert routed["intent"] == "exercise_history"
     request.update(routed)
-    result = graph.assistant_graph.invoke(request, config={"configurable": {"ledger": graph.db, "store": graph.db}})
-    assert result["response_content"] == result["messages"][-1].content
-    assert "Machine Leg Extension" not in result["response_content"]
-    assert "Which exercise" not in result["response_content"]
-    assert graph.llm.calls == []
+    # Neither is in the latest session, so the model reads the log (#939); no
+    # "which exercise?" question and no other exercise's figures.
+    outcome = graph.exercise_history_node(request, {"configurable": {"ledger": graph.db, "store": graph.db}})
+    assert outcome["intent"] == "exercise_history_fallback"
+    assert "response_content" not in outcome
 
 
 @pytest.mark.parametrize("query", ["what about leg curl", "what about leg extension"])
@@ -176,10 +176,12 @@ def test_history_followup_matches_catalog_when_absent_from_session(graph, compar
     graph.db.catalog_conn.cursor.return_value.fetchall.return_value = [("leg-ext", "Machine Leg Extension"), ("leg-curl", "Lying Leg Curl")]
     graph.db.get_last_performance.return_value = [{"set_index": 1, "weight_kg": 50, "reps": 10, "rpe": 8}]
     request = state(query, [HumanMessage(content="how was my perfomance last session?"), AIMessage(content="summary")])
-    result = graph.assistant_graph.invoke(request, config={"configurable": {"ledger": graph.db, "store": graph.db}})["response_content"]
-    assert "No completed working sets for '" in result
-    assert "latest session (2026-09-17)" in result
-    assert "does not mean it was never logged" in result
+    request.update(graph.router_node(request))
+    # #939: not in the latest session -> the model reads older sessions with its tools,
+    # never a fixed reply that asks the Player to rephrase.
+    outcome = graph.exercise_history_node(request, {"configurable": {"ledger": graph.db, "store": graph.db}})
+    assert outcome["intent"] == "exercise_history_fallback"
+    assert "response_content" not in outcome
     graph.db.get_last_performance.assert_not_called()
 
 
@@ -417,7 +419,7 @@ def test_magicmock_ledger_cannot_hijack_injury_status_chat(graph):
 def test_magicmock_pending_clarification_does_not_hijack_unrelated_chat(graph):
     ledger = MagicMock()
     result = graph.router_node(
-        state("Thanks."),
+        state("How long should I rest between sets?"),
         {"configurable": {"ledger": ledger, "store": MagicMock()}},
     )
     assert result["intent"] == "coaching_qa"
@@ -505,15 +507,9 @@ def test_latest_scope_never_substitutes_old_or_wrong_variant(graph, comparison, 
     graph.db.catalog_conn.cursor.return_value.fetchall.return_value = [("old", "Incline Barbell Bench Press"), ("squat", "Squat")]
     graph.db.get_last_performance.return_value = [{"set_index": 1, "weight_kg": 900, "reps": 10, "rpe": 8}]
     outcome = graph.exercise_history_node(state(f"how did I do on {target} last session?"), {"configurable": {"ledger": graph.db, "store": graph.db}})
-    if target == "bench pres":
-        assert outcome["intent"] == "exercise_history_fallback"
-        assert "response_content" not in outcome
-        graph.db.get_last_performance.assert_not_called()
-        return
-    result = outcome["response_content"]
-    assert "No completed working sets" in result
-    assert "latest session (2026-09-17)" in result
-    assert "900" not in result
+    # Never an old or wrong variant's figures: the model reads the log instead (#939).
+    assert outcome["intent"] == "exercise_history_fallback"
+    assert "response_content" not in outcome
     graph.db.get_last_performance.assert_not_called()
 
 
@@ -527,9 +523,11 @@ def test_ambiguous_current_variants_require_id(graph, comparison, duplicate_name
 
 
 @pytest.mark.parametrize("query", ["compare my last session to last month", "how did I do on bench press yesterday", "compare between 2026-09-01 and 2026-09-10", "how did I do on squat over time"])
-def test_unsupported_history_dates_are_truthful(graph, comparison, query):
-    result = graph.exercise_history_node(state(query), {"configurable": {"ledger": graph.db, "store": graph.db}})["response_content"]
-    assert "requested time period is unavailable" in result
+def test_history_date_ranges_go_to_the_model(graph, comparison, query):
+    """#939: the model has get_workout_history for ranges; no fixed "unavailable" reply."""
+    outcome = graph.exercise_history_node(state(query), {"configurable": {"ledger": graph.db, "store": graph.db}})
+    assert outcome["intent"] == "exercise_history_fallback"
+    assert "response_content" not in outcome
     graph.db.get_last_performance.assert_not_called()
 
 

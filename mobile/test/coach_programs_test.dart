@@ -20,6 +20,7 @@ import 'package:mayos_mobile/src/core/token_store.dart';
 import 'package:mayos_mobile/src/features/coach/program_import_files.dart';
 import 'package:mayos_mobile/src/features/coach/program_import_screen.dart';
 import 'package:mayos_mobile/src/features/coach/coach_exercise_table.dart';
+import 'package:mayos_mobile/src/features/player/exercise/exercise_detail_screen.dart';
 import 'package:mayos_mobile/src/features/player/workout/logger_card_widgets.dart'
     show ExerciseCatalogThumbnail;
 import 'package:mayos_mobile/src/providers.dart';
@@ -28,6 +29,7 @@ import 'support/coach_layout_harness.dart';
 import 'support/fake_api_adapter.dart';
 import 'support/fake_media_http.dart';
 import 'support/fake_mayos_api.dart';
+import 'support/picker_preview.dart';
 import 'support/test_fonts.dart';
 
 const List<String> _programActionKeys = <String>[
@@ -279,6 +281,13 @@ Future<void> _selectCatalogExercise(
   await tester.tap(find.byKey(const Key('coach_exercise_search')));
   await _pumpUntilFound(tester, find.text(name));
   await tester.tap(find.text(name).last);
+  await tester.pumpAndSettle();
+  // The coach picker previews in the same shared screen, coach mode (#803).
+  final ExerciseDetailScreen preview =
+      tester.widget<ExerciseDetailScreen>(find.byType(ExerciseDetailScreen));
+  expect(preview.showHistory, isFalse);
+  expect(preview.offer, ExerciseDetailOffer.use);
+  await usePreviewedExercise(tester);
 }
 
 Future<Map<String, dynamic>> _swapAndInsertDraftExercises(
@@ -646,6 +655,7 @@ Future<Map<String, dynamic>> _editProgramDraftAcrossPhoneActions(
   await _pumpUntilFound(tester, find.byIcon(Icons.fitness_center));
   await tester.tap(find.byIcon(Icons.fitness_center).last);
   await tester.pumpAndSettle();
+  await usePreviewedExercise(tester);
 
   await _tapExerciseMove(tester, 2, 'up', phone: phone);
   await _tapExerciseMove(tester, 1, 'up', phone: phone);
@@ -2268,86 +2278,92 @@ void main() {
     expect(find.byKey(const Key('coach_program_stat_working_sets')), findsOneWidget);
   });
 
-  testWidgets(
-      'Program table fills its desktop width and widens Action and Sets',
-      (tester) async {
-    await loadInterTestFont();
-    final Map<String, dynamic> activeProgram =
-        _coachActiveProgram(provenance: 'automatic');
-    final Map<String, dynamic> program =
-        activeProgram['program'] as Map<String, dynamic>;
-    final List<Map<String, dynamic>> days =
-        program['days'] as List<Map<String, dynamic>>;
-    final List<Map<String, dynamic>> exercises =
-        days.first['exercises'] as List<Map<String, dynamic>>;
-    exercises.first['primary_action'] = 'Shoulder Horizontal Adduction';
-    final FakeMayosApi fake = _coachFake()..coachActiveProgram = activeProgram;
-    await _pumpApp(tester, fake, logicalWidth: 1440);
-    await _pumpUntilFound(tester, find.text('Active assignments'));
-    await tester.tap(find.text('bob').first);
-    await _openProgramSegment(tester);
+  group('Program table', () {
+    // Loading a font sends a "fonts changed" notice that schedules one more
+    // frame. Loading it here, outside the test body, lets the test's first
+    // pump run that frame instead of leaving it pending at the end (#821).
+    setUpAll(loadInterTestFont);
 
-    for (final double width in <double>[1440, 1920]) {
-      tester.view.physicalSize = Size(width * 2, 2400);
-      tester.view.devicePixelRatio = 2;
-      await tester.pump(const Duration(milliseconds: 100));
-      final Finder frame = find.byType(CoachExerciseTableFrame).first;
-      final Finder parentColumn = find
-          .ancestor(
-            of: frame,
-            matching: find.byType(Column),
-          )
-          .first;
-      final Rect frameRect = tester.getRect(frame);
-      final Rect parentRect = tester.getRect(parentColumn);
-      expect(frameRect.right, closeTo(parentRect.right, 1));
-      final Finder actionValue = find.descendant(
-        of: frame,
-        matching: find.text('Shoulder Horizontal Adduction'),
-      );
-      expect(actionValue, findsOneWidget);
-      final RenderParagraph actionParagraph =
-          tester.renderObject<RenderParagraph>(actionValue);
-      final Text actionLabel = tester.widget<Text>(actionValue);
-      final double actionLineHeight =
-          actionLabel.style!.fontSize! * actionLabel.style!.height!;
-      expect(
-        actionParagraph.textSize.height,
-        closeTo(actionLineHeight, 0.5),
-      );
+    testWidgets(
+        'fills its desktop width and widens Action and Sets',
+        (tester) async {
+      final Map<String, dynamic> activeProgram =
+          _coachActiveProgram(provenance: 'automatic');
+      final Map<String, dynamic> program =
+          activeProgram['program'] as Map<String, dynamic>;
+      final List<Map<String, dynamic>> days =
+          program['days'] as List<Map<String, dynamic>>;
+      final List<Map<String, dynamic>> exercises =
+          days.first['exercises'] as List<Map<String, dynamic>>;
+      exercises.first['primary_action'] = 'Shoulder Horizontal Adduction';
+      final FakeMayosApi fake = _coachFake()..coachActiveProgram = activeProgram;
+      await _pumpApp(tester, fake, logicalWidth: 1440);
+      await _pumpUntilFound(tester, find.text('Active assignments'));
+      await tester.tap(find.text('bob').first);
+      await _openProgramSegment(tester);
 
-      final Finder header = find
-          .descendant(
-            of: frame,
-            matching: find.byType(MayosTableHeader),
-          )
-          .first;
-      double headerWidth(String label) => tester
-          .getSize(
-            find.descendant(of: header, matching: find.text(label)),
-          )
-          .width;
-      final double expectedExerciseWidth = frameRect.width -
-          40 -
-          230 -
-          125 -
-          115 -
-          95 -
-          80 -
-          80 -
-          (MayosSpacing.xs * 2 + 2);
-      // The base widths fit the 1440 detail pane, so the table fills it and
-      // Exercise still gets the remaining width.
-      expect(expectedExerciseWidth, greaterThan(105));
-      expect(headerWidth('Exercise'), closeTo(expectedExerciseWidth, 3));
-      expect(headerWidth('Action'), 230);
-      expect(headerWidth('Equipment'), 125);
-      expect(headerWidth('Sets'), 115);
-      expect(headerWidth('Reps'), 95);
-      expect(headerWidth('RIR'), 80);
-      expect(headerWidth('Rest'), 80);
-      expect(tester.takeException(), isNull);
-    }
+      for (final double width in <double>[1440, 1920]) {
+        tester.view.physicalSize = Size(width * 2, 2400);
+        tester.view.devicePixelRatio = 2;
+        await tester.pump(const Duration(milliseconds: 100));
+        final Finder frame = find.byType(CoachExerciseTableFrame).first;
+        final Finder parentColumn = find
+            .ancestor(
+              of: frame,
+              matching: find.byType(Column),
+            )
+            .first;
+        final Rect frameRect = tester.getRect(frame);
+        final Rect parentRect = tester.getRect(parentColumn);
+        expect(frameRect.right, closeTo(parentRect.right, 1));
+        final Finder actionValue = find.descendant(
+          of: frame,
+          matching: find.text('Shoulder Horizontal Adduction'),
+        );
+        expect(actionValue, findsOneWidget);
+        final RenderParagraph actionParagraph =
+            tester.renderObject<RenderParagraph>(actionValue);
+        final Text actionLabel = tester.widget<Text>(actionValue);
+        final double actionLineHeight =
+            actionLabel.style!.fontSize! * actionLabel.style!.height!;
+        expect(
+          actionParagraph.textSize.height,
+          closeTo(actionLineHeight, 0.5),
+        );
+
+        final Finder header = find
+            .descendant(
+              of: frame,
+              matching: find.byType(MayosTableHeader),
+            )
+            .first;
+        double headerWidth(String label) => tester
+            .getSize(
+              find.descendant(of: header, matching: find.text(label)),
+            )
+            .width;
+        final double expectedExerciseWidth = frameRect.width -
+            40 -
+            230 -
+            125 -
+            115 -
+            95 -
+            80 -
+            80 -
+            (MayosSpacing.xs * 2 + 2);
+        // The base widths fit the 1440 detail pane, so the table fills it and
+        // Exercise still gets the remaining width.
+        expect(expectedExerciseWidth, greaterThan(105));
+        expect(headerWidth('Exercise'), closeTo(expectedExerciseWidth, 3));
+        expect(headerWidth('Action'), 230);
+        expect(headerWidth('Equipment'), 125);
+        expect(headerWidth('Sets'), 115);
+        expect(headerWidth('Reps'), 95);
+        expect(headerWidth('RIR'), 80);
+        expect(headerWidth('Rest'), 80);
+        expect(tester.takeException(), isNull);
+      }
+    });
   });
 
   testWidgets('program table enriches muscle, action, and equipment labels',
@@ -4419,6 +4435,7 @@ void main() {
     await tester.tap(find.text('Search').last);
     await _pumpUntilFound(tester, find.text('Bench Press'));
     await tester.tap(find.text('Bench Press').last);
+    await usePreviewedExercise(tester);
     await _pumpUntilFound(
         tester, find.byKey(const Key('program_draft_sets_0_0')));
     await tester.tap(
@@ -4519,6 +4536,7 @@ void main() {
     await tester.tap(find.text('Search').last);
     await _pumpUntilFound(tester, find.text('Bench Press'));
     await tester.tap(find.text('Bench Press').last);
+    await usePreviewedExercise(tester);
     await _pumpUntilFound(
         tester, find.byKey(const Key('program_draft_reps_0_0')));
     await tester.tap(find.byKey(const Key('program_draft_publish')));

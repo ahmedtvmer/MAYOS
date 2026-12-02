@@ -35,7 +35,9 @@ from service.model_limits import ModelLimitExceeded
 from service.model_metering import record_model_usage
 from service.periodic_status import (
     ALERT_SWEEP_JOB,
+    PUSH_SWEEP_JOB,
     DAILY_BACKUP_JOB,
+    FEEDBACK_MAINTENANCE_JOB,
     configured_interval_seconds,
     record_run,
 )
@@ -51,6 +53,7 @@ from svc.routers import (
     admin_monitoring,
     client_connection_failures,
     alerts,
+    push,
     assignments,
     auth,
     chat,
@@ -62,7 +65,11 @@ from svc.routers import (
     dashboard,
     media,
     nutrition,
+    nutrition_drafts,
+    nutrition_templates,
     food_log,
+    food_swaps,
+    food_swap_requests,
     onboarding,
     profile,
     programs,
@@ -84,6 +91,7 @@ _APP_VERSION_POLICY_EXEMPT_PATHS = frozenset(
         "/reset-password",
         "/register",
         "/.well-known/assetlinks.json",
+        "/.well-known/apple-app-site-association",
         "/app/version-policy",
     }
 )
@@ -135,7 +143,7 @@ def web_origins() -> list[str]:
     raw = os.getenv("UI_BASE_URL", "http://localhost:7357")
     return [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
 
-_ready = {"model": False, "catalog": False, "storage": False, "draining": False}
+_ready = {"model": False, "catalog": False, "storage": False, "draining": False, "food_staples": "ok"}
 
 
 class RedactResetTokenFilter(logging.Filter):
@@ -249,8 +257,35 @@ async def _periodic_loop(db: object, interval_seconds: float, step: object, job:
         await asyncio.sleep(interval_seconds)
 
 
+def record_food_staples_readiness(db: object) -> None:
+    """Records one non-failing /readyz detail: reviewed Food staples (#844).
+
+    A catalog with foods but zero reviewed, visible staples keeps planned
+    meals unavailable for every Player (reason ``staples``). The detail makes
+    that cause operator-visible while deploy readiness stays green; a failed
+    check must never block a deploy, so it reports the ``ok`` default.
+    """
+    from database.food_library.seeding import food_staples_status
+
+    try:
+        detail = food_staples_status(db.catalog_conn)
+    except Exception:
+        logger.exception("Food staples readiness check failed; reporting ok.")
+        return
+    _ready["food_staples"] = detail
+    if detail != "ok":
+        logger.warning(
+            "Catalog has foods but no reviewed, visible staples; planned meals "
+            "stay unavailable for Players (reason 'staples')."
+        )
+
+
 def readiness_snapshot() -> tuple[str, dict[str, bool | str]]:
-    """Returns the verdict and details shared by the readiness endpoint and dashboard."""
+    """Return API-local readiness shared by /readyz and the dashboard.
+
+    R2 replication freshness is deliberately not a readiness gate: production
+    replicas sync hourly while the local database remains available to requests.
+    """
     storage_ok, storage_detail = storage_status()
     details = {**_ready, "storage": storage_ok, "storage_detail": storage_detail}
     if _ready["draining"] or not (_ready["model"] and _ready["catalog"] and storage_ok):
@@ -276,10 +311,12 @@ async def lifespan(app: FastAPI):
     from database.storage import StorageNotReady, validate_data_root
     from svc.llm import warmup_llm
 
-    _ready.update(model=False, catalog=False, storage=False, draining=False)
+    _ready.update(model=False, catalog=False, storage=False, draining=False, food_staples="ok")
     sweep_task: asyncio.Task[None] | None = None
+    push_task: asyncio.Task[None] | None = None
     backup_task: asyncio.Task[None] | None = None
     food_search_task: asyncio.Task[None] | None = None
+    feedback_task: asyncio.Task[None] | None = None
     metrics_task: asyncio.Task[None] | None = None
     metrics_flush_task: asyncio.Task[None] | None = None
     unit_test_mode = os.getenv("SKIP_LLM_LOAD") == "true"
@@ -355,6 +392,10 @@ async def lifespan(app: FastAPI):
             )
         except Exception:
             logger.exception("Catalog initialization failed during lifespan startup")
+        if app.state.db is not None:
+            # One non-failing detail: zero reviewed staples warns but never
+            # blocks deploy readiness (#844).
+            record_food_staples_readiness(app.state.db)
         try:
             await warmup_llm()
             _ready["model"] = True
@@ -380,8 +421,14 @@ async def lifespan(app: FastAPI):
         sweep_task = asyncio.create_task(_periodic_loop(app.state.db, sweep_interval, run_sweep, ALERT_SWEEP_JOB))
         logger.info("Alert sweep loop started (every %ss).", sweep_interval)
 
-    # Daily online backups run in this same always-on API Machine, because a
-    # detached Machine cannot mount /data (#41). The job creates at most one
+    push_interval = configured_interval_seconds(PUSH_SWEEP_JOB)
+    if loops_enabled and push_interval > 0:
+        from service.web_push import run_sweep as run_push_sweep
+
+        push_task = asyncio.create_task(_periodic_loop(app.state.db, push_interval, run_push_sweep, PUSH_SWEEP_JOB))
+
+    # Daily online backups run in this same always-on API process, because a
+    # separate job could not safely write /data (#41). The job creates at most one
     # snapshot per UTC day, so the default hourly cadence just retries a failed
     # day sooner. 0 disables the loop.
     backup_interval = configured_interval_seconds(DAILY_BACKUP_JOB)
@@ -392,6 +439,20 @@ async def lifespan(app: FastAPI):
             _periodic_loop(app.state.db, backup_interval, create_daily_backup, DAILY_BACKUP_JOB)
         )
         logger.info("Daily backup loop started (every %ss).", backup_interval)
+
+    # Assistant feedback maintenance: retries reports Discord did not accept and
+    # sends the Monday-morning weekly vote summary. Both steps are idempotent,
+    # so the hourly cadence only ever re-runs no-ops.
+    feedback_interval = configured_interval_seconds(FEEDBACK_MAINTENANCE_JOB)
+    if loops_enabled and feedback_interval > 0:
+        from service.assistant_feedback import feedback_maintenance
+
+        feedback_task = asyncio.create_task(
+            _periodic_loop(
+                app.state.db, feedback_interval, feedback_maintenance, FEEDBACK_MAINTENANCE_JOB
+            )
+        )
+        logger.info("Assistant feedback loop started (every %ss).", feedback_interval)
 
     metrics_task = asyncio.create_task(summary_loop(app.state.request_metrics))
     logger.info("Request metrics summary loop started (hourly; process-local counters).")
@@ -408,7 +469,9 @@ async def lifespan(app: FastAPI):
     yield
     _ready["draining"] = True
     await _cancel_loop(sweep_task, ALERT_SWEEP_JOB)
+    await _cancel_loop(push_task, PUSH_SWEEP_JOB)
     await _cancel_loop(backup_task, DAILY_BACKUP_JOB)
+    await _cancel_loop(feedback_task, FEEDBACK_MAINTENANCE_JOB)
     await _cancel_loop(food_search_task, "Food search")
     await _cancel_loop(metrics_task, "request metrics summary")
     await _cancel_loop(metrics_flush_task, "monitoring flush")
@@ -586,10 +649,15 @@ def create_app(*, sentry_transport=None) -> FastAPI:
     app.include_router(assignments.coach_roster_router)
     app.include_router(assignments.player_router)
     app.include_router(alerts.router)
+    app.include_router(push.router)
     app.include_router(media.router)
     app.include_router(profile.router)
     app.include_router(nutrition.router)
+    app.include_router(nutrition_drafts.router)
+    app.include_router(nutrition_templates.router)
     app.include_router(food_log.router)
+    app.include_router(food_swaps.router)
+    app.include_router(food_swap_requests.router)
     app.include_router(programs.router)
     app.include_router(onboarding.router)
     app.include_router(workouts.router)

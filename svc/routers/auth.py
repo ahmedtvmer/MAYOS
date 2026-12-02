@@ -15,10 +15,12 @@ from service import auth as auth_service
 from service import coach as coach_service
 from service import coach_ai as coach_ai_service
 from service import coach_roster_ai as coach_roster_ai_service
+from service import apple_sign_in as apple_service
 from service import google_sign_in as google_service
 from service import password_reset as reset_service
 from service.email_verification import GENERIC_CODE_ERROR
 from service import plans as plans_service
+from service.privacy_policy import POLICY_VERSION
 from service.messages import MessageMetadata
 from svc.auth import (
     create_access_token,
@@ -27,6 +29,7 @@ from svc.auth import (
     revoke_token,
     signup_ticket_claims,
     signup_ticket_matches_id_token,
+    signup_ticket_provider,
 )
 from svc.dependencies import (
     VerifiedPlayer,
@@ -56,6 +59,8 @@ from svc.schemas import (
     EmailUpdateIn,
     ProductEmailConsentIn,
     ForgotPasswordIn,
+    AppleCompleteIn,
+    AppleSignInIn,
     GoogleCompleteIn,
     GoogleLinkIn,
     GoogleSignInIn,
@@ -90,7 +95,7 @@ def _invalid_google_credentials() -> HTTPException:
     )
 
 
-def _first_touch_payload(body: TraineeIn | GoogleCompleteIn) -> dict[str, str] | None:
+def _first_touch_payload(body: TraineeIn | GoogleCompleteIn | AppleCompleteIn) -> dict[str, str] | None:
     return body.first_touch.model_dump(exclude_none=True) if body.first_touch else None
 
 
@@ -126,9 +131,21 @@ def _record_account_created(
     )
 
 
+def _require_privacy_policy(accepted: bool) -> None:
+    """Sign-up needs the Privacy Policy accepted; an older app gets a clear 400 (#880)."""
+    if not accepted:
+        raise message_http_exception(
+            status.HTTP_400_BAD_REQUEST,
+            "Accept the Privacy Policy to create an account. If you don't see the check box, update the app.",
+            MessageMetadata("auth.privacy_policy_required.v1"),
+        )
+
+
 @router.post("/register", response_model=TokenOut, status_code=status.HTTP_201_CREATED)
 @limiter.limit(REGISTER_LIMIT, key_func=_ip_key)
 async def register(request: Request, body: TraineeIn, db: Annotated[Any, Depends(get_db)]):
+    _require_privacy_policy(body.accept_privacy_policy)
+
     def _run():
         result = auth_service.register_player(
             db,
@@ -138,6 +155,7 @@ async def register(request: Request, body: TraineeIn, db: Annotated[Any, Depends
                 coach_invite_code=body.coach_invite_code,
                 display_language=body.display_language,
                 first_touch=_first_touch_payload(body),
+                privacy_policy_version=POLICY_VERSION,
             ),
         )
         if not result["ok"]:
@@ -298,6 +316,7 @@ async def google_complete(
     An invalid username is a 400; a taken username or a subject linked
     concurrently is a 409, and the losing request creates no account.
     """
+    _require_privacy_policy(body.accept_privacy_policy)
     try:
         claims = signup_ticket_claims(body.signup_ticket)
     except jwt.PyJWTError:
@@ -306,6 +325,13 @@ async def google_complete(
             "Invalid or expired signup ticket.",
             MessageMetadata("auth.invalid_signup_ticket.v1"),
         ) from None
+    if signup_ticket_provider(claims) != "google":
+        # An Apple ticket completes only at /auth/apple/complete (#919).
+        raise message_http_exception(
+            status.HTTP_401_UNAUTHORIZED,
+            "Invalid or expired signup ticket.",
+            MessageMetadata("auth.invalid_signup_ticket.v1"),
+        )
     subject = claims["sub"]
     identity = None
     if body.id_token is not None:
@@ -327,6 +353,7 @@ async def google_complete(
                     identity=identity,
                     recovery_email_conflict=claims.get("recovery_email_conflict") is True,
                     first_touch=_first_touch_payload(body),
+                    privacy_policy_version=POLICY_VERSION,
                 ),
             )
         except ValueError as exc:
@@ -356,6 +383,133 @@ async def google_complete(
         invite_used=False,
         first_touch=result.get("first_touch"),
     )
+    return TokenOut(
+        access_token=create_access_token(
+            result["account_id"],
+            expires_hours=remember_me_hours(),
+            token_version=result["session_epoch"],
+        ),
+        trainee_id=result["trainee_id"],
+        display_language=result.get("display_language", "en"),
+    )
+
+
+def _invalid_apple_credentials() -> HTTPException:
+    return message_http_exception(
+        status.HTTP_401_UNAUTHORIZED,
+        "Sign in with Apple could not be verified.",
+        MessageMetadata("apple.invalid_token.v1"),
+    )
+
+
+def _apple_enabled() -> None:
+    """Unconfigured means 503 for the Apple routes only (#919)."""
+    if not apple_service.configured():
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail="Sign in with Apple is not configured.")
+
+
+def get_apple_verifier() -> Any:
+    """The verifier seam; tests replace it so no test reaches Apple."""
+    return apple_service.verify
+
+
+@router.post("/apple")
+@limiter.limit(LOGIN_LIMIT, key_func=_ip_key)
+async def apple_sign_in(
+    request: Request,
+    body: AppleSignInIn,
+    db: Annotated[Any, Depends(get_db)],
+    apple_enabled: Annotated[Any, Depends(_apple_enabled)],
+    verifier: Annotated[Any, Depends(get_apple_verifier)],
+):
+    """Signs in with Apple: straight in when linked, a signup ticket otherwise."""
+    try:
+        identity = await asyncio.to_thread(verifier, body.id_token, body.nonce, body.given_name)
+    except apple_service.AppleIdentityError:
+        raise _invalid_apple_credentials() from None
+
+    result = await asyncio.to_thread(google_service.sign_in, db, identity, apple_service.PROVIDER)
+    if result["kind"] == "session":
+        return TokenOut(
+            access_token=create_access_token(
+                result["account_id"],
+                expires_hours=remember_me_hours(),
+                token_version=result["session_epoch"],
+            ),
+            trainee_id=result["trainee_id"],
+            display_language=result.get("display_language", "en"),
+        )
+    return GoogleSignUpOut(
+        signup_ticket=create_signup_ticket(
+            identity.sub,
+            recovery_email_conflict=result["existing_account_hint"],
+            original_id_token=body.id_token,
+            provider=apple_service.PROVIDER,
+        ),
+        suggested_username=result["suggested_username"],
+        existing_account_hint=result["existing_account_hint"],
+    )
+
+
+@router.post("/apple/complete", response_model=TokenOut)
+@limiter.limit(REGISTER_LIMIT, key_func=_ip_key)
+async def apple_complete(
+    request: Request,
+    body: AppleCompleteIn,
+    db: Annotated[Any, Depends(get_db)],
+    apple_enabled: Annotated[Any, Depends(_apple_enabled)],
+    verifier: Annotated[Any, Depends(get_apple_verifier)],
+):
+    """Creates the account and its Apple link, as Google completion does."""
+    _require_privacy_policy(body.accept_privacy_policy)
+    try:
+        claims = signup_ticket_claims(body.signup_ticket)
+    except jwt.PyJWTError:
+        claims = None
+    if claims is None or signup_ticket_provider(claims) != apple_service.PROVIDER:
+        raise message_http_exception(
+            status.HTTP_401_UNAUTHORIZED,
+            "Invalid or expired signup ticket.",
+            MessageMetadata("auth.invalid_signup_ticket.v1"),
+        )
+    subject = claims["sub"]
+    identity = None
+    if body.id_token is not None:
+        try:
+            identity = await asyncio.to_thread(verifier, body.id_token, body.nonce or "", None)
+        except apple_service.AppleIdentityError:
+            raise _invalid_apple_credentials() from None
+        if identity.sub != subject or not signup_ticket_matches_id_token(claims, body.id_token):
+            raise _invalid_apple_credentials()
+
+    def _run():
+        try:
+            return google_service.complete_signup(
+                db,
+                google_service.GoogleSignupCompletion(
+                    subject=subject,
+                    username=body.username,
+                    display_language=body.display_language,
+                    identity=identity,
+                    recovery_email_conflict=claims.get("recovery_email_conflict") is True,
+                    first_touch=_first_touch_payload(body),
+                    provider=apple_service.PROVIDER,
+                    privacy_policy_version=POLICY_VERSION,
+                ),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from None
+        except google_service.UsernameTakenError as exc:
+            raise message_http_exception(
+                status.HTTP_409_CONFLICT, str(exc), MessageMetadata(exc.message_code)
+            ) from None
+        except google_service.SignUpConflictError as exc:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from None
+
+    result = await asyncio.to_thread(_run)
+    _record_account_created(request, result["account_id"], invite_used=False,
+                            first_touch=result.get("first_touch"))
     return TokenOut(
         access_token=create_access_token(
             result["account_id"],
@@ -696,6 +850,8 @@ async def delete_account(
     player: Annotated[VerifiedPlayer, Depends(get_verified_player)],
     db: Annotated[Any, Depends(get_db)],
     verifier: Annotated[Any, Depends(get_google_verifier)],
+    apple_verifier: Annotated[Any, Depends(get_apple_verifier)],
+    background: BackgroundTasks,
 ):
     """Proof-confirmed, irreversible deletion of the caller's account (ADR 015/039).
 
@@ -718,9 +874,10 @@ async def delete_account(
 
     client = analytics_service.client_context(request)
 
-    def _run(google_identity: Any | None = None):
+    def _run(google_identity: Any | None = None, provider: str = "google"):
         result = deletion_service.delete_account(
-            db, player.account_id, body.password, google_identity=google_identity, client=client
+            db, player.account_id, body.password, google_identity=google_identity, client=client,
+            identity_provider=provider,
         )
         if not result["ok"]:
             raise message_http_exception(
@@ -742,6 +899,18 @@ async def delete_account(
                 MessageMetadata("auth.invalid_credentials.v1"),
             ) from None
         await asyncio.to_thread(_run, identity)
+    elif body.apple_id_token is not None:
+        try:
+            identity = await asyncio.to_thread(apple_verifier, body.apple_id_token, body.apple_nonce or "", None)
+        except apple_service.AppleIdentityError:
+            raise message_http_exception(
+                status.HTTP_400_BAD_REQUEST,
+                auth_service.INVALID_CREDENTIALS,
+                MessageMetadata("auth.invalid_credentials.v1"),
+            ) from None
+        await asyncio.to_thread(_run, identity, apple_service.PROVIDER)
+        # Apple asks apps to revoke the user's token on deletion; best effort.
+        background.add_task(apple_service.revoke, body.apple_authorization_code)
     else:
         await asyncio.to_thread(_run)
     return MessageOut(message="Account deleted. All sessions have been ended.")

@@ -103,7 +103,7 @@ def _google_account(client, id_token: str, username: str) -> tuple[str, str]:
     assert "signup_ticket" in body, body
     completed = client.post(
         "/auth/google/complete",
-        json={"signup_ticket": body["signup_ticket"], "username": username},
+        json={"accept_privacy_policy": True, "signup_ticket": body["signup_ticket"], "username": username},
     )
     assert completed.status_code == 200, completed.text
     token = completed.json()["access_token"]
@@ -111,7 +111,7 @@ def _google_account(client, id_token: str, username: str) -> tuple[str, str]:
 
 
 def _password_account(client, username: str, password: str = "correct-horse-1") -> str:
-    created = client.post("/auth/register", json={"trainee_id": username, "password": password})
+    created = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": username, "password": password})
     assert created.status_code == 201, created.text
     return created.json()["access_token"]
 
@@ -612,7 +612,7 @@ def test_delete_account_via_google_frees_the_subject_for_a_new_account(api):
     assert "signup_ticket" in again.json()
     completed = client.post(
         "/auth/google/complete",
-        json={"signup_ticket": again.json()["signup_ticket"], "username": "ana"},
+        json={"accept_privacy_policy": True, "signup_ticket": again.json()["signup_ticket"], "username": "ana"},
     )
     assert completed.status_code == 200, completed.text
     new_id = _subject(completed.json()["access_token"])

@@ -145,6 +145,82 @@ def test_fresh_ledger_has_private_personal_food_storage(temp_db_env):
     ).fetchone() is None
 
 
+def test_v55_meal_stack_upgrades_to_the_fresh_schema_without_changing_plan_versions(temp_db_env):
+    db, ledgers_dir, backups_dir = temp_db_env
+    conn = db.conn
+    fresh_tables = {name: conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (name,)
+    ).fetchone()[0] for name in (
+        "meal_setup", "nutrition_plan_drafts", "nutrition_meal_generation_cache",
+        "nutrition_meal_preference",
+    )}
+    conn.execute("DROP TABLE nutrition_meal_generation_cache")
+    conn.execute("DROP TABLE nutrition_meal_preference")
+    conn.execute("DROP TABLE nutrition_plan_drafts")
+    conn.execute("DROP TABLE meal_setup")
+    conn.execute("ALTER TABLE nutrition_plan_versions DROP COLUMN meals_json")
+    conn.execute(
+        "INSERT INTO nutrition_plan_versions(author,provenance,goal,goal_reason_data_json,"
+        "daily_activity,targets_json,created_at) VALUES('Player','player_consented','maintain',"
+        "'{}','mostly_sitting','{\"calories\":2000}','2026-11-08')"
+    )
+    before = [tuple(row) for row in conn.execute("SELECT * FROM nutrition_plan_versions")]
+    set_ledger_schema_version(conn, 55)
+    conn.commit()
+
+    apply_lazy_migrations(conn, "meal-stack-v55", ledgers_dir, backups_dir)
+    apply_lazy_migrations(conn, "meal-stack-v55", ledgers_dir, backups_dir)
+
+    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION
+    assert set(range(55, CURRENT_LEDGER_SCHEMA_VERSION)) <= MIGRATION_REGISTRY.keys()
+    assert [tuple(row) for row in conn.execute("SELECT * FROM nutrition_plan_versions")] == [
+        row + (None,) for row in before]
+    for name, ddl in fresh_tables.items():
+        assert conn.execute("SELECT sql FROM sqlite_master WHERE name=?", (name,)).fetchone()[0] == ddl
+    assert "meals_json" in {row[1] for row in conn.execute("PRAGMA table_info(nutrition_plan_versions)")}
+    catalog_tables = {row[0] for row in db.catalog_conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert {"food_swap_requests", "nutrition_templates"} <= catalog_tables
+    assert not {"meal_setup", "nutrition_plan_drafts"} & catalog_tables
+
+
+@pytest.mark.parametrize(
+    ("player_payloads", "expected"),
+    [([], None), ([None], None), ([{"enabled": True}], 1),
+     ([{"enabled": True}, {"enabled": False}], 0),
+     ([{"enabled": False}, {"enabled": True}], 1)],
+)
+@pytest.mark.parametrize("schema_version", range(57, 64))
+def test_v64_migrates_the_latest_player_meal_switch_choice(tmp_path, player_payloads, expected, schema_version):
+    conn = sqlite3.connect(":memory:")
+    conn.execute(
+        "CREATE TABLE nutrition_plan_versions ("
+        "id INTEGER PRIMARY KEY, author TEXT NOT NULL, meals_json TEXT)"
+    )
+    for payload in player_payloads:
+        conn.execute(
+            "INSERT INTO nutrition_plan_versions(author,meals_json) VALUES('Player',?)",
+            (json.dumps(payload) if payload is not None else None,),
+        )
+    conn.execute(
+        "INSERT INTO nutrition_plan_versions(author,meals_json) VALUES('Coach',?)",
+        (json.dumps({"enabled": True}),),
+    )
+    conn.execute("INSERT INTO nutrition_plan_versions(author,meals_json) VALUES('Player',NULL)")
+    set_ledger_schema_version(conn, schema_version)
+    conn.commit()
+
+    apply_lazy_migrations(conn, "meal-switch", tmp_path / "ledgers", tmp_path / "backups")
+    first = conn.execute("SELECT enabled,updated_at FROM nutrition_meal_preference").fetchall()
+    MIGRATION_REGISTRY[63](conn)
+
+    rows = conn.execute(
+        "SELECT enabled FROM nutrition_meal_preference WHERE id=1"
+    ).fetchall()
+    assert rows == ([] if expected is None else [(expected,)])
+    assert conn.execute("SELECT enabled,updated_at FROM nutrition_meal_preference").fetchall() == first
+    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 68
+
+
 def test_v47_scopes_existing_regeneration_decisions_to_design_v2():
     conn = sqlite3.connect(":memory:")
     conn.execute("CREATE TABLE program_design_offer (id INTEGER PRIMARY KEY, decision TEXT, reason TEXT)")
@@ -1962,6 +2038,95 @@ def test_v49_to_v50_lazy_migration_adds_cardio_calorie_snapshot_columns(temp_db_
     columns = {row[1] for row in conn.execute("PRAGMA table_info(session_cardio_entries)")}
     assert {"calories_kcal", "calories_are_estimate"} <= columns
     assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION
+
+
+def test_v57_to_v58_migrates_persisted_group_and_focus_values_to_lats():
+    conn = sqlite3.connect(":memory:")
+    conn.executescript(
+        "CREATE TABLE user_profile (id INTEGER PRIMARY KEY, weak_points_json TEXT);"
+        "CREATE TABLE volume_reviews (id INTEGER PRIMARY KEY, payload_json TEXT);"
+        "CREATE TABLE training_programs (id INTEGER PRIMARY KEY, program_rationale_json TEXT);"
+        "CREATE TABLE program_drafts (id INTEGER PRIMARY KEY, draft_json TEXT);"
+        "CREATE TABLE assistant_goal_weak_point_pending ("
+        "id INTEGER PRIMARY KEY, muscles_json TEXT, kind TEXT);"
+        "CREATE TABLE intake_answers (field TEXT PRIMARY KEY, value TEXT);"
+        "CREATE TABLE program_days (id TEXT PRIMARY KEY, day_name TEXT NOT NULL);"
+    )
+    conn.execute(
+        "INSERT INTO user_profile VALUES (1, ?)",
+        (json.dumps([{"muscle": "back", "source": "named"}]),),
+    )
+    conn.execute(
+        "INSERT INTO volume_reviews VALUES (1, ?)",
+        (json.dumps([{"muscle": "back", "weekly_sets": 12}]),),
+    )
+    conn.execute(
+        "INSERT INTO training_programs VALUES (1, ?)",
+        (json.dumps({
+            "focus_muscles": [{"muscle": "back"}, {"muscle": "traps"}],
+            "focus_muscle": "back",
+            "days": [{"day_name": "Chest & Back"}],
+        }),),
+    )
+    conn.execute(
+        "INSERT INTO program_drafts VALUES (1, ?)",
+        (json.dumps({
+            "days": [{"day_name": "Chest and Back"}],
+            "program_rationale": {"focus_muscles": [{"muscle": "back"}]},
+            "exercise": {"primary_muscle": "back", "secondary_muscles": ["back"]},
+        }),),
+    )
+    conn.execute(
+        "INSERT INTO assistant_goal_weak_point_pending VALUES (1, ?, 'offer')",
+        (json.dumps(["back"]),),
+    )
+    conn.execute(
+        "INSERT INTO intake_answers VALUES ('weak_points', ?)",
+        (json.dumps([{"muscle": "back", "source": "named"}]),),
+    )
+    conn.execute("INSERT INTO program_days VALUES ('day-1', 'Chest & Back')")
+
+    MIGRATION_REGISTRY[57](conn)
+
+    assert json.loads(conn.execute(
+        "SELECT weak_points_json FROM user_profile WHERE id=1"
+    ).fetchone()[0]) == [{"muscle": "lats", "source": "named"}]
+    assert json.loads(conn.execute(
+        "SELECT payload_json FROM volume_reviews WHERE id=1"
+    ).fetchone()[0]) == [{"muscle": "lats", "weekly_sets": 12}]
+    assert json.loads(conn.execute(
+        "SELECT program_rationale_json FROM training_programs WHERE id=1"
+    ).fetchone()[0]) == {
+        "focus_muscles": [{"muscle": "lats"}, {"muscle": "traps"}],
+        "focus_muscle": "lats",
+        "days": [{"day_name": "Chest, Lats & Traps"}],
+    }
+    migrated_draft = json.loads(conn.execute(
+        "SELECT draft_json FROM program_drafts WHERE id=1"
+    ).fetchone()[0])
+    assert migrated_draft["program_rationale"]["focus_muscles"] == [{"muscle": "lats"}]
+    assert migrated_draft["days"] == [{"day_name": "Chest, Lats & Traps"}]
+    assert migrated_draft["exercise"] == {
+        "primary_muscle": "back", "secondary_muscles": ["back"],
+    }
+    assert json.loads(conn.execute(
+        "SELECT muscles_json FROM assistant_goal_weak_point_pending WHERE id=1"
+    ).fetchone()[0]) == ["lats"]
+    conn.execute(
+        "UPDATE assistant_goal_weak_point_pending SET muscles_json=?, kind='movement_restriction' WHERE id=1",
+        (json.dumps(["back"]),),
+    )
+    MIGRATION_REGISTRY[57](conn)
+    assert json.loads(conn.execute(
+        "SELECT muscles_json FROM assistant_goal_weak_point_pending WHERE id=1"
+    ).fetchone()[0]) == ["back"]
+    assert json.loads(conn.execute(
+        "SELECT value FROM intake_answers WHERE field='weak_points'"
+    ).fetchone()[0]) == [{"muscle": "lats", "source": "named"}]
+    assert conn.execute("SELECT day_name FROM program_days WHERE id='day-1'").fetchone()[0] == "Chest, Lats & Traps"
+    before_retry = conn.total_changes
+    MIGRATION_REGISTRY[57](conn)
+    assert conn.total_changes == before_retry
 
 
 def test_v51_upgrade_adds_deleted_injury_source_event_storage(temp_db_env):

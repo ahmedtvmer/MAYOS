@@ -34,6 +34,7 @@ import 'package:mayos_mobile/src/router.dart';
 import 'support/fake_mayos_api.dart';
 import 'support/fake_api_adapter.dart';
 import 'support/fake_analytics_client.dart';
+import 'support/fake_media_http.dart';
 import 'support/fake_tour_seen_retry_store.dart';
 import 'support/fake_whats_new_seen_retry_store.dart';
 
@@ -149,6 +150,42 @@ Future<void> _pumpUntilFound(WidgetTester tester, Finder finder,
     await tester.pump(const Duration(milliseconds: 100));
   }
   fail('Timed out after $attempts attempts waiting for $finder');
+}
+
+/// `_pumpUntilFound` for the demo-media Tour stop. The target only mounts on
+/// the decoded image, and image decode is a real engine callback that a plain
+/// `pump` never runs inside the test's fake-async zone, so every attempt first
+/// yields real time (the settle pattern from workout_logger_pictures_test).
+Future<void> _pumpUntilTourSpotlight(WidgetTester tester) async {
+  final Finder tourNext = find.byKey(const ValueKey<String>('tour_next'));
+  for (int i = 0; i < 40; i++) {
+    if (tourNext.evaluate().isNotEmpty) {
+      for (int j = 0; j < 4; j++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      return;
+    }
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 60)),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  fail('Timed out after 40 attempts waiting for $tourNext');
+}
+
+/// Scrolls Home's list until [finder] is built and visible: the list is lazy,
+/// so tiles below the fold do not exist until scrolled to (#790).
+Future<void> _scrollHomeTo(WidgetTester tester, Finder finder) async {
+  await tester.scrollUntilVisible(
+    finder,
+    200,
+    scrollable: find
+        .descendant(
+          of: find.byKey(DashboardTab.listKey),
+          matching: find.byType(Scrollable),
+        )
+        .first,
+  );
 }
 
 Future<void> _pumpHome(
@@ -302,6 +339,38 @@ void main() {
   });
 
   testWidgets("Profile What's new list is grouped and localized", (tester) async {
+    final List<FeatureEntry> releaseSevenEntries = featureList
+        .where((FeatureEntry item) =>
+            item.release == currentFeatureRelease && item.audience == 'lifter')
+        .toList();
+    expect(releaseSevenEntries, isNotEmpty);
+    expect(
+      releaseSevenEntries.map((FeatureEntry entry) => entry.titleEn).toSet().length,
+      releaseSevenEntries.length,
+      reason: 'Release 7 English feature titles must be unique',
+    );
+    expect(
+      releaseSevenEntries.map((FeatureEntry entry) => entry.sentenceEn).toSet().length,
+      releaseSevenEntries.length,
+      reason: 'Release 7 English feature copy must be unique',
+    );
+    expect(
+      releaseSevenEntries.map((FeatureEntry entry) => entry.titleAr).toSet().length,
+      releaseSevenEntries.length,
+      reason: 'Release 7 Arabic feature titles must be unique',
+    );
+    expect(
+      releaseSevenEntries.map((FeatureEntry entry) => entry.sentenceAr).toSet().length,
+      releaseSevenEntries.length,
+      reason: 'Release 7 Arabic feature copy must be unique',
+    );
+    for (final FeatureEntry entry in releaseSevenEntries) {
+      expect(entry.titleEn.trim(), isNotEmpty,
+          reason: '${entry.id}: English title must not be empty');
+      expect(entry.titleAr.trim(), isNotEmpty,
+          reason: '${entry.id}: Arabic title must not be empty');
+    }
+
     for (final String language in <String>['en', 'ar']) {
       final FakeMayosApi fake = _signedInFake();
       final FakeAnalyticsClient analytics = FakeAnalyticsClient();
@@ -321,7 +390,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(container.read(routerProvider).routerDelegate.state.uri.path, whatsNewPath);
       expect(find.text(language == 'ar' ? 'نوفمبر 2026' : 'November 2026'), findsOneWidget);
-      for (final FeatureEntry entry in featureList.where((FeatureEntry item) => item.release == currentFeatureRelease)) {
+      for (final FeatureEntry entry in releaseSevenEntries) {
         await tester.scrollUntilVisible(
           find.text(language == 'ar' ? entry.titleAr : entry.titleEn),
           180,
@@ -358,7 +427,7 @@ void main() {
     final Finder sheetList = find.descendant(
       of: find.byType(BottomSheet), matching: find.byType(Scrollable),
     ).first;
-    await tester.scrollUntilVisible(showMe, 180, scrollable: sheetList);
+    await tester.scrollUntilVisible(showMe, 400, scrollable: sheetList);
     await tester.ensureVisible(showMe);
     await tester.pumpAndSettle();
     await tester.tap(showMe);
@@ -541,7 +610,7 @@ void main() {
     final Finder sheetList = find.descendant(
       of: find.byType(BottomSheet), matching: find.byType(Scrollable),
     ).first;
-    await tester.scrollUntilVisible(showMe, 180, scrollable: sheetList);
+    await tester.scrollUntilVisible(showMe, 400, scrollable: sheetList);
     await tester.ensureVisible(showMe);
     await tester.pumpAndSettle();
     await tester.tap(showMe);
@@ -724,7 +793,12 @@ void main() {
     ]);
     await tester.pump(const Duration(milliseconds: 1500));
     expect(find.text('1  Tap Share'), findsOneWidget);
-    expect(find.text('2  Add to Home Screen'), findsOneWidget);
+    expect(
+      find.text(
+        '2  Add to Home Screen. For notifications, open the app there on iOS 16.4 or later.',
+      ),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Got it'));
     await tester.pumpAndSettle();
     expect(store.dismissed, isTrue);
@@ -814,7 +888,12 @@ void main() {
     ]);
     await tester.pump(const Duration(milliseconds: 1500));
     expect(find.text('١  اضغط على مشاركة'), findsOneWidget);
-    expect(find.text('٢  اختر إضافة إلى الشاشة الرئيسية'), findsOneWidget);
+    expect(
+      find.text(
+        '٢  اختر إضافة إلى الشاشة الرئيسية. تتطلب الإشعارات فتح التطبيق منها على iOS 16.4 أو أحدث.',
+      ),
+      findsOneWidget,
+    );
     expect(Directionality.of(tester.element(find.text('الرئيسية'))), TextDirection.rtl);
     store.fireInstalled();
     await tester.pump();
@@ -851,19 +930,15 @@ void main() {
       (tester) async {
     final FakeMayosApi fake = _signedInFake();
     await _pumpHome(tester, fake, languageCode: 'ar');
-    await _pumpUntilFound(tester, find.textContaining('محسوبة لكل عضلة'));
+    await _pumpUntilFound(tester, find.textContaining('Upper/Lower 4x'));
 
-    expect(find.text('الرئيسية'), findsOneWidget);
+    expect(find.text('الرئيسية'), findsWidgets);
     expect(find.text('لا يوجد برنامج تدريبي نشط'), findsNothing);
-    expect(find.text('Upper/Lower 4x'), findsOneWidget);
-    expect(find.text('Upper/Lower · 4 أيام في الأسبوع'), findsOneWidget);
-    expect(find.textContaining('محسوبة لكل عضلة'), findsOneWidget);
+    // The program name stays as sent inside the Arabic one-line summary (#790).
+    expect(find.textContaining('Upper/Lower 4x'), findsOneWidget);
+    expect(find.textContaining('4 أيام في الأسبوع'), findsOneWidget);
     expect(
-      find.text('تُحسب مجموعة التدريب بقيمة 1 للعضلة الأساسية و0.5 لكل عضلة مساعدة.'),
-      findsOneWidget,
-    );
-    expect(
-      Directionality.of(tester.element(find.text('الرئيسية'))),
+      Directionality.of(tester.element(find.text('الرئيسية').first)),
       TextDirection.rtl,
     );
   });
@@ -909,15 +984,14 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await _pumpHome(tester, fake);
 
-    expect(find.text('Upper/Lower 4x'), findsOneWidget);
-    expect(find.text('Upper/Lower · 4 days/week'), findsOneWidget);
+    expect(find.text('Upper/Lower 4x · 4 days/week'), findsOneWidget);
 
-    // The weekly schedule (Mon/Wed/Fri) drives the next-session label.
+    // The weekly schedule drives the next-session label.
     expect(find.textContaining('Next session ·'), findsOneWidget);
 
-    // Volume muscles and a personal record are real values.
-    expect(find.text('Chest'), findsOneWidget);
-    expect(find.text('Back'), findsOneWidget);
+    // The week tile names the most-trained muscle and the PR tile a real
+    // record (#790).
+    expect(find.text('Most: Chest'), findsOneWidget);
     expect(find.text('120 kg × 5'), findsOneWidget);
   });
 
@@ -950,7 +1024,7 @@ void main() {
       final Finder realControl = switch (id) {
         'home' => find.textContaining('Next session'),
         'program' => find.byKey(const ValueKey<String>('program_day_1_1')),
-        'assistant' => find.byTooltip('Assistant'),
+        'assistant' => find.byIcon(Icons.chat_bubble_outline),
         'nutrition' => find.text('Set up Nutrition targets'),
         'progress' => find.text('Progress'),
         'profile' => find.text('Training profile').last,
@@ -1448,6 +1522,10 @@ void main() {
   testWidgets("What's new Show me lands and spotlights each release entry", (tester) async {
     final FakeMayosApi fake = _signedInFake();
     final FakeAnalyticsClient analytics = FakeAnalyticsClient();
+    final FakeMediaCatalog media = FakeMediaCatalog()
+      ..serve('videos/mayos-3-cable-y-raise.gif');
+    media.install();
+    addTearDown(FakeMediaCatalog.uninstall);
     final List<FeatureEntry> entries = featureList
         .where((FeatureEntry entry) => entry.release == currentFeatureRelease)
         .toList(growable: false);
@@ -1466,11 +1544,11 @@ void main() {
       final Finder sheetList = find.descendant(
         of: find.byType(BottomSheet), matching: find.byType(Scrollable),
       ).first;
-      await tester.scrollUntilVisible(showMe, 180, scrollable: sheetList);
+      await tester.scrollUntilVisible(showMe, 400, scrollable: sheetList);
       await tester.ensureVisible(showMe);
       await tester.pumpAndSettle();
       await tester.tap(showMe);
-      await _pumpUntilFound(tester, find.byKey(const ValueKey<String>('tour_next')));
+      await _pumpUntilTourSpotlight(tester);
       await tester.pumpAndSettle();
 
       final ProviderContainer container = ProviderScope.containerOf(tester.element(find.byType(MayosApp)));
@@ -1487,14 +1565,28 @@ void main() {
       if (entry.release == currentFeatureRelease) {
         final Finder realControl = switch (entry.id) {
           'weak_points' => find.byKey(const Key('profile_weak_points_section')),
-          'assistant_why' || 'assistant_volume' => find.byKey(const Key('chat_composer')),
-          'add_exercises' => find.byKey(const Key('program_edit_day_1')),
+          'assistant_why' || 'assistant_volume' || 'assistant_exercise_lookup' =>
+            find.byKey(const Key('chat_composer')),
+          'add_exercises' || 'program_edit_keeps_changes' =>
+            find.byKey(const Key('program_edit_day_1')),
           'edit_program_chat' => find.byKey(const Key('chat_composer_bar')),
           'movements_to_avoid' => find.byKey(const Key('profile_movement_restrictions_section')),
           'brand-mayos' => find.byKey(MayosAppHeader.brandKey),
           'workout_share_card' || 'duration_check' => find.text('Log workout'),
           'food_log' => find.byKey(const Key('food_log_entry_point')),
-          _ => find.text(entry.titleEn),
+          'meal_setup' => find.byKey(const Key('nutrition_targets')).evaluate().isNotEmpty
+              ? find.byKey(const Key('nutrition_targets')) : find.byKey(const Key('food_log_entry_point')),
+          'food_swap_requests' => find.byKey(const Key('food_swap_requests_history')),
+          'assistant_meals' || 'ai_assistant_tab' => find.byIcon(Icons.chat_bubble_outline),
+          'assistant_personal_logs' => find.byIcon(Icons.chat_bubble_outline),
+          // The vote bar exists only under an assistant reply; with an empty
+          // chat the composer carries the same TourTarget id (#748).
+          'assistant_feedback' => find.byKey(const Key('assistant_feedback_vote_buttons')).evaluate().isNotEmpty
+              ? find.byKey(const Key('assistant_feedback_vote_buttons'))
+              : find.byKey(const Key('chat_composer_bar')),
+          // Any other entry: the control its registered TourTarget wraps, so a
+          // new release entry needs no arm here (#751).
+          _ => _registeredTourTarget(container, entry),
         };
         expect(realControl, findsOneWidget, reason: entry.id);
         final Rect cutout = tester.getRect(find.byKey(const ValueKey<String>('tour_spotlight_cutout')));
@@ -1510,12 +1602,102 @@ void main() {
       expect(fake.whatsNewSeenWriteCount, writesBefore + 1, reason: entry.id);
       await tester.pumpWidget(const SizedBox.shrink());
     }
+    // Reset the image HTTP hook inside the body: the framework's painting
+    // variable invariant check runs before addTearDown does (see mediaTest in
+    // workout_logger_pictures_test.dart).
+    FakeMediaCatalog.uninstall();
+  });
+
+  testWidgets(
+      'PR #728 finding 2: Show me waits for demo media before spotlighting',
+      (tester) async {
+    const String gifPath = 'videos/mayos-3-cable-y-raise.gif';
+    final FakeMediaCatalog media = FakeMediaCatalog()
+      ..serve(gifPath)
+      ..delayResponse(gifPath);
+    media.install();
+    addTearDown(() {
+      media.releaseResponse(gifPath);
+      FakeMediaCatalog.uninstall();
+    });
+    await _pumpHome(tester, _signedInFake());
+
+    final ProviderContainer container =
+        ProviderScope.containerOf(tester.element(find.byType(MayosApp)));
+    final Future<void> showing = container
+        .read(tourControllerProvider.notifier)
+        .showMe('cable_y_raise_demo');
+    for (int i = 0; i < 40 && media.requestCount(gifPath) == 0; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(media.requestCount(gifPath), 1);
+
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.byKey(const ValueKey<String>('tour_next')), findsNothing);
+    expect(find.byKey(const ValueKey<String>('tour_spotlight_cutout')), findsNothing);
+
+    media.releaseResponse(gifPath);
+    await _pumpUntilTourSpotlight(tester);
+    await showing;
+    final TourTargetHandle target =
+        container.read(tourTargetRegistryProvider)['exercise_demo_media']!;
+    final Rect cutout = tester.getRect(
+      find.byKey(const ValueKey<String>('tour_spotlight_cutout')),
+    );
+    final Finder targetedImage = find.descendant(
+      of: find.byKey(target.key),
+      matching: find.byType(RawImage),
+    );
+    expect(targetedImage, findsOneWidget);
+    expect(cutout.contains(tester.getRect(targetedImage).center), isTrue);
+    // Reset the image HTTP hook inside the body: the framework's painting
+    // variable invariant check runs before addTearDown does (see mediaTest in
+    // workout_logger_pictures_test.dart).
+    FakeMediaCatalog.uninstall();
+  });
+
+  testWidgets(
+      'PR #728 finding 2: Show me skips spotlight when demo media fails',
+      (tester) async {
+    final FakeMediaCatalog media = FakeMediaCatalog();
+    media.install();
+    addTearDown(FakeMediaCatalog.uninstall);
+    await _pumpHome(tester, _signedInFake());
+
+    final ProviderContainer container =
+        ProviderScope.containerOf(tester.element(find.byType(MayosApp)));
+    final Future<void> showing = container
+        .read(tourControllerProvider.notifier)
+        .showMe('cable_y_raise_demo');
+    for (int i = 0; i < 40 && media.totalRequests < 2; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(media.totalRequests, 2);
+    for (int i = 0;
+        i < 40 && container.read(tourControllerProvider) != null;
+        i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await showing;
+
+    expect(find.text('Cable Y-Raise'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('tour_next')), findsNothing);
+    expect(find.byKey(const ValueKey<String>('tour_spotlight_cutout')), findsNothing);
+    expect(container.read(tourControllerProvider), isNull);
+    // Reset the image HTTP hook inside the body: the framework's painting
+    // variable invariant check runs before addTearDown does (see mediaTest in
+    // workout_logger_pictures_test.dart).
+    FakeMediaCatalog.uninstall();
   });
 
   testWidgets('Feature guide Show me lands and spotlights every lifter feature',
       (tester) async {
     final FakeMayosApi fake = _signedInFake();
     final FakeAnalyticsClient analytics = FakeAnalyticsClient();
+    final FakeMediaCatalog media = FakeMediaCatalog()
+      ..serve('videos/mayos-3-cable-y-raise.gif');
+    media.install();
+    addTearDown(FakeMediaCatalog.uninstall);
     const FeatureEntry unsupported = FeatureEntry(
       id: 'future_feature',
       titleEn: 'Future feature',
@@ -1546,7 +1728,7 @@ void main() {
       final Finder button = find.text('Show me').at(entries.indexOf(entry));
       await tester.ensureVisible(button);
       await tester.tap(button);
-      await _pumpUntilFound(tester, find.byKey(const ValueKey<String>('tour_next')));
+      await _pumpUntilTourSpotlight(tester);
       await tester.pumpAndSettle();
 
       final int shellTab = container.read(playerShellTabProvider);
@@ -1578,14 +1760,28 @@ void main() {
       if (entry.release == currentFeatureRelease) {
         final Finder realControl = switch (entry.id) {
           'weak_points' => find.byKey(const Key('profile_weak_points_section')),
-          'assistant_why' || 'assistant_volume' => find.byKey(const Key('chat_composer')),
-          'add_exercises' => find.byKey(const Key('program_edit_day_1')),
+          'assistant_why' || 'assistant_volume' || 'assistant_exercise_lookup' =>
+            find.byKey(const Key('chat_composer')),
+          'add_exercises' || 'program_edit_keeps_changes' =>
+            find.byKey(const Key('program_edit_day_1')),
           'edit_program_chat' => find.byKey(const Key('chat_composer_bar')),
           'movements_to_avoid' => find.byKey(const Key('profile_movement_restrictions_section')),
           'brand-mayos' => find.byKey(MayosAppHeader.brandKey),
           'workout_share_card' || 'duration_check' => find.text('Log workout'),
           'food_log' => find.byKey(const Key('food_log_entry_point')),
-          _ => find.text(entry.titleEn),
+          'meal_setup' => find.byKey(const Key('nutrition_targets')).evaluate().isNotEmpty
+              ? find.byKey(const Key('nutrition_targets')) : find.byKey(const Key('food_log_entry_point')),
+          'food_swap_requests' => find.byKey(const Key('food_swap_requests_history')),
+          'assistant_meals' || 'ai_assistant_tab' => find.byIcon(Icons.chat_bubble_outline),
+          'assistant_personal_logs' => find.byIcon(Icons.chat_bubble_outline),
+          // The vote bar exists only under an assistant reply; with an empty
+          // chat the composer carries the same TourTarget id (#748).
+          'assistant_feedback' => find.byKey(const Key('assistant_feedback_vote_buttons')).evaluate().isNotEmpty
+              ? find.byKey(const Key('assistant_feedback_vote_buttons'))
+              : find.byKey(const Key('chat_composer_bar')),
+          // Any other entry: the control its registered TourTarget wraps, so a
+          // new release entry needs no arm here (#751).
+          _ => _registeredTourTarget(container, entry),
         };
         expect(realControl, findsOneWidget, reason: entry.id);
         final Rect cutout = tester.getRect(find.byKey(const ValueKey<String>('tour_spotlight_cutout')));
@@ -1605,6 +1801,82 @@ void main() {
           .toList(),
       entries.map((FeatureEntry entry) => entry.id).toList(),
     );
+    // Reset the image HTTP hook inside the body: the framework's painting
+    // variable invariant check runs before addTearDown does (see mediaTest in
+    // workout_logger_pictures_test.dart).
+    FakeMediaCatalog.uninstall();
+  });
+
+  testWidgets('Show me for Rate assistant replies lands on an empty chat',
+      (tester) async {
+    // The vote bar exists only under an assistant reply; the fake serves an
+    // empty chat, so this proves the empty-chat case still shows a spotlight.
+    final FakeMayosApi fake = _signedInFake();
+    final FakeAnalyticsClient analytics = FakeAnalyticsClient();
+    await _pumpHome(tester, fake, size: const Size(390, 844),
+        extraOverrides: <Override>[
+      analyticsClientProvider.overrideWithValue(analytics),
+    ]);
+    final ProviderContainer container =
+        ProviderScope.containerOf(tester.element(find.byType(MayosApp)));
+    for (int attempt = 0;
+        attempt < 40 && !container.read(activeWorkoutControllerProvider).ready;
+        attempt++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(container.read(activeWorkoutControllerProvider).ready, isTrue);
+
+    // Drive Show me the way the Player does: tap the Feature guide entry's
+    // button (the guide calls showMe without a source) and pump while the
+    // tour navigates and waits for the target.
+    final GoRouter router = container.read(routerProvider);
+    router.go(featureGuidePath);
+    await tester.pumpAndSettle();
+    final List<FeatureEntry> entries = featureList
+        .where((FeatureEntry entry) => entry.audience == 'lifter')
+        .toList(growable: false);
+    final FeatureEntry entry = entries
+        .firstWhere((FeatureEntry entry) => entry.id == 'assistant_feedback');
+    final Finder showMe = find.text('Show me').at(entries.indexOf(entry));
+    await tester.ensureVisible(showMe);
+    await tester.pumpAndSettle();
+    await tester.tap(showMe);
+    await _pumpUntilFound(tester, find.byKey(const ValueKey<String>('tour_next')));
+    await tester.pumpAndSettle();
+
+    expect(
+      router.routerDelegate.state.uri.path,
+      chatPath,
+      reason: 'Show me should land on the chat screen',
+    );
+    expect(
+      find.descendant(
+        of: find.byType(SpotlightOverlay),
+        matching: find.text('Rate assistant replies'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(SpotlightOverlay),
+        matching: find.textContaining('Tap 👍 or 👎 under an assistant reply'),
+      ),
+      findsOneWidget,
+    );
+    // The spotlight cutout covers the composer that carries the fallback id.
+    final Rect cutout = tester.getRect(
+      find.byKey(const ValueKey<String>('tour_spotlight_cutout')),
+    );
+    expect(
+      cutout.contains(
+        tester.getRect(find.byKey(const Key('chat_composer_bar'))).center,
+      ),
+      isTrue,
+    );
+    expect(analytics.events.any((Map<String, Object> event) =>
+        event['event'] == 'show_me_tapped' &&
+        (event['properties'] as Map<String, Object>)['feature_id'] ==
+            'assistant_feedback'), isTrue);
   });
 
   testWidgets('Show me to Profile preserves the guide as the Back destination',
@@ -1638,6 +1910,12 @@ void main() {
   testWidgets('Show me leaves tour seen version unchanged and is blocked by workout',
       (tester) async {
     final FakeMayosApi fake = _signedInFake()..tourSeenVersion = 1;
+    // `Show me`.first is the Cable Y-Raise demo, whose spotlight target only
+    // mounts on the decoded demo image.
+    final FakeMediaCatalog media = FakeMediaCatalog()
+      ..serve('videos/mayos-3-cable-y-raise.gif');
+    media.install();
+    addTearDown(FakeMediaCatalog.uninstall);
     await _pumpHome(tester, fake, size: const Size(390, 844));
     final ProviderContainer container =
         ProviderScope.containerOf(tester.element(find.byType(MayosApp)));
@@ -1683,6 +1961,11 @@ void main() {
         attempt < 40 &&
             find.byKey(const ValueKey<String>('tour_next')).evaluate().isEmpty;
         attempt++) {
+      // Yield real time so the demo image decode can complete inside the
+      // fake-async zone (see _pumpUntilTourSpotlight).
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 60)),
+      );
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(
@@ -1696,12 +1979,22 @@ void main() {
     expect(find.byKey(const ValueKey<String>('tour_next')), findsOneWidget);
     await tester.pumpAndSettle();
     expect(fake.tourSeenVersion, 1);
+    // Reset the image HTTP hook inside the body: the framework's painting
+    // variable invariant check runs before addTearDown does (see mediaTest in
+    // workout_logger_pictures_test.dart).
+    FakeMediaCatalog.uninstall();
   });
 
   testWidgets('Feature guide Show me analytics honors the account opt-out',
       (tester) async {
     final FakeMayosApi fake = _signedInFake()..analyticsAllowed = false;
     final FakeAnalyticsClient analytics = FakeAnalyticsClient();
+    // `Show me`.first is the Cable Y-Raise demo, whose spotlight target only
+    // mounts on the decoded demo image.
+    final FakeMediaCatalog media = FakeMediaCatalog()
+      ..serve('videos/mayos-3-cable-y-raise.gif');
+    media.install();
+    addTearDown(FakeMediaCatalog.uninstall);
     await _pumpHome(tester, fake, size: const Size(390, 844),
         extraOverrides: <Override>[
       analyticsClientProvider.overrideWithValue(analytics),
@@ -1711,11 +2004,15 @@ void main() {
     container.read(routerProvider).go(featureGuidePath);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Show me').first);
-    await _pumpUntilFound(tester, find.byKey(const ValueKey<String>('tour_next')));
+    await _pumpUntilTourSpotlight(tester);
     expect(
       analytics.events.where((event) => event['event'] == 'show_me_tapped'),
       isEmpty,
     );
+    // Reset the image HTTP hook inside the body: the framework's painting
+    // variable invariant check runs before addTearDown does (see mediaTest in
+    // workout_logger_pictures_test.dart).
+    FakeMediaCatalog.uninstall();
   });
 
   testWidgets('Tour version 2 only reaches accounts created at version 2',
@@ -1847,11 +2144,12 @@ void main() {
     // With no program there is no next session at all — not even a placeholder.
     expect(find.text('Next session'), findsNothing);
     expect(find.text('No training day is scheduled yet.'), findsNothing);
-    expect(find.text('No sets logged in the last 7 days.'), findsOneWidget);
-    expect(find.text('No personal records yet.'), findsOneWidget);
+    // The two summary tiles carry their own short empty states (#790).
+    expect(find.text('No sets yet'), findsOneWidget);
+    expect(find.text('None yet'), findsOneWidget);
   });
 
-  testWidgets('the Personal records shelf localizes most reps and its value',
+  testWidgets('the Latest PR tile localizes a most-reps value and names the exercise',
       (tester) async {
     for (final String language in <String>['en', 'ar']) {
       final FakeMayosApi fake = _signedInFake()
@@ -1869,10 +2167,7 @@ void main() {
         ];
       await _pumpHome(tester, fake, languageCode: language);
 
-      expect(
-        find.text(language == 'ar' ? 'أكبر عدد من التكرارات' : 'Most reps'),
-        findsOneWidget,
-      );
+      expect(find.text('Push-up'), findsOneWidget);
       expect(
           find.text(language == 'ar' ? '\u206612\u2069 تكرارًا' : '12 reps'),
           findsOneWidget);
@@ -1909,14 +2204,16 @@ void main() {
       'day_order': null,
       'program_version': 1,
     };
-    await _pumpHome(tester, fake);
+    await _pumpHome(tester, fake, extraOverrides: <Override>[
+      clockProvider.overrideWithValue(() => DateTime(2026, 9, 21, 10)),
+    ]);
 
     expect(
       fake.adapter.requests
           .any((request) => request.path == '/workouts/sessions/latest'),
       isTrue,
     );
-    expect(find.text('Upper 1'), findsNWidgets(2));
+    expect(find.text('Last session: Upper 1 · yesterday'), findsOneWidget);
   });
 
   testWidgets('delayed Home load does not cache Account A after switching to B',
@@ -2000,13 +2297,14 @@ void main() {
         'pr_count': 2,
       };
     await _pumpHome(tester, fake, extraOverrides: <Override>[
+      clockProvider.overrideWithValue(() => DateTime(2026, 9, 21, 10)),
       workoutCardShareProvider.overrideWithValue((BuildContext context, WorkoutShareCard card) async {
         shareCalls++;
         sharedCard = card;
         return true;
       }),
     ]);
-    expect(find.text('Upper 1'), findsNWidgets(2));
+    expect(find.text('Last session: Upper 1 · yesterday'), findsOneWidget);
     expect(find.text('Share to Story'), findsOneWidget);
     await tester.ensureVisible(find.text('Share to Story'));
     await tester.tap(find.text('Share to Story'));
@@ -2027,6 +2325,7 @@ void main() {
         'split_name': 'Upper 1', 'day_order': null, 'program_version': 1,
       };
     await _pumpHome(tester, fake, extraOverrides: <Override>[
+      clockProvider.overrideWithValue(() => DateTime(2026, 9, 21, 10)),
       workoutImagePickerProvider.overrideWithValue((_) async {
         pickerCalls++;
         return null;
@@ -2063,6 +2362,64 @@ void main() {
     expect(tester.state(find.byType(DashboardTab)), same(homeState));
   });
 
+  testWidgets('a resume refresh keeps loaded Home on screen (#894)', (tester) async {
+    final FakeMayosApi fake = _signedInFake();
+    await _pumpHome(tester, fake);
+    await _pumpUntilFound(tester, find.byKey(DashboardTab.listKey));
+    int programReads() => fake.adapter.requests
+        .where((FakeRequest request) => request.path == '/programs/active')
+        .length;
+    final int readsBefore = programReads();
+    final Completer<void> release = Completer<void>();
+    fake.adapter.beforeRespond = (FakeRequest request) async {
+      if (request.path == '/programs/active') await release.future;
+    };
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    // The refresh is still waiting, yet Home keeps its loaded list.
+    expect(programReads(), greaterThan(readsBefore));
+    expect(find.byKey(DashboardTab.listKey), findsOneWidget);
+
+    release.complete();
+    await tester.pumpAndSettle();
+    expect(find.byKey(DashboardTab.listKey), findsOneWidget);
+  });
+
+  testWidgets('Home sends its requests together, not one after another (#905)',
+      (tester) async {
+    final FakeMayosApi fake = _signedInFake();
+    final Completer<void> release = Completer<void>();
+    fake.adapter.beforeRespond = (FakeRequest request) async {
+      if (request.path == '/programs/active') await release.future;
+    };
+    await _pumpHome(tester, fake);
+    await tester.pump(const Duration(milliseconds: 100));
+
+    // The active program is still held, yet every other Home read is out.
+    final Set<String> requested = fake.adapter.requests
+        .map((FakeRequest request) => request.path)
+        .toSet();
+    expect(
+      requested,
+      containsAll(<String>[
+        '/programs/active',
+        '/profile/schedule',
+        '/dashboard/volume',
+        '/dashboard/personal-records',
+        '/checkpoint-reviews',
+        '/nutrition/food-log',
+        '/workouts/sessions/latest',
+      ]),
+    );
+
+    release.complete();
+    await _pumpUntilFound(tester, find.byKey(DashboardTab.listKey));
+  });
+
   testWidgets('Home sharing survives Home disposal while the gallery is open', (tester) async {
     final Completer<XFile?> pendingPicker = Completer<XFile?>();
     final Completer<Uint8List> pendingCapture = Completer<Uint8List>();
@@ -2075,6 +2432,7 @@ void main() {
         'duration_seconds': 3600, 'working_sets': 3, 'volume_kg': 1500,
       };
     await _pumpHome(tester, fake, extraOverrides: <Override>[
+      clockProvider.overrideWithValue(() => DateTime(2026, 9, 21, 10)),
       workoutImagePickerProvider.overrideWithValue((_) => pendingPicker.future),
       workoutCardShareProvider.overrideWithValue((BuildContext context, WorkoutShareCard card) async {
         sharedCard = card;
@@ -2104,7 +2462,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('home opens an unopened Checkpoint review and clears its card',
+  testWidgets('a waiting Checkpoint review shows the Progress dot, opens from Progress and clears the dot',
       (WidgetTester tester) async {
     final FakeMayosApi fake = _signedInFake()
       ..checkpointReviewRows = <Map<String, dynamic>>[
@@ -2135,11 +2493,17 @@ void main() {
         ProviderScope.containerOf(tester.element(find.byType(MayosApp)));
     final GoRouter router = container.read(routerProvider);
 
+    // Home no longer carries the card; the Progress tab dot points to it (#789, #790).
     expect(find.byKey(const ValueKey<String>('dashboard.checkpoint-review')),
-        findsOneWidget);
-    await tester.tap(
-      find.byKey(const ValueKey<String>('dashboard.checkpoint-review')),
-    );
+        findsNothing);
+    expect(container.read(pendingCheckpointReviewProvider), 10);
+    container.read(playerShellTabProvider.notifier).state =
+        PlayerShellTab.progress.index;
+    await _pumpUntilFound(
+        tester, find.byKey(const ValueKey<String>('progress.checkpoint.10')));
+    await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('progress.checkpoint.10')));
+    await tester.tap(find.byKey(const ValueKey<String>('progress.checkpoint.10')));
     await _pumpUntilFound(
       tester,
       find.byKey(const ValueKey<String>('checkpoint.review.title')),
@@ -2153,11 +2517,11 @@ void main() {
       findsOneWidget,
     );
 
+    // Opening the review clears the Progress dot.
+    expect(container.read(pendingCheckpointReviewProvider), isNull);
     router.pop();
     await tester.pumpAndSettle();
     expect(router.routerDelegate.state.uri.path, homePath);
-    expect(find.byKey(const ValueKey<String>('dashboard.checkpoint-review')),
-        findsNothing);
   });
 
   testWidgets('Arabic Checkpoint title keeps its ordinal and date range LTR',
@@ -2187,9 +2551,15 @@ void main() {
         'text_is_template': true,
       };
     await _pumpHome(tester, fake, languageCode: 'ar');
-    await tester.tap(
-      find.byKey(const ValueKey<String>('dashboard.checkpoint-review')),
-    );
+    final ProviderContainer container =
+        ProviderScope.containerOf(tester.element(find.byType(MayosApp)));
+    container.read(playerShellTabProvider.notifier).state =
+        PlayerShellTab.progress.index;
+    await _pumpUntilFound(
+        tester, find.byKey(const ValueKey<String>('progress.checkpoint.10')));
+    await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('progress.checkpoint.10')));
+    await tester.tap(find.byKey(const ValueKey<String>('progress.checkpoint.10')));
     await _pumpUntilFound(
       tester,
       find.byKey(const ValueKey<String>('checkpoint.review.title')),
@@ -2223,9 +2593,9 @@ void main() {
 
       // Let the home data and the persisted theme settle before checking for
       // layout overflow at the largest supported text scale.
-      await _pumpUntilFound(tester, find.text('Upper/Lower 4x'));
+      await _pumpUntilFound(tester, find.text('Log workout'));
       expect(
-        Theme.of(tester.element(find.text('Upper/Lower 4x'))).brightness,
+        Theme.of(tester.element(find.text('Log workout'))).brightness,
         mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
       );
 
@@ -2235,4 +2605,212 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  // #790: Home answers "what do I do today".
+  group('simpler Home (#790)', () {
+    // Thursday 5 Nov 2026, the fake Food log's "today".
+    final DateTime thursday = DateTime(2026, 11, 5, 10);
+    final List<Override> thursdayClock = <Override>[
+      clockProvider.overrideWithValue(() => thursday),
+    ];
+
+    FakeMayosApi homeFake() {
+      final FakeMayosApi fake = _signedInFake()
+        ..whatsNewSeenRelease = currentFeatureRelease
+        ..latestSessionBody = <String, dynamic>{
+          'session_id': 'sess-y',
+          'session_date': '2026-11-04',
+          'split_name': 'Lower B',
+          'day_order': null,
+        };
+      fake.nutritionState['targets'] = <String, dynamic>{
+        'calories': 2200,
+        'protein_g': 160,
+        'carbs_g': 250,
+        'fat_g': 70,
+      };
+      fake.foodLogEntries['2026-11-05'] = <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 'food-1',
+          'food_id': 'rice',
+          'name': 'Rice',
+          'meal_label': 'Breakfast',
+          'logged_time': '08:00',
+          'nutrients': <String, dynamic>{
+            'energy_kcal': 1450,
+            'protein_g': 90,
+            'carbohydrate_g': 200,
+            'fat_g': 40,
+          },
+        },
+      ];
+      return fake;
+    }
+
+    double top(WidgetTester tester, Finder finder) =>
+        tester.getTopLeft(finder.first).dy;
+
+    testWidgets('a training day shows the session first and the summaries below',
+        (WidgetTester tester) async {
+      final FakeMayosApi fake = homeFake()
+        ..checkpointReviewRows = <Map<String, dynamic>>[
+          <String, dynamic>{
+            'checkpoint': 2,
+            'period_start': '2026-10-01',
+            'period_end': '2026-10-31',
+            'rating': <Map<String, dynamic>>[],
+            'opened': false,
+          },
+        ];
+      await _pumpHome(tester, fake, extraOverrides: thursdayClock);
+      await _pumpUntilFound(tester, find.byKey(const ValueKey<String>('home.nutritionToday')));
+
+      final Finder session = find.text('Log workout');
+      final Finder last = find.text('Last session: Lower B · yesterday');
+      final Finder nutrition = find.byKey(const ValueKey<String>('home.nutritionToday'));
+      final Finder programLine = find.byKey(const ValueKey<String>('home.programLine'));
+      final Finder weekTile = find.byKey(const ValueKey<String>('home.weekTile'));
+      for (final Finder f in <Finder>[session, last, nutrition, programLine, weekTile]) {
+        expect(f, findsWidgets);
+      }
+      expect(top(tester, session), lessThan(top(tester, last)));
+      expect(top(tester, last), lessThan(top(tester, nutrition)));
+      expect(top(tester, nutrition), lessThan(top(tester, programLine)));
+      expect(top(tester, programLine), lessThan(top(tester, weekTile)));
+      expect(find.text('1,450 / 2,200 kcal'), findsOneWidget);
+      expect(find.text('Protein 90 / 160 g'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('home.shareLatestWorkout')), findsOneWidget);
+      // The waiting review lives in Progress now, not on Home.
+      expect(find.byKey(const ValueKey<String>('dashboard.checkpoint-review')), findsNothing);
+      expect(find.text('Checkpoint review'), findsNothing);
+      // The old greeting and full sections are gone.
+      expect(find.text('Personal records'), findsNothing);
+    });
+
+    testWidgets('the session card lists three exercises and the rest as "+ N more"',
+        (WidgetTester tester) async {
+      final FakeMayosApi fake = homeFake();
+      await _pumpHome(tester, fake, extraOverrides: thursdayClock);
+      await _pumpUntilFound(tester, find.text('Log workout'));
+      final Finder more = find.byKey(const ValueKey<String>('home.moreExercises'));
+      if (more.evaluate().isNotEmpty) {
+        expect(find.textContaining(RegExp(r'^\+ \d+ more$')), findsOneWidget);
+        await tester.tap(more);
+        await tester.pump(const Duration(milliseconds: 300));
+        final ProviderContainer container =
+            ProviderScope.containerOf(tester.element(find.byType(MayosApp)));
+        expect(container.read(playerShellTabProvider), PlayerShellTab.program.index);
+      } else {
+        expect(find.textContaining(RegExp(r'^[123] exercises?$')), findsOneWidget);
+      }
+    });
+
+    testWidgets('a scheduled week without today shows a rest day and the next session',
+        (WidgetTester tester) async {
+      final FakeMayosApi fake = homeFake()
+        ..scheduleVersions = <Map<String, dynamic>>[
+          <String, dynamic>{
+            'schedule_id': 'schedule-mon',
+            'weekdays': <int>[1],
+            'timezone': 'Europe/London',
+            'effective_from': '2026-09-01',
+            'created_at': '2026-08-25T10:00:00Z',
+          },
+        ];
+      await _pumpHome(tester, fake, extraOverrides: thursdayClock);
+      await _pumpUntilFound(tester, find.byKey(const ValueKey<String>('home.restDay')));
+
+      expect(find.text('Rest day'), findsOneWidget);
+      expect(find.text('Today · Thu'), findsOneWidget);
+      expect(find.textContaining('· Mon'), findsOneWidget);
+      expect(find.text('Log workout'), findsNothing);
+      await tester.tap(find.text('Preview'));
+      await tester.pump(const Duration(milliseconds: 300));
+      final ProviderContainer container =
+          ProviderScope.containerOf(tester.element(find.byType(MayosApp)));
+      expect(container.read(playerShellTabProvider), PlayerShellTab.program.index);
+    });
+
+    testWidgets('the last-session row shows for two days only', (WidgetTester tester) async {
+      for (final (String date, String? label) in <(String, String?)>[
+        ('2026-11-05', 'Last session: Lower B · today'),
+        ('2026-11-04', 'Last session: Lower B · yesterday'),
+        ('2026-11-03', null),
+      ]) {
+        final FakeMayosApi fake = homeFake()
+          ..latestSessionBody = <String, dynamic>{
+            'session_id': 'sess-$date',
+            'session_date': date,
+            'split_name': 'Lower B',
+            'day_order': null,
+          };
+        await _pumpHome(tester, fake, extraOverrides: thursdayClock);
+        await _pumpUntilFound(tester, find.byKey(const ValueKey<String>('home.weekTile')));
+        if (label == null) {
+          expect(find.textContaining('Last session:'), findsNothing);
+          expect(find.byKey(const ValueKey<String>('home.shareLatestWorkout')), findsNothing);
+        } else {
+          expect(find.text(label), findsOneWidget);
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    });
+
+    testWidgets('Nutrition and the summary tiles open their tabs', (WidgetTester tester) async {
+      final FakeMayosApi fake = homeFake();
+      await _pumpHome(tester, fake, extraOverrides: thursdayClock);
+      await _pumpUntilFound(tester, find.byKey(const ValueKey<String>('home.nutritionToday')));
+      final ProviderContainer container =
+          ProviderScope.containerOf(tester.element(find.byType(MayosApp)));
+
+      await tester.tap(find.byKey(const ValueKey<String>('home.nutritionToday')));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(container.read(playerShellTabProvider), PlayerShellTab.nutrition.index);
+
+      container.read(playerShellTabProvider.notifier).state = PlayerShellTab.home.index;
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.ensureVisible(find.byKey(const ValueKey<String>('home.prTile')));
+      await tester.tap(find.byKey(const ValueKey<String>('home.prTile')));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(container.read(playerShellTabProvider), PlayerShellTab.progress.index);
+    });
+
+    testWidgets('without Nutrition targets the tile asks to set them', (WidgetTester tester) async {
+      final FakeMayosApi fake = homeFake();
+      fake.nutritionState['targets'] = null;
+      await _pumpHome(tester, fake, extraOverrides: thursdayClock);
+      await _pumpUntilFound(tester, find.byKey(const ValueKey<String>('home.nutritionToday')));
+      expect(find.text('1,450 kcal'), findsOneWidget);
+      expect(find.text('Set Nutrition targets to see daily progress'), findsOneWidget);
+    });
+
+    for (final String language in <String>['en', 'ar']) {
+      for (final Size size in const <Size>[Size(360, 780), Size(1280, 900)]) {
+        testWidgets('Home lays out in $language at ${size.width.toInt()} px without overflow',
+            (WidgetTester tester) async {
+          final FakeMayosApi fake = homeFake();
+          await _pumpHome(tester, fake,
+              languageCode: language, size: size, extraOverrides: thursdayClock);
+          await _pumpUntilFound(tester, find.byKey(const ValueKey<String>('home.shareLatestWorkout')));
+          expect(tester.takeException(), isNull);
+          if (language == 'ar') {
+            expect(find.text('آخر حصة: Lower B · أمس'), findsOneWidget);
+            await _scrollHomeTo(tester, find.text('التغذية اليوم'));
+            expect(find.text('التغذية اليوم'), findsOneWidget);
+          }
+          await _scrollHomeTo(tester, find.byKey(const ValueKey<String>('home.weekTile')));
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox.shrink());
+        });
+      }
+    }
+  });
+}
+
+
+/// The widget registered for [entry]'s TourTarget, or its title when the
+/// target is not on screen.
+Finder _registeredTourTarget(ProviderContainer container, FeatureEntry entry) {
+  final Key? key = container.read(tourTargetRegistryProvider)[entry.target]?.key;
+  return key == null ? find.text(entry.titleEn) : find.byKey(key);
 }

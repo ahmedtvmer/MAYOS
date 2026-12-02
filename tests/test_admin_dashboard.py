@@ -47,8 +47,7 @@ def admin_api(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("SKIP_LLM_LOAD", "true")
     monkeypatch.setenv("TESTING", "1")
     monkeypatch.setenv("JWT_SECRET", TEST_JWT_SECRET)
-    monkeypatch.setenv("FLY_APP_NAME", "admin-tests")
-    monkeypatch.delenv("MAYOS_CLIENT_IP_HEADER", raising=False)
+    monkeypatch.setenv("MAYOS_CLIENT_IP_HEADER", "cf-connecting-ip")
     monkeypatch.setenv("ADMIN_USERNAME", ADMIN_USERNAME)
     monkeypatch.setenv("ADMIN_PASSWORD_HASH", ADMIN_PASSWORD_HASH)
     monkeypatch.setenv("ADMIN_TOTP_SECRET", TOTP_SECRET_BASE32)
@@ -112,7 +111,7 @@ def _submit_account_delete(client, account_id, csrf, username, code, reason):
             "totp_code": code,
             "reason": reason,
         },
-        headers={"Fly-Client-IP": "203.0.113.8"},
+        headers={"CF-Connecting-IP": "203.0.113.8"},
         follow_redirects=False,
     )
 
@@ -134,7 +133,7 @@ def _login(
             "password": password,
             "totp_code": code if code is not None else _totp(TOTP_SECRET, timestamp),
         },
-        headers={"Fly-Client-IP": client_ip, "User-Agent": "MAYOS admin test/1.0"},
+        headers={"CF-Connecting-IP": client_ip, "User-Agent": "MAYOS admin test/1.0"},
         follow_redirects=False,
     )
 
@@ -686,7 +685,7 @@ def test_per_ip_lockout_logs_once_and_does_not_block_another_ip(admin_api):
 
 def test_ipv6_admin_lockout_uses_network_and_audit_keeps_full_address(admin_api, monkeypatch):
     client, _, now, _ = admin_api
-    monkeypatch.setenv("MAYOS_CLIENT_IP_HEADER", "fly-client-ip")
+    monkeypatch.setenv("MAYOS_CLIENT_IP_HEADER", "cf-connecting-ip")
     for _ in range(5):
         assert _login(
             client,
@@ -877,7 +876,7 @@ def test_totp_verifies_rfc_6238_sha1_vector():
 def test_client_ip_is_normalized(monkeypatch):
     from starlette.requests import Request
 
-    monkeypatch.setenv("FLY_APP_NAME", "admin-tests")
+    monkeypatch.setenv("MAYOS_CLIENT_IP_HEADER", "cf-connecting-ip")
     request = Request(
         {
             "type": "http",
@@ -886,7 +885,7 @@ def test_client_ip_is_normalized(monkeypatch):
             "path": "/",
             "raw_path": b"/",
             "query_string": b"",
-            "headers": [(b"fly-client-ip", b"2001:0db8:0:0::1")],
+            "headers": [(b"cf-connecting-ip", b"2001:0db8:0:0::1")],
             "client": ("127.0.0.1", 54321),
             "server": ("test", 443),
         }
@@ -919,7 +918,7 @@ def _register_account(client, db, username):
     limiter.reset()
     response = client.post(
         "/auth/register",
-        json={"trainee_id": username, "password": "correct-horse-1"},
+        json={"accept_privacy_policy": True, "trainee_id": username, "password": "correct-horse-1"},
     )
     assert response.status_code == 201, response.text
     account = db.get_active_account_by_username(username)
@@ -1061,7 +1060,7 @@ def test_recovery_email_lookup_is_exact_masked_and_audited_without_email(admin_a
     found = client.post(
         "/admin/accounts/email",
         data={"csrf_token": csrf, "email": " ALICE@EXAMPLE.COM "},
-        headers={"Fly-Client-IP": "203.0.113.9"},
+        headers={"CF-Connecting-IP": "203.0.113.9"},
         follow_redirects=False,
     )
     assert found.status_code == 303
@@ -1073,7 +1072,7 @@ def test_recovery_email_lookup_is_exact_masked_and_audited_without_email(admin_a
     partial = client.post(
         "/admin/accounts/email",
         data={"csrf_token": csrf, "email": "alice@exa"},
-        headers={"Fly-Client-IP": "203.0.113.9"},
+        headers={"CF-Connecting-IP": "203.0.113.9"},
         follow_redirects=False,
     )
     assert partial.status_code == 303
@@ -2151,7 +2150,7 @@ def test_owner_delete_requires_login_csrf_and_live_account(admin_api):
     assert client.post(
         delete_url,
         data={"csrf_token": _csrf(page.text)},
-        headers={"Fly-Client-IP": "203.0.113.8"},
+        headers={"CF-Connecting-IP": "203.0.113.8"},
     ).status_code == 404
 
 
@@ -3325,3 +3324,40 @@ def test_coach_invite_cli_records_issuance_in_admin_audit(admin_api, capsys, cap
     assert audit.status_code == 200
     assert "<strong>Actor:</strong> cli" in audit.text
     assert code not in audit.text + caplog.text
+
+
+def test_owner_data_page_shows_chat_and_training_data_and_audits_each_open(admin_api):
+    """#880: the owner reads a Player's chat and ledger; every open is audited."""
+    client, db, now, _ = admin_api
+    account, _headers = _register_account(client, db, "data-player")
+    with db.open_ledger(account["ledger_id"]) as ledger:
+        ledger.add_chat_message("user", "ركبتي واجعاني <b>شوية</b>")
+        ledger.add_chat_message("assistant", "Rest the knee today.")
+
+    assert client.get(f"/admin/accounts/{account['account_id']}/data").status_code == 404
+    assert _login(client, now[0]).status_code == 303
+    detail = client.get(f"/admin/accounts/{account['account_id']}")
+    assert f'href="/admin/accounts/{account["account_id"]}/data"' in detail.text
+
+    page = client.get(f"/admin/accounts/{account['account_id']}/data")
+    assert page.status_code == 200
+    assert "ركبتي واجعاني &lt;b&gt;شوية&lt;/b&gt;" in page.text
+    assert "<b>شوية</b>" not in page.text
+    assert "Rest the knee today." in page.text
+    assert "<h2>Injuries</h2>" in page.text and "<h2>Training log</h2>" in page.text
+    client.get(f"/admin/accounts/{account['account_id']}/data")
+
+    rows = db.catalog_conn.execute(
+        "SELECT target_account_id FROM audit_log WHERE action = 'account_data_viewed'"
+    ).fetchall()
+    assert [row[0] for row in rows] == [account["account_id"], account["account_id"]]
+
+
+def test_owner_data_page_is_not_reachable_with_a_player_token(admin_api):
+    client, db, _now, _ = admin_api
+    account, headers = _register_account(client, db, "token-player")
+    response = client.get(f"/admin/accounts/{account['account_id']}/data", headers=headers)
+    assert response.status_code == 404
+    assert db.catalog_conn.execute(
+        "SELECT COUNT(*) FROM audit_log WHERE action = 'account_data_viewed'"
+    ).fetchone()[0] == 0

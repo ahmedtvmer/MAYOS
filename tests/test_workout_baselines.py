@@ -67,7 +67,7 @@ def api(tmp_path: Path, monkeypatch):
 
 
 def _register(client, username):
-    resp = client.post("/auth/register", json={"trainee_id": username, "password": "correct-horse-1"})
+    resp = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": username, "password": "correct-horse-1"})
     assert resp.status_code == 201, resp.text
     return {"Authorization": f"Bearer {resp.json()['access_token']}"}
 
@@ -642,7 +642,7 @@ def test_apply_suggested_deload_adds_note_to_open_coach_alert(
 ):
     client, db = api
     monkeypatch.setattr(assistant_graph, "llm", scripted_chat_model)
-    coach_response = client.post("/auth/register", json={"trainee_id": "deload-coach", "password": "correct-horse-1"})
+    coach_response = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "deload-coach", "password": "correct-horse-1"})
     coach_headers = {"Authorization": f"Bearer {coach_response.json()['access_token']}"}
     issued = coach_service.issue_coach_invite(db, "deload-coach", actor="cli")
     assert issued["ok"]

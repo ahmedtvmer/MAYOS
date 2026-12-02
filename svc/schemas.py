@@ -79,6 +79,9 @@ __all__ = [
     "AssignmentRedeemOut",
     "ChatMessageIn",
     "ChatMessageOut",
+    "AssistantFeedbackContextIn",
+    "AssistantFeedbackVoteIn",
+    "AssistantFeedbackReportIn",
     "CardioIn",
     "CardioOut",
     "CheckInIn",
@@ -233,6 +236,8 @@ class TraineeIn(BaseModel):
     coach_invite_code: str | None = None
     display_language: DisplayLanguage = "en"
     first_touch: FirstTouchIn | None = None
+    # Required true on /auth/register; ignored on /auth/login (#880).
+    accept_privacy_policy: bool = False
 
 
 class TokenOut(BaseModel):
@@ -325,6 +330,28 @@ class GoogleCompleteIn(BaseModel):
     display_language: DisplayLanguage = "en"
     id_token: str | None = None
     first_touch: FirstTouchIn | None = None
+    accept_privacy_policy: bool = False
+
+
+class AppleSignInIn(BaseModel):
+    """Apple identity token, the raw nonce the app hashed into the request, and
+    the name Apple shares only on the first authorization (#919)."""
+
+    id_token: str = Field(min_length=1, max_length=8192)
+    nonce: str = Field(min_length=16, max_length=256)
+    given_name: str | None = Field(default=None, max_length=80)
+
+
+class AppleCompleteIn(BaseModel):
+    """Completes a first Sign in with Apple with the token from that sign-in."""
+
+    signup_ticket: str
+    username: str
+    display_language: DisplayLanguage = "en"
+    id_token: str | None = Field(default=None, max_length=8192)
+    nonce: str | None = Field(default=None, max_length=256)
+    first_touch: FirstTouchIn | None = None
+    accept_privacy_policy: bool = False
 
 
 class GoogleLinkIn(BaseModel):
@@ -509,6 +536,52 @@ class CoachRosterAssistantOut(BaseModel):
     coach_ai_allowance: AiAllowanceOut | None = None
 
 
+FeedbackReason = Literal[
+    "wrong_information", "not_helpful", "didnt_understand", "unsafe_advice", "offensive"
+]
+
+
+class AssistantFeedbackContextIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    message_id: str = Field(min_length=1, max_length=80)
+    question_text: str = Field(min_length=1, max_length=10000)
+    reply_text: str = Field(min_length=1, max_length=20000)
+    language: Literal["en", "ar"]
+    route: str = Field(min_length=1, max_length=120)
+    model: str | None = Field(default=None, max_length=120)
+    prompt_version: str | None = Field(default=None, max_length=160)
+    redact_terms: list[str] = Field(default_factory=list, max_length=30)
+    signature: str = Field(min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$")
+
+
+class AssistantFeedbackVoteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    context: AssistantFeedbackContextIn | None = None
+    # A reply restored from server history carries its stored id without the
+    # signed context; the server re-derives the context from the ledger.
+    message_id: str | None = Field(default=None, max_length=80)
+    vote: Literal["up", "down"] | None
+    reasons: list[FeedbackReason] = Field(default_factory=list, max_length=5)
+    note: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def reasons_and_note_belong_to_down(self) -> "AssistantFeedbackVoteIn":
+        if self.vote != "down" and (self.reasons or self.note):
+            raise ValueError("Reasons and a note belong to a down vote.")
+        return self
+
+
+class AssistantFeedbackReportIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    context: AssistantFeedbackContextIn | None = None
+    message_id: str | None = Field(default=None, max_length=80)
+    reasons: list[FeedbackReason] = Field(min_length=1, max_length=5)
+    note: str | None = Field(default=None, max_length=500)
+
+
 #: Bounds for the coach assistant request (issue #45). The client holds the
 #: transcript in memory and sends it with every call; the server keeps nothing.
 COACH_QUESTION_MAX_CHARS = 1000
@@ -608,6 +681,15 @@ class AssignmentEndOut(BaseModel):
     ended_at: str
 
 
+class RankOut(BaseModel):
+    """One rank of the fixed ladder (#743)."""
+
+    id: str
+    name_en: str
+    name_ar: str
+    threshold: int
+
+
 class CoachRosterEntryOut(BaseModel):
     """One roster row: assignment identity plus the catalog-side urgency basis (ticket #118).
 
@@ -630,6 +712,9 @@ class CoachRosterEntryOut(BaseModel):
     pending_requests: int = 0
     last_workout_on: str | None = None
     program_name: str | None = None
+    rank: RankOut | None = None
+    weekly_streak: int | None = None
+    week_paused: bool | None = None
 
 
 class CoachAssignmentsOut(BaseModel):
@@ -1036,17 +1121,25 @@ class PasswordChangeIn(BaseModel):
 class AccountDeleteIn(BaseModel):
     """Confirmation for an in-app, irreversible account deletion (ADR 015/039).
 
-    Exactly one proof is accepted (#114): the account's password, or a fresh
-    Google ID token whose subject is linked to the caller.
+    Exactly one proof is accepted (#114): the account's password, a fresh
+    Google ID token, or a fresh Apple identity token (#919) whose subject is
+    linked to the caller. The Apple proof also carries its raw nonce and an
+    authorization code, used once to revoke the Apple token after deletion.
     """
 
     password: str | None = Field(default=None, min_length=1, max_length=128)
     google_id_token: str | None = Field(default=None, min_length=1, max_length=8192)
+    apple_id_token: str | None = Field(default=None, min_length=1, max_length=8192)
+    apple_nonce: str | None = Field(default=None, min_length=16, max_length=256)
+    apple_authorization_code: str | None = Field(default=None, min_length=1, max_length=1024)
 
     @model_validator(mode="after")
     def _exactly_one_proof(self) -> "AccountDeleteIn":
-        if (self.password is None) == (self.google_id_token is None):
-            raise ValueError("Provide either password or google_id_token.")
+        proofs = [self.password, self.google_id_token, self.apple_id_token]
+        if sum(proof is not None for proof in proofs) != 1:
+            raise ValueError("Provide exactly one of password, google_id_token or apple_id_token.")
+        if self.apple_id_token is not None and self.apple_nonce is None:
+            raise ValueError("An Apple proof needs its nonce.")
         return self
 
 
@@ -1179,6 +1272,29 @@ class NutritionAdherenceIn(BaseModel):
     entry_date: date | None = None
 
 
+class FoodRestrictionsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    allergies: list[Literal["milk", "eggs", "wheat_gluten", "peanuts", "tree_nuts",
+                            "fish", "shellfish", "sesame", "soy"]] = Field(default_factory=list, max_length=9)
+    dislikes: list[str] = Field(default_factory=list, max_length=200)
+    vegetarian: bool = False
+
+    @model_validator(mode="after")
+    def normalize_restrictions(self):
+        if any(not food_id or len(food_id) > 100 for food_id in self.dislikes):
+            raise ValueError("Each disliked food must have a Food library or Personal food id.")
+        self.allergies = list(dict.fromkeys(self.allergies))
+        self.dislikes = list(dict.fromkeys(self.dislikes))
+        return self
+
+
+class MealSetupIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    meal_count: Literal[3, 4, 5]
+    training_time: Literal["morning", "afternoon", "evening"]
+    restrictions: FoodRestrictionsIn
+
+
 class FoodLogAmountIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     quantity: float = Field(gt=0, le=10000, allow_inf_nan=False)
@@ -1236,6 +1352,13 @@ class CopyMealIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     meal_label: Literal["breakfast", "lunch", "dinner", "snack"]
     entry_date: date
+
+
+class LogPlannedMealIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    slot: str = Field(min_length=1, max_length=80)
+    entry_date: date
+    plan_version_id: int = Field(ge=1)
 
 
 class NutritionPaceIn(BaseModel):
@@ -1315,7 +1438,7 @@ class TrainingScheduleOut(BaseModel):
 
 
 class TrainingStatusOut(BaseModel):
-    """The player's Weekly streak and Checkpoint progress."""
+    """The player's Weekly streak, XP and rank, and Checkpoint progress."""
 
     weekly_streak: int
     week_start: str
@@ -1324,6 +1447,14 @@ class TrainingStatusOut(BaseModel):
     mayos_workouts: int
     next_checkpoint: int
     workouts_to_next: int
+    longest_streak: int = 0
+    this_week_done: bool = False
+    week_paused: bool = False
+    xp_total: int = 0
+    rank: RankOut
+    next_rank: RankOut | None = None
+    xp_into_rank: int = 0
+    xp_for_next_rank: int | None = None
 
 
 class TrainingScheduleUpdateIn(BaseModel):
@@ -1926,12 +2057,21 @@ class ProgramEditIn(BaseModel):
     exercises: list[ProgramEditExerciseIn] = Field(max_length=MAX_EXERCISES_PER_DAY + 1)
 
 
+class SuggestedSubstituteOut(SuggestedSubstitute):
+    """A suggested substitute plus read-time library labels; never stored (#803)."""
+
+    primary_muscle: str | None = None
+    equipment: str | None = None
+    image_path: str | None = None
+
+
 class ActiveProgramExerciseOut(PersistedProgramExerciseSchema):
     """A Player prescription plus read-time labels; never stored (#534)."""
 
     notes_are_technique: bool = Field(
         default=False, description="Notes equal the catalog technique; the logger card hides them"
     )
+    suggested_substitutes: list[SuggestedSubstituteOut] = Field(default_factory=list)
 
 
 class ActiveProgramDayOut(PersistedProgramDaySchema):
@@ -1989,12 +2129,13 @@ class PlayerProgramRequestIn(BaseModel):
 
 
 class ProgramRequestOut(BaseModel):
-    """A program request's pinned target and its current resolution state."""
+    """An Assignment request; Food swaps pin their Nutrition target in food_swap."""
 
     request_id: str
     assignment_id: str
     kind: str
-    program_version: int
+    program_version: int | None = None
+    food_swap: dict[str, Any] | None = None
     day_name: str | None = None
     week_order: int | None = Field(default=None, ge=1, le=MAX_PROGRAM_WEEKS)
     day_order: int | None = None
@@ -2216,6 +2357,28 @@ class AssistantPreferenceOut(BaseModel):
     text: str
     created_at: str
     updated_at: str
+
+
+class PlayerFactUpdateIn(BaseModel):
+    text: str = Field(min_length=1, max_length=200)
+
+
+class PlayerFactOut(BaseModel):
+    id: str
+    text: str
+    created_at: str
+    updated_at: str
+
+
+class PlayerToneIn(BaseModel):
+    """How the Player wants the assistant to talk (#899); None leaves that part to chat."""
+
+    dialect: Literal["egyptian", "msa", "franco", "english"] | None = None
+    register: Literal["street", "friendly", "formal"] | None = None
+
+
+class PlayerToneOut(PlayerToneIn):
+    pass
 
 
 class ChatMessageOut(BaseModel):

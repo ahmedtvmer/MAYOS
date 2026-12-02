@@ -91,6 +91,14 @@ Your training record is stored privately for your account and includes:
   retain deleted rows for up to 30 days.
 - Your **training schedule** and any schedule pauses.
 - Your **assistant chat** (your messages and the assistant's replies).
+- **Facts about you** that you confirmed in chat (for example your work
+  shifts). They are saved only after you say yes, and you can edit or delete
+  them in Settings. Deleting your chat history keeps them.
+- **How you talk in chat**: the language (Egyptian Arabic, formal Arabic,
+  Franco or English) and the tone (street-casual, friendly or formal) that
+  MAYOS learns from your chat messages so the assistant can talk the same way.
+  Only these fixed choices are saved, never your words. You can change or clear
+  them in Settings. Deleting your chat history keeps them.
 - **Offline workout drafts** held on your device until they sync.
 
 Nutrition data can reveal health information. This includes health-screening
@@ -116,6 +124,8 @@ holds no personal data.
   minutes, sent to your recovery email. This is not the only email we may send:
   product announcements may go to your verified contact address only while you
   have opted in, and you can withdraw consent in Settings at any time.
+- A **notice when this policy changes** how your data is used, sent once to
+  your verified recovery email.
 - A **notice to your coach** when you redeem their invite; it contains your
   username, and nothing about your training.
 - A **notice to your coach** when you ask them for a program change; it says
@@ -170,13 +180,18 @@ id, the player/coach role, the model, the purpose, input/output token counts
 and the estimated cost. These rows carry **no username and no contact details**
 and are kept after deletion for cost reconciliation.
 
-### Owner access
+### MAYOS access
 
-The owner can see account metadata — your username, account dates, capabilities,
-plan, masked recovery email, model usage, and the app build you last used —
-through an owner-only admin page.
-Recovery-email lookups and owner actions are audited. That page never shows your
-training content or chats.
+MAYOS can read all of your data through an admin-only page: your account
+details (username, account dates, capabilities, plan, masked recovery email,
+model usage and the app build you last used), your Training ledger (workouts,
+programs, Nutrition plans, food logs, injuries and health-screening answers)
+and your assistant chat. MAYOS uses this to improve the assistant, to check that
+its advice is safe, to fix errors and to support you. Only authorized MAYOS
+staff can open this page, and your data is never sold or used for advertising.
+Recovery-email lookups and admin actions are audited, and each time your data
+is opened, this is recorded in the audit log. You accept this when you create
+an account. Coaches still never see your assistant chat.
 
 ### Service logs
 
@@ -185,6 +200,20 @@ such as your IP address, the path and time of the request, and errors, and may
 include your username when something about your account is being debugged.
 Password-reset tokens are redacted from access logs. Logs are kept only as long
 as they are useful for operating and securing the service.
+
+### Error reporting (Sentry)
+
+Release builds of the apps and the service report crashes and errors to
+**Sentry** (held in Sentry's Europe region) so we can find and fix faults.
+Reports carry the error message and stack trace, the app or service release and
+platform, and breadcrumbs reduced to safe facts: screen names with any ids in
+the route replaced by a placeholder, and HTTP method, route template and status
+code. They never contain your chat text, onboarding answers, workout contents,
+program requests, or contact details. The account associated with a report is
+identified only by a **pseudonymous, one-way-hashed account id**; no username,
+recovery email or raw account id is attached, IP addresses are not stored, and
+screenshots, view hierarchies and session replays are disabled. Reports are
+kept for a limited period in Sentry and are used only to debug the service.
 
 ### Children
 
@@ -221,8 +250,9 @@ While the assignment is **active**, your coach sees:
   acknowledgement state and your roster-facing counts (new and acknowledged
   alerts, current streak, next follow-up date);
 - **program requests** you send, with their state.
-- Your **assistant chat is private**. A coach never sees your conversation with
-  the MAYOS assistant, and no coach-facing feature sends it anywhere.
+- Your **assistant chat is private from coaches**. A coach never sees your
+  conversation with the MAYOS assistant, and no coach-facing feature sends it
+  anywhere. Only MAYOS can read it (see MAYOS access).
 - **Ending the assignment** — by you or by your coach — cuts off access
   immediately, including to the history you accumulated before it ended.
 - Records that are part of *your* history stay with you: the check-ins your
@@ -238,16 +268,21 @@ DeepInfra by default, configured by the operator). When a hosted provider is
 configured, the following is sent to it:
 
 - **Assistant chat**: your message, the last 10 chat messages (excluding
-  session pointers), your preferred name if set, and your Assistant style and
-  custom instructions. If relevant, the assistant can retrieve saved Assistant
-  preferences and selected profile, training-history, active-program, or
-  body-weight trend details, Nutrition targets and adherence, or one recent
-  Food log day from your Player ledger and send those results to the hosted
-  model. A Food log lookup covers one day within the last 14 Player-local days,
-  including today, and can include Personal food names, amounts, meal labels,
-  logged times, nutrient values and daily totals. Health-screening answers are
-  not included. These facts are retrieved only when relevant; they are not
-  injected into every turn. It does **not**
+  session pointers), your preferred name if set, your Assistant style and
+  custom instructions, and a short **Player card** that MAYOS builds from your
+  Player ledger on every turn: your preferred name, age, sex, training age,
+  goals, equipment and training days; how you talk in chat; your active
+  injuries, Exercise clearances and Movement restrictions; your active program's
+  split and next day name, the date and day name of your last session, the
+  exercises you logged in the last 28 days, any training pause or deload; today's
+  Nutrition targets and Food log totals; and your saved Assistant preferences
+  and the facts about you that you confirmed in chat. If relevant, the assistant
+  can also retrieve more profile, training-history, active-program or body-weight
+  trend details, Nutrition targets and adherence, or one recent Food log day and
+  send those results to the hosted model. A Food log lookup covers one day within
+  the last 14 Player-local days, including today, and can include Personal food
+  names, amounts, meal labels, logged times, nutrient values and daily totals.
+  Health-screening answers are not included. It does **not**
   include your username, recovery email, your coach's name or contact details, your
   coach's private notes, or anything a coach wrote about you.
 - **Checkpoint review wording (when enabled)**: only the reduced training totals
@@ -285,6 +320,26 @@ requests. Please keep identifying details out of free-text fields.
 
 AI usage is metered per account and rate-limited, so a runaway client cannot
 consume unlimited model capacity.
+
+### Program import (Coaches)
+
+A Coach can import a Training program for a Player they are assigned to, by
+uploading a spreadsheet or text file (XLSX, CSV or TXT, up to 1 MB) or by
+pasting text.
+
+- The upload is read once to build an import review and is **not stored**.
+  Only the Training program draft the Coach checks and confirms is saved, as
+  part of that Player's program history.
+- A sheet in the **MAYOS template** is read by fixed rules; no part of it is
+  sent to a model.
+- Other sheets and pasted text are accepted **only when the operator has
+  enabled** free-form import. Then the sheet's cells (or the text) are sent to
+  the hosted model provider to translate them into a Training program, and
+  exercise names that don't match the Exercise library may be sent again for
+  suggestions. The request is attributed to the Coach's account in the model
+  usage records described above.
+- A sheet is whatever the Coach wrote. Coaches should keep names, contact
+  details and health information out of import files.
 
 ### Coach AI analysis (when enabled by the operator)
 
@@ -372,6 +427,33 @@ eligibility. Roster questions are stateless: no conversation transcript is
 stored, and the request is covered by the Coach's model-usage record described
 above.
 
+### Assistant reply feedback and reports
+
+When you vote (👍/👎) on or report an assistant reply, we store with your
+account, for each vote or report: the reply's message id and text, the
+question before it, the language and the time, the assistant route or intent
+that answered, the model and the prompt or graph version when available,
+your vote, the reason codes you chose (for example "Wrong information" or
+"Unsafe advice"), and an optional note you write, bounded in length. The
+feedback is not used to train anything automatically.
+
+A report — or a 👎 vote with a reason or a comment — notifies the owner
+through the owner's **Discord** webhook, carrying the reason, the language,
+the route, the exchange you rated (your message and the assistant's reply),
+and your comment when you wrote one, redacted so the post never includes your
+username, recovery email or account id — only a feedback id the owner can
+look up. Long messages are split across several Discord messages so nothing
+is silently cut. A 👎 without a reason or a comment stays a quiet vote. Votes
+also feed a weekly counts summary to the owner. Nobody else ever sees this
+data: a coach
+never sees their players' votes or reports, and there is no in-app review
+screen. Submissions are rate-limited. A report, with the exchange and comment
+it carries, is deleted from your account **90 days after it is delivered** to
+the owner. To keep a later report from showing a name you used before, we
+also keep your earlier preferred names, only for redaction, until no chat
+message old enough to contain them remains. Deleting your account removes the
+feedback and reports, and those names.
+
 ## How long we keep your data
 
 - **Live data is kept while your account exists**, and is deleted when you
@@ -401,6 +483,8 @@ above.
 - **Other people's history**: check-ins you wrote as a coach and programs you
   published stay in the players' own accounts (you appear as "Former coach"),
   because those records are part of their history.
+- **Assistant reply reports** are deleted 90 days after delivery to the owner
+  (see "Assistant reply feedback and reports").
 - **Service logs** are kept only as long as they remain useful for operations
   and security. Connection failures are buffered on your device; after a later
   authenticated request succeeds, the app attempts to upload them in a batch
@@ -415,11 +499,13 @@ above.
 
 You can delete your account yourself, without contacting anyone:
 
-- **In the app**: Settings → Profile → Delete account, then confirm with your
-  password.
+- **In the app**: Settings → Linked sign-in → Danger zone → Delete account,
+  then confirm with your password.
 - **On the web**: open [`/account/delete-request`](/account/delete-request) on
   this site, enter your username and password, tick the confirmation box, and
-  submit. The same password check applies as in the app.
+  submit. The same password check applies as in the app. You can reach this
+  form without having the app installed: our public website links it from
+  its **Delete account** page.
 
 Deletion is immediate and irreversible. We never tell you whether a given
 username exists: an unknown username, a wrong password, and a password-less

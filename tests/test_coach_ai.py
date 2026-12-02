@@ -123,7 +123,7 @@ def stub_weight_history(monkeypatch):
 
 
 def _register(client, username, password="correct-horse-1"):
-    resp = client.post("/auth/register", json={"trainee_id": username, "password": password})
+    resp = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": username, "password": password})
     assert resp.status_code == 201, resp.text
     return resp.json()
 
@@ -140,7 +140,7 @@ def _account_id(db, username):
 
 def test_prompt_version_hash_is_bound_to_name_aware_context():
     assert coach_ai.prompt_version_hash() == (
-        "348cadd152c5a3773ac37aafc0eec002f2c84e04efbdd81bad2c81968060ef6c"
+        "e89a3bbd0a93819b42d03912df30dbc446ac85c1e3a66dc4f904de9291f4bac1"
     )
 
 
@@ -1919,7 +1919,13 @@ def test_empty_model_reply_returns_the_standard_fallback(api, monkeypatch, tmp_p
     assert response.status_code == 200, response.text
     assert response.headers["content-type"].startswith("text/event-stream")
     frames = _sse_frames(response)
-    assert frames[-1] == ("message", {"done": True, "answer": EMPTY_RESPONSE_FALLBACK})
+    assert frames[-1][0] == "message"
+    done = frames[-1][1]
+    assert done["done"] is True
+    assert done["answer"] == EMPTY_RESPONSE_FALLBACK
+    feedback_context = done["feedback_context"]
+    assert feedback_context["reply_text"] == done["answer"]
+    assert feedback_context["route"] == "coach_assistant"
     assert any(frame == ("message", {"token": EMPTY_RESPONSE_FALLBACK}) for frame in frames)
 
 

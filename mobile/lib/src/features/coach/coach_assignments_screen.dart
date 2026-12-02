@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../player/xp/xp_widgets.dart';
 
 import '../../core/api_client.dart';
 import '../../core/refetch_on_reconnect.dart';
@@ -171,6 +172,7 @@ class _CoachAssignmentsScreenState extends ConsumerState<CoachAssignmentsScreen>
           MayosButton(
             label: copy.revoke,
             expand: false,
+            destructive: true,
             onPressed: () => Navigator.of(context).pop(true),
           ),
         ],
@@ -222,6 +224,7 @@ class _CoachAssignmentsScreenState extends ConsumerState<CoachAssignmentsScreen>
           MayosButton(
             label: copy.disableCoaching,
             expand: false,
+            destructive: true,
             onPressed: () => Navigator.of(context).pop(true),
           ),
         ],
@@ -393,6 +396,11 @@ class _CoachAssignmentsScreenState extends ConsumerState<CoachAssignmentsScreen>
                     style: MayosTypography.of(context).caption
                         .copyWith(color: c.textSecondary),
                   ),
+                  // The player's rank and Weekly streak, read-only (#796).
+                  if (entry.rank != null || entry.weeklyStreak != null) ...<Widget>[
+                    const SizedBox(height: MayosSpacing.xs),
+                    CoachRankChips(entry: entry),
+                  ],
                   if (chips.isNotEmpty) ...<Widget>[
                     const SizedBox(height: MayosSpacing.xs),
                     Wrap(
@@ -408,7 +416,9 @@ class _CoachAssignmentsScreenState extends ConsumerState<CoachAssignmentsScreen>
                 children: <Widget>[
                   MayosButton(
                     label: actionLabel,
+                    icon: Icons.person_remove_outlined,
                     variant: MayosButtonVariant.tertiary,
+                    destructive: true,
                     expand: false,
                     onPressed: busy ? null : () => _revoke(entry),
                   ),
@@ -589,13 +599,23 @@ class _CoachAssignmentsScreenState extends ConsumerState<CoachAssignmentsScreen>
               _followUpUrgency(context, entry),
               Text(coachCopyOf(context).rosterNextFollowUp(entry.nextFollowUpOn)),
             ],
-            subtitle: Text(
-              coachCopyOf(context).rosterSubtitle(
-                lastWorkout: entry.lastWorkoutOn,
-                program: entry.programName,
-              ),
-              style: MayosTypography.of(context).caption
-                  .copyWith(color: colors.textSecondary),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  coachCopyOf(context).rosterSubtitle(
+                    lastWorkout: entry.lastWorkoutOn,
+                    program: entry.programName,
+                  ),
+                  style: MayosTypography.of(context).caption
+                      .copyWith(color: colors.textSecondary),
+                ),
+                if (entry.rank != null || entry.weeklyStreak != null) ...<Widget>[
+                  const SizedBox(height: MayosSpacing.xxs),
+                  CoachRankChips(entry: entry),
+                ],
+              ],
             ),
             onTap: () => context.go(
               coachAssignmentLocation(entry.assignmentId),
@@ -604,16 +624,22 @@ class _CoachAssignmentsScreenState extends ConsumerState<CoachAssignmentsScreen>
             actions: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                MayosButton(
-                  key: Key('roster_revoke_${entry.assignmentId}'),
-                  label: _busyAssignmentId == entry.assignmentId
-                      ? coachCopyOf(context).revoking
-                      : coachCopyOf(context).revoke,
-                  variant: MayosButtonVariant.tertiary,
-                  expand: false,
-                  onPressed: _busyAssignmentId == entry.assignmentId
-                      ? null
-                      : () => _revoke(entry),
+                // Flexible: on a narrow phone the label truncates instead of
+                // pushing the chevron past the card edge.
+                Flexible(
+                  child: MayosButton(
+                    key: Key('roster_revoke_${entry.assignmentId}'),
+                    label: _busyAssignmentId == entry.assignmentId
+                        ? coachCopyOf(context).revoking
+                        : coachCopyOf(context).revoke,
+                    icon: Icons.person_remove_outlined,
+                    variant: MayosButtonVariant.tertiary,
+                    destructive: true,
+                    expand: false,
+                    onPressed: _busyAssignmentId == entry.assignmentId
+                        ? null
+                        : () => _revoke(entry),
+                  ),
                 ),
                 Icon(
                   Icons.chevron_right,
@@ -684,6 +710,7 @@ class _CoachAssignmentsScreenState extends ConsumerState<CoachAssignmentsScreen>
           label: coachCopyOf(context).disableCoaching,
           icon: Icons.logout,
           variant: MayosButtonVariant.secondary,
+          destructive: true,
           loading: _disabling,
           onPressed: _disabling ? null : _disable,
         ),

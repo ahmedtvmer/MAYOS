@@ -3,10 +3,12 @@ import json
 import sqlite3
 import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
 from core.injuries import body_area_in_text, is_none_answer
+from core.legacy_muscle_labels import replace_legacy_back_muscle
 from agent.prompts import DEFAULT_ASSISTANT_STYLE
 from agent.program_weeks import default_week_name
 from utils.logger import MayosLogger
@@ -18,11 +20,36 @@ from utils.equipment_access import (
 logger = MayosLogger().get_logger(__name__)
 
 # Current target schema version for all user ledgers
-CURRENT_LEDGER_SCHEMA_VERSION: int = 57
+CURRENT_LEDGER_SCHEMA_VERSION: int = 68
 
+MEAL_SETUP_DDL: tuple[str, ...] = (
+    "CREATE TABLE IF NOT EXISTS meal_setup ("
+    " id INTEGER PRIMARY KEY CHECK(id=1),"
+    " meal_count INTEGER NOT NULL CHECK(meal_count IN (3,4,5)),"
+    " training_time TEXT NOT NULL CHECK(training_time IN ('morning','afternoon','evening')),"
+    " restrictions_json TEXT NOT NULL)",
+)
 CHAT_HISTORY_FTS_DDL: tuple[str, ...] = (
     "CREATE VIRTUAL TABLE IF NOT EXISTS chat_history_fts USING fts5("
     "message_id UNINDEXED, search_text, tokenize='unicode61 remove_diacritics 2')",
+)
+#: Full current shape of ``chat_history`` (issue #748). Migrations that touch
+#: the table must not assume it exists: ledgers provisioned before chat search
+#: create it lazily with the baseline schema.
+CHAT_HISTORY_DDL: str = (
+    "CREATE TABLE IF NOT EXISTS chat_history ("
+    " id TEXT PRIMARY KEY,"
+    " role TEXT CHECK(role IN ('user', 'assistant', 'system')) NOT NULL,"
+    " content TEXT NOT NULL,"
+    " created_at TEXT NOT NULL,"
+    " reply_language TEXT,"
+    " assistant_route TEXT,"
+    " assistant_model TEXT,"
+    " assistant_prompt_version TEXT)"
+)
+CHAT_HISTORY_LEDGER_DDL: tuple[str, ...] = (
+    CHAT_HISTORY_DDL,
+    "CREATE INDEX IF NOT EXISTS idx_chat_created ON chat_history(created_at)",
 )
 
 PERSONAL_FOODS_DDL: tuple[str, ...] = (
@@ -93,6 +120,34 @@ ASSISTANT_PREFERENCES_DDL: tuple[str, ...] = (
     " id TEXT PRIMARY KEY CHECK (id = 'forget'),"
     " preference_id TEXT NOT NULL,"
     " created_at TEXT NOT NULL"
+    ")",
+)
+
+# Lasting facts the Player confirmed in chat; shown in the Player card (#899).
+PLAYER_FACTS_DDL: tuple[str, ...] = (
+    "CREATE TABLE IF NOT EXISTS player_facts ("
+    " id TEXT PRIMARY KEY,"
+    " text TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 200),"
+    " created_at TEXT NOT NULL,"
+    " updated_at TEXT NOT NULL"
+    ")",
+    "CREATE INDEX IF NOT EXISTS idx_player_facts_created ON player_facts(created_at, id)",
+    "CREATE TABLE IF NOT EXISTS player_fact_pending ("
+    " id INTEGER PRIMARY KEY CHECK (id = 1),"
+    " offer_id TEXT NOT NULL,"
+    " text TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 200),"
+    " shown INTEGER NOT NULL DEFAULT 0 CHECK (shown IN (0, 1)),"
+    " created_at TEXT NOT NULL"
+    ")",
+    # How the Player talks (fixed choices only), learned from chat or set in Settings.
+    "CREATE TABLE IF NOT EXISTS player_tone ("
+    " id INTEGER PRIMARY KEY CHECK (id = 1),"
+    " dialect TEXT CHECK (dialect IN ('egyptian', 'msa', 'franco', 'english')),"
+    " register TEXT CHECK (register IN ('street', 'friendly', 'formal')),"
+    " dialect_candidate TEXT, dialect_count INTEGER NOT NULL DEFAULT 0,"
+    " register_candidate TEXT, register_count INTEGER NOT NULL DEFAULT 0,"
+    " quiet_count INTEGER NOT NULL DEFAULT 0,"
+    " updated_at TEXT NOT NULL"
     ")",
 )
 
@@ -1272,7 +1327,7 @@ def _migrate_v54_to_v55(conn: sqlite3.Connection) -> None:
 
 
 def _migrate_v55_to_v56(conn: sqlite3.Connection) -> None:
-    """Keeps the v56 slot available for the concurrently landing ledger change."""
+    """An empty slot: the meal setup change it was reserved for landed after chat search, as v59."""
 
 
 def _migrate_v56_to_v57(conn: sqlite3.Connection) -> None:
@@ -1293,6 +1348,199 @@ def _migrate_v56_to_v57(conn: sqlite3.Connection) -> None:
             if (search_text := _chat_search_text(row[1], row[2])) is not None
         ],
     )
+
+
+@dataclass(frozen=True)
+class _JsonMigrationTarget:
+    table: str
+    column: str
+    where: str = ""
+    params: tuple = ()
+    string_list: bool = False
+
+
+def _migrate_legacy_muscle_json(
+    conn: sqlite3.Connection, target: _JsonMigrationTarget
+) -> None:
+    if not _ledger_table_exists(conn, target.table):
+        return
+    columns = {row[1] for row in conn.execute(f"PRAGMA table_info({target.table})")}
+    if target.column not in columns:
+        return
+    suffix = f" WHERE {target.where}" if target.where else ""
+    rows = conn.execute(
+        f"SELECT rowid, {target.column} FROM {target.table}{suffix}", target.params
+    ).fetchall()
+    for rowid, raw_json in rows:
+        if raw_json is None:
+            continue
+        stored_value = json.loads(raw_json)
+        migrated_value, has_changes = replace_legacy_back_muscle(
+            stored_value, string_list=target.string_list
+        )
+        if has_changes:
+            conn.execute(
+                f"UPDATE {target.table} SET {target.column} = ? WHERE rowid = ?",
+                (json.dumps(migrated_value, ensure_ascii=False, separators=(",", ":")), rowid),
+            )
+
+
+def _migrate_v57_to_v58(conn: sqlite3.Connection) -> None:
+    """Splits the old combined region; ambiguous saved values move to lats."""
+    for target in (
+        _JsonMigrationTarget("user_profile", "weak_points_json"),
+        _JsonMigrationTarget("volume_reviews", "payload_json"),
+        _JsonMigrationTarget("training_programs", "program_rationale_json"),
+        _JsonMigrationTarget("program_drafts", "draft_json"),
+        _JsonMigrationTarget(
+            "assistant_goal_weak_point_pending", "muscles_json",
+            "kind != 'movement_restriction'", string_list=True,
+        ),
+        _JsonMigrationTarget(
+            "intake_answers", "value", "field = ?", ("weak_points",)
+        ),
+    ):
+        _migrate_legacy_muscle_json(conn, target)
+    if _ledger_table_exists(conn, "program_days"):
+        conn.execute(
+            "UPDATE program_days SET day_name = 'Chest, Lats & Traps' "
+            "WHERE lower(trim(day_name)) IN ('chest & back', 'chest and back')"
+        )
+
+
+def _migrate_v58_to_v59(conn: sqlite3.Connection) -> None:
+    for statement in MEAL_SETUP_DDL:
+        conn.execute(statement)
+
+
+def _migrate_v59_to_v60(conn: sqlite3.Connection) -> None:
+    if _ledger_table_exists(conn, "nutrition_plan_versions"):
+        columns = {column[1] for column in conn.execute("PRAGMA table_info(nutrition_plan_versions)")}
+        if "meals_json" not in columns:
+            conn.execute("ALTER TABLE nutrition_plan_versions ADD COLUMN meals_json TEXT")
+
+
+def _migrate_v60_to_v61(conn: sqlite3.Connection) -> None:
+    from database.ledger.nutrition_drafts import NUTRITION_DRAFTS_DDL
+
+    conn.execute(NUTRITION_DRAFTS_DDL)
+
+
+def _migrate_v61_to_v62(conn: sqlite3.Connection) -> None:
+    from database.ledger.nutrition import NUTRITION_MEAL_GENERATION_CACHE_DDL
+
+    conn.execute(NUTRITION_MEAL_GENERATION_CACHE_DDL)
+
+
+def _migrate_v62_to_v63(conn: sqlite3.Connection) -> None:
+    """Adds assistant reply feedback storage (issue #748).
+
+    Ledgers may predate ``chat_history`` entirely (it is provisioned with the
+    baseline schema), so the table is created when missing and only altered
+    when it already exists — the same absent-table tolerance as v56's FTS
+    migration.
+    """
+    from database.ledger.assistant_feedback import ASSISTANT_FEEDBACK_DDL
+
+    for statement in CHAT_HISTORY_LEDGER_DDL:
+        conn.execute(statement)
+    columns = {
+        str(row[1]) for row in conn.execute("PRAGMA table_info(chat_history)").fetchall()
+    }
+    for column, declaration in (
+        ("reply_language", "TEXT"),
+        ("assistant_route", "TEXT"),
+        ("assistant_model", "TEXT"),
+        ("assistant_prompt_version", "TEXT"),
+    ):
+        if column not in columns:
+            conn.execute(f"ALTER TABLE chat_history ADD COLUMN {column} {declaration}")
+    for statement in ASSISTANT_FEEDBACK_DDL:
+        conn.execute(statement)
+
+
+def _migrate_v63_to_v64(conn: sqlite3.Connection) -> None:
+    """Stores the Player's planned-meal switch (issue #737)."""
+    from database.ledger.nutrition import NUTRITION_MEAL_PREFERENCE_DDL
+
+    conn.execute(NUTRITION_MEAL_PREFERENCE_DDL)
+    if not _ledger_table_exists(conn, "nutrition_plan_versions"):
+        return
+    for row in conn.execute(
+        "SELECT meals_json FROM nutrition_plan_versions "
+        "WHERE author='Player' AND meals_json IS NOT NULL ORDER BY id DESC"
+    ):
+        payload = json.loads(row[0])
+        enabled = payload.get("enabled")
+        if isinstance(enabled, bool):
+            conn.execute(
+                "INSERT OR IGNORE INTO nutrition_meal_preference(id,enabled,updated_at) VALUES(1,?,?)",
+                (int(enabled), datetime.now(UTC).isoformat(timespec="microseconds")),
+            )
+            break
+
+
+def _migrate_v64_to_v65(conn: sqlite3.Connection) -> None:
+    """Adds Discord delivery state for 👎 feedback rows (issue #764).
+
+    The v64 ledger is guaranteed to have the feedback table (v62→v63 created
+    it), but the columns are added only when missing, mirroring the tolerant
+    pattern above.
+    """
+    from database.ledger.assistant_feedback import ASSISTANT_FEEDBACK_DDL
+
+    for statement in ASSISTANT_FEEDBACK_DDL:
+        conn.execute(statement)
+    columns = {
+        str(row[1]) for row in conn.execute("PRAGMA table_info(assistant_reply_feedback)")
+    }
+    for column, declaration in (
+        ("vote_notified_at", "TEXT"),
+        ("vote_redact_terms_json", "TEXT"),
+        ("delivery_claimed_at", "TEXT"),
+    ):
+        if column not in columns:
+            conn.execute(f"ALTER TABLE assistant_reply_feedback ADD COLUMN {column} {declaration}")
+    # Pre-existing 👎 feedback was given under a policy that shared only
+    # reports with the owner (policy 1.13), so it must never be sent
+    # retroactively once the upgrade makes 👎 sends possible: stamp every old
+    # row as already notified. Rows created after the migration behave as
+    # designed (issue #764).
+    conn.execute(
+        "UPDATE assistant_reply_feedback SET vote_notified_at = ? "
+        "WHERE vote_notified_at IS NULL",
+        (datetime.now(UTC).isoformat(),),
+    )
+
+
+def _migrate_v65_to_v66(conn: sqlite3.Connection) -> None:
+    """Adds XP awards and processed-session marks (issues #743, #795).
+
+    The tables start empty: existing workouts are awarded lazily on the next
+    read or commit, because excluding imported history needs the catalog's
+    import record, which a ledger migration cannot read.
+    """
+    from database.ledger.xp import XP_DDL
+
+    for statement in XP_DDL:
+        conn.execute(statement)
+
+
+def _migrate_v66_to_v67(conn: sqlite3.Connection) -> None:
+    """Adds past preferred names for report redaction (issue #838).
+
+    Starts empty: names replaced before this version were never recorded.
+    """
+    from database.ledger.assistant_feedback import PREFERRED_NAME_HISTORY_DDL
+
+    for statement in PREFERRED_NAME_HISTORY_DDL:
+        conn.execute(statement)
+
+
+def _migrate_v67_to_v68(conn: sqlite3.Connection) -> None:
+    """Adds confirmed Player facts and the one pending fact offer (#899). Starts empty."""
+    for statement in PLAYER_FACTS_DDL:
+        conn.execute(statement)
 
 
 def get_ledger_schema_version(conn: sqlite3.Connection) -> int:
@@ -1448,6 +1696,17 @@ MIGRATION_REGISTRY: dict[int, MigrationCallable] = {
     54: _migrate_v54_to_v55,
     55: _migrate_v55_to_v56,
     56: _migrate_v56_to_v57,
+    57: _migrate_v57_to_v58,
+    58: _migrate_v58_to_v59,
+    59: _migrate_v59_to_v60,
+    60: _migrate_v60_to_v61,
+    61: _migrate_v61_to_v62,
+    62: _migrate_v62_to_v63,
+    63: _migrate_v63_to_v64,
+    64: _migrate_v64_to_v65,
+    65: _migrate_v65_to_v66,
+    66: _migrate_v66_to_v67,
+    67: _migrate_v67_to_v68,
 }
 
 

@@ -7,6 +7,8 @@ from typing import Any, Callable
 
 from dotenv import load_dotenv
 
+from database.ledger import push as ledger_push
+
 from core.effort import min_rir_from_rpe
 from core.movement_restrictions import restriction_for_candidate
 from agent.program_blueprints import (
@@ -33,7 +35,6 @@ from agent.program_blueprints import (
     resolve_sets_family,
     slot_working_sets,
     target_rpe_for_experience,
-    test_set_rir_for_experience,
     warmup_sets_for_load_class,
 )
 from agent.program_rules import (
@@ -47,9 +48,11 @@ from agent.program_rules import (
     resolve_split,
 )
 from agent.program_cardio import CoachCardioOptions, apply_program_cardio
+from agent.program_order import order_program_exercises
 from agent.focus_muscles import (
     FOCUS_EXTRA_TABLE, FOCUS_MUSCLE_SLOTS, FOCUS_MULTIPLIER, FOCUS_REGION_POLICY,
 )
+from core.muscle_volume import main_group_for_focus
 from agent.program_rationale import (
     SELECTION_ALREADY_USED_TODAY,
     SELECTION_EQUIPMENT_ACCESS_STAPLE,
@@ -63,8 +66,10 @@ from agent.program_rationale import (
     POSITION_AFTER_FOCUS_EXTRA,
     SETS_FOCUS_MULTIPLIER,
     FOCUS_UNAVAILABLE,
+    FOCUS_ALREADY_AT_TARGET,
     FOCUS_LIGHTEST_TRAINING_DAY,
     FOCUS_NEW_WEEKLY_EXPOSURE,
+    focus_already_at_target_messages,
     SPLIT_COACH_PICK,
     SPLIT_FREQUENCY_DEFAULT,
     SPLIT_LIFTER_REQUEST,
@@ -89,7 +94,7 @@ from utils.logger import MayosLogger
 load_dotenv()
 logger = MayosLogger().get_logger("program_generator")
 
-PROGRAM_DESIGN_VERSION = 4
+PROGRAM_DESIGN_VERSION = 5
 
 MECHANIC_CUES = {
     "compound_press": "Control the 2-3s eccentric, pause briefly at full stretch, drive without locking out aggressively.",
@@ -326,10 +331,11 @@ class ExercisePrescription:
 class _FocusDosePlan:
     focus: dict[str, str]
     candidate_policy: dict[str, Any]
-    muscle_slots: set[str]
-    baseline: int
-    target: int
+    target_group: str
+    baseline: float
+    target: float
     baseline_exercises: dict[int, tuple[Any, ...]]
+    exercise_credits: dict[str, dict[str, dict[str, Any]]]
     context: DayGenerationContext
     day_families: dict[int, str]
 
@@ -338,7 +344,7 @@ class _FocusDosePlan:
 class _FocusExtraPlacement:
     plan: _FocusDosePlan
     slot_key: str
-    actual_weekly_sets: int
+    actual_weekly_sets: float
     day_choice: dict[str, Any]
 
 
@@ -398,16 +404,11 @@ def _build_program_exercise(
 def _generated_set_groups(prescription: ExercisePrescription) -> list[ProgramSetGroupSchema]:
     rep_min, rep_max = apply_rep_preference(prescription.spec.reps, prescription.rep_preference)
     working_rir = 10 - target_rpe_for_experience(prescription.spec, prescription.experience_level)
-    # One set uses working effort; two or more include one calibration set.
-    counts_and_rir = [(prescription.working_sets, working_rir)]
-    if prescription.working_sets > 1:
-        counts_and_rir = [
-            (1, test_set_rir_for_experience(prescription.experience_level)),
-            (prescription.working_sets - 1, working_rir),
-        ]
+    # One row of working sets; no Test set (#823, ADR 102 amendment).
     return [
-        ProgramSetGroupSchema(sets=count, reps_min=rep_min, reps_max=rep_max, target_rir=rir)
-        for count, rir in counts_and_rir
+        ProgramSetGroupSchema(
+            sets=prescription.working_sets, reps_min=rep_min, reps_max=rep_max, target_rir=working_rir
+        )
     ]
 
 
@@ -885,6 +886,7 @@ def generate_program_pipeline(
     published_by_coach_account_id: str | None = None,
     *,
     ledger: Any,
+    push_intent: ledger_push.PushIntent | None = None,
 ) -> tuple[GeneratedProgramSchema, str]:
     """Generates and persists a new active Program version."""
     profile = _generation_profile(ledger)
@@ -903,11 +905,20 @@ def generate_program_pipeline(
     persisted_program = program.model_dump()
     if published_by_coach_account_id is None:
         persisted_program["design_version"] = PROGRAM_DESIGN_VERSION
-    ledger.save_training_program(
-        persisted_program,
-        published_by_coach_account_id=published_by_coach_account_id,
-        starting_position=None,
-    )
+    if push_intent is None:
+        ledger.save_training_program(
+            persisted_program,
+            published_by_coach_account_id=published_by_coach_account_id,
+            starting_position=None,
+        )
+    else:
+        with ledger.ledger_transaction(immediate=True):
+            ledger.save_training_program(
+                persisted_program,
+                published_by_coach_account_id=published_by_coach_account_id,
+                starting_position=None,
+            )
+            ledger.record_push_intent(push_intent)
     return program, markdown
 
 
@@ -983,9 +994,51 @@ def _build_program(
             day_rationale["skipped"] = exercise_reasons["skipped"]
         if exercise_reasons.get("cardio_restriction"):
             day_rationale["cardio_restriction"] = exercise_reasons["cardio_restriction"]
-    day_families = {day.day_order: day.family for day in split_plan.days}
+    day_families = {
+        day.day_order: day.family or day.warmup_family for day in split_plan.days
+    }
+    _order_generated_program(program, day_families, profile)
     _apply_focus_muscles(program, focus_muscles, profile, ledger, day_families)
+    if focus_muscles:
+        _order_generated_program(program, day_families, profile)
     return program, render_program_markdown(program)
+
+
+def _order_generated_program(program, day_families, profile):
+    experience_level = experience_level_for_training_age(profile.get("training_age_years", 0.0))
+    rationale_days = {
+        day["day_order"]: day for day in program.program_rationale["days"]
+    }
+    for day in program.days:
+        rationale_day = rationale_days[day.day_order]
+        exercise_reasons = rationale_day["exercises"]
+        if not exercise_reasons:
+            continue
+        reasons_by_id = {
+            reason.get("exercise_id"): reason for reason in exercise_reasons
+        }
+        exercise_ids = [exercise.exercise_id for exercise in day.exercises]
+        if (
+            len(reasons_by_id) != len(exercise_reasons)
+            or len(set(exercise_ids)) != len(exercise_ids)
+            or set(reasons_by_id) != set(exercise_ids)
+        ):
+            raise ValueError("Generated exercise rationales must align with exercises.")
+        ordered = order_program_exercises(
+            day.exercises,
+            [reasons_by_id[exercise_id]["rationale"] for exercise_id in exercise_ids],
+            day_family=day_families.get(day.day_order),
+            experience_level=experience_level,
+        )
+        day.exercises = [entry.exercise for entry in ordered]
+        rationale_day["exercises"] = [
+            {
+                **reasons_by_id[entry.exercise.exercise_id],
+                "position": index,
+                "rationale": entry.rationale,
+            }
+            for index, entry in enumerate(ordered, start=1)
+        ]
 
 
 def _apply_focus_muscles(program, focus_muscles, profile, ledger, day_families):
@@ -1006,34 +1059,65 @@ def _apply_focus_muscles(program, focus_muscles, profile, ledger, day_families):
     for focus in focus_muscles:
         muscle = focus["muscle"]
         focus_policy = FOCUS_EXTRA_TABLE[muscle]
-        muscle_slots = FOCUS_MUSCLE_SLOTS[muscle]
-        baseline = _focus_baseline_sets(muscle_slots, baseline_exercises)
+        target_group = main_group_for_focus(muscle) or muscle
+        baseline_slots = {
+            str(exercise.exercise_id): exercise.slot_key
+            for exercises in baseline_exercises.values()
+            for exercise in exercises
+        }
+        exercise_credits = _focus_placement_credits(ledger, baseline_slots)
+        baseline = _focus_baseline_sets(target_group, baseline_exercises, exercise_credits)
         target = _focus_target_weekly_sets(baseline)
         plan = _FocusDosePlan(
-            focus, focus_policy, muscle_slots, baseline, target, baseline_exercises,
-            context, day_families,
+            focus, focus_policy, target_group, baseline, target,
+            baseline_exercises, exercise_credits, context, day_families,
         )
-        focus_reason = _insert_focus_extras(program, plan, ledger)
+        focus_reason = _insert_focus_extras(program, plan, ledger, focus_reasons)
         focus_reasons.append(focus_reason)
+    _recompute_focus_actual_weekly_sets(program, focus_reasons, ledger)
     _recompute_focus_positions(program, focus_reasons)
     program.program_rationale["focus_muscles"] = focus_reasons
 
 
-def _focus_baseline_sets(muscle_slots, baseline_exercises):
+def _focus_baseline_sets(target_group, baseline_exercises, exercise_credits):
     return sum(
-        exercise.working_sets
+        exercise.working_sets * float(
+            exercise_credits.get(str(exercise.exercise_id), {}).get(
+                target_group, {}
+            ).get("credit", 0)
+        )
         for exercises in baseline_exercises.values()
         for exercise in exercises
-        if exercise.slot_key in muscle_slots
     )
 
 
-def _insert_focus_extras(program, plan, ledger):
+def _focus_placement_credits(ledger, exercise_slots):
+    credits = ledger.volume_review_exercise_credits(list(exercise_slots))
+    # These Focus choices use their established slots without joining aggregate volume.
+    for exercise_id, slot in exercise_slots.items():
+        for muscle in ("forearms", "adductors"):
+            if slot in FOCUS_MUSCLE_SLOTS[muscle]:
+                credits.setdefault(exercise_id, {})[muscle] = {"credit": 1.0}
+    return credits
+
+
+def _current_focus_weekly_sets(program, plan, ledger):
+    current_exercises = _current_focus_exercises(program)
+    exercise_slots = {
+        str(exercise.exercise_id): exercise.slot_key
+        for exercises in current_exercises.values()
+        for exercise in exercises
+    }
+    plan.exercise_credits.update(_focus_placement_credits(ledger, exercise_slots))
+    return _focus_baseline_sets(plan.target_group, current_exercises, plan.exercise_credits)
+
+
+def _insert_focus_extras(program, plan, ledger, previous_focus_reasons):
     muscle, source = plan.focus["muscle"], plan.focus.get("source", "named")
     focus_reason = {"muscle": muscle, "source": source, "status": "added", "extra_exercise_ids": []}
     focus_reason["extras"] = []
     opened_days = set()
-    actual = plan.baseline
+    actual = _current_focus_weekly_sets(program, plan, ledger)
     day_choices = []
     while actual < plan.target:
         addition = _insert_next_focus_extra(program, plan, opened_days, ledger)
@@ -1044,7 +1128,9 @@ def _insert_focus_extras(program, plan, ledger):
             )
             break
         target_day, new_exercise, day_choice = addition
-        actual += new_exercise.working_sets
+        if not focus_reason["extras"]:
+            focus_reason["exercise_id"] = new_exercise.exercise_id
+            focus_reason["day_order"] = target_day.day_order
         focus_reason["extra_exercise_ids"].append(new_exercise.exercise_id)
         day_choices.append(day_choice)
         focus_reason["extras"].append({
@@ -1053,18 +1139,60 @@ def _insert_focus_extras(program, plan, ledger):
             "day_choice_reason": day_choice,
         })
         opened_days.add(target_day.day_order)
+        actual = _current_focus_weekly_sets(program, plan, ledger)
     if not focus_reason["extra_exercise_ids"]:
-        focus_reason["status"] = "unavailable"
         focus_reason.pop("extra_exercise_ids")
         focus_reason.pop("extras")
-        focus_reason["reason"] = focus_reason.pop("reason", _focus_unavailable_reason(
-            muscle, plan.context.equipment_access, plan.target - actual,
-            _focus_restriction_reason(plan.candidate_policy, plan.context, ledger),
-        ))
+        if actual >= plan.target:
+            covering = _covering_focus_exercise(plan, previous_focus_reasons)
+            focus_reason["status"] = "covered"
+            focus_reason["reason"] = _focus_already_at_target_reason(plan, actual, covering)
+            if covering:
+                focus_reason.update(covering)
+        else:
+            focus_reason["status"] = "unavailable"
+            if "reason" not in focus_reason:
+                focus_reason["reason"] = _focus_unavailable_reason(
+                    muscle, plan.context.equipment_access, plan.target - actual,
+                    _focus_restriction_reason(plan.candidate_policy, plan.context, ledger),
+                )
     _record_focus_actual(program, focus_reason, actual)
     if day_choices:
         focus_reason["day_choice_reason"] = day_choices[0]
     return focus_reason
+
+
+def _covering_focus_exercise(plan, previous_focus_reasons):
+    for previous in reversed(previous_focus_reasons):
+        if (main_group_for_focus(previous["muscle"]) or previous["muscle"]) != plan.target_group:
+            continue
+        for extra in reversed(previous.get("extras", [])):
+            exercise_id = str(extra["exercise_id"])
+            if _focus_exercise_credit(plan, exercise_id) > 0:
+                return {
+                    "covered_by_muscle": previous["muscle"],
+                    "exercise_id": exercise_id,
+                    "day_order": extra["day_order"],
+                }
+    return None
+
+
+def _focus_already_at_target_reason(plan, actual, covering):
+    muscle = plan.focus["muscle"]
+    covered_by_muscle = covering["covered_by_muscle"] if covering else None
+    params = {
+        "muscle": muscle,
+        "missing_weekly_sets": max(0.0, plan.target - actual),
+        "target_weekly_sets": plan.target,
+        "actual_weekly_sets": actual,
+    }
+    if covering:
+        params.update(covering)
+    return {
+        "code": FOCUS_ALREADY_AT_TARGET,
+        "params": params,
+        "messages": focus_already_at_target_messages(muscle, covered_by_muscle),
+    }
 
 
 def _insert_next_focus_extra(program, plan, opened_days, ledger):
@@ -1073,17 +1201,16 @@ def _insert_next_focus_extra(program, plan, opened_days, ledger):
     )
     if candidate is None:
         return None
+    candidate_id = str(candidate["id"])
+    plan.exercise_credits.update(_focus_placement_credits(ledger, {candidate_id: slot_key}))
+    if _focus_exercise_credit(plan, candidate_id) <= 0:
+        return None
     day, day_choice = _focus_target_day_for_extra(
         program, plan, slot_key, opened_days
     )
     if day is None:
         return None
-    actual = sum(
-        exercise.working_sets
-        for training_day in program.days
-        for exercise in training_day.exercises
-        if exercise.slot_key in plan.muscle_slots
-    )
+    actual = _current_focus_weekly_sets(program, plan, ledger)
     placement = _FocusExtraPlacement(plan, slot_key, actual, day_choice)
     exercise = _insert_focus_exercise(program, day, candidate, placement)
     return day, exercise, day_choice
@@ -1100,7 +1227,9 @@ def _focus_extra_candidate_for_program(program, focus_policy, context, ledger):
     )
 
 
-def _focus_unavailable_reason(muscle, equipment_access, missing_sets, restriction=None):
+def _focus_unavailable_reason(
+    muscle, equipment_access, missing_sets: float | None, restriction=None
+):
     params = {
         "muscle": muscle,
         "equipment_access": equipment_access,
@@ -1175,7 +1304,9 @@ def _focus_sets_rationale(exercise, plan, actual):
         "count": exercise.working_sets,
         "baseline_weekly_sets": plan.baseline,
         "target_weekly_sets": plan.target,
-        "actual_weekly_sets": actual + exercise.working_sets,
+        "actual_weekly_sets": actual + exercise.working_sets * _focus_exercise_credit(
+            plan, exercise.exercise_id
+        ),
         "multiplier": FOCUS_MULTIPLIER,
     }}
 
@@ -1198,14 +1329,20 @@ def _record_focus_actual(program, focus_reason, actual):
         for item in day["exercises"]:
             if item["exercise_id"] in exercise_id_set:
                 item["rationale"]["prescription"]["sets"]["params"]["actual_weekly_sets"] = actual
-    if exercise_ids:
-        focus_reason.update({
-            "exercise_id": exercise_ids[0],
-            "day_order": next(
-                day["day_order"] for day in program.program_rationale["days"]
-                if any(item["exercise_id"] == exercise_ids[0] for item in day["exercises"])
-            ),
-        })
+
+
+def _recompute_focus_actual_weekly_sets(program, focus_reasons, ledger):
+    current_exercises = _current_focus_exercises(program)
+    exercise_slots = {
+        str(exercise.exercise_id): exercise.slot_key
+        for exercises in current_exercises.values()
+        for exercise in exercises
+    }
+    exercise_credits = _focus_placement_credits(ledger, exercise_slots)
+    for focus_reason in focus_reasons:
+        target_group = main_group_for_focus(focus_reason["muscle"]) or focus_reason["muscle"]
+        actual = _focus_baseline_sets(target_group, current_exercises, exercise_credits)
+        _record_focus_actual(program, focus_reason, actual)
 
 
 def _recompute_focus_positions(program, focus_reasons):
@@ -1233,6 +1370,15 @@ def _recompute_focus_day_positions(day, rationale_day, focus_muscles_by_exercise
         position = reason["rationale"]["position"]
         position["params"]["index"] = index
         if exercise.exercise_id in focus_muscles_by_exercise:
+            continue
+        if position["code"] in {
+            "position.main_progressed_lift",
+            "position.beginner_compound_first",
+            "position.stabilizer_safety",
+            "position.pre_exhaust",
+            "position.follows_pre_exhaust",
+            "position.after_pre_exhaust_block",
+        }:
             continue
         displaced_focus = _displaced_focus_muscle(
             rationale_day["exercises"][:index - 1], focus_muscles_by_exercise
@@ -1266,7 +1412,7 @@ def _focus_extra_candidate(focus_policy, used_slots, used_ids, context, ledger):
     return candidate, main_slot if candidate else None
 
 
-def _focus_target_weekly_sets(baseline: int) -> int:
+def _focus_target_weekly_sets(baseline: float) -> float:
     nearest_two_set_step = floor(baseline * FOCUS_MULTIPLIER / 2 + 0.5) * 2
     return max(baseline + 2, nearest_two_set_step)
 
@@ -1288,8 +1434,8 @@ def _focus_target_day_for_extra(program, plan, slot_key, opened_days):
         return day, _focus_day_choice_reason(
             FOCUS_NEW_WEEKLY_EXPOSURE, muscle, exposures, day.day_order
         )
-    training_days = [day for day in available if any(
-        ex.slot_key in plan.muscle_slots for ex in current_exercises[day.day_order]
+    training_days = [day for day in available if _focus_day_has_credit(
+        plan, current_exercises[day.day_order]
     )]
     fallback = _lightest_focus_day(training_days or available or eligible_days, current_exercises)
     return fallback, _focus_day_choice_reason(
@@ -1309,12 +1455,25 @@ def _current_focus_exercises(program):
 
 
 def _focus_exposure_count(plan, current_exercises):
-    return sum(any(ex.slot_key in plan.muscle_slots for ex in exercises)
-               for exercises in current_exercises.values())
+    return sum(_focus_day_has_credit(plan, exercises) for exercises in current_exercises.values())
 
 
 def _focus_new_exposure_days(available, plan, slot_key, current_exercises):
-    return [day for day in available if _focus_day_adds_exposure(day, plan, slot_key, current_exercises)]
+    new_days = [
+        day for day in available
+        if _focus_day_adds_exposure(day, plan, slot_key, current_exercises)
+    ]
+    muscle = plan.focus["muscle"]
+    if muscle == "abs":
+        preferred_days = [day for day in new_days if day.day_name.casefold().startswith("upper")]
+    elif muscle in {"biceps", "triceps"}:
+        preferred_days = [
+            day for day in new_days
+            if plan.day_families[day.day_order] == "lower"
+        ]
+    else:
+        return new_days
+    return preferred_days or new_days
 
 
 def _focus_day_adds_exposure(day, plan, slot_key, current_exercises):
@@ -1323,13 +1482,28 @@ def _focus_day_adds_exposure(day, plan, slot_key, current_exercises):
     family = plan.day_families[day.day_order]
     if family == "arms":
         family = "upper"
-    if any(ex.slot_key in plan.muscle_slots for ex in current_exercises[day.day_order]):
+    if _focus_day_has_credit(plan, current_exercises[day.day_order]):
         return False
     if family == home_family or (home_family == "neutral" and family in {"upper", "lower"}):
         return True
     return (
         family in region_policy["isolation_cross_regions"]
         and SLOT_SPECS[slot_key].archetype == "isolation"
+    )
+
+
+def _focus_day_has_credit(plan, exercises):
+    return any(
+        _focus_exercise_credit(plan, exercise.exercise_id) > 0
+        for exercise in exercises
+    )
+
+
+def _focus_exercise_credit(plan, exercise_id):
+    return float(
+        plan.exercise_credits.get(str(exercise_id), {})
+        .get(plan.target_group, {})
+        .get("credit", 0)
     )
 
 

@@ -26,6 +26,7 @@ import '../../../providers.dart';
 import '../../../router.dart';
 import '../assignment/program_request_dialog.dart';
 import '../dashboard/home_planning.dart';
+import '../exercise/exercise_detail_screen.dart';
 import '../exercise_picker_dialog.dart';
 import '../workout/active_workout_prompt.dart';
 import '../tour/tour_targets.dart';
@@ -35,6 +36,7 @@ import 'program_authority_recovery.dart';
 import 'program_change_summary_card.dart';
 import 'program_day_edit_dialog.dart';
 import 'preparing_program_banner.dart';
+import '../../../core/ui/mayos_error_text.dart';
 
 enum _SwapDirection { apply, undo }
 
@@ -96,7 +98,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
         _dismissingProgramDesignOffer) {
       return;
     }
-    await _load();
+    await _load(quiet: true);
   }
 
   bool _loading = true;
@@ -140,7 +142,10 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
   String? get _accountId =>
       ref.read(authControllerProvider).session?.account.accountId;
 
-  Future<void> _load() async {
+  /// [quiet] refreshes a loaded program in place: no spinner, and a failed
+  /// refresh keeps what is on screen (#894).
+  Future<void> _load({bool quiet = false}) async {
+    final bool keepContent = quiet && _program != null;
     final String? accountId = _accountId;
     if (accountId != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -153,9 +158,11 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
       });
     }
     setState(() {
-      _loading = true;
+      if (!keepContent) {
+        _loading = true;
+        _bestE1rmByExercise = <String, double>{};
+      }
       _loadError = null;
-      _bestE1rmByExercise = <String, double>{};
     });
     final WorkoutCacheStore cache = ref.read(workoutCacheStoreProvider);
     try {
@@ -185,7 +192,9 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
       unawaited(_loadBestE1rm(accountId));
     } on ApiException catch (error) {
       if (!mounted) return;
-      if (accountId != null &&
+      // A failed quiet refresh keeps the loaded program and its controls.
+      if (!keepContent &&
+          accountId != null &&
           ref.read(authControllerProvider.notifier).ownsAccount(accountId)) {
         ref.read(programFeatureAvailabilityProvider.notifier).state =
             ProgramFeatureAvailability(
@@ -194,7 +203,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
         );
       }
       setState(() {
-        _loadError = apiFailureMessage(error);
+        if (!keepContent) _loadError = apiFailureMessage(error);
         _loading = false;
       });
     }
@@ -982,23 +991,65 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
 
   Future<void> _editProgramDay(ProgramDay day, int? expectedVersion) async {
     if (_editingProgramDay || expectedVersion == null) return;
-    final List<ProgramEditExerciseEntry>? exercises =
-        await ProgramDayEditDialog.show(context, day);
-    if (exercises == null || !mounted) return;
+    await ProgramDayEditDialog.show(
+      context,
+      day,
+      onSave: (List<ProgramEditExerciseEntry> exercises) =>
+          _saveProgramDayEdit(day, expectedVersion, exercises),
+    );
+  }
+
+  /// Saves from inside the edit dialog. A refused edit keeps the dialog open
+  /// with the Player's changes and names the refused exercise (#787); only a
+  /// changed program or lost authority closes it, because the day must reload.
+  Future<ProgramDaySaveOutcome> _saveProgramDayEdit(
+    ProgramDay day,
+    int expectedVersion,
+    List<ProgramEditExerciseEntry> exercises,
+  ) async {
     setState(() {
       _editingProgramDay = true;
       _actionError = null;
     });
     try {
-      await _submitProgramDayEdit(day, expectedVersion, exercises);
+      final bool saved =
+          await _submitProgramDayEdit(day, expectedVersion, exercises);
+      return saved
+          ? const ProgramDaySaveOutcome.close()
+          : const ProgramDaySaveOutcome.keepEditing();
     } on ApiException catch (error) {
-      await _handleProgramEditFailure(error);
+      if (error.errorCode == 'program_changed' ||
+          error.errorCode == 'coach_controlled') {
+        await _handleProgramEditFailure(error);
+        return const ProgramDaySaveOutcome.close();
+      }
+      if (!mounted) return const ProgramDaySaveOutcome.keepEditing();
+      return ProgramDaySaveOutcome.keepEditing(
+        _programEditRefusalText(error, exercises),
+      );
     } finally {
       if (mounted) setState(() => _editingProgramDay = false);
     }
   }
 
-  Future<void> _submitProgramDayEdit(
+  String _programEditRefusalText(
+    ApiException error,
+    List<ProgramEditExerciseEntry> exercises,
+  ) {
+    final MayosCopy copy = displayCopyOf(context);
+    final String reason = copy.failureMessage(mutationFailureMessage(error));
+    final Object? position = error.serverDetails?['exercise_position'];
+    if (position is int && position >= 0 && position < exercises.length) {
+      return copy.programEditExerciseRefused(
+        exercises[position].exercise.exerciseName,
+        reason,
+      );
+    }
+    return reason;
+  }
+
+  /// Returns false when the Player backs out of the volume warning.
+  Future<bool> _submitProgramDayEdit(
     ProgramDay day,
     int expectedVersion,
     List<ProgramEditExerciseEntry> exercises,
@@ -1011,7 +1062,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
       expectedActiveVersion: expectedVersion,
       exercises: exercises,
     );
-    if (!mounted) return;
+    if (!mounted) return false;
     if (warnings.isNotEmpty) {
       final MayosCopy copy = displayCopyOf(context);
       final bool saveAnyway = await showDialog<bool>(
@@ -1040,7 +1091,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
             ),
           ) ??
           false;
-      if (!saveAnyway || !mounted) return;
+      if (!saveAnyway || !mounted) return false;
     }
     final TrainingProgram updated = await api.editProgramDay(
               dayName: day.dayName,
@@ -1049,7 +1100,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
               expectedActiveVersion: expectedVersion,
               exercises: exercises,
             );
-    if (!mounted) return;
+    if (!mounted) return true;
     final String? accountId = _accountId;
     if (accountId != null) {
       unawaited(cacheActiveProgram(
@@ -1064,6 +1115,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
       ..showSnackBar(SnackBar(
         content: Text(displayCopyOf(context).programEditSaved),
       ));
+    return true;
   }
 
   Future<void> _handleProgramEditFailure(ApiException error) async {
@@ -1103,9 +1155,20 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
     );
   }
 
-  void _openExercise(ProgramDay day, ProgramExercise exercise) {
-    context
-        .push('$exerciseDetailPath/${exercise.exerciseId}?day=${day.dayOrder}');
+  /// Opens the shared exercise screen with its Alternatives tab; "Swap this
+  /// exercise" comes back here and runs the existing Substitute flow (#803).
+  Future<void> _openExercise(ProgramDay day, ProgramExercise exercise) async {
+    final ExerciseDetailResult? result = await openExerciseDetail(
+      context,
+      exercise.exerciseId,
+      ExerciseDetailOptions(
+        dayOrder: day.dayOrder,
+        offer: ExerciseDetailOffer.swap,
+      ),
+    );
+    if (result == ExerciseDetailResult.swap && mounted) {
+      await _onSubstituteExercise(day, exercise);
+    }
   }
 
   ProgramDay? _nextWorkoutDay(TrainingProgram program) {
@@ -1234,7 +1297,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
             const SizedBox(height: MayosSpacing.md),
           ],
           if (fromCache) ...<Widget>[
-            const _OfflineBanner(),
+            const _SavedProgramNotice(),
             const SizedBox(height: MayosSpacing.md),
           ],
           if (program.offerDesignRegeneration &&
@@ -1349,9 +1412,9 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
           ],
           if (_actionError != null) ...<Widget>[
             const SizedBox(height: MayosSpacing.sm),
-            Text(
+            MayosErrorText(
               displayCopyOf(context).failureMessage(_actionError!),
-              style: MayosTypography.of(context).bodySecondary.copyWith(color: c.danger),
+              style: MayosTypography.of(context).bodySecondary,
             ),
           ],
           const SizedBox(height: MayosSpacing.md),
@@ -1526,7 +1589,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
                         exercise: exercise,
                         bestE1rmKg: _bestE1rmByExercise[exercise.exerciseId],
                         showCoachNotes: program.isCoachPublished,
-                        onTap: () => _openExercise(day, exercise),
+                        onTap: () => unawaited(_openExercise(day, exercise)),
                         onSubstitute: _substituting || _pickerBusy
                             ? null
                             : () => unawaited(
@@ -1563,7 +1626,7 @@ class _DesignOfferWeakPointsDialog extends StatefulWidget {
 class _DesignOfferWeakPointsDialogState
     extends State<_DesignOfferWeakPointsDialog> {
   static const List<String> _muscles = <String>[
-    'chest', 'upper_chest', 'back', 'shoulders', 'side_delts', 'biceps',
+    'chest', 'upper_chest', 'lats', 'shoulders', 'side_delts', 'rear_delts', 'traps', 'biceps',
     'triceps', 'forearms', 'quads', 'hamstrings', 'glutes', 'adductors',
     'calves', 'abs',
   ];
@@ -2009,8 +2072,8 @@ class _VolumeReviewCard extends StatelessWidget {
   }
 }
 
-class _OfflineBanner extends StatelessWidget {
-  const _OfflineBanner();
+class _SavedProgramNotice extends StatelessWidget {
+  const _SavedProgramNotice();
 
   @override
   Widget build(BuildContext context) {
@@ -2025,11 +2088,11 @@ class _OfflineBanner extends StatelessWidget {
       ),
       child: Row(
         children: <Widget>[
-          Icon(Icons.cloud_off, size: 18, color: c.textSecondary),
+          Icon(Icons.history, size: 18, color: c.textSecondary),
           const SizedBox(width: MayosSpacing.xs),
           Expanded(
             child: Text(
-              displayCopyOf(context).offlineProgramBanner,
+              displayCopyOf(context).savedProgramBanner,
               style: MayosTypography.of(context).bodySecondary.copyWith(
                 color: c.textSecondary,
               ),

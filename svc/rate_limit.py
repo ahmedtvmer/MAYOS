@@ -13,12 +13,11 @@ from starlette.requests import Request
 def client_ip(request: Request) -> str:
     """The full caller address from the one trusted source.
 
-    Behind a proxy (Fly, or a Cloudflare Tunnel) every request reaches
-    the app from the proxy, so the socket address would collapse every caller
-    into one bucket. ``MAYOS_CLIENT_IP_HEADER`` names the single proxy-set header
-    to trust; when unset and ``FLY_APP_NAME`` is present, Fly's ``Fly-Client-IP``
-    is used. With neither, forwarding headers — which any client could forge —
-    are ignored. A missing or unparsable trusted header falls back to the socket.
+    Behind a proxy (the Cloudflare Tunnel) every request reaches the app from
+    the proxy, so the socket address would collapse every caller into one
+    bucket. ``MAYOS_CLIENT_IP_HEADER`` names the single proxy-set header to
+    trust. Unset, forwarding headers — which any client could forge — are
+    ignored. A missing or unparsable trusted header falls back to the socket.
     """
     forwarded_ip = _request_ip(request, _trusted_header())
     if forwarded_ip is not None:
@@ -28,10 +27,7 @@ def client_ip(request: Request) -> str:
 
 
 def _trusted_header() -> str | None:
-    configured = os.getenv("MAYOS_CLIENT_IP_HEADER", "").strip()
-    if configured:
-        return configured
-    return "fly-client-ip" if os.getenv("FLY_APP_NAME") else None
+    return os.getenv("MAYOS_CLIENT_IP_HEADER", "").strip() or None
 
 
 def client_ip_bucket(address: str) -> str:
@@ -111,6 +107,7 @@ ASSIGNMENT_PREVIEW_LIMIT = os.getenv("RATE_LIMIT_ASSIGNMENT_PREVIEW", "30/minute
 ASSIGNMENT_REDEEM_LIMIT = os.getenv("RATE_LIMIT_ASSIGNMENT_REDEEM", "10/minute")
 ASSIGNMENT_MUTATE_LIMIT = os.getenv("RATE_LIMIT_ASSIGNMENT_MUTATE", "30/minute")
 COACH_ASSISTANT_LIMIT = os.getenv("RATE_LIMIT_COACH_ASSISTANT", "30/minute")
+FEEDBACK_LIMIT = os.getenv("RATE_LIMIT_FEEDBACK", "20/minute")
 WORKOUT_SYNC_FAILURE_LIMIT = os.getenv("RATE_LIMIT_WORKOUT_SYNC_FAILURE", "10/minute")
 CLIENT_CONNECTION_FAILURE_LIMIT = os.getenv(
     "RATE_LIMIT_CLIENT_CONNECTION_FAILURES", "10/minute"

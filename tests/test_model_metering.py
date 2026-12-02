@@ -143,7 +143,7 @@ def api(tmp_path: Path, monkeypatch):
 
 
 def _register(client, username: str, password: str = "correct-horse-1") -> str:
-    resp = client.post("/auth/register", json={"trainee_id": username, "password": password})
+    resp = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": username, "password": password})
     assert resp.status_code == 201, resp.text
     return resp.json()["access_token"]
 
@@ -1484,7 +1484,7 @@ def test_resolve_split_meters_only_model_path_through_injected_inference(api, mo
     account_id = _account_id(db, "coach")
     fake = _fake_model("deepseek-ai/DeepSeek-V4-Flash")
     fake.reset([get_default_split(3)])
-    monkeypatch.setattr(program_rules, "llm", fake)
+    monkeypatch.setattr(program_rules, "program_llm", fake)
 
     scope = InferenceScope(
         account_id=account_id,
@@ -1786,7 +1786,13 @@ def test_coach_ai_analysis_emits_metered_turn_after_http_answer(api, monkeypatch
         for line in response.text.splitlines()
         if line.startswith("data: ") and '"done"' in line
     ]
-    assert done == [{"done": True, "answer": "Keep the same training load."}]
+    assert len(done) == 1
+    done_frame = done[0]
+    assert done_frame["done"] is True
+    assert done_frame["answer"] == "Keep the same training load."
+    feedback_context = done_frame["feedback_context"]
+    assert feedback_context["reply_text"] == done_frame["answer"]
+    assert feedback_context["route"] == "coach_assistant"
     _assert_ai_usage_event(recording_analytics, db, coach_account_id, "coach_assistant", 1)
 
 
@@ -2017,6 +2023,10 @@ def test_unknown_model_cost_is_zero():
     assert compute_cost("Qwen/Qwen3.5-9B", 1_000_000, 1_000_000) == pytest.approx(0.25)
     assert compute_cost("Qwen/Qwen3.5-27B", 1_000_000, 1_000_000) == pytest.approx(2.86)
     assert compute_cost("deepseek-ai/DeepSeek-V4-Flash", 1_000_000, 1_000_000) == pytest.approx(0.27)
+    assert compute_cost("deepseek-ai/DeepSeek-V4.1-Flash", 1_000_000, 1_000_000) == pytest.approx(0.80)
+    assert compute_cost(
+        "deepseek-ai/DeepSeek-V4.1-Flash", 1_000_000, 0, cached_input_tokens=500_000
+    ) == pytest.approx(0.103)
 
 
 def test_missing_provider_usage_is_flagged_estimated(api):

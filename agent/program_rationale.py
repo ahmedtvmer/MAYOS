@@ -5,22 +5,26 @@ split.unsupported_frequency; day_order.template; selection.staple,
 selection.equipment_access_staple, selection.already_used_today, selection.hidden,
 selection.signature_match, selection.limitation_substitute, selection.fallback; position.small_muscle_opener,
 position.heavy_compound, position.medium_compound, position.isolation,
-position.pre_exhaust; sets.coach_dose, sets.recovery_cut; reps.movement_class,
-reps.rep_preference; rir.experience_level, rir.test_set_rule; rest.movement_class; warmup.template;
+position.pre_exhaust, position.follows_pre_exhaust,
+position.after_pre_exhaust_block, position.main_progressed_lift,
+position.beginner_compound_first, position.stabilizer_safety;
+sets.coach_dose, sets.recovery_cut; reps.movement_class,
+reps.rep_preference; rir.experience_level, rir.test_set_rule, rir.before_related_compound; rest.movement_class; warmup.template;
 sets.player_edit;
 cardio.fat_loss_finisher, cardio.coach_option; day_order.full_body_distributed,
 day_order.full_body_glute_priority,
 day_order.upper_lower_alternating, day_order.female_upper_lower, day_order.arnold,
 day_order.arnold_x_ul, day_order.anterior_posterior, day_order.ppl,
-day_order.ppl_x_ul_spaces_leg_days. Change codes: change.substitution,
+day_order.ppl_x_ul_spaces_leg_days, day_order.ppl_x_chest_back_arms. Change codes: change.substitution,
 change.program_edit_removed, change.program_edit_trimmed,
 change.program_edit_reordered, change.program_edit_added,
 change.program_edit_raised, change.volume_review, change.coach_edit.
-Parameters are stable JSON values; message
-text belongs to the reading assistant.
+Parameters are stable JSON values; Focus reason messages are bilingual so
+Program readers can render or explain them in the selected language.
 selection.focus_muscle_extra, position.focus_first, sets.focus_multiplier,
-focus.unavailable, focus.new_weekly_exposure and focus.lightest_training_day
-are the Focus muscle codes (#492, #512).
+focus.unavailable, focus.already_at_target, focus.new_weekly_exposure and
+focus.lightest_training_day
+are the Focus muscle codes (#492, #512, #713).
 """
 
 from dataclasses import dataclass
@@ -41,6 +45,7 @@ DAY_ORDER_ARNOLD_X_UL = "day_order.arnold_x_ul"
 DAY_ORDER_ANTERIOR_POSTERIOR = "day_order.anterior_posterior"
 DAY_ORDER_PPL = "day_order.ppl"
 DAY_ORDER_PPL_X_UL_SPACES_LEG_DAYS = "day_order.ppl_x_ul_spaces_leg_days"
+DAY_ORDER_PPL_X_CHEST_BACK_ARMS = "day_order.ppl_x_chest_back_arms"
 SELECTION_STAPLE = "selection.staple"
 SELECTION_EQUIPMENT_ACCESS_STAPLE = "selection.equipment_access_staple"
 SELECTION_SIGNATURE_MATCH = "selection.signature_match"
@@ -53,12 +58,18 @@ POSITION_HEAVY_COMPOUND = "position.heavy_compound"
 POSITION_MEDIUM_COMPOUND = "position.medium_compound"
 POSITION_ISOLATION = "position.isolation"
 POSITION_PRE_EXHAUST = "position.pre_exhaust"
+POSITION_FOLLOWS_PRE_EXHAUST = "position.follows_pre_exhaust"
+POSITION_AFTER_PRE_EXHAUST_BLOCK = "position.after_pre_exhaust_block"
+POSITION_MAIN_PROGRESSED_LIFT = "position.main_progressed_lift"
+POSITION_BEGINNER_COMPOUND_FIRST = "position.beginner_compound_first"
+POSITION_STABILIZER_SAFETY = "position.stabilizer_safety"
 SETS_COACH_DOSE = "sets.coach_dose"
 SETS_RECOVERY_CUT = "sets.recovery_cut"
 SETS_PLAYER_EDIT = "sets.player_edit"
 REPS_MOVEMENT_CLASS = "reps.movement_class"
 REPS_PREFERENCE = "reps.rep_preference"
 RIR_TEST_SET_RULE = "rir.test_set_rule"
+RIR_BEFORE_RELATED_COMPOUND = "rir.before_related_compound"
 REST_MOVEMENT_CLASS = "rest.movement_class"
 WARMUP_TEMPLATE = "warmup.template"
 CARDIO_FAT_LOSS_FINISHER = "cardio.fat_loss_finisher"
@@ -80,8 +91,49 @@ POSITION_FOCUS_FIRST = "position.focus_first"
 POSITION_AFTER_FOCUS_EXTRA = "position.after_focus_extra"
 SETS_FOCUS_MULTIPLIER = "sets.focus_multiplier"
 FOCUS_UNAVAILABLE = "focus.unavailable"
+FOCUS_ALREADY_AT_TARGET = "focus.already_at_target"
 FOCUS_NEW_WEEKLY_EXPOSURE = "focus.new_weekly_exposure"
 FOCUS_LIGHTEST_TRAINING_DAY = "focus.lightest_training_day"
+
+_FOCUS_MUSCLE_LABELS = {
+    "chest": ("Chest", "الصدر"),
+    "upper_chest": ("Upper chest", "أعلى الصدر"),
+    "lats": ("Lats", "اللاتس (الظهر العريض)"),
+    "traps": ("Traps", "الترابيس"),
+    "rear_delts": ("Rear delts", "الأكتاف الخلفية"),
+    "shoulders": ("Shoulders", "الأكتاف"),
+    "side_delts": ("Side delts", "الأكتاف الجانبية"),
+    "biceps": ("Biceps", "العضلة ذات الرأسين"),
+    "triceps": ("Triceps", "العضلة ثلاثية الرؤوس"),
+    "forearms": ("Forearms", "الساعدان"),
+    "quads": ("Quads", "الرباعية"),
+    "hamstrings": ("Hamstrings", "أوتار الركبة"),
+    "glutes": ("Glutes", "المؤخرة"),
+    "adductors": ("Adductors", "المقربات"),
+    "calves": ("Calves", "السمانة"),
+    "abs": ("Abs", "البطن"),
+}
+
+
+def focus_already_at_target_messages(
+    muscle: str, covered_by_muscle: str | None
+) -> dict[str, str]:
+    muscle_en, muscle_ar = _FOCUS_MUSCLE_LABELS.get(
+        muscle, (muscle.replace("_", " ").title(), muscle)
+    )
+    if covered_by_muscle is None:
+        return {
+            "en": f"{muscle_en} already gets its Focus volume from the current program.",
+            "ar": f"يحصل {muscle_ar} بالفعل على حجم التركيز من البرنامج الحالي.",
+        }
+    covering_en, covering_ar = _FOCUS_MUSCLE_LABELS.get(
+        covered_by_muscle,
+        (covered_by_muscle.replace("_", " ").title(), covered_by_muscle),
+    )
+    return {
+        "en": f"{muscle_en} already gets its Focus volume from {covering_en} work.",
+        "ar": f"يحصل {muscle_ar} بالفعل على حجم التركيز من تمارين {covering_ar}.",
+    }
 
 
 @dataclass(frozen=True)
@@ -110,6 +162,8 @@ def _selection_reason(candidate: dict[str, Any], slot_key: str) -> dict[str, Any
 
 def _position_code(slot_key: str, day_slots: tuple[str, ...]) -> str:
     from agent.program_blueprints import SLOT_SPECS, _SMALL_MUSCLE_OPENERS
+    from agent.program_order import shares_main_muscle
+
     spec = SLOT_SPECS[slot_key]
     if slot_key in _SMALL_MUSCLE_OPENERS and day_slots and day_slots[0] == slot_key:
         return POSITION_SMALL_MUSCLE_OPENER
@@ -117,7 +171,7 @@ def _position_code(slot_key: str, day_slots: tuple[str, ...]) -> str:
         later_slots = day_slots[day_slots.index(slot_key) + 1:] if slot_key in day_slots else ()
         if any(
             SLOT_SPECS[later].archetype != "isolation"
-            and set(spec.primary_muscles).intersection(SLOT_SPECS[later].primary_muscles)
+            and shares_main_muscle(slot_key, later)
             for later in later_slots if later in SLOT_SPECS
         ):
             return POSITION_PRE_EXHAUST
@@ -125,6 +179,63 @@ def _position_code(slot_key: str, day_slots: tuple[str, ...]) -> str:
     if spec.archetype == "heavy_compound":
         return POSITION_HEAVY_COMPOUND
     return POSITION_MEDIUM_COMPOUND
+
+
+_POSITION_REASON_COPY = {
+    POSITION_PRE_EXHAUST: (
+        "This small isolation exercise comes first to wake up the same muscle before a later compound. "
+        "The compound may use 5–15% less load; that is not a regression.",
+        "يأتي تمرين العزل أولًا لتنشيط العضلة نفسها قبل تمرين مركب لاحق. "
+        "قد يقل حمل التمرين المركب بنسبة ٥–١٥٪، وهذا لا يعني تراجعًا.",
+    ),
+    POSITION_FOLLOWS_PRE_EXHAUST: (
+        "A short same-muscle isolation block comes first in this program version; "
+        "a lighter load here can be expected while you adjust.",
+        "يسبق هذا التمرين المركب جزء عزل قصير للعضلة نفسها في هذا الإصدار من البرنامج؛ "
+        "ومن المتوقع استخدام حمل أخف هنا أثناء التكيف.",
+    ),
+    POSITION_AFTER_PRE_EXHAUST_BLOCK: (
+        "This isolation follows the compound so the earlier pre-exhaust block stays "
+        "within two working sets; its sets remain in your weekly volume.",
+        "يأتي تمرين العزل هذا بعد التمرين المركب ليظل جزء العزل السابق في حدود مجموعتين؛ "
+        "وتظل مجموعاته ضمن حجمك الأسبوعي.",
+    ),
+    POSITION_MAIN_PROGRESSED_LIFT: (
+        "This is the day's main progressed lift, so it stays first in the exercise order.",
+        "هذا هو تمرين القوة الأساسي المتدرج في اليوم، لذلك يظل أول تمرين في الحصة.",
+    ),
+    POSITION_BEGINNER_COMPOUND_FIRST: (
+        "Compound lifts come first so you can practise them with fresh muscles.",
+        "تأتي التمارين المركبة أولًا لتتدرب عليها والعضلات في حالة نشاط.",
+    ),
+    POSITION_STABILIZER_SAFETY: (
+        "This isolation follows a lift that needs the same muscles fresh for support or grip.",
+        "يأتي تمرين العزل بعد الرفعة التي تحتاج إلى نشاط العضلات نفسها للتثبيت أو القبضة.",
+    ),
+}
+
+
+def position_rationale(
+    slot_key: str,
+    day_slots: tuple[str, ...],
+    order_reason: str | None = None,
+    index: int | None = None,
+) -> dict[str, Any]:
+    codes = {
+        "pre_exhaust": POSITION_PRE_EXHAUST,
+        "follows_pre_exhaust": POSITION_FOLLOWS_PRE_EXHAUST,
+        "after_pre_exhaust_block": POSITION_AFTER_PRE_EXHAUST_BLOCK,
+        "main_progressed_lift": POSITION_MAIN_PROGRESSED_LIFT,
+        "beginner_compound_first": POSITION_BEGINNER_COMPOUND_FIRST,
+        "stabilizer_safety": POSITION_STABILIZER_SAFETY,
+    }
+    code = codes[order_reason] if order_reason in codes else _position_code(slot_key, day_slots)
+    params: dict[str, Any] = {"slot": slot_key}
+    if index is not None:
+        params["index"] = index
+    if code in _POSITION_REASON_COPY:
+        params["reason_en"], params["reason_ar"] = _POSITION_REASON_COPY[code]
+    return {"code": code, "params": params}
 
 
 def exercise_rationale(
@@ -145,7 +256,7 @@ def exercise_rationale(
     movement_class = prescription.spec.archetype
     return {
         "selection": selection,
-        "position": {"code": _position_code(slot_key, options.day_slots), "params": {"slot": slot_key}},
+        "position": position_rationale(slot_key, options.day_slots),
         "prescription": {
             "sets": {
                 "code": options.sets_code,
@@ -168,7 +279,7 @@ def exercise_rationale(
                     "experience_level": options.experience_level,
                     "target_rir": 10 - target_rpe_for_experience(prescription.spec, options.experience_level),
                     "test_set_rir": test_set_rir_for_experience(options.experience_level),
-                    "test_set_count": 1 if prescription.working_sets > 1 else 0,
+                    "test_set_count": 0,
                     "test_set_counts_toward_weekly_sets": True,
                 },
             },

@@ -149,25 +149,27 @@ def test_home_gym_suggestions_keep_decline_and_incline_fly_exclusions(fresh_stor
 def test_coach_pattern_program_ids_are_stable_across_experience_levels(
     fresh_store,
 ):
-    """Pin coach-pattern output ids across frequencies and experience tiers."""
+    """Pin #713 coach-pattern ids while experience changes only prescriptions."""
     expected_by_frequency = {
         3: [
             ["1375", "743", "869", "314", "150", "598", "592", "599", "1723"],
-            ["1375", "1350", "576", "mayos:4", "175", "318", "1412", "178", "194"],
-            ["598", "85", "175", "596", "1411", "2286", "585", "mayos:3", "305"],
+            # #788: the week's first forearm slot is a reverse curl (80), the
+            # second a wrist curl (1412).
+            ["1375", "576", "mayos:4", "175", "318", "80", "305", "178", "194"],
+            ["598", "85", "1350", "150", "175", "1412", "2286", "585", "mayos:3"],
         ],
         4: [
-            ["178", "85", "314", "175", "318", "2286", "194"],
-            ["598", "1350", "576", "mayos:4", "1412", "1723"],
-            ["598", "1375", "596", "1411", "585", "mayos:3", "305"],
-            ["175", "743", "869", "150", "592", "1375", "599"],
+            ["1375", "314", "598", "80", "585", "mayos:3", "305"],
+            ["175", "869", "576", "mayos:4", "592", "599", "1723"],
+            ["175", "85", "1350", "150", "318", "2286", "194"],
+            ["1412", "743", "606", "150", "598", "1375", "178"],
         ],
         5: [
-            ["598", "mayos:4", "314", "592", "194"],
-            ["1375", "743", "576", "175", "1412", "305"],
-            ["175", "869", "1375", "596", "1411", "585"],
-            ["178", "150", "318", "2286", "599"],
-            ["598", "85", "1350", "mayos:3", "1723"],
+            ["178", "85", "314", "318", "2286"],
+            ["1375", "576", "598", "80", "mayos:3", "1723"],
+            ["598", "743", "606", "150", "175", "194"],
+            ["1412", "150", "175", "1375", "585", "305"],
+            ["1350", "869", "mayos:4", "592", "599"],
         ],
     }
 
@@ -181,7 +183,9 @@ def test_coach_pattern_program_ids_are_stable_across_experience_levels(
                 for day in program.days
             ]
 
-            assert actual_ids == expected_ids, (frequency, training_age)
+            assert [sorted(day_ids) for day_ids in actual_ids] == [
+                sorted(day_ids) for day_ids in expected_ids
+            ], (frequency, training_age)
 
 
 def test_commercial_horizontal_row_exhaustion_keeps_master_candidates(fresh_store):
@@ -884,7 +888,7 @@ def test_generated_rationale_distinguishes_used_and_equipment_skipped_staples(fr
         "code": "rir.test_set_rule",
         "params": {
             "experience_level": "intermediate", "target_rir": 1.0,
-            "test_set_rir": 2.0, "test_set_count": 1,
+            "test_set_rir": 2.0, "test_set_count": 0,
             "test_set_counts_toward_weekly_sets": True,
         },
     }

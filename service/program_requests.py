@@ -19,6 +19,7 @@ from agent.program_generator import (
     generate_program_pipeline,
     has_supported_split_keyword,
 )
+from database.ledger import push as ledger_push
 from database.exercise_resolution import resolve_exercise_display_row
 from database.registry.assignments import AssignmentNoticeRecord
 from service._base import ledger_scope
@@ -40,6 +41,7 @@ from service.program_analytics import (
     capture_program_request_resolved,
 )
 from service import analytics
+from database import food_swap_requests
 from service.program_substitution import (
     ProgramSubstitution,
     SubstitutionErrorCode,
@@ -555,9 +557,14 @@ def apply_request(
         ):
             return _unrecognized_split_refusal()
 
-        claimed = db.resolve_program_request(request_id, "applied", None, coach_account_id, _now_iso())
+        resolved_at = _now_iso()
+        claimed = db.resolve_program_request(request_id, "applied", None, coach_account_id, resolved_at)
         if not claimed["ok"]:
             return _refusal("program_request.not_pending.v1", NOT_PENDING_ERROR)
+        reply_intent = ledger_push.PushIntent(
+            request["player_account_id"], "swap_reply",
+            f"program-request-reply:{request_id}", resolved_at,
+        )
 
         def _finish_applied_request() -> dict[str, Any]:
             published = ledger.get_active_program()
@@ -612,6 +619,7 @@ def apply_request(
                         replacement_exercise_id=request["replacement_exercise_id"],
                         published_by_coach_account_id=coach_account_id,
                     ),
+                    push_intent=reply_intent,
                 )
                 if not substitution["ok"]:
                     reverted = db.reopen_program_request(request_id, _now_iso())
@@ -647,6 +655,7 @@ def apply_request(
                         frequency_override=request["desired_weekly_frequency"],
                         user_split_override=request["desired_split_preference"],
                         published_by_coach_account_id=coach_account_id,
+                        push_intent=reply_intent,
                         ledger=ledger,
                         scope=inference_scope,
                     )
@@ -665,6 +674,12 @@ def apply_request(
                 logger.exception("Program request %s revert raised unexpectedly", request_id)
             raise
 
+        try:
+            from service.web_push import drain_push_intents
+
+            drain_push_intents(db, ledger)
+        except Exception:
+            logger.warning("Program request push intent reconciliation failed", exc_info=False)
         return _finish_applied_request()
 
 
@@ -765,14 +780,13 @@ def list_assignment_requests(db: Any, coach_account_id: str, assignment_id: Any)
         return None
     if db.get_active_assignment_for_coach(coach_account_id, assignment_id) is None:
         return None
-    return _present_program_requests(
-        db,
-        db.list_program_requests_for_assignment(assignment_id),
-    )
+    requests = db.list_program_requests_for_assignment(assignment_id)
+    requests += food_swap_requests.for_coach(db, coach_account_id, assignment_id)
+    return _present_program_requests(db, sorted(requests, key=lambda row: row["created_at"], reverse=True))
 
 
 def list_coach_program_requests(db: Any, coach_account_id: str) -> list[dict[str, Any]]:
-    """The coach's requests across every active assignment, pending first (#118).
+    """The coach's Training program and Food swap requests, pending first (#118, #485).
 
     Pending rows come first, oldest first, then answered rows, most recently
     resolved first. Requests on ended assignments and from other coaches are
@@ -780,7 +794,10 @@ def list_coach_program_requests(db: Any, coach_account_id: str) -> list[dict[str
     beside the per-assignment fields, so the client resolves through the existing
     per-assignment endpoints. Catalog-only; no ledger mount.
     """
-    return _present_program_requests(
-        db,
-        db.list_program_requests_for_coach(coach_account_id),
-    )
+    requests = db.list_program_requests_for_coach(coach_account_id)
+    requests += food_swap_requests.for_coach(db, coach_account_id)
+    pending = sorted((row for row in requests if row["status"] == "pending"),
+                     key=lambda row: (row["created_at"], row["request_id"]))
+    answered = sorted((row for row in requests if row["status"] != "pending"), key=lambda row: row["request_id"])
+    answered.sort(key=lambda row: row["resolved_at"] or row["created_at"], reverse=True)
+    return _present_program_requests(db, pending + answered)

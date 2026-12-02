@@ -17,13 +17,24 @@ from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field, model_validator
 
 from database.ledger.profile import PLAYER_PROFILE_STORAGE_DEFAULTS
-from database.ledger.chat import MAX_CHAT_HISTORY_SEARCH_RESULTS
-from agent.focus_muscles import FOCUS_REVIEW_MUSCLES
+from database.ledger.chat import MAX_CHAT_HISTORY_SEARCH_RESULTS, MAX_PLAYER_FACTS
+from core.effort import rir_from_rpe
+from core.muscle_volume import (
+    MAIN_MUSCLE_GROUPS,
+    default_muscle_credits,
+    normalize_main_muscle,
+)
 from service.injuries import render_public_injury_record
-from service.nutrition import assistant_projection
+from service.nutrition import (
+    assistant_projection,
+    screening_blocks_targets,
+    targets_for_day as nutrition_targets_for_day,
+)
+from service.nutrition_assistant_meals import meal_page
 from service.food_log import NUTRIENT_KEYS
 from service.food_log_context import nutrient_totals
 from service.player_weight_context import render_player_weight_context
+from service.training_status import saturday_week_start
 from service.weight_history import WeightTrendQuery, get_weight_trend, player_local_date
 from agent.player_prompt import (
     HOSTED_PROMPT_MAX_BYTES,
@@ -34,8 +45,15 @@ from agent.player_prompt import (
 logger = logging.getLogger(__name__)
 
 MAX_TOOL_RESULT_BYTES = 4 * 1024
+#: Headroom per page so the page's own envelope and a follow-up key always fit.
+TOOL_RESULT_PAGE_MARGIN_BYTES = 128
+MAX_PLAYER_TOOL_ROUNDS = 3
 CHAT_SEARCH_MATCH_MAX_CHARS = 300
 TOOL_TIMEOUT_SECONDS = 5.0
+CARDIO_HISTORY_FIELDS = (
+    "machine", "minutes", "speed_kmh", "incline_pct", "level", "watts", "distance_m",
+    "calories_kcal", "calories_are_estimate",
+)
 _TRUNCATED_PROMPT_RESULT = '{"status":"truncated"}'
 _INJURY_CLEARANCE_TOOL_FIELDS = (
     "exercise_name",
@@ -73,6 +91,52 @@ class FoodLogArgs(BaseModel):
     offset: int = Field(default=0, ge=0)
 
 
+class PlayerNutritionArgs(BaseModel):
+    """Read the active plan, or only saved targets for a recent day/window."""
+
+    offset: int = Field(default=0, ge=0)
+    day: str | None = None
+    days: int | None = Field(default=None, ge=1, le=14)
+    end_day: str | None = Field(
+        default=None,
+        description="today, yesterday or YYYY-MM-DD: the window of days ends on this day",
+    )
+
+    @model_validator(mode="after")
+    def require_one_period(self):
+        if self.day is not None and (self.days is not None or self.end_day is not None):
+            raise ValueError("Choose day, or days with an optional end_day, not both")
+        return self
+
+
+class NutritionTrendArgs(BaseModel):
+    """A short recent Player-local daily Food log and target trend."""
+
+    days: int = Field(default=14, ge=1, le=14)
+    end_day: str | None = Field(
+        default=None,
+        description="today, yesterday or YYYY-MM-DD: the window of days ends on this day",
+    )
+
+
+class CardioArgs(BaseModel):
+    """Continue recent logged Cardio sessions within the hosted result cap."""
+
+    offset: int = Field(default=0, ge=0)
+    days: int = Field(default=14, ge=1, le=14)
+    day: str | None = Field(default=None, description="today, yesterday or YYYY-MM-DD; overrides days")
+    end_day: str | None = Field(
+        default=None,
+        description="today, yesterday or YYYY-MM-DD: the window of days ends on this day",
+    )
+
+
+class PlayerFactProposalArgs(BaseModel):
+    """One lasting fact the Player just stated about themselves (#899)."""
+
+    fact: str = Field(min_length=1, max_length=200)
+
+
 class ChatHistorySearchArgs(BaseModel):
     """Keyword search and optional UTC date bounds for older chat messages."""
 
@@ -84,6 +148,19 @@ class ChatHistorySearchArgs(BaseModel):
         ge=1,
         le=MAX_CHAT_HISTORY_SEARCH_RESULTS,
     )
+
+
+WorkoutHistoryScope = Literal["last_session", "date", "exercise", "recent_sessions"]
+
+
+class WorkoutHistoryArgs(BaseModel):
+    """Scope for the current player's committed workout history."""
+
+    scope: WorkoutHistoryScope = "last_session"
+    date: str | None = None
+    exercise: str | None = None
+    limit: int = Field(default=3, ge=1, le=10)
+    offset: int = Field(default=0, ge=0)
 
 
 class ProgramRationaleArgs(BaseModel):
@@ -302,10 +379,194 @@ def _read_chat_history_search(
     return _chat_history_search_result(matches)
 
 
-def _read_player_nutrition(ledger: Any) -> dict[str, Any]:
-    """Returns a privacy-safe projection of active targets and recent adherence."""
+def _read_player_nutrition(ledger: Any, args: PlayerNutritionArgs) -> dict[str, Any]:
+    """An explicit period returns only saved daily targets; unscoped reads use the active plan."""
     today = player_local_date(ledger, ledger.ledger_id)
-    return assistant_projection(ledger, today)
+    if args.day is not None or args.days is not None:
+        return _read_saved_nutrition_targets(ledger, args, today)
+    return meal_page(assistant_projection(ledger, today), args.offset, MAX_TOOL_RESULT_BYTES)
+
+
+def _recent_player_day(requested: str, today: date) -> date:
+    # Inclusive recent window: oldest allowed day, today; reject older/future/invalid dates.
+    day = {"today": today, "yesterday": today - timedelta(days=1)}.get(requested)
+    if day is None:
+        day = date.fromisoformat(requested)
+    if not today - timedelta(days=13) <= day <= today:
+        raise ValueError("Outside the recent Player-local window")
+    return day
+
+
+def _invalid_recent_date(today: date) -> dict[str, Any]:
+    return {"status": "invalid_date", "earliest_date": (today - timedelta(days=13)).isoformat(),
+            "today": today.isoformat()}
+
+
+def _recent_window(end_day: str | None, days: int, today: date) -> tuple[date, date]:
+    """An inclusive window of ``days`` ending on ``end_day`` (default today) (#747).
+
+    Both ends must fall inside the recent Player-local window.
+    """
+    end = _recent_player_day(end_day, today) if end_day is not None else today
+    start = end - timedelta(days=days - 1)
+    _recent_player_day(start.isoformat(), today)
+    return start, end
+
+
+def _read_saved_nutrition_targets(ledger: Any, args: PlayerNutritionArgs, today: date) -> dict[str, Any]:
+    try:
+        start, end = (
+            _recent_window(args.day, 1, today) if args.day is not None
+            else _recent_window(args.end_day, args.days or 1, today)
+        )
+    except ValueError:
+        return _invalid_recent_date(today)
+    if screening_blocks_targets(ledger):
+        # A positive screening withholds every day's targets; say so instead
+        # of "no_data", as the unscoped read does (#757).
+        return {"status": "blocked", "start_date": start.isoformat(),
+                "end_date": end.isoformat(), "days": []}
+    days = [{"date": (start + timedelta(days=offset)).isoformat(),
+             "targets": _nutrition_target_values(nutrition_targets_for_day(
+                 ledger, start + timedelta(days=offset)))}
+            for offset in range((end - start).days + 1)]
+    return {"status": "ok" if any(day["targets"] is not None for day in days) else "no_data",
+            "start_date": start.isoformat(), "end_date": end.isoformat(), "days": days}
+
+
+def _nutrition_target_values(targets: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not targets:
+        return None
+    return {key: targets.get(key) for key in ("calories", "protein_g", "carbs_g", "fat_g")}
+
+
+def _nutrition_trend_day(ledger: Any, day: date) -> dict[str, Any]:
+    nutrients = ledger.list_food_log_nutrients(day)
+    targets = _nutrition_target_values(nutrition_targets_for_day(ledger, day))
+    return {
+        "date": day.isoformat(),
+        "totals": nutrient_totals(nutrients, NUTRIENT_KEYS) if nutrients else None,
+        "targets": targets,
+    }
+
+
+def _read_player_nutrition_trend(ledger: Any, args: NutritionTrendArgs) -> dict[str, Any]:
+    today = player_local_date(ledger, ledger.ledger_id)
+    try:
+        start, end = _recent_window(args.end_day, args.days, today)
+    except ValueError:
+        return _invalid_recent_date(today)
+    days = [_nutrition_trend_day(ledger, end - timedelta(days=offset))
+            for offset in range(args.days - 1, -1, -1)]
+    response = {
+        "status": "ok" if any(day["totals"] is not None for day in days) else "no_data",
+        "start_date": start.isoformat(), "end_date": end.isoformat(), "days": days,
+    }
+    encoded = json.dumps(response, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return response if len(encoded) <= MAX_TOOL_RESULT_BYTES else {
+        "status": "truncated", "start_date": start.isoformat(), "end_date": end.isoformat(),
+    }
+
+
+def _recent_cardio_sessions(ledger: Any, today: date, days: int) -> list[dict[str, Any]]:
+    sessions = []
+    for offset in range(days - 1, -1, -1):
+        day = today - timedelta(days=offset)
+        day_sessions, _logged_calories = ledger.get_cardio_day_records(day.isoformat())
+        for session in sorted(day_sessions, key=lambda row: str(row["id"])):
+            entries = [_cardio_history_entry(entry)
+                       for entry in ledger.get_session_cardio(str(session["id"])) or []]
+            if entries:
+                sessions.append(_cardio_session_record(day, entries))
+    sessions.sort(key=lambda session: session["date"], reverse=True)
+    return sessions
+
+
+def _cardio_session_record(day: date, entries: list[dict[str, Any]]) -> dict[str, Any]:
+    calories = [entry.get("calories_kcal") for entry in entries]
+    complete_total = all(kcal is not None for kcal in calories)
+    return {
+        "date": day.isoformat(), "entries": entries,
+        "calories_kcal": sum(calories) if complete_total else None,
+        "calories_are_estimate": (
+            any(entry.get("calories_are_estimate", False) for entry in entries)
+            if complete_total else None
+        ),
+    }
+
+
+def _cardio_history_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    """Keep the recorded Cardio details and saved calorie estimate."""
+    history = {field: entry[field] for field in CARDIO_HISTORY_FIELDS
+               if field in entry and entry[field] is not None}
+    if "calories_are_estimate" in history:
+        history["calories_are_estimate"] = bool(history["calories_are_estimate"])
+    return history
+
+
+def _cardio_session_minutes(session: dict[str, Any]) -> int:
+    return sum(int(entry.get("minutes") or 0) for entry in session["entries"])
+
+
+def _cardio_period_totals(
+    sessions: list[dict[str, Any]], start: date, end: date,
+) -> dict[str, int]:
+    selected = [session for session in sessions
+                if start <= date.fromisoformat(session["date"]) <= end]
+    return {"minutes": sum(_cardio_session_minutes(session) for session in selected),
+            "sessions": len(selected)}
+
+
+def _cardio_summary(today: date, sessions: list[dict[str, Any]], days: int) -> dict[str, Any]:
+    start = today - timedelta(days=days - 1)
+    periods = {
+        "this_week": saturday_week_start(today),
+        "last_7_days": today - timedelta(days=6),
+        "last_14_days": today - timedelta(days=13),
+    }
+    return {
+        "status": "ok" if sessions else "no_data", "today": today.isoformat(),
+        "window": {"start_date": start.isoformat(), "end_date": today.isoformat(),
+                   **_cardio_period_totals(sessions, start, today)},
+        **{name: {"start_date": period_start.isoformat(),
+                  **_cardio_period_totals(sessions, period_start, today)}
+           for name, period_start in periods.items() if period_start >= start},
+        "session_count": len(sessions),
+    }
+
+
+def _cardio_session_page(
+    sessions: list[dict[str, Any]], summary: dict[str, Any], offset: int,
+) -> dict[str, Any]:
+    # Empty/one/many/oversized sessions: every continuation must advance.
+    response = {**summary, "sessions": []}
+    for index in range(offset, len(sessions)):
+        response["sessions"].append(sessions[index])
+        encoded = json.dumps(response, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+        if len(encoded.encode("utf-8")) > MAX_TOOL_RESULT_BYTES - 128:
+            response["sessions"].pop()
+            if index == offset:
+                return {**response, "status": "truncated", "next_offset": None,
+                        "truncation_reason": "cardio_session_exceeds_result_limit"}
+            response["next_offset"] = index
+            return response
+    response["next_offset"] = None
+    return response
+
+
+def _read_player_cardio(ledger: Any, args: CardioArgs) -> dict[str, Any]:
+    today = player_local_date(ledger, ledger.ledger_id)
+    days = 1 if args.day is not None else args.days
+    try:
+        _start, end = _recent_window(args.day if args.day is not None else args.end_day, days, today)
+    except ValueError:
+        return {**_invalid_recent_date(today), "next_offset": None}
+    sessions = _recent_cardio_sessions(ledger, end, days)
+    summary = _cardio_summary(end, sessions, days)
+    summary["today"] = today.isoformat()
+    if args.day is not None:
+        summary.pop("this_week", None)
+    return _cardio_session_page(sessions, summary, args.offset)
 
 
 def _food_log_entry(entry: dict[str, Any]) -> dict[str, Any]:
@@ -329,7 +590,7 @@ def _food_log_page(entries, summary, offset):
     for index in range(offset, len(entries)):
         response["entries"].append(_food_log_entry(entries[index]))
         encoded = json.dumps(response, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-        if len(encoded.encode("utf-8")) > MAX_TOOL_RESULT_BYTES - 128:
+        if len(encoded.encode("utf-8")) > MAX_TOOL_RESULT_BYTES - TOOL_RESULT_PAGE_MARGIN_BYTES:
             response["entries"].pop()
             response["next_offset"] = index
             return response
@@ -339,32 +600,343 @@ def _food_log_page(entries, summary, offset):
 
 def _read_player_food_log(ledger: Any, args: FoodLogArgs) -> dict[str, Any]:
     today = player_local_date(ledger, ledger.ledger_id)
-    start = today - timedelta(days=13)
-    requested = args.day or "today"
     try:
-        day = {"today": today, "yesterday": today - timedelta(days=1)}.get(requested)
-        if day is None:
-            day = date.fromisoformat(requested)
-        if not start <= day <= today:
-            raise ValueError("Outside the recent Food log window")
+        day = _recent_player_day(args.day or "today", today)
     except ValueError:
-        return {"status": "invalid_date", "earliest_date": start.isoformat(),
-                "today": today.isoformat()}
+        return _invalid_recent_date(today)
     entries = ledger.list_food_log_entries(day)
+    targets = _nutrition_target_values(nutrition_targets_for_day(ledger, day))
     response = {
         "status": "ok", "date": day.isoformat(), "today": today.isoformat(),
         "totals": nutrient_totals([entry["nutrients"] for entry in entries], NUTRIENT_KEYS),
+        "targets": targets,
         "entry_count": len(entries),
     }
     return _food_log_page(entries, response, args.offset)
 
 
-def _program_muscle_groups(muscle: str | None) -> list[str]:
-    normalized = (muscle or "").strip().casefold()
-    return [
-        group for group, names in FOCUS_REVIEW_MUSCLES.items()
-        if normalized in {name.casefold() for name in names}
+def _history_set_entry(row: dict[str, Any]) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "set": row["set_index"], "kg": row["weight_kg"], "reps": row["reps"],
+    }
+    rir = rir_from_rpe(row.get("rpe"))
+    if rir is not None:
+        entry["rir"] = rir
+        entry["rpe"] = row["rpe"]
+    return entry
+
+
+def _group_history_sessions(
+    rows: Sequence[dict[str, Any]],
+) -> list[tuple[str, dict[str, Any]]]:
+    """(session_id, session) pairs, newest first, sets in logged order.
+
+    ``get_session_log`` returns one row per set, oldest session first; warm-ups
+    stay excluded like every other committed-history read.
+    """
+    grouped: list[tuple[str, dict[str, Any]]] = []
+    by_id: dict[str, dict[str, Any]] = {}
+    exercises_by_id: dict[str, dict[str, dict[str, Any]]] = {}
+    for row in rows:
+        if row["is_warmup"]:
+            continue
+        session = by_id.get(row["session_id"])
+        if session is None:
+            session = {
+                "date": str(row["session_date"]),
+                "day": str(row["split_name"] or "not set"),
+                "exercises": [],
+            }
+            by_id[row["session_id"]] = session
+            exercises_by_id[row["session_id"]] = {}
+            grouped.append((str(row["session_id"]), session))
+        exercise = exercises_by_id[row["session_id"]].get(row["exercise_id"])
+        if exercise is None:
+            exercise = {
+                "id": str(row["exercise_id"]),
+                "name": str(row["exercise_name"] or "not set"),
+                "sets": [],
+            }
+            exercises_by_id[row["session_id"]][row["exercise_id"]] = exercise
+            session["exercises"].append(exercise)
+        exercise["sets"].append(_history_set_entry(row))
+    for session_id, _session in grouped:
+        for exercise in exercises_by_id[session_id].values():
+            exercise["sets"].sort(key=lambda entry: entry["set"])
+    return list(reversed(grouped))
+
+
+def _history_exercise_entries(sessions: Sequence[dict[str, Any]]) -> list[dict[str, str]]:
+    entries: dict[str, dict[str, str]] = {}
+    for session in sessions:
+        for exercise in session["exercises"]:
+            entries.setdefault(
+                exercise["id"], {"exercise_id": exercise["id"], "name": exercise["name"]}
+            )
+    return list(entries.values())
+
+
+def _resolve_history_exercise(
+    store: Any, sessions: Sequence[dict[str, Any]], name: str
+) -> tuple[str | None, list[str] | None]:
+    """Resolves an exercise with the same matchers the history keyword path uses."""
+    from agent.assistant_graph import _history_exercise_matches
+
+    matches = _history_exercise_matches(name, _history_exercise_entries(sessions))
+    if len(matches) == 1:
+        return str(matches[0]["exercise_id"]), None
+    if store is not None:
+        resolver = getattr(store, "find_unique_exercise_id_by_exact_name", None)
+        if callable(resolver):
+            resolved = resolver(name)
+            if resolved:
+                return str(resolved), None
+    return None, [entry["name"] for entry in matches] if matches else None
+
+
+def _history_comparison_by_id(ledger: Any, session_id: str) -> dict[str, dict[str, Any]]:
+    """Compact previous-session deltas from the debrief comparison read."""
+    getter = getattr(ledger, "get_session_comparison_context", None)
+    context = getter() if callable(getter) else None
+    if not isinstance(context, dict) or (context.get("session") or {}).get("id") != session_id:
+        return {}
+    comparison = {}
+    for exercise in context.get("exercises") or []:
+        previous = exercise.get("previous")
+        if previous is None:
+            continue
+        deltas = exercise.get("deltas") or {}
+        comparison[str(exercise["exercise_id"])] = {
+            "baseline": (previous.get("session") or {}).get("session_date", "not set"),
+            "delta_kg": deltas.get("load_kg"),
+            "delta_reps": deltas.get("reps"),
+            "status": exercise.get("status", "insufficient_data"),
+        }
+    return comparison
+
+
+def _history_summary_extras(summary: Any, session_id: str) -> dict[str, Any]:
+    """Session-level facts only ``get_latest_session_summary`` knows."""
+    if not isinstance(summary, dict) or summary.get("session_id") != session_id:
+        return {}
+    extras: dict[str, Any] = {}
+    if summary.get("readiness_score") is not None:
+        extras["readiness"] = summary["readiness_score"]
+    minutes = sum(
+        int(item.get("minutes", 0) or 0) for item in (summary.get("cardio") or [])
+    )
+    if minutes:
+        extras["cardio_minutes"] = minutes
+    return extras
+
+
+def _compact_history_session(session: dict[str, Any]) -> dict[str, Any]:
+    exercises = [
+        {
+            "id": exercise["id"],
+            "name": exercise["name"],
+            "sets": [
+                {key: set_entry[key] for key in ("kg", "reps") if key in set_entry}
+                for set_entry in exercise["sets"]
+            ],
+        }
+        for exercise in session.get("exercises", ())
     ]
+    return {
+        "date": session["date"], "day": session["day"],
+        "exercises": exercises, "detail_truncated": True,
+    }
+
+
+def _history_page(
+    base: dict[str, Any], selected: list[dict[str, Any]], args: WorkoutHistoryArgs
+) -> dict[str, Any]:
+    """Adds up to ``limit`` sessions until the result cap, paging by session index."""
+    response = {**base, "status": "ok", "sessions": [], "next_offset": None}
+    end = min(args.offset + args.limit, len(selected))
+    for index in range(args.offset, end):
+        response["sessions"].append(selected[index])
+        encoded = json.dumps(response, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+        if len(encoded.encode("utf-8")) > MAX_TOOL_RESULT_BYTES - TOOL_RESULT_PAGE_MARGIN_BYTES:
+            response["sessions"].pop()
+            if response["sessions"]:
+                response["next_offset"] = index
+                return response
+            compact = _compact_history_session(selected[index])
+            session = {**base, "status": "ok", "sessions": [compact], "next_offset": None}
+            encoded = json.dumps(session, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            if len(encoded.encode("utf-8")) <= MAX_TOOL_RESULT_BYTES - TOOL_RESULT_PAGE_MARGIN_BYTES:
+                session["next_offset"] = index + 1 if index + 1 < len(selected) else None
+                return session
+            oversized = selected[index]
+            return {
+                **base, "status": "truncated",
+                "message": "This session's detail exceeds the result cap; ask about one exercise.",
+                "date": oversized["date"], "day": oversized["day"],
+            }
+    if end < len(selected):
+        response["next_offset"] = end
+    return response
+
+
+def _history_date_scope(
+    base: dict[str, Any], args: WorkoutHistoryArgs, grouped: list[tuple[str, dict[str, Any]]]
+) -> dict[str, Any]:
+    today = date.fromisoformat(base["today"])
+    requested = (args.date or "").strip().lower()
+    day = {"today": today, "yesterday": today - timedelta(days=1)}.get(requested)
+    if day is None:
+        try:
+            day = date.fromisoformat(requested)
+        except ValueError:
+            return {
+                **base, "status": "invalid_date",
+                "message": "Use today, yesterday or YYYY-MM-DD.",
+            }
+    selected = [
+        session for _session_id, session in grouped if session["date"] == day.isoformat()
+    ]
+    if not selected:
+        return {
+            **base, "status": "no_sessions", "date": day.isoformat(),
+            "message": "No sessions logged on that date.", "sessions": [], "next_offset": None,
+        }
+    return _history_page(base, selected, args)
+
+
+def _history_exercise_scope(
+    base: dict[str, Any],
+    store: Any,
+    args: WorkoutHistoryArgs,
+    grouped: list[tuple[str, dict[str, Any]]],
+) -> dict[str, Any]:
+    name = (args.exercise or "").strip()
+    sessions = [session for _session_id, session in grouped]
+    if not name:
+        return {
+            **base, "status": "unknown_exercise",
+            "message": "Pass the exercise name for scope=exercise.", "sessions": [],
+        }
+    resolved, ambiguous = _resolve_history_exercise(store, sessions, name)
+    if ambiguous:
+        return {
+            **base, "status": "ambiguous_exercise", "candidates": ambiguous[:8],
+            "message": "Which exercise variant do you mean?", "sessions": [],
+        }
+    if resolved is None:
+        return {
+            **base, "status": "unknown_exercise",
+            "message": "No Exercise library or logged-session match for that name.",
+            "sessions": [],
+        }
+    selected = []
+    for _session_id, session in grouped:
+        exercises = [
+            exercise for exercise in session["exercises"] if exercise["id"] == resolved
+        ]
+        if exercises:
+            selected.append({**session, "exercises": exercises})
+    if not selected:
+        return {
+            **base, "status": "not_logged",
+            "message": "No sessions logged for that exercise.", "sessions": [],
+        }
+    return _history_page(base, selected, args)
+
+
+def _history_date_of(value: Any) -> date | None:
+    """ISO session dates parse to dates; anything unparseable never outranks one."""
+    try:
+        return date.fromisoformat(str(value))
+    except ValueError:
+        return None
+
+
+def _history_last_session(
+    base: dict[str, Any], ledger: Any, args: WorkoutHistoryArgs,
+    grouped: list[tuple[str, dict[str, Any]]],
+) -> dict[str, Any]:
+    summary_getter = getattr(ledger, "get_latest_session_summary", None)
+    latest = summary_getter() if callable(summary_getter) else None
+    newest_id, newest = grouped[0]
+    summary_date = (
+        _history_date_of(latest.get("session_date")) if isinstance(latest, dict) else None
+    )
+    newest_date = _history_date_of(newest["date"])
+    if (
+        isinstance(latest, dict)
+        and latest.get("session_id") != newest_id
+        and summary_date is not None
+        and newest_date is not None
+        and summary_date >= newest_date
+    ):
+        # The newest committed session has no working sets; report it honestly.
+        session = {
+            "date": str(latest.get("session_date", newest["date"])),
+            "day": str(latest.get("split_name") or "not set"),
+            "exercises": [], "no_working_sets": True,
+            **_history_summary_extras(latest, str(latest.get("session_id"))),
+        }
+        return {**base, "status": "ok", "sessions": [session], "next_offset": None}
+    session = dict(newest)
+    comparison = _history_comparison_by_id(ledger, newest_id)
+    session["exercises"] = [
+        {
+            **exercise,
+            **({"vs_previous": comparison[exercise["id"]]} if exercise["id"] in comparison else {}),
+        }
+        for exercise in session["exercises"]
+    ]
+    session.update(_history_summary_extras(latest, newest_id))
+    paged = _history_page(base, [session], args.model_copy(update={"offset": 0}))
+    return paged
+
+
+def _read_workout_history(
+    ledger: Any, args: WorkoutHistoryArgs | None = None, store: Any = None
+) -> dict[str, Any]:
+    args = args or WorkoutHistoryArgs()
+    today = player_local_date(ledger, ledger.ledger_id)
+    base = {"today": today.isoformat(), "scope": args.scope}
+    grouped = _group_history_sessions(ledger.get_session_log())
+    if not grouped:
+        return {
+            **base, "status": "no_sessions",
+            "message": "No sessions logged.", "sessions": [], "next_offset": None,
+        }
+    if args.scope == "exercise":
+        return _history_exercise_scope(base, store, args, grouped)
+    if args.scope == "date":
+        return _history_date_scope(base, args, grouped)
+    if args.scope == "last_session":
+        return _history_last_session(base, ledger, args, grouped)
+    return _history_page(
+        base, [session for _session_id, session in grouped], args
+    )
+
+
+def _program_muscle_groups(muscle: str | None) -> list[str]:
+    group = normalize_main_muscle(muscle)
+    return [group] if group else []
+
+
+def _program_exercise_credits(
+    ledger: Any, exercise_ids: list[str], targets, metadata
+):
+    reader = getattr(ledger, "volume_review_exercise_credits", None)
+    if callable(reader):
+        return reader(exercise_ids)
+    return {
+        exercise_id: {
+            group: {"credit": credit, "is_primary": credit == 1.0, "source": "default"}
+            for group, credit in default_muscle_credits(
+                targets.get(exercise_id),
+                metadata.get(exercise_id, {}).get("secondary_muscles", ()),
+                exercise_name=metadata.get(exercise_id, {}).get("exercise_name"),
+            ).items()
+        }
+        for exercise_id in exercise_ids
+    }
 
 
 def _program_exercise_matches(exercise: Any, muscles: Sequence[str], args: ActiveProgramArgs) -> bool:
@@ -374,39 +946,83 @@ def _program_exercise_matches(exercise: Any, muscles: Sequence[str], args: Activ
         return False
     if args.muscle:
         selected = args.muscle.strip().casefold()
-        return any(selected == muscle.strip().casefold() or selected in _program_muscle_groups(muscle)
-                   for muscle in muscles)
+        if selected == "back":
+            return False
+        selected_group = normalize_main_muscle(selected)
+        return any(
+            (selected_group is None and selected == str(muscle or "").strip().casefold())
+            or bool(selected_group and selected_group in _program_muscle_groups(muscle))
+            for muscle in muscles
+        )
     return True
 
 
-def _program_exercise_prescription(exercise: Any, muscle: str | None, metadata: dict[str, Any]) -> dict[str, Any]:
+def _program_exercise_secondary_groups(metadata: dict[str, Any]) -> list[str]:
+    return sorted(
+        {
+            group
+            for helper_muscle in (metadata.get("secondary_muscles") or ())
+            if (group := normalize_main_muscle(helper_muscle))
+        }
+    )
+
+
+def _program_exercise_prescription(
+    exercise: Any, muscle: str | None, metadata: dict[str, Any]
+) -> dict[str, Any]:
     from agent.ProgramState import program_exercise_working_sets
 
     sets = program_exercise_working_sets(exercise)
     rir = 10 - float(exercise.target_rpe)
+    secondary_groups = _program_exercise_secondary_groups(metadata)
     row = {
         "name": exercise.exercise_name, "sets": sets,
         "reps_min": exercise.target_reps_min, "reps_max": exercise.target_reps_max,
-        "rir": rir, "muscle": muscle or "not set",
+        "rir": rir,
+        "muscle": _program_exercise_muscle_label(muscle),
         "rest_seconds": exercise.rest_seconds if exercise.rest_seconds is not None else "not set",
-        **metadata,
+        "secondary_muscles": secondary_groups,
+        "movement_pattern": metadata.get("movement_pattern"),
     }
-    groups = exercise.set_groups or ()
-    flat = (sets, exercise.target_reps_min, exercise.target_reps_max, rir, getattr(exercise, "load", None), False)
-    if groups and any(
-        (group.sets, group.reps_min, group.reps_max, group.target_rir,
-         group.load, group.amrap_last_set) != flat for group in groups
-    ):
-        row["set_groups"] = [
-            {
-                "sets": group.sets, "reps_min": group.reps_min,
-                "reps_max": group.reps_max, "rir": group.target_rir,
-                **({"load": group.load.model_dump()} if group.load else {}),
-                **({"amrap_last_set": True} if group.amrap_last_set else {}),
-            }
-            for group in groups
-        ]
+    set_group_details = _program_exercise_set_group_details(exercise, sets, rir)
+    if set_group_details is not None:
+        row["set_groups"] = set_group_details
     return row
+
+
+def _program_exercise_muscle_label(muscle: str | None) -> str:
+    source_label = str(muscle or "").strip()
+    group = normalize_main_muscle(source_label)
+    if not group:
+        return "not set"
+    return source_label if source_label.casefold() == group else group
+
+
+def _program_exercise_set_group_details(
+    exercise: Any, sets: int, rir: float
+) -> list[dict[str, Any]] | None:
+    set_groups = exercise.set_groups or ()
+    flat_prescription = (
+        sets, exercise.target_reps_min, exercise.target_reps_max, rir,
+        getattr(exercise, "load", None), False,
+    )
+    if not set_groups or not any(
+        (
+            group.sets, group.reps_min, group.reps_max, group.target_rir,
+            group.load, group.amrap_last_set,
+        ) != flat_prescription
+        for group in set_groups
+    ):
+        return None
+    return [
+        {
+            "sets": group.sets, "reps_min": group.reps_min,
+            "reps_max": group.reps_max, "rir": group.target_rir,
+            **({"load": group.load.model_dump()} if group.load else {}),
+            **({"amrap_last_set": True} if group.amrap_last_set else {}),
+        }
+        for group in set_groups
+    ]
 
 
 def _program_restriction_skips(program: Any, days: Sequence[Any]) -> dict[str, list[str]]:
@@ -429,17 +1045,20 @@ def _program_volume_context(ledger: Any) -> dict[str, Any]:
     return {
         "logged_volume_7d": volume_attribution(None, ledger.ledger_id, 7, ledger),
         "how_mayos_counts": {
-            "en": "Working sets: 1 direct + 0.5 per distinct secondary group, excluding the primary; no warm-ups. Logged: Home groups, UTC cutoff. Planned: overlapping Weak point groups; unknown muscles uncounted.",
-            "ar": "المجموعات: 1 للأساسية و0.5 لكل مجموعة ثانوية مختلفة، دون الأساسية أو الإحماء؛ المسجل مثل الرئيسية بحد UTC، والمخطط بنقاط الضعف المتداخلة؛ المجهول لا يُحسب.",
+            "en": "Working sets use 12 main muscle groups. Lats means latissimus dorsi; traps includes upper, mid and lower trapezius plus rhomboids and upper/mid back. Each exercise has per-muscle credits: default 1 for its primary group and 0.5 for each distinct helper group; reviewed credits replace those defaults. A generic source label of back is ambiguous and uncounted unless a specific target resolves it. Warm-ups and unlisted muscles are excluded.",
+            "ar": "تُحسب المجموعات العاملة ضمن 12 مجموعة عضلية رئيسية. اللاتس (الظهر العريض) هي العضلة الظهرية العريضة، والترابيس تشمل ألياف الترابيس العلوية والوسطى والسفلية والعضلات المعينية ومنتصف وأعلى الظهر. لكل تمرين رصيد: 1 للعضلة الأساسية و0.5 لكل عضلة مساعدة مختلفة؛ وتحل الأرصدة المراجعة محل الافتراضات. وصف المصدر العام «ظهر» غير محدد ولا يُحسب إلا إذا أوضحت العضلة المستهدفة ذلك. لا تُحسب مجموعات الإحماء أو العضلات غير المدرجة.",
         },
     }
 
 
-def _weekly_program_volume(direct: dict[str, int], indirect: dict[str, float]) -> dict[str, Any]:
+def _weekly_program_volume(direct: dict[str, float], indirect: dict[str, float]) -> dict[str, Any]:
     return {
-        muscle: {"direct": direct.get(muscle, 0), "indirect": indirect.get(muscle, 0),
-                 "total": direct.get(muscle, 0) + indirect.get(muscle, 0)}
-        for muscle in dict.fromkeys([*direct, *indirect])
+        muscle: {
+            "direct": round(direct.get(muscle, 0), 2),
+            "indirect": round(indirect.get(muscle, 0), 2),
+            "total": round(direct.get(muscle, 0) + indirect.get(muscle, 0), 2),
+        }
+        for muscle in MAIN_MUSCLE_GROUPS
     }
 
 
@@ -466,26 +1085,27 @@ def _program_prescription_page(response: dict[str, Any], offset: int) -> dict[st
     return page
 
 
+def _weekly_sets_total(volume_by_muscle: dict[str, Any]) -> float:
+    """Sum of the per-muscle total sets across the main groups (#808)."""
+    return round(sum(entry["total"] for entry in volume_by_muscle.values()), 2)
+
+
+def _program_working_sets(days: Sequence[Any]) -> int:
+    """Plain count of prescribed working sets across the given days (#808)."""
+    from agent.ProgramState import program_exercise_working_sets
+
+    return sum(
+        program_exercise_working_sets(exercise)
+        for day in days
+        for exercise in (getattr(day, "exercises", ()) or ())
+    )
+
+
 def _read_active_program(ledger: Any, args: ActiveProgramArgs | None = None, store: Any = None, player_account_id: str | None = None) -> dict[str, Any]:
     program = ledger.get_active_program()
     volume_context = _program_volume_context(ledger)
     if program is None:
-        return {"status": "not_set", "active_program": "not set", "program_authority": "player", **volume_context}
-    authority = "player"
-    coach_name = None
-    if store is not None and player_account_id:
-        assignment = store.get_active_assignment_for_player(player_account_id)
-        from service.programs import coach_controls_program
-        if coach_controls_program(assignment, program):
-            authority = "coach"
-            coach = store.get_account(assignment["coach_account_id"])
-            if coach:
-                from service.assignments import coach_identity
-
-                coach_name = coach_identity(
-                    store, assignment["coach_account_id"], coach
-                )["display_name"]
-    from core.weak_points import WEAK_POINT_MUSCLES
+        return {"status": "not_set", "active_program": "not set", **volume_context}
     from agent.ProgramState import program_exercise_working_sets
 
     all_days = list(getattr(program, "days", ()) or ())
@@ -516,9 +1136,23 @@ def _read_active_program(ledger: Any, args: ActiveProgramArgs | None = None, sto
     })
     targets = ledger.volume_review_exercise_targets(exercise_ids)
     metadata = ledger.program_exercise_metadata(exercise_ids)
-    summary: dict[str, int] = {muscle: 0 for muscle in WEAK_POINT_MUSCLES}
-    other_muscles: dict[str, int] = {}
+    exercise_names = {
+        str(exercise.exercise_id): str(exercise.exercise_name)
+        for day in all_days for exercise in (getattr(day, "exercises", ()) or ())
+        if getattr(exercise, "exercise_id", None)
+    }
+    metadata = {
+        exercise_id: {
+            **metadata.get(exercise_id, {}),
+            "exercise_name": exercise_names.get(exercise_id),
+        }
+        for exercise_id in exercise_ids
+    }
+    summary: dict[str, float] = {muscle: 0.0 for muscle in MAIN_MUSCLE_GROUPS}
     indirect: dict[str, float] = {}
+    credits_by_exercise = _program_exercise_credits(
+        ledger, exercise_ids, targets, metadata
+    )
     days = []
     for day in all_days:
         exercises = []
@@ -528,23 +1162,29 @@ def _read_active_program(ledger: Any, args: ActiveProgramArgs | None = None, sto
             muscle = targets.get(str(getattr(exercise, "exercise_id", "")))
             exercise_metadata = metadata.get(str(exercise.exercise_id), {"secondary_muscles": [], "movement_pattern": None})
             secondaries = exercise_metadata["secondary_muscles"]
-            if not _program_exercise_matches(exercise, [muscle or "", *secondaries], args):
+            exercise_credits = credits_by_exercise.get(str(exercise.exercise_id), {})
+            credited_groups = [
+                group for group, item in exercise_credits.items()
+                if float(item["credit"]) > 0
+            ]
+            if not _program_exercise_matches(
+                exercise, [muscle or "", *secondaries, *credited_groups], args
+            ):
                 continue
-            matching_groups = _program_muscle_groups(muscle)
-            if muscle:
-                if matching_groups:
-                    for group in matching_groups:
-                        summary[group] += sets
+            matching_groups = sorted(
+                credited_groups
+            )
+            for group, item in exercise_credits.items():
+                credit = float(item["credit"])
+                if credit <= 0:
+                    continue
+                if item["is_primary"]:
+                    summary[group] += sets * credit
                 else:
-                    other_muscles[str(muscle).strip()] = other_muscles.get(str(muscle).strip(), 0) + sets
-            primary_groups = set(matching_groups or [str(muscle or "").strip().casefold()])
-            secondary_groups = {group for secondary in secondaries
-                                for group in (_program_muscle_groups(secondary) or [secondary.strip().casefold()])}
-            for group in sorted(secondary_groups - primary_groups - {""}):
-                indirect[group] = indirect.get(group, 0) + 0.5 * sets
+                    indirect[group] = indirect.get(group, 0.0) + sets * credit
             if detailed_scope:
                 exercises.append(_program_exercise_prescription(exercise, muscle, exercise_metadata))
-            for group in matching_groups or [muscle or "not set"]:
+            for group in matching_groups:
                 if group not in day_muscles:
                     day_muscles.append(group)
         if detailed_scope and not exercises:
@@ -556,21 +1196,20 @@ def _read_active_program(ledger: Any, args: ActiveProgramArgs | None = None, sto
                 "day": day_name, "muscles": day_muscles,
             }
         )
+    weekly_volume = _weekly_program_volume(summary, indirect)
     response = {
         "status": "ok", "f": getattr(program, "weekly_frequency", "not set"),
         "split": _not_set(getattr(program, "split_type", None)),
         "week_order": selected_week, "days": days,
         "movement_restrictions": _player_profile(ledger).get("movement_restrictions", []),
         "skipped_restricted_slots": _program_restriction_skips(program, all_days),
-        "program_authority": authority,
         **volume_context,
-        **({"coach": coach_name} if coach_name else {}),
         **({} if detailed_scope else {
-            "weekly_sets_by_muscle": summary, "other_muscles": other_muscles,
-            "weekly_volume_by_muscle": _weekly_program_volume(
-                {**summary, **{muscle.casefold(): sets for muscle, sets in other_muscles.items()}}, indirect
-            ),
-            "message": "Weak point groups can overlap. Scope by day_name, exercise_name/exercise_id or muscle for prescriptions.",
+            "weekly_sets_by_muscle": {muscle: round(sets, 2) for muscle, sets in summary.items()},
+            "weekly_volume_by_muscle": weekly_volume,
+            "weekly_sets_total": _weekly_sets_total(weekly_volume),
+            "weekly_working_sets": _program_working_sets(all_days),
+            "message": "weekly_sets_by_muscle gives direct sets; weekly_volume_by_muscle gives weighted direct, indirect and total sets; weekly_sets_total sums those totals; weekly_working_sets counts prescribed working sets. Sub-regions map to one main group. Scope by day_name, exercise_name/exercise_id or muscle for prescriptions.",
         }),
     }
     return _program_prescription_page(response, args.offset) if detailed_scope else response
@@ -582,6 +1221,24 @@ def _read_program_rationale(ledger: Any, args: ProgramRationaleArgs) -> dict[str
         return {"status": "not_set", "reason_available": False, "source": "none"}
     from agent.program_rationale_reader import read_program_rationale
     return read_program_rationale(program, args)
+
+
+PLAYER_FACT_TOOL = "propose_player_fact"
+
+
+def _propose_player_fact(ledger: Any, args: PlayerFactProposalArgs) -> dict[str, Any]:
+    """Holds the fact for the Player's yes or no; nothing is saved here (#899)."""
+    fact = " ".join(args.fact.split())
+    saved = {" ".join(item["text"].casefold().split()) for item in ledger.list_player_facts()}
+    if fact.casefold() in saved:
+        return {"status": "already_saved"}
+    if len(saved) >= MAX_PLAYER_FACTS:
+        return {"status": "limit_reached"}
+    ledger.set_pending_player_fact(fact)
+    return {
+        "status": "offer_added",
+        "note": "MAYOS adds the yes/no save question after your reply. Do not ask it or say it is saved.",
+    }
 
 
 PLAYER_READ_TOOL_REGISTRY: tuple[PlayerReadTool, ...] = (
@@ -601,13 +1258,13 @@ PLAYER_READ_TOOL_REGISTRY: tuple[PlayerReadTool, ...] = (
     PlayerReadTool(
         name="get_active_program",
         description=(
-            "Read active Program overview: ordered days and muscles, weekly sets, authority and "
+            "Read active Program overview: ordered days and muscles, weekly sets and "
             "restriction skips; no prescriptions. Defaults to current week; week_order selects another. "
             "Scope day_name, exercise_name/exercise_id or muscle for matching prescriptions only. "
-            "Rows include secondary_muscles and movement_pattern (curated primary action or null). "
-            "weekly_volume_by_muscle gives planned direct/indirect/total sets; logged_volume_7d "
+            "Rows include canonical secondary_muscles group labels and movement_pattern. "
+            "weekly_sets_by_muscle gives direct sets by main group; weekly_volume_by_muscle gives planned weighted direct/indirect/total sets for the 12 main muscle groups; logged_volume_7d "
             "gives Home weighted sets, even without a program. how_mayos_counts explains attribution. "
-            "Muscle matches primary or secondary muscles and Weak point groups. Groups can overlap. "
+            "Muscle matches primary or secondary muscles and maps sub-regions to one main group. "
             "For next_offset, repeat the same scope with offset to read remaining complete prescriptions."
         ),
         args_schema=ActiveProgramArgs,
@@ -622,6 +1279,7 @@ PLAYER_READ_TOOL_REGISTRY: tuple[PlayerReadTool, ...] = (
             "Read recorded reasons for the active Training program. Use this for every why-question "
             "about the Split, day order, exercises, skipped restricted slots or prescriptions. Scope by day_name/day_order or "
             "exercise_name/exercise_id and week_order; use page/next_page to read large results. "
+            "For Focus status 'covered', explain the already-at-target reason using its English or Arabic message for the reply language. "
             "If reason_available is false, no recorded generator reason exists."
         ),
         args_schema=ProgramRationaleArgs,
@@ -642,15 +1300,62 @@ PLAYER_READ_TOOL_REGISTRY: tuple[PlayerReadTool, ...] = (
         status_ar="ببص على تغيّر وزنك…",
     ),
     PlayerReadTool(
+        name="get_player_nutrition_trend",
+        description=(
+            "Read the current player's recent Player-local daily Food log totals and the "
+            "matching saved calorie and Macro targets, up to the last 14 days. Unlogged "
+            "days have null totals; status no_data means no foods are logged in the range. "
+            "Days without saved targets have null targets. No food names or entry details "
+            "are returned. Read-only."
+        ),
+        args_schema=NutritionTrendArgs,
+        reader=lambda ledger: _read_player_nutrition_trend(ledger, NutritionTrendArgs()),
+        args_reader=_read_player_nutrition_trend,
+        status_en="Checking your recent Nutrition trend…",
+        status_ar="ببص على اتجاه التغذية بتاعك مؤخرًا…",
+    ),
+    PlayerReadTool(
+        name="get_player_cardio",
+        description=(
+            "Read the current player's own logged Cardio sessions from the requested 1–14 "
+            "Player-local days (default 14). Set day to today, yesterday or YYYY-MM-DD "
+            "for only that recent day; day overrides days. Includes machine, minutes, recorded settings, saved "
+            "per-entry kcal estimates and per-session kcal totals. "
+            "A session total is null if any Cardio entry has no saved kcal value. "
+            "Returns exact minutes and session totals for the requested window, plus "
+            "this Saturday-to-Friday week and rolling 7/14-day totals when fully covered. "
+            "status no_data means no Cardio was logged in that window. If next_offset "
+            "is set, repeat with the same day/days and that offset. status truncated with "
+            "next_offset null is terminal: a session exceeds the result cap; never claim "
+            "its omitted entries were returned. Window totals remain complete. Read-only."
+        ),
+        args_schema=CardioArgs,
+        reader=lambda ledger: _read_player_cardio(ledger, CardioArgs()),
+        args_reader=_read_player_cardio,
+        status_en="Checking your recent Cardio log…",
+        status_ar="ببص على سجل الكارديو بتاعك مؤخرًا…",
+    ),
+    PlayerReadTool(
         name="get_player_nutrition",
         description=(
+            "With day (today, yesterday or YYYY-MM-DD) or days (1–14 inclusive through today), "
+            "read only that recent period's saved daily Nutrition targets; absent targets are null. "
+            "Choose day or days, not both. Without either period argument: "
             "Read the current player's active Nutrition targets, author, Nutrition goal, pace, "
             "last-14-day adherence counts, and today's Cardio calories and calorie adjustment. "
-            "This is read-only; direct target changes "
-            "to the Nutrition tab."
+            "Includes today's planned meals for the current day_type, not a Food log. Use "
+            "get_player_food_log for logged foods and get_player_nutrition_trend for recent "
+            "daily intake against targets. "
+            "If next_offset is set, call again with that food offset for the remaining meals. "
+            "For meal questions, use only the returned foods and grams; never invent a Coach's reason "
+            "or claim allergy safety without restriction data. "
+            "Read-only: explain meals and suggest which food to swap; never change the Nutrition plan "
+            "or claim a swap was made. Direct swaps to the food's swap action in Nutrition; "
+            "Coach-authored plans need a Food swap request. Direct target changes to Nutrition."
         ),
-        args_schema=EmptyToolArgs,
-        reader=_read_player_nutrition,
+        args_schema=PlayerNutritionArgs,
+        reader=lambda ledger: _read_player_nutrition(ledger, PlayerNutritionArgs()),
+        args_reader=_read_player_nutrition,
         status_en="Checking your Nutrition targets…",
         status_ar="ببص على أهداف التغذية بتاعتك…",
     ),
@@ -658,10 +1363,13 @@ PLAYER_READ_TOOL_REGISTRY: tuple[PlayerReadTool, ...] = (
         name="get_player_food_log",
         description=(
             "Read what the current player ate on one Player-local day and its whole-day "
-            "calorie and Macro totals. day defaults to today; accepts today, yesterday, "
-            "or YYYY-MM-DD within the last 14 days including today. Personal food names "
+            "calorie and Macro totals and saved targets for that day. day defaults to today; "
+            "accepts today, yesterday, or YYYY-MM-DD within the last 14 days including today. "
+            "Personal food names "
             "are the player's own data. Null nutrients are unknown and count as zero in "
-            "totals. Names longer than 200 characters are marked truncated. "
+            "totals. entry_count 0 means no foods are logged for that day; null targets "
+            "mean no saved Nutrition target is available for that date. Names longer "
+            "than 200 characters are marked truncated. "
             "If next_offset is set, call again with that offset and the returned "
             "date to read remaining entries; totals always cover the whole day. Read-only."
         ),
@@ -670,6 +1378,24 @@ PLAYER_READ_TOOL_REGISTRY: tuple[PlayerReadTool, ...] = (
         args_reader=_read_player_food_log,
         status_en="Checking your Food log…",
         status_ar="ببص على سجل الطعام بتاعك…",
+    ),
+    PlayerReadTool(
+        name="get_workout_history",
+        description=(
+            "Read the current player's committed workout history. scope last_session: the newest "
+            "session with date, Training-day name, per-exercise sets as weight (kg) × reps, "
+            "RIR/RPE when rated, and vs_previous deltas against the previous session. scope date: "
+            "sessions on one Player-local date (today, yesterday or YYYY-MM-DD). scope exercise: "
+            "the named exercise's most recent sessions (any language). scope recent_sessions: the "
+            "newest sessions; limit 1-10 (default 3). offset pages older sessions with the same "
+            "args. no_sessions, not_logged or unknown_exercise means nothing is logged; never "
+            "invent figures."
+        ),
+        args_schema=WorkoutHistoryArgs,
+        reader=_read_workout_history,
+        args_reader=_read_workout_history,
+        status_en="Checking your workout history…",
+        status_ar="ببص على سجل تمرينك…",
     ),
     PlayerReadTool(
         name="get_assistant_preferences",
@@ -681,6 +1407,22 @@ PLAYER_READ_TOOL_REGISTRY: tuple[PlayerReadTool, ...] = (
         reader=_read_assistant_preferences,
         status_en="Checking your saved preferences…",
         status_ar="ببص على تفضيلاتك المحفوظة…",
+    ),
+    PlayerReadTool(
+        name=PLAYER_FACT_TOOL,
+        description=(
+            "Offer to remember a lasting fact the player just stated about themselves in the latest "
+            "message, such as their work shifts, fasting, family or time limits, or equipment their "
+            "gym lacks. Nothing is saved unless the player confirms. Never call it for questions, "
+            "hypotheticals, one-off states (tired or busy today), pain or injuries, facts already in "
+            "the Player card, or body weight, goals and training days (the app stores those). "
+            "fact: a short sentence in the player's language, at most 200 characters."
+        ),
+        args_schema=PlayerFactProposalArgs,
+        reader=_propose_player_fact,
+        args_reader=_propose_player_fact,
+        status_en="Noting that…",
+        status_ar="باخد بالي من ده…",
     ),
     PlayerReadTool(
         name="search_chat_history",
@@ -716,10 +1458,7 @@ def _encode_tool_result(tool_result: Any) -> str:
             return compact_days_rendered
         compact = {
             "status": "summary_only",
-            "program_authority": tool_result.get("program_authority", "player"),
-            **({"coach": tool_result["coach"]} if tool_result.get("coach") else {}),
             "weekly_sets_by_muscle": tool_result["weekly_sets_by_muscle"],
-            "other_muscles": tool_result.get("other_muscles", {}),
             **{key: tool_result[key] for key in ("weekly_volume_by_muscle", "logged_volume_7d", "how_mayos_counts") if key in tool_result},
             "message": "Scope by day_name, exercise_name/exercise_id or muscle for prescriptions.",
         }
@@ -785,6 +1524,8 @@ def build_player_read_tools(ledger: Any, store: Any = None, player_account_id: s
                             ledger, args, recent_window_size=recent_window_size
                         )
                     )
+                if _definition.name == "get_workout_history":
+                    return _encode_tool_result(_read_workout_history(ledger, args, store))
                 return _encode_tool_result(_definition.args_reader(ledger, args))
         else:
             def reader(_definition=definition) -> str:

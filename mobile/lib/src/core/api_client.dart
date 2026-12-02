@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 import 'error_reporting.dart';
+import 'http_adapter.dart' if (dart.library.io) 'http_adapter_io.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
 
@@ -16,15 +17,23 @@ import 'chat_models.dart';
 import 'chat_stream_fetch.dart';
 import 'client_dimensions.dart';
 import 'connection_failures.dart';
+import 'display_language/message_resolution.dart';
 import 'models.dart';
 import 'coach_food_log_models.dart';
 import 'food_log_models.dart';
+import 'meal_setup_models.dart';
+import 'planned_meals_models.dart';
+import 'food_swap_models.dart';
 import 'saved_player_reads.dart';
 import 'sse.dart';
 import 'token_store.dart';
 
-/// Raised for any failed service call, carrying the HTTP status when there was
-/// a response and a human-readable message from the service `detail` field.
+part 'nutrition_draft_api.dart';
+part 'food_swap_request_api.dart';
+part 'nutrition_template_api.dart';
+
+/// Raised for a failed service call, carrying its HTTP status when available
+/// and typed app or server failure copy for the display layer.
 class ApiException implements Exception {
   const ApiException(
     this.message, {
@@ -58,6 +67,14 @@ class ApiException implements Exception {
   @override
   String toString() => 'ApiException($statusCode): $message';
 }
+
+/// Transport failures take precedence over partial response status codes.
+bool isTransportFailure(DioException error) =>
+    error.response?.statusCode == null ||
+    error.type == DioExceptionType.connectionError ||
+    error.type == DioExceptionType.connectionTimeout ||
+    error.type == DioExceptionType.sendTimeout ||
+    error.type == DioExceptionType.receiveTimeout;
 
 typedef RecoveryEmailDetails = ({
   String? email,
@@ -136,6 +153,36 @@ final class GoogleAuthSignupTicket extends GoogleAuthStart {
 /// token. A 401 on an authenticated request invokes [onUnauthorized] so the app
 /// can clear the session and route back to login.
 class ApiClient {
+  Future<Map<String, dynamic>> pushStatus(String deviceId) async {
+    final response = await _send(
+      () => _dio.get<dynamic>(
+        '/push',
+        queryParameters: <String, dynamic>{'device_id': deviceId},
+      ),
+    );
+    return Map<String, dynamic>.from(response.data as Map);
+  }
+
+  /// The next 14 days of workout reminders this device schedules offline (#840).
+  Future<Map<String, dynamic>> localReminders() async {
+    final response = await _send(() => _dio.get<dynamic>('/push/local-reminders'));
+    return Map<String, dynamic>.from(response.data as Map);
+  }
+
+  Future<void> savePushPreferences(Map<String, dynamic> values) async {
+    await _send(() => _dio.put<dynamic>('/push/preferences', data: values));
+  }
+
+  Future<void> savePushSubscription(Map<String, dynamic> subscription) async {
+    await _send(
+      () => _dio.put<dynamic>('/push/subscriptions', data: subscription),
+    );
+  }
+
+  Future<void> deletePushSubscription(String deviceId) async {
+    await _send(() => _dio.delete<dynamic>('/push/subscriptions/$deviceId'));
+  }
+
   ApiClient({
     required TokenStore tokens,
     required String baseUrl,
@@ -152,7 +199,8 @@ class ApiClient {
         _clientHeader = (clientHeaderLoader ?? _loadClientHeader)(),
         _buildHeader = (buildHeaderLoader ?? _loadBuildHeader)(),
         _displayLanguageLoader = displayLanguageLoader ?? (() => 'en'),
-        _retryDelay = retryDelay {
+        _retryDelay = retryDelay,
+        _ownsAdapter = adapter == null {
     _dio = Dio(
       BaseOptions(
         baseUrl: baseUrl,
@@ -162,7 +210,8 @@ class ApiClient {
         responseType: ResponseType.json,
       ),
     );
-    _dio.httpClientAdapter = adapter ?? _dio.httpClientAdapter;
+    _dio.httpClientAdapter =
+        adapter ?? createAppHttpAdapter() ?? _dio.httpClientAdapter;
     final ConnectionFailureOptions failureOptions =
         connectionFailureOptions ?? const ConnectionFailureOptions();
     _connectionFailureReporter = PersistedConnectionFailureReporter(
@@ -300,7 +349,27 @@ class ApiClient {
   /// Invoked when any service request is blocked by the Android minimum build.
   void Function(AppVersionPolicy policy)? onAppUpdateRequired;
 
+  /// True while the app already shows saved data because the service is
+  /// unreachable. A failed read then fails at once instead of retrying with
+  /// backoff, so an offline screen falls back without a seconds-long wait
+  /// (#905).
+  bool Function()? isShowingSavedData;
+
   Dio get dio => _dio;
+
+  final bool _ownsAdapter;
+
+  /// Drops pooled connections after the app returns from the background
+  /// (#894). A frozen app's idle sockets are often dead, and reusing them makes
+  /// the first requests fail. In-flight requests finish on the old adapter.
+  void resetConnections() {
+    if (!_ownsAdapter || _disposed) return;
+    final HttpClientAdapter? fresh = createAppHttpAdapter();
+    if (fresh == null) return;
+    final HttpClientAdapter previous = _dio.httpClientAdapter;
+    _dio.httpClientAdapter = fresh;
+    previous.close();
+  }
 
   /// Cancels requests that belonged to the session that just ended.
   Future<void> cancelAuthenticatedRequests() async {
@@ -507,6 +576,7 @@ class ApiClient {
         if (_disposed ||
             retries == 3 ||
             !_canRetryRead(error) ||
+            _knownOffline ||
             _sessionEndedFor(error.requestOptions, sessionRevision)) {
           // Only the final attempt's failure is reported (ADR 114).
           _recordConnectionFailure(error);
@@ -531,9 +601,13 @@ class ApiClient {
           _recordConnectionFailure(error);
           throw _toApiException(error);
         }
+        // Another request found the service unreachable during the wait.
+        if (_knownOffline) throw _toApiException(error);
       }
     }
   }
+
+  bool get _knownOffline => isShowingSavedData?.call() ?? false;
 
   bool _canRetryRead(DioException error) =>
       error.requestOptions.method.toUpperCase() == 'GET' &&
@@ -628,25 +702,12 @@ class ApiClient {
   static ApiException _toApiException(DioException error) {
     final int? status = error.response?.statusCode;
     final dynamic data = error.response?.data;
+    if (isTransportFailure(error)) return _networkFailure();
     if (data is Map) {
       return _apiExceptionFromBody(status, Map<String, dynamic>.from(data));
     }
-    if (status == null) {
-      return const ApiException(
-        _offlineMessage,
-        failureMessage: AppFailureMessage(
-          AppFailureId.cannotReachService,
-          _offlineMessage,
-        ),
-      );
-    }
-    if (status >= 500) {
-      return ApiException('The service is unavailable. Please retry.',
-          statusCode: status,
-          failureMessage: const AppFailureMessage(
-            AppFailureId.serviceUnavailable,
-            'The service is unavailable. Please retry.',
-          ));
+    if (status != null && status >= 500) {
+      return _serviceProblem(status);
     }
     return ApiException(
       'Request failed ($status).',
@@ -659,10 +720,22 @@ class ApiClient {
     );
   }
 
+  static ApiException _serviceProblem(int status) => ApiException(
+        'MAYOS had a problem; try again.',
+        statusCode: status,
+        failureMessage: const AppFailureMessage(
+          AppFailureId.serviceUnavailable,
+          'MAYOS had a problem; try again.',
+        ),
+      );
+
   static ApiException _apiExceptionFromBody(
     int? status,
     Map<String, dynamic> body,
   ) {
+    if (status != null && status >= 500) {
+      return _serverErrorFailure(status, body);
+    }
     final Object? rawDetail = body['detail'];
     const String genericDetail = 'The request contains invalid fields.';
     final String fallback = rawDetail is String ? rawDetail : genericDetail;
@@ -683,6 +756,47 @@ class ApiClient {
     return ApiException(genericDetail, statusCode: status, failureMessage: serverFailure);
   }
 
+  static ApiException _serverErrorFailure(
+    int status,
+    Map<String, dynamic> body,
+  ) {
+    final ServerFailureMessage? safeFailure =
+        _localizedServerFailure(body);
+    if (safeFailure == null) return _serviceProblem(status);
+    return ApiException(
+      safeFailure.safeEnglishFallback,
+      statusCode: status,
+      errorCode: _machineCode(body),
+      failureMessage: safeFailure,
+    );
+  }
+
+  static ServerFailureMessage? _localizedServerFailure(
+    Map<String, dynamic> body,
+  ) {
+    final ServerFailureMessage? metadata = _serverMessageMetadata(body, '');
+    if (metadata == null) return null;
+    // A server detail is safe only when the code has catalog copy in both UI
+    // languages; the server fallback itself is never trusted for a 5xx.
+    final String? englishMessage = resolveCatalogMessage(
+      messageCode: metadata.messageCode,
+      messageParams: metadata.messageParams,
+      displayLanguage: 'en',
+    );
+    final String? arabicMessage = resolveCatalogMessage(
+      messageCode: metadata.messageCode,
+      messageParams: metadata.messageParams,
+      displayLanguage: 'ar',
+    );
+    if (englishMessage == null || arabicMessage == null) return null;
+    return ServerFailureMessage(
+      englishMessage,
+      messageCode: metadata.messageCode,
+      messageParams: metadata.messageParams,
+      messageFallback: englishMessage,
+    );
+  }
+
   static ApiException _detailFailure(
     int? status,
     Map<String, dynamic> body,
@@ -694,6 +808,10 @@ class ApiClient {
         statusCode: status,
         errorCode: _machineCode(body),
         failureMessage: serverFailure ?? ServerFailureMessage(detail),
+        // A program edit names the refused exercise by its list position (#787).
+        serverDetails: body['exercise_position'] is int
+            ? <String, dynamic>{'exercise_position': body['exercise_position']}
+            : null,
       );
 
   static ApiException _validationMapFailure(
@@ -781,6 +899,7 @@ class ApiClient {
     String? coachInviteCode,
     String displayLanguage = 'en',
     Map<String, String>? firstTouch,
+    bool acceptPrivacyPolicy = false,
   }) async {
     final response = await _send(
       () => _dio.post<dynamic>(
@@ -792,6 +911,7 @@ class ApiClient {
           if (coachInviteCode != null) 'coach_invite_code': coachInviteCode,
           'display_language': displayLanguage,
           if (firstTouch != null && firstTouch.isNotEmpty) 'first_touch': firstTouch,
+          'accept_privacy_policy': acceptPrivacyPolicy,
         },
         options: Options(extra: {_skipAuth: true}),
       ),
@@ -853,7 +973,30 @@ class ApiClient {
         options: Options(extra: {_skipAuth: true}),
       ),
     );
-    final dynamic data = response.data;
+    return _authStart(response.data, idToken);
+  }
+
+  /// `POST /auth/apple` (#919): the same answer shape as Google sign-in.
+  Future<GoogleAuthStart> appleSignIn({
+    required String idToken,
+    required String nonce,
+    String? givenName,
+  }) async {
+    final response = await _send(
+      () => _dio.post<dynamic>(
+        '/auth/apple',
+        data: <String, dynamic>{
+          'id_token': idToken,
+          'nonce': nonce,
+          if (givenName != null && givenName.isNotEmpty) 'given_name': givenName,
+        },
+        options: Options(extra: {_skipAuth: true}),
+      ),
+    );
+    return _authStart(response.data, idToken);
+  }
+
+  GoogleAuthStart _authStart(dynamic data, String idToken) {
     if (data is! Map<String, dynamic>) {
       const String message =
           'The service returned an invalid Google sign-in answer.';
@@ -912,16 +1055,22 @@ class ApiClient {
     required String idToken,
     String displayLanguage = 'en',
     Map<String, String>? firstTouch,
+    String provider = 'google',
+    String? nonce,
+    bool acceptPrivacyPolicy = false,
   }) async {
     final response = await _send(
       () => _dio.post<dynamic>(
-        '/auth/google/complete',
+        // Apple signups complete at /auth/apple/complete (#919).
+        '/auth/$provider/complete',
         data: <String, dynamic>{
           'signup_ticket': signupTicket,
           'username': username,
           'id_token': idToken,
+          if (nonce != null) 'nonce': nonce,
           'display_language': displayLanguage,
           if (firstTouch != null && firstTouch.isNotEmpty) 'first_touch': firstTouch,
+          'accept_privacy_policy': acceptPrivacyPolicy,
         },
         options: Options(extra: {_skipAuth: true}),
       ),
@@ -2168,8 +2317,60 @@ class ApiClient {
                   frame['coach_allowance'] as Map<String, dynamic>,
                 )
               : null,
+          feedbackContext:
+              frame['feedback_context'] is Map<String, dynamic>
+                  ? AssistantFeedbackContext.fromJson(
+                      frame['feedback_context'] as Map<String, dynamic>,
+                    )
+                  : null,
         ),
       );
+
+  /// Stores or clears the coach's own 👍/👎 on one assistant reply for
+  /// [assignmentId] (`POST /coach/assignments/{id}/assistant/feedback/vote`,
+  /// #748). The exchange is never persisted server-side, so the context is
+  /// always required.
+  Future<Map<String, dynamic>> coachVoteAssistantFeedback({
+    required String assignmentId,
+    required AssistantFeedbackContext context,
+    required String? vote,
+    List<String> reasons = const <String>[],
+    String? note,
+  }) async {
+    final httpResponse = await _send(
+      () => _dio.post<dynamic>(
+        '/coach/assignments/$assignmentId/assistant/feedback/vote',
+        data: <String, dynamic>{
+          'context': context.toJson(),
+          'vote': vote,
+          'reasons': reasons,
+          if (note != null) 'note': note,
+        },
+      ),
+    );
+    return _feedbackMutationBody(httpResponse.data);
+  }
+
+  /// Reports one assistant reply to the owner with a required reason (`POST
+  /// /coach/assignments/{id}/assistant/feedback/report`, #748).
+  Future<Map<String, dynamic>> coachReportAssistantFeedback({
+    required String assignmentId,
+    required AssistantFeedbackContext context,
+    required List<String> reasons,
+    String? note,
+  }) async {
+    final httpResponse = await _send(
+      () => _dio.post<dynamic>(
+        '/coach/assignments/$assignmentId/assistant/feedback/report',
+        data: <String, dynamic>{
+          'context': context.toJson(),
+          'reasons': reasons,
+          if (note != null) 'note': note,
+        },
+      ),
+    );
+    return _feedbackMutationBody(httpResponse.data);
+  }
 
   /// Asks one roster question with an in-memory, de-identified transcript.
   /// The returned assignment map is used only to render player names/links.
@@ -2252,6 +2453,25 @@ class ApiClient {
       () => _dio.delete<dynamic>(
         '/auth/account',
         data: <String, dynamic>{'google_id_token': googleIdToken},
+      ),
+    );
+  }
+
+  /// Deletion proved by a fresh Apple sign-in (#919). The authorization code
+  /// lets the server revoke the Apple token, as Apple requires.
+  Future<void> deleteAccountWithApple({
+    required String idToken,
+    required String nonce,
+    required String authorizationCode,
+  }) async {
+    await _send(
+      () => _dio.delete<dynamic>(
+        '/auth/account',
+        data: <String, dynamic>{
+          'apple_id_token': idToken,
+          'apple_nonce': nonce,
+          'apple_authorization_code': authorizationCode,
+        },
       ),
     );
   }
@@ -2437,6 +2657,50 @@ class ApiClient {
       _invalidProfile,
       failureMessage: _invalidProfileFailure,
     );
+  }
+
+  Future<MealSetupState> mealSetup() async {
+    final response = await _send(() => _dio.get<dynamic>('/nutrition/meal-setup'));
+    return _parseBody(response.data, MealSetupState.fromJson,
+      'The service returned invalid Meal setup data.');
+  }
+
+  Future<PlannedMeals> plannedMeals({bool enable = false}) async {
+    final response = await _send(() => enable
+      ? _dio.post<dynamic>('/nutrition/meals/enable')
+      : _dio.get<dynamic>('/nutrition/meals'));
+    return _parseBody(response.data, PlannedMeals.fromJson,
+      'The service returned invalid Nutrition meals.');
+  }
+
+  Future<void> logPlannedMeal(PlannedMeals plan, String slot) async {
+    await _send(() => _dio.post<dynamic>('/nutrition/meals/log', data: <String, dynamic>{
+      'slot': slot, 'entry_date': plan.date, 'plan_version_id': plan.planVersionId,
+    }));
+  }
+
+  Future<PlannedMeals> disablePlannedMeals() async {
+    final response = await _send(() => _dio.post<dynamic>('/nutrition/meals/disable'));
+    return _parseBody(response.data, PlannedMeals.fromJson,
+      'The service returned invalid Nutrition meals.');
+  }
+
+  Future<FoodSwapCandidates> foodSwapCandidates(FoodSwapTarget target, String query) async {
+    final response = await _send(() => _dio.get<dynamic>('/nutrition/meals/swap-candidates',
+      queryParameters: <String, dynamic>{...target.toJson(), 'q': query}));
+    return _parseBody(response.data, FoodSwapCandidates.fromJson,
+      'The service returned invalid Food swap candidates.');
+  }
+
+  Future<void> swapPlannedFood(FoodSwapTarget target, String foodId) async {
+    await _send(() => _dio.post<dynamic>('/nutrition/meals/swap',
+      data: <String, dynamic>{...target.toJson(), 'food_id': foodId}));
+  }
+
+  Future<MealSetupState> saveMealSetup(MealSetupState setup) async {
+    final response = await _send(() => _dio.put<dynamic>('/nutrition/meal-setup', data: setup.toJson()));
+    return _parseBody(response.data, MealSetupState.fromJson,
+      'The service returned invalid Meal setup data.');
   }
 
   Future<List<FoodLibraryItem>> searchFoods(String query) async {
@@ -3039,7 +3303,9 @@ class ApiClient {
           <String, dynamic>{
             'source_index': entry.sourceIndex,
             'exercise_id': entry.exercise.exerciseId,
-            'target_sets': entry.exercise.targetSets,
+            // The server reads this as all working sets, back-off groups
+            // included, which is what the dialog tracks (#787).
+            'target_sets': entry.prescribedSets,
             if (entry.showAllEquipment) 'show_all_equipment': true,
           },
       ];
@@ -3445,6 +3711,64 @@ class ApiClient {
     await _send(() => _dio.delete<dynamic>('/chat/history'));
   }
 
+  /// Stores or clears this account's 👍/👎 on one assistant reply (`POST
+  /// /chat/feedback/vote`, #748). The signed [context] rides back unchanged;
+  /// a reply restored from history sends only its server `messageId`.
+  Future<Map<String, dynamic>> voteChatFeedback({
+    AssistantFeedbackContext? context,
+    String? messageId,
+    required String? vote,
+    List<String> reasons = const <String>[],
+    String? note,
+  }) async {
+    final httpResponse = await _send(
+      () => _dio.post<dynamic>(
+        '/chat/feedback/vote',
+        data: <String, dynamic>{
+          if (context != null) 'context': context.toJson(),
+          if (context == null && messageId != null) 'message_id': messageId,
+          'vote': vote,
+          'reasons': reasons,
+          if (note != null) 'note': note,
+        },
+      ),
+    );
+    return _feedbackMutationBody(httpResponse.data);
+  }
+
+  /// Reports one assistant reply with a required reason (`POST
+  /// /chat/feedback/report`, #748). The service forwards it to the owner.
+  Future<Map<String, dynamic>> reportChatFeedback({
+    AssistantFeedbackContext? context,
+    String? messageId,
+    required List<String> reasons,
+    String? note,
+  }) async {
+    final httpResponse = await _send(
+      () => _dio.post<dynamic>(
+        '/chat/feedback/report',
+        data: <String, dynamic>{
+          if (context != null) 'context': context.toJson(),
+          if (context == null && messageId != null) 'message_id': messageId,
+          'reasons': reasons,
+          if (note != null) 'note': note,
+        },
+      ),
+    );
+    return _feedbackMutationBody(httpResponse.data);
+  }
+
+  Map<String, dynamic> _feedbackMutationBody(dynamic data) {
+    if (data is! Map<String, dynamic>) {
+      const String message = 'The service returned invalid feedback data.';
+      throw ApiException(
+        message,
+        failureMessage: _invalidServiceDataFailure(message),
+      );
+    }
+    return data;
+  }
+
   Future<List<Map<String, dynamic>>> assistantPreferences() async {
     final response = await _send(() => _dio.get<dynamic>('/chat/preferences'));
     final dynamic body = response.data;
@@ -3489,6 +3813,75 @@ class ApiClient {
     );
   }
 
+  /// Facts the Player confirmed in chat (#899).
+  Future<List<Map<String, dynamic>>> playerFacts() async {
+    final response = await _send(() => _dio.get<dynamic>('/chat/facts'));
+    final dynamic body = response.data;
+    if (body is! List<dynamic> ||
+        body.any((dynamic row) => row is! Map<String, dynamic>)) {
+      const String message = 'The service returned invalid Player fact data.';
+      throw ApiException(
+        message,
+        failureMessage: _invalidServiceDataFailure(message),
+      );
+    }
+    return body.cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> updatePlayerFact(String factId, String text) async {
+    final response = await _send(
+      () => _dio.put<dynamic>(
+        '/chat/facts/${Uri.encodeComponent(factId)}',
+        data: <String, dynamic>{'text': text},
+      ),
+    );
+    if (response.data is! Map<String, dynamic>) {
+      const String message = 'The service returned invalid Player fact data.';
+      throw ApiException(
+        message,
+        failureMessage: _invalidServiceDataFailure(message),
+      );
+    }
+    return response.data as Map<String, dynamic>;
+  }
+
+  Future<void> deletePlayerFact(String factId) async {
+    await _send(
+      () => _dio.delete<dynamic>('/chat/facts/${Uri.encodeComponent(factId)}'),
+    );
+  }
+
+  /// How the assistant talks to the Player: `dialect` and `register`, each null until learned (#899).
+  Future<Map<String, dynamic>> playerTone() async {
+    final response = await _send(() => _dio.get<dynamic>('/chat/tone'));
+    return _playerToneBody(response.data);
+  }
+
+  Future<Map<String, dynamic>> updatePlayerTone({String? dialect, String? register}) async {
+    final response = await _send(
+      () => _dio.put<dynamic>(
+        '/chat/tone',
+        data: <String, dynamic>{'dialect': dialect, 'register': register},
+      ),
+    );
+    return _playerToneBody(response.data);
+  }
+
+  Future<void> clearPlayerTone() async {
+    await _send(() => _dio.delete<dynamic>('/chat/tone'));
+  }
+
+  Map<String, dynamic> _playerToneBody(dynamic body) {
+    if (body is! Map<String, dynamic>) {
+      const String message = 'The service returned invalid tone data.';
+      throw ApiException(
+        message,
+        failureMessage: _invalidServiceDataFailure(message),
+      );
+    }
+    return body;
+  }
+
   /// Streams one player-assistant turn as decoded SSE events.
   ///
   /// Tokens arrive incrementally via [ChatToken]; the final [ChatDone] reports
@@ -3508,6 +3901,7 @@ class ApiClient {
             : '',
         programUpdated: frame['program_updated'] == true,
         movementRestrictionsUpdated: frame['movement_restrictions_updated'] == true,
+        nutritionUpdated: frame['nutrition_updated'] == true,
         outcome: frame['outcome'] is String
             ? frame['outcome'] as String
             : 'completed',
@@ -3520,6 +3914,12 @@ class ApiClient {
         programEditPreview:
             frame['program_edit_preview'] is Map<String, dynamic>
                 ? frame['program_edit_preview'] as Map<String, dynamic>
+                : null,
+        feedbackContext:
+            frame['feedback_context'] is Map<String, dynamic>
+                ? AssistantFeedbackContext.fromJson(
+                    frame['feedback_context'] as Map<String, dynamic>,
+                  )
                 : null,
       ),
     );
@@ -3581,7 +3981,9 @@ class ApiClient {
     } on DioException catch (error) {
       final dynamic errorBody = error.response?.data;
       final int? errorStatus = error.response?.statusCode;
-      if (errorBody is ResponseBody && errorStatus != null) {
+      if (!isTransportFailure(error) &&
+          errorBody is ResponseBody &&
+          errorStatus != null) {
         final String raw = await _readStream(errorBody.stream);
         await _waitForDioErrorHandling(error);
         throw _errorFromResponse(errorStatus, raw);
@@ -3776,7 +4178,7 @@ class ApiClient {
     events.close();
   }
 
-  ApiException _networkFailure() => const ApiException(
+  static ApiException _networkFailure() => const ApiException(
         _offlineMessage,
         failureMessage: AppFailureMessage(
           AppFailureId.cannotReachService,
@@ -3871,14 +4273,7 @@ class ApiClient {
         // Fall through to the status-based message below.
       }
     }
-    if (status >= 500) {
-      return ApiException('The service is unavailable. Please retry.',
-          statusCode: status,
-          failureMessage: const AppFailureMessage(
-            AppFailureId.serviceUnavailable,
-            'The service is unavailable. Please retry.',
-          ));
-    }
+    if (status >= 500) return _serviceProblem(status);
     return ApiException(
       'Request failed ($status).',
       statusCode: status,

@@ -2,16 +2,62 @@
 
 This document details production deployment procedures, container orchestration, database provisioning, and disaster recovery for the MAYOS service.
 
-> **Android closed trial (Fly.io, FastAPI only):** use the [§10 Fly.io
-> runbook](#10-flyio-closed-trial-api-deployment-fastapi-only) for its
-> always-on API Machine and durable volume. Use the
-> [closed-trial release gate runbook](TRIAL_RELEASE_GATE.md) before expansion.
-> **Contabo production:** follow [§14](#14-production-server-deployment-380)
-> and its owner checklist for the Cloudflare Tunnel deployment.
-> The Docker Compose topology below supports hosted chat inference and local
-> embeddings; it is not the trial topology.
+> **Production (Contabo server):** follow [§14](#14-production-server-deployment-380)
+> and its owner checklist for the Cloudflare Tunnel deployment, and
+> [§10](#10-api-operations-on-the-production-server) for day-to-day API
+> operations. Use the [closed-trial release gate runbook](TRIAL_RELEASE_GATE.md)
+> before expansion. The Docker Compose topology below supports hosted chat
+> inference and local embeddings; it is not the production topology.
+> Fly.io was shut down on 2026-11-30 (#574).
 
 ---
+
+## Web Push notifications (#742)
+
+Install the server requirements, including `pywebpush` (added to both
+`requirements.txt` and `requirements-fly.txt`). Flutter uses its existing `web`
+dependency; no Firebase project or mobile dependency is required.
+
+Generate a **new** VAPID pair with `python scripts/generate_vapid_keys.py
+--subject mailto:YOUR_CONTACT_ADDRESS` and paste its output directly into the
+server's secret configuration. The script reads no existing secrets and writes
+no key files. Do not save or commit its output. Configure these server names:
+`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`. The authenticated
+`GET /push` response exposes only the public key. Keep the pair stable across
+deployments; browsers bind their subscriptions to that public key. A deliberate
+key rotation requires devices to turn notifications off and on again.
+The server Compose deployment reads these names from its existing environment
+file; root Compose forwards them explicitly. Staging overrides all three to
+blank so it cannot deliver production notifications.
+
+With any VAPID name unset or blank, the API reports push unavailable and the
+sender does no work. Training, publishing and in-app alerts remain available.
+`MAYOS_PUSH_SWEEP_INTERVAL_SECONDS` defaults to 60; `0` disables the loop. Like
+the existing alert sweep, it runs in the API lifespan, skips test/model-skip
+mode and isolates reminder evaluation failures. Use an always-on API process.
+The outbox retries transient failures with bounded backoff, prunes 404/410
+subscriptions, expires pending messages after one day and retains event history
+for 90 days. Browser persistence prevents duplicate presentation after ambiguous
+network retries. Delivery is best effort and depends on browser/OS support.
+
+Build the web app through the existing Workbox deployment: `push_worker.js` is
+imported by `service-worker.js`, and `push_bridge.js` loads before Flutter.
+Notifications require HTTPS and an explicit Turn on tap after a completed
+workout or in Settings. On iPhone, open MAYOS from its Home Screen installation
+on iOS 16.4 or later; the existing install prompt explains this prerequisite.
+Delivery is free for all plans. This ticket exposes the `self_coach_slip` send
+seam but does not evaluate slip alerts or grant their future Pro entitlement.
+
+Server validation (with the new requirements installed): run
+`python -m pytest -ra tests/test_web_push.py tests/test_web_push_browser.py
+tests/test_web_service_worker.py tests/test_coach_alerts_api.py
+tests/test_missed_day_alerts.py tests/test_coach_nutrition_drafts.py
+tests/test_food_swap_requests.py tests/test_feature_release.py`.
+The browser harness tests require Node.js; the Workbox integration also requires
+`npx` and access to the pinned Workbox package. Run Flutter analysis and the
+mobile suite in the server/CI Flutter environment, including
+`test/feature_list_test.dart`, `test/deep_link_routing_test.dart`,
+`test/theme_and_shell_test.dart` and the auth/settings tests.
 
 ## 1. Host Runtime Prerequisites
 
@@ -60,6 +106,7 @@ export JWT_SECRET="$(python -c 'import secrets; print(secrets.token_hex(32))')"
 | `SENTRY_ENVIRONMENT` | `production` in server Compose | Sentry environment label (`production` or `staging`) |
 | `SENTRY_READ_TOKEN` | unset | Server-only read-only Sentry token with `event:read` access to the API and app projects; unset disables the Monitoring Sentry tile and Discord issue alerts |
 | `DISCORD_ALERT_WEBHOOK_URL` | unset | Server-only Discord webhook for Sentry issue alerts; disabled unless this and `SENTRY_READ_TOKEN` are set |
+| `DISCORD_FEEDBACK_WEBHOOK_URL` | unset (⇒ `DISCORD_ALERT_WEBHOOK_URL`) | Discord webhook for assistant reply reports and the weekly feedback summary; falls back to `DISCORD_ALERT_WEBHOOK_URL` |
 | `SENTRY_ORG` | `mayos` | Sentry organisation slug for Monitoring and Discord issue alerts |
 | `SENTRY_PROJECTS` | `mayos-api,mayos-app` | Comma-separated Sentry project slugs for Monitoring and Discord issue alerts |
 | `SENTRY_API_BASE_URL` | `https://de.sentry.io` | HTTPS API origin for Monitoring and Discord issue reads; keep the EU region required by ADR 097 |
@@ -79,7 +126,7 @@ export JWT_SECRET="$(python -c 'import secrets; print(secrets.token_hex(32))')"
 | `POSTHOG_API_HOST` | `https://eu.posthog.com` | Private PostHog API host; change only for a different PostHog deployment |
 | `UI_BASE_URL` | `http://localhost:7357` | CORS origins: one, or several comma-separated (web app host + local Flutter web dev). Not used for reset links |
 | `RESET_LINK_BASE_URL` | `http://localhost:8000` | Reset-link / App Link base; production is `https://api.mayos.online` |
-| `LEGACY_PUBLIC_HOST` / `CANONICAL_PUBLIC_HOST` | unset | Optional legacy browser-page redirect pair; Fly production maps `mayos-api.fly.dev` to `api.mayos.online` |
+| `LEGACY_PUBLIC_HOST` / `CANONICAL_PUBLIC_HOST` | unset | Optional legacy browser-page redirect pair. It mapped the retired `mayos-api.fly.dev` to `api.mayos.online`; that host stopped serving when Fly was shut down (#574) |
 | `ANDROID_APP_PACKAGE` | `com.mayos.mayos_mobile` | App Link `assetlinks.json` package |
 | `ANDROID_APP_SHA256_CERT_FINGERPRINTS` | unset (⇒ 404) | App Link signing-cert SHA-256 fingerprints (case/colons optional; normalised) |
 | `MAYOS_CLIENT_IP_HEADER` | unset | Single trusted caller-IP header; set to `cf-connecting-ip` behind Cloudflare Tunnel |
@@ -109,7 +156,7 @@ export JWT_SECRET="$(python -c 'import secrets; print(secrets.token_hex(32))')"
 | `MODEL_DEVICE` | `cpu` | Accepted for compatibility; ONNX Runtime embeddings always use CPU |
 | `LLM_MODEL` | `deepseek-ai/DeepSeek-V4-Flash` | Hosted player model; set to override the default |
 | `LLM_EXTRA_BODY` | unset | Hosted player sends no extra body by default; a JSON object replaces only the player body, and `{}` sends none |
-| `JUDGE_MODEL` | `Qwen/Qwen3.5-27B` | Hosted evaluation judge; set to override the default |
+| `JUDGE_MODEL` | `google/gemma-4-31B-it` | Hosted evaluation judge; set to override the default |
 | `JUDGE_EXTRA_BODY` | unset | Judge defaults to `chat_template_kwargs.enable_thinking: false`; a JSON object replaces only its body, and `{}` sends none |
 | `LLM_ENABLE_THINKING` | unset (`false`) | `true` opts only the judge back into thinking unless `JUDGE_EXTRA_BODY` overrides it |
 | `COACH_MODEL` | `deepseek-ai/DeepSeek-V4-Flash` | Hosted coach model; set to override the default |
@@ -201,10 +248,9 @@ uses `MAYOS_CLIENT_IP_HEADER=cf-connecting-ip`. Header names
 are matched case-insensitively; if the selected header is missing or does not
 contain an IP address, the socket address is used.
 
-When `MAYOS_CLIENT_IP_HEADER` is unset, Fly keeps its existing behavior: if
-`FLY_APP_NAME` is set, the API uses Fly's `Fly-Client-IP` header and falls back
-to the socket if that header is missing or invalid. With neither setting,
-forwarding headers are ignored and the socket address is used. Rate-limit keys
+When `MAYOS_CLIENT_IP_HEADER` is unset, forwarding headers are ignored and the
+socket address is used. (The Fly-only `FLY_APP_NAME` fallback to
+`Fly-Client-IP` was removed with Fly in #574.) Rate-limit keys
 and owner login lockouts group IPv6 addresses by their `/64` network; IPv4
 addresses remain per-address. Admin audit entries retain the full caller IP.
 
@@ -590,6 +636,8 @@ docker compose run --rm mayos-api python scripts/seed_vectors.py
 
 The account-recovery tables (`trainee_emails`, `password_reset_tokens`) and per-user schema are provisioned automatically on boot; no manual step is required.
 
+The shared Food library also refreshes on every API startup: the boot sequence hashes the shipped Food inputs (`data/food_library.csv`, `food_portions.csv`, `food_curation.csv`, `food_recipes.csv`, `food_allergens.csv`), compares the hash with the one recorded in the catalog's `food_library_meta` table, and re-runs the Food library seed only when they differ. Deploying an updated `data/food_curation.csv` (for example, newly reviewed staples) therefore reaches existing catalogs on the next restart without re-running the one-time initializer; unchanged inputs do no work, food ids are stable, and Player food logs and Personal foods are never touched. Missing input files (a partial deployment) are skipped with a startup warning. A catalog that ends up with foods but zero reviewed, visible staples logs a warning and reports `"food_staples": "missing"` in the `/readyz` details without failing readiness.
+
 ### Verification
 
 ```bash
@@ -666,7 +714,7 @@ of `catalog` can never collide with the catalog copy, and a restore never writes
 a ledger over the live catalog.
 
 * **Online and consistent.** Each file is written with `Connection.backup()` while the service keeps serving; no checkpoint-and-copy step is needed.
-* **Runs in the API Machine.** The job is scheduled in-process in the always-on FastAPI writer, once at startup and every `MAYOS_DAILY_BACKUP_INTERVAL_SECONDS` (default `3600`; `0` disables). It never runs on a detached scheduled Machine, which cannot mount `/data` (see [§10](#10-flyio-closed-trial-api-deployment-fastapi-only)). Force a pass with `scripts/backup_now.py`.
+* **Runs in the API container.** The job is scheduled in-process in the always-on FastAPI writer, once at startup and every `MAYOS_DAILY_BACKUP_INTERVAL_SECONDS` (default `3600`; `0` disables). It never runs on a detached scheduled Machine, which cannot mount `/data` (see [§10](#10-flyio-closed-trial-api-deployment-fastapi-only)). Force a pass with `scripts/backup_now.py`.
 * **Retriable and idempotent.** A run stages into a hidden temp directory and atomically renames it into place; a failure publishes nothing, and the same day can be retried. A valid snapshot for the current UTC day is left alone, so the hourly default just retries a failed day sooner rather than making extra copies. A deletion landing mid-run is detected under the catalog lock before the rename, so its staged ledger copy is dropped rather than republished.
 * **Bounded retention.** Local snapshots, and R2 snapshots when configured, older than `MAYOS_BACKUP_RETENTION_DAYS` (default `30`, clamped to `1..30`) are pruned. The 30-day ceiling exists because ADR 015 discloses that a **restricted whole-catalog recovery backup may retain deleted rows for up to 30 days** — a longer window would exceed what users were told.
 * **`deletions.db` is never inside a snapshot.** It is the durable record (ADR 015/039) that keeps a restored catalog from resurrecting a deleted account. The daily job deliberately does not copy it; keep it backed up append-only and separately (below).
@@ -681,19 +729,19 @@ endpoint shown by Cloudflare for the account (or the jurisdiction-specific
 endpoint for a jurisdictional bucket). MAYOS configures the S3 client with
 region `auto`.
 
-Set these four Fly secrets; the API key and secret are the R2 token's Access Key
-ID and Secret Access Key:
+Add these four settings to the server's root-only `/opt/mayos/.env`, then
+restart the API ([§10](#10-api-operations-on-the-production-server)); the API
+key and secret are the R2 token's Access Key ID and Secret Access Key:
 
 ```bash
-fly secrets set \
-  R2_ENDPOINT="https://ACCOUNT_ID.r2.cloudflarestorage.com" \
-  R2_BUCKET="YOUR_BUCKET_NAME" \
-  R2_ACCESS_KEY_ID="YOUR_ACCESS_KEY_ID" \
-  R2_SECRET_ACCESS_KEY="YOUR_SECRET_ACCESS_KEY"
+R2_ENDPOINT=https://ACCOUNT_ID.r2.cloudflarestorage.com
+R2_BUCKET=YOUR_BUCKET_NAME
+R2_ACCESS_KEY_ID=YOUR_ACCESS_KEY_ID
+R2_SECRET_ACCESS_KEY=YOUR_SECRET_ACCESS_KEY
 ```
 
 Replace the example values with the bucket name, endpoint, and token credentials
-from Cloudflare before running the command.
+from Cloudflare.
 
 The remote layout is `daily/<YYYYMMDD>/catalog.db` plus
 `daily/<YYYYMMDD>/ledgers/<id>.db`. `_COMPLETE.json` is written last; a date
@@ -702,18 +750,18 @@ logged without credentials, do not affect the local snapshot or API, and are
 retried by the next daily-job pass. If any of the four secrets is unset, startup
 logs once that R2 backups are disabled; local daily backups continue normally.
 
-To verify a pass, run `python scripts/backup_now.py` on the API Machine, check
-the completion result in `fly logs`, then open the bucket in the Cloudflare
+To verify a pass, run `python scripts/backup_now.py` in the API container, check
+the completion result in `sudo docker logs mayos-api-1`, then open the bucket in the Cloudflare
 dashboard and confirm today's `daily/<YYYYMMDD>/` contains `_COMPLETE.json`,
 `catalog.db`, and the `ledgers/` directory. An existing marker means the date
 is already complete; retrying the command safely finishes a partial date.
 
-To restore a selected R2 date on Fly, download it into `/data/backups` and
-schedule the existing boot-time restore flow:
+To restore a selected R2 date on the server, download it into `/data/backups`
+and schedule the existing boot-time restore flow, then restart the API
+([§10](#10-api-operations-on-the-production-server)):
 
 ```bash
-fly ssh console -C "python scripts/restore_backup.py --r2 20260929 --on-next-boot"
-fly machine restart YOUR_MACHINE_ID
+sudo docker exec mayos-api-1 python scripts/restore_backup.py --r2 20260929 --on-next-boot
 ```
 
 Then follow the pending-restore and readiness checks in [§10.7](#107-daily-backups-and-restore-issue-41).
@@ -785,15 +833,14 @@ An explicit `python scripts/reapply_deletions.py --catalog db/catalog.db
 is a belt-and-braces confirmation only, because `restore_backup.py` already ran
 the full replay.
 
-**Boot-time (Fly) restore.** On Fly the single API Machine is the only writer
-that can mount `/data` and cannot be scaled to zero for an offline restore, and
-restoring while it serves is unsafe. Schedule the restore instead; the Machine
-applies it at the next boot, before it serves (see
+**Boot-time restore (production server).** The API container is the only
+writer of `/data`, and restoring while it serves is unsafe. Schedule the restore
+instead; the API applies it at the next boot, before it serves (see
 [§10.7](#107-daily-backups-and-restore-issue-41)):
 
 ```bash
-python scripts/restore_backup.py --latest --on-next-boot
-# then restart the API Machine (Fly) — see §10.7.
+sudo docker exec mayos-api-1 python scripts/restore_backup.py --latest --on-next-boot
+# then restart the API — see §10.7.
 ```
 
 `scripts/restore_backup.py` restores `catalog.db` in place and writes the
@@ -834,34 +881,32 @@ sqlite3 db/backups/daily/20260928/ledgers/<ledger_id>.db "PRAGMA user_version;"
 
 ---
 
-## 10. Fly.io Closed-Trial API Deployment (FastAPI only)
+## 10. API operations on the production server
 
-> **Status:** configuration and runbook only. This repository has not deployed or
-> verified a live Fly.io account. Treat the steps below as the procedure to
-> execute and the checks that prove it worked; do not describe the trial as live
-> until they pass.
+Production runs on the Contabo server behind a Cloudflare Tunnel; §14 covers
+deploys, rollback and staging, and [SERVER_SETUP.md](SERVER_SETUP.md) covers
+provisioning. The API runs as one Uvicorn worker in the `mayos-api-1`
+container (Compose project `mayos`, image built from `Dockerfile.fly` and
+`requirements-fly.txt`), with the data root bind-mounted at `/data`. SQLite has
+a single writer, so this container is the only process that writes `/data`.
 
-The closed Android trial is designed to run **one always-on FastAPI writer** in
-Frankfurt (`fra`) on a `shared-cpu-1x` Machine with a **10 GB volume** mounted at
-`/data`. The Flutter app is the product client; the image serves the FastAPI API.
+Operator commands below run on the server as the admin user. Settings and
+secrets live in the root-only `/opt/mayos/.env`; after changing it, restart the
+API so the container reads it again:
 
-### 10.1 Topology
+```bash
+sudo docker compose -f /opt/mayos/app/deploy/compose.server.yaml \
+  --env-file /opt/mayos/.env --env-file /opt/mayos/app/deploy/.image.env \
+  -p mayos up -d --no-build api
+curl -fsS https://api.mayos.online/readyz
+```
 
-| Piece | Setting | Why |
-| :--- | :--- | :--- |
-| Image | `Dockerfile.fly` + `requirements-fly.txt` | `python:3.12-slim`, ONNX Runtime and `tokenizers` for local embeddings; no PyTorch or Sentence Transformers |
-| Chat inference | hosted OpenAI-compatible endpoint (ADR 065) | Player, judge, and coach roles require `LLM_API_KEY`; the local BGE embedding model remains in the image |
-| Process | `uvicorn svc.app:app --workers 1` | SQLite is a single writer and the Machine owns the volume |
-| Region/VM | `primary_region = "fra"`, `shared-cpu-1x`, 512 MB RAM plus `swap_size_mb = 512` (owner decision for #149, 2026-10-17) | Earlier English-only startup peak was 364.8 MB with ONNX (667.9 MB with PyTorch); deployed PyTorch RSS grew about 90 MB over a day. The current combined model-process peak is ~908 MB and excludes the wider API process (see §7). Verify deployed RSS and latency after deployment, especially on the first Arabic query that loads the model lazily. |
-| Volume | `[[mounts]]` `mayos_data` → `/data`, `initial_size = "10gb"` | catalog, ledgers, and the migration/backup work area |
-| Snapshots | `scheduled_snapshots = false` | ADR 015: Fly snapshots disabled; backups are owned by #41 |
-| Availability | `auto_stop_machines = "off"`, `auto_start_machines = false`, `[[restart]] policy = "always"` | idle periods must not stop the always-on writer |
-| Probes | `[[http_service.checks]]` on `/healthz` and `/readyz`, `force_https = true` | Fly TLS plus liveness/readiness |
-| No release Machine | no `[deploy] release_command` | the release Machine cannot mount the volume |
+Fly.io ran the closed trial until the move on 2026-11-08 (#378) and was shut
+down on 2026-11-30 (#574).
 
 ### 10.2 Persistent data root
 
-`MAYOS_DATA_DIR=/data` is set in `fly.toml`. Every storage default in
+`MAYOS_DATA_DIR=/data` is set by `deploy/compose.server.yaml`. Every storage default in
 `database/database_manager.py` derives from it, so boot, seeding, the reset CLI,
 and normal requests all use the volume:
 
@@ -887,7 +932,7 @@ Because several `agent/*` modules construct `DatabaseManager` at import time,
 there are two possible failure modes when the volume is not ready:
 
 - **Import/startup failure:** the process may fail while importing `svc.app`,
-  before the FastAPI lifespan runs. The Machine then crash-loops and never serves
+  before the FastAPI lifespan runs. The container then crash-loops and never serves
   `/readyz` at all.
 - **Running but not ready:** if the process does reach the lifespan, storage
   validation marks it not-ready; `/readyz` returns 503 and any request that
@@ -896,104 +941,13 @@ there are two possible failure modes when the volume is not ready:
 Either way, no catalog or ledger is written to the container's ephemeral
 filesystem. Unset in local development, so the repo `./db` layout is unchanged.
 
-### 10.3 One-time setup
+### 10.4 One-time catalog init + vector seed (inside the API container)
 
-**Closed-trial email delivery.** The trial sends email through a Gmail account
-using an App Password: set `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, and
-`SMTP_USE_TLS=true`; set `SMTP_USER` and `SMTP_FROM` to the same Gmail address.
-Gmail's sending limit is about 500 emails a day. Before public launch, move to a
-provider with a verified sending domain, using Resend with the domain planned
-in issue #132. Resend's testing mode rejects recipients other than the account
-owner with SMTP `550 You can only send testing emails to your own email address`
-(observed on 2026-09-29), so it cannot deliver trial mail to invited players.
+Seed a new data root through the running API container, which owns `/data`:
 
 ```bash
-# Run this block from the repository root (the directory containing fly.toml
-# and data/).
-# Set this to the globally unique app name declared in fly.toml; the commands
-# below reuse it.
-APP=mayos-api
-
-# The production catalog CSV is operator-provided and is not tracked in this
-# repo (its licensing/provenance is unknown and this runbook invents none).
-# Dockerfile.fly copies it explicitly, so a build without it fails. Stop before
-# launching/deploying if it is absent:
-test -f data/processed_exercises.csv \
-  || { echo "seed CSV MISSING: provide data/processed_exercises.csv before fly deploy" >&2; exit 1; }
-
-fly launch --no-deploy --copy-config
-fly volumes create mayos_data -r fra -s 10 --scheduled-snapshots=false
-
-# Generate the JWT secret locally, set it, and drop the shell variable.
-JWT_SECRET="$(python -c 'import secrets; print(secrets.token_hex(32))')"
-fly secrets set JWT_SECRET="$JWT_SECRET"
-unset JWT_SECRET
-
-# Hosted-provider and SMTP secrets. Quote every value so the shell cannot treat
-# it as a redirection; prefer `fly secrets import` from a private file when
-# shell history matters. Never commit these values.
-fly secrets set LLM_API_KEY="<hosted-provider-key>"
-fly secrets set SMTP_HOST="smtp.gmail.com" SMTP_PORT="587" SMTP_USE_TLS="true" \
-  SMTP_USER="<trial-gmail-address>" SMTP_PASSWORD="<gmail-app-password>" \
-  SMTP_FROM="<trial-gmail-address>"
-
-# Product analytics (full runbook: "Product analytics (PostHog) setup" below).
-# --stage applies them on the next deploy instead of restarting the Machine now.
-fly secrets set --stage POSTHOG_API_KEY="phc_<project-key>" \
-  POSTHOG_PERSONAL_API_KEY="phx_<personal-api-key>" \
-  POSTHOG_PROJECT_ID="<project-id>"
-
-# Google sign-in audience (issue #113). Unset leaves Google sign-in off (the
-# /auth/google* endpoints answer 503) while password auth keeps working.
-fly secrets set GOOGLE_WEB_CLIENT_ID="<web-client-id>.apps.googleusercontent.com"
-
-# Generate the separate owner credentials locally and enroll the URI in an
-# authenticator app: .venv/bin/python scripts/admin_credentials.py
-# Store only the username, bcrypt hash, Base32 secret, and alert address on Fly.
-fly secrets set ADMIN_USERNAME="<owner-username>" \
-  ADMIN_PASSWORD_HASH="<bcrypt-hash>" \
-  ADMIN_TOTP_SECRET="<base32-secret>" \
-  OWNER_ALERT_EMAIL="<owner-alert-address>"
-
-# Deploy a single Machine (no HA pair) so only one writer mounts the volume.
-fly deploy --ha=false
-```
-
-The operator must place the real processed exercise catalog at
-`data/processed_exercises.csv` in the working tree before building; run the
-setup block from the repository root. This repository does not track the file
-and provides no download step; `Dockerfile.fly` copies it explicitly so the
-build fails when it is absent. `SEED_CSV_PATH` is a deliberate initializer
-override, not a build input.
-
-`JWT_SECRET` and `LLM_API_KEY` are mandatory: without the JWT secret the service
-refuses to mint tokens, and without the hosted key readiness fails loudly
-(ADR 012) instead of 401ing every request.
-
-The owner dashboard stays off until all three `ADMIN_*` secrets are valid. To
-prepare them locally, run `.venv/bin/python scripts/admin_credentials.py`; it prompts for
-an owner username and password twice, then prints the bcrypt hash, a fresh
-Base32 TOTP secret, and an `otpauth://` URI to scan into an authenticator app.
-The username must use 1–64 ASCII letters, digits, dots, underscores, or hyphens;
-the password must be 8–72 UTF-8 bytes.
-Set the printed hash and secret as Fly secrets, along with the owner alert
-recipient. Keep the password in the owner's password manager and scan the URI
-into an authenticator app; do not put either value in the Fly secret set. The
-setup block above shows the Fly secret names and placeholders.
-
-Use a private `fly secrets import` file if shell history is retained. The owner
-login locks one source IP for 15 minutes after five failed password/TOTP
-attempts within 15 minutes. Twenty failed attempts against the owner identity
-within 15 minutes lock it globally for 15 minutes.
-
-### 10.4 One-time catalog init + vector seed (inside the API Machine)
-
-The volume is mounted only on the running API Machine, so seed through it — not
-via a release command or a separate scheduled Machine:
-
-```bash
-fly ssh console -C "python scripts/intialize_db.py --seed-only"
-fly ssh console -C "python scripts/seed_vectors.py"
+sudo docker exec mayos-api-1 python scripts/intialize_db.py --seed-only
+sudo docker exec mayos-api-1 python scripts/seed_vectors.py
 ```
 
 `--seed-only` honors `MAYOS_DATA_DIR` and skips the script's local self-test
@@ -1001,59 +955,41 @@ rows (no `test_user` ledger or throwaway session/set/vector). The initializer
 defaults to `data/processed_exercises.csv` and exits with an error before any
 database work when that file is missing; it never falls back to the
 `tests/fixtures` catalog. `SEED_CSV_PATH` is the only override and exists for
-deliberate input. Constructing `DatabaseManager` still provisions the engine's
-empty `default` ledger, exactly as a normal boot does; that is expected.
-Curated exercise display names and aliases are applied idempotently whenever
-the application ensures the catalog schema at startup. This does not reload
-the ExerciseDB library or its embeddings. `seed_vectors.py` uses the BGE ONNX
-model baked into the image. Re-running the initializer is safe: seed rows are upserted
-by exercise ID, and rows outside the seed source are retained.
-
-`/readyz` checks the running process, model, and writable volume; it does not
-check exercise or vector row counts. Finish both seed commands and verify the
-catalog before giving the Fly hostname to trial users.
+deliberate input. Re-running the initializer is safe: seed rows are upserted
+by exercise ID, and rows outside the seed source are retained. `/readyz` does
+not check exercise or vector row counts, so verify the catalog (§10.5) before
+giving the hostname to users.
 
 ### 10.5 Verification (run these before calling it live)
 
-1. **Machine + checks:** `fly status` shows one Machine in `fra`, and
-   `fly checks list` shows both `/healthz` and `/readyz` passing.
-2. **Volume mounted:** `fly ssh console -C df` shows the 10 GB volume on `/data`.
-3. **HTTPS health:** `curl -fsS "https://${APP}.fly.dev/healthz"` and
-   `curl -fsS "https://${APP}.fly.dev/readyz"` return 200; `/readyz` details
-   report `storage: true`. (`APP` is set in §10.3.)
-4. **Catalog seeded:** `fly ssh console -C "sqlite3 /data/catalog.db 'SELECT COUNT(*) FROM exercises;'"` is non-zero.
-5. **Catalog media:** `curl` requests to
-   `https://${APP}.fly.dev/media/images/<image_path>` and
-   `https://${APP}.fly.dev/media/videos/<gif_path>` return 200 with
-   `image/jpeg` and `image/gif` content types (take the paths from
-   `sqlite3 /data/catalog.db "SELECT image_path, gif_path FROM exercises LIMIT 1;"`);
-   the route is public and streams the object from the private R2 bucket: no
-   `Authorization` header is needed.
-6. **App round-trip over HTTPS:** register → login → chat SSE against the Fly
-   hostname from the Android client.
-7. **Restart persistence:** record the counts below, restart the app, and
-   confirm they are unchanged.
+1. **Container healthy:** `sudo docker ps` shows `mayos-api-1` up and healthy.
+2. **Data root mounted:** `sudo docker exec mayos-api-1 df -h /data` shows the server's data disk.
+3. **HTTPS health:** `curl -fsS https://api.mayos.online/healthz` and
+   `curl -fsS https://api.mayos.online/readyz` return 200; `/readyz` details
+   report `storage: true`.
+4. **Catalog seeded:** `sudo docker exec mayos-api-1 python -c "import sqlite3; print(sqlite3.connect('/data/catalog.db').execute('SELECT COUNT(*) FROM exercises').fetchone()[0])"`
+   prints a non-zero count.
+5. **Catalog media:** `https://api.mayos.online/media/images/<image_path>` and
+   `https://api.mayos.online/media/videos/<gif_path>` return 200 with
+   `image/jpeg` and `image/gif` (take the paths from the `exercises` table's
+   `image_path` and `gif_path`); the route is public and streams from the private
+   R2 bucket, so no `Authorization` header is needed.
+6. **App round-trip over HTTPS:** register → login → chat SSE against
+   `api.mayos.online` from the Android client.
+7. **Restart persistence:** record the exercise count and `ls -la /data/users`,
+   restart the API (§10), and confirm both are unchanged.
 
-```bash
-# APP is set in §10.3 and must match `app` in fly.toml.
-fly ssh console -C "sqlite3 /data/catalog.db 'SELECT COUNT(*) FROM exercises;'"
-fly ssh console -C "ls -la /data/users"
-fly apps restart "$APP"
-fly ssh console -C "sqlite3 /data/catalog.db 'SELECT COUNT(*) FROM exercises;'"
-fly ssh console -C "ls -la /data/users"
-```
-
-If `/readyz` returns 503, or the Machine never becomes healthy, inspect
-`fly logs` for the actual cause, including storage validation failures and LLM
-warmup failures.
+If `/readyz` returns 503, or the container never becomes healthy, read
+`sudo docker logs mayos-api-1` for the cause, including storage validation
+failures and model warmup failures.
 
 ### 10.6 Operator password reset
 
 ```bash
-fly ssh console -C "python scripts/reset_password.py <trainee_id>"
+sudo docker exec mayos-api-1 python scripts/reset_password.py <trainee_id>
 ```
 
-The CLI inherits `MAYOS_DATA_DIR` from the Machine and writes to `/data`, so the
+The CLI inherits `MAYOS_DATA_DIR` from the container and writes to `/data`, so the
 reset lands on the same catalog/ledger the API uses.
 
 ### 10.6a Coach invites for new Accounts
@@ -1062,7 +998,7 @@ The owner can issue a Coach invite before the person has an Account. Run the
 existing CLI in new-account mode with the username the person should use:
 
 ```bash
-fly ssh console -C "python scripts/issue_coach_invite.py <new-username> --new-account"
+sudo docker exec mayos-api-1 python scripts/issue_coach_invite.py <new-username> --new-account
 ```
 
 The code is printed once; only its SHA-256 hash is stored. The default lifetime
@@ -1077,12 +1013,11 @@ for existing Accounts.
 
 ### 10.7 Daily backups and restore (issue #41)
 
-The daily backup job runs **in-process in this API Machine** (once at startup,
+The daily backup job runs **in-process in the API container** (once at startup,
 then every `MAYOS_DAILY_BACKUP_INTERVAL_SECONDS`, default `3600`; `0` disables),
 writing consistent SQLite snapshots to `/data/backups/daily/<YYYYMMDD>/` and,
 when R2 is configured, uploading a completed copy to the bucket described in
-[§9.1a](#1a-off-site-copy-in-cloudflare-r2-issue-164). It must
-not move to a detached scheduled Machine, which cannot mount `/data`. It creates
+[§9.1a](#1a-off-site-copy-in-cloudflare-r2-issue-164). It creates
 at most one snapshot per UTC day, so the hourly default only retries a failed day
 sooner. Retention for local and configured R2 snapshots is
 `MAYOS_BACKUP_RETENTION_DAYS` (default `30`, clamped to `1..30`); the 30-day
@@ -1091,35 +1026,29 @@ ceiling matches ADR 015's disclosed restricted whole-catalog recovery window.
 
 ```bash
 # Force one now (safe if today's snapshot already exists).
-fly ssh console -C "python scripts/backup_now.py"
-fly ssh console -C "ls -la /data/backups/daily"
+sudo docker exec mayos-api-1 python scripts/backup_now.py
+sudo docker exec mayos-api-1 ls -la /data/backups/daily
 
 # Schedule a restore of the newest snapshot; it applies on the next boot.
-fly ssh console -C "python scripts/restore_backup.py --latest --on-next-boot"
-fly machine restart <machine-id>        # or: fly apps restart mayos-api
+sudo docker exec mayos-api-1 python scripts/restore_backup.py --latest --on-next-boot
+sudo docker restart mayos-api-1
 ```
 
 `--on-next-boot` only validates the snapshot and atomically writes
-`/data/backups/restore-pending.json`. The Machine's next boot applies it
+`/data/backups/restore-pending.json`. The API's next boot applies it
 **before it serves** (before readiness goes green): it restores `catalog.db` and
 the snapshot's ledgers in place, runs the full deletion replay against the
 current `/data/deletions.db`, quarantines any ledger stranded by the older
-snapshot, then removes the marker. If the restore fails, the Machine **stays
+snapshot, then removes the marker. If the restore fails, the API **stays
 not-ready with the marker still in place** and the failure logged loudly, so a
 half-restored catalog is never served. The operator fixes the cause and restarts
-the Machine; the boot retries and clears the marker on success. Verify after the
+the API; the boot retries and clears the marker on success. Verify after the
 restart:
 
 ```bash
-fly status
-fly checks list                          # /healthz and /readyz must pass
-fly ssh console -C "ls /data/backups/restore-pending.json"   # must be absent
+curl -fsS https://api.mayos.online/readyz          # must return 200
+sudo docker exec mayos-api-1 ls /data/backups/restore-pending.json   # must be absent
 ```
-
-Why not scale to zero and restore offline? The single API Machine is the only
-writer that can mount `/data`; with zero Machines there is nothing to `ssh` into
-and no volume to restore onto. The boot-time marker is the executable equivalent:
-restore happens on the Machine that owns the volume, while nothing is serving.
 
 `scripts/restore_backup.py` (without `--on-next-boot`) still restores
 immediately for local/offline use, keeping the current `/data/deletions.db`. See
@@ -1149,7 +1078,7 @@ returns 404 instead of silently falling back to a local copy.
 
 - **The media is uploaded separately.** `.dockerignore` excludes
   `data/images/` (~12 MB, 1,324 JPEGs) and `data/videos/` (~126 MB, 1,324 GIFs)
-  from Fly build context. `Dockerfile.fly` has no media `COPY` lines, returning
+  from the image build context. `Dockerfile.fly` has no media `COPY` lines, returning
   the build context to about 12 MB. The files remain local operator inputs and
   must be present for upload, but no longer travel with each deploy.
 - **R2 configuration and privacy.** Media uses the same named R2 settings and
@@ -1174,13 +1103,10 @@ returns 404 instead of silently falling back to a local copy.
   `Cache-Control` max-age plus `stale-while-revalidate`. It records each object's
   SHA-256 in metadata and skips it on a rerun when both that digest and object
   size match. The local `.env` must not
-  be committed. The API Machine must already have the four secrets from §1a.
+  be committed. The server's `/opt/mayos/.env` must already have the four settings from §1a.
 - **Deploy after the upload.** Upload before the first deployment of this
-  version, and repeat the upload before deploying any changed media files:
-
-  ```bash
-  fly deploy --ha=false
-  ```
+  version, and repeat the upload before deploying any changed media files.
+  Deploy as in [§14](#14-production-server-deployment-380).
 
 - **Credit is required.** Gym visual's terms apply to this media: every use
   carries "© Gym visual — https://gymvisual.com/" and the media is never shown
@@ -1193,32 +1119,24 @@ returns 404 instead of silently falling back to a local copy.
   other files under `data/` stay excluded, including `data/exercises.json`,
   `data/exercises.csv`, the databases, and the media.
 - **Verify the deployed media.** Take a real `image_path` and `gif_path` from
-  the catalog (for example with the SQL query in §10.5) and request each URL:
+  the catalog (see §10.5) and request each URL:
 
   ```bash
   curl -fsS -o /dev/null -w '%{http_code} %{content_type}\n' \
-    "https://${APP}.fly.dev/media/images/<image_path>"
+    "https://api.mayos.online/media/images/<image_path>"
   curl -fsS -o /dev/null -w '%{http_code} %{content_type}\n' \
-    "https://${APP}.fly.dev/media/videos/<gif_path>"
+    "https://api.mayos.online/media/videos/<gif_path>"
   ```
 
   Expect `200 image/jpeg` and `200 image/gif`. An absent R2 object returns 404;
   an R2/provider error returns 503. There is no bearer token requirement.
-- **Rollback.** If the new release cannot serve the media, get the known-good
-  image reference from the last release built after #161 and before #165 using
-  `fly releases --image -a "$APP"`. That image contains the media files and
-  its old route serves them locally:
-
-  ```bash
-  fly releases --image -a "$APP"
-  fly deploy --app "$APP" --image "<previous-image-reference>" --ha=false
-  ```
-
-  Keep the R2 objects in place during rollback; the old image ignores them.
+- **Rollback.** If a new release cannot serve the media, roll back to the
+  previous image with `deploy/deploy_server.sh rollback <previous tag>`
+  ([§14](#14-production-server-deployment-380)). Keep the R2 objects in place.
 
 ### 10.9 Password reset: App Link and hosted fallback (issue #38, ADR 037)
 
-The owned API hostname is `api.mayos.online`; its Fly custom-domain certificate is added with `fly certs add api.mayos.online`. DNS A/AAAA records for this hostname must be DNS-only and point to Fly. The previous `mayos-api.fly.dev` hostname continues serving the API for existing Android installs.
+The owned API hostname is `api.mayos.online`, served through the server's Cloudflare Tunnel ([§14](#14-production-server-deployment-380)). The old `mayos-api.fly.dev` hostname stopped serving when Fly was shut down on 2026-11-30 (#574).
 
 The reset email links to `<RESET_LINK_BASE_URL>/reset-password?token=…`. When the
 app is installed, Android opens that https URL as an **App Link** directly in the
@@ -1235,8 +1153,8 @@ browser.
 A mismatch (for example an `app` redirect, www, or a different region hostname)
 breaks verification or the link.
 
-**Required configuration/secrets on the API Machine** (`${APP}` is the app name
-from `fly.toml`; the first two are configuration and may live in `[env]`):
+**Required configuration/secrets in the server's `/opt/mayos/.env`**
+(Compose derives `RESET_LINK_BASE_URL` from `MAYOS_API_HOSTNAME`):
 
 | Name | Value | Notes |
 | :--- | :--- | :--- |
@@ -1250,15 +1168,18 @@ from `fly.toml`; the first two are configuration and may live in `[env]`):
 | `SMTP_FROM` | from address | Defaults to `no-reply@mayos.local` |
 
 ```bash
-# Reset-link base (must equal the -PappLinkHost used for the Android build).
-fly secrets set RESET_LINK_BASE_URL="https://api.mayos.online"
+# Reset-link base (must equal the -PappLinkHost used for the Android build);
+# Compose sets RESET_LINK_BASE_URL=https://${MAYOS_API_HOSTNAME}.
+MAYOS_API_HOSTNAME=api.mayos.online
 
 # App Link association (no fingerprint => assetlinks.json returns 404).
-fly secrets set ANDROID_APP_SHA256_CERT_FINGERPRINTS="AA:BB:CC:…,DD:EE:FF:…"
+ANDROID_APP_SHA256_CERT_FINGERPRINTS=AA:BB:CC:…,DD:EE:FF:…
 
 # Outbound email (required for the reset mail to actually send).
-fly secrets set SMTP_HOST="<smtp-host>" SMTP_USER="<smtp-user>" \
-  SMTP_PASSWORD="<smtp-password>" SMTP_FROM="<from-address>"
+SMTP_HOST=<smtp-host>
+SMTP_USER=<smtp-user>
+SMTP_PASSWORD=<smtp-password>
+SMTP_FROM=<from-address>
 # Optional: SMTP_PORT, SMTP_USE_TLS.
 ```
 
@@ -1280,7 +1201,7 @@ Include **both** the upload key and the Play App Signing certificate when
 distributing through Play, so debug/CI installs and Play installs both verify.
 
 **Android build:** the App Link host is injected at build time (default
-`api.mayos.online`, matching `fly.toml`). Build with the same host:
+`api.mayos.online`, matching `RESET_LINK_BASE_URL`). Build with the same host:
 
 ```bash
 cd mobile
@@ -1330,7 +1251,7 @@ both player and coach capabilities; the same app/login serves both):
 6. Re-open the same link (or reuse the token via `POST /auth/reset-password`):
    it fails with the single generic error and changes nothing.
 7. Confirm no access-log line contains the token
-   (`fly logs | grep reset-password` shows `token=[REDACTED]`), and the hosted
+   (`sudo docker logs mayos-api-1 2>&1 | grep reset-password` shows `token=[REDACTED]`), and the hosted
    response carries `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
 
 ### 10.11 Android release for the Play closed trial (issue #43)
@@ -1359,9 +1280,8 @@ unaffected.
 
 The static landing page is served at `https://mayos.online/` and the Flutter
 web app at `https://mayos.online/app/`; the API is `https://api.mayos.online`.
-`mayos.pages.dev` and `www.mayos.online` remain transitional web origins. Add
-`https://mayos.online` to Google OAuth authorized JavaScript origins and remove
-the Pages origin after the transition release. One-time account, token, project
+`www.mayos.online` and `mayos.pages.dev` redirect to `https://mayos.online`;
+the Pages origin was removed from Google OAuth on 2026-12-02 (#554). One-time account, token, project
 and origin setup: [CLOUDFLARE_PAGES_SETUP.md](CLOUDFLARE_PAGES_SETUP.md).
 
 **Deploy** (from a machine with Flutter and Node; token and account ID from your
@@ -1408,10 +1328,39 @@ no worker route matches a cross-origin request, so API traffic is never cached.
 | `PAGES_PROJECT` | operator env | default `mayos` |
 | `UI_BASE_URL` | Fly `[env]` | must list https://mayos.online first, then the www and Pages transition origins |
 
-**Routing and headers** live in `mobile/web/_redirects` and `mobile/web/_headers`
-and are copied into the build:
+**Checks** (#439). The script deletes `mobile/build/web` before building, then
+`scripts/check_web_build.py local build/web` refuses to upload when a startup
+file is missing or empty (`index.html`, `404.html`, `flutter.js`,
+`flutter_bootstrap.js`, `main.dart.js`, `version.json`, `service-worker.js`,
+`assets/AssetManifest.bin.json`, `assets/FontManifest.json`, the Material Icons
+font, `canvaskit/canvaskit.{js,wasm}` and every font in `FontManifest.json`) and
+names the file. A production deploy first uploads to the `preflight` preview
+branch and runs `check_web_build.py live` against that deployment URL; only when
+it passes does it upload to `main` (Pages reuses the uploaded files) and check
+again. The live check fetches every startup file under `/app/` and fails on a
+non-200, a wrong content type or any `.js`/`.json`/`.wasm`/font served as
+`text/html`; requires `/app/assets/__deploy_probe__.json` to be a real 404 and
+`/app/login` to serve the app page; and requires CSP, HSTS and `nosniff` on
+`index.html`, `main.dart.js` and the 404. Any failure exits non-zero; a failed
+`main` check prints the rollback steps below.
 
-* `_redirects`: `/* /index.html 200`, so any path serves the app and a reload works.
+**Startup failure** (#439). `mobile/web/flutter_bootstrap.js` replaces the
+splash with "Couldn't start MAYOS" and a Reload button when the Flutter loader
+or engine initialization throws, when no first frame arrives within 20 s of the
+engine being ready, or when startup as a whole passes 90 s. It logs the error to
+the console and sends `web_startup_failed` to PostHog when PostHog is loaded. A
+first frame that arrives after that still removes the screen and starts the app.
+
+**Routing and headers.** `scripts/assemble_web.py` writes the deploy root's
+`_redirects` and `_headers` (Flutter's copies are not nested under `/app/`):
+
+* `_redirects`: generated from the app router (ADR 086): a 301 from each old
+  app path to `/app/<path>`, and a 200 rewrite of each `/app/<route>` to the app
+  page, so deep links and reloads work.
+* Missing files under `/app/` get a real **404** with `mobile/web/404.html`
+  (served as `/app/404.html`), never the app page, so a missing script, font or
+  manifest fails loudly. The root has no `404.html`, so unknown root paths still
+  get the landing page through Pages' default fallback (ADR 086).
 * `_headers`: a strict CSP (self-hosted CanvasKit and assets, `wasm-unsafe-eval`
   for CanvasKit, the API origin in `connect-src`/`img-src`, Google sign-in script
   and frames), `Cross-Origin-Opener-Policy: same-origin-allow-popups` (never
@@ -1423,13 +1372,15 @@ and are copied into the build:
 
 **Rollback:** Cloudflare dashboard, Workers & Pages, the project,
 **Deployments**, pick the previous good production deployment, then
-**Rollback to this deployment**. (CLI alternative: check out the earlier commit
-and rerun `scripts/deploy_web.sh`.)
+**Rollback to this deployment**. `npx wrangler pages deployment list
+--project-name mayos --environment production` lists them. (CLI alternative:
+check out the earlier commit and rerun `scripts/deploy_web.sh`.)
 
-**Verify:** open `https://mayos.online/app/`, confirm the login screen renders with no CSP
-errors in the browser console, open a deep path such as `/anything` and reload
-(must still load), and sign in against `https://api.mayos.online`. The last step needs #113 and
-the Fly `UI_BASE_URL` change.
+**Verify:** the script's live checks cover the files, types, 404 and headers.
+By hand: open `https://mayos.online/app/`, confirm the login screen renders with
+no CSP errors in the browser console, open a deep app path such as
+`/app/login` and reload (must still load), and sign in against
+`https://api.mayos.online`.
 
 ## 12. Product analytics (PostHog) setup
 
@@ -1440,7 +1391,7 @@ everywhere until these keys are set, so this can be done at any time.
 `/privacy`, version 1.13) names PostHog, the preserved historical opt-outs, and
 the operational client connection-failure data;
 keep it in step with ANALYTICS.md whenever what is sent changes. The served
-page updates with the next `fly deploy`.
+page updates with the next production deploy (§14).
 
 **1. PostHog project settings** (EU Cloud, project MAYOS):
 - Project settings → **Discard client IP data: ON**.
@@ -1455,20 +1406,19 @@ organization/project access **MAYOS only**, scopes **Person: Write** only
 (`person:write`). It is a secret (`phx_…`): Fly only, never a client build,
 never `.env`.
 
-**3. Server (Fly secrets)** — staged so they apply on the next `fly deploy`:
+**3. Server (`/opt/mayos/.env`)** — they apply on the next API restart (§10):
 
 ```bash
-fly secrets set --stage POSTHOG_API_KEY="phc_<project-key>" \
-  POSTHOG_PERSONAL_API_KEY="phx_<personal-api-key>" \
-  POSTHOG_PROJECT_ID="<project-id>"
-fly secrets list | grep POSTHOG     # Staged until the next deploy
+POSTHOG_API_KEY=phc_<project-key>
+POSTHOG_PERSONAL_API_KEY=phx_<personal-api-key>
+POSTHOG_PROJECT_ID=<project-id>
 ```
 
-`MAYOS_ENV=production` is already in `fly.toml`; `POSTHOG_HOST` and
+`MAYOS_ENV=production` is set in the same file; `POSTHOG_HOST` and
 `POSTHOG_API_HOST` default to the EU hosts.
 
 **4. Clients (release builds only)** — the same public `phc_` key as a
-dart-define, never read from Fly:
+dart-define, never read from the server:
 - Web: `POSTHOG_CLIENT_KEY` in `~/.config/mayos/web.env`, then
   `scripts/deploy_web.sh` (section 11).
 - Android: `--dart-define=POSTHOG_CLIENT_KEY=...` in the release build
@@ -1481,16 +1431,16 @@ separate "MAYOS dev" project's key) so local runs never send into trial data;
 
 | Variable | Where | Value |
 | :--- | :--- | :--- |
-| `POSTHOG_API_KEY` | Fly secret | Project API key `phc_…` |
-| `POSTHOG_PERSONAL_API_KEY` | Fly secret | Personal key `phx_…`, `person:write`, MAYOS only |
-| `POSTHOG_PROJECT_ID` | Fly secret | Numeric project id |
-| `MAYOS_ENV` | `fly.toml` `[env]` | `production` |
+| `POSTHOG_API_KEY` | server `.env` | Project API key `phc_…` |
+| `POSTHOG_PERSONAL_API_KEY` | server `.env` | Personal key `phx_…`, `person:write`, MAYOS only |
+| `POSTHOG_PROJECT_ID` | server `.env` | Numeric project id |
+| `MAYOS_ENV` | server `.env` | `production` |
 | `MAYOS_RELEASE_PHASE` | env | `closed_trial` now, `public` at launch |
 | `POSTHOG_CLIENT_KEY` | release build define | Same `phc_…` key |
 
 ## 13. Litestream replication and restore on the production VPS (#372)
 
-The production Compose stack runs one Litestream v0.5.4+ process beside the
+The production Compose stack runs one Litestream v0.5.18 process beside the
 single API writer. Bind the same host data directory to `/data` read/write in
 the API and Litestream containers, and mount
 [`deploy/litestream.yml`](../deploy/litestream.yml) as Litestream's config. Set
@@ -1538,21 +1488,38 @@ account id); the old and new files therefore have different replica prefixes.
 The restore script restores each exact ledger path and the full deletion replay
 removes any restored prefix whose Account was deleted.
 
-Player ledgers use a 10-second `monitor-interval` and replica `sync-interval`;
-Litestream therefore checks and uploads their changes every 10 seconds rather
-than every second. `watch: true` remains enabled so a newly created ledger is
-picked up without a restart. `catalog.db` and `deletions.db` keep Litestream's
-1-second defaults. The staging rehearsal measured idle CPU at 750 ledgers of
-58.0% average / 118.6% maximum at 1 second, 23.1% / 59.2% at 10 seconds, and
-17.0% / 32.3% at 30 seconds. At 200-Player load, Litestream CPU was 28.2%,
+All three replica groups use a 1-hour `sync-interval`, so up to about one hour
+of committed writes can be missing from R2 after a server failure. This is a
+temporary cost-control policy until MAYOS has paying users. `watch: true`
+remains enabled so a newly created ledger is picked up without a restart.
+An unsynced workout remains on the phone as an offline draft and retries on
+reconnect.
+L1 compaction and L0-retention checking run daily; snapshot creation and
+retention enforcement also run daily. No Litestream periodic R2 job is
+configured more often than hourly.
+
+Local WAL handling stays frequent while SQLite automatic checkpoints are
+disabled for Litestream. Catalog and deletion databases are monitored each
+second, and Player ledgers each 10 seconds. Litestream performs non-blocking
+PASSIVE checkpoints every minute, also uses a separate 1,000-page checkpoint
+threshold, and has an emergency TRUNCATE threshold of 121,359 pages (about
+500 MB with 4 KB pages). These local monitor and checkpoint operations do not
+call R2. The replica paths and deletion cleanup remain unchanged, so account
+deletion still removes the exact ledger replica prefix.
+
+The staging rehearsal measured idle CPU at 750 ledgers of 58.0% average /
+118.6% maximum at a 1-second monitor interval, 23.1% / 59.2% at 10 seconds,
+and 17.0% / 32.3% at 30 seconds. At 200-Player load, Litestream CPU was 28.2%,
 20.1%, and 19.4%, respectively, with API throughput of 23.3, 24.8, and 22.9
-requests/second. Ten seconds was selected to cut idle CPU while retaining a
-short recovery window. About 10–20 seconds of a Player's newest writes can be
-lost if the server dies, compared with about 1–2 seconds before; catalog and
-deletion records are unchanged. An unsynced workout remains on the phone as an
-offline draft and the app retries syncing it on reconnect.
-At 1 second, earlier idle readings were 1.7% CPU and 27 MiB at 15 ledgers,
-then 13.8% and 184 MiB at 215 ledgers.
+requests/second. The 10-second ledger monitor remains to reduce idle CPU; it
+does not set the R2 recovery window. At 1 second, earlier idle readings were
+1.7% CPU and 27 MiB at 15 ledgers, then 13.8% and 184 MiB at 215 ledgers.
+
+When paying users arrive, restore the previous R2 cadence by setting
+`sync-interval: 1s` for `catalog.db` and `deletions.db`, `sync-interval: 10s`
+for Player ledgers, and compaction levels to `30s`, `5m`, and `1h`. Restore
+`l0-retention-check-interval: 15s` as well. Keep the local monitor and
+checkpoint settings independent of the R2 cadence.
 
 ### Litestream disaster restore
 
@@ -1588,6 +1555,10 @@ reapply deletions or start the API; it only restores files and checks them.
    python scripts/restore_drill.py "/var/tmp/mayos-daily-drill-$(date +%s)" \
      --source daily --backups-dir /mnt/mayos-data/backups
    ```
+
+   On the production server, `docker run --env-file /opt/mayos/.env` keeps the
+   quotes that Compose strips; pass the R2 values unquoted. The 2026-11-30 run is
+   recorded in `docs/design-review/377/restore-drill-2026-11-30.md`.
 
 5. Confirm every line reports `integrity_check=ok`, and record the printed
    database count, byte sizes and total duration. Keep the scratch copy only as
@@ -1647,17 +1618,19 @@ bind-mounts it at `/data` in both the API and Litestream containers. The
 long-syntax bind disables host-path creation, so the containers fail to start
 if the bootstrap-created data directory is absent.
 
-Durability rests on the local disk and Litestream's continuous replication to
-R2. Player ledgers use a 10-second monitor and sync interval, so about 10–20
-seconds of a Player's newest writes can be lost if the server dies (previously
-about 1–2 seconds). Catalog and deletion records retain their 1-second
-defaults. Daily R2 snapshots remain the second backup layer. The server is
-ordered in Contabo's panel and prepared by the provider-neutral
+Durability rests on the local disk and Litestream replication to R2. All
+replicas sync hourly, so up to about one hour of the newest committed writes
+can be lost if the server dies; this temporary policy remains in effect until
+MAYOS has paying users. Litestream still monitors catalog/deletion WALs each
+second and Player-ledger WALs every 10 seconds, and checkpoints locally every
+minute while automatic SQLite checkpoints are disabled. These local tasks do
+not incur R2 operations. Daily R2 snapshots remain the second backup layer.
+The server is ordered in Contabo's panel and prepared by the provider-neutral
 `deploy/setup_vps.sh` bootstrap. Follow the
 [server setup checklist](SERVER_SETUP.md#3-provision-the-server) for
 provisioning, UFW and Docker port guidance, SSH hardening, secret migration,
-first deployment, restore/copy rehearsal, and verification. The Fly.io runbook
-in §10 remains for the existing closed-trial deployment.
+first deployment, restore/copy rehearsal, and verification. Day-to-day API
+operations are in §10.
 
 The API image builds from the rsynced checkout with `Dockerfile.fly`. Deploy
 access uses the root-only `/opt/mayos/.env` for Compose interpolation and runs
@@ -1798,6 +1771,11 @@ Set independent
 `JWT_SECRET` and `ANONYMOUS_ID_SECRET`, plus
 `MAYOS_STAGING_HOSTNAME=staging.mayos.online` and any API settings needed for
 the review, such as `LLM_API_KEY`. Do not copy production sign-in secrets.
+Set `SENTRY_DSN` to the **mayos-api-staging** Sentry project's key (never the
+production `mayos-api` key), so every staging start runs the same Sentry
+start-up code as production (#843; a start-up crash that only happens with
+Sentry configured reached production on 2026-11-23). Compose sets
+`SENTRY_ENVIRONMENT=staging`.
 The script refuses `up` with a missing settings file or data folder; create
 them using the steps above. Preparing or copying the old staging data from
 `/mnt/mayos-data/staging-data-202611081327` is a separate owner operation.
@@ -1807,7 +1785,7 @@ alerts, and clears `SMTP_HOST` regardless of settings-file values. Emails
 appear in `docker logs` instead of being sent:
 
 ```bash
-sudo docker logs mayos-staging-api-1
+sudo docker logs mayos-staging-api-staging-1
 ```
 
 Install the auto-stop helper and units using the shared unit installation
@@ -1885,7 +1863,11 @@ sudo systemctl enable --now mayos-staging-autostop.timer
 Clone the checkout before enabling the path unit: it supplies the pull script
 the queue runner invokes, and does not exist until the first clone. The runner
 itself lives under `/usr/local/libexec`, outside the checkout that pull updates,
-and is changed only by the owner. The pull script uses `sudo docker` as required
+and is changed only by the owner. The same holds for the staging TTL copy of
+`staging_server.bash`: deploys never update it, so `staging up` and
+`staging status` warn when it differs from the deployed script and print the
+`sudo install` command that refreshes it. Rerun that command whenever the
+warning appears; a stale copy can silently never stop staging. The pull script uses `sudo docker` as required
 by ADR 072 and #590, so the service allows setuid and keeps `/usr` and `/etc`
 protected while leaving the deployment tree writable.
 

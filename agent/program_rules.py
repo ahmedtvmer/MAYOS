@@ -44,7 +44,7 @@ from utils.equipment_access import (
     map_equipment_access,
 )
 from utils.env_flags import env_flag
-from utils.model_downloader import llm, structured_output_model
+from utils.model_downloader import program_llm, structured_output_model
 from utils import player_output_budgets
 from core.movement_restrictions import (
     is_movement_restricted,
@@ -61,9 +61,9 @@ SLANG_TO_SQL_MAP = {
     "hamstrings": "LOWER(target_muscle) = 'hamstrings'",
     "glutes": "LOWER(target_muscle) = 'glutes'",
     "calves": "LOWER(target_muscle) = 'calves' OR LOWER(body_part) = 'lower legs'",
-    "lats": "LOWER(target_muscle) = 'lats'",
-    "upper back": "LOWER(target_muscle) IN ('upper back', 'traps', 'spine')",
-    "traps": "LOWER(target_muscle) IN ('traps', 'upper back')",
+    "lats": "LOWER(target_muscle) IN ('lats', 'latissimus dorsi')",
+    "upper back": "LOWER(target_muscle) IN ('upper back', 'upper-back', 'mid back', 'mid-back', 'middle back', 'middle-back', 'rhomboid', 'rhomboids', 'traps', 'upper traps', 'mid traps', 'middle traps', 'lower traps', 'trapezius', 'upper trapezius', 'mid trapezius', 'middle trapezius', 'lower trapezius')",
+    "traps": "LOWER(target_muscle) IN ('traps', 'upper traps', 'mid traps', 'middle traps', 'lower traps', 'trapezius', 'upper trapezius', 'mid trapezius', 'middle trapezius', 'lower trapezius', 'upper back', 'upper-back', 'mid back', 'mid-back', 'middle back', 'middle-back', 'rhomboid', 'rhomboids')",
     "biceps": "LOWER(target_muscle) IN ('biceps', 'brachialis')",
     "chest": "LOWER(target_muscle) = 'pectorals' OR LOWER(body_part) = 'chest'",
     "side delts": "LOWER(name) LIKE '%lateral raise%' OR (LOWER(target_muscle) = 'delts' AND LOWER(name) LIKE '%side%')",
@@ -224,13 +224,14 @@ Rules:
 1. Day Count: The number of days MUST equal exactly {frequency} (hard limit: max 5 days).
 2. Permitted Slots: use ONLY these exact slot keys:
    chest: 'incline_press', 'flat_press', 'chest_fly'
-   back: 'vertical_pull', 'horizontal_row', 'upper_back_pull', 'pullover', 'shrug'
+   lats: 'vertical_pull', 'pullover', 'horizontal_row'
+   traps: 'horizontal_row', 'upper_back_pull', 'shrug'
    shoulders: 'shoulder_press', 'side_delts', 'rear_delts'
    arms: 'biceps_preacher', 'biceps_alt', 'triceps_pushdown', 'triceps_overhead', 'forearm_wrist', 'forearm_reverse'
    legs: 'quad_compound', 'quad_lunge', 'quad_iso', 'ham_curl', 'ham_hinge', 'glute_thrust', 'glute_iso', 'adductors', 'calf'
    core: 'abs'
 3. Session Size: for 3 days, use 8-10 slots per day; for 4 days, use 6-8; for 5 days, use 5-6. Keep sessions balanced, never use more than 12 slots in a day, and list no more than 2 double_slots per day.
-4. Weekly Coverage (mandatory): chest uses incline_press and flat_press on separate days, with chest_fly as an optional third exposure; back uses vertical_pull and horizontal_row on separate days, with shrug as an optional third exposure; shoulders use side_delts and rear_delts on separate days, with shoulder_press as an optional third exposure; include both biceps slots, both triceps slots, and forearm_wrist or forearm_reverse across 2 days; include quad, hamstring, glute, adductors, calf, and abs work across 2 days. Spread all groups across distinct days.
+4. Weekly Coverage (mandatory): chest uses incline_press and flat_press on separate days, with chest_fly as an optional third exposure; lats use vertical_pull on two separate days, or vertical_pull and pullover on separate days when both are available, with horizontal_row as an optional helper exposure; traps use horizontal_row and upper_back_pull on separate days, with shrug as an optional third exposure; shoulders use side_delts and rear_delts on separate days, with shoulder_press as an optional third exposure; include both biceps slots, both triceps slots, and forearm_wrist or forearm_reverse across 2 days; include quad, hamstring, glute, adductors, calf, and abs work across 2 days. Spread all groups across distinct days.
 5. Weekly Volume and Frequency: start every muscle at 4-6 working sets per week, regardless of experience, and train each muscle on 2-3 separate days. Spread slots across the week so repeated work is not concentrated on one day.
 6. Staples: include calf, side_delts, and adductors every week.
 7. Ordering: a priority or small muscle may open a day, and a pre-exhaust isolation may precede compounds. Never place two hard compounds for the same muscle back-to-back after a pre-exhaust unless the requested coach template explicitly does so.
@@ -278,7 +279,7 @@ SPLIT_FREQUENCY_NAMES: dict[tuple[str, int], str] = {
     ("female_upper_lower", 4): "Lower (Glute Bias) / Upper & Core",
     ("female_upper_lower", 5): "Glute & Upper Hypertrophy 5-Day",
     ("arnold", 2): "Arnold Split (Condensed)",
-    ("arnold", 3): "Arnold Split (Chest & Back / Shoulders & Arms / Legs)",
+    ("arnold", 3): "Arnold Split (Chest, Lats & Traps / Shoulders & Arms / Legs)",
     ("arnold_x_ul", 5): "Arnold × Upper/Lower",
     ("anterior_posterior", 2): "Anterior / Posterior Split",
     ("anterior_posterior", 3): "Anterior / Posterior Split",
@@ -286,6 +287,7 @@ SPLIT_FREQUENCY_NAMES: dict[tuple[str, int], str] = {
     ("anterior_posterior", 5): "Anterior / Posterior Split",
     ("ppl", 3): "Push / Pull / Legs",
     ("ppl_x_ul", 5): "PPL × UL",
+    ("ppl_x_chest_back_arms", 5): "PPL × Chest & Back × Arms",
     # Keep the old label readable so chat can recognize already-saved 5-day programs.
     ("ppl", 5): "Hybrid PPL / Upper-Lower",
 }
@@ -411,7 +413,10 @@ def _sanitize_llm_plan(plan: DynamicSplitPlan, frequency: int, gender: str) -> D
     if len(plan.days) != frequency or any(not day.target_slots for day in plan.days):
         return get_default_split(frequency, gender)
 
-    sanitized_days = [_sanitize_llm_day(day) for day in plan.days]
+    sanitized_days = [
+        _sanitize_llm_day(day).model_copy(update={"day_order": index})
+        for index, day in enumerate(plan.days, start=1)
+    ]
     if any(len(day.target_slots) < 3 for day in sanitized_days):
         return get_default_split(frequency, gender)
     return plan.model_copy(update={"days": sanitized_days})
@@ -435,7 +440,7 @@ def _parsed_dynamic_split_plan(structured_response: Any) -> DynamicSplitPlan | N
 def _dynamic_split_plan_options() -> dict[str, Any]:
     reasoning_enabled = (
         env_flag("PROGRAM_GENERATION_REASONING_ENABLED")
-        and getattr(llm, "model_name", None) == "deepseek-ai/DeepSeek-V4-Flash"
+        and getattr(program_llm, "model_name", None) == "deepseek-ai/DeepSeek-V4-Flash"
     )
     options = {
         "include_raw": True,
@@ -448,7 +453,7 @@ def _dynamic_split_plan_options() -> dict[str, Any]:
     }
     if reasoning_enabled:
         # Function-call arguments are parsed separately from DeepSeek's reasoning field.
-        extra_body = dict(getattr(llm, "extra_body", None) or {})
+        extra_body = dict(getattr(program_llm, "extra_body", None) or {})
         extra_body["thinking"] = {"type": "enabled"}
         options["extra_body"] = extra_body
     return options
@@ -478,7 +483,7 @@ def resolve_split(
             update={"split_reason_code": SPLIT_UNSUPPORTED_FREQUENCY}
         )
 
-    structured_llm = structured_output_model(llm).with_structured_output(
+    structured_llm = structured_output_model(program_llm).with_structured_output(
         DynamicSplitPlan,
         **_dynamic_split_plan_options(),
     )

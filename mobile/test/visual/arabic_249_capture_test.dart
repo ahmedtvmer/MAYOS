@@ -198,8 +198,10 @@ class _CaptureFixture {
 }
 
 Future<void> _loadCaptureFonts() async {
-  final FontLoader playfair = FontLoader('PlayfairDisplay')
-    ..addFont(rootBundle.load('assets/fonts/PlayfairDisplay-Variable.ttf'));
+  final FontLoader display = FontLoader('BaiJamjuree')
+    ..addFont(rootBundle.load('assets/fonts/BaiJamjuree-Medium.ttf'))
+    ..addFont(rootBundle.load('assets/fonts/BaiJamjuree-SemiBold.ttf'))
+    ..addFont(rootBundle.load('assets/fonts/BaiJamjuree-Bold.ttf'));
   final FontLoader inter = FontLoader('Inter')
     ..addFont(rootBundle.load('assets/fonts/Inter-Variable.ttf'));
   final FontLoader arabic = FontLoader(MayosTypography.arabicFamily)
@@ -213,7 +215,7 @@ Future<void> _loadCaptureFonts() async {
   final FontLoader icons = FontLoader('MaterialIcons')
     ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
   await Future.wait<void>(
-      <Future<void>>[playfair.load(), inter.load(), arabic.load(), icons.load()]);
+      <Future<void>>[display.load(), inter.load(), arabic.load(), icons.load()]);
 }
 
 Future<void> _startApp(
@@ -366,7 +368,7 @@ Future<void> _captureHomeAndChat(
   final _CaptureFixture chatFixture = _CaptureFixture(configuration);
   await chatFixture.seedChat();
   await _startApp(tester, chatFixture);
-  await tester.tap(find.byTooltip('المساعد'));
+  await tester.tap(find.byIcon(Icons.chat_bubble_outline).first);
   await _pumpUntilFound(tester, find.byKey(const Key('chat_composer')));
   expect(tester.takeException(), isNull);
   final Uint8List chatImage =
@@ -484,10 +486,6 @@ Future<void> _captureEnglishScreens(WidgetTester tester) async {
 Future<void> _precacheBrandImages(WidgetTester tester) async {
   final BuildContext context = tester.element(find.byType(MaterialApp));
   const List<String> assets = <String>[
-    'assets/brand/mayos-lockup-white.png',
-    'assets/brand/mayos-lockup-black.png',
-    'assets/brand/mayos-mark-white.png',
-    'assets/brand/mayos-mark-black.png',
     'assets/images/gym-wallpaper.jpg',
   ];
   await tester.runAsync(() async {
@@ -499,10 +497,13 @@ Future<void> _precacheBrandImages(WidgetTester tester) async {
 }
 
 void main() {
+  // Fonts load before the test body so the frame their "fonts changed"
+  // notice schedules runs on the test's first pump (#821).
+  setUpAll(_loadCaptureFonts);
+
   testWidgets(
     'captures actual selected-family Arabic screens and English comparison',
     (WidgetTester tester) async {
-      await _loadCaptureFonts();
       tester.platformDispatcher.textScaleFactorTestValue = 1;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       addTearDown(tester.view.resetPhysicalSize);

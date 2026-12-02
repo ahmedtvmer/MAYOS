@@ -9,6 +9,7 @@ import '../../../core/api_client.dart';
 import '../../../core/app_failure.dart';
 import '../../../core/display_language/catalog.dart';
 import '../../../core/display_language/controller.dart';
+import '../../../core/privacy_policy.dart';
 import '../../../core/theme/mayos_spacing.dart';
 import '../../../core/theme/mayos_theme.dart';
 import '../../../core/theme/mayos_typography.dart';
@@ -51,6 +52,7 @@ class _GoogleSignupScreenState extends ConsumerState<GoogleSignupScreen> {
   bool _touched = false;
   bool _showPicker = false;
   bool _busy = false;
+  bool _acceptedPrivacyPolicy = false;
   _UsernameCheck _check = _UsernameCheck.idle;
   String? _error;
   FailureMessage? _failure;
@@ -182,6 +184,14 @@ class _GoogleSignupScreenState extends ConsumerState<GoogleSignupScreen> {
       setState(() => _touched = true);
       return;
     }
+    if (!_acceptedPrivacyPolicy) {
+      final MayosCopy copy = MayosCopy(ref.read(displayLanguageProvider));
+      setState(() {
+        _failure = null;
+        _error = copy.acceptPrivacyPolicyRequired;
+      });
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -191,7 +201,8 @@ class _GoogleSignupScreenState extends ConsumerState<GoogleSignupScreen> {
       final CompleteGoogleSignupResult result =
           await _auth.completeGoogleSignup(
               username: _username.text.trim(),
-              displayLanguage: ref.read(displayLanguageProvider));
+              displayLanguage: ref.read(displayLanguageProvider),
+              acceptPrivacyPolicy: _acceptedPrivacyPolicy);
       if (!mounted) {
         return;
       }
@@ -282,6 +293,19 @@ class _GoogleSignupScreenState extends ConsumerState<GoogleSignupScreen> {
           errorText: _fieldError,
           onChanged: _onChanged,
           onSubmitted: (_) => _submit(),
+        ),
+        AuthConsentRow(
+          key: const Key('google_signup_accept_privacy_policy'),
+          label: copy.acceptPrivacyPolicy,
+          value: _acceptedPrivacyPolicy,
+          enabled: !_busy,
+          onChanged: (bool value) =>
+              setState(() => _acceptedPrivacyPolicy = value),
+        ),
+        AuthLink(
+          key: const Key('google_signup_privacy_policy'),
+          label: copy.privacyPolicy,
+          onPressed: _busy ? null : () => openPrivacyPolicy(context, ref),
         ),
         const SizedBox(height: MayosSpacing.md),
         AuthLink(

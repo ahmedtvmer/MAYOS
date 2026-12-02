@@ -18,6 +18,7 @@ import 'auth_widgets.dart';
 import 'google_auth_gateway.dart';
 import 'google_sign_in_action.dart';
 import 'google_sign_in_button.dart';
+import 'apple_sign_in_section.dart';
 import 'in_app_browser_hint.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -128,6 +129,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           loading: googleBusy,
           onPressed: googleBusy ? null : continueWithGoogle,
           onWebOutcome: continueWithGoogleOutcome,
+        ),
+        AppleSignInSection(
+          key: const Key('login_apple'),
+          loading: googleBusy,
+          onPressed: googleBusy ? null : continueWithApple,
         ),
         if (showGoogleButton && ref.watch(showInAppBrowserGoogleHintProvider))
           Padding(

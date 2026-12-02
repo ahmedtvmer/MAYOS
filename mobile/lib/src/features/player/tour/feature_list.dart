@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 6;
+const int currentFeatureRelease = 12;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -64,26 +64,246 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'chat_one_word_changes',
+    titleEn: 'Change your program with one word',
+    sentenceEn: 'When the assistant suggests a swap or writes out your own program, answer yes or tap Yes and it is done; no message to copy. You can also select and copy any chat text.',
+    titleAr: 'غيّر برنامجك بكلمة واحدة',
+    sentenceAr: 'لما المساعد يقترح تبديل تمرين أو يكتبلك برنامجك، رد بـ آه أو دوس آه ويتنفّذ؛ من غير رسالة تنسخها. وتقدر كمان تحدد وتنسخ أي كلام في الشات.',
+    target: 'whats_new_edit_program_chat',
+    location: TourRouteLocation(chatPath),
+    release: 12,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'player_facts',
+    titleEn: 'Your assistant talks like a gym buddy',
+    sentenceEn: 'It talks the way you write, uses your name and asks before remembering something lasting, like your work shifts; see or change both in Settings.',
+    titleAr: 'المساعد بقى بيكلمك زي صاحبك في الجيم',
+    sentenceAr: 'بيكلمك بنفس طريقتك، وبيناديك باسمك، وبيسألك قبل ما يفتكر معلومة ثابتة عنك زي مواعيد شغلك؛ وتقدر تشوف ده وتغيّره من الإعدادات.',
+    target: 'player_facts',
+    location: TourRouteLocation(settingsPath),
+    release: 12,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'new_look',
+    titleEn: 'A new look',
+    sentenceEn: 'New red-on-charcoal colours, a new logo and clearer headings; everything else stays where it was.',
+    titleAr: 'شكل جديد',
+    sentenceAr: 'ألوان جديدة بالأحمر على الفحمي، وشعار جديد وعناوين أوضح؛ وكل شيء آخر في مكانه.',
+    target: 'brand_mayos',
+    location: TourShellTabLocation(tabIndex: 0),
+    audience: 'lifter',
+    release: 11,
+  ),
+  FeatureEntry(
+    id: 'rebuild_nutrition_chat',
+    titleEn: 'Rebuild your Nutrition plan from chat',
+    sentenceEn: 'Ask the assistant to rebuild your Nutrition plan: it shows your new targets from your current profile and changes nothing until you say yes.',
+    titleAr: 'أعد بناء خطة التغذية عبر المحادثة',
+    sentenceAr: 'اطلب من المساعد إعادة بناء خطة التغذية: يعرض أهدافك الجديدة حسب بياناتك الحالية ولا يغيّر شيئًا حتى توافق.',
+    target: 'whats_new_edit_program_chat',
+    location: TourRouteLocation(chatPath),
+    release: 10,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'android_offline_reminders',
+    titleEn: 'Workout reminders on Android',
+    sentenceEn: 'Turn on workout reminders in Settings on Android: they arrive on your training days at your time, outside quiet hours, even offline.',
+    titleAr: 'تذكيرات التدريب على أندرويد',
+    sentenceAr: 'شغّل تذكيرات التدريب من الإعدادات على أندرويد: تصلك في أيام تدريبك في الوقت الذي تختاره، خارج ساعات الهدوء، حتى دون اتصال.',
+    target: 'push_notifications',
+    location: TourRouteLocation(settingsPath),
+    release: 9,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'meal_switch_reasons',
+    titleEn: 'Why planned meals are off',
+    sentenceEn: "When planned meals can't be built, the Meals switch stays off and says what is missing: your targets, reviewed Staple foods or practical portions.",
+    titleAr: 'سبب إيقاف الوجبات المخططة',
+    sentenceAr: 'عندما يتعذر إنشاء الوجبات المخططة، يبقى مفتاح الوجبات متوقفًا ويوضح ما ينقص: أهدافك، أو أطعمة أساسية معتمدة، أو حصص عملية.',
+    target: 'meal_setup',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 9,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'one_row_of_working_sets',
+    titleEn: 'One row of working sets',
+    sentenceEn: 'New programs give each exercise one row of working sets, and an exercise trained before a related compound stops 2 reps short of failure.',
+    titleAr: 'صف واحد من المجموعات الأساسية',
+    sentenceAr: 'البرامج الجديدة تعطي كل تمرين صفًا واحدًا من المجموعات الأساسية، والتمرين الذي يسبق تمرينًا مركبًا لنفس العضلة يتوقف قبل الفشل بتكرارين.',
+    target: 'program',
+    location: TourShellTabLocation(tabIndex: 1),
+    release: 9,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'program_edit_keeps_changes',
+    titleEn: 'Day edits that keep your changes',
+    sentenceEn: "Give each exercise 1 to 4 sets when you edit a day, and if a change can't be saved, your edits stay open with the exercise named.",
+    titleAr: 'تعديلات اليوم تحتفظ بتغييراتك',
+    sentenceAr: 'اختر من مجموعة واحدة إلى أربع مجموعات لكل تمرين عند تعديل اليوم، وإذا تعذّر حفظ تغيير تبقى تعديلاتك مفتوحة مع اسم التمرين.',
+    target: 'whats_new_add_exercises',
+    location: TourShellTabLocation(tabIndex: 1),
+    release: 9,
+    audience: 'lifter',
+    requiresProgramControl: true,
+  ),
+  FeatureEntry(
+    id: 'exercise_alternatives',
+    titleEn: 'Alternatives and a preview before you swap',
+    sentenceEn: 'Open an exercise to see its Alternatives tab, and preview any exercise in the swap list before you use it.',
+    titleAr: 'البدائل ومعاينة قبل التبديل',
+    sentenceAr: 'افتح تمرينًا لترى تبويب البدائل، وعاين أي تمرين في قائمة التبديل قبل أن تستخدمه.',
+    target: 'program',
+    location: TourShellTabLocation(tabIndex: 1),
+    release: 9,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'reverse_curl_forearms',
+    titleEn: 'Reverse curls for forearms',
+    sentenceEn: 'New programs start forearm work with a reverse curl, and reverse curls now count as forearm work, not biceps.',
+    titleAr: 'الكيرل العكسي للساعدين',
+    sentenceAr: 'البرامج الجديدة تبدأ تمارين الساعدين بالكيرل العكسي، ويُحسب الكيرل العكسي الآن تمرينًا للساعدين وليس للعضلة ذات الرأسين.',
+    target: 'program',
+    location: TourShellTabLocation(tabIndex: 1),
+    release: 9,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'xp_ranks',
+    titleEn: 'XP, ranks and your weekly streak',
+    sentenceEn: 'Earn XP for training the way your plan says, climb from Rookie to Legend, and keep a weekly streak with one workout a week.',
+    titleAr: 'XP والرتب وسلسلتك الأسبوعية',
+    sentenceAr: 'اكسب XP عندما تتدرب كما تقول خطتك، وارتقِ من مبتدئ إلى أسطورة، وحافظ على سلسلتك الأسبوعية بتمرين واحد في الأسبوع.',
+    target: 'home',
+    location: TourShellTabLocation(tabIndex: 0),
+    release: 8,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'simpler_home',
+    titleEn: 'A simpler Home',
+    sentenceEn: "Home now opens on today's session, with your last workout to share and short Nutrition, Program, weekly sets and PR summaries below.",
+    titleAr: 'رئيسية أبسط',
+    sentenceAr: 'تبدأ الرئيسية الآن بحصة اليوم، مع آخر تمرين لمشاركته، وملخصات قصيرة للتغذية والبرنامج ومجموعات الأسبوع والأرقام القياسية.',
+    target: 'home',
+    location: TourShellTabLocation(tabIndex: 0),
+    release: 8,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'ai_assistant_tab',
+    titleEn: 'AI Assistant in the bottom bar',
+    sentenceEn: 'Open the AI Assistant from the middle of the bottom bar; Checkpoint reviews now wait in Progress, marked with a dot.',
+    titleAr: 'المساعد الذكي في الشريط السفلي',
+    sentenceAr: 'افتح المساعد الذكي من منتصف الشريط السفلي؛ ومراجعات محطات التقدم تنتظرك الآن في التقدم مع نقطة تنبيه.',
+    target: 'assistant',
+    location: TourShellTabLocation(tabIndex: 0),
+    release: 8,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'web_push',
+    titleEn: 'Encouragement when it suits you',
+    sentenceEn: 'Turn on training reminders, alerts and coach updates in the installed web app, with quiet hours you choose.',
+    titleAr: 'تشجيع في الوقت المناسب لك',
+    sentenceAr: 'شغّل تذكيرات التدريب والتنبيهات وتحديثات المدرب في تطبيق الويب المثبّت، مع ساعات هدوء تختارها.',
+    target: 'push_notifications',
+    location: TourRouteLocation(settingsPath),
+    release: 7,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'cable_y_raise_demo',
+    titleEn: 'Cable Y-Raise demo',
+    sentenceEn: 'See a still image and animated demo of the Cable Y-Raise.',
+    titleAr: 'عرض Cable Y-Raise',
+    sentenceAr: 'شاهد صورة ثابتة وصورة متحركة توضّحان تمرين Cable Y-Raise.',
+    target: 'exercise_demo_media',
+    location: TourRouteLocation('$exerciseDetailPath/mayos:3'),
+    release: 7,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'isolation_first_order',
+    titleEn: 'A clearer exercise order',
+    sentenceEn:
+        'When a day allows, up to two isolation sets may come before a later compound for the same muscle; the main lift stays first in the day.',
+    titleAr: 'ترتيب أوضح للتمارين',
+    sentenceAr:
+        'عندما يسمح اليوم، قد تسبق مجموعتا عزل على الأكثر تمرينًا مركبًا لاحقًا للعضلة نفسها؛ ويظل تمرين القوة الأساسي أولًا في اليوم.',
+    target: 'program',
+    location: TourShellTabLocation(tabIndex: 1),
+    release: 7,
+    audience: 'lifter',
+    requiresProgramControl: true,
+  ),
+  FeatureEntry(
+    id: 'assistant_feedback',
+    titleEn: 'Rate assistant replies',
+    sentenceEn:
+        'Tap 👍 or 👎 under an assistant reply, add what went wrong from the '
+        'menu, or report a reply so the team reviews it; your vote or report '
+        'is private and hides a reported reply until you show it again.',
+    titleAr: 'قيّم إجابات المساعد',
+    sentenceAr:
+        'اضغط 👍 أو 👎 تحت إجابة المساعد، وبيّن الخطأ من القائمة، أو أبلغ عن '
+        'إجابة ليراجعها الفريق؛ تقييمك وإبلاغك خاصان، وتُخفى الإجابة المُبلّغ '
+        'عنها حتى تعرضها مجددًا.',
+    target: 'assistant_feedback_vote_buttons',
+    location: TourRouteLocation(chatPath),
+    release: 7,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'assistant_exercise_lookup',
+    titleEn: 'Search exercises by the name you know',
+    sentenceEn:
+        'Search by nicknames, singular or plural forms, and common spelling variations; choose from close matches when a name could mean more than one exercise.',
+    titleAr: 'ابحث عن التمرين بالاسم الذي تعرفه',
+    sentenceAr:
+        'ابحث بالأسماء البديلة والمفرد والجمع واختلافات الكتابة الشائعة، واختر من الخيارات الأقرب عندما يحتمل الاسم أكثر من تمرين.',
+    target: 'whats_new_assistant_why',
+    location: TourRouteLocation(chatPath),
+    release: 7,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'offline_start',
     titleEn: 'Open your saved training offline',
     sentenceEn:
-        'Stay signed in without a connection and view saved Home, Program, '
-        'workout targets and Nutrition data until the connection returns.',
+        'After opening the installed app online once, reopen it without a '
+        'connection to view saved Home, Program, workout targets and Nutrition '
+        'data. During startup, a localized banner distinguishes a connection '
+        'problem from a MAYOS service problem.',
     titleAr: 'افتح بيانات تدريبك المحفوظة دون اتصال',
     sentenceAr:
-        'ابقَ مسجّل الدخول دون اتصال واطّلع على بيانات الرئيسية والبرنامج '
-        'التدريبي وأهداف التمرين والتغذية المحفوظة حتى يعود الاتصال.',
+        'بعد فتح التطبيق المثبّت عبر الإنترنت مرة واحدة، أعد فتحه دون اتصال '
+        'للاطّلاع على بيانات الرئيسية والبرنامج التدريبي وأهداف التمرين والتغذية '
+        'المحفوظة. توضّح رسالة منفصلة أثناء البدء ما إذا كانت هناك مشكلة '
+        'في الاتصال أو مشكلة في MAYOS.',
     target: 'home',
     location: TourShellTabLocation(tabIndex: 0),
-    release: 6,
+    release: 7,
     audience: 'lifter',
   ),
   FeatureEntry(
     id: 'assistant_volume',
     titleEn: 'Ask about training volume',
-    sentenceEn: 'Ask about direct and indirect weekly sets, logged volume, and clearly labelled estimates with their basis.',
+    sentenceEn:
+        'Ask about weekly sets for lats, traps and other main muscle groups '
+        'using each exercise’s credits, logged volume, and clearly labelled '
+        'estimates with their basis.',
     titleAr: 'اسأل عن مجموعات التدريب',
-    sentenceAr: 'اسأل عن المجموعات الأسبوعية المباشرة وغير المباشرة والحجم المسجل والتقديرات المعلّمة بوضوح مع أساس حسابها.',
+    sentenceAr:
+        'اسأل عن مجموعات اللاتس (الظهر العريض) والترابيس والمجموعات العضلية '
+        'الرئيسية الأخرى، مع رصيد كل تمرين والحجم المسجل والتقديرات المعلّمة '
+        'مع أساس حسابها.',
     target: 'whats_new_assistant_why',
     location: TourRouteLocation(chatPath),
     release: 6,
@@ -137,9 +357,11 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
     id: 'nutrition',
     titleEn: 'Nutrition',
-    sentenceEn: 'Review your targets, log water, and track body weight.',
+    sentenceEn:
+        'Review each day’s calories, meals and Food log, log water and Nutrition adherence together, and open Targets beside the date for your goals and weight.',
     titleAr: 'التغذية',
-    sentenceAr: 'راجع أهدافك وسجّل الماء وتابع وزن جسمك.',
+    sentenceAr:
+        'راجع سعرات كل يوم ووجباته وسجل الطعام، وسجّل الماء والالتزام الغذائي معًا، وافتح الأهداف بجانب التاريخ لمراجعة أهدافك ووزنك.',
     target: 'nutrition',
     location: TourShellTabLocation(tabIndex: 2),
     release: 0,
@@ -157,14 +379,68 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     audience: 'lifter',
   ),
   FeatureEntry(
+    id: 'meal_setup',
+    titleEn: 'Meal setup and Food restrictions',
+    sentenceEn:
+        'Meals are on by default and shown in a day table with calories, protein, carbs and fat; choose Meal slots and training time, use Log beside meal names and Swap beside food names or request a Coach swap, and keep today’s meals in Food log history as soon as Meal setup is saved.',
+    titleAr: 'إعداد الوجبات والقيود الغذائية',
+    sentenceAr:
+        'تُفعَّل الوجبات افتراضيًا وتظهر في جدول اليوم مع السعرات والبروتين والكربوهيدرات والدهون؛ حدّد عدد الوجبات ووقت التدريب، واستخدم التسجيل بجوار اسم الوجبة والتبديل بجوار اسم الطعام أو اطلب من مدربك التبديل، وتُحفظ وجبات اليوم في سجل الطعام بمجرد حفظ إعداد الوجبات.',
+    target: 'meal_setup',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 7,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'food_swap_requests',
+    titleEn: 'Food swap requests',
+    sentenceEn:
+        'Ask your coach to swap a food in your Nutrition plan, and open request history from Targets or the Feature guide to see each status and reply.',
+    titleAr: 'طلبات تبديل الطعام',
+    sentenceAr:
+        'اطلب من مدربك تبديل طعام في خطة التغذية، وافتح سجل الطلبات من الأهداف أو دليل الميزات لمتابعة حالة كل طلب ورد المدرب.',
+    target: 'food_swap_requests',
+    location: TourRouteLocation(foodSwapRequestsPath),
+    release: 6,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'assistant_meals',
+    titleEn: 'Ask about planned meals',
+    sentenceEn: 'Ask the assistant to explain your planned meals or suggest which food to swap, then use the swap action in Nutrition or send your coach a Food swap request.',
+    titleAr: 'اسأل عن وجباتك المخططة',
+    sentenceAr: 'اطلب من المساعد شرح وجباتك المخططة أو اقتراح طعام لتبديله، ثم استخدم إجراء تبديل الطعام في التغذية أو أرسل طلب تبديل إلى مدربك.',
+    target: 'assistant',
+    location: TourShellTabLocation(tabIndex: 0),
+    release: 6,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'assistant_personal_logs',
+    titleEn: 'Ask about your Cardio and Nutrition logs',
+    sentenceEn:
+        'Ask about saved Cardio and Nutrition records for a day or recent period, including what you ate and the Nutrition targets saved for those days.',
+    titleAr: 'اسأل عن سجل الكارديو والتغذية',
+    sentenceAr:
+        'اسأل عن سجل الكارديو والتغذية ليوم أو فترة قريبة، وأكلك، وأهداف التغذية المحفوظة لتلك الأيام.',
+    target: 'assistant',
+    location: TourShellTabLocation(tabIndex: 0),
+    release: 7,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'progress',
     titleEn: 'Progress',
-    sentenceEn: 'Explore your charts and review Checkpoint feedback.',
+    sentenceEn:
+        'Explore your charts, including logged volume by main muscle group '
+        'using each exercise’s credits, and review Checkpoint feedback.',
     titleAr: 'التقدم',
-    sentenceAr: 'تابع مخططاتك وراجع ملاحظات محطات التقدم.',
+    sentenceAr:
+        'تابع مخططاتك، ومنها الحجم المسجل حسب المجموعة العضلية الرئيسية ورصيد '
+        'كل تمرين، وراجع ملاحظات محطات التقدم.',
     target: 'progress',
     location: TourShellTabLocation(tabIndex: 3),
-    release: 0,
+    release: 6,
     audience: 'lifter',
   ),
   FeatureEntry(
@@ -205,9 +481,9 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
     id: 'duration_check',
     titleEn: 'Workout duration check',
-    sentenceEn: 'Confirm an unusually short or long workout before saving.',
+    sentenceEn: 'Confirm or correct an unusually short or long workout duration before saving.',
     titleAr: 'تأكيد مدة الحصة',
-    sentenceAr: 'أكّد مدة الحصة إذا كانت قصيرة أو طويلة بشكل غير معتاد قبل حفظها.',
+    sentenceAr: 'أكّد مدة الحصة أو صححها إذا كانت أقصر أو أطول من المعتاد قبل حفظها.',
     target: 'home',
     location: TourShellTabLocation(tabIndex: 0),
     release: kReleaseDurationCheck,
@@ -238,12 +514,12 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
     id: 'weak_points',
     titleEn: 'Weak points',
-    sentenceEn: 'Choose muscles you want your Training program to focus on.',
+    sentenceEn: 'Choose up to two muscles, including lats, traps and rear delts, for Focus work in your Training program; muscles in the same main group share credited Focus volume, forearms and adductors retain their extra work, and Volume reviews combine shared exercise changes within weekly limits.',
     titleAr: 'نقاط الضعف',
-    sentenceAr: 'اختر العضلات التي تريد أن يركز عليها برنامجك التدريبي.',
+    sentenceAr: 'اختر حتى عضلتين، ومنها اللاتس والترابيس والأكتاف الخلفية، ليركز عليها برنامجك التدريبي؛ وتشترك العضلات في المجموعة الرئيسية نفسها في حجم التركيز المحتسب، ويحتفظ الساعد والعضلات المقربة بتمارينهما الإضافية، وتجمع مراجعات مجموعات التدريب تغييرات التمارين المشتركة ضمن الحدود الأسبوعية.',
     target: 'whats_new_weak_points',
     location: TourRouteLocation(profilePath),
-    release: 1,
+    release: 7,
     audience: 'lifter',
   ),
   FeatureEntry(
@@ -272,9 +548,10 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
     id: 'edit_program_chat',
     titleEn: 'Edit your program from chat',
-    sentenceEn: 'Tell the assistant how you want to change your Training program.',
+    sentenceEn:
+        'Tell the assistant to swap an exercise by name or make another supported change to your Training program; if it asks which exercise you mean, answer with a word or a number. A full rebuild shows the new program first and changes nothing until you say yes.',
     titleAr: 'عدّل برنامجك عبر المحادثة',
-    sentenceAr: 'أخبر المساعد بالتغييرات التي تريدها في برنامجك التدريبي.',
+    sentenceAr: 'اطلب من المساعد تبديل تمرين بالاسم أو إجراء تغيير آخر يدعمه في برنامجك التدريبي، وإذا سألك عن التمرين المقصود فأجب بكلمة أو رقم. وإعادة بناء البرنامج بالكامل تعرض البرنامج الجديد أولًا ولا تغيّر شيئًا حتى توافق.',
     target: 'whats_new_edit_program_chat',
     location: TourRouteLocation(chatPath),
     release: 1,

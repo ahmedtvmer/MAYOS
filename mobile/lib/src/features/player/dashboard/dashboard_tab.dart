@@ -13,6 +13,7 @@ import '../../../core/display_language/catalog.dart';
 import '../../../core/display_language/controller.dart';
 import '../../../core/display_language/copy_context.dart';
 import '../../../core/models.dart';
+import '../../../core/food_log_models.dart';
 import '../../../core/personal_records.dart';
 import '../../../core/display_language/workout_copy.dart';
 import '../../../core/theme/mayos_spacing.dart';
@@ -20,7 +21,6 @@ import '../../../core/theme/mayos_theme.dart';
 import '../../../core/theme/mayos_typography.dart';
 import '../../../core/ui/mayos_button.dart';
 import '../../../core/ui/mayos_card.dart';
-import '../../../core/ui/mayos_section_header.dart';
 import '../../../providers.dart';
 import '../../../router.dart';
 import '../program/preparing_program_banner.dart';
@@ -29,7 +29,10 @@ import '../workout/workout_share_card.dart';
 import '../workout/active_workout_prompt.dart';
 import 'home_planning.dart';
 import '../../shared/install_prompt.dart';
+import '../../settings/push_settings_card.dart';
+import '../exercise/exercise_detail_screen.dart';
 import '../tour/tour_targets.dart';
+import '../xp/xp_widgets.dart';
 
 /// The player Home tab: current program, the next ordered session, real
 /// seven-day volume and recent personal records, with honest empty states.
@@ -38,6 +41,9 @@ import '../tour/tour_targets.dart';
 /// here; every figure is a real value from the service.
 class DashboardTab extends ConsumerStatefulWidget {
   const DashboardTab({super.key});
+
+  /// Key on Home's scrolling list, for tests that scroll to lower tiles.
+  static const Key listKey = ValueKey<String>('home.list');
 
   @override
   ConsumerState<DashboardTab> createState() => _DashboardTabState();
@@ -54,6 +60,7 @@ class _DashboardData {
     this.partialError,
     this.assignment,
     this.programFromCache = false,
+    this.foodDay,
   });
 
   final TrainingProgram? program;
@@ -69,6 +76,10 @@ class _DashboardData {
 
   /// True when [program] is the offline cached copy after a failed fetch (#54).
   final bool programFromCache;
+
+  /// Today's Food log with its totals and targets, for the Home Nutrition
+  /// tile (#790); null when it could not be read.
+  final FoodLogDay? foodDay;
 
   /// Set when a non-fatal section failed to load so the body can say so instead
   /// of silently showing an empty section.
@@ -108,6 +119,21 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
       // so Home cannot be delayed or failed by it (#123).
       unawaited(ref.read(baselinesServiceProvider).prefetch(accountId));
     }
+    // Every Home request starts now and runs alongside the active program, so
+    // the first load costs one round trip instead of one per request (#905).
+    // Each is wrapped so a failure is caught at once, never left unhandled
+    // while an earlier request is still awaited.
+    final Future<(TrainingSchedule?, ApiException?)> scheduleFuture =
+        _attempt(api.trainingSchedule);
+    final Future<(Map<String, double>?, ApiException?)> volumeFuture =
+        _attempt(api.volume);
+    final Future<(List<PersonalRecord>?, ApiException?)> recordsFuture =
+        _attempt(api.personalRecords);
+    final Future<(List<CheckpointReviewListItem>?, ApiException?)>
+        reviewsFuture = _attempt(api.checkpointReviews);
+    final Future<FoodLogDay?> foodDayFuture = _optional(api.foodLogDay);
+    final Future<(LatestSession?, ApiException?)> latestFuture =
+        _attempt<LatestSession?>(api.latestSession);
     // The active program is shared with the Program tab so an offline launch
     // falls back to the cached copy identically (#54). A missing program is an
     // honest empty state, not an error; a transport failure with no cache
@@ -131,11 +157,12 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
       rethrow;
     }
     final TrainingProgram? program = active.program;
-    if (accountId != null) {
+    // Check the load is still current (and the screen mounted) before reading
+    // providers after the await (#894).
+    if (accountId != null && _isCurrentLoad(generation, accountId)) {
       final PlayerProgramUpdate? sharedProgram =
           ref.read(playerProgramUpdateProvider);
-      if (_isCurrentLoad(generation, accountId) &&
-          (!active.fromCache || sharedProgram?.accountId != accountId)) {
+      if (!active.fromCache || sharedProgram?.accountId != accountId) {
         ref.read(playerProgramUpdateProvider.notifier).state =
             PlayerProgramUpdate(
           accountId: accountId,
@@ -144,54 +171,59 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
         );
       }
     }
-    TrainingSchedule? schedule;
-    Map<String, double> volume = const <String, double>{};
-    List<PersonalRecord> records = const <PersonalRecord>[];
-    LatestSession? latestSession;
     CheckpointReviewListItem? unopenedCheckpointReview;
     FailureMessage? partialError;
-    try {
-      schedule = await api.trainingSchedule();
-    } on ApiException catch (error) {
-      partialError = apiFailureMessage(error);
-    }
-    try {
-      volume = await api.volume();
-    } on ApiException catch (error) {
-      partialError ??= apiFailureMessage(error);
-    }
-    try {
-      records = await api.personalRecords();
-    } on ApiException catch (error) {
-      partialError ??= apiFailureMessage(error);
-    }
-    try {
-      final List<CheckpointReviewListItem> reviews =
-          await api.checkpointReviews();
-      for (final CheckpointReviewListItem review in reviews) {
+    // The first failure, in this order, is the one Home reports.
+    final (TrainingSchedule? schedule, ApiException? scheduleError) =
+        await scheduleFuture;
+    if (scheduleError != null) partialError = apiFailureMessage(scheduleError);
+    final (Map<String, double>? volumeResult, ApiException? volumeError) =
+        await volumeFuture;
+    if (volumeError != null) partialError ??= apiFailureMessage(volumeError);
+    final Map<String, double> volume = volumeResult ?? const <String, double>{};
+    final (List<PersonalRecord>? recordsResult, ApiException? recordsError) =
+        await recordsFuture;
+    if (recordsError != null) partialError ??= apiFailureMessage(recordsError);
+    final List<PersonalRecord> records =
+        recordsResult ?? const <PersonalRecord>[];
+    final (
+      List<CheckpointReviewListItem>? reviews,
+      ApiException? reviewsError
+    ) = await reviewsFuture;
+    if (reviewsError != null) {
+      partialError ??= apiFailureMessage(reviewsError);
+    } else {
+      for (final CheckpointReviewListItem review
+          in reviews ?? const <CheckpointReviewListItem>[]) {
         if (!review.opened) {
           unopenedCheckpointReview = review;
           break;
         }
       }
-    } on ApiException catch (error) {
-      partialError ??= apiFailureMessage(error);
+      if (_isCurrentLoad(generation, accountId)) {
+        ref.read(pendingCheckpointReviewProvider.notifier).state =
+            unopenedCheckpointReview?.checkpoint;
+      }
     }
-    try {
-      latestSession = await api.latestSession();
+    // The Nutrition tile is optional; Home stays usable without it.
+    final FoodLogDay? foodDay = await foodDayFuture;
+    final (LatestSession? fetchedLatest, ApiException? latestError) =
+        await latestFuture;
+    LatestSession? latestSession = fetchedLatest;
+    if (latestError == null) {
       if (latestSession != null &&
           accountId != null &&
           _isCurrentLoad(generation, accountId)) {
         // Cache the real ledger value so the next day still resolves offline.
         unawaited(cache.writeLatestSession(accountId, latestSession));
       }
-    } on ApiException {
+    } else {
       // Offline: fall back to the last-known committed session.
       latestSession =
           accountId == null ? null : await cache.readLatestSession(accountId);
     }
     if (program != null && _isCurrentLoad(generation, accountId) &&
-        !ref.read(authControllerProvider).isOffline) {
+        !ref.read(authControllerProvider).isShowingSavedData) {
       final ProgramDay? nextDay = selectNextDay(program, <TrainedDay>[
         if (latestSession != null) TrainedDay.fromLatestSession(latestSession),
         for (final WorkoutDraft draft in ref.read(draftSyncServiceProvider).drafts)
@@ -209,7 +241,28 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
       partialError: partialError,
       assignment: await assignmentFuture,
       programFromCache: active.fromCache,
+      foodDay: foodDay,
     );
+  }
+
+  /// Runs [call] and returns its value or its [ApiException], so a request can
+  /// start early and be awaited later without an unhandled error (#905).
+  static Future<(T?, ApiException?)> _attempt<T>(
+      Future<T> Function() call) async {
+    try {
+      return (await call(), null);
+    } on ApiException catch (error) {
+      return (null, error);
+    }
+  }
+
+  /// Like [_attempt] for a request whose every failure only hides its tile.
+  static Future<T?> _optional<T>(Future<T> Function() call) async {
+    try {
+      return await call();
+    } on Object {
+      return null;
+    }
   }
 
   bool _isCurrentLoad(int generation, String? accountId) =>
@@ -262,7 +315,11 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
   }
 
   void _openExercise(ProgramExercise exercise, int dayOrder) {
-    context.push('$exerciseDetailPath/${exercise.exerciseId}?day=$dayOrder');
+    unawaited(openExerciseDetail(
+      context,
+      exercise.exerciseId,
+      ExerciseDetailOptions(dayOrder: dayOrder),
+    ));
   }
 
   void _openDrafts() => context.push(workoutsPath);
@@ -299,14 +356,17 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
     );
   });
 
-  Future<void> _openCheckpointReview(int checkpoint) async {
-    await context.push('$checkpointReviewPath/$checkpoint');
-    if (mounted) await _refresh();
-  }
-
   void _openProgram() =>
       ref.read(playerShellTabProvider.notifier).state =
           PlayerShellTab.program.index;
+
+  void _openNutrition() =>
+      ref.read(playerShellTabProvider.notifier).state =
+          PlayerShellTab.nutrition.index;
+
+  void _openProgress() =>
+      ref.read(playerShellTabProvider.notifier).state =
+          PlayerShellTab.progress.index;
 
   void _logWorkout(
     ProgramDay day,
@@ -367,9 +427,15 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
       });
     });
     return FutureBuilder<_DashboardData>(
+      // A new account starts from an empty snapshot, never the previous
+      // account's data.
+      key: ValueKey<String?>(accountId),
       future: _future,
       builder: (BuildContext context, AsyncSnapshot<_DashboardData> snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
+        // A refresh keeps the loaded Home on screen; the skeleton is only for
+        // the first load (#894).
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
           return const _HomeSkeleton();
         }
         if (snapshot.hasError) {
@@ -405,8 +471,11 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
                 onRefresh: _refresh,
                 onOpenExercise: _openExercise,
                 onOpenDrafts: _openDrafts,
-                onOpenCheckpointReview: _openCheckpointReview,
                 onOpenProgram: _openProgram,
+                onOpenNutrition: _openNutrition,
+                onOpenProgress: _openProgress,
+                now: ref.watch(clockProvider)(),
+                trainingStatus: ref.watch(trainingStatusProvider),
                 onLogWorkout: _logWorkout,
                 onShareLatest: _shareLatest,
                 trainedDays: <TrainedDay>[
@@ -436,12 +505,15 @@ class _HomeBody extends StatelessWidget {
     required this.onRefresh,
     required this.onOpenExercise,
     required this.onOpenDrafts,
-    required this.onOpenCheckpointReview,
     required this.onOpenProgram,
+    required this.onOpenNutrition,
+    required this.onOpenProgress,
     required this.onLogWorkout,
     required this.onShareLatest,
     required this.trainedDays,
     required this.pendingDrafts,
+    required this.now,
+    this.trainingStatus,
   });
 
   final MayosCopy copy;
@@ -453,230 +525,499 @@ class _HomeBody extends StatelessWidget {
   final Future<void> Function() onRefresh;
   final void Function(ProgramExercise exercise, int dayOrder) onOpenExercise;
   final VoidCallback onOpenDrafts;
-  final ValueChanged<int> onOpenCheckpointReview;
   final VoidCallback onOpenProgram;
+  final VoidCallback onOpenNutrition;
+  final VoidCallback onOpenProgress;
   final void Function(ProgramDay day, int? programVersion, int programWeekCount)
       onLogWorkout;
   final Future<void> Function(LatestSession session) onShareLatest;
   final List<TrainedDay> trainedDays;
   final int pendingDrafts;
+  final DateTime now;
 
+  /// Rank, XP and Weekly streak for the strip above the session (#796);
+  /// null until the first status read, and for a status cached before XP.
+  final TrainingStatus? trainingStatus;
+
+  /// Home answers "what do I do today" (#790): today's session first, then
+  /// short summaries that open their own tabs. A day with a weekly schedule
+  /// that does not include today is a rest day.
   @override
   Widget build(BuildContext context) {
-    final MayosThemeExtension c = MayosTheme.of(context);
-    final DateTime now = DateTime.now();
     final TrainingProgram? activeProgram = program;
     final ProgramDay? nextDay =
         activeProgram == null ? null : selectNextDay(activeProgram, trainedDays);
+    final List<int> weekdays = scheduledWeekdays(data.schedule);
+    final bool restDay = weekdays.isNotEmpty && !weekdays.contains(now.weekday);
+    final int? nextWeekday = weekdays.isEmpty
+        ? null
+        : nextScheduledWeekday(weekdays, now.add(const Duration(days: 1)));
+    final bool coachPreparing = assignment?.coachPreparingProgram == true;
+    final LatestSession? latest = data.latestSession;
+    final bool? latestIsToday = _recentSessionDay(latest, now);
+
+    final Widget sessionCard;
+    if (activeProgram == null || nextDay == null) {
+      sessionCard = coachPreparing
+          ? PreparingProgramBanner(assignment: assignment!)
+          : _BuildProgramCard(copy: copy, onOpenProgram: onOpenProgram);
+    } else if (restDay) {
+      sessionCard = _RestDayCard(
+        copy: copy,
+        today: now.weekday,
+        nextDay: nextDay,
+        nextWeekday: nextWeekday,
+        onPreview: onOpenProgram,
+      );
+    } else {
+      sessionCard = _NextSessionSection(
+        day: nextDay,
+        label: nextSessionLabel(data.schedule, now,
+            isArabic: displayCopyOf(context).isArabic),
+        onOpenExercise: onOpenExercise,
+        onOpenProgram: onOpenProgram,
+        onLogWorkout: () => onLogWorkout(
+          nextDay,
+          activeProgram.version,
+          activeProgram.weekCount,
+        ),
+        logEnabled: true,
+      );
+    }
 
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView(
+        key: DashboardTab.listKey,
         padding: const EdgeInsets.fromLTRB(MayosSpacing.lg, MayosSpacing.md,
             MayosSpacing.lg, MayosSpacing.xxl),
         children: <Widget>[
-          if (nextDay == null && activeProgram != null)
-            TourTarget(
-              id: 'home',
-              child: Text(
-                displayCopyOf(context).greetingFor(now),
-                style: MayosTypography.of(context).display.copyWith(
-                  fontSize: 34,
-                  color: c.textPrimary,
-                ),
-              ),
-            )
-          else if (nextDay == null)
-            Text(
-              displayCopyOf(context).greetingFor(now),
-              style: MayosTypography.of(context).display.copyWith(
-                fontSize: 34,
-                color: c.textPrimary,
-              ),
-            ),
           if (programFromCache) ...<Widget>[
+            _InlineNotice(message: displayCopyOf(context).savedProgramNote),
             const SizedBox(height: MayosSpacing.sm),
-            _InlineNotice(message: displayCopyOf(context).offlineSavedProgram),
           ] else if (data.partialError != null) ...<Widget>[
-            const SizedBox(height: MayosSpacing.sm),
             _InlineNotice(message: copy.failureMessage(data.partialError!)),
+            const SizedBox(height: MayosSpacing.sm),
           ],
-          const SizedBox(height: MayosSpacing.xl),
-          _ProgramSection(
-            program: activeProgram,
-            assignment: assignment,
-            onOpenProgram: onOpenProgram,
-            copy: copy,
-          ),
+          // Reminders: shown only while they are available, off and not
+          // dismissed (the card decides).
+          const PushSettingsCard(compact: true),
+          // Rank, XP and Weekly streak, directly above the session (#796).
+          if (trainingStatus case final TrainingStatus status
+              when status.rank != null) ...<Widget>[
+            XpStatusStrip(
+              status: status,
+              onTap: () => showRankSheet(context, status),
+            ),
+            const SizedBox(height: MayosSpacing.md),
+          ],
+          TourTarget(id: 'home', child: sessionCard),
+          if (latest != null && latestIsToday != null) ...<Widget>[
+            const SizedBox(height: MayosSpacing.sm),
+            _LastSessionRow(
+              label: copy.homeLastSession(latest.splitName, today: latestIsToday),
+              onShare: () => onShareLatest(latest),
+              languageCode: displayCopyOf(context).isArabic ? 'ar' : 'en',
+            ),
+          ],
           if (pendingDrafts > 0) ...<Widget>[
             const SizedBox(height: MayosSpacing.md),
             _DraftsBanner(count: pendingDrafts, onTap: onOpenDrafts),
           ],
-          if (data.unopenedCheckpointReview != null) ...<Widget>[
+          if (data.foodDay != null) ...<Widget>[
             const SizedBox(height: MayosSpacing.md),
-            _CheckpointReviewCard(
+            _NutritionTodayTile(
               copy: copy,
-              review: data.unopenedCheckpointReview!,
-              onTap: onOpenCheckpointReview,
+              day: data.foodDay!,
+              onTap: onOpenNutrition,
             ),
           ],
-          if (data.latestSession != null) ...<Widget>[
+          if (activeProgram != null) ...<Widget>[
             const SizedBox(height: MayosSpacing.md),
-            _LatestWorkoutCard(
-              session: data.latestSession!,
-              onShare: () => onShareLatest(data.latestSession!),
-              languageCode: displayCopyOf(context).isArabic ? 'ar' : 'en',
-            ),
-          ],
-          // No program means no next session to show: the Program tab owns the
-          // generate flow, and a training day cannot be derived without one.
-          if (nextDay != null) ...<Widget>[
-            const SizedBox(height: MayosSpacing.xl),
-            TourTarget(
-              id: 'home',
-              child: _NextSessionSection(
-                day: nextDay,
-                label: nextSessionLabel(data.schedule, now,
-                    isArabic: displayCopyOf(context).isArabic),
-                onOpenExercise: onOpenExercise,
-                onLogWorkout: () => onLogWorkout(
-                  nextDay,
-                  activeProgram?.version,
-                  activeProgram?.weekCount ?? 1,
-                ),
-                logEnabled: true,
+            if (coachPreparing) ...<Widget>[
+              PreparingProgramBanner(assignment: assignment!),
+              const SizedBox(height: MayosSpacing.sm),
+            ],
+            _ProgramLine(
+              label: copy.homeProgramLine(
+                activeProgram.programName,
+                activeProgram.currentWeek,
+                activeProgram.weekCount,
+                activeProgram.weeklyFrequency,
               ),
+              onTap: onOpenProgram,
             ),
           ],
-          const SizedBox(height: MayosSpacing.xl),
-          _VolumeSection(volume: data.volume),
-          const SizedBox(height: MayosSpacing.xl),
-          _RecordsSection(records: data.records),
+          const SizedBox(height: MayosSpacing.md),
+          _SummaryTiles(
+            copy: copy,
+            volume: data.volume,
+            records: data.records,
+            onTap: onOpenProgress,
+          ),
         ],
       ),
     );
   }
 }
 
-class _LatestWorkoutCard extends StatelessWidget {
-  const _LatestWorkoutCard({
-    required this.session,
-    required this.onShare,
-    required this.languageCode,
-  });
-
-  final LatestSession session;
-  final VoidCallback onShare;
-  final String languageCode;
-
-  @override
-  Widget build(BuildContext context) => MayosCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(languageCode == 'ar' ? 'أحدث تمرين' : 'Latest workout'),
-            const SizedBox(height: MayosSpacing.xs),
-            Text(session.splitName),
-            const SizedBox(height: MayosSpacing.sm),
-            MayosButton(
-              key: const ValueKey<String>('home.shareLatestWorkout'),
-              label: WorkoutCopy(languageCode).shareToStory,
-              icon: Icons.ios_share,
-              onPressed: onShare,
-            ),
-          ],
-        ),
-      );
+/// True for a session performed today, false for yesterday, null otherwise:
+/// the last-session row shows on the workout's day and the next one only.
+bool? _recentSessionDay(LatestSession? session, DateTime now) {
+  if (session == null) return null;
+  final String today = isoDateOf(now);
+  if (session.sessionDate == today) return true;
+  if (session.sessionDate == isoDateOf(now.subtract(const Duration(days: 1)))) {
+    return false;
+  }
+  return null;
 }
 
-class _CheckpointReviewCard extends StatelessWidget {
-  const _CheckpointReviewCard(
-      {required this.review, required this.onTap, required this.copy});
+class _BuildProgramCard extends StatelessWidget {
+  const _BuildProgramCard({required this.copy, required this.onOpenProgram});
 
-  final CheckpointReviewListItem review;
-  final ValueChanged<int> onTap;
   final MayosCopy copy;
+  final VoidCallback onOpenProgram;
 
   @override
   Widget build(BuildContext context) {
     final MayosThemeExtension c = MayosTheme.of(context);
     return MayosCard(
-      padding: EdgeInsets.zero,
-      child: ListTile(
-        key: const ValueKey<String>('dashboard.checkpoint-review'),
-        leading: Icon(Icons.emoji_events_outlined, color: c.accent),
-        title: Text(copy.checkpointReview),
-        subtitle: Text(
-            '${copy.checkpointLabel} ${review.checkpoint} · ${copy.openYourReview}'),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => onTap(review.checkpoint),
+      padding: const EdgeInsets.all(MayosSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(copy.noActiveProgram,
+              style: MayosTypography.of(context)
+                  .sectionHeading
+                  .copyWith(color: c.textPrimary)),
+          const SizedBox(height: MayosSpacing.xs),
+          Text(
+            copy.generateProgramForNextSession,
+            style: MayosTypography.of(context)
+                .bodySecondary
+                .copyWith(color: c.textSecondary),
+          ),
+          const SizedBox(height: MayosSpacing.md),
+          MayosButton(
+            label: copy.goToProgram,
+            icon: Icons.auto_awesome,
+            onPressed: onOpenProgram,
+          ),
+        ],
       ),
     );
   }
 }
 
-class _ProgramSection extends StatelessWidget {
-  const _ProgramSection(
-      {required this.program,
-      required this.assignment,
-      required this.onOpenProgram,
-      required this.copy});
+class _RestDayCard extends StatelessWidget {
+  const _RestDayCard({
+    required this.copy,
+    required this.today,
+    required this.nextDay,
+    required this.nextWeekday,
+    required this.onPreview,
+  });
 
-  final TrainingProgram? program;
-  final Assignment? assignment;
-  final VoidCallback onOpenProgram;
   final MayosCopy copy;
+  final int today;
+  final ProgramDay nextDay;
+  final int? nextWeekday;
+  final VoidCallback onPreview;
 
   @override
   Widget build(BuildContext context) {
     final MayosThemeExtension c = MayosTheme.of(context);
-    final TrainingProgram? active = program;
-    final Assignment? currentAssignment = assignment;
-    final bool showPreparingProgram =
-        currentAssignment?.coachPreparingProgram == true;
-    final List<Widget> programContent = active == null
-        ? <Widget>[
-            Text(copy.noActiveProgram,
-                style: MayosTypography.of(context).sectionHeading
-                    .copyWith(color: c.textPrimary)),
-            const SizedBox(height: MayosSpacing.xs),
-            Text(
-              copy.generateProgramForNextSession,
-              style: MayosTypography.of(context).bodySecondary
-                  .copyWith(color: c.textSecondary),
-            ),
-            const SizedBox(height: MayosSpacing.md),
-            MayosButton(
-              label: copy.goToProgram,
-              icon: Icons.auto_awesome,
-              variant: MayosButtonVariant.secondary,
-              expand: false,
-              onPressed: onOpenProgram,
-            ),
-          ]
-        : <Widget>[
-            Text(
-              active.programName,
-              style: MayosTypography.of(context).pageHeading.copyWith(color: c.textPrimary),
-            ),
-            const SizedBox(height: MayosSpacing.xs),
-            Text(
-              '${active.splitType} · ${displayCopyOf(context).programFrequency(active.weeklyFrequency)}',
-              style: MayosTypography.of(context).bodySecondary
-                  .copyWith(color: c.textSecondary),
-            ),
-          ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        if (showPreparingProgram) ...<Widget>[
-          PreparingProgramBanner(
-            assignment: currentAssignment!,
+    final MayosTypography type = MayosTypography.of(context);
+    return MayosCard(
+      key: const ValueKey<String>('home.restDay'),
+      padding: const EdgeInsets.all(MayosSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(Icons.bedtime_outlined, color: c.textSecondary),
+              const SizedBox(width: MayosSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(copy.homeTodayLabel(today),
+                        style: type.caption.copyWith(color: c.textSecondary)),
+                    Text(copy.homeRestDay,
+                        style: type.pageHeading.copyWith(color: c.textPrimary)),
+                  ],
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: MayosSpacing.md),
+          Divider(height: MayosSpacing.lg, color: c.border),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(copy.nextSessionLabel(null),
+                        style: type.caption.copyWith(color: c.textSecondary)),
+                    Text(
+                      copy.homeNextDayOn(nextDay.dayName, nextWeekday),
+                      style: type.exerciseTitle.copyWith(color: c.textPrimary),
+                    ),
+                  ],
+                ),
+              ),
+              MayosButton(
+                label: copy.homePreview,
+                variant: MayosButtonVariant.secondary,
+                expand: false,
+                onPressed: onPreview,
+              ),
+            ],
+          ),
         ],
-        ...programContent,
+      ),
+    );
+  }
+}
+
+class _LastSessionRow extends StatelessWidget {
+  const _LastSessionRow({
+    required this.label,
+    required this.onShare,
+    required this.languageCode,
+  });
+
+  final String label;
+  final VoidCallback onShare;
+  final String languageCode;
+
+  @override
+  Widget build(BuildContext context) {
+    final MayosThemeExtension c = MayosTheme.of(context);
+    return Row(
+      children: <Widget>[
+        Expanded(
+          child: Text(
+            label,
+            style: MayosTypography.of(context)
+                .bodySecondary
+                .copyWith(color: c.textSecondary),
+          ),
+        ),
+        const SizedBox(width: MayosSpacing.sm),
+        MayosButton(
+          key: const ValueKey<String>('home.shareLatestWorkout'),
+          label: WorkoutCopy(languageCode).shareToStory,
+          icon: Icons.ios_share,
+          variant: MayosButtonVariant.secondary,
+          expand: false,
+          onPressed: onShare,
+        ),
       ],
+    );
+  }
+}
+
+class _NutritionTodayTile extends StatelessWidget {
+  const _NutritionTodayTile({
+    required this.copy,
+    required this.day,
+    required this.onTap,
+  });
+
+  final MayosCopy copy;
+  final FoodLogDay day;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final MayosThemeExtension c = MayosTheme.of(context);
+    final MayosTypography type = MayosTypography.of(context);
+    final num? kcalTarget = day.targets?['calories'] as num?;
+    final num? proteinTarget = day.targets?['protein_g'] as num?;
+    final double fraction = kcalTarget == null || kcalTarget <= 0
+        ? 0
+        : (day.totals.kcal / kcalTarget).clamp(0.0, 1.0);
+    return _HomeTile(
+      key: const ValueKey<String>('home.nutritionToday'),
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(copy.homeNutritionToday,
+                    style: type.captionStrong.copyWith(color: c.textSecondary)),
+              ),
+              Icon(Icons.chevron_right, size: 20, color: c.textSecondary),
+            ],
+          ),
+          const SizedBox(height: MayosSpacing.xs),
+          Text(copy.homeCalories(day.totals.kcal, kcalTarget),
+              style: type.numericSmall.copyWith(color: c.textPrimary)),
+          if (kcalTarget != null) ...<Widget>[
+            const SizedBox(height: MayosSpacing.xs),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: LinearProgressIndicator(
+                value: fraction,
+                minHeight: 6,
+                color: c.accent,
+                backgroundColor: c.surfaceSunken,
+              ),
+            ),
+            const SizedBox(height: MayosSpacing.xs),
+            Text(copy.homeProtein(day.totals.protein, proteinTarget),
+                style: type.bodySecondary.copyWith(color: c.textSecondary)),
+          ] else ...<Widget>[
+            const SizedBox(height: MayosSpacing.xxs),
+            Text(copy.homeSetNutritionTargets,
+                style: type.bodySecondary.copyWith(color: c.textSecondary)),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ProgramLine extends StatelessWidget {
+  const _ProgramLine({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final MayosThemeExtension c = MayosTheme.of(context);
+    return _HomeTile(
+      key: const ValueKey<String>('home.programLine'),
+      onTap: onTap,
+      child: Row(
+        children: <Widget>[
+          Icon(Icons.article_outlined, size: 18, color: c.textSecondary),
+          const SizedBox(width: MayosSpacing.sm),
+          Expanded(
+            child: Text(
+              label,
+              style: MayosTypography.of(context)
+                  .body
+                  .copyWith(color: c.textPrimary),
+            ),
+          ),
+          Icon(Icons.chevron_right, size: 20, color: c.textSecondary),
+        ],
+      ),
+    );
+  }
+}
+
+class _SummaryTiles extends StatelessWidget {
+  const _SummaryTiles({
+    required this.copy,
+    required this.volume,
+    required this.records,
+    required this.onTap,
+  });
+
+  final MayosCopy copy;
+  final Map<String, double> volume;
+  final List<PersonalRecord> records;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final MayosThemeExtension c = MayosTheme.of(context);
+    final MayosTypography type = MayosTypography.of(context);
+    final List<MapEntry<String, double>> muscles = volume.entries
+        .where((MapEntry<String, double> entry) => entry.value > 0)
+        .toList(growable: false)
+      ..sort((MapEntry<String, double> a, MapEntry<String, double> b) =>
+          b.value.compareTo(a.value));
+    final double total =
+        volume.values.fold<double>(0, (double a, double b) => a + b);
+    final PersonalRecord? record = records.isEmpty ? null : records.first;
+    Widget tile(Key key, String title, String value, String? detail) => Expanded(
+          child: _HomeTile(
+            key: key,
+            onTap: onTap,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(title,
+                    style: type.captionStrong.copyWith(color: c.textSecondary)),
+                const SizedBox(height: MayosSpacing.xxs),
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: Text(value,
+                      style: type.numericSmall.copyWith(color: c.textPrimary)),
+                ),
+                if (detail != null)
+                  Text(detail,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: type.caption.copyWith(color: c.textSecondary)),
+              ],
+            ),
+          ),
+        );
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          tile(
+            const ValueKey<String>('home.weekTile'),
+            copy.thisWeek,
+            muscles.isEmpty ? copy.homeNoSetsYet : copy.countedSetsMetric(total),
+            muscles.isEmpty ? null : copy.homeMostTrained(muscles.first.key),
+          ),
+          const SizedBox(width: MayosSpacing.sm),
+          tile(
+            const ValueKey<String>('home.prTile'),
+            copy.homeLatestPr,
+            record == null
+                ? copy.homeNoPrYet
+                : PrRecordKind.fromRecordType(record.recordType) ==
+                        PrRecordKind.mostReps
+                    ? copy.personalRecordReps(record.reps)
+                    : '${_formatValue(record.value)} kg × ${record.reps}',
+            record?.name,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One tappable Home summary surface; every tile shares the card treatment.
+class _HomeTile extends StatelessWidget {
+  const _HomeTile({super.key, required this.onTap, required this.child});
+
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final MayosThemeExtension c = MayosTheme.of(context);
+    return Material(
+      color: c.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: MayosRadii.mediumRadius,
+        side: BorderSide(color: c.border),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: MayosRadii.mediumRadius,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.all(MayosSpacing.md),
+            child: child,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -686,13 +1027,17 @@ class _NextSessionSection extends StatelessWidget {
     required this.day,
     required this.label,
     required this.onOpenExercise,
+    required this.onOpenProgram,
     required this.onLogWorkout,
     required this.logEnabled,
   });
 
+  static const int _shownExercises = 3;
+
   final ProgramDay day;
   final String label;
   final void Function(ProgramExercise exercise, int dayOrder) onOpenExercise;
+  final VoidCallback onOpenProgram;
   final VoidCallback onLogWorkout;
   final bool logEnabled;
 
@@ -715,16 +1060,40 @@ class _NextSessionSection extends StatelessWidget {
           const SizedBox(height: MayosSpacing.xxs),
           Text(
             current.dayName,
-            style: MayosTypography.of(context).exerciseTitle.copyWith(
-              fontSize: 18,
+            style: MayosTypography.of(context).pageHeading.copyWith(
               color: c.textPrimary,
             ),
           ),
+          Text(
+            displayCopyOf(context).homeExerciseCount(current.exercises.length),
+            style: MayosTypography.of(context).bodySecondary
+                .copyWith(color: c.textSecondary),
+          ),
           const SizedBox(height: MayosSpacing.sm),
-          for (final ProgramExercise exercise in current.exercises)
+          for (final ProgramExercise exercise
+              in current.exercises.take(_shownExercises))
             _NextSessionExercise(
               exercise: exercise,
               onTap: () => onOpenExercise(exercise, current.dayOrder),
+            ),
+          if (current.exercises.length > _shownExercises)
+            InkWell(
+              key: const ValueKey<String>('home.moreExercises'),
+              onTap: onOpenProgram,
+              borderRadius: MayosRadii.smallRadius,
+              child: ConstrainedBox(
+                // Android's tap-target guideline is 48 dp (#790 follow-up).
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    displayCopyOf(context).homeMoreExercises(
+                        current.exercises.length - _shownExercises),
+                    style: MayosTypography.of(context).bodySecondary
+                        .copyWith(color: c.textSecondary),
+                  ),
+                ),
+              ),
             ),
           if (current.hasCardio) ...<Widget>[
             const SizedBox(height: MayosSpacing.xs),
@@ -799,175 +1168,6 @@ class _NextSessionExercise extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _VolumeSection extends StatelessWidget {
-  const _VolumeSection({required this.volume});
-
-  final Map<String, double> volume;
-
-  @override
-  Widget build(BuildContext context) {
-    final MayosThemeExtension c = MayosTheme.of(context);
-    final List<MapEntry<String, double>> muscles = volume.entries
-        .where((MapEntry<String, double> entry) => entry.value > 0)
-        .toList(growable: false)
-      ..sort((MapEntry<String, double> a, MapEntry<String, double> b) =>
-          b.value.compareTo(a.value));
-    final double total =
-        volume.values.fold<double>(0, (double a, double b) => a + b);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        MayosSectionHeader(title: displayCopyOf(context).thisWeek),
-        if (muscles.isEmpty)
-          Text(
-            displayCopyOf(context).noSetsLastWeek,
-            style:
-                MayosTypography.of(context).bodySecondary.copyWith(color: c.textSecondary),
-          )
-        else ...<Widget>[
-          Text(
-            displayCopyOf(context).countedSetsMetric(total),
-            style: MayosTypography.of(context).numericSmall.copyWith(color: c.textPrimary),
-          ),
-          const SizedBox(height: MayosSpacing.xxs),
-          Text(
-            displayCopyOf(context).countedSetsExplanation,
-            style: MayosTypography.of(context).caption.copyWith(color: c.textMuted),
-          ),
-          const SizedBox(height: MayosSpacing.md),
-          for (final MapEntry<String, double> entry in muscles)
-            _VolumeRow(
-              muscle: entry.key,
-              value: entry.value,
-              fraction: entry.value / muscles.first.value,
-            ),
-        ],
-      ],
-    );
-  }
-}
-
-class _VolumeRow extends StatelessWidget {
-  const _VolumeRow({
-    required this.muscle,
-    required this.value,
-    required this.fraction,
-  });
-
-  final String muscle;
-  final double value;
-  final double fraction;
-
-  @override
-  Widget build(BuildContext context) {
-    final MayosThemeExtension c = MayosTheme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: MayosSpacing.sm),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: Text(
-                  muscle,
-                  style: MayosTypography.of(context).bodySecondary
-                      .copyWith(color: c.textPrimary),
-                ),
-              ),
-              Directionality(
-                textDirection: TextDirection.ltr,
-                child: Text(
-                  _formatValue(value),
-                  style: MayosTypography.of(context).numericSmall
-                      .copyWith(color: c.textSecondary),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: MayosSpacing.xs),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: SizedBox(
-              height: 6,
-              child: FractionallySizedBox(
-                alignment: AlignmentDirectional.centerStart,
-                widthFactor: fraction.clamp(0.0, 1.0),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(color: c.accent),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _RecordsSection extends StatelessWidget {
-  const _RecordsSection({required this.records});
-
-  final List<PersonalRecord> records;
-
-  @override
-  Widget build(BuildContext context) {
-    final MayosThemeExtension c = MayosTheme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        MayosSectionHeader(title: displayCopyOf(context).personalRecords),
-        if (records.isEmpty)
-          Text(
-            displayCopyOf(context).noPersonalRecords,
-            style:
-                MayosTypography.of(context).bodySecondary.copyWith(color: c.textSecondary),
-          )
-        else
-          for (final PersonalRecord record in records)
-            Padding(
-              padding: const EdgeInsets.only(bottom: MayosSpacing.sm),
-              child: Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          record.name,
-                          style: MayosTypography.of(context).body
-                              .copyWith(color: c.textPrimary),
-                        ),
-                        Text(
-                          displayCopyOf(context)
-                              .personalRecordType(record.recordType),
-                          style: MayosTypography.of(context).caption
-                              .copyWith(color: c.textMuted),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: Text(
-                      PrRecordKind.fromRecordType(record.recordType) ==
-                              PrRecordKind.mostReps
-                          ? displayCopyOf(context)
-                              .personalRecordReps(record.reps)
-                          : '${_formatValue(record.value)} kg × ${record.reps}',
-                      style: MayosTypography.of(context).numericSmall
-                          .copyWith(color: c.textPrimary),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-      ],
     );
   }
 }

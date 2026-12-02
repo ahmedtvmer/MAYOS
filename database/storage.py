@@ -1,7 +1,7 @@
 """Persistent data-root resolution and fail-closed storage validation.
 
 Local development keeps the historical ``<repo>/db`` layout. In a container the
-``MAYOS_DATA_DIR`` env points at the mounted Fly volume (``/data``) so the
+``MAYOS_DATA_DIR`` env points at the mounted data root (``/data``) so the
 catalog, per-user ledgers, and the migration/backup work area all live on
 durable storage from boot, seeding, the reset CLI, and normal requests.
 

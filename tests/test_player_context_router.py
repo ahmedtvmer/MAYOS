@@ -129,7 +129,9 @@ def test_program_questions_arrive_scoped_before_first_model_answer(
         assert [sum(exercise["sets"] for day in result["days"] for exercise in day["exercises"])
                 for result in results] == [5, 5]
     payload = "\n".join(str(message.content) for message in model.calls[0]["messages"])
-    assert "ROUTER_PRIVATE_GOAL" not in payload
+    # The goal is on the Player card (ADR 123) and nowhere else in the payload.
+    assert payload.count("ROUTER_PRIVATE_GOAL") == 1
+    assert 'current goal "ROUTER_PRIVATE_GOAL"' in payload
     assert "ROUTER_PRIVATE_INJURY" not in payload
     assert "get_active_program" in model.calls[0]["tools"]
 
@@ -168,15 +170,15 @@ def test_day_named_for_muscles_includes_its_other_exercises(router_player, monke
     client, db, headers = router_player
     with db.open_ledger("router-player") as ledger:
         program = ledger.get_active_program()
-        program.days[0].day_name = "Chest & Back"
+        program.days[0].day_name = "Chest, Lats & Traps"
         ledger.save_training_program(program.model_dump())
     _force_free_form_coaching_intent(monkeypatch)
     model = ScriptedChatModel(["The day also includes arms."])
     monkeypatch.setattr(assistant_graph, "llm", model)
-    response = client.post("/chat/messages", headers=headers, json={"content": "What's on Chest & Back?"})
+    response = client.post("/chat/messages", headers=headers, json={"content": "What's on Chest, Lats & Traps?"})
     assert _done_content(response.text) == "The day also includes arms."
     calls, results = _simulated_reads(model)
-    assert [call["args"] for call in calls] == [{"day_name": "Chest & Back"}]
+    assert [call["args"] for call in calls] == [{"day_name": "Chest, Lats & Traps"}]
     assert {exercise["name"] for exercise in results[0]["days"][0]["exercises"]} == {
         "Dumbbell Bench Press", "Biceps Curl", "Triceps Pushdown",
     }
@@ -206,27 +208,30 @@ def test_no_program_is_reported_before_model_answers(api, monkeypatch):
     assert _done_content(response.text) == "You have no active Program."
     _calls, results = _simulated_reads(model)
     [result] = results
-    assert {key: result[key] for key in ("status", "active_program", "program_authority")} == {
-        "status": "not_set", "active_program": "not set", "program_authority": "player"}
+    assert {key: result[key] for key in ("status", "active_program")} == {
+        "status": "not_set", "active_program": "not set"}
+    assert "program_authority" not in result
     # Logged volume is reported even without a Program (#545).
     assert set(result["logged_volume_7d"].values()) == {0.0}
     assert set(result["how_mayos_counts"]) == {"en", "ar"}
 
 
-def test_coach_program_router_retains_authority(router_player, monkeypatch):
+def test_coach_program_read_keeps_authority_out_of_tool_results(router_player, monkeypatch):
     client, db, _headers = router_player
     _coach_headers, headers, _assignment = _assigned_player((client, db), "router-coached")
     coach_id = db.get_active_account_by_username("coach")["account_id"]
     with db.open_ledger("router-coached") as ledger:
         _save_router_program(ledger, coach_id)
     _force_free_form_coaching_intent(monkeypatch)
-    model = ScriptedChatModel(["Your Coach holds Program authority."])
+    model = ScriptedChatModel(["Push A has your pressing work."])
     monkeypatch.setattr(assistant_graph, "llm", model)
     response = client.post("/chat/messages", headers=headers, json={"content": "What's on Push A?"})
-    assert _done_content(response.text) == "Your Coach holds Program authority."
+    assert _done_content(response.text) == "Push A has your pressing work."
     _calls, results = _simulated_reads(model)
-    assert results[0]["program_authority"] == "coach"
-    assert results[0]["coach"]
+    assert results[0]["status"] == "ok"
+    # #860: code decides authority; the model never sees it or the Coach's name.
+    assert "program_authority" not in results[0]
+    assert "coach" not in results[0]
 
 
 @pytest.mark.parametrize("question", [
@@ -264,7 +269,7 @@ def test_router_drops_pieces_that_do_not_fit_prompt_reserve(router_player, monke
     with db.open_ledger("router-player") as ledger:
         # History trimming (#524) keeps the latest replies whole, so those carry the prompt pressure.
         for _ in range(9):
-            ledger.add_chat_message("assistant", "Earlier answer. " + "x" * 4_800)
+            ledger.add_chat_message("assistant", "Earlier answer. " + "x" * 2_500)
     model = ScriptedChatModel(["Please narrow the question."])
     monkeypatch.setattr(assistant_graph, "llm", model)
     with caplog.at_level(logging.INFO):

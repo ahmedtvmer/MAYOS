@@ -37,16 +37,23 @@ class MayosCopy {
   String get offlineSavedData => isArabic
       ? 'أنت غير متصل، نعرض البيانات المحفوظة'
       : 'Offline, showing saved data';
+  String get serviceUnavailable => isArabic
+      ? 'واجهت MAYOS مشكلة. حاول مرة أخرى.'
+      : 'MAYOS had a problem; try again.';
   String get program => isArabic ? 'البرنامج التدريبي' : 'Program';
   String get progress => isArabic ? 'التقدم' : 'Progress';
   String get nutritionTab => nutrition.tab;
   String get assistant => isArabic ? 'المساعد' : 'Assistant';
+  String get aiAssistant => isArabic ? 'المساعد الذكي' : 'AI Assistant';
+  String get profileLabel => isArabic ? 'الملف الشخصي' : 'Profile';
+  String get checkpointReviewWaiting =>
+      isArabic ? 'مراجعة محطة التقدم جاهزة' : 'Checkpoint review ready';
   String get tourSkip => isArabic ? 'تخطي' : 'Skip';
   String get featureGuideTitle => isArabic ? 'دليل الميزات' : 'Feature guide';
   String get whatsNewTitle => isArabic ? 'ما الجديد' : "What's new";
   String whatsNewRelease(int release) => switch (release) {
         1 || 4 => isArabic ? 'أكتوبر 2026' : 'October 2026',
-        6 => isArabic ? 'نوفمبر 2026' : 'November 2026',
+        6 || 7 || 8 || 9 || 10 || 11 || 12 => isArabic ? 'نوفمبر 2026' : 'November 2026',
         _ => isArabic ? 'إصدار $release' : 'Release $release',
       };
   String get whatsNewProfile => whatsNewTitle;
@@ -71,7 +78,9 @@ class MayosCopy {
   String weakPointMuscle(String key) => switch (key) {
         'chest' => isArabic ? 'الصدر' : 'Chest',
         'upper_chest' => isArabic ? 'أعلى الصدر' : 'Upper chest',
-        'back' => isArabic ? 'الظهر' : 'Back',
+        'back' || 'lats' => isArabic ? 'اللاتس (الظهر العريض)' : 'Lats',
+        'traps' => isArabic ? 'الترابيس' : 'Traps',
+        'rear_delts' => isArabic ? 'الأكتاف الخلفية' : 'Rear delts',
         'shoulders' => isArabic ? 'الأكتاف' : 'Shoulders',
         'side_delts' => isArabic ? 'الأكتاف الجانبية' : 'Side delts',
         'biceps' => isArabic ? 'العضلة ذات الرأسين' : 'Biceps',
@@ -107,15 +116,35 @@ class MayosCopy {
   String programVolumeWarning(String muscle, int sets, int ceiling) {
     const Map<String, String> arabicMuscles = <String, String>{
       'chest': 'الصدر', 'pectorals': 'الصدر', 'quads': 'العضلات الرباعية',
-      'back': 'الظهر', 'shoulders': 'الكتفين', 'glutes': 'الأرداف',
+      'back': 'اللاتس (الظهر العريض)', 'lats': 'اللاتس (الظهر العريض)',
+      'traps': 'الترابيس', 'upper back': 'الترابيس', 'mid back': 'الترابيس',
+      'middle back': 'الترابيس', 'upper-back': 'الترابيس', 'mid-back': 'الترابيس',
+      'middle-back': 'الترابيس', 'upper traps': 'الترابيس', 'mid traps': 'الترابيس',
+      'middle traps': 'الترابيس', 'lower traps': 'الترابيس',
+      'upper trapezius': 'الترابيس', 'mid trapezius': 'الترابيس',
+      'middle trapezius': 'الترابيس', 'lower trapezius': 'الترابيس',
+      'rhomboids': 'الترابيس', 'trapezius': 'الترابيس',
+      'shoulders': 'الكتفين', 'glutes': 'الأرداف',
       'hamstrings': 'أوتار الركبة', 'calves': 'السمانة', 'abs': 'البطن',
       'biceps': 'العضلة ذات الرأسين', 'triceps': 'العضلة ثلاثية الرؤوس',
       'forearms': 'الساعدان', 'adductors': 'العضلات المقربة',
-      'upper chest': 'أعلى الصدر', 'lats': 'العضلة الظهرية العريضة',
+      'upper chest': 'أعلى الصدر',
       'front delts': 'الأكتاف الأمامية', 'side delts': 'الأكتاف الجانبية',
       'rear delts': 'الأكتاف الخلفية',
     };
-    final String label = isArabic ? (arabicMuscles[muscle.toLowerCase()] ?? muscle) : muscle;
+    const Map<String, String> englishMuscles = <String, String>{
+      'back': 'Lats', 'lats': 'Lats', 'traps': 'Traps',
+      'upper back': 'Traps', 'mid back': 'Traps', 'middle back': 'Traps',
+      'upper-back': 'Traps', 'mid-back': 'Traps', 'middle-back': 'Traps',
+      'upper traps': 'Traps', 'mid traps': 'Traps', 'middle traps': 'Traps',
+      'lower traps': 'Traps', 'upper trapezius': 'Traps', 'mid trapezius': 'Traps',
+      'middle trapezius': 'Traps', 'lower trapezius': 'Traps',
+      'rhomboids': 'Traps', 'trapezius': 'Traps',
+    };
+    final String normalized = muscle.toLowerCase();
+    final String label = isArabic
+        ? (arabicMuscles[normalized] ?? muscle)
+        : (englishMuscles[normalized] ?? muscle);
     return isArabic
         ? 'سيصل تدريب $label إلى ${_ltr('$sets')} مجموعات أسبوعية، متجاوزًا الحد ${_ltr('$ceiling')}.'
         : '$label will reach $sets weekly working sets, above the $ceiling-set review ceiling.';
@@ -167,9 +196,6 @@ class MayosCopy {
     return 'تمارين اللياقة: ${minutes == null ? 'غير محددة' : arabicCountPhrase(minutes, ArabicCountNoun.minute)}';
   }
   String get rirPerSetGroup => isArabic ? 'حسب مجموعة التدريب' : 'By set group';
-  String programBackoffSetsKept(int count) => isArabic
-      ? 'تبقى مجموعات خفض الحمل كما هي (${_ltr('$count')})'
-      : '$count back-off sets stay as prescribed';
   String removeExerciseNamed(String name) =>
       isArabic ? 'إزالة $name' : 'Remove $name';
   String decreaseProgramExerciseSets(String name) => isArabic
@@ -187,6 +213,9 @@ class MayosCopy {
   String get programEditSaved => isArabic
       ? 'تم تحديث اليوم التدريبي في برنامجك.'
       : 'Training day updated in your program.';
+  String programEditExerciseRefused(String name, String reason) => isArabic
+      ? 'تعذّر حفظ $name: $reason'
+      : "Couldn't save $name: $reason";
   String get programEditChanged => isArabic
       ? 'تغير برنامجك أثناء التعديل. لم تُحفظ تغييراتك.'
       : 'Your program changed while you were editing. Your changes were not saved.';
@@ -251,6 +280,42 @@ class MayosCopy {
           isolateCount: true,
         )}'
       : '$count character${count == 1 ? '' : 's'} left';
+  String get assistantFeedbackUp =>
+      isArabic ? 'إجابة مفيدة' : 'Good reply';
+  String get assistantFeedbackDown =>
+      isArabic ? 'إجابة غير مفيدة' : 'Bad reply';
+  String get assistantFeedbackMenu =>
+      isArabic ? 'خيارات الإجابة' : 'Reply options';
+  String get assistantFeedbackCopy =>
+      isArabic ? 'نسخ' : 'Copy';
+  String get assistantFeedbackCopied =>
+      isArabic ? 'تم النسخ' : 'Copied';
+  String get assistantFeedbackReport =>
+      isArabic ? 'إبلاغ' : 'Report';
+  String get assistantFeedbackReportTitle => isArabic
+      ? 'ما الخطأ في هذه الإجابة؟'
+      : 'What was wrong with this reply?';
+  String get assistantFeedbackReportRequired => isArabic
+      ? 'اختر سببًا واحدًا على الأقل لإرسال الإبلاغ.'
+      : 'Choose at least one reason to send the report.';
+  String get assistantFeedbackReportNote =>
+      isArabic ? 'أضف ملاحظة (اختياري)' : 'Add a note (optional)';
+  String get assistantFeedbackReportSend =>
+      isArabic ? 'إرسال الإبلاغ' : 'Send report';
+  String get assistantFeedbackReportSent =>
+      isArabic ? 'تم إرسال الإبلاغ' : 'Report sent';
+  String get assistantFeedbackReported =>
+      isArabic ? 'أبلغت عن هذه الإجابة' : 'You reported this reply';
+  String get assistantFeedbackShowAnyway =>
+      isArabic ? 'إظهار على أي حال' : 'Show anyway';
+  String assistantFeedbackReason(String reason) => switch (reason) {
+        'offensive' => isArabic ? 'مسيء' : 'Offensive',
+        'unsafe_advice' => isArabic ? 'نصيحة غير آمنة' : 'Unsafe advice',
+        'wrong_information' => isArabic ? 'معلومات خاطئة' : 'Wrong information',
+        'not_helpful' => isArabic ? 'غير مفيد' : 'Not helpful',
+        'didnt_understand' => isArabic ? 'لم يفهم سؤالي' : "Didn't understand me",
+        _ => isArabic ? 'سبب آخر' : 'Other',
+      };
   String lifterDailyAllowance(int? requestLimit) =>
       _allowanceCopy.lifterDailyAllowance(requestLimit);
   String coachDailyAllowance(int? requestLimit) =>
@@ -308,8 +373,8 @@ class MayosCopy {
       ? 'وافق على الإفصاح لبدء المحادثة.'
       : 'Accept the disclosure to start chatting.';
   String get hostedChatDisclosure => isArabic
-      ? 'يستخدم المساعد نموذج ذكاء اصطناعي مستضاف. تُرسل رسالتك وآخر 10 رسائل واسمك المفضل وإعدادات المساعد إلى مزوده. تُرسل أيضًا تفاصيل الملف أو البرنامج وتفضيلات المساعد وتفاصيل التغذية وسجل الطعام، بما فيها أسماء أطعمتك الخاصة، التي يبحث عنها في هذه الرسالة للإجابة. قد يكشف النص الحر هويتك؛ تجنب كتابة ما لا ترغب في معالجته هناك.'
-      : 'Chat uses a hosted AI model. It receives your message, last 10 chat messages, preferred name and assistant settings. Profile or program details, saved preferences, Nutrition details and Food log entries, including your Personal food names, it looks up for this turn are sent too. Free text can identify you; avoid details you do not want processed there.';
+      ? 'يستخدم المساعد نموذج ذكاء اصطناعي مستضاف. مع كل رسالة تُرسل إلى مزوده رسالتك وآخر 10 رسائل واسمك المفضل وإعدادات المساعد، وملخص قصير لبيانات تدريبك: ملفك وإصاباتك وبرنامجك وآخر تمارينك وتغذية اليوم والتفضيلات والمعلومات التي حفظتها. تُرسل أيضًا أي تفاصيل إضافية يبحث عنها في هذه الرسالة، بما فيها سجل الطعام وأسماء أطعمتك الخاصة. قد يكشف النص الحر هويتك؛ تجنب كتابة ما لا ترغب في معالجته هناك.'
+      : 'Chat uses a hosted AI model. Every message sends it your message, last 10 chat messages, preferred name, assistant settings and a short summary of your training data: profile, injuries, program, recent workouts, today’s Nutrition, and the preferences and facts you saved. More details it looks up for this turn, including Food log entries and your Personal food names, are sent too. Free text can identify you; avoid details you do not want processed there.';
   String get acceptDisclosureToEnableChat => isArabic
       ? 'وافق على الإفصاح أعلاه لتفعيل المحادثة.'
       : 'Accept the disclosure above to enable chat.';
@@ -382,6 +447,75 @@ class MayosCopy {
   String get goToProgram =>
       isArabic ? 'الانتقال إلى البرنامج التدريبي' : 'Go to Program';
   String get thisWeek => isArabic ? 'هذا الأسبوع' : 'This week';
+  // Home (#790).
+  static const List<String> _englishWeekdaysShort = <String>[
+    'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun',
+  ];
+  static const List<String> _arabicWeekdays = <String>[
+    'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد',
+  ];
+  String weekdayShort(int weekday) =>
+      (isArabic ? _arabicWeekdays : _englishWeekdaysShort)[weekday - 1];
+  String homeTodayLabel(int weekday) =>
+      isArabic ? 'اليوم · ${weekdayShort(weekday)}' : 'Today · ${weekdayShort(weekday)}';
+  String homeExerciseCount(int count) {
+    if (!isArabic) return count == 1 ? '1 exercise' : '$count exercises';
+    if (count == 1) return 'تمرين واحد';
+    if (count == 2) return 'تمرينان';
+    return count <= 10 ? '${_ltr('$count')} تمارين' : '${_ltr('$count')} تمرينًا';
+  }
+  String homeMoreExercises(int count) =>
+      isArabic ? '+ ${_ltr('$count')} أخرى' : '+ $count more';
+  String get homeRestDay => isArabic ? 'يوم راحة' : 'Rest day';
+  String homeNextDayOn(String dayName, int? weekday) =>
+      weekday == null ? dayName : '$dayName · ${weekdayShort(weekday)}';
+  String get homePreview => isArabic ? 'معاينة' : 'Preview';
+  String homeLastSession(String splitName, {required bool today}) => isArabic
+      ? 'آخر حصة: $splitName · ${today ? 'اليوم' : 'أمس'}'
+      : 'Last session: $splitName · ${today ? 'today' : 'yesterday'}';
+  String get homeNutritionToday =>
+      isArabic ? 'التغذية اليوم' : 'Nutrition today';
+  String homeCalories(double eaten, num? target) {
+    final String value = _groupedWhole(eaten);
+    if (target == null) {
+      return isArabic ? '${_ltr(value)} سعرة' : '$value kcal';
+    }
+    final String goal = _groupedWhole(target.toDouble());
+    return isArabic ? '${_ltr('$value / $goal')} سعرة' : '$value / $goal kcal';
+  }
+  String homeProtein(double eaten, num? target) {
+    final String value = _groupedWhole(eaten);
+    if (target == null) {
+      return isArabic ? 'بروتين ${_ltr(value)} جم' : 'Protein $value g';
+    }
+    final String goal = _groupedWhole(target.toDouble());
+    return isArabic
+        ? 'بروتين ${_ltr('$value / $goal')} جم'
+        : 'Protein $value / $goal g';
+  }
+  String get homeSetNutritionTargets => isArabic
+      ? 'حدّد أهداف التغذية لترى تقدّمك اليومي'
+      : 'Set Nutrition targets to see daily progress';
+  String homeProgramLine(String name, int currentWeek, int weekCount, int weeklyFrequency) =>
+      weekCount > 1
+          ? (isArabic
+              ? '$name · الأسبوع ${_ltr('$currentWeek')} من ${_ltr('$weekCount')}'
+              : '$name · week $currentWeek of $weekCount')
+          : '$name · ${programFrequency(weeklyFrequency)}';
+  String homeMostTrained(String muscle) =>
+      isArabic ? 'الأكثر: $muscle' : 'Most: $muscle';
+  String get homeLatestPr => isArabic ? 'آخر رقم قياسي' : 'Latest PR';
+  String get homeNoPrYet => isArabic ? 'لا يوجد بعد' : 'None yet';
+  String get homeNoSetsYet => isArabic ? 'لا مجموعات بعد' : 'No sets yet';
+  static String _groupedWhole(double value) {
+    final String digits = value.round().abs().toString();
+    final StringBuffer out = StringBuffer(value < 0 ? '-' : '');
+    for (int i = 0; i < digits.length; i++) {
+      if (i > 0 && (digits.length - i) % 3 == 0) out.write(',');
+      out.write(digits[i]);
+    }
+    return out.toString();
+  }
   String get personalRecords =>
       isArabic ? 'الأرقام القياسية الشخصية' : 'Personal records';
   String get logWorkout => isArabic ? 'تسجيل حصة تدريبية' : 'Log workout';
@@ -492,7 +626,7 @@ class MayosCopy {
                   AppFailureId.cannotReachService =>
                     'أنت غير متصل بالإنترنت. سنعيد المحاولة عند عودة الاتصال.',
                   AppFailureId.serviceUnavailable =>
-                    'الخدمة غير متاحة. حاول مجددًا.',
+                    serviceUnavailable,
                   AppFailureId.requestFailed =>
                     'فشل الطلب (\u2066$value\u2069).',
                   AppFailureId.serviceRejected => 'رفضت الخدمة هذا الطلب.',
@@ -653,9 +787,9 @@ class MayosCopy {
       : '$count reps';
   String get loadHomeFailed =>
       isArabic ? 'تعذر تحميل الصفحة الرئيسية.' : 'Could not load your home.';
-  String get offlineSavedProgram => isArabic
-      ? 'غير متصل — يعرض البرنامج التدريبي المحفوظ.'
-      : 'Offline — showing your saved program.';
+  String get savedProgramNote => isArabic
+      ? 'يعرض البرنامج التدريبي المحفوظ.'
+      : 'Showing your saved program.';
   String get noSetsRecordedForExercise => isArabic
       ? 'لا توجد مجموعات مسجلة لهذا التمرين بعد. سجّل حصة تدريبية لبدء متابعة التقدم.'
       : 'No sets recorded for this exercise yet. Log a workout to start a trend.';
@@ -692,9 +826,9 @@ class MayosCopy {
   String get everyExerciseMatchInWorkout => isArabic
       ? 'كل النتائج موجودة بالفعل في هذه الحصة.'
       : 'Every match is already in this workout.';
-  String get offlineProgramBanner => isArabic
-      ? 'غير متصل — يعرض البرنامج المحفوظ'
-      : 'Offline — showing saved program';
+  String get savedProgramBanner => isArabic
+      ? 'يعرض البرنامج التدريبي المحفوظ'
+      : 'Showing saved program';
   String get warmup => isArabic ? 'الإحماء' : 'Warm-up';
   String get workingSets => isArabic ? 'مجموعات التدريب' : 'Working sets';
   String get cardio => isArabic ? 'تمارين اللياقة' : 'Cardio';
@@ -710,9 +844,15 @@ class MayosCopy {
       ? primaryMuscle
       : '$primaryMuscle ($selectedCount)';
   String primaryMuscleLabel(String muscle) {
+    switch (muscle.trim().toLowerCase()) {
+      case 'shoulders':
+        return isArabic ? 'الأكتاف' : 'Shoulders';
+      case 'core':
+        return isArabic ? 'عضلات الجذع' : 'Core';
+    }
     for (final PrimaryMuscle primaryMuscle in primaryMuscles) {
-      if (primaryMuscle.apiValue == muscle) {
-        return isArabic ? primaryMuscle.arabicLabel : muscle;
+      if (primaryMuscle.apiValue.toLowerCase() == muscle.trim().toLowerCase()) {
+        return isArabic ? primaryMuscle.arabicLabel : primaryMuscle.apiValue;
       }
     }
     return muscle;
@@ -1044,6 +1184,14 @@ class MayosCopy {
   String get overview => isArabic ? 'نظرة عامة' : 'Overview';
   String get technique => isArabic ? 'الأسلوب' : 'Technique';
   String get history => isArabic ? 'السجل' : 'History';
+  String get alternatives => isArabic ? 'البدائل' : 'Alternatives';
+  String get swapThisExercise =>
+      isArabic ? 'تبديل هذا التمرين' : 'Swap this exercise';
+  String get useThisExercise =>
+      isArabic ? 'استخدم هذا التمرين' : 'Use this exercise';
+  String get noSuggestedAlternatives => isArabic
+      ? 'لا توجد بدائل مقترحة لهذا التمرين. يمكنك البحث في المكتبة عند التبديل.'
+      : 'No suggested alternatives for this exercise. You can search the library when you swap.';
   String get setsAndReps => isArabic ? 'المجموعات × التكرارات' : 'Sets × reps';
   String get intensity => isArabic ? 'الشدة' : 'Intensity';
   String get rest => isArabic ? 'الراحة' : 'Rest';
@@ -1107,6 +1255,12 @@ class MayosCopy {
   String get passwordLengthHint => isArabic
       ? '$kMinPasswordLength أحرف على الأقل'
       : 'At least $kMinPasswordLength characters';
+  String get acceptPrivacyPolicy => isArabic
+      ? 'أوافق على سياسة الخصوصية'
+      : 'I agree to the Privacy Policy';
+  String get acceptPrivacyPolicyRequired => isArabic
+      ? 'وافق على سياسة الخصوصية عشان تعمل حساب.'
+      : 'Agree to the Privacy Policy to create an account.';
   String get keepMeSignedIn =>
       isArabic ? 'إبقائي مسجلًا للدخول' : 'Keep me signed in';
   String get iHaveCoachInvite => isArabic
@@ -1208,9 +1362,14 @@ class MayosCopy {
 
   // #234 Volume review copy.
   String get volumeReview => isArabic ? 'مراجعة مجموعات التدريب' : 'Volume review';
-  String volumeReviewChange(int delta) => isArabic
-      ? '${delta > 0 ? '+' : ''}$delta مجموعة أسبوعيًا'
-      : '${delta > 0 ? '+' : ''}$delta sets per week';
+  String volumeReviewChange(num delta) {
+    final String amount = delta == delta.roundToDouble()
+        ? delta.toInt().toString()
+        : delta.toString();
+    return isArabic
+        ? '${delta > 0 ? '+' : ''}$amount مجموعة أسبوعيًا'
+        : '${delta > 0 ? '+' : ''}$amount sets per week';
+  }
   String volumeReviewReason(String verdict, String muscle) {
     if (isArabic) {
       switch (verdict) {
@@ -1243,6 +1402,14 @@ class MayosCopy {
         return '$muscle is progressing; keep the current set count.';
     }
   }
+  String? focusReason(Map<String, dynamic>? reason) {
+    if (reason == null || reason['code'] != 'focus.already_at_target') return null;
+    final Object? rawMessages = reason['messages'];
+    if (rawMessages is! Map<String, dynamic>) return null;
+    final Object? localizedMessage = rawMessages[languageCode];
+    return localizedMessage is String ? localizedMessage : null;
+  }
+
   String get acceptVolumeReview => isArabic ? 'قبول' : 'Accept';
   String get dismissVolumeReview => isArabic ? 'تجاهل' : 'Dismiss';
   String get volumeReviewSaved => isArabic ? 'تم تحديث البرنامج التدريبي.' : 'Your program was updated.';

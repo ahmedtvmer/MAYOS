@@ -1,13 +1,16 @@
 """Shared Focus muscle dose and exercise-slot policy."""
 
 from core.weak_points import WEAK_POINT_MUSCLES
+from core.muscle_volume import FOCUS_MAIN_GROUPS
 
 FOCUS_MULTIPLIER = 1.3
 
 FOCUS_REGION_POLICY = {
     "chest": {"home_region": "upper", "isolation_cross_regions": ()},
     "upper_chest": {"home_region": "upper", "isolation_cross_regions": ()},
-    "back": {"home_region": "upper", "isolation_cross_regions": ()},
+    "lats": {"home_region": "upper", "isolation_cross_regions": ()},
+    "traps": {"home_region": "upper", "isolation_cross_regions": ()},
+    "rear_delts": {"home_region": "upper", "isolation_cross_regions": ()},
     "shoulders": {"home_region": "upper", "isolation_cross_regions": ()},
     "side_delts": {"home_region": "upper", "isolation_cross_regions": ("lower",)},
     "biceps": {"home_region": "upper", "isolation_cross_regions": ("lower",)},
@@ -33,15 +36,23 @@ FOCUS_EXTRA_TABLE = {
         "preferred_exercise_ids_by_slot": {"chest_fly": ("171",)},
         "excluded_equipment": ("barbell", "ez barbell"),
     },
-    "back": {
-        "candidate_slots": ("pullover", "upper_back_pull", "vertical_pull", "horizontal_row"),
+    "lats": {
+        "candidate_slots": ("pullover", "vertical_pull", "horizontal_row"),
         "main_slot": "vertical_pull",
     },
-    "shoulders": {"candidate_slots": ("shoulder_press", "rear_delts"), "main_slot": "shoulder_press"},
+    "traps": {
+        "candidate_slots": ("horizontal_row", "upper_back_pull", "shrug"),
+        "main_slot": "horizontal_row",
+    },
+    "rear_delts": {
+        "candidate_slots": ("rear_delts",),
+        "main_slot": "rear_delts",
+    },
+    "shoulders": {"candidate_slots": ("shoulder_press", "side_delts"), "main_slot": "shoulder_press"},
     "side_delts": {"candidate_slots": ("side_delts",), "main_slot": "side_delts"},
     "biceps": {"candidate_slots": ("biceps_alt", "biceps_preacher"), "main_slot": "biceps_alt"},
     "triceps": {"candidate_slots": ("triceps_overhead", "triceps_pushdown"), "main_slot": "triceps_overhead"},
-    "forearms": {"candidate_slots": ("forearm_wrist", "forearm_reverse"), "main_slot": "forearm_wrist"},
+    "forearms": {"candidate_slots": ("forearm_reverse", "forearm_wrist"), "main_slot": "forearm_reverse"},
     "quads": {"candidate_slots": ("quad_iso", "quad_lunge", "quad_compound"), "main_slot": "quad_compound"},
     "hamstrings": {"candidate_slots": ("ham_curl", "ham_hinge"), "main_slot": "ham_curl"},
     "glutes": {"candidate_slots": ("glute_thrust", "glute_iso"), "main_slot": "glute_thrust"},
@@ -57,8 +68,10 @@ FOCUS_EXTRA_TABLE = {
 FOCUS_MUSCLE_SLOTS = {
     "chest": {"incline_press", "flat_press", "chest_fly"},
     "upper_chest": {"incline_press", "chest_fly"},
-    "back": {"vertical_pull", "horizontal_row", "upper_back_pull", "pullover", "shrug"},
-    "shoulders": {"shoulder_press", "side_delts", "rear_delts"},
+    "lats": {"vertical_pull", "pullover", "horizontal_row"},
+    "traps": {"horizontal_row", "upper_back_pull", "shrug"},
+    "rear_delts": {"rear_delts"},
+    "shoulders": {"shoulder_press", "side_delts"},
     "side_delts": {"side_delts"},
     "biceps": {"biceps_preacher", "biceps_alt"},
     "triceps": {"triceps_pushdown", "triceps_overhead"},
@@ -72,20 +85,13 @@ FOCUS_MUSCLE_SLOTS = {
 }
 
 FOCUS_REVIEW_MUSCLES = {
-    "chest": {"chest", "upper chest", "pectorals"},
-    "upper_chest": {"upper chest"},
-    "back": {"lats", "upper back"},
-    "shoulders": {"front delts", "side delts", "rear delts", "delts"},
-    "side_delts": {"side delts"},
-    "biceps": {"biceps"},
-    "triceps": {"triceps"},
-    "forearms": {"forearms"},
-    "quads": {"quads"},
-    "hamstrings": {"hamstrings"},
-    "glutes": {"glutes"},
-    "adductors": {"adductors"},
-    "calves": {"calves"},
-    "abs": {"abs"},
+    muscle: ({FOCUS_MAIN_GROUPS[muscle]} if FOCUS_MAIN_GROUPS.get(muscle) else set())
+    for muscle in WEAK_POINT_MUSCLES
+}
+
+FOCUS_REVIEW_PRIMARY_TARGETS = {
+    "upper_chest": "upper chest",
+    "side_delts": "side delts",
 }
 
 assert set(FOCUS_EXTRA_TABLE) == set(WEAK_POINT_MUSCLES)
