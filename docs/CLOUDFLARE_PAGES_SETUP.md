@@ -96,8 +96,11 @@ Origin changes can take a few minutes to reach sign-in.
 
 ## 6. Close the loop
 
-The transition Pages origin `https://mayos.pages.dev` remains allowed during the
-transition release; `https://mayos.online` is the primary production origin.
+`https://mayos.online` is the production origin. The transition Pages origin
+`https://mayos.pages.dev` was removed from the Google OAuth client's JavaScript
+origins and authorized domains on 2026-12-02 (#554); it now only redirects
+(section 7). `*.mayos.pages.dev` deployment URLs still work for the deploy
+script's live checks (DEPLOYMENT.md §11), which never sign in.
 
 ## 7. Host redirects (Cloudflare dashboard)
 

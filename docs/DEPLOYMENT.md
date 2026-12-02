@@ -1280,9 +1280,8 @@ unaffected.
 
 The static landing page is served at `https://mayos.online/` and the Flutter
 web app at `https://mayos.online/app/`; the API is `https://api.mayos.online`.
-`mayos.pages.dev` and `www.mayos.online` remain transitional web origins. Add
-`https://mayos.online` to Google OAuth authorized JavaScript origins and remove
-the Pages origin after the transition release. One-time account, token, project
+`www.mayos.online` and `mayos.pages.dev` redirect to `https://mayos.online`;
+the Pages origin was removed from Google OAuth on 2026-12-02 (#554). One-time account, token, project
 and origin setup: [CLOUDFLARE_PAGES_SETUP.md](CLOUDFLARE_PAGES_SETUP.md).
 
 **Deploy** (from a machine with Flutter and Node; token and account ID from your
@@ -1329,10 +1328,39 @@ no worker route matches a cross-origin request, so API traffic is never cached.
 | `PAGES_PROJECT` | operator env | default `mayos` |
 | `UI_BASE_URL` | Fly `[env]` | must list https://mayos.online first, then the www and Pages transition origins |
 
-**Routing and headers** live in `mobile/web/_redirects` and `mobile/web/_headers`
-and are copied into the build:
+**Checks** (#439). The script deletes `mobile/build/web` before building, then
+`scripts/check_web_build.py local build/web` refuses to upload when a startup
+file is missing or empty (`index.html`, `404.html`, `flutter.js`,
+`flutter_bootstrap.js`, `main.dart.js`, `version.json`, `service-worker.js`,
+`assets/AssetManifest.bin.json`, `assets/FontManifest.json`, the Material Icons
+font, `canvaskit/canvaskit.{js,wasm}` and every font in `FontManifest.json`) and
+names the file. A production deploy first uploads to the `preflight` preview
+branch and runs `check_web_build.py live` against that deployment URL; only when
+it passes does it upload to `main` (Pages reuses the uploaded files) and check
+again. The live check fetches every startup file under `/app/` and fails on a
+non-200, a wrong content type or any `.js`/`.json`/`.wasm`/font served as
+`text/html`; requires `/app/assets/__deploy_probe__.json` to be a real 404 and
+`/app/login` to serve the app page; and requires CSP, HSTS and `nosniff` on
+`index.html`, `main.dart.js` and the 404. Any failure exits non-zero; a failed
+`main` check prints the rollback steps below.
 
-* `_redirects`: `/* /index.html 200`, so any path serves the app and a reload works.
+**Startup failure** (#439). `mobile/web/flutter_bootstrap.js` replaces the
+splash with "Couldn't start MAYOS" and a Reload button when the Flutter loader
+or engine initialization throws, when no first frame arrives within 20 s of the
+engine being ready, or when startup as a whole passes 90 s. It logs the error to
+the console and sends `web_startup_failed` to PostHog when PostHog is loaded. A
+first frame that arrives after that still removes the screen and starts the app.
+
+**Routing and headers.** `scripts/assemble_web.py` writes the deploy root's
+`_redirects` and `_headers` (Flutter's copies are not nested under `/app/`):
+
+* `_redirects`: generated from the app router (ADR 086): a 301 from each old
+  app path to `/app/<path>`, and a 200 rewrite of each `/app/<route>` to the app
+  page, so deep links and reloads work.
+* Missing files under `/app/` get a real **404** with `mobile/web/404.html`
+  (served as `/app/404.html`), never the app page, so a missing script, font or
+  manifest fails loudly. The root has no `404.html`, so unknown root paths still
+  get the landing page through Pages' default fallback (ADR 086).
 * `_headers`: a strict CSP (self-hosted CanvasKit and assets, `wasm-unsafe-eval`
   for CanvasKit, the API origin in `connect-src`/`img-src`, Google sign-in script
   and frames), `Cross-Origin-Opener-Policy: same-origin-allow-popups` (never
@@ -1344,13 +1372,15 @@ and are copied into the build:
 
 **Rollback:** Cloudflare dashboard, Workers & Pages, the project,
 **Deployments**, pick the previous good production deployment, then
-**Rollback to this deployment**. (CLI alternative: check out the earlier commit
-and rerun `scripts/deploy_web.sh`.)
+**Rollback to this deployment**. `npx wrangler pages deployment list
+--project-name mayos --environment production` lists them. (CLI alternative:
+check out the earlier commit and rerun `scripts/deploy_web.sh`.)
 
-**Verify:** open `https://mayos.online/app/`, confirm the login screen renders with no CSP
-errors in the browser console, open a deep path such as `/anything` and reload
-(must still load), and sign in against `https://api.mayos.online`. The last step needs #113 and
-the Fly `UI_BASE_URL` change.
+**Verify:** the script's live checks cover the files, types, 404 and headers.
+By hand: open `https://mayos.online/app/`, confirm the login screen renders with
+no CSP errors in the browser console, open a deep app path such as
+`/app/login` and reload (must still load), and sign in against
+`https://api.mayos.online`.
 
 ## 12. Product analytics (PostHog) setup
 
