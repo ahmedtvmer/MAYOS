@@ -55,6 +55,9 @@ class MayosBottomNavigation extends StatelessWidget {
   /// Key on the sliding pill, exposed for layout tests.
   static const Key indicatorKey = Key('mayos.bottomNav.indicator');
 
+  /// Share of the system bottom inset kept under the destinations.
+  static const double bottomInsetShare = 0.5;
+
   static const double _iconTop = 6;
   static const double _pillWidth = 56;
   static const double _pillHeight = 30;
@@ -77,7 +80,15 @@ class MayosBottomNavigation extends StatelessWidget {
       ),
       child: SafeArea(
         top: false,
-        child: SizedBox(
+        bottom: false,
+        child: Padding(
+          // Phones with a home indicator or gesture bar report a bottom inset
+          // (34 on an iPhone 15). Padding by all of it left a tall empty strip
+          // under the labels; the indicator needs only part of it.
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.paddingOf(context).bottom * bottomInsetShare,
+          ),
+          child: SizedBox(
           height: MayosLayout.phoneBottomNavigationHeight,
           child: LayoutBuilder(
             builder: (BuildContext context, BoxConstraints constraints) {
@@ -122,6 +133,7 @@ class MayosBottomNavigation extends StatelessWidget {
               );
             },
           ),
+        ),
         ),
       ),
     );
