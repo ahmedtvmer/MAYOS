@@ -46,7 +46,7 @@ def test_assembled_app_manifest_and_ios_shell_support_installation(tmp_path):
     host = (output / "app" / "index.html").read_text(encoding="utf-8")
     assert '<meta name="apple-mobile-web-app-capable" content="yes">' in host
     assert '<meta name="apple-mobile-web-app-title" content="MAYOS">' in host
-    assert '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">' in host
+    assert '<meta name="apple-mobile-web-app-status-bar-style" content="black">' in host
     assert '<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">' in host
     assert 'name="viewport"' in host
     assert "viewport-fit=cover" not in host
