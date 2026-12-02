@@ -97,6 +97,7 @@ def test_assembled_page_has_working_destinations(tmp_path):
     assert by_contact["email"]["href"] == "mailto:founders@mayos.online"
     assert by_id["privacy-link"]["href"] == "https://api.mayos.online/privacy"
     assert by_id["deletion-link"]["href"] == "/account-deletion"
+    assert by_id["terms-link"]["href"] == "/terms"
 
 
 def test_assembled_page_has_expected_copy_in_both_languages(tmp_path):
@@ -130,7 +131,7 @@ def test_assembled_page_has_expected_copy_in_both_languages(tmp_path):
         "coach_action": "Request coach access", "coach_instagram": "or message us on Instagram",
         "cta_title": "Start your progress today.", "cta_line": "Free to start on the web. Built for lifters and coaches.",
         "contact_heading": "Contact", "privacy": "Privacy policy",
-        "deletion": "Delete account",
+        "deletion": "Delete account", "terms": "Terms of Service",
     }
     expected_arabic = {
         "page_title": "MAYOS — تمرينك. مدروس.",
@@ -158,7 +159,7 @@ def test_assembled_page_has_expected_copy_in_both_languages(tmp_path):
         "coach_action": "اطلب حساب مدرب", "coach_instagram": "أو راسلنا على إنستغرام",
         "cta_title": "ابدأ تقدّمك اليوم.", "cta_line": "مجاني للبدء على الويب. مصمّم للاعبين والمدربين.",
         "contact_heading": "تواصل معنا", "privacy": "سياسة الخصوصية",
-        "deletion": "حذف الحساب",
+        "deletion": "حذف الحساب", "terms": "شروط الاستخدام",
     }
     assert english == expected_english
     assert arabic == expected_arabic
@@ -352,6 +353,7 @@ def test_account_deletion_page_explains_deletion_and_reuses_the_api_form(tmp_pat
         "kept_3": "Whole-catalog recovery snapshots may briefly retain deleted rows for up to 30 days.",
         "back": "Back to mayos.online",
         "privacy": "Privacy policy",
+        "terms": "Terms of Service",
     }
     expected_arabic = {
         "page_title": "حذف حسابك في ميوس",
@@ -393,6 +395,7 @@ def test_account_deletion_page_explains_deletion_and_reuses_the_api_form(tmp_pat
         "kept_3": "قد تحتفظ لقطات استعادة الكتالوج بالكامل بصفوف محذوفة لمدة تصل إلى 30 يومًا.",
         "back": "العودة إلى mayos.online",
         "privacy": "سياسة الخصوصية",
+        "terms": "شروط الاستخدام",
     }
     assert english == expected_english
     assert arabic == expected_arabic
@@ -449,3 +452,37 @@ def test_assembly_injects_deploy_time_values_without_a_posthog_key(tmp_path, mon
     html, parser = _parse(output)
     by_id = {link.get("id"): link for link in parser.links if link.get("id")}
     assert by_id["privacy-link"]["href"] == "https://api.example.test/privacy"
+
+
+def test_signed_in_visitor_stays_on_the_terms_page(tmp_path):
+    output = _assembled(tmp_path)
+    result = _run_landing_js(output, {
+        "page": "terms",
+        "storage": {"FlutterSecureStorage.mayos.access_token": "token"},
+    })
+    assert result["replaced"] is None
+
+
+def test_terms_page_is_complete_in_both_languages_with_resolved_links(tmp_path):
+    output = _assembled(tmp_path)
+    html, parser = _parse_page(output, "terms.html")
+
+    assert '<body data-page="terms">' in html
+    assert "@@" not in html
+    english = {slot["data-copy"]: slot.get("data-en", "") for slot in parser.copy}
+    arabic = {slot["data-copy"]: slot.get("data-ar", "") for slot in parser.copy}
+    assert english.keys() == arabic.keys()
+    assert all(english.values()) and all(arabic.values())
+    titles = [key for key in english if re.fullmatch(r"s\d+_title", key)]
+    assert len(titles) == 15
+    assert english["heading"] == "Terms of Service"
+    assert "at least 16 years old" in english["s3_1"]
+    assert "laws of the Arab Republic of Egypt" in english["s13_1"]
+    assert "does not currently verify Coaches" in english["s7_2"]
+    # Links inside the copy point to the deployed API and contact address.
+    assert 'href="https://api.mayos.online/privacy"' in english["s1_1"]
+    assert 'href="https://api.mayos.online/account/delete-request"' in arabic["s4_1"]
+    assert 'href="mailto:founders@mayos.online"' in english["s15_1"]
+    by_id = {link.get("id"): link for link in parser.links if link.get("id")}
+    assert by_id["privacy-link"]["href"] == "https://api.mayos.online/privacy"
+    assert by_id["deletion-link"]["href"] == "/account-deletion"
