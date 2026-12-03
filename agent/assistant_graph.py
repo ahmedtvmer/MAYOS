@@ -2227,6 +2227,12 @@ def _resolve_arabic_target_by_whole_words(
     is the target, two or three ask with the list, and none reports the target
     as missing."""
     compatible = _arabic_target_whole_word_matches(context, source_entry, name)
+    if compatible and not RE_ONE_SIDED.search(name):
+        # #900: the same one-sided rule as close-name matches.
+        two_sided = [match for match in compatible if not RE_ONE_SIDED.search(str(match.get("name") or ""))]
+        if not two_sided:
+            return _two_sided_target_resolution(context, source_entry, name)
+        compatible = two_sided
     compatible.sort(
         key=lambda match: _arabic_target_name_similarity(name, match), reverse=True
     )
