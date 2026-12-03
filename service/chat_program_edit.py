@@ -632,7 +632,15 @@ def _set_change_reply_language(query: str) -> str:
     return "ar" if _ARABIC_SCRIPT.search(query) else "en"
 
 
+def _as_written(query: str, name: str) -> str:
+    """The Player's own spelling of a parsed name; parsing lowercases it (#900)."""
+    words = [re.escape(word) for word in name.split()]
+    match = re.search(r"\s+".join(words), str(query or ""), re.IGNORECASE) if words else None
+    return match.group(0) if match else name
+
+
 def _set_change_fixed_reply(query: str, resolution: dict[str, Any], change: dict[str, Any]) -> dict[str, Any]:
+    change = {**change, "resolved_name": _as_written(query, change["requested_name"])}
     if resolution["kind"] == "ambiguous":
         names = "، ".join(resolution["names"]) if _set_change_reply_language(query) == "ar" \
             else ", ".join(resolution["names"])

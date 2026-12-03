@@ -306,7 +306,8 @@ def test_arabic_exercise_not_in_program_gets_the_closest_reply(program_store):
 def test_egyptian_arabic_absolute_set_counts(program_store, query, expected_sets):
     db = program_store
     ledger = db.ledger
-    _seed_program(db, {"Pull A": [("Seated Row (Cable)", 3)], "Pull B": [("Seated Row (Cable)", 3)]})
+    # 5 sets to start, so every requested count is a real change.
+    _seed_program(db, {"Pull A": [("Seated Row (Cable)", 5)], "Pull B": [("Seated Row (Cable)", 5)]})
 
     planned = plan_chat_program_edit(db, ledger, ACCOUNT_ID, query)
 
