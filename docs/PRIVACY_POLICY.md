@@ -74,6 +74,15 @@ Your training record is stored privately for your account and includes:
   including whether you answered it yourself or MAYOS computed it from your
   Food log.
 - Your **Water log**: the number of 250 ml glasses you record for each day.
+- Your **Supplements**: the names, amounts, units, times or when you take them
+  (after training, with a meal), which days, whether to remind you, optional
+  nutrient values for one dose, and which doses you ticked each day. MAYOS only
+  records them and never suggests a dose. A supplement with nutrient values adds
+  a Food log entry when you tick it. The assistant can read this list so its
+  replies match it; your Coach cannot.
+- Your **reminder settings**: whether workout, water and supplement reminders are
+  on, the water reminder interval, your reminder time and your Sleep hours, when
+  no reminder is sent.
 - Your **Food log entries**: foods, amounts, portions, meal labels, logged times
   and nutrient values, including Quick add entries of calories and optional
   Macros without a food name.
