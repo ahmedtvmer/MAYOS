@@ -2234,6 +2234,37 @@ def _target_has_latin_words(name: str) -> bool:
     return bool(re.search(r"[a-zA-Z]", name))
 
 
+#: One-sided variants. A swap never installs one unless the Player named it:
+#: "leg press" must not become Single-Leg Horizontal Leg Press (#900).
+RE_ONE_SIDED = re.compile(
+    r"\b(?:single|one|1)[\s-]*(?:leg|arm|hand)(?:ged|ed)?\b|\bunilateral\b",
+    re.IGNORECASE,
+)
+
+
+def _two_sided_target_resolution(
+    context: _ArabicSwapTargetContext, source_entry: dict[str, Any], name: str
+) -> _ArabicTargetResolution:
+    """Every match was one-sided: look up the movement's core words instead
+    ("Horizontal Leg Press (Machine)" → "Leg Press") and offer the two-sided
+    hits, so the Player picks; never install a variant they did not ask for."""
+    core_words = re.sub(r"\([^)]*\)", " ", name).split()[-2:]
+    hits = [
+        hit for hit in _whole_word_catalog_hits(" ".join(core_words), context.store)
+        if not RE_ONE_SIDED.search(str(hit.get("name") or ""))
+        and str(hit["id"]) != str(context.source.exercise_id)
+    ]
+    compatible = _compatible_arabic_targets(hits, source_entry)
+    if len(compatible) > 1:
+        return _ArabicTargetResolution(clarification_candidates=tuple(compatible[:3]))
+    if len(compatible) == 1:
+        target_id = str(compatible[0]["id"])
+        target = context.store.get_exercise_library_entry(target_id)
+        if target:
+            return _ArabicTargetResolution(target=(target_id, target))
+    return _ArabicTargetResolution()
+
+
 def _resolve_arabic_target_name(
     context: _ArabicSwapTargetContext, source_entry: dict[str, Any], name: str
 ) -> _ArabicTargetResolution | None:
@@ -2248,6 +2279,11 @@ def _resolve_arabic_target_name(
         # Every catalog hit was below the fuzzy threshold (or none existed);
         # whole words are the last deterministic chance before "not found".
         return _resolve_arabic_target_by_whole_words(context, source_entry, name)
+    if not RE_ONE_SIDED.search(name):
+        two_sided = [match for match in matches if not RE_ONE_SIDED.search(str(match.get("name") or ""))]
+        if not two_sided:
+            return _two_sided_target_resolution(context, source_entry, name)
+        matches = two_sided
     matches, clarify = _prefer_or_clarify_exact_arabic_targets(
         matches, exact_ids, context.program
     )
