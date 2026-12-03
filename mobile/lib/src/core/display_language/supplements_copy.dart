@@ -74,7 +74,7 @@ class SupplementsCopy {
   String get cancel => arabic ? 'إلغاء' : 'Cancel';
 
   // Water reminders link under the water row.
-  String get waterReminders => arabic ? 'تذكير المية' : 'Water reminders';
+  String get waterReminders => arabic ? 'تذكير الماية' : 'Water reminders';
   String get remindersTitle => arabic ? 'التذكيرات' : 'Reminders';
 }
 

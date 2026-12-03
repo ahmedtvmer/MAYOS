@@ -37,7 +37,7 @@ class DailyReminderSettings extends StatelessWidget {
         SwitchListTile(
           key: const Key('water_reminders_switch'),
           contentPadding: EdgeInsets.zero,
-          title: Text(_copy('Water', 'المية')),
+          title: Text(_copy('Water', 'الماية')),
           subtitle: Text(
             _copy(
               "Stops when you reach today's target",
