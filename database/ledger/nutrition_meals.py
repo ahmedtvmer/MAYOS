@@ -16,7 +16,7 @@ from database.food_library.lookup import _food
 from database.ledger.nutrition import NutritionMealGenerationCacheKey, NutritionPlanVersion
 from database.ledger.nutrition_swap_foods import library_food, swap_allowed
 
-MEAL_GENERATION_CACHE_VERSION = 3
+MEAL_GENERATION_CACHE_VERSION = 4  # 4: reviewed Staple allergens (#967)
 
 if TYPE_CHECKING:
     from database.ledger.handle import TrainingLedger
