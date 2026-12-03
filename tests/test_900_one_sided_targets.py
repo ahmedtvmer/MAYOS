@@ -16,6 +16,8 @@ LEG_EXERCISES = (
     ("900-single-leg-press", "Single-Leg Horizontal Leg Press (Machine)", "leverage machine"),
     ("900-45-leg-press", "45° Leg Press (Plate-Loaded)", "sled machine"),
     ("900-smith-leg-press", "Leg Press (Smith Machine)", "smith machine"),
+    ("900-lying-leg-curl", "Lying Leg Curl (Machine)", "leverage machine"),
+    ("900-calf-raise", "Standing Calf Raise (Machine)", "leverage machine"),
 )
 MESSAGE = "استبدل تمرين تمديد الساق بضغط الساق"
 
@@ -33,7 +35,10 @@ def leg_store(fresh_store):
                 (exercise_id, name),
             )
         conn.commit()
-    _seed_program(fresh_store, {"Legs": ["Leg Extension (Machine)"]})
+    # A generated day needs at least three exercises.
+    _seed_program(fresh_store, {"Legs": [
+        "Leg Extension (Machine)", "Lying Leg Curl (Machine)", "Standing Calf Raise (Machine)",
+    ]})
     return fresh_store
 
 
