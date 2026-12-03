@@ -265,7 +265,7 @@ def test_monitoring_windows_use_owner_shell_and_inline_trends(admin_api, hours):
     assert "/admin/monitoring" not in str(client.get("/openapi.json").json().get("paths", {}))
 
 
-def test_connection_failure_hourly_tile_is_owner_only_and_uses_seven_day_window(admin_api):
+def test_connection_failure_hourly_tile_is_owner_only_and_defaults_to_24_hours(admin_api):
     client, db, now, _ = admin_api
     account, headers = _register_account(client, db, "monitor-connection-failure")
     hour = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
@@ -294,7 +294,8 @@ def test_connection_failure_hourly_tile_is_owner_only_and_uses_seven_day_window(
     page = client.get("/admin/monitoring")
 
     assert page.status_code == 200
-    assert 'href="/admin/monitoring?hours=168" aria-current="page"' in page.text
+    # The default window is 24 hours (#965); the 8-day-old failure is outside it.
+    assert 'href="/admin/monitoring?hours=24" aria-current="page"' in page.text
     assert "Client connection failures" in page.text
     assert "Connection reset" in page.text
     assert "Android" in page.text

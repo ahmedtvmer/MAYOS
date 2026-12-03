@@ -34,6 +34,7 @@
   --color-warning: #8A4B00;
   --color-warning-background: #FFF7E0;
   --color-note: #E9F0FE;
+  --color-good: #15803D;
   --font-display: "Playfair Display", Georgia, serif;
   --font-body: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --radius-medium: 12px;
@@ -69,6 +70,7 @@
     --color-warning: #FCD34D;
     --color-warning-background: #422006;
     --color-note: #13294A;
+    --color-good: #4ADE80;
   }
 }
 
@@ -654,6 +656,109 @@ li {
 .monitoring-warning {
   color: var(--color-warning);
   background: var(--color-warning-background);
+}
+
+/* Monitoring overview (#965): graded cards, sticky section links, About blocks. */
+.monitoring-overview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin-block: var(--space-4);
+}
+
+.monitoring-card {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-3);
+  color: var(--color-text);
+  text-decoration: none;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-inline-start: 4px solid var(--status-color, var(--color-border-strong));
+  border-radius: var(--radius-medium);
+}
+
+.monitoring-card:hover,
+.monitoring-card:focus-visible {
+  border-color: var(--status-color, var(--color-border-strong));
+}
+
+.monitoring-status-ok { --status-color: var(--color-good); }
+.monitoring-status-warn { --status-color: var(--color-warning); }
+.monitoring-status-bad { --status-color: var(--color-danger); }
+.monitoring-status-none { --status-color: var(--color-border-strong); }
+
+.monitoring-card-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}
+
+.monitoring-dot {
+  flex: none;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: var(--status-color, var(--color-border-strong));
+}
+
+.monitoring-card-value {
+  font-size: 1.375rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.monitoring-card-detail,
+.monitoring-card-status {
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+}
+
+.monitoring-card-status {
+  color: var(--status-color, var(--color-text-secondary));
+  font-weight: 600;
+}
+
+.monitoring-jump {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  gap: var(--space-3);
+  overflow-x: auto;
+  padding-block: var(--space-2);
+  background: var(--color-canvas);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.monitoring-jump a {
+  flex: none;
+  color: var(--color-link);
+}
+
+.monitoring-section {
+  scroll-margin-top: 3rem;
+  margin-block: var(--space-6) var(--space-3);
+}
+
+.monitoring-raw {
+  scroll-margin-top: 3rem;
+}
+
+.monitoring-about summary,
+.monitoring-raw summary {
+  cursor: pointer;
+  color: var(--color-link);
+}
+
+@media (min-width: 48rem) {
+  .monitoring-overview {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 @media (min-width: 60rem) {

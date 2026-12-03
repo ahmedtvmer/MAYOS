@@ -56,8 +56,9 @@ def _latency_tile(view: MonitoringView, traffic: str, label: str) -> str:
               for group in _hourly_rows(view, rows)]
     return (
         f'<section class="health-panel monitoring-tile"><h2>{label} response time</h2>'
+        '<details class="monitoring-about"><summary>About these numbers</summary>'
         '<p>p50, p95 and p99 are estimates: the enclosing latency bucket upper bound. '
-        'Slowest routes are ranked by estimated p95. Overflow is shown as a lower bound.</p>'
+        'Slowest routes are ranked by estimated p95. Overflow is shown as a lower bound.</p></details>'
         + trend(values, f"{label} hourly estimated p95; empty hours shown as zero; "
                        f"overflow capped at {LATENCY_BUCKETS_MS[-1] / 1000:g} s")
         + '<div class="table-scroll"><table><thead><tr><th>Route</th><th>p50 estimate</th>'
@@ -101,24 +102,53 @@ def _raw_rows(rows: list[dict[str, Any]]) -> str:
     )
 
 
+BUSIEST_ROUTES = 10
+
+
+def _busiest_tile(view: MonitoringView) -> str:
+    routes: dict[tuple[str, str], list] = defaultdict(list)
+    for row in view.rows:
+        if row["dimensions"]["traffic"] != "system":
+            routes[row["dimensions"]["method"], row["dimensions"]["route"]].append(row)
+    busiest = sorted(routes.items(), key=lambda item: (-sum(row["count"] for row in item[1]), item[0]))
+    body = "".join(
+        f'<tr><td>{html.escape(method)} {html.escape(route)}</td>'
+        f'<td>{sum(row["count"] for row in group):,}</td>'
+        f'<td>{sum(row["count"] for row in group if row["dimensions"]["status_class"] == "5xx"):,}</td>'
+        f'<td>{_latency(percentile_estimate(_buckets(group), 0.95))}</td></tr>'
+        for (method, route), group in busiest[:BUSIEST_ROUTES]
+    )
+    return (
+        '<section class="health-panel monitoring-tile" id="busiest-routes"><h2>Busiest routes</h2>'
+        '<div class="table-scroll"><table><thead><tr><th>Route</th><th>Requests</th><th>5xx</th>'
+        '<th>p95 estimate</th></tr></thead><tbody>'
+        + (body or '<tr><td colspan="4">No requests recorded yet.</td></tr>')
+        + '</tbody></table></div>'
+        f'<p>Top {BUSIEST_ROUTES} by requests in this window, without /healthz and /readyz. '
+        'Every route is in Raw data at the bottom of the page.</p></section>'
+    )
+
+
 def _raw_tables(snapshot: dict[str, Any], view: MonitoringView) -> str:
     headers = '<th>Traffic</th><th>Method</th><th>Route template</th><th>Status</th><th>Requests</th><th>Latency buckets (ms)</th>'
     hourly = [{"hour_utc": row["hour_utc"], **row["dimensions"], "count": row["count"],
                "latency_buckets": row["buckets"]} for row in view.rows]
     return (
-        '<section class="health-panel usage-panel" id="api-request-metrics" data-api-request-metrics>'
-        '<h2>API requests and latency</h2>'
+        '<details class="health-panel usage-panel monitoring-raw" id="monitoring-raw" data-api-request-metrics>'
+        f'<summary>Raw data: every request by hour, route and status ({len(hourly):,} rows)</summary>'
+        f'<p><a href="/admin/monitoring.csv?hours={view.hours}">Download CSV</a></p>'
         f'<p>{html.escape(snapshot["persistence"])} Latency buckets count requests in the first matching upper bound.</p>'
         '<h3>Since process start</h3><div class="table-scroll"><table class="usage-table"><thead><tr>'
         + headers + '</tr></thead><tbody>' + _raw_rows(snapshot["since_start"])
         + '</tbody></table></div><h3>Hourly, selected window (UTC)</h3>'
         '<div class="table-scroll"><table class="usage-table"><thead><tr><th>Hour UTC</th>'
-        + headers + '</tr></thead><tbody>' + _raw_rows(hourly) + '</tbody></table></div></section>'
+        + headers + '</tr></thead><tbody>' + _raw_rows(hourly) + '</tbody></table></div></details>'
     )
 
 
 class ApiProvider:
     key = "api"
+    section = "api"
 
     def __init__(self, metrics: Any) -> None:
         self.metrics = metrics
@@ -132,12 +162,16 @@ class ApiProvider:
             '<div class="monitoring-grid">'
             + _latency_tile(view, "api", "API")
             + _latency_tile(view, "streaming", "Streaming chat")
-            + _error_tile(view) + '</div>'
-            + '<p>Streaming chat includes player and coach assistant routes, timed through stream completion. '
+            + _error_tile(view) + _busiest_tile(view) + '</div>'
+            + '<details class="monitoring-about"><summary>About these numbers</summary>'
+            '<p>Streaming chat includes player and coach assistant routes, timed through stream completion. '
             'Probe traffic (/healthz and /readyz) appears only in the raw tables. '
             'Error rates use HTTP response status; errors sent inside an already-started stream do not change it.</p>'
-            + _raw_tables(self.metrics.snapshot(), view)
+            '</details>'
         )
+
+    def raw(self, view: MonitoringView) -> str:
+        return _raw_tables(self.metrics.snapshot(), view)
 
 
 def create_provider(app: Any) -> ApiProvider:

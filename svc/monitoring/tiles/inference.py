@@ -43,6 +43,7 @@ def _purpose_row(purpose: str, rows: list[dict[str, Any]]) -> str:
 
 class InferenceProvider:
     key = "inference"
+    section = "ai"
 
     def __init__(self) -> None:
         self.measurements = HourlyMeasurements()
@@ -64,12 +65,13 @@ class InferenceProvider:
         body = "".join(_purpose_row(purpose, purposes[purpose]) for purpose in PURPOSE_LABELS if purpose in purposes)
         return (
             '<section class="health-panel monitoring-tile" id="inference-latency"><h2>Inference latency</h2>'
+            '<details class="monitoring-about"><summary>About these numbers</summary>'
             '<p>Includes Players who opted out of analytics. Latency reuses the complete inference turn timing. '
             'p50, p95 and p99 are estimates: the enclosing latency bucket upper bound; overflow is a lower bound. '
             'Time to first token (TTFT) covers the first model stream, including tool-call chunks. '
             'Non-streaming turns and streams with no first token have no TTFT sample.</p>'
             '<p>Failure rate includes errors and timeouts. Timeout rate is the timeout subset. '
-            'Both use all turns as the denominator, including interrupted and truncated turns.</p>'
+            'Both use all turns as the denominator, including interrupted and truncated turns.</p></details>'
             '<div class="table-scroll"><table><thead><tr><th>Purpose</th><th>Turns</th>'
             '<th>Latency p50</th><th>Latency p95</th><th>Latency p99</th>'
             '<th>TTFT p50</th><th>TTFT p95</th><th>TTFT p99</th>'

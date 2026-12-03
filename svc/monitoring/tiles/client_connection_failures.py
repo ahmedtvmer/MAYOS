@@ -31,6 +31,7 @@ def _hourly_details(hours: list[str], counts: list[int]) -> str:
 
 class ClientConnectionFailureProvider:
     key = "client_connection_failures"
+    section = "clients"
 
     def __init__(self, metrics: ConnectionFailureMetrics) -> None:
         self.measurements = metrics.measurements
@@ -47,42 +48,47 @@ class ClientConnectionFailureProvider:
                 dimensions["failure_type"],
                 dimensions["platform"],
             ] += row["count"]
-        rows = [self._table_row(view, counts, failure, platform)
-                for failure in _FAILURE_TYPES for platform in _PLATFORMS]
+        hours = [(view.first_hour + timedelta(hours=index)).isoformat() for index in range(view.hours)]
+        totals = [sum(count for (hour_utc, _, _), count in counts.items() if hour_utc == hour) for hour in hours]
+        # Only the type and platform pairs that happened; an empty table row says nothing.
+        rows = [row for failure in _FAILURE_TYPES for platform in _PLATFORMS
+                if (row := self._table_row(hours, counts, failure, platform))]
+        table = (
+            '<div class="table-scroll"><table><thead><tr><th>Type</th><th>Platform</th>'
+            '<th>Failures</th><th>Last seen</th><th>Hourly counts</th></tr></thead><tbody>'
+            + "".join(rows) + "</tbody></table></div>"
+            if rows else '<p>No failures in this window.</p>'
+        )
         return (
             '<section class="health-panel monitoring-tile" id="client-connection-failures">'
             '<h2>Client connection failures</h2>'
+            + (trend(totals, "All connection failures, hourly; empty hours shown as zero") if rows else "")
+            + table
+            + '<details class="monitoring-about"><summary>About these numbers</summary>'
             '<p>Failures without an HTTP response, counted by UTC hour, type, and platform. '
             'Route templates are retained; account ids, request bodies, and query strings are not.</p>'
-            '<div class="table-scroll"><table><thead><tr><th>Type</th><th>Platform</th>'
-            '<th>Failures</th><th>Hourly counts</th></tr></thead><tbody>'
-            + "".join(rows)
-            + "</tbody></table></div></section>"
+            '</details></section>'
         )
 
     @staticmethod
     def _table_row(
-        view: MonitoringView,
+        hours: list[str],
         counts: dict[tuple[str, str, str], int],
         failure: tuple[str, str],
         platform: tuple[str, str],
     ) -> str:
         failure_key, failure_label = failure
         platform_key, platform_label = platform
-        hours = [
-            (view.first_hour + timedelta(hours=index)).isoformat()
-            for index in range(view.hours)
-        ]
         hourly = [counts.get((hour, failure_key, platform_key), 0) for hour in hours]
         total = sum(hourly)
-        chart = trend(
-            hourly,
-            f"{failure_label} on {platform_label}, hourly failures; empty hours shown as zero",
-        )
+        if not total:
+            return ""
+        last = max(hour for hour, count in zip(hours, hourly) if count)
         return (
             f"<tr><td>{html.escape(failure_label)}</td>"
             f"<td>{html.escape(platform_label)}</td><td>{total:,}</td>"
-            f"<td>{chart}{_hourly_details(hours, hourly)}</td></tr>"
+            f'<td><time datetime="{last}">{last[:10]} {last[11:16]} UTC</time></td>'
+            f"<td>{_hourly_details(hours, hourly)}</td></tr>"
         )
 
 

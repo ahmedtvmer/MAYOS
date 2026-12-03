@@ -44,6 +44,7 @@ from service.periodic_status import (
 from svc.connection_failures import ConnectionFailureMetrics, registered_route_templates
 from svc.dependencies import AccountDeletedError
 from svc.error_tracking import ServerErrorCaptureMiddleware, initialize_sentry
+from svc.monitoring.alerts import CardAlerts, store_path
 from svc.monitoring.runtime import Monitoring, flush_loop
 from svc.monitoring.store import MetricsStore
 from svc.request_metrics import RequestMetrics, RequestMetricsMiddleware, summary_loop
@@ -458,7 +459,8 @@ async def lifespan(app: FastAPI):
     logger.info("Request metrics summary loop started (hourly; process-local counters).")
     if _ready["storage"] and app.state.db is not None:
         app.state.monitoring.store = MetricsStore(app.state.db.catalog_path)
-        metrics_flush_task = asyncio.create_task(flush_loop(app.state.monitoring))
+        alerts = CardAlerts(store_path(app.state.monitoring))
+        metrics_flush_task = asyncio.create_task(flush_loop(app.state.monitoring, alerts))
 
     logger.info(
         "Lifespan startup complete (model=%s catalog=%s storage=%s).",

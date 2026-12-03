@@ -206,6 +206,16 @@ Failures show a generic refresh notice and retain the last successful values,
 marked as possibly stale with their refresh time; retries wait five minutes.
 Credentials and exception text are neither rendered nor logged by the reader.
 
+**Monitoring card alerts to Discord (#965).** The same
+`DISCORD_ALERT_WEBHOOK_URL` also receives Monitoring card alerts; no Sentry
+token is needed for these. After each one-minute flush, the API grades the
+cards over the last two hours. A card that turns red posts one message with its
+value and a link built from `RESET_LINK_BASE_URL`; a later green posts one
+recovery message. Each card posts at most once every 30 minutes. Grey cards
+(too little traffic to judge), Uptime and Sentry never post. The
+`card_alerts` table in `monitoring.db` keeps only card keys, status and send
+time. Staging sets the webhook empty, so it never posts.
+
 **Sentry issue alerts to Discord.** Set `DISCORD_ALERT_WEBHOOK_URL` in the
 root-only `/opt/mayos/.env` and recreate the API container through the normal
 deployment flow. Both Compose files pass it to the API. Only webhook URLs of

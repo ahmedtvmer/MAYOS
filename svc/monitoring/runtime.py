@@ -18,6 +18,16 @@ from svc.monitoring.store import MetricsStore
 logger = logging.getLogger(__name__)
 FLUSH_INTERVAL_SECONDS = 60
 WINDOWS = {1: "1 hour", 24: "24 hours", 168: "7 days"}
+DEFAULT_WINDOW_HOURS = 24
+# Page order. A provider names its section with a ``section`` attribute;
+# a tile without one lands in "Other" after these.
+SECTIONS = {
+    "api": "API",
+    "ai": "Chat and AI",
+    "clients": "App connections",
+    "server": "Server",
+    "outside": "Uptime and Sentry",
+}
 
 
 @dataclass(frozen=True)
@@ -38,6 +48,8 @@ class MonitoringProvider(Protocol):
     recorders can use measurements.observe() from their existing timing seam.
     sample() runs once a minute in a worker thread for periodic resources or
     cached read-only outside-service reads. render() receives only its own rows.
+    An optional ``section`` attribute places the tile on the page (SECTIONS);
+    an optional raw(view) returns bulky tables for the closed Raw data block.
     Keep all dimension vocabularies bounded and free of personal data.
     """
 
@@ -90,22 +102,67 @@ class Monitoring:
             provider.measurements.retry(pending)
             logger.exception("Monitoring write failed: %s", provider.key)
 
-    def render(self, hours: int) -> str:
-        now = datetime.now(UTC)
+    def views(self, hours: int, now: datetime | None = None) -> dict[str, MonitoringView]:
+        """Each provider's own rows for the window: history plus this process."""
+        now = now or datetime.now(UTC)
+        views, _ = self._views(hours, now)
+        return views
+
+    def _views(self, hours: int, now: datetime) -> tuple[dict[str, MonitoringView], str]:
         cutoff = MonitoringView(hours, now, []).first_hour
         with self._io_lock:
             rows, notice = self._history(cutoff)
-            panels = []
+            views = {}
             for provider in self.providers:
+                own = [row for row in rows if row["provider"] == provider.key]
                 try:
-                    own = [row for row in rows if row["provider"] == provider.key]
                     own += provider.measurements.snapshot()
-                    own = [row for row in own if cutoff.isoformat() <= row["hour_utc"] <= now.isoformat()]
-                    panels.append(provider.render(MonitoringView(hours, now, own)))
                 except Exception:
-                    logger.exception("Monitoring tile failed: %s", provider.key)
-                    panels.append('<section class="health-panel"><h2>Measurement unavailable</h2></section>')
-        return notice + "".join(panels)
+                    logger.exception("Monitoring snapshot failed: %s", provider.key)
+                own = [row for row in own if cutoff.isoformat() <= row["hour_utc"] <= now.isoformat()]
+                views[provider.key] = MonitoringView(hours, now, own)
+        return views, notice
+
+    def cards(self, hours: int, now: datetime | None = None) -> list[Any]:
+        from svc.monitoring.overview import build_cards
+
+        return build_cards(self.views(hours, now), {provider.key: provider for provider in self.providers})
+
+    def render(self, hours: int) -> str:
+        from svc.monitoring.overview import build_cards, render_cards
+
+        views, notice = self._views(hours, datetime.now(UTC))
+        sections: dict[str, list[str]] = {key: [] for key in SECTIONS}
+        raw: list[str] = []
+        for provider in self.providers:
+            view = views[provider.key]
+            section = getattr(provider, "section", "other")
+            try:
+                sections.setdefault(section, []).append(provider.render(view))
+                if hasattr(provider, "raw"):
+                    raw.append(provider.raw(view))
+            except Exception:
+                logger.exception("Monitoring tile failed: %s", provider.key)
+                sections.setdefault(section, []).append(
+                    '<section class="health-panel"><h2>Measurement unavailable</h2></section>')
+        try:
+            overview = render_cards(build_cards(views, {provider.key: provider for provider in self.providers}))
+        except Exception:
+            logger.exception("Monitoring overview failed")
+            overview = '<section class="health-panel"><h2>Overview unavailable</h2></section>'
+        shown = [(key, SECTIONS.get(key, "Other"), "".join(parts)) for key, parts in sections.items()
+                 if "".join(parts)]
+        jump = "".join(f'<a href="#monitoring-{key}">{label}</a>' for key, label, _ in shown)
+        if raw:
+            jump += '<a href="#monitoring-raw">Raw data</a>'
+        body = "".join(
+            f'<h2 class="monitoring-section" id="monitoring-{key}">{label}</h2>'
+            f'<div class="monitoring-section-body">{markup}</div>'
+            for key, label, markup in shown
+        )
+        return (notice + overview
+                + f'<nav class="monitoring-jump" aria-label="Monitoring sections">{jump}</nav>'
+                + body + "".join(raw))
 
     def _history(self, cutoff: datetime) -> tuple[list[dict[str, Any]], str]:
         if self.store is None:
@@ -117,7 +174,13 @@ class Monitoring:
             return [], '<p>History unavailable; showing current process measurements.</p>'
 
 
-async def flush_loop(monitoring: Monitoring) -> None:
+async def flush_loop(monitoring: Monitoring, alerts: Any = None) -> None:
+    """Flush each minute, then let card alerts (#965) judge the stored hours."""
     while True:
         await asyncio.to_thread(monitoring.flush)
+        if alerts is not None:
+            try:
+                await asyncio.to_thread(alerts.check, monitoring)
+            except Exception:
+                logger.exception("Monitoring alerts failed")
         await asyncio.sleep(FLUSH_INTERVAL_SECONDS)
