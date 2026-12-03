@@ -50,8 +50,8 @@ mayos:rice_vermicelli,wheat_gluten;milk,false
 169753,,true
 168930,,true
 169704,,true
-2346396,wheat_gluten,true
-2346397,wheat_gluten,true
+2346396,,true
+2346397,,true
 2708357,wheat_gluten,true
 168910,wheat_gluten,true
 170287,wheat_gluten,true
@@ -202,7 +202,7 @@ mayos:rice_vermicelli,wheat_gluten;milk,false
 2709777,,true
 170015,,true
 172421,,true
-173905,wheat_gluten,true
+173905,,true
 171477,,true
 171075,,true
 172388,,true
