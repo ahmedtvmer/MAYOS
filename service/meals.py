@@ -65,6 +65,19 @@ def _save_player_meals(ledger, active, payload):
     return save_meal_version(ledger, {**dict(active), "provenance": "player_consented"}, payload)
 
 
+PART_NAMES = {"protein": "protein", "carb": "carb", "vegetable_fat": "vegetable or fat"}
+SLOT_NAMES = {"breakfast": "breakfast", "morning_snack": "the morning snack", "lunch": "lunch",
+              "afternoon_snack": "the afternoon snack", "dinner": "dinner"}
+
+
+def _unavailable_message(variant):
+    slot, role = variant.get("missing_slot"), variant.get("missing_role")
+    if variant.get("reason") == "staples" and slot in SLOT_NAMES and role in PART_NAMES:
+        return (f"No {PART_NAMES[role]} fits your Food restrictions for {SLOT_NAMES[slot]}. "
+                "Remove a dislike or allergy, or choose fewer meals.")
+    return "Meals aren't available yet. Reviewed Staple foods and practical portions are needed."
+
+
 def enable(ledger, today):
     with ledger.ledger_transaction(immediate=True):
         state = read(ledger, today)
@@ -72,13 +85,15 @@ def enable(ledger, today):
             if ledger.get_nutrition_meal_preference() is None:
                 ledger.set_nutrition_meal_preference(True)
             return state
-        if state["status"] != "disabled":
-            raise ValueError("Meals aren't available yet. Reviewed Staple foods and practical portions are needed.")
+        if state["status"] not in ("disabled", "unavailable") or state.get("reason") in ("targets", "coach"):
+            raise ValueError(_unavailable_message(state))
+        # Rebuild from the current Staple list and Meal setup, never the pinned
+        # inputs: a version pinned before a Staple fix stays unavailable (#966).
         active = ledger.get_active_nutrition_plan()
         day_type = state["day_type"]
         available = cached_variants_for_plan(ledger, active, today, day_type)
         if available["variants"][day_type]["status"] != "ready":
-            raise ValueError("Meals aren't available yet. Reviewed Staple foods and practical portions are needed.")
+            raise ValueError(_unavailable_message(available["variants"][day_type]))
         payload = generate_variants(ledger, json.loads(active["targets_json"]), {})
         payload["variants"] = available["variants"]
         _save_player_meals(ledger, active, payload)

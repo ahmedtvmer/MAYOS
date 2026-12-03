@@ -6,6 +6,40 @@ from core.meal_generator import NUTRIENT_KEYS, TARGET_KEYS, _meal_food, day_gap_
 from core.meal_portions import portion_amounts, portion_normality
 
 
+# A food at or under this energy, outside the fruit categories, counts as a vegetable.
+VEGETABLE_MAX_KCAL_PER_100G = 60
+_ROLE_PREFIXES = ("breakfast_", "main_", "snack_")
+
+
+def _role_family(tag):
+    return next((tag[len(prefix):] for prefix in _ROLE_PREFIXES if tag.startswith(prefix)), tag)
+
+
+def swap_role_fits(food, role):
+    """A swap replaces a meal part with the same part (#966).
+
+    Staple foods carry their part in their Staple roles. Other foods count for
+    the part supplying most of their calories; low-energy vegetables count for
+    vegetable/fat.
+    """
+    if food.get("staple_roles"):
+        return role in {_role_family(tag) for tag in food["staple_roles"]}
+    nutrients = food.get("nutrients") or {}
+    try:
+        energy = float(nutrients["energy_kcal"])
+        calories = {"protein": 4 * float(nutrients["protein_g"]),
+                    "carb": 4 * float(nutrients["carbohydrate_g"]),
+                    "vegetable_fat": 9 * float(nutrients["fat_g"])}
+    except (KeyError, TypeError, ValueError):
+        return False
+    if not all(isfinite(value) and value >= 0 for value in (energy, *calories.values())):
+        return False
+    category = (food.get("category") or "").casefold()
+    if energy <= VEGETABLE_MAX_KCAL_PER_100G and "fruit" not in category:
+        return role == "vegetable_fat"
+    return max(calories, key=calories.get) == role and calories[role] > 0
+
+
 def replacement_portion(meal, role, replacement):
     """Minimize squared relative meal calorie/protein error on practical units.
 

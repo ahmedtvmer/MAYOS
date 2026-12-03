@@ -31,7 +31,8 @@ def limit_category(food):
         return "meat"
     if re.search(r"\b(tahini|sesame|almonds?|walnuts?|peanuts?|cashews?|pistachios?|nuts?)\b", name + " " + category):
         return "nuts_tahini"
-    if re.search(r"\boils?\b", name) or category in ("fats and oils", "oils"):
+    # Butter and ghee are cooking fats like oil (#966); peanut butter matched nuts above.
+    if re.search(r"\b(oils?|butter|ghee)\b", name) or category in ("fats and oils", "oils"):
         return "oils"
     if "fruit" in category or re.search(r"\b(apple|banana|orange|pear|peach|mango|guava|tangerine|plum|apricot)\b", name):
         return "fruit"

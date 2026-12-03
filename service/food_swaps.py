@@ -3,7 +3,7 @@
 import json
 from dataclasses import dataclass
 
-from core.food_swap import swap_day, swap_meal
+from core.food_swap import swap_day, swap_meal, swap_role_fits
 from core.meal_generator import role_matches
 from core.meal_setup import restriction_reasons
 from database.ledger.nutrition_meals import (
@@ -16,6 +16,13 @@ from database.ledger.nutrition_meals import (
 )
 from database.ledger.nutrition_swap_foods import library_food, swap_allowed
 from service.meals import _save_player_meals
+
+
+SWAP_PART_MESSAGES = {
+    "protein": "Swap a protein for another protein.",
+    "carb": "Swap a carb for another carb.",
+    "vegetable_fat": "Swap a vegetable or fat for another vegetable or fat.",
+}
 
 
 @dataclass(frozen=True)
@@ -96,7 +103,7 @@ def candidates(db, ledger, target, query):
         current = next(food["id"] for food in meal["foods"] if food["role"] == target.role)
         searched = db.search_food_library(query) if query.strip() else []
         search = [_candidate(food, meal, target.role, restrictions)
-                  for food in searched if food["id"] != current]
+                  for food in searched if food["id"] != current and swap_role_fits(food, target.role)]
     return {"staples": [food for food in staples if food["allowed"]], "search": search}
 
 
@@ -121,6 +128,8 @@ def make_swap(ledger, command):
         replacement = library_food(ledger, command.food_id)
         if not swap_allowed(replacement, ledger.get_meal_setup()["restrictions"]):
             raise ValueError("This food is restricted, hidden, or is not a reviewed Staple food.")
+        if not swap_role_fits(replacement, command.target.role):
+            raise ValueError(SWAP_PART_MESSAGES.get(command.target.role, "Choose a food for this part of the meal."))
         current = next(food for food in meal["foods"] if food["role"] == command.target.role)
         if current["id"] == command.food_id:
             raise ValueError("Choose a different food for the Food swap.")

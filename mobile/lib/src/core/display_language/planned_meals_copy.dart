@@ -27,6 +27,17 @@ class PlannedMealsCopy {
   String get unavailable => arabic
       ? 'الوجبات غير متاحة بعد. نحتاج إلى أطعمة أساسية معتمدة ذات بيانات غذائية كاملة تسمح بها قيودك الغذائية.'
       : "Meals aren't available yet. We need reviewed Staple foods with complete nutrients that your Food restrictions allow.";
+  String missingFood(String slotName, String role) {
+    final String meal = slot(slotName);
+    final String part = switch (role) {
+      'protein' => arabic ? 'بروتين' : 'protein',
+      'carb' => arabic ? 'كربوهيدرات' : 'carb',
+      _ => arabic ? 'خضار أو دهون' : 'vegetable or fat',
+    };
+    return arabic
+        ? 'لا يوجد $part يناسب قيودك الغذائية في $meal. احذف طعامًا لا تحبه أو حساسية، أو اختر عددًا أقل من الوجبات.'
+        : 'No $part fits your Food restrictions for $meal. Remove a dislike or allergy, or choose fewer meals.';
+  }
   String get targetsNeeded => arabic
       ? 'أعدّ الأهداف الغذائية أولًا.'
       : 'Set up Nutrition targets first.';
