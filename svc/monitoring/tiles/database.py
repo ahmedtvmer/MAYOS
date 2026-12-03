@@ -37,6 +37,7 @@ def _table_row(store_kind: str, operation: str, rows: list[dict[str, Any]]) -> s
 
 class DatabaseProvider:
     key = "database"
+    section = "api"
 
     def __init__(self) -> None:
         self.measurements = HourlyMeasurements()
@@ -59,6 +60,7 @@ class DatabaseProvider:
         return (
             '<section class="health-panel monitoring-tile" id="database-query-duration">'
             '<h2>Database query duration</h2>'
+            '<details class="monitoring-about"><summary>About these numbers</summary>'
             '<p>p50, p95 and p99 are estimates: the enclosing latency bucket upper bound. '
             'Overflow is shown as a lower bound. Counts are calls, including failed calls, not rows. '
             'Catalog includes the shared deletion journal; ledger includes catalog reads through attached views.</p>'
@@ -67,6 +69,7 @@ class DatabaseProvider:
             '(including any implicit pre-script commit). Fetching rows, row conversion after execute, '
             'connection opening, rollback(), backup and extension loading are not counted. '
             'The separate metrics store is not measured. No SQL, parameters or ledger ids are retained.</p>'
+            '</details>'
             '<div class="table-scroll"><table><thead><tr><th>Store kind</th><th>Operation</th><th>Calls</th>'
             '<th>p50 estimate</th><th>p95 estimate</th><th>p99 estimate</th></tr></thead><tbody>'
             + "".join(table_rows) + '</tbody></table></div></section>'

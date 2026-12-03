@@ -109,26 +109,37 @@ class _CachedSource:
                 + (f"<p>{notice}</p>" if notice else "") + freshness + body + "</section>")
 
 
-def _sentry_issues(client: httpx.Client, path: str) -> tuple[int, list[dict[str, Any]]]:
+def _first_seen(raw: Any) -> datetime:
+    if not isinstance(raw, str):
+        raise ValueError("Expected an ISO timestamp")
+    instant = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    if instant.tzinfo is None:
+        raise ValueError("Expected a timezone")
+    return instant.astimezone(UTC)
+
+
+def _sentry_issues(client: httpx.Client, path: str) -> tuple[int, list[dict[str, Any]], list[datetime]]:
     count = 0
     newest: list[dict[str, Any]] = []
+    first_seen: list[datetime] = []
     params = {"query": "is:unresolved", "sort": "new", "statsPeriod": "", "limit": "100"}
     for _ in range(MAX_PAGES):
         response = client.get(path, params=params)
         response.raise_for_status()
         issues = _objects(response.json())
         count += len(issues)
+        first_seen.extend(_first_seen(issue["firstSeen"]) for issue in issues if "firstSeen" in issue)
         newest.extend(issues[:max(0, RECENT_LIMIT - len(newest))])
         following = response.links.get("next", {})
         if following.get("results") != "true":
-            return count, newest
+            return count, newest, first_seen
         # Only reuse the cursor, never an upstream URL that could receive our token.
         params["cursor"] = parse_qs(urlsplit(following["url"]).query)["cursor"][0]
     raise ValueError("Too many Sentry issue pages")
 
 
-def _sentry_project(client: httpx.Client, org: str, project: str) -> str:
-    count, newest = _sentry_issues(client, f"/api/0/projects/{org}/{project}/issues/")
+def _sentry_project(client: httpx.Client, org: str, project: str) -> tuple[str, list[datetime]]:
+    count, newest, first_seen = _sentry_issues(client, f"/api/0/projects/{org}/{project}/issues/")
     project_url = f"https://{org}.sentry.io/issues/?query=is%3Aunresolved%20project%3A{project}"
     rows = "".join(
         f'<li><a href="https://{org}.sentry.io/issues/{_integer(issue["id"])}/">'
@@ -136,7 +147,7 @@ def _sentry_project(client: httpx.Client, org: str, project: str) -> str:
         for issue in newest
     )
     return (f'<h3><a href="{html.escape(project_url)}">{_text(project)}</a>: {count:,} unresolved</h3>'
-            + (f"<ul>{rows}</ul>" if rows else "<p>No unresolved issues.</p>"))
+            + (f"<ul>{rows}</ul>" if rows else "<p>No unresolved issues.</p>")), first_seen
 
 
 def _uptime_cells(raw: Any) -> str:
@@ -166,6 +177,16 @@ def _downtime(monitor: dict[str, Any]) -> str:
         entries.append(f'<li>{started:%Y-%m-%d %H:%M:%S UTC} — {duration:,} seconds'
                        + (" (ongoing)" if ongoing else "") + "</li>")
     return "<ul>" + "".join(entries) + "</ul>" if entries else "No recent downtime returned."
+
+
+def _seven_day_uptime(monitor: dict[str, Any]) -> float | None:
+    raw = monitor.get("custom_uptime_ratios", monitor.get("custom_uptime_ratio"))
+    if raw in (None, ""):
+        return None
+    ratio = float(str(raw).split("-")[1])
+    if not math.isfinite(ratio) or not 0 <= ratio <= 100:
+        raise ValueError("Invalid uptime ratio")
+    return ratio
 
 
 def _monitor_row(monitor: dict[str, Any]) -> str:
@@ -200,6 +221,7 @@ def _uptimerobot_monitors(client: httpx.Client, key: str) -> list[dict[str, Any]
 
 class OutsideProvider:
     key = "outside"
+    section = "outside"
 
     def __init__(self) -> None:
         self.measurements = HourlyMeasurements()
@@ -211,6 +233,10 @@ class OutsideProvider:
         project_id = os.getenv("POSTHOG_PROJECT_ID", "").strip()
         self._posthog_url = os.getenv("POSTHOG_PROJECT_URL", "").strip() or (
             f"https://eu.posthog.com/project/{project_id}" if project_id else "")
+        # Structured copies of the last successful refresh, for the overview cards.
+        # Each is replaced whole, so a reader never sees half of a refresh.
+        self.sentry_first_seen: list[datetime] | None = None
+        self.uptime: tuple[float | None, bool] | None = None
         self._sentry = _CachedSource(self._sentry_summary if self._sentry_token else None,
                                      "Waiting for first refresh." if self._sentry_token
                                      else "Not configured: set SENTRY_READ_TOKEN on the server.")
@@ -233,13 +259,18 @@ class OutsideProvider:
         projects = list(dict.fromkeys(_slug(project.strip()) for project in self._projects))
         with httpx.Client(base_url=host, timeout=REQUEST_TIMEOUT_SECONDS, follow_redirects=False,
                           headers={"Authorization": f"Bearer {self._sentry_token}"}) as client:
-            summary = "".join(_sentry_project(client, org, project) for project in projects)
+            results = [_sentry_project(client, org, project) for project in projects]
+        summary = "".join(markup for markup, _ in results)
+        self.sentry_first_seen = [instant for _, first_seen in results for instant in first_seen]
         return self._without_secrets("<p>Newest unresolved issues; counts are events, not people.</p>" + summary)
 
     def _uptimerobot_summary(self) -> str:
         with httpx.Client(timeout=REQUEST_TIMEOUT_SECONDS, follow_redirects=False) as client:
             monitors = _uptimerobot_monitors(client, self._uptimerobot_key)
         rows = "".join(_monitor_row(monitor) for monitor in monitors)
+        ratios = [ratio for ratio in map(_seven_day_uptime, monitors) if ratio is not None]
+        down = any(_integer(monitor["status"]) in (8, 9) for monitor in monitors)
+        self.uptime = (min(ratios) if ratios else None, down)
         summary = ('<p><a href="https://dashboard.uptimerobot.com/">Open UptimeRobot</a>. '
                    'Checks and alerts remain in UptimeRobot. Recent downtime is limited by its log retention.</p>')
         summary += ('<div class="table-scroll"><table><thead><tr><th>Monitor</th><th>Status</th>'

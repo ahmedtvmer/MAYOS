@@ -90,6 +90,7 @@ def _resource_trend(view: MonitoringView, metric: str) -> str:
 
 class ResourcesProvider:
     key = "resources"
+    section = "server"
 
     def __init__(self, data_volume: Callable[[], Path | None], *, proc_root: Path = Path("/proc")) -> None:
         self.measurements = HourlyMeasurements()
@@ -195,6 +196,8 @@ class ResourcesProvider:
             status += " Unavailable: " + ", ".join(self.unavailable) + "."
         return (
             '<section class="health-panel"><h2>Server resources</h2>'
+            f'<p>{status}</p>'
+            '<details class="monitoring-about"><summary>About these numbers</summary>'
             '<p>Sampled about once a minute off the request path. Current values are the latest sample; '
             'trends are hourly means. CPU is busy time between readings; idle includes I/O wait. '
             'Memory used is MemTotal minus MemAvailable. Load is runnable or uninterruptible tasks.</p>'
@@ -202,8 +205,8 @@ class ResourcesProvider:
             'they are not container quota readings. Verify that view against the host on deployment. '
             'Disk covers the filesystem containing the catalog, not just MAYOS files. '
             'API memory is this API process RSS, not all container processes. '
-            'Other containers, such as Litestream, wait for the #616 watcher.</p>'
-            f'<p>{status}</p><div class="monitoring-grid">'
+            'Other containers, such as Litestream, wait for the #616 watcher.</p></details>'
+            '<div class="monitoring-grid">'
             + "".join(self._metric_panel(view, metric) for metric in RESOURCE_LABELS)
             + '</div></section>'
         )

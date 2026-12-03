@@ -227,11 +227,11 @@ def test_request_metrics_count_templated_routes_privately_and_are_owner_only(adm
     assert client.get("/admin/monitoring").status_code == 404
     assert _login(client, now[0]).status_code == 303
     home = client.get("/admin")
-    assert "API requests and latency" not in home.text
+    assert "monitoring-raw" not in home.text
     assert 'class="dashboard-card" href="/admin/monitoring"' in home.text
     page = client.get("/admin/monitoring")
     assert page.status_code == 200
-    assert "API requests and latency" in page.text
+    assert "Raw data: every request by hour, route and status" in page.text  # #965 raw block
     assert "Hourly totals persist for 30 days; flushed about once a minute." in page.text
     assert "/dashboard/exercises/{exercise_id}/history" in page.text
     for forbidden in ("private-exercise-781", "secret@example.com", "private-user", "private-account"):
@@ -265,7 +265,7 @@ def test_monitoring_windows_use_owner_shell_and_inline_trends(admin_api, hours):
     assert "/admin/monitoring" not in str(client.get("/openapi.json").json().get("paths", {}))
 
 
-def test_connection_failure_hourly_tile_is_owner_only_and_uses_seven_day_window(admin_api):
+def test_connection_failure_hourly_tile_is_owner_only_and_defaults_to_24_hours(admin_api):
     client, db, now, _ = admin_api
     account, headers = _register_account(client, db, "monitor-connection-failure")
     hour = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
@@ -294,7 +294,8 @@ def test_connection_failure_hourly_tile_is_owner_only_and_uses_seven_day_window(
     page = client.get("/admin/monitoring")
 
     assert page.status_code == 200
-    assert 'href="/admin/monitoring?hours=168" aria-current="page"' in page.text
+    # The default window is 24 hours (#965); the 8-day-old failure is outside it.
+    assert 'href="/admin/monitoring?hours=24" aria-current="page"' in page.text
     assert "Client connection failures" in page.text
     assert "Connection reset" in page.text
     assert "Android" in page.text
