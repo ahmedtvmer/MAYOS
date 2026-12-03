@@ -668,6 +668,26 @@ ARABIC_FREQUENCY_WORDS = {
     "سبعة": 7,
     "سبع": 7,
 }
+# #900: "don't change anything, just tell me ..." asks for information; the
+# change verb in it is negated, so it never routes to a change, a library
+# search or workout history.
+RE_NEGATED_CHANGE = re.compile(
+    r"\b(?:don'?t|dont|do\s+not|without)\s+(?:chang(?:e|ing)|touch(?:ing)?|edit(?:ing)?|swap(?:ping)?|modify(?:ing)?)\b"
+    r"|(?<![؀-ۿ])(?:ما\s*|م)ت?غيّ?رش(?![؀-ۿ])"
+    r"|من\s+غير\s+ما\s+ت?غيّ?ر",
+    re.IGNORECASE,
+)
+
+
+def _is_hands_off_request(query: str) -> bool:
+    """A negated change with no swap command in the same message (#900)."""
+    return bool(
+        RE_NEGATED_CHANGE.search(query)
+        and not RE_EXPLICIT_SWAP.search(query)
+        and not RE_ARABIC_SWAP_REQUEST.search(query)
+    )
+
+
 RE_SINGLE_SWAP = re.compile(
     r"(?:(?:i\s+(?:just\s+)?want|show\s+me|give\s+me)\s+)?\b(?:swap|replace|substitute|alternatives?\s+(?:for|to)|switch(?:\s+out)?)\b\s+(?P<source>[a-zA-Z0-9\s\(\)\-\_]+)",
     re.IGNORECASE,
@@ -803,8 +823,9 @@ ARABIC_ROUTER_PROMPT = (
     "For a whole-session summary, set history_whole_session=true. The server validates "
     "these proposals against the player's Training program and Exercise library. Use "
     "exercise_substitution only when the player explicitly asks to replace or swap an "
-    "exercise and names the replacement, such as بدّل/غيّر/استبدل X بـ Y or "
-    "'swap X for Y'. Asking for a suggestion, an alternative, advice, or what to do "
+    "exercise and names the replacement, such as بدّل/غيّر/استبدل X بـ Y, "
+    "شيل X وحط Y (remove X and put Y), or 'swap X for Y'. A question about what a "
+    "program day contains, such as يوم البوش فيه إيه, is coaching_qa, not exercise_history.Asking for a suggestion, an alternative, advice, or what to do "
     "instead (including اقترح, بديل, إيه البديل, 'suggest', 'alternative', and "
     "'what can I do instead') is coaching_qa, even when an exercise feels uncomfortable. "
     "Never invent a replacement the player did not name. Use composite_intent when the "
@@ -813,7 +834,7 @@ ARABIC_ROUTER_PROMPT = (
     "exercise names below. Return target_exercise as an English Exercise library-style "
     "exercise name, translating Arabic gym terms instead of copying them. Examples: "
     "بنش means Bench Press, دامبل means Dumbbell, بار means Barbell, ضغط مائل means "
-    "Incline Bench Press, ليج برس means Leg Press, سكوات means Squat, and رفرفة means "
+    "Incline Bench Press, ليج برس and ضغط الساق mean Leg Press, تمديد الساق means Leg Extension,سكوات means Squat, and رفرفة means "
     "Fly or Raise. When the player names only equipment or a variant for the same "
     "movement, apply it to the source movement: بالدامبل with Bench Press means "
     "Dumbbell Bench Press; بالبار means Barbell; على السميث means Smith Machine. "
@@ -4605,6 +4626,9 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
     name_response = _name_response(state, _graph_context(config)[0])
     if name_response:
         return {"intent": "telemetry_intercept", "intent_metadata": {"response_content": name_response}, "preferred_name": state.get("preferred_name")}
+
+    if _is_hands_off_request(query):
+        return {"intent": "coaching_qa", "intent_metadata": {}, "active_intents": []}
 
     if arabic_dominant:
         deterministic = _classify_single_clause(

@@ -149,6 +149,21 @@ def test_recent_exercises_show_logged_lifts_outside_the_last_session(fresh_store
     assert '"Bench Press (Barbell)" (1 session)' in now
 
 
+def test_every_program_day_lists_its_exercises(fresh_store):
+    # #900: without other days' exercises the model said "Seated Row isn't in your program".
+    ledger = fresh_store.ledger
+    ledger.save_training_program(_program().model_dump())
+
+    now = build_player_card(ledger, fresh_store, today=TODAY).now
+
+    assert (
+        '- program days (week 1, all days, not only the next one): "Upper": "Bench Press (Barbell)",'
+        ' "Lat Pulldown (Cable)", "Biceps Curl (Machine)"; "Lower": "Back Squat (Barbell)",'
+        ' "Leg Extension (Machine)", "Lying Leg Curl (Machine)".'
+    ) in now
+    assert "4×5-7" not in now  # sets stay behind the tools
+
+
 def test_next_day_wraps_after_the_last_program_day(fresh_store):
     ledger = fresh_store.ledger
     ledger.save_training_program(_program().model_dump())

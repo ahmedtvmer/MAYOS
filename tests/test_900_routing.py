@@ -1,0 +1,42 @@
+"""#900: a negated change ("don't change anything, just tell me ...") is a question.
+
+V4.1 Flash sent these to the library search and to workout history, which
+answered "no session logged yet". Code now keeps them on the coaching route,
+whatever the classifier says. No test calls a model.
+"""
+
+import pytest
+
+from agent import assistant_graph
+from tests.test_939_routing import _route
+from tests.test_808_routing_swaps import program_store  # noqa: F401 - pytest fixture
+
+
+@pytest.mark.parametrize("message, misroute", [
+    ("dont change anything, just tell me my push day", {"intent": "catalog_search", "search_query": "push"}),
+    ("Without changing anything, what is on leg day?", {"intent": "exercise_substitution",
+                                                         "source_exercise": "leg press"}),
+    ("ما تغيرش حاجة بس قولي يوم البوش فيه ايه", {"intent": "exercise_history", "history_whole_session": True}),
+    ("متغيرش حاجة، يوم الرجل فيه ايه؟", {"intent": "exercise_history", "history_whole_session": True}),
+])
+def test_a_negated_change_is_a_question(program_store, monkeypatch, message, misroute):
+    route = _route(program_store, message, monkeypatch, [misroute])
+
+    assert route["intent"] == "coaching_qa"
+
+
+@pytest.mark.parametrize("message", [
+    "don't change the squat, swap leg press for hack squat",
+    "ما تغيرش السكوات بس بدل الليج برس بالهاك",
+])
+def test_a_swap_command_next_to_a_negation_still_counts(message):
+    assert not assistant_graph._is_hands_off_request(message)
+
+
+@pytest.mark.parametrize("message", [
+    "change the incline press",
+    "غيرلي الانكلاين",
+    "i dont want to change it, why is it there",
+])
+def test_plain_change_requests_are_not_hands_off(message):
+    assert not assistant_graph._is_hands_off_request(message)
