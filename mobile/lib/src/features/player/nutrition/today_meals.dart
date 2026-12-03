@@ -226,6 +226,10 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
                 ? copy.targetsNeeded
                 : plan.reason == 'coach'
                 ? copy.coachTargetsOnly
+                : plan.reason == 'staples' &&
+                      plan.missingSlot != null &&
+                      plan.missingRole != null
+                ? copy.missingFood(plan.missingSlot!, plan.missingRole!)
                 : copy.unavailable,
           ),
       ];

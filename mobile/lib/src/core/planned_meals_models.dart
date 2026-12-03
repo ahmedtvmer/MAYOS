@@ -3,6 +3,8 @@ class PlannedMeals {
     required this.status,
     required this.meals,
     this.reason,
+    this.missingSlot,
+    this.missingRole,
     this.date,
     this.planVersionId,
     this.author,
@@ -20,6 +22,8 @@ class PlannedMeals {
   factory PlannedMeals.fromJson(Map<String, dynamic> json) => PlannedMeals(
     status: json['status'] as String,
     reason: json['reason'] as String?,
+    missingSlot: json['missing_slot'] as String?,
+    missingRole: json['missing_role'] as String?,
     date: json['date'] as String?,
     planVersionId: (json['plan_version_id'] as num?)?.toInt(),
     author: json['author'] as String?,
@@ -49,6 +53,10 @@ class PlannedMeals {
 
   final String status;
   final String? reason;
+
+  /// The meal and part left without a food when [reason] is `staples` (#966).
+  final String? missingSlot;
+  final String? missingRole;
   final String? date;
   final int? planVersionId;
   final String? author;

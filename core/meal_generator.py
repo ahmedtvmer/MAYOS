@@ -52,9 +52,22 @@ def slot_targets(request, targets):
     } for slot in slots}
 
 
+def role_tiers(slot, role):
+    """Staple tags for a slot's role, most specific list first (#966).
+
+    Snacks use their own list (fruit, nuts) when one survives the Player's
+    restrictions; otherwise the general list. No staple is tagged for snack
+    protein, so snacks fall back to breakfast proteins (eggs, yogurt, cheese).
+    """
+    if slot.endswith("_snack"):
+        fallback = {role, f"breakfast_{role}"} if role == "protein" else {role}
+        return ({f"snack_{role}"}, fallback)
+    meal_type = "breakfast" if slot == "breakfast" else "main"
+    return ({role, f"{meal_type}_{role}"},)
+
+
 def role_matches(food, slot, role):
-    meal_type = "breakfast" if slot == "breakfast" else "snack" if slot.endswith("_snack") else "main"
-    return bool({role, f"{meal_type}_{role}"} & set(food["staple_roles"]))
+    return any(tags & set(food["staple_roles"]) for tags in role_tiers(slot, role))
 
 
 def _food_allowed(food, restrictions):
@@ -71,13 +84,29 @@ def _role_candidates(request, slot, role):
     explicit = request.swap_foods.get(swap_id)
     if swap is None and explicit and _food_allowed(explicit, restrictions):
         swap = explicit
-    selected = [swap] if swap is not None else [food for food in allowed if food["id"] not in restrictions["dislikes"]]
+    if swap is not None:
+        selected = [swap]
+    else:
+        liked = [food for food in allowed if food["id"] not in restrictions["dislikes"]]
+        tiers = ([food for food in liked if tags & set(food["staple_roles"])] for tags in role_tiers(slot, role))
+        selected = next((tier for tier in tiers if tier), [])
     return [{**food, "role": role, "swapped": food["id"] == swap_id} for food in selected]
 
 
+def _restricted_away(request, slot, role):
+    """True when reviewed Staples exist for the role but the Player's restrictions remove all."""
+    return any(role_matches(food, slot, role) and food["reviewed"] and not food.get("hidden", False)
+               for food in request.staples)
+
+
 def _candidate_foods(request, slot):
+    """Return each role's foods, or (None, role) naming a role the Player's restrictions emptied."""
     choices = [_role_candidates(request, slot, role) for role in ROLES]
-    return choices if all(choices) else None
+    empty = [role for role, foods in zip(ROLES, choices) if not foods]
+    if not empty:
+        return choices, None
+    # Name the part only when the Player can fix it; a missing Staple list is ours.
+    return None, empty[0] if all(_restricted_away(request, slot, role) for role in empty) else None
 
 
 def _nutrient_vector(food):
@@ -155,16 +184,16 @@ def _day_candidates(request, shares):
     candidates = []
     cache = {}
     for slot, share in shares.items():
-        choices = _candidate_foods(request, slot)
+        choices, missing = _candidate_foods(request, slot)
         if choices is None:
-            return [], "staples"
+            return [], ("staples", slot, missing)
         targets = tuple(share[key] for key in TARGET_KEYS)
         cache_key = (tuple(tuple((food["id"], food["swapped"]) for food in foods) for foods in choices), targets)
         if cache_key not in cache:
             cache[cache_key] = meal_candidates(choices, targets, NUTRIENT_KEYS)
         meals = cache[cache_key]
         if not meals:
-            return [], "portions"
+            return [], ("portions", slot, None)
         candidates.append(meals)
     return candidates, None
 
@@ -182,9 +211,14 @@ def generate_meals(request):
         # not different staples (#753).
         return {"status": "unavailable", "reason": "targets", "meals": []}
     shares = slot_targets(request, targets)
-    candidates, reason = _day_candidates(request, shares)
-    if reason:
-        return {"status": "unavailable", "reason": reason, "meals": []}
+    candidates, problem = _day_candidates(request, shares)
+    if problem:
+        reason, slot, role = problem
+        unavailable = {"status": "unavailable", "reason": reason, "meals": []}
+        if role is not None:
+            # The Player's restrictions emptied this part: name it so they can fix it (#966).
+            unavailable.update(missing_slot=slot, missing_role=role)
+        return unavailable
     selected = choose_day(candidates, tuple(targets[key] for key in TARGET_KEYS),
                           [tuple(share[key] for key in TARGET_KEYS) for share in shares.values()])
     meals = [_portioned_meal(slot, share, [food for food, _grams in candidate.choices],
