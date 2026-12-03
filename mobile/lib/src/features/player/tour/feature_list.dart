@@ -382,10 +382,10 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     id: 'meal_setup',
     titleEn: 'Meal setup and Food restrictions',
     sentenceEn:
-        'Meals are on by default and shown in a day table with calories, protein, carbs and fat; choose Meal slots and training time, use Log beside meal names and Swap beside food names or request a Coach swap, and keep today’s meals in Food log history as soon as Meal setup is saved; snacks use fruit, nuts and breakfast proteins, and Swap offers foods for the same part of the meal.',
+        'Meals are on by default and shown in a day table with calories, protein, carbs and fat; choose Meal slots and training time, use Log beside meal names and Swap beside food names or request a Coach swap, and keep today’s meals in Food log history as soon as Meal setup is saved; snacks use fruit, nuts and breakfast proteins, Swap offers foods for the same part of the meal, and allergies you set keep foods that contain them out of generated meals and the Swap list.',
     titleAr: 'إعداد الوجبات والقيود الغذائية',
     sentenceAr:
-        'تُفعَّل الوجبات افتراضيًا وتظهر في جدول اليوم مع السعرات والبروتين والكربوهيدرات والدهون؛ حدّد عدد الوجبات ووقت التدريب، واستخدم التسجيل بجوار اسم الوجبة والتبديل بجوار اسم الطعام أو اطلب من مدربك التبديل، وتُحفظ وجبات اليوم في سجل الطعام بمجرد حفظ إعداد الوجبات؛ وتتكون الوجبات الخفيفة من الفاكهة والمكسرات وبروتينات الإفطار، ويعرض التبديل أطعمة من نفس جزء الوجبة.',
+        'تُفعَّل الوجبات افتراضيًا وتظهر في جدول اليوم مع السعرات والبروتين والكربوهيدرات والدهون؛ حدّد عدد الوجبات ووقت التدريب، واستخدم التسجيل بجوار اسم الوجبة والتبديل بجوار اسم الطعام أو اطلب من مدربك التبديل، وتُحفظ وجبات اليوم في سجل الطعام بمجرد حفظ إعداد الوجبات؛ وتتكون الوجبات الخفيفة من الفاكهة والمكسرات وبروتينات الإفطار، ويعرض التبديل أطعمة من نفس جزء الوجبة، والحساسية التي تحددها تستبعد الأطعمة التي تحتويها من الوجبات وقائمة التبديل.',
     target: 'meal_setup',
     location: TourShellTabLocation(tabIndex: 2),
     release: 7,
