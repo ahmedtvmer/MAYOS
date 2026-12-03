@@ -69,6 +69,21 @@ def test_a_named_single_leg_press_is_still_allowed(leg_store, monkeypatch):
     assert "Single-Leg" in str(route["intent_metadata"].get("target_exercise"))
 
 
+@pytest.mark.parametrize("message", ["شيل الليج اكستنشن وحط سميث ليج برس", "عايز اشيل الليج اكستنشن واحط سميث ليج برس"])
+def test_remove_and_put_is_a_swap(leg_store, monkeypatch, message):
+    # «شيل X وحط Y» was sent back to coaching even when the classifier saw the swap.
+    _scripted(monkeypatch, [{
+        "intent": "exercise_substitution",
+        "source_exercise": "Leg Extension (Machine)",
+        "target_exercise": "Leg Press (Smith Machine)",
+    }])
+
+    route = router_node(_turn(message), _config(leg_store))
+
+    assert route["intent"] == "exercise_substitution"
+    assert route["intent_metadata"]["target_exercise"] == "Leg Press (Smith Machine)"
+
+
 @pytest.mark.parametrize("name, one_sided", [
     ("Single-Leg Horizontal Leg Press (Machine)", True),
     ("One Arm Dumbbell Row", True),

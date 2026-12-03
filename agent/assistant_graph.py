@@ -396,6 +396,10 @@ RE_ARABIC_SWAP_REQUEST = re.compile(
     r"(?:(?:عايز|عاوز|عايزة|عاوزة|محتاج|محتاجة)\s+)?"
     rf"{ARABIC_SWAP_VERBS}(?:\s+لي)?(?:\s|$)"
 )
+#: «شيل X وحط Y» / «عايز اشيل X واحط Y»: remove X and put Y is a swap (#900).
+RE_ARABIC_REMOVE_AND_PUT = re.compile(
+    r"(?<![؀-ۿ])[اأ]?شيل(?:لي)?\s+\S.*?\s+و\s*[اأ]?حط(?:لي)?\s+\S"
+)
 RE_ARABIC_NAMED_SWAP = re.compile(
     r"^\s*" + ARABIC_SWAP_LEAD_IN + r"(?:(?:من\s+فضلك|لو\s+سمحت)\s+)?"
     r"(?:(?:عايز|عاوز|عايزة|عاوزة|محتاج|محتاجة)\s+)?"
@@ -3127,9 +3131,11 @@ def _arabic_swap_route(
 def _classify_arabic_swap(
     query: str, classification: ArabicIntentClassification, program: Any, store: Any
 ) -> dict[str, Any]:
+    normalized = RE_ARABIC_DIACRITICS.sub("", query)
     if not (
         RE_EXPLICIT_SWAP.search(query)
-        or RE_ARABIC_SWAP_REQUEST.search(RE_ARABIC_DIACRITICS.sub("", query))
+        or RE_ARABIC_SWAP_REQUEST.search(normalized)
+        or RE_ARABIC_REMOVE_AND_PUT.search(normalized)
     ):
         return {"intent": "coaching_qa", "intent_metadata": {}}
     metadata = _validated_arabic_swap(program, store, classification) if store is not None else None
