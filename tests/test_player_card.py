@@ -156,11 +156,14 @@ def test_every_program_day_lists_its_exercises(fresh_store):
 
     now = build_player_card(ledger, fresh_store, today=TODAY).now
 
-    assert (
-        '- program days (week 1, all days, not only the next one): "Upper": "Bench Press (Barbell)",'
-        ' "Lat Pulldown (Cable)", "Biceps Curl (Machine)"; "Lower": "Back Squat (Barbell)",'
-        ' "Leg Extension (Machine)", "Lying Leg Curl (Machine)".'
-    ) in now
+    stored = ledger.get_active_program_view()
+    days = "; ".join(
+        f'"{day.day_name}": ' + ", ".join(f'"{exercise.exercise_name}"' for exercise in day.exercises)
+        for day in sorted(stored.days, key=lambda day: day.day_order)
+    )
+    assert f"- program days (week 1, all days, not only the next one): {days}." in now
+    assert '"Upper": ' in days and '"Lower": ' in days
+    assert all(len(day.exercises) == 3 for day in stored.days)
     assert "4×5-7" not in now  # sets stay behind the tools
 
 

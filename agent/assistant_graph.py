@@ -679,12 +679,20 @@ RE_NEGATED_CHANGE = re.compile(
 )
 
 
+#: A mid-sentence Arabic swap command, «… بس بدل X بـ Y» (#900). The verb must
+#: start a word, so the negated «ما تغيرش» never counts as one.
+RE_ARABIC_SWAP_COMMAND_ANYWHERE = re.compile(
+    rf"(?<![؀-ۿ]){ARABIC_SWAP_VERBS}(?:\s+لي)?\s+\S.*?(?<![؀-ۿ])ب"
+)
+
+
 def _is_hands_off_request(query: str) -> bool:
     """A negated change with no swap command in the same message (#900)."""
     return bool(
         RE_NEGATED_CHANGE.search(query)
         and not RE_EXPLICIT_SWAP.search(query)
         and not RE_ARABIC_SWAP_REQUEST.search(query)
+        and not RE_ARABIC_SWAP_COMMAND_ANYWHERE.search(query)
     )
 
 
