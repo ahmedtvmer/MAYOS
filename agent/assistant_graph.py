@@ -1381,6 +1381,17 @@ def _authorized_action(query: str, intent: str) -> bool:
     return bool(RE_EXPLICIT_SWAP.match(command) or RE_SINGLE_SWAP.match(command)) and not bool(RE_PROGRAM_MUTATION.match(command))
 
 
+def _is_chat_program_set_change(clause: str) -> bool:
+    """#900: an absolute or relative set-count change on one exercise.
+
+    Reuses the planning parser so routing and planning never diverge; it runs
+    before any model classifier and excludes questions and past-tense history.
+    """
+    from service.chat_program_edit import parse_set_change_request
+
+    return parse_set_change_request(clause) is not None
+
+
 def _classify_single_clause(
     clause: str,
     telemetry: str = "",
@@ -1428,6 +1439,10 @@ def _classify_single_clause(
         (RE_PROGRAM_DAY_EDIT.search(c) or RE_ARABIC_PROGRAM_DAY_EDIT.search(c))
         and not _authorized_action(c, "program_mutation")
     ):
+        return {"intent": "program_edit", "intent_metadata": {"raw_query": c}, "query": c}
+
+    # A set-count change on one exercise is a program edit, parsed in code (#900).
+    if _is_chat_program_set_change(c):
         return {"intent": "program_edit", "intent_metadata": {"raw_query": c}, "query": c}
 
     choice = _deload_choice(c)
@@ -2643,6 +2658,10 @@ ARABIC_EXERCISE_TERM_TRANSLATIONS = {
     "انكلين": "incline",
     "رومانيان": "romanian",
     "بول داون": "pulldown",
+    # Seated-row / lat-pulldown spellings Players write in Arabic (#900).
+    "سيتد": "seated",
+    "رو": "row",
+    "لات": "lat",
 }
 _ARABIC_HISTORY_LETTERS = "\u0621-\u064a"
 # Same noun affixes the clinical guard matches: optional و/ف/ب/ال/لل prefixes
@@ -2820,6 +2839,8 @@ RE_ARABIC_HISTORY_EXERCISE_PATTERNS = (
     re.compile(
         r"(?<!\w)(?:في|على)\s+(?:ال)?"
         rf"(?P<exercise>(?:{'|'.join(re.escape(term) for term in sorted(ARABIC_EXERCISE_TERM_TRANSLATIONS, key=len, reverse=True))}))"
+        # A whole term only: «في روتيني» must not read as «رو» (row) (#900).
+        r"(?![\u0600-\u06ff])"
     ),
     # «لعبت بنش كام»
     re.compile(
