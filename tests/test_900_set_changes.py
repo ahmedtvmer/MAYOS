@@ -269,16 +269,21 @@ def test_eleven_sets_is_rejected_without_a_preview(program_store):
     assert ledger.get_pending_chat_program_edit() is None
 
 
-def test_exercise_not_in_program_gets_the_closest_exercises_reply(program_store):
+@pytest.mark.parametrize(("query", "as_written"), [
+    ("make chest fly 4 sets", "chest fly"),
+    ("make Chest Fly 4 sets", "Chest Fly"),
+])
+def test_exercise_not_in_program_gets_the_closest_exercises_reply(program_store, query, as_written):
     db = program_store
     ledger = db.ledger
     _seed_program(db, {"Pull Day": [("Cable Lat Pulldown", 3), ("Seated Row (Cable)", 3)]})
     before = ledger.get_active_program().version
 
-    planned = plan_chat_program_edit(db, ledger, ACCOUNT_ID, "make chest fly 4 sets")
+    planned = plan_chat_program_edit(db, ledger, ACCOUNT_ID, query)
 
     assert planned["error"] == "set_change_not_in_program", planned
-    assert "Chest Fly isn't in your program." in planned["message"]
+    # The reply names the exercise the way the Player wrote it.
+    assert f"{as_written} isn't in your program." in planned["message"]
     assert "Which one did you mean?" in planned["message"]
     assert any(name in planned["message"]
                for name in ("Cable Lat Pulldown", "Seated Row (Cable)"))
