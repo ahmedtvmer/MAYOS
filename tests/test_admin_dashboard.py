@@ -227,11 +227,11 @@ def test_request_metrics_count_templated_routes_privately_and_are_owner_only(adm
     assert client.get("/admin/monitoring").status_code == 404
     assert _login(client, now[0]).status_code == 303
     home = client.get("/admin")
-    assert "API requests and latency" not in home.text
+    assert "monitoring-raw" not in home.text
     assert 'class="dashboard-card" href="/admin/monitoring"' in home.text
     page = client.get("/admin/monitoring")
     assert page.status_code == 200
-    assert "API requests and latency" in page.text
+    assert "Raw data: every request by hour, route and status" in page.text  # #965 raw block
     assert "Hourly totals persist for 30 days; flushed about once a minute." in page.text
     assert "/dashboard/exercises/{exercise_id}/history" in page.text
     for forbidden in ("private-exercise-781", "secret@example.com", "private-user", "private-account"):
