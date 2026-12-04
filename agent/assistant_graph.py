@@ -394,7 +394,7 @@ ARABIC_SWAP_LEAD_IN = r"(?:(?:تمام|ماشي|اوكي|أوكي|طيب|خلا�
 RE_ARABIC_SWAP_REQUEST = re.compile(
     r"(?:^|[.!?؟;؛]\s*)" + ARABIC_SWAP_LEAD_IN + r"(?:من فضلك\s+|لو سمحت\s+)?"
     r"(?:(?:عايز|عاوز|عايزة|عاوزة|محتاج|محتاجة)\s+)?"
-    rf"{ARABIC_SWAP_VERBS}(?:\s+لي)?(?:\s|$)"
+    rf"{ARABIC_SWAP_VERBS}(?:\s*لي)?(?:\s|$)"
 )
 #: «شيل X وحط Y» / «عايز اشيل X واحط Y»: remove X and put Y is a swap (#900).
 RE_ARABIC_REMOVE_AND_PUT = re.compile(
@@ -707,6 +707,13 @@ def _is_hands_off_request(query: str) -> bool:
 
 RE_SINGLE_SWAP = re.compile(
     r"(?:(?:i\s+(?:just\s+)?want|show\s+me|give\s+me)\s+)?\b(?:swap|replace|substitute|alternatives?\s+(?:for|to)|switch(?:\s+out)?)\b\s+(?P<source>[a-zA-Z0-9\s\(\)\-\_]+)",
+    re.IGNORECASE,
+)
+#: "lat pulldown to pull ups": a verbless X to Y is a swap request too (#900).
+#: The router only takes it when the source is on the program and the target
+#: resolves in the library, so ordinary sentences keep their advice route.
+RE_VERBLESS_TO_SWAP = re.compile(
+    r"^(?P<source>[a-zA-Z][a-zA-Z0-9\s\(\)\.\'/-]{1,60}?)\s+\bto\b\s+(?P<target>[a-zA-Z].{0,80})$",
     re.IGNORECASE,
 )
 RE_PROGRAM_MUTATION = re.compile(
@@ -1503,6 +1510,38 @@ def _classify_single_clause(
                 "query": c,
             }
 
+    verbless_match = RE_VERBLESS_TO_SWAP.match(command)
+    if (
+        verbless_match is not None
+        and routing_context is not None
+        and routing_context.store is not None
+    ):
+        verbless = verbless_match.groupdict()
+        v_src = verbless["source"].strip()
+        v_tgt, target_day = _swap_target_and_day(verbless["target"], routing_context.program)
+        if (
+            v_src.lower() not in ["split", "routine", "program", "schedule"]
+            and not RE_FREQ_DIGIT.search(v_tgt)
+            and _swap_source_is_on_program(v_src, routing_context)
+        ):
+            # #900: "lat pulldown to pull ups" is a swap; the source must be on
+            # the program and the target must name a library exercise, so plain
+            # sentences ("turn to failure") keep their advice route.
+            resolved_target = _resolved_catalog_target(v_tgt, routing_context)
+            if resolved_target is None and _whole_word_catalog_hits(v_tgt, routing_context.store):
+                resolved_target = v_tgt
+            if resolved_target is not None:
+                return {
+                    "intent": "exercise_substitution",
+                    "intent_metadata": {
+                        "mode": "direct_swap",
+                        "source_exercise": v_src,
+                        "target_exercise": resolved_target,
+                        **({"target_day": target_day} if target_day else {}),
+                    },
+                    "query": c,
+                }
+
     single_match = RE_SINGLE_SWAP.match(command)
     if single_match:
         src = single_match.group("source").strip().rstrip(".!?")
@@ -1731,6 +1770,15 @@ _RE_WANTED_SPLIT_REQUEST = re.compile(
 # #900: "i want full body 3 times a week" names a split and a weekly frequency
 # without the word "split". Both are required, so "i want a full body workout
 # today" stays a question. It only reaches the rebuild preview.
+# "make it 4 days": an imperative that only changes the weekly frequency (#900).
+# It names no split, so it only reaches the rebuild preview and keeps the split
+# choice to the generator.
+_RE_IMPERATIVE_FREQUENCY = re.compile(
+    r"\b(?:make|turn|switch|set|change|do|put)\s+it\s+(?:into\s+|to\s+)?"
+    r"(?:(?:\d+|one|two|three|four|five|six)\s*[-\s]?days?\b"
+    r"|(?:\d+|one|two|three|four|five|six)\s*(?:x|times?)\s*(?:a|per|every)\s+week\b)",
+    re.IGNORECASE,
+)
 _RE_WANTS = re.compile(
     r"\b(?:i\s+(?:want|need|would\s+like|wanna)|i'?d\s+like|give\s+me|let'?s\s+do|switch\s+me\s+to|put\s+me\s+on)\b",
     re.IGNORECASE,
@@ -1809,6 +1857,7 @@ def _is_program_change_request(query: str) -> bool:
         or _RE_PROGRAM_DIRECTIVE_REQUEST.search(query)
         or _RE_WANTED_SPLIT_REQUEST.search(query)
         or _wanted_named_split_with_frequency(query)
+        or _RE_IMPERATIVE_FREQUENCY.search(query)
     )
 
 
@@ -2531,7 +2580,30 @@ def _validated_arabic_swap(
     program: Any, store: Any, intent: ArabicIntentClassification
 ) -> dict[str, Any] | None:
     if not intent.target_exercise:
-        return None
+        # #900: a swap that names a source but no target asks in code: an
+        # ambiguous source asks which one (the answer resumes this swap,
+        # #858), a unique source asks for the target, and a source that is
+        # on no program day says so.
+        source_resolution = _arabic_swap_source(program, intent)
+        if source_resolution.source is not None:
+            source_day, source = source_resolution.source
+            return {
+                "clarification_kind": "target_missing",
+                "source_exercise": source.exercise_name,
+                "source_day": source_day.day_name,
+                "swap_question": _target_swap_question(
+                    source_day, source, source_resolution.all_occurrences
+                ),
+            }
+        clarification = source_resolution.clarification
+        if clarification and clarification.get("clarification_candidates"):
+            clarification["swap_question"] = {
+                "side": "source",
+                "route": "arabic",
+                "target_text": "",
+                "target_day": intent.target_day or None,
+            }
+        return clarification
     source_resolution = _arabic_swap_source(program, intent)
     if source_resolution.source is None:
         clarification = source_resolution.clarification
@@ -3275,6 +3347,11 @@ def arabic_swap_clarification_node(
         return _source_not_in_program_reply(state, metadata)
     if kind == "target_not_found":
         return _target_not_found_reply(state, metadata)
+    if kind == "target_missing":
+        # #900: the source is settled; the swap still needs its target.
+        source = str(metadata.get("source_exercise") or "").strip()
+        message = f"تمام. تبدّل «{source}» بإيه؟"
+        return _response(message)
     response = {
         "program_change": ARABIC_PROGRAM_CHANGE_CLARIFICATION_RESPONSE,
         "program_reference": ARABIC_ACTION_CLARIFICATION_RESPONSE,
@@ -6360,6 +6437,7 @@ def _loose_program_change_route(query: str) -> dict[str, Any] | None:
         or _RE_PROGRAM_DIRECTIVE_REQUEST.search(query)
         or _RE_WANTED_SPLIT_REQUEST.search(query)
         or _wanted_named_split_with_frequency(query)
+        or _RE_IMPERATIVE_FREQUENCY.search(query)
     ):
         return None
     frequency = _extract_frequency(query) or _weekly_times(query)
