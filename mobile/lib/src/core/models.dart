@@ -91,7 +91,8 @@ class NutritionPlanState {
 /// One priced food line in the weekly cost: code-computed, always labeled (#978).
 class WeeklyCostLine {
   const WeeklyCostLine({required this.foodId, required this.name,
-    required this.grams, required this.cost, required this.priceNote, this.stale = false});
+    required this.grams, required this.cost, required this.label,
+    this.checkedOn, this.stale = false});
 
   factory WeeklyCostLine.fromJson(Map<String, dynamic> json) => WeeklyCostLine(
     foodId: json['food_id'] as String? ?? '',

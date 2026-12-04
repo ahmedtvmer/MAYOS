@@ -71,17 +71,15 @@ Future<void> showFoodPriceEditor(
                     keyboardType: TextInputType.number,
                     decoration: InputDecoration(labelText: copy.priceEgpLabel),
                   ),
-                  Row(children: <Widget>[
-                    for (final String value in <String>['kg', 'unit'])
-                      Expanded(
-                          child: RadioListTile<String>(
-                        value: value,
-                        groupValue: unit,
-                        onChanged: (String? next) =>
-                            setState(() => unit = next ?? unit),
-                        title: Text(value == 'kg' ? copy.perKg : copy.perUnit),
-                      )),
-                  ]),
+                  SegmentedButton<String>(
+                      expandedInsets: EdgeInsets.zero,
+                      segments: <ButtonSegment<String>>[
+                        ButtonSegment(value: 'kg', label: Text(copy.perKg)),
+                        ButtonSegment(value: 'unit', label: Text(copy.perUnit)),
+                      ],
+                      selected: <String>{unit},
+                      onSelectionChanged: (Set<String> next) =>
+                          setState(() => unit = next.first)),
                 ]),
                 actions: <Widget>[
                   TextButton(
