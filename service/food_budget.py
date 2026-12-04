@@ -256,16 +256,24 @@ def _cheaper_swaps_for_variant(
 
 
 def _tolerated(variant: dict[str, Any], swaps: list[dict[str, Any]]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Applies the swaps, dropping from the end until all four day tolerances hold."""
+    """Applies the swaps, dropping from the end until the day's macro fit is
+    no worse than the plan's own fit (#978): a cheaper food may not degrade
+    what the plan already achieves, and an off-target plan stays as close as
+    it was."""
     targets = _day_targets(variant)
+    keys = list(TARGET_KEYS)
+
+    def gap_of(day: dict[str, Any]) -> float:
+        return fit_error(
+            [day.get("totals", {}).get(key, 0.0) for key in keys],
+            [targets[key] for key in keys],
+        )[0]
+
+    baseline = gap_of(variant)
     kept = list(swaps)
     while True:
         updated = swap_day(variant, kept) if kept else variant
-        gap, _error = fit_error(
-            [updated.get("totals", {}).get(key, 0.0) for key in TARGET_KEYS],
-            [targets[key] for key in TARGET_KEYS],
-        )
-        if gap <= 1e-9 or not kept:
+        if gap_of(updated) <= baseline + 1e-9 or not kept:
             return updated, kept
         kept = kept[:-1]
 
