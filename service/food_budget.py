@@ -261,7 +261,10 @@ def _tolerated(variant: dict[str, Any], swaps: list[dict[str, Any]]) -> tuple[di
     kept = list(swaps)
     while True:
         updated = swap_day(variant, kept) if kept else variant
-        gap, _error = fit_error(updated.get("totals", {}), targets)[:2]
+        gap, _error = fit_error(
+            [updated.get("totals", {}).get(key, 0.0) for key in TARGET_KEYS],
+            [targets[key] for key in TARGET_KEYS],
+        )
         if gap <= 1e-9 or not kept:
             return updated, kept
         kept = kept[:-1]

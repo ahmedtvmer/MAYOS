@@ -55,7 +55,10 @@ def test_the_player_price_override_round_trips_over_http(meals_api):
 
     listed = client.get("/nutrition/food-prices", headers=headers)
     assert listed.status_code == 200
-    assert {"food_id": "protein", "price_egp": 150.5, "unit": "kg"} <= listed.json()["prices"][0]
+    listed_price = listed.json()["prices"][0]
+    assert listed_price["food_id"] == "protein"
+    assert listed_price["price_egp"] == 150.5
+    assert listed_price["unit"] == "kg"
 
     # The override wins over the catalog list in the weekly cost.
     _seed_catalog_prices(_db)

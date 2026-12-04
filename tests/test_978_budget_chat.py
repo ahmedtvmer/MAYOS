@@ -156,12 +156,12 @@ def test_the_budget_amount_is_extracted():
 def test_the_override_price_wins_and_is_labeled(budget_store):
     store, ledger = budget_store, budget_store.ledger
     staple = reviewed_staples(ledger)[0]
-    prices = food_budget.resolved_prices(store, ledger, [staple["id"]])
+    prices = food_budget.resolved_prices(ledger, store, [staple["id"]])
     assert prices[staple["id"]]["label"] == "MAYOS list"
     assert prices[staple["id"]]["checked_on"] == TODAY
 
     ledger.upsert_food_price_override(staple["id"], 33.0)
-    prices = food_budget.resolved_prices(store, ledger, [staple["id"]])
+    prices = food_budget.resolved_prices(ledger, store, [staple["id"]])
     assert prices[staple["id"]]["price_egp"] == 33.0
     assert prices[staple["id"]]["label"] == "your price"
 
@@ -175,7 +175,7 @@ def test_unit_prices_use_the_portion_grams():
 
 def test_weekly_cost_counts_training_and_rest_days(budget_store):
     store, ledger = budget_store, budget_store.ledger
-    cost = weekly_food_cost(store, ledger)
+    cost = weekly_food_cost(ledger, store)
     assert cost["state"] == "ready"
     assert cost["training_days"] + cost["rest_days"] == 7
     assert cost["has_schedule"] is False
@@ -186,7 +186,7 @@ def test_weekly_cost_counts_training_and_rest_days(budget_store):
         ledger.ledger_id, [today.isoweekday()], "Africa/Cairo", today.isoformat(),
         datetime.now(UTC).isoformat(),
     )
-    cost = weekly_food_cost(store, ledger)
+    cost = weekly_food_cost(ledger, store)
     assert cost["training_days"] == 1
     assert cost["rest_days"] == 6
 
@@ -210,7 +210,7 @@ def test_without_any_prices_the_state_is_honest(budget_store, monkeypatch):
 def test_preview_finds_cheaper_swaps_and_writes_nothing(budget_store, monkeypatch):
     store, ledger = budget_store, budget_store.ledger
     before = _plans(ledger)
-    cost = weekly_food_cost(store, ledger)
+    cost = weekly_food_cost(ledger, store)
 
     state, offer = _ask(store, monkeypatch, "make it cheaper")
 
@@ -223,7 +223,7 @@ def test_preview_finds_cheaper_swaps_and_writes_nothing(budget_store, monkeypatc
     assert pending is not None and pending["plan_id"] == cost["plan_id"]
 
     # The offered plan keeps the day macros inside the tolerances.
-    preview = food_budget.budget_preview(store, ledger)
+    preview = food_budget.budget_preview(ledger, store)
     assert preview["state"] == "ready"
     assert preview["saving"] > 0
     assert preview["after"]["weekly"] < preview["before"]["weekly"]
@@ -249,13 +249,21 @@ def test_yes_applies_the_cheaper_plan(budget_store, monkeypatch):
 
 def test_yes_on_an_arabic_offer_applies_it(budget_store, monkeypatch):
     store = budget_store
-    state, offer = _ask(store, monkeypatch, "خليها أرخص")
+    # The Arabic router classifies first: this is a plain budget request.
+    _scripted(monkeypatch, [{"intent": "coaching_qa"}], default_turn=COACHING_REPLY)
+    state = _turn("خليها أرخص")
+    offer = "".join(stream_assistant_turn(state, ledger=store.ledger, store=store))
     assert "رد بـ «أيوه»" in offer
 
-    state, reply = _answer(store, monkeypatch, "خليها أرخص", offer, "أيوه")
+    state = _turn("أيوه")
+    state["messages"] = [
+        HumanMessage(content="خليها أرخص"), AIMessage(content=offer), HumanMessage(content="أيوه"),
+    ]
+    _scripted(monkeypatch, [], default_turn=COACHING_REPLY)
+    reply = "".join(stream_assistant_turn(state, ledger=store.ledger, store=store))
 
     assert state["nutrition_updated"] is True
-    assert "اتبطبقت" in reply or "اتطبقت" in reply
+    assert "اتطبقت" in reply
     assert "جنيه" in reply
 
 
