@@ -93,11 +93,11 @@ def test_other_make_it_messages_stay_questions(program_store, monkeypatch, messa
 
 
 def test_a_verbless_swap_with_a_unique_target_is_a_direct_swap(program_store, monkeypatch):
-    route = _route(program_store, "barbell squat to incline dumbbell press", monkeypatch)
+    route = _route(program_store, "barbell squat to shoulder press (dumbbell)", monkeypatch)
 
     assert route["intent"] == "exercise_substitution"
     assert route["intent_metadata"]["mode"] == "direct_swap"
-    assert route["intent_metadata"]["target_exercise"] == "Incline Dumbbell Press"
+    assert route["intent_metadata"]["target_exercise"] == "shoulder press (dumbbell)"
 
 
 def test_a_verbless_swap_with_a_family_target_becomes_an_offer(program_store, monkeypatch):
@@ -106,7 +106,8 @@ def test_a_verbless_swap_with_a_family_target_becomes_an_offer(program_store, mo
     assert route["intent"] == "exercise_substitution"
     assert route["intent_metadata"]["mode"] == "verbless_offer"
     offer = route["intent_metadata"]["verbless_offer"]
-    assert offer["source_exercise"] == "barbell squat"
+    # The offer names the exact program exercise, not the Player's spelling.
+    assert offer["source_exercise"] == "Back Squat (Barbell)"
     assert offer["target_exercise"]
 
 
