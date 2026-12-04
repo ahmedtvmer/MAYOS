@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import html
+import json
 import logging
 import os
 import re
@@ -53,11 +54,11 @@ _RE_WORD = re.compile(r"\w+", re.UNICODE)
 _ARABIC_PREFIXES = ("وال", "بال", "فال", "كال", "لل", "ال")
 
 #: Free-text Profile fields; any distinctive word from them is personal data
-#: that must never reach a search provider (#976).
+#: that must never reach a search provider (#976). Structured, fixed-choice
+#: fields (weak points, goals) are excluded: they are vocabulary, not prose.
 _PERSONAL_PROFILE_FIELDS = (
     "injuries_or_limitations",
     "movement_restrictions",
-    "weak_points",
     "stress_and_sleep",
 )
 
@@ -178,7 +179,9 @@ def personal_data_in_query(
         try:
             profile = ledger.get_player_profile() or {}
             for field in _PERSONAL_PROFILE_FIELDS:
-                words = _distinctive_words(str(profile.get(field) or ""))
+                value = profile.get(field)
+                text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+                words = _distinctive_words(text)
                 if words & _distinctive_words(normalized):
                     found.append(field)
                     break

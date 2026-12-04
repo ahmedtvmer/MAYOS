@@ -122,11 +122,11 @@ def test_the_players_own_words_never_leave_verbatim(fresh_store):
 
 
 def test_the_guard_is_insensitive_to_diacritics_and_case(fresh_store):
-    fresh_store.ledger.upsert_player_profile({"weak_points": "الركبة"})
+    fresh_store.ledger.upsert_player_profile({"injuries_or_limitations": "ألم في الركبة"})
     refused = web_search.personal_data_in_query(
         "مكينة للرّكبة", fresh_store.ledger, fresh_store, None
     )
-    assert "weak_points" in refused
+    assert "injuries_or_limitations" in refused
 
 
 def test_an_unknown_kind_is_unavailable(fresh_store):
