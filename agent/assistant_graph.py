@@ -1537,6 +1537,11 @@ def _classify_single_clause(
                         "mode": "direct_swap",
                         "source_exercise": v_src,
                         "target_exercise": resolved_target,
+                        # The verbless phrasing has no swap verb the node's
+                        # authorization check can read; the router validated the
+                        # player's directive, so it carries its own words as
+                        # the authorization query (#858 metadata pattern).
+                        "authorization_query": f"swap {v_src} for {resolved_target}",
                         **({"target_day": target_day} if target_day else {}),
                     },
                     "query": c,
@@ -2499,6 +2504,12 @@ def _arabic_swap_source(
     if intent.target_day and day is None:
         return _SwapSourceResolution()
     source_name = expand_fitness_abbreviations(intent.source_exercise.strip())
+    if ARABIC_SCRIPT_RE.search(source_name):
+        # «الانكلاين» names the movement in Arabic; the source resolver matches
+        # English names, so the gym-term translation runs first (#900).
+        translated = _translate_arabic_exercise_name(source_name)
+        if translated:
+            source_name = translated
     match = _resolve_arabic_source(
         program, source_name, requested_day=day.day_name if day else None
     )
