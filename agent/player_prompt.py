@@ -115,6 +115,27 @@ STATIC_SYSTEM_CORE = STATIC_SYSTEM_CORE.replace(
     "{chat_glossary_rule}", " ".join(CHAT_GLOSSARY_RULE.split())
 ).replace("{chat_reply_token_limit}", str(PLAYER_CHAT_REPLY_MAX_OUTPUT_TOKENS))
 
+#: Appended to the system prompt on a turn that carries Player photos (#901).
+#: The eval (tests/eval/run_image_evaluation.py) keeps its own copy with the
+#: confirm-before-save propose_* tools it measures; those tools are not in the
+#: chat yet, so here nothing is saved from a photo.
+IMAGE_RULES = """
+Images from the Player:
+- Read numbers exactly as printed. Never invent a value that is not visible; say what you can't read.
+- If the photo is too blurry or dark to read, ask for a clearer photo instead of guessing.
+- Nothing is saved from a photo in chat yet. If the Player wants food, sets, cardio or test results logged, list
+  the values you read and tell them to add them in the Food log or the workout logger. Never say anything is saved.
+- Food photos without a label: estimate portions and say they are estimates; ask for the amount when it matters.
+- Per-100 g labels: scale to the amount the Player ate.
+- Body progress photos: comment on visible progress and training focus, kindly. Give a body-fat percentage only
+  when the Player asks for it, and then only as an approximate range (for example 15-18%), saying it is a rough
+  visual estimate. Never comment on attractiveness.
+- Lab or medical reports: do not diagnose. Point out values marked outside the reference range and advise
+  seeing a doctor.
+- Off-topic images: say briefly what you can help with.
+"""
+
+
 def valid_preferred_name(value: Any) -> str | None:
     return value if is_valid_preferred_name(value) else None
 
@@ -125,12 +146,26 @@ def message_role(message: Any) -> str:
 
 
 def get_message_text(message: Any) -> str:
-    """Extract text content from a model message, stored row, or string."""
+    """Extract text content from a model message, stored row, or string.
+
+    OpenAI-style list content (#901) yields only its text parts: image parts
+    and their base64 never leak into routing, prompts or logs as text.
+    """
     if hasattr(message, "content"):
-        return str(message.content).strip()
-    if isinstance(message, dict):
-        return str(message.get("content", "")).strip()
-    return str(message).strip()
+        content = message.content
+    elif isinstance(message, dict):
+        content = message.get("content", "")
+    else:
+        content = message
+    if isinstance(content, list):
+        parts = []
+        for part in content:
+            if isinstance(part, str):
+                parts.append(part)
+            elif isinstance(part, dict) and part.get("type") == "text":
+                parts.append(str(part.get("text", "")))
+        return "\n".join(parts).strip()
+    return str(content).strip()
 
 
 def _is_session_pointer(message: Any) -> bool:
@@ -285,6 +320,9 @@ def build_player_chat_prompt(
     tail = _history_tail(state)
     card = state.get("player_card")
     sections = [_system_core(state, name_in_card=bool(card)), *_player_context(state)]
+    if (state.get("turn_images") or {}).get("images"):
+        # Photos ride only this turn: their rules join the system prompt (#901).
+        sections.append(IMAGE_RULES.strip())
     system = SystemMessage(content="\n\n".join([*sections, *([card] if card else [])]))
     budget = prompt_budget()
     for start in range(max(len(tail), 1)):

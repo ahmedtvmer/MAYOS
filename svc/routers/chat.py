@@ -5,19 +5,23 @@ without changing the persisted contract.
 """
 
 import asyncio
+import base64
+import binascii
 import logging
 import json
 import queue
+import re
 import threading
 from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
+from langchain_core.messages import HumanMessage
 
 from agent.assistant_graph import stream_assistant_turn
 from agent.prompts import DEFAULT_ASSISTANT_STYLE
 from core.reply_language import resolve_reply_language
-from service import analytics, programs as programs_service
+from service import analytics, image_safety, programs as programs_service
 from service import chat as chat_service
 from service.assistant_feedback import (
     record_report,
@@ -27,6 +31,13 @@ from service.assistant_feedback import (
     resolve_player_feedback_context,
 )
 from service.program_analytics import ProgramAnalyticsActor
+from service.image_safety import (
+    ALLOWED_CHAT_PHOTO_MEDIA_TYPES,
+    MAX_CHAT_PHOTOS,
+    MAX_CHAT_PHOTO_BYTES,
+    PHOTO_ROUTING_TEXT,
+)
+from service._base import ledger_scope
 from service.messages import chat_error_message
 from service.model_limits import ModelAdmissionContext, admit_model_request
 from svc.dependencies import account_id_of, get_db, get_ledger, get_verified_player
@@ -76,6 +87,18 @@ async def decide_program_edit_preview(
     if result.get("error"):
         raise HTTPException(status_code=400, detail=result.get("message", "Program edit failed."))
     return {"cancelled": bool(result.get("cancelled")), "version": result.get("version")}
+
+
+@router.get("/capabilities")
+async def read_capabilities(
+    player: Annotated[Any, Depends(get_verified_player)],
+    ledger: Annotated[Any, Depends(get_ledger)],
+):
+    """What this chat session supports (#901); ``photos`` stays false until the
+    image-safety checker is configured."""
+    return await asyncio.to_thread(
+        image_safety.chat_photos_capabilities, ledger, str(player)
+    )
 
 
 @router.get("/history")
@@ -247,10 +270,64 @@ def _error_reply_language(db: Any, account_id: str, message: str) -> str:
     return resolve_reply_language(message, display_language)
 
 
+_PHOTO_MAGIC: dict[str, bytes] = {
+    "image/jpeg": bytes.fromhex("FFD8FF"),
+    "image/png": bytes.fromhex("89504E47"),
+}
+
+
+def _photo_magic_matches(media_type: str, data: bytes) -> bool:
+    if media_type == "image/webp":
+        return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    return data.startswith(_PHOTO_MAGIC[media_type])
+
+
+def _photo_error(detail: str, status_code: int = 422) -> HTTPException:
+    return HTTPException(status_code=status_code, detail=detail)
+
+
+def _photos_left(db: Any, player: Any) -> int:
+    """Photos the Player may still send today, from their mounted ledger (#901)."""
+    with ledger_scope(db, None, str(player)) as ledger:
+        return image_safety.photos_left_today(ledger, str(player))
+
+
+def _decode_chat_images(images: list[Any], language: str) -> list[bytes]:
+    """Decodes this turn's chat photos; anything else is one fixed 422 (#901).
+
+    The decoded bytes live only for this request: they reach ``check_images``
+    and this turn's model input, and are never stored, logged or reported.
+    """
+    if len(images) > MAX_CHAT_PHOTOS:
+        raise _photo_error(image_safety.photo_invalid_message(language))
+    decoded: list[bytes] = []
+    for image in images:
+        media_type = str(getattr(image, "media_type", "") or "").strip().lower()
+        if media_type not in ALLOWED_CHAT_PHOTO_MEDIA_TYPES:
+            raise _photo_error(image_safety.photo_invalid_message(language))
+        raw = re.sub(r"\s+", "", str(getattr(image, "data", "") or ""))
+        # A cheap pre-decode bound: base64 is never longer than 4/3 of the bytes.
+        if len(raw) > (MAX_CHAT_PHOTO_BYTES + 2) // 3 * 4:
+            raise _photo_error(image_safety.photo_invalid_message(language))
+        try:
+            data = base64.b64decode(raw, validate=True)
+        except (binascii.Error, ValueError):
+            raise _photo_error(image_safety.photo_invalid_message(language)) from None
+        if not data or len(data) > MAX_CHAT_PHOTO_BYTES:
+            raise _photo_error(image_safety.photo_invalid_message(language))
+        if not _photo_magic_matches(media_type, data):
+            raise _photo_error(image_safety.photo_invalid_message(language))
+        decoded.append(data)
+    return decoded
+
+
 def _run_turn(
     db: Any,
     player: Any,
     content: str,
+    turn_images: dict[str, Any] | None,
+    refuse_images: bool,
+    photo_count: int,
     out: "queue.Queue[tuple[str, Any]]",
     account_id: str,
     scope: InferenceScope,
@@ -266,6 +343,12 @@ def _run_turn(
     Gate-then-mount holds: the request dependency already ran the registry and
     revocation gate, and ``open_ledger`` repeats the deleted-ledger refusal.
 
+    ``turn_images`` carries this turn's photos (#901). They reach the model only
+    for the turn they were sent in, on the latest user message; routing,
+    classifiers, the clinical guard and history keep working on the text alone.
+    ``refuse_images`` marks a turn whose photos failed the safety hook: the
+    fixed refusal is stored and the model is never called.
+
     The route already admitted this account for one request, so the stream is
     admitted with ``admit=False`` (it still runs under the account/role usage
     context, so every model call in the turn is attributed). The worker threads
@@ -275,35 +358,48 @@ def _run_turn(
         with inference_turn(scope, state=turn, wait_for=worker_done):
             with db.open_ledger(str(player)) as ledger:
                 profile = ledger.get_player_profile() or {}
-                history = chat_service.prepare_user_turn(db, content, ledger)
+                history = chat_service.prepare_user_turn(
+                    db, content, ledger, photo_count=photo_count
+                )
                 tail = chat_service.build_tail_messages(history)
+                if photo_count and not content:
+                    # Routing-only text for a photo message with no text; it is
+                    # never stored and never shown (#901).
+                    tail[-1] = HumanMessage(content=PHOTO_ROUTING_TEXT)
                 state = chat_service.build_turn_state(
                     str(player),
                     tail,
                     coach_tone=profile.get("coach_tone", DEFAULT_ASSISTANT_STYLE),
                     custom_instructions=profile.get("custom_instructions", ""),
                     player_account_id=account_id,
+                    turn_images=turn_images,
                 )
-                for piece in bound_stream(
-                    stream_assistant_turn,
-                    state,
-                    ledger=ledger,
-                    store=db,
-                    status_callback=lambda status_text: out.put(("status", status_text)),
-                    scope=scope,
-                ):
-                    delivered = threading.Event()
-                    out.put(("token", (piece, delivered)))
-                    while not delivered.wait(timeout=0.1):
-                        if disconnected.is_set():
-                            break
+                if refuse_images:
+                    language = _error_reply_language(db, account_id, content)
+                    state["response_content"] = image_safety.image_refusal_message(language)
+                    state["intent"] = "assistant"
+                else:
+                    for piece in bound_stream(
+                        stream_assistant_turn,
+                        state,
+                        ledger=ledger,
+                        store=db,
+                        status_callback=lambda status_text: out.put(("status", status_text)),
+                        scope=scope,
+                    ):
+                        delivered = threading.Event()
+                        out.put(("token", (piece, delivered)))
+                        while not delivered.wait(timeout=0.1):
+                            if disconnected.is_set():
+                                break
                 reply = state.get("response_content")
-                if state.get("off_topic"):
-                    # Off-topic and paused turns never use the allowance (#950).
+                if state.get("off_topic") or refuse_images:
+                    # Off-topic, paused and refused-photo turns never use the
+                    # allowance (#950, #901).
                     try:
                         db.exempt_turn_model_usage(turn.turn_id, account_id)
                     except Exception:
-                        logger.exception("Could not exempt an off-topic turn from the allowance")
+                        logger.exception("Could not exempt a turn without model use from the allowance")
                 # Persist the reply exactly once, with the metadata feedback
                 # re-derivation needs. Metadata and redaction terms are best
                 # effort: a failure never breaks the turn and never re-persists.
@@ -422,6 +518,29 @@ async def post_message(
 ):
     register_ai_analytics_background_tasks(request, background_tasks)
     account_id = account_id_of(player)
+    # Photos are validated before anything is admitted or started (#901): the
+    # decoded bytes live only in this request and are never stored or logged.
+    turn_images: dict[str, Any] | None = None
+    refuse_images = False
+    if body.images:
+        language = _error_reply_language(db, account_id, body.content)
+        if not image_safety.photos_available():
+            raise _photo_error(image_safety.photos_unavailable_message(language))
+        decoded = _decode_chat_images(body.images, language)
+        # The daily cap refuses before the safety check and the model: a message
+        # that would go over today's 10 photos stores nothing (#901).
+        left = await asyncio.to_thread(_photos_left, db, player)
+        if len(body.images) > left:
+            raise _photo_error(
+                image_safety.photo_daily_limit_message(language), status_code=429
+            )
+        if image_safety.check_images(decoded):
+            turn_images = {
+                "text": body.content,
+                "images": [image.model_dump() for image in body.images],
+            }
+        else:
+            refuse_images = True
     # Refuse before the stream starts so the app-wide handler can return a
     # structured JSON 429 before any SSE response begins.
     client = analytics.client_context(request)
@@ -459,7 +578,10 @@ async def post_message(
     background_tasks.add_task(turn.emit_after, worker_done)
     worker = threading.Thread(
         target=_run_turn,
-        args=(db, player, body.content, out, account_id, scope, turn, disconnected, worker_done),
+        args=(
+            db, player, body.content, turn_images, refuse_images, len(body.images), out,
+            account_id, scope, turn, disconnected, worker_done,
+        ),
         daemon=True,
     )
     worker.start()

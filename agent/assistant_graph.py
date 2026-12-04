@@ -7706,14 +7706,46 @@ def _saved_player_tone(ledger: Any) -> dict[str, Any]:
         return {}
 
 
+def _image_url_part(image: dict[str, Any]) -> dict[str, Any]:
+    """One OpenAI-style image part for this turn's photo (#901)."""
+    media_type = str(image.get("media_type") or "image/jpeg")
+    return {
+        "type": "image_url",
+        "image_url": {"url": f"data:{media_type};base64,{image.get('data', '')}"},
+    }
+
+
+def _attach_turn_images(
+    payload: list[BaseMessage], turn_images: dict[str, Any] | None
+) -> list[BaseMessage]:
+    """Puts this turn's photos on the latest user message, this turn only (#901).
+
+    Later turns rebuild history from the ledger, so the photos are never resent.
+    The attach runs after the prompt budget is fitted, so the base64 never
+    enters the token estimate, and text parts carry the Player's own text.
+    """
+    images = (turn_images or {}).get("images") or []
+    if not images or not payload:
+        return payload
+    message = payload[-1]
+    if _message_role(message) != "user":
+        return payload
+    # The Player's own text, never the routing-only "[photo]" placeholder.
+    text = str((turn_images or {}).get("text", _get_message_text(message)) or "")
+    parts: list[dict[str, Any] | str] = [{"type": "text", "text": text}]
+    parts.extend(_image_url_part(image) for image in images)
+    return [*payload[:-1], HumanMessage(content=parts)]
+
+
 def build_prompt_payload(
     state: Dict[str, Any], config: dict[str, Any] | None = None
 ) -> list[BaseMessage]:
-    return build_player_chat_prompt(
+    payload = build_player_chat_prompt(
         _with_player_card(state, config),
         prompt_token_count=_prompt_token_count,
         prompt_budget=_prompt_budget,
     )
+    return _attach_turn_images(payload, state.get("turn_images"))
 
 
 def _response(
