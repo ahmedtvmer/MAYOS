@@ -22,6 +22,7 @@ import 'models.dart';
 import 'coach_food_log_models.dart';
 import 'food_log_models.dart';
 import 'meal_setup_models.dart';
+import 'supplement_models.dart';
 import 'planned_meals_models.dart';
 import 'food_swap_models.dart';
 import 'saved_player_reads.dart';
@@ -2806,6 +2807,34 @@ class ApiClient {
         ? _dio.delete<dynamic>('/nutrition/water')
         : _dio.post<dynamic>('/nutrition/water'));
     return ((response.data as Map<String, dynamic>)['today_water_glasses'] as num).toInt();
+  }
+
+  /// The Player's supplements with today's or yesterday's ticks (#975).
+  Future<SupplementDay> supplements({String? entryDate}) async {
+    final response = await _send(() => _dio.get<dynamic>('/supplements',
+        queryParameters: <String, dynamic>{if (entryDate != null) 'entry_date': entryDate}));
+    return SupplementDay.fromJson(Map<String, dynamic>.from(response.data as Map));
+  }
+
+  Future<void> saveSupplement(Map<String, dynamic> body, {String? id}) async {
+    await _send(() => id == null
+        ? _dio.post<dynamic>('/supplements', data: body)
+        : _dio.put<dynamic>('/supplements/$id', data: body));
+  }
+
+  Future<void> archiveSupplement(String id) async {
+    await _send(() => _dio.delete<dynamic>('/supplements/$id'));
+  }
+
+  /// Ticks or unticks one dose; returns the refreshed day.
+  Future<SupplementDay> setSupplementDose(
+      String id, String entryDate, int dose, {required bool taken}) async {
+    final response = await _send(() => taken
+        ? _dio.put<dynamic>('/supplements/$id/doses',
+            data: <String, dynamic>{'entry_date': entryDate, 'dose': dose})
+        : _dio.delete<dynamic>('/supplements/$id/doses',
+            queryParameters: <String, dynamic>{'entry_date': entryDate, 'dose': dose}));
+    return SupplementDay.fromJson(Map<String, dynamic>.from(response.data as Map));
   }
 
   Future<Map<String, dynamic>> previewNutrition(String goal, String intensity) async {

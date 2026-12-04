@@ -9,6 +9,9 @@ import '../../../core/models.dart';
 import '../../../core/food_log_models.dart';
 import '../../../core/theme/mayos_spacing.dart';
 import 'nutrition_check_in_card.dart';
+import 'supplements_card.dart';
+import '../../../core/display_language/supplements_copy.dart';
+import '../../settings/push_settings_card.dart';
 import 'nutrition_tile.dart';
 import '../../../providers.dart';
 import '../../nutrition/pace_proposal_card.dart';
@@ -231,6 +234,10 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
         _waterGlasses = serverCount!;
       }
     });
+    // Today's water reminders stop once the target is reached (#975).
+    if (failure == null && _waterPending == 0) {
+      resyncLocalReminders(ref);
+    }
     if (failure != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -371,13 +378,19 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
           ]));
 
   Widget _setupButton(NutritionCopy copy) => TourTarget(
-      id: 'meal_setup',
+      // No supplements UI exists before Nutrition setup, so the setup button
+      // carries the supplements TourTarget id the way it carries `food_log`
+      // (#748); the Add supplement button owns the id again once the day
+      // view loads (#975).
+      id: 'supplements',
       child: TourTarget(
-          id: 'food_log',
-          child: FilledButton(
-              key: const Key('food_log_entry_point'),
-              onPressed: _saving ? null : _save,
-              child: Text(_saving ? copy.saving : copy.showTargets))));
+          id: 'meal_setup',
+          child: TourTarget(
+              id: 'food_log',
+              child: FilledButton(
+                  key: const Key('food_log_entry_point'),
+                  onPressed: _saving ? null : _save,
+                  child: Text(_saving ? copy.saving : copy.showTargets)))));
 
   Widget _blocked(BuildContext context, NutritionCopy copy) => Center(
         child: Padding(
@@ -395,20 +408,50 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
         onTodayWaterLoaded: (int count) {
           if (!_waterSaving) setState(() => _waterGlasses = count);
         },
-        checkInBuilder: (FoodLogDay day) => NutritionCheckInCard(
-            day: day,
-            plan: _plan!,
-            copy: copy,
-            todayWaterGlasses: _waterGlasses,
-            saving: _saving,
-            // The buttons stay live while taps are in flight (#906).
-            onWaterChanged: (bool undo) => _changeWater(undo, copy),
-            onVerdict: (String verdict) => _logAdherence(verdict,
-                entryDate: day.date == day.today
-                    ? null
-                    : day.date.toIso8601String().substring(0, 10)),
-            onAnswerYesterday: (String date) => _answerPastDay(date, copy)),
+        checkInBuilder: (FoodLogDay day, VoidCallback refreshFoodLog) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                NutritionCheckInCard(
+                    day: day,
+                    plan: _plan!,
+                    copy: copy,
+                    todayWaterGlasses: _waterGlasses,
+                    saving: _saving,
+                    // The buttons stay live while taps are in flight (#906).
+                    onWaterChanged: (bool undo) => _changeWater(undo, copy),
+                    onVerdict: (String verdict) => _logAdherence(verdict,
+                        entryDate: day.date == day.today
+                            ? null
+                            : day.date.toIso8601String().substring(0, 10)),
+                    onAnswerYesterday: (String date) =>
+                        _answerPastDay(date, copy),
+                    onOpenReminders: _openReminders,
+                    remindersLabel: SupplementsCopy(copy.languageCode)
+                        .waterReminders),
+                // Supplements for today and yesterday, the days that can change (#975).
+                if (day.editable) ...<Widget>[
+                  const SizedBox(height: MayosSpacing.md),
+                  SupplementsCard(
+                      entryDate: day.date.toIso8601String().substring(0, 10),
+                      onFoodLogChanged: refreshFoodLog),
+                ],
+              ],
+            ),
         onShowTargets: () => _showTargets(copy));
+  }
+
+  /// Reminder settings: Sleep hours, water, supplements and workouts (#975).
+  Future<void> _openReminders() async {
+    final SupplementsCopy copy =
+        SupplementsCopy(ref.read(displayLanguageProvider));
+    await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+        builder: (_) => Directionality(
+            textDirection: copy.arabic ? TextDirection.rtl : TextDirection.ltr,
+            child: Scaffold(
+                appBar: AppBar(title: Text(copy.remindersTitle)),
+                body: ListView(
+                    padding: const EdgeInsets.all(MayosSpacing.md),
+                    children: const <Widget>[PushSettingsCard()])))));
   }
 
   Future<void> _showTargets(NutritionCopy copy) async {

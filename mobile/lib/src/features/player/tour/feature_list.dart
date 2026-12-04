@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 12;
+const int currentFeatureRelease = 13;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -63,6 +63,17 @@ List<String> validateFeatureEntries(
 }
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
+  FeatureEntry(
+    id: 'supplements',
+    titleEn: 'Supplements and water reminders',
+    sentenceEn: 'Add the supplements you take, tick them each day and get a reminder at their times; water reminders come every 1 to 3 hours, and no reminder fires in your Sleep hours.',
+    titleAr: 'المكملات وتذكير الماية',
+    sentenceAr: 'ضيف المكملات اللي بتاخدها، وعلّم عليها كل يوم، وهيجيلك تذكير في مواعيدها؛ وتذكير الماية كل ساعة لـ 3 ساعات، ومفيش أي تذكير في ساعات نومك.',
+    target: 'supplements',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 13,
+    audience: 'lifter',
+  ),
   FeatureEntry(
     id: 'chat_one_word_changes',
     titleEn: 'Change your program with one word',

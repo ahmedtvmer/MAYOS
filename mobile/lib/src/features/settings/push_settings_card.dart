@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/display_language/controller.dart';
 import '../../core/push_device.dart';
 import '../../providers.dart';
+import 'daily_reminder_settings.dart';
 
 /// The compact variant is offered only after a completed workout on Home.
 class PushSettingsCard extends ConsumerStatefulWidget {
@@ -268,10 +269,15 @@ class _PushSettingsCardState extends ConsumerState<PushSettingsCard> {
                   value: _prefs[item.$1] == true,
                   onChanged: _busy ? null : (value) => _save(item.$1, value),
                 ),
+              DailyReminderSettings(
+                prefs: _prefs,
+                arabic: _ar,
+                busy: _busy,
+                onSave: _save,
+              ),
               for (final item in <(String, String, String)>[
                 ('reminder_time', 'Reminder time', 'وقت التذكير'),
-                ('quiet_start', 'Quiet hours start', 'بداية ساعات الهدوء'),
-                ('quiet_end', 'Quiet hours end', 'نهاية ساعات الهدوء'),
+                ...sleepHourRows(),
               ])
                 ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -359,6 +365,19 @@ class _AndroidReminderSettingsCardState
     }
   }
 
+  /// Water and supplement reminders also need the notification permission.
+  Future<void> _saveDaily(String key, Object value) async {
+    final bool turningOn = value == true || (value is int && value > 0);
+    if (turningOn) {
+      final bool granted =
+          await ref.read(localReminderSchedulerProvider).requestPermission();
+      if (!mounted) return;
+      setState(() => _blocked = !granted);
+      if (!granted) return;
+    }
+    await _save(key, value);
+  }
+
   Future<void> _toggle(bool value) async {
     if (value) {
       // Asked here, when the Player turns reminders on, never on first open.
@@ -398,13 +417,13 @@ class _AndroidReminderSettingsCardState
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             Text(
-              _copy('Workout reminders', 'تذكيرات التدريب'),
+              _copy('Reminders', 'التذكيرات'),
               style: Theme.of(context).textTheme.titleMedium,
             ),
             Text(
               _copy(
-                'A gentle reminder on your training days, even when you are offline.',
-                'تذكير لطيف في أيام تدريبك، حتى دون اتصال بالإنترنت.',
+                'Workout, water and supplement reminders, even when you are offline. None in your Sleep hours.',
+                'تذكيرات التمرين والمية والمكملات، حتى من غير نت. ومفيش أي تذكير في ساعات نومك.',
               ),
             ),
             if (_failed) ...<Widget>[
@@ -435,10 +454,15 @@ class _AndroidReminderSettingsCardState
                 value: prefs['workout_reminders'] == true,
                 onChanged: _busy ? null : _toggle,
               ),
+              DailyReminderSettings(
+                prefs: prefs,
+                arabic: _ar,
+                busy: _busy,
+                onSave: _saveDaily,
+              ),
               for (final (String, String, String) item in <(String, String, String)>[
                 ('reminder_time', 'Reminder time', 'وقت التذكير'),
-                ('quiet_start', 'Quiet hours start', 'بداية ساعات الهدوء'),
-                ('quiet_end', 'Quiet hours end', 'نهاية ساعات الهدوء'),
+                ...sleepHourRows(),
               ])
                 ListTile(
                   contentPadding: EdgeInsets.zero,
