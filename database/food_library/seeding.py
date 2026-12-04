@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from database.food_library.builder import (
-    ALLERGEN_PATH, CURATION_PATH, FOOD_PATH, NUTRIENTS, PORTION_PATH, RECIPE_PATH, build_food_library,
+    ALLERGEN_PATH, CURATION_PATH, FOOD_PATH, NUTRIENTS, PORTION_PATH, PRICE_PATH, RECIPE_PATH,
+    build_food_library, build_food_prices,
 )
 from utils.logger import MayosLogger
 
@@ -20,10 +21,22 @@ class FoodLibraryPaths:
     curation: Path = CURATION_PATH
     recipes: Path = RECIPE_PATH
     allergens: Path = ALLERGEN_PATH
+    prices: Path = PRICE_PATH
 
 
 FOOD_LIBRARY_META_DDL = """CREATE TABLE IF NOT EXISTS food_library_meta (
     id INTEGER PRIMARY KEY CHECK(id=1), input_hash TEXT NOT NULL
+)"""
+
+#: MAYOS price list per Staple food (#978). Replaced wholesale from the
+#: shipped CSV on every Food library refresh; the Player's own override lives
+#: in their ledger, never here.
+FOOD_PRICES_DDL = """CREATE TABLE IF NOT EXISTS food_prices (
+    food_id TEXT PRIMARY KEY,
+    price_egp REAL NOT NULL CHECK (price_egp > 0),
+    unit TEXT NOT NULL DEFAULT 'kg' CHECK (unit IN ('kg', 'unit')),
+    checked_on TEXT NOT NULL,
+    source TEXT NOT NULL
 )"""
 
 
@@ -45,7 +58,9 @@ def food_library_input_hash(paths: FoodLibraryPaths) -> str | None:
     deployment (e.g. a test catalog path) must not crash startup.
     """
     digest = hashlib.sha256()
-    for path in (paths.foods, paths.portions, paths.curation, paths.recipes, paths.allergens):
+    for path in (
+        paths.foods, paths.portions, paths.curation, paths.recipes, paths.allergens, paths.prices,
+    ):
         try:
             digest.update(Path(path).read_bytes())
         except OSError:
@@ -80,7 +95,9 @@ def refresh_catalog_food_library(connection) -> bool:
     input_hash = food_library_input_hash(paths)
     if input_hash is None:
         missing = next(
-            (str(path) for path in (paths.foods, paths.portions, paths.curation, paths.recipes, paths.allergens)
+            (str(path) for path in (
+                paths.foods, paths.portions, paths.curation, paths.recipes, paths.allergens, paths.prices,
+            )
              if not Path(path).is_file()),
             str(paths.foods),
         )
@@ -199,5 +216,19 @@ def seed_food_library(connection, paths=FoodLibraryPaths()):
     rows = build_food_library(paths.foods, paths.portions, paths.curation, paths.recipes, paths.allergens)
     _create_food_table(connection)
     _upsert_food_rows(connection, rows)
+    _seed_food_prices(connection, paths.prices)
     connection.commit()
     return len(rows)
+
+
+def _seed_food_prices(connection, path):
+    """Replaces the MAYOS price list from the shipped CSV (#978)."""
+    connection.execute(FOOD_PRICES_DDL)
+    prices = build_food_prices(path)
+    connection.execute("DELETE FROM food_prices")
+    connection.executemany(
+        "INSERT INTO food_prices (food_id, price_egp, unit, checked_on, source)"
+        " VALUES (:food_id, :price_egp, :unit, :checked_on, :source)",
+        prices,
+    )
+    return len(prices)
