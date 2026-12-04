@@ -222,3 +222,51 @@ id,display_name,arabic_name,aliases_en,aliases_ar,hidden,staple_roles,portion_la
 171800,"Cooked ground beef, 80% lean",لحم بقري مفروم مطبوخ 80% صافي,,لحمة مفرومة,,main_protein,,,true,,
 171795,"Cooked ground beef, 90% lean",لحم بقري مفروم مطبوخ 90% صافي,,لحمة مفرومة,,main_protein,,,true,,
 169252,Boiled white mushrooms,فطر أبيض مسلوق,,مشروم,,vegetable_fat,,,true,,
+2706363,Boiled shrimp,جمبري مسلوق,shrimp|prawns,جمبري|جمبرى,,main_protein,,,true,,
+2706333,Cooked calamari,كاليماري مطبوخ,squid|calamari,كاليماري|سبيط,,main_protein,,,true,,
+2705849,Cooked beef stew meat,لحمة بقري مطبوخة,beef cubes|stew beef,لحمة|لحمة مسلوقة|لحمة بقري,,main_protein,,,true,,
+2705906,Lamb chop,ريش ضاني,lamb chops,ريش|ضاني|لحم ضاني,,main_protein,,,true,,
+2706111,"Roast turkey, dark meat, no skin",ديك رومي مشوي بدون جلد,turkey,ديك رومي|رومي,,main_protein,,,true,,
+2706138,"Cooked duck, no skin",بط مطبوخ بدون جلد,duck,بط|بطة,,main_protein,,,true,,
+2705912,Cooked rabbit,أرانب مطبوخة,rabbit,أرانب|أرنب,,main_protein,,,true,,
+2707170,"Cooked egg whites, no added fat",بياض بيض مطبوخ,egg whites,بياض البيض|بياض بيض,,breakfast_protein|main_protein,,,true,100,250
+2710794,Cooked sweet potato,بطاطا مطبوخة,sweet potato,بطاطا|بطاطا حلوة,,carb,,,true,,
+2709567,Cooked taro,قلقاس مطبوخ,taro|colocasia,قلقاس,,carb,,,true,,
+2709783,Sweet corn,ذرة,corn|corn on the cob,ذرة|درة|درة مشوي,,carb,,,true,,
+2708383,Oatmeal made with milk,شوفان باللبن,oats with milk|porridge,شوفان|شوفان باللبن|شوفان بالحليب,,breakfast_carb,,,true,150,350
+2709203,Dates,بلح,dates|dried dates,بلح|تمر|عجوة,,snack_carb,date,8,true,24,80
+2709197,Dried apricots,مشمشية,dried apricot,مشمشية|مشمش مجفف,,snack_carb,,,true,20,60
+2710283,Molasses,عسل أسود,black honey|sugarcane molasses,عسل أسود|عسل اسود,,snack_carb,tablespoon,20,true,20,40
+2709238,Guava,جوافة,guava,جوافة,,snack_carb,,,true,,
+2709235,Fresh figs,تين,figs,تين,,snack_carb,,,true,,
+2709267,Pomegranate,رمان,pomegranate,رمان,,snack_carb,,,true,,
+2709175,Tangerine,يوسفي,tangerine|mandarin,يوسفي|يوسف أفندي,,snack_carb,tangerine,75,true,,
+2709226,Cantaloupe,كانتالوب,cantaloupe|melon,كانتالوب|شمام,,snack_carb,,,true,150,300
+2709265,Plum,برقوق,plum,برقوق,,snack_carb,,,true,,
+2709791,Arugula,جرجير,rocket|arugula,جرجير,,vegetable_fat,,,true,30,100
+mayos:koshari,Koshari,كشري,kushari|koshary,كشري|كشرى,,,plate,350,true,,
+mayos:ful_medames,Ful medames with oil,فول مدمس بالزيت,foul|fool|foul medames,فول|فول مدمس|فول بالزيت,,,plate,200,true,,
+mayos:taameya,Ta'meya,طعمية,falafel|tameya,طعمية|فلافل,,,piece,30,true,,
+mayos:chicken_shawerma,Chicken shawerma sandwich,ساندويتش شاورما فراخ,shawarma|chicken shawarma,شاورما|شاورما فراخ|شاورمة,,,sandwich,200,true,,
+mayos:chicken_pane,Chicken pane,فراخ بانيه,pane|breaded chicken,بانيه|فراخ بانية,,,piece,120,true,,
+mayos:molokhia,Molokhia,ملوخية,mulukhiyah|molokheya,ملوخية|ملوخيه,,,bowl,250,true,,
+mayos:mahshi,Mahshi vegetables with rice,محشي خضار بالأرز,stuffed vegetables|mahshy,محشي|محشى|محشي كوسة|محشي فلفل,,,plate,250,true,,
+mayos:fattah,Fattah,فتة,fatta,فتة|فته,,,plate,350,true,,
+mayos:basbousa,Basbousa,بسبوسة,basbosa|semolina cake,بسبوسة|بسبوسه,,,piece,60,true,,
+mayos:feteer_meshaltet,Feteer meshaltet,فطير مشلتت,feteer|fiteer,فطير|فطير مشلتت,,,piece,80,true,,
+mayos:mesakaa,Mesaka'a,مسقعة,moussaka|mesaqaa,مسقعة|مسقعه,,,plate,250,true,,
+mayos:tahini_salad,Tahini salad,سلطة طحينة,tahina|tahini dip,طحينة|سلطة طحينة,,,tablespoon,15,true,,
+mayos:baba_ghanoush,Baba ghanoush,بابا غنوج,baba ganoush|eggplant dip,بابا غنوج|بابا غنوش,,,serving,50,true,,
+mayos:lentil_soup,Lentil soup,شوربة عدس,lentil soup|shorbet ads,شوربة عدس|عدس,,,bowl,300,true,,
+mayos:rice_vermicelli,Rice with vermicelli,أرز بالشعرية,egyptian rice|rice with noodles,أرز بالشعرية|رز بالشعرية|رز,,,plate,200,true,,
+mayos:macarona_bechamel,Macarona bechamel,مكرونة بشاميل,bechamel pasta|pasta bechamel,مكرونة بشاميل|مكرونه بشاميل|بشاميل,,,piece,250,true,,
+mayos:hawawshi,Hawawshi,حواوشي,hawawshy,حواوشي|حواوشى,,,sandwich,225,true,,
+mayos:kofta,Grilled kofta,كفتة مشوية,kofta|kufta,كفتة|كفته,,,skewer,50,true,,
+mayos:bamya,Bamya with meat,بامية باللحمة,okra stew|bamia,بامية|باميه|بامية باللحمة,,,plate,250,true,,
+mayos:fasolia,Green beans with meat,فاصوليا خضراء باللحمة,green bean stew|fasolia,فاصوليا خضراء|فاصوليا باللحمة,,,plate,250,true,,
+mayos:roz_bel_laban,Roz bel laban,أرز باللبن,rice pudding|roz bel laban,أرز باللبن|رز بلبن|رز باللبن,,,cup,180,true,,
+mayos:om_ali,Om Ali,أم علي,om ali|umm ali,أم علي|ام علي,,,bowl,200,true,,
+mayos:shakshuka,Shakshuka,شكشوكة,shakshouka|eggs with tomato,شكشوكة|شكشوكه|بيض بالطماطم,,,plate,210,true,,
+mayos:kebda_iskandarani,Alexandrian liver,كبدة إسكندراني,alexandrian liver|kebda,كبدة إسكندراني|كبدة اسكندراني|كبدة,,,plate,150,true,,
+mayos:halawa,Halawa,حلاوة طحينية,halva|halvah|tahini halva,حلاوة|حلاوة طحينية|حلاوه,,breakfast_vegetable_fat|snack_vegetable_fat,tablespoon,20,true,20,60
+mayos:labneh,Labneh,لبنة,labne|labna|strained yogurt,لبنة|لبنه,,breakfast_vegetable_fat,tablespoon,20,true,40,100
