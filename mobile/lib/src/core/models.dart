@@ -88,6 +88,81 @@ class NutritionPlanState {
   final int cardioAdjustmentKcal;
 }
 
+/// One priced food line in the weekly cost: code-computed, always labeled (#978).
+class WeeklyCostLine {
+  const WeeklyCostLine({required this.foodId, required this.name,
+    required this.grams, required this.cost, required this.priceNote, this.stale = false});
+
+  factory WeeklyCostLine.fromJson(Map<String, dynamic> json) => WeeklyCostLine(
+    foodId: json['food_id'] as String? ?? '',
+    name: json['name'] as String? ?? '',
+    grams: (json['grams'] as num?)?.toDouble() ?? 0,
+    cost: (json['cost'] as num?)?.toDouble() ?? 0,
+    label: json['label'] as String? ?? '',
+    checkedOn: json['checked_on'] as String?,
+    stale: json['stale'] == true,
+  );
+
+  final String foodId;
+  final String name;
+  final double grams;
+  final double cost;
+  final String label;
+  final String? checkedOn;
+  final bool stale;
+}
+
+/// The plan's weekly food cost, computed by the server (#978).
+class WeeklyFoodCost {
+  const WeeklyFoodCost({required this.state, this.weekly = 0,
+    this.trainingDays = 0, this.restDays = 0, this.lines = const <WeeklyCostLine>[]});
+
+  factory WeeklyFoodCost.fromJson(Map<String, dynamic> json) {
+    final lines = <WeeklyCostLine>[];
+    final dayCosts = json['day_costs'];
+    if (dayCosts is Map<String, dynamic>) {
+      for (final Object? day in dayCosts.values) {
+        if (day is Map<String, dynamic> && day['lines'] is List<dynamic>) {
+          for (final Object? line in day['lines'] as List<dynamic>) {
+            if (line is Map<String, dynamic>) lines.add(WeeklyCostLine.fromJson(line));
+          }
+        }
+      }
+    }
+    return WeeklyFoodCost(
+      state: json['state'] as String? ?? 'no_plan',
+      weekly: (json['weekly'] as num?)?.toDouble() ?? 0,
+      trainingDays: (json['training_days'] as num?)?.toInt() ?? 0,
+      restDays: (json['rest_days'] as num?)?.toInt() ?? 0,
+      lines: lines,
+    );
+  }
+
+  final String state;
+  final double weekly;
+  final int trainingDays;
+  final int restDays;
+  final List<WeeklyCostLine> lines;
+}
+
+/// The lifter's own price for one food; it overrides the MAYOS list (#978).
+class FoodPriceOverride {
+  const FoodPriceOverride({required this.foodId, required this.priceEgp,
+    required this.unit, this.updatedAt});
+
+  factory FoodPriceOverride.fromJson(Map<String, dynamic> json) => FoodPriceOverride(
+    foodId: json['food_id'] as String? ?? '',
+    priceEgp: (json['price_egp'] as num?)?.toDouble() ?? 0,
+    unit: json['unit'] as String? ?? 'kg',
+    updatedAt: json['updated_at'] as String?,
+  );
+
+  final String foodId;
+  final double priceEgp;
+  final String unit;
+  final String? updatedAt;
+}
+
 class CoachNutritionState {
   const CoachNutritionState({required this.authority, this.goal, this.dailyActivity,
     this.targets, this.targetOptions, this.calorieFloor, this.adherenceDays = const <Map<String, dynamic>>[],

@@ -119,6 +119,7 @@ def _variant_cost(
             {
                 "food_id": food["id"], "name": food.get("name"),
                 "grams": food.get("grams"), "cost": cost,
+                "label": price["label"], "checked_on": price.get("checked_on"),
                 "price_note": _price_note(price), "stale": bool(price.get("stale")),
             }
         )

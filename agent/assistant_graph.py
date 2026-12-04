@@ -7506,8 +7506,10 @@ _RE_BUDGET_CHEAPER_EN = re.compile(
     r"\b(?:make|do)\s+it\s+cheaper\b"
     r"|\bcheapest\s+(?:plan|foods?|options?|version)\b"
     r"|\bcheaper\s+(?:plan|foods?|food|groceries|grocery\s*list|menu|alternatives?|options?)\b"
+    r"|\b(?:plan|foods?|food|groceries|grocery\s*list|menu)\s+cheaper\b"
     r"|\b(?:cut|reduce|lower|trim)\s+(?:my\s+|the\s+|our\s+)?(?:food\s+|grocery\s+)?"
     r"(?:cost|costs|spending|bill|budget|expenses?)\b"
+    r"|\bspend\s+less\s+on\s+(?:food|groceries|my\s+plan|the\s+plan)\b"
     r"|\bsave\s+(?:some\s+|more\s+)?(?:money|cash)\s+on\s+(?:food|groceries|my\s+plan|the\s+plan)\b",
     re.IGNORECASE,
 )
@@ -7522,10 +7524,13 @@ _RE_BUDGET_CHEAPER_AR = re.compile(
     r"|(?:^|\s)(?:ميزانيه|ميزانيتي|التكلفه)\b"
 )
 _RE_BUDGET_AMOUNT = re.compile(
-    r"(?:ميزانيه|ميزانيتي|التكلفه|budget|spend(?:ing)?)[^0-9]{0,15}(\d{2,6})"
+    r"(?:ميزانيه|ميزانيتي|التكلفه|budget|spend(?:ing)?)[^\d]{0,15}(\d{2,6})"
     r"|(\d{2,6})\s*(?:جنيه|egp|le\b|pounds?)",
     re.IGNORECASE,
 )
+#: Colloquial negation of the cheaper request («متخليهاش أرخص»), which the
+#: shared Nutrition block patterns miss because there is no space after مت.
+_RE_BUDGET_BLOCK_AR = re.compile(r"(?:^|\s)مت\w*ش(?:\s|$)")
 _RE_BUDGET_BLOCK_EN = re.compile(
     r"\b(?:don'?t|do\s+not|never|no\s+need\s+to|not)\s+(?:\w+\s+){0,2}"
     r"(?:make|do|need|want|cut|reduce|lower|trim|save|spend)\b"
@@ -7539,7 +7544,8 @@ def _budget_amount(query: str) -> float | None:
     match = _RE_BUDGET_AMOUNT.search(_normalize_nutrition_query(query))
     if match is None:
         return None
-    value = int(next(group for group in match.groups() if group))
+    digits = next(group for group in match.groups() if group).translate(ARABIC_DIGIT_TRANSLATION)
+    value = int(digits)
     return float(value) if 50 <= value <= 500_000 else None
 
 
@@ -7558,7 +7564,8 @@ def _is_nutrition_budget_request(query: str) -> bool:
     amount = _budget_amount(query)
     if not cheaper and amount is None:
         return False
-    if _RE_BUDGET_BLOCK_EN.search(text) or _RE_NUTRITION_BLOCK_AR.search(text):
+    if _RE_BUDGET_BLOCK_EN.search(text) or _RE_NUTRITION_BLOCK_AR.search(text) \
+            or _RE_BUDGET_BLOCK_AR.search(text):
         return False
     return not asks or bool(_RE_EN_REQUEST_QUESTION.search(text) or _RE_AR_REQUEST_QUESTION.search(text))
 

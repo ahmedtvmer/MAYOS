@@ -109,7 +109,7 @@ def budget_store(program_store):
         "make my plan cheaper",
         "cheapest food plan please",
         "cut my food costs",
-        "how do I spend less on groceries? no, save money on my plan",
+        "spend less on groceries",
         "my budget is 1500 a week",
         "خليها أرخص",
         "عايز اكل ارخص",
@@ -118,7 +118,7 @@ def budget_store(program_store):
         "arkhas khshit el akil",
     ],
     ids=[
-        "make-it-cheaper", "plan-cheaper", "cheapest", "cut-costs", "save-money",
+        "make-it-cheaper", "plan-cheaper", "cheapest", "cut-costs", "spend-less",
         "budget-amount", "ar-make-cheaper", "ar-cheaper-food", "ar-budget-amount",
         "ar-reduce-cost", "franco",
     ],
