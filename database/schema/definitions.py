@@ -892,6 +892,19 @@ class SchemaMixin:
                     ON model_usage(account_id, created_at);
                 CREATE INDEX IF NOT EXISTS idx_model_usage_created ON model_usage(created_at);
 
+                -- Public web-search results keyed by normalized query (#976). A row
+                -- is a public fact (machine names, food prices), never personal
+                -- data: the query reaching the cache has already passed the
+                -- privacy guard, and rows expire after 7 days.
+                CREATE TABLE IF NOT EXISTS web_search_cache (
+                    cache_key TEXT PRIMARY KEY,
+                    provider TEXT NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_web_search_cache_created
+                    ON web_search_cache(created_at);
+
                 -- One durable outcome per admitted assistant turn. Usage rows stay
                 -- per provider call; this table counts only completed answers and
                 -- holds in-flight request reservations per capability (#66/#67).

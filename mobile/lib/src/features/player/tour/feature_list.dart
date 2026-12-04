@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 12;
+const int currentFeatureRelease = 13;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -63,6 +63,19 @@ List<String> validateFeatureEntries(
 }
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
+  FeatureEntry(
+    id: 'web_sources',
+    titleEn: 'The assistant checks the web — with sources',
+    sentenceEn:
+        "Ask about a machine MAYOS doesn't know or a food price: the assistant can search the web and always shows its sources under the answer.",
+    titleAr: 'المساعد بيدوّر على النت — وبالمصادر',
+    sentenceAr:
+        'اسأله عن جهاز مش في المكتبة أو عن سعر أكل: المساعد ممكن يدوّر على النت، ويعرض مصادره تحت الإجابة دايمًا.',
+    target: 'whats_new_edit_program_chat',
+    location: TourRouteLocation(chatPath),
+    release: 13,
+    audience: 'lifter',
+  ),
   FeatureEntry(
     id: 'chat_one_word_changes',
     titleEn: 'Change your program with one word',
