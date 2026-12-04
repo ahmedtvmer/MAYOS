@@ -248,7 +248,7 @@ def test_yes_applies_the_cheaper_plan(budget_store, monkeypatch):
 
 
 def test_yes_on_an_arabic_offer_applies_it(budget_store, monkeypatch):
-    store, ledger = budget_store, budget_store.ledger
+    store = budget_store
     state, offer = _ask(store, monkeypatch, "خليها أرخص")
     assert "رد بـ «أيوه»" in offer
 

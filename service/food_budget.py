@@ -270,7 +270,7 @@ def budget_preview(ledger: Any, store: Any, weekly_budget: float | None = None) 
     restrictions = ledger.get_meal_setup()["restrictions"]
     staples = reviewed_staples(ledger)
     variant_food_ids = [
-        food["id"]
+        line["food_id"]
         for day in cost["day_costs"].values()
         for line in day["lines"]
     ]
