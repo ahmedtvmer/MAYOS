@@ -566,6 +566,7 @@ class LedgerChatMixin:
         content: str,
         *,
         feedback_metadata: dict[str, Any] | None = None,
+        photo_count: int = 0,
     ) -> str:
         msg_id = str(uuid.uuid4())
         created_at = datetime.now(UTC).isoformat()
@@ -573,13 +574,14 @@ class LedgerChatMixin:
             self.conn.execute(
                 "INSERT INTO chat_history "
                 "(id, role, content, created_at, reply_language, assistant_route, assistant_model, "
-                "assistant_prompt_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "assistant_prompt_version, photo_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     msg_id, role, content, created_at,
                     (feedback_metadata or {}).get("language"),
                     (feedback_metadata or {}).get("route"),
                     (feedback_metadata or {}).get("model"),
                     (feedback_metadata or {}).get("prompt_version"),
+                    max(int(photo_count or 0), 0),
                 ),
             )
             search_text = _chat_search_text(role, content)
@@ -596,14 +598,28 @@ class LedgerChatMixin:
         if limit:
             cursor.execute(
                 "SELECT id, role, content, created_at, reply_language, assistant_route, assistant_model, "
-                "assistant_prompt_version FROM chat_history ORDER BY created_at DESC LIMIT ?", (limit,)
+                "assistant_prompt_version, photo_count FROM chat_history ORDER BY created_at DESC LIMIT ?",
+                (limit,),
             )
             return [dict(r) for r in reversed(cursor.fetchall())]
         cursor.execute(
             "SELECT id, role, content, created_at, reply_language, assistant_route, assistant_model, "
-            "assistant_prompt_version FROM chat_history ORDER BY created_at ASC"
+            "assistant_prompt_version, photo_count FROM chat_history ORDER BY created_at ASC"
         )
         return [dict(r) for r in cursor.fetchall()]
+
+    def user_photo_messages(self) -> list[dict[str, Any]]:
+        """User messages that carried photos: created_at plus the count only (#901).
+
+        Feeds the daily photo cap; the photos themselves were never stored.
+        """
+        rows = self.conn.execute(
+            "SELECT created_at, photo_count FROM chat_history "
+            "WHERE role = 'user' AND photo_count > 0 ORDER BY created_at ASC"
+        ).fetchall()
+        return [
+            {"created_at": str(row[0]), "photo_count": int(row[1] or 0)} for row in rows
+        ]
 
     def search_chat_history(
         self,

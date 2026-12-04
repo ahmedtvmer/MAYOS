@@ -20,7 +20,7 @@ from utils.equipment_access import (
 logger = MayosLogger().get_logger(__name__)
 
 # Current target schema version for all user ledgers
-CURRENT_LEDGER_SCHEMA_VERSION: int = 68
+CURRENT_LEDGER_SCHEMA_VERSION: int = 69
 
 MEAL_SETUP_DDL: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS meal_setup ("
@@ -45,7 +45,9 @@ CHAT_HISTORY_DDL: str = (
     " reply_language TEXT,"
     " assistant_route TEXT,"
     " assistant_model TEXT,"
-    " assistant_prompt_version TEXT)"
+    " assistant_prompt_version TEXT,"
+    # Photos are never stored (#901); only how many a user message carried.
+    " photo_count INTEGER NOT NULL DEFAULT 0)"
 )
 CHAT_HISTORY_LEDGER_DDL: tuple[str, ...] = (
     CHAT_HISTORY_DDL,
@@ -1543,6 +1545,23 @@ def _migrate_v67_to_v68(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+def _migrate_v68_to_v69(conn: sqlite3.Connection) -> None:
+    """Adds the chat photo count (issue #901). Starts at zero for every row.
+
+    Photos themselves are never stored — not in the ledger, on disk, in logs,
+    Sentry, analytics or inference metrics; only how many a user message
+    carried. Ledgers at v68 already have ``chat_history`` (v62→v63 created it),
+    but the column is added only when missing, mirroring the tolerant pattern
+    above.
+    """
+    columns = {
+        str(row[1]) for row in conn.execute("PRAGMA table_info(chat_history)").fetchall()
+    }
+    if columns and "photo_count" not in columns:
+        # No columns means no chat_history yet; its later creation includes the column.
+        conn.execute("ALTER TABLE chat_history ADD COLUMN photo_count INTEGER NOT NULL DEFAULT 0")
+
+
 def get_ledger_schema_version(conn: sqlite3.Connection) -> int:
     """Reads the current user_version PRAGMA from the SQLite connection."""
     cursor = conn.cursor()
@@ -1707,6 +1726,7 @@ MIGRATION_REGISTRY: dict[int, MigrationCallable] = {
     65: _migrate_v65_to_v66,
     66: _migrate_v66_to_v67,
     67: _migrate_v67_to_v68,
+    68: _migrate_v68_to_v69,
 }
 
 

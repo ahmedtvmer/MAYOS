@@ -78,6 +78,7 @@ __all__ = [
     "AssignmentRedeemIn",
     "AssignmentRedeemOut",
     "ChatMessageIn",
+    "ChatImageIn",
     "ChatMessageOut",
     "AssistantFeedbackContextIn",
     "AssistantFeedbackVoteIn",
@@ -2338,8 +2339,26 @@ class BaselinesOut(BaseModel):
 CHAT_MESSAGE_MAX_CHARS = 400
 
 
+class ChatImageIn(BaseModel):
+    """One in-memory chat photo (#901). The bytes are never stored anywhere."""
+
+    media_type: str = Field(max_length=40)
+    # A hard parse-time bound (base64 of ~2 MB is ~2.7 MB); the route checks the
+    # exact limits and answers with the fixed messages.
+    data: str = Field(max_length=3_000_000)
+
+
 class ChatMessageIn(BaseModel):
-    content: str = Field(min_length=1, max_length=CHAT_MESSAGE_MAX_CHARS)
+    content: str = Field(default="", max_length=CHAT_MESSAGE_MAX_CHARS)
+    # The format (count, media type, base64, size, magic bytes) is validated on
+    # the route so every rejection carries one fixed message (#901).
+    images: list[ChatImageIn] = Field(default_factory=list, max_length=10)
+
+    @model_validator(mode="after")
+    def _content_is_required_without_images(self) -> "ChatMessageIn":
+        if not self.content and not self.images:
+            raise ValueError("Message content is required.")
+        return self
 
 
 class ChatProgramEditDecisionIn(BaseModel):

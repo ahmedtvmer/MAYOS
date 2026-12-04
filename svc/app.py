@@ -528,6 +528,9 @@ def create_app(*, sentry_transport=None) -> FastAPI:
     @app.exception_handler(RequestValidationError)
     async def request_validation_handler(request: Request, exc: RequestValidationError):
         errors = exc.errors()
+        if request.url.path.rstrip("/").endswith("/chat/messages"):
+            # A chat body can hold photo base64 (#901): never echo or report it.
+            errors = [{key: value for key, value in error.items() if key != "input"} for error in errors]
         response = JSONResponse(
             status_code=422,
             content={"detail": jsonable_encoder(errors)},
