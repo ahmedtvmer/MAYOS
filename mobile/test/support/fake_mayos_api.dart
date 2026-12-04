@@ -513,6 +513,18 @@ class FakeMayosApi {
 
   // Hosted player-assistant chat (#37).
   final List<Map<String, dynamic>> chatHistory = <Map<String, dynamic>>[];
+  // Chat photo attachments (#901). `chatCapabilitiesBody` answers
+  // `GET /chat/capabilities` (null → the 404 of a service without the
+  // feature); `chatCapabilitiesFails` answers a 500. `lastChatMessageBody`
+  // records the last `POST /chat/messages` body so tests can assert the
+  // `images` field.
+  Map<String, dynamic>? chatCapabilitiesBody = <String, dynamic>{
+    'photos': true,
+    'max_photos': 3,
+    'max_photo_bytes': 2000000,
+  };
+  bool chatCapabilitiesFails = false;
+  Map<String, dynamic>? lastChatMessageBody;
   final List<Map<String, dynamic>> assistantPreferences =
       <Map<String, dynamic>>[];
   int assistantPreferenceWriteFailuresRemaining = 0;
@@ -763,6 +775,16 @@ class FakeMayosApi {
         'cancelled': request.body['confirm'] != true,
         'version': 2,
       });
+    }
+    if (path == '/chat/capabilities') {
+      if (chatCapabilitiesFails) {
+        return const FakeResponse(
+            500, <String, dynamic>{'detail': 'Database not ready.'});
+      }
+      if (chatCapabilitiesBody == null) {
+        return const FakeResponse(404, <String, dynamic>{'detail': 'Not found.'});
+      }
+      return FakeResponse(200, chatCapabilitiesBody);
     }
     if (path == '/chat/history') {
       return _chatHistoryResponse(request);
@@ -2612,10 +2634,15 @@ class FakeMayosApi {
       return const FakeResponse.networkFailure();
     }
     final String content = (request.body['content'] as String?)?.trim() ?? '';
-    if (content.isEmpty) {
+    // A photo-only turn sends an empty `content` with an `images` list (#901).
+    final List<dynamic> images = request.body['images'] is List<dynamic>
+        ? request.body['images'] as List<dynamic>
+        : const <dynamic>[];
+    if (content.isEmpty && images.isEmpty) {
       return const FakeResponse(
           400, <String, dynamic>{'detail': 'content is required'});
     }
+    lastChatMessageBody = Map<String, dynamic>.from(request.body);
     // Idempotent retry: a failed turn leaves the user message unanswered, so a
     // retry of the same content already the last stored message reuses it
     // rather than inserting a duplicate (service/chat.py::prepare_user_turn).
@@ -2628,6 +2655,7 @@ class FakeMayosApi {
         'role': 'user',
         'content': content,
         'created_at': '2026-09-26T12:00:00Z',
+        if (images.isNotEmpty) 'photo_count': images.length,
       });
     }
     if (chatRefusal != null) {

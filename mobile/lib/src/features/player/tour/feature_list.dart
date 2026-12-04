@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 12;
+const int currentFeatureRelease = 13;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -63,6 +63,19 @@ List<String> validateFeatureEntries(
 }
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
+  FeatureEntry(
+    id: 'chat-photos',
+    titleEn: 'Photos in chat',
+    sentenceEn:
+        'Attach a photo of a meal, a food label, a machine or a screen to a chat message, and your assistant reads it.',
+    titleAr: 'صور في الشات',
+    sentenceAr:
+        'ابعت صورة أكلة أو ليبل أكل أو جهاز أو شاشة مع رسالتك في الشات، والمساعد يقراها.',
+    target: 'chat_photos',
+    location: TourRouteLocation(chatPath),
+    release: 13,
+    audience: 'lifter',
+  ),
   FeatureEntry(
     id: 'chat_one_word_changes',
     titleEn: 'Change your program with one word',
