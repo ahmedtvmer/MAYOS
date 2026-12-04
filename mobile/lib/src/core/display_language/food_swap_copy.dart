@@ -18,6 +18,10 @@ class FoodSwapCopy extends MealSetupCopy {
   String get nextStaples =>
       isArabic ? 'الأطعمة الأساسية التالية' : 'Next Staple foods';
   String get searchResults => isArabic ? 'نتائج البحث' : 'Search results';
+  /// Staples listed under search results (#974); [part] is the shown part label.
+  String otherStaples(String part) => part.isEmpty
+      ? (isArabic ? 'أطعمة أساسية أخرى' : 'Other Staple foods')
+      : (isArabic ? '$part أخرى من أطعمتك الأساسية' : 'Other ${part.toLowerCase()} from your Staples');
   String get searchHint =>
       isArabic ? 'أو ابحث عن طعام آخر' : 'Or search for another food';
   String get noStaples => isArabic
