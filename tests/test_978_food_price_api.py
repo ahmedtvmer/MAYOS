@@ -3,6 +3,7 @@
 from datetime import date
 
 from tests.test_meals_api import meals_api  # noqa: F401 - fixture used by name
+from tests.test_nutrition_api import api  # noqa: F401 - meals_api depends on it
 
 TODAY = date.today().isoformat()
 PRICES = [

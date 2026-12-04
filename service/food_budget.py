@@ -129,8 +129,16 @@ def _variant_cost(
 # --- the weekly cost -----------------------------------------------------------
 
 
-def _active_payload(ledger: Any) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+def _active_plan(ledger: Any) -> dict[str, Any] | None:
+    """The active plan as a dict; the ledger returns a ``sqlite3.Row``."""
     active = ledger.get_active_nutrition_plan()
+    if active is None:
+        return None
+    return active if isinstance(active, dict) else dict(active)
+
+
+def _active_payload(ledger: Any) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    active = _active_plan(ledger)
     if active is None or active.get("author") != "Player":
         return None, None
     payload = json.loads(active["meals_json"]) if active.get("meals_json") else None
@@ -346,7 +354,7 @@ def apply_budget(ledger: Any, store: Any, plan_id: Any, weekly_budget: float | N
     if str(preview["plan_id"]) != str(plan_id):
         return {"state": "stale"}
     with ledger.ledger_transaction(immediate=True):
-        active = ledger.get_active_nutrition_plan()
+        active = _active_plan(ledger)
         if active is None or str(active["id"]) != str(plan_id):
             return {"state": "stale"}
         version_id = _save_player_meals(ledger, active, preview["payload"])
