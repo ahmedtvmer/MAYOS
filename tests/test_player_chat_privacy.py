@@ -4600,5 +4600,11 @@ def test_player_nutrition_tool_reports_under_18_as_unavailable(api, monkeypatch)
         assert response.status_code == 200
     tool_result = next(message.content for call in model.calls for message in call["messages"]
                        if getattr(message, "type", "") == "tool")
-    assert json.loads(tool_result) == {"status": "under_18", "targets": None}
+    # Supplements are recorded context in every state, with the standing rule
+    # that the assistant never suggests a dose or a new supplement (#975).
+    assert json.loads(tool_result) == {
+        "status": "under_18", "targets": None,
+        "supplements": [],
+        "supplements_note": "Recorded by the Player. Never suggest a dose or a new supplement.",
+    }
     assert "under-18 Players" in _done_content(body)
