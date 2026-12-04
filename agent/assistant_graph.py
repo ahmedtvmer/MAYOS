@@ -234,6 +234,7 @@ IntentType = Literal[
     "coach_controlled",
     "change_help",
     "nutrition_rebuild",
+    "nutrition_budget",
 ]
 
 # Tier-0a: unconditional acute-trauma signals (fail-closed; no fatigue bypass).
@@ -4398,6 +4399,16 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         nutrition_answer = _pending_nutrition_rebuild_route(query, messages, ledger)
         if nutrition_answer is not None:
             return nutrition_answer
+        budget_answer = _pending_nutrition_budget_route(query, messages, ledger)
+        if budget_answer is not None:
+            return budget_answer
+
+    budget_request = _is_nutrition_budget_request(query)
+    if budget_request:
+        return {
+            "intent": "nutrition_budget",
+            "intent_metadata": {"weekly_budget": _budget_amount(query)},
+        }
 
     if _is_nutrition_rebuild_request(query):
         return {"intent": "nutrition_rebuild", "intent_metadata": {}}
@@ -7488,6 +7499,273 @@ def nutrition_rebuild_node(state: AssistantState, config: dict[str, Any] | None 
     return _response(offer_text)
 
 
+# Nutrition budget: a cheaper plan with the same macros, computed by code (#978).
+# Deterministic like the rebuild: a budget request never reaches the model,
+# and nothing changes before the Player answers the offer.
+_RE_BUDGET_CHEAPER_EN = re.compile(
+    r"\b(?:make|do)\s+it\s+cheaper\b"
+    r"|\bcheapest\s+(?:plan|foods?|options?|version)\b"
+    r"|\bcheaper\s+(?:plan|foods?|food|groceries|grocery\s*list|menu|alternatives?|options?)\b"
+    r"|\b(?:cut|reduce|lower|trim)\s+(?:my\s+|the\s+|our\s+)?(?:food\s+|grocery\s+)?"
+    r"(?:cost|costs|spending|bill|budget|expenses?)\b"
+    r"|\bsave\s+(?:some\s+|more\s+)?(?:money|cash)\s+on\s+(?:food|groceries|my\s+plan|the\s+plan)\b",
+    re.IGNORECASE,
+)
+_RE_BUDGET_CHEAPER_FRANCO = re.compile(
+    r"\b(?:arkha[sp]|arkhes|awfr|afrly|wfr|wfry|khaliha\s+arkhas|nazzel\s+el\s+taklfa)\b",
+    re.IGNORECASE,
+)
+_RE_BUDGET_CHEAPER_AR = re.compile(
+    r"(?:^|\s)(?:ارخص|رخصها|رخيصه|رخيص)\b"
+    r"|(?:^|\s)(?:وفر|وفرلي|قلل|نزل|خفف|خليها)\S*\s+(?:\S+\s+){0,2}"
+    r"(?:التكلفه|المصاريف|الاكلاف|الحوايج|الاكل|الاكلات|الخطه|الجروسريز)?"
+    r"|(?:^|\s)(?:ميزانيه|ميزانيتي|التكلفه)\b"
+)
+_RE_BUDGET_AMOUNT = re.compile(
+    r"(?:ميزانيه|ميزانيتي|التكلفه|budget|spend(?:ing)?)[^0-9]{0,15}(\d{2,6})"
+    r"|(\d{2,6})\s*(?:جنيه|egp|le\b|pounds?)",
+    re.IGNORECASE,
+)
+_RE_BUDGET_BLOCK_EN = re.compile(
+    r"\b(?:don'?t|do\s+not|never|no\s+need\s+to|not)\s+(?:\w+\s+){0,2}"
+    r"(?:make|do|need|want|cut|reduce|lower|trim|save|spend)\b"
+    r"|^\s*(?:how|what|why|when|which|is|are|does|do|did|was)\b",
+    re.IGNORECASE,
+)
+
+
+def _budget_amount(query: str) -> float | None:
+    """The weekly budget the Player named, in EGP; ``None`` when there is none."""
+    match = _RE_BUDGET_AMOUNT.search(_normalize_nutrition_query(query))
+    if match is None:
+        return None
+    value = int(next(group for group in match.groups() if group))
+    return float(value) if 50 <= value <= 500_000 else None
+
+
+def _is_nutrition_budget_request(query: str) -> bool:
+    """A cheaper-plan or budget request, in code (#978). Questions about cost,
+    negations and "may I" forms follow the rebuild request's rules."""
+    text = _normalize_nutrition_query(query)
+    if not text:
+        return False
+    asks = "?" in text or "؟" in text
+    cheaper = (
+        _RE_BUDGET_CHEAPER_EN.search(text)
+        or _RE_BUDGET_CHEAPER_FRANCO.search(text)
+        or _RE_BUDGET_CHEAPER_AR.search(text)
+    )
+    amount = _budget_amount(query)
+    if not cheaper and amount is None:
+        return False
+    if _RE_BUDGET_BLOCK_EN.search(text) or _RE_NUTRITION_BLOCK_AR.search(text):
+        return False
+    return not asks or bool(_RE_EN_REQUEST_QUESTION.search(text) or _RE_AR_REQUEST_QUESTION.search(text))
+
+
+def _pending_nutrition_budget_route(
+    query: str, messages: Sequence[BaseMessage], ledger: Any
+) -> dict[str, Any] | None:
+    pending = ledger.get_pending_nutrition_budget()
+    if pending is None:
+        return None
+    latest_assistant = next(
+        (_get_message_text(item) for item in reversed(messages[:-1]) if isinstance(item, AIMessage)), ""
+    )
+    answer = _program_rebuild_answer(query)
+    if answer is not None and latest_assistant.strip() == str(pending.get("offer_text") or "").strip():
+        if answer == "yes":
+            return {
+                "intent": "nutrition_budget",
+                "intent_metadata": {
+                    "confirmed": True,
+                    "plan_id": pending.get("plan_id"),
+                    "language": pending.get("language"),
+                    "weekly_budget": pending.get("weekly_budget"),
+                },
+            }
+        ledger.clear_pending_nutrition_budget()
+        return {"intent": "telemetry_intercept", "intent_metadata": {
+            "response_content": _NUTRITION_BUDGET_TEXT["cancelled"][_language_index(pending.get("language"))],
+        }}
+    ledger.clear_pending_nutrition_budget()
+    return None
+
+
+_NUTRITION_BUDGET_TEXT = {
+    "coach": (
+        "Your Coach controls your Nutrition plan, so I can't change it. Ask your Coach to change it.",
+        "الكوتش بتاعك هو اللي ماسك خطة الأكل، فمقدرش أغيّرها. اطلب منه يغيرها.",
+    ),
+    "no_plan": (
+        "You don't have a Nutrition plan yet. Set it up in Nutrition first.",
+        "لسه معندكش خطة أكل. جهّزها الأول من صفحة التغذية.",
+    ),
+    "meals": (
+        "Planned meals are off right now, so there's nothing to make cheaper. "
+        "Turn planned meals on in Nutrition first.",
+        "الوجبات المخططة مقفولة دلوقتي، فمفيش حاجة أقدر أرخصها. شغّلها الأول من صفحة التغذية.",
+    ),
+    "no_prices": (
+        "I don't have prices for the foods in your plan yet, so I can't compute a weekly cost. "
+        "Set your own food prices in Nutrition, or ask me again once the MAYOS price list is live.",
+        "لسه معنديش أسعار لأكلات خطتك، فمش هقدر أحسب تكلفة الأسبوع. "
+        "حدد أسعارك بنفسك من صفحة التغذية، أو اسألني تاني لما قايمة أسعار MAYOS تتشغل.",
+    ),
+    "unchanged": (
+        "With the prices I have, your plan is already the cheapest I can build "
+        "while keeping your calories and macros.",
+        "بالأسعار اللي عندي، خطتك أرخص حاجة أقدر أعملها مع الحفاظ على سعراتك وماكروزك.",
+    ),
+    "stale": (
+        "Your Nutrition plan changed after I showed that cheaper plan, so nothing changed. "
+        "Ask again to see a new one.",
+        "خطة الأكل اتغيرت بعد ما وريتك الخطة الأرخص، فمفيش حاجة اتغيرت. اطلبها تاني عشان أوريك واحدة جديدة.",
+    ),
+    "cancelled": (
+        "Okay, I cancelled the cheaper plan. Nothing changed.",
+        "تمام، ألغيت خطة الأكل الأرخص. مفيش حاجة اتغيرت.",
+    ),
+}
+
+_BUDGET_SLOT_NAMES = {
+    "en": {
+        "breakfast": "breakfast", "morning_snack": "the morning snack", "lunch": "lunch",
+        "afternoon_snack": "the afternoon snack", "dinner": "dinner",
+    },
+    "ar": {
+        "breakfast": "الفطار", "morning_snack": "سناك الصبح", "lunch": "الغدا",
+        "afternoon_snack": "سناك العصر", "dinner": "العشا",
+    },
+}
+_BUDGET_PART_NAMES = {
+    "en": {"protein": "protein", "carb": "carb", "vegetable_fat": "vegetable or fat"},
+    "ar": {"protein": "البروتين", "carb": "النشويات", "vegetable_fat": "الخضار أو الدهون"},
+}
+_BUDGET_DAY_NAMES = {
+    "en": {"training_day": "Training days", "rest_day": "Rest days"},
+    "ar": {"training_day": "أيام التمرين", "rest_day": "أيام الراحة"},
+}
+
+
+def _egp(value: Any) -> str:
+    return f"{round(float(value or 0)):,}"
+
+
+def _nutrition_budget_state_text(state_name: str, language: str) -> str:
+    if state_name == "no_plan":
+        return _NUTRITION_BUDGET_TEXT["no_plan"][_language_index(language)]
+    return _NUTRITION_BUDGET_TEXT.get(
+        state_name, _NUTRITION_BUDGET_TEXT["unchanged"]
+    )[_language_index(language)]
+
+
+def _nutrition_budget_preview_text(preview: dict[str, Any], language: str) -> str:
+    arabic = language == "ar"
+    slots = _BUDGET_SLOT_NAMES["ar" if arabic else "en"]
+    parts = _BUDGET_PART_NAMES["ar" if arabic else "en"]
+    days = _BUDGET_DAY_NAMES["ar" if arabic else "en"]
+    lines = []
+    for swap in preview["swaps"]:
+        day = days.get(swap["day_type"], swap["day_type"])
+        slot = slots.get(swap["slot"], swap["slot"])
+        part = parts.get(swap["role"], swap["role"])
+        note = swap["price_note"] + (" (may be out of date)" if swap.get("stale") else "") \
+            if not arabic else \
+            swap["price_note"].replace("MAYOS list", "قايمة MAYOS") + \
+            (" (ممكن تكون قديمة)" if swap.get("stale") else "")
+        replaces = swap.get("replaces_name") or ""
+        if arabic:
+            lines.append(
+                f"• {day} — {slot} ({part}): بدّل «{replaces}» بـ «{swap['food_name']}» ({note})"
+            )
+        else:
+            lines.append(
+                f"- {day}, {slot} ({part}): {replaces} → {swap['food_name']} ({note})"
+            )
+    body = "\n".join(lines)
+    before, after = _egp(preview["before"]["weekly"]), _egp(preview["after"]["weekly"])
+    saving = _egp(preview["saving"])
+    if arabic:
+        text = (
+            f"دي الخطة الأرخص — نفس السعرات والماكروز ضمن نفس النطاق:\n{body}\n\n"
+            f"تكلفة الأكل في الأسبوع: من {before} لـ {after} جنيه (توفر {saving} جنيه في الأسبوع)."
+        )
+        confirm = "رد بـ «أيوه» عشان أطبّقها، أو «لا» عشان ألغيها."
+    else:
+        text = (
+            "Here's the cheaper plan — same calories and macros within the same tolerances:\n"
+            f"{body}\n\n"
+            f"Weekly food cost: {before} → {after} EGP (you save {saving} EGP a week)."
+        )
+        confirm = "Reply yes to apply it, or no to cancel."
+    notes = []
+    if preview.get("budget") is not None:
+        over = preview.get("budget_note")
+        if isinstance(over, (int, float)) and over > 0:
+            notes.append(
+                f"لازمها أرخص من كده — أقرب حاجة أقدر أعملها لسه فاضلة {over:.0f} جنيه على ميزانيتك."
+                if arabic else
+                f"It's still {over:.0f} EGP over your {preview['budget']:.0f} EGP budget — "
+                "that's the closest your macros allow."
+            )
+        else:
+            notes.append(
+                "دي جوه ميزانيتك." if arabic else f"It's within your {preview['budget']:.0f} EGP budget."
+            )
+    if preview.get("unpriced"):
+        names = "، ".join(preview["unpriced"][:4])
+        notes.append(
+            f"مفيش سعر لسه لـ: {names} — مش محسوبة في التكلفة."
+            if arabic else
+            f"No price yet for: {names} — their cost isn't counted."
+        )
+    if notes:
+        text += "\n\n" + "\n".join(notes)
+    return f"{text}\n\n{confirm}"
+
+
+def _nutrition_budget_applied_text(result: dict[str, Any], language: str) -> str:
+    weekly, saving = _egp(result["weekly"]), _egp(result["saving"])
+    if language == "ar":
+        return f"خطة الأكل الأرخص اتطبقت. تكلفة الأسبوع بقت {weekly} جنيه — بتوفر {saving} جنيه في الأسبوع."
+    return (
+        f"Applied the cheaper plan. Your weekly food cost is now {weekly} EGP — "
+        f"saving {saving} EGP a week."
+    )
+
+
+def nutrition_budget_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Previews the cheaper plan, or saves it after yes (#978). Nothing is
+    computed by the model: prices, swaps, tolerances and costs are all code."""
+    ledger, store = _graph_context(config)
+    metadata = state.get("intent_metadata") or {}
+    query = _get_message_text(state["messages"][-1]) if state.get("messages") else ""
+    language = metadata.get("language") or resolve_reply_language(query, state.get("display_language", "en"))
+    from service import food_budget
+
+    if nutrition_service.coach_holds_nutrition_authority(store, ledger, state.get("player_account_id")):
+        ledger.clear_pending_nutrition_budget()
+        return _response(_NUTRITION_BUDGET_TEXT["coach"][_language_index(language)])
+    if metadata.get("confirmed"):
+        ledger.clear_pending_nutrition_budget()
+        result = food_budget.apply_budget(
+            ledger, store, metadata.get("plan_id"), metadata.get("weekly_budget")
+        )
+        if result["state"] == "applied":
+            return {**_response(_nutrition_budget_applied_text(result, language)), "nutrition_updated": True}
+        return _response(_nutrition_budget_state_text(result["state"], language))
+    preview = food_budget.budget_preview(ledger, store, metadata.get("weekly_budget"))
+    if preview["state"] != "ready":
+        return _response(_nutrition_budget_state_text(preview["state"], language))
+    offer_text = finalize_coach_output(_nutrition_budget_preview_text(preview, language))
+    ledger.set_pending_nutrition_budget(
+        {"plan_id": preview["plan_id"], "language": language, "weekly_budget": preview.get("budget")},
+        offer_text,
+    )
+    return _response(offer_text)
+
+
 def deload_choice_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     ledger, store = _graph_context(config)
     choice = (state.get("intent_metadata") or {}).get("choice")
@@ -8484,6 +8762,7 @@ builder.add_node("composite_intent", _safe_node(composite_intent_node))
 builder.add_node("coach_controlled", _safe_node(coach_controlled_node))
 builder.add_node("change_help", _safe_node(change_help_node))
 builder.add_node("nutrition_rebuild", _safe_node(nutrition_rebuild_node))
+builder.add_node("nutrition_budget", _safe_node(nutrition_budget_node))
 builder.add_node("generation", _safe_node(generation_node))
 
 builder.set_entry_point("hydrate_context")
@@ -8515,6 +8794,7 @@ builder.add_conditional_edges(
         "coach_controlled": "coach_controlled",
         "change_help": "change_help",
         "nutrition_rebuild": "nutrition_rebuild",
+        "nutrition_budget": "nutrition_budget",
         "coaching_qa": "generation",
     },
 )
@@ -8525,7 +8805,7 @@ for node in [
     "catalog_search", "injury_area_clarification", "injury_status_update",
     "injury_physician_followup", "exercise_clearance_update", "exercise_clearance_disambiguation",
     "assistant_preference_delete_confirmed",
-    "composite_intent", "coach_controlled", "change_help", "nutrition_rebuild", "generation",
+    "composite_intent", "coach_controlled", "change_help", "nutrition_rebuild", "nutrition_budget", "generation",
 ]:
     builder.add_edge(node, END)
 
@@ -8727,6 +9007,7 @@ def stream_assistant_turn(
             "coach_controlled": coach_controlled_node,
             "change_help": change_help_node,
             "nutrition_rebuild": nutrition_rebuild_node,
+            "nutrition_budget": nutrition_budget_node,
         }
         if intent == "exercise_history":
             result = exercise_history_node(state, config)
