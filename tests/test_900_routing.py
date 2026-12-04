@@ -2,7 +2,10 @@
 
 V4.1 Flash sent these to the library search and to workout history, which
 answered "no session logged yet". Code now keeps them on the coaching route,
-whatever the classifier says. No test calls a model.
+whatever the classifier says. Also the tuning-round routing rules: a bare
+frequency imperative ("make it 4 days") reaches the rebuild preview, and a
+verbless "X to Y" is a swap only when the source is on the program and the
+target names library rows. No test calls a model.
 """
 
 import pytest
@@ -62,3 +65,56 @@ def test_a_split_mention_without_a_request_stays_a_question(program_store, monke
     route = _route(program_store, message, monkeypatch)
 
     assert route["intent"] != "program_mutation"
+
+
+@pytest.mark.parametrize("message", [
+    "make it 4 days",
+    "make it 4 days a week",
+    "turn it into 5 days",
+    "set it 3 x a week",
+])
+def test_a_bare_frequency_imperative_reaches_the_rebuild_preview(program_store, monkeypatch, message):
+    route = _route(program_store, message, monkeypatch)
+
+    assert route["intent"] == "program_mutation"
+    assert route["intent_metadata"].get("loose_request") is True
+    assert route["intent_metadata"].get("target_frequency") is not None
+
+
+@pytest.mark.parametrize("message", [
+    "make it heavier",
+    "should I make it 4 days?",
+    "don't make it 4 days",
+])
+def test_other_make_it_messages_stay_questions(program_store, monkeypatch, message):
+    route = _route(program_store, message, monkeypatch)
+
+    assert route["intent"] != "program_mutation"
+
+
+def test_a_verbless_swap_with_a_unique_target_is_a_direct_swap(program_store, monkeypatch):
+    route = _route(program_store, "barbell squat to incline dumbbell press", monkeypatch)
+
+    assert route["intent"] == "exercise_substitution"
+    assert route["intent_metadata"]["mode"] == "direct_swap"
+    assert route["intent_metadata"]["target_exercise"] == "Incline Dumbbell Press"
+
+
+def test_a_verbless_swap_with_a_family_target_becomes_an_offer(program_store, monkeypatch):
+    route = _route(program_store, "barbell squat to incline press", monkeypatch)
+
+    assert route["intent"] == "exercise_substitution"
+    assert route["intent_metadata"]["mode"] == "verbless_offer"
+    offer = route["intent_metadata"]["verbless_offer"]
+    assert offer["source_exercise"] == "barbell squat"
+    assert offer["target_exercise"]
+
+
+@pytest.mark.parametrize("message", [
+    "i like to go to failure on squats",
+    "what to eat after training",
+])
+def test_plain_to_sentences_stay_out_of_the_swap_route(program_store, monkeypatch, message):
+    route = _route(program_store, message, monkeypatch)
+
+    assert route["intent"] != "exercise_substitution"
