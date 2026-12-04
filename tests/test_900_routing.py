@@ -40,3 +40,25 @@ def test_a_swap_command_next_to_a_negation_still_counts(message):
 ])
 def test_plain_change_requests_are_not_hands_off(message):
     assert not assistant_graph._is_hands_off_request(message)
+
+
+@pytest.mark.parametrize("message", [
+    "i want full body 3 times a week",
+    "give me upper lower 4x a week",
+    "let's do ppl 6 days",
+])
+def test_a_wanted_split_with_a_frequency_reaches_the_rebuild_preview(program_store, monkeypatch, message):
+    route = _route(program_store, message, monkeypatch)
+
+    assert route["intent"] == "program_mutation"
+    assert route["intent_metadata"].get("loose_request") is True
+
+
+@pytest.mark.parametrize("message", [
+    "i want a full body workout today",
+    "is full body 3 times a week good for beginners?",
+])
+def test_a_split_mention_without_a_request_stays_a_question(program_store, monkeypatch, message):
+    route = _route(program_store, message, monkeypatch)
+
+    assert route["intent"] != "program_mutation"

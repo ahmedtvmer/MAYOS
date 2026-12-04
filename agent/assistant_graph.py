@@ -400,6 +400,11 @@ RE_ARABIC_SWAP_REQUEST = re.compile(
 RE_ARABIC_REMOVE_AND_PUT = re.compile(
     r"(?<![؀-ۿ])[اأ]?شيل(?:لي)?\s+\S.*?\s+و\s*[اأ]?حط(?:لي)?\s+\S"
 )
+#: «لات بول داون يبقى بول اب»: X becomes Y is a swap when the classifier sees
+#: one; the usual checks still need X on the program and Y in the library (#900).
+RE_ARABIC_BECOMES = re.compile(
+    r"^\s*\S.*?\s+(?:[يت]بق[ىي]|خليه|خليها)\s+\S"
+)
 RE_ARABIC_NAMED_SWAP = re.compile(
     r"^\s*" + ARABIC_SWAP_LEAD_IN + r"(?:(?:من\s+فضلك|لو\s+سمحت)\s+)?"
     r"(?:(?:عايز|عاوز|عايزة|عاوزة|محتاج|محتاجة)\s+)?"
@@ -836,7 +841,7 @@ ARABIC_ROUTER_PROMPT = (
     "these proposals against the player's Training program and Exercise library. Use "
     "exercise_substitution only when the player explicitly asks to replace or swap an "
     "exercise and names the replacement, such as بدّل/غيّر/استبدل X بـ Y, "
-    "شيل X وحط Y (remove X and put Y), or 'swap X for Y'. A question about what a "
+    "شيل X وحط Y (remove X and put Y), X يبقى Y (X becomes Y), or 'swap X for Y'. A question about what a "
     "program day contains, such as يوم البوش فيه إيه, is coaching_qa, not exercise_history.Asking for a suggestion, an alternative, advice, or what to do "
     "instead (including اقترح, بديل, إيه البديل, 'suggest', 'alternative', and "
     "'what can I do instead') is coaching_qa, even when an exercise feels uncomfortable. "
@@ -1723,6 +1728,39 @@ _RE_WANTED_SPLIT_REQUEST = re.compile(
     r"(?:(?:[a-z][a-z\s/×x-]{0,30})?split(?!\s+squat)|\d+\s+days?)\b",
     re.IGNORECASE,
 )
+# #900: "i want full body 3 times a week" names a split and a weekly frequency
+# without the word "split". Both are required, so "i want a full body workout
+# today" stays a question. It only reaches the rebuild preview.
+_RE_WANTS = re.compile(
+    r"\b(?:i\s+(?:want|need|would\s+like|wanna)|i'?d\s+like|give\s+me|let'?s\s+do|switch\s+me\s+to|put\s+me\s+on)\b",
+    re.IGNORECASE,
+)
+_RE_NAMED_SPLIT = re.compile(
+    r"\b(?:full[\s-]?body|upper[\s/-]*(?:and\s+)?lower|ppl|push[\s/-]*pull[\s/-]*legs?|bro\s+split|arnold)\b",
+    re.IGNORECASE,
+)
+_RE_WEEKLY_TIMES = re.compile(
+    r"\b(\d+|one|two|three|four|five|six)\s*(?:x|times?)\s*(?:a|per|every)\s+week\b", re.IGNORECASE,
+)
+_WEEKLY_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+
+
+def _weekly_times(query: str) -> int | None:
+    match = _RE_WEEKLY_TIMES.search(query)
+    if match is None:
+        return None
+    value = match.group(1).lower()
+    return int(value) if value.isdigit() else _WEEKLY_WORDS[value]
+
+
+def _wanted_named_split_with_frequency(query: str) -> bool:
+    return bool(
+        _RE_WANTS.search(query)
+        and _RE_NAMED_SPLIT.search(query)
+        and (_weekly_times(query) is not None or _extract_frequency(query) is not None)
+    )
+
+
 # A body-part day composition ("a chest and back day") names a structure.
 _MUSCLE_DAY_WORD = r"chest|back|shoulders?|arms?|legs?|push|pull|upper|lower|glutes?|quads?|core"
 _RE_BODY_DAY_STRUCTURE = re.compile(
@@ -1770,6 +1808,7 @@ def _is_program_change_request(query: str) -> bool:
         or RE_SINGLE_SWAP.search(query)
         or _RE_PROGRAM_DIRECTIVE_REQUEST.search(query)
         or _RE_WANTED_SPLIT_REQUEST.search(query)
+        or _wanted_named_split_with_frequency(query)
     )
 
 
@@ -3163,6 +3202,7 @@ def _classify_arabic_swap(
         RE_EXPLICIT_SWAP.search(query)
         or RE_ARABIC_SWAP_REQUEST.search(normalized)
         or RE_ARABIC_REMOVE_AND_PUT.search(normalized)
+        or RE_ARABIC_BECOMES.search(normalized)
     ):
         return {"intent": "coaching_qa", "intent_metadata": {}}
     metadata = _validated_arabic_swap(program, store, classification) if store is not None else None
@@ -6319,9 +6359,10 @@ def _loose_program_change_route(query: str) -> dict[str, Any] | None:
         RE_PROGRAM_MUTATION.search(query)
         or _RE_PROGRAM_DIRECTIVE_REQUEST.search(query)
         or _RE_WANTED_SPLIT_REQUEST.search(query)
+        or _wanted_named_split_with_frequency(query)
     ):
         return None
-    frequency = _extract_frequency(query)
+    frequency = _extract_frequency(query) or _weekly_times(query)
     if match_split_keyword(query) is None and frequency is None:
         return None
     return {

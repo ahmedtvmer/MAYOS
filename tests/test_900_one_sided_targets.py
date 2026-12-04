@@ -100,3 +100,17 @@ def test_remove_and_put_is_a_swap(leg_store, monkeypatch, message):
 ])
 def test_one_sided_names(name, one_sided):
     assert bool(RE_ONE_SIDED.search(name)) is one_sided
+
+
+def test_x_becomes_y_is_a_swap(leg_store, monkeypatch):
+    # «لات بول داون يبقى بول اب» was answered as off-topic.
+    _scripted(monkeypatch, [{
+        "intent": "exercise_substitution",
+        "source_exercise": "Leg Extension (Machine)",
+        "target_exercise": "Leg Press (Smith Machine)",
+    }])
+
+    route = router_node(_turn("الليج اكستنشن يبقى سميث ليج برس"), _config(leg_store))
+
+    assert route["intent"] == "exercise_substitution"
+    assert route["intent_metadata"]["target_exercise"] == "Leg Press (Smith Machine)"
