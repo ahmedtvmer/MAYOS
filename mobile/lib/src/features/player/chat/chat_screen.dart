@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../../core/api_client.dart';
 import '../../../core/refetch_on_reconnect.dart';
@@ -30,6 +31,9 @@ import '../../../providers.dart';
 import '../assignment/program_request_dialog.dart';
 import '../auth/auth_controller.dart';
 import '../tour/tour_targets.dart';
+import '../workout/workout_share_card.dart'
+    show WorkoutImagePicker, workoutImagePickerProvider;
+import 'chat_photo.dart';
 
 /// Hosted player-assistant chat (#37, ADR 016/036).
 ///
@@ -226,7 +230,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   String? _sendError;
   FailureMessage? _sendFailure;
   String? _failedContent;
+  // Photos of the failed turn, kept so Retry re-sends them (#901).
+  List<ChatPhoto>? _failedPhotos;
   bool _retryAddsBubble = true;
+  // Photos staged above the composer, ready to send with the next message.
+  List<ChatPhoto> _pendingPhotos = const <ChatPhoto>[];
+  // `GET /chat/capabilities` is best-effort: photos start off and turn on
+  // only after a successful fetch (#901).
+  ChatCapabilities _photoCapabilities = const ChatCapabilities.off();
   final Set<String> _resolvedProgramEditPreviews = <String>{};
   final Set<String> _revealedReported = <String>{};
   late StateController<bool> _playerChatStreaming;
@@ -312,6 +323,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       _loadingHistory = true;
       _historyFailure = null;
     });
+    // Fetched next to the history load whenever the screen opens or reloads
+    // (#901); never throws and never shows an error.
+    unawaited(api.chatCapabilities().then((ChatCapabilities capabilities) {
+      _setStateIfMounted(() => _photoCapabilities = capabilities);
+    }));
     try {
       final List<ChatMessage> fresh = await api.chatHistory();
       await store.writeHistory(accountId, fresh);
@@ -358,35 +374,44 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
 
   Future<void> _send() async {
     final String content = _controller.text.trim();
-    if (content.isEmpty || _sending || !_disclosureAccepted || _offline) {
+    if (_sending || !_disclosureAccepted || _offline) {
       return;
     }
+    if (content.isEmpty && _pendingPhotos.isEmpty) {
+      return;
+    }
+    final List<ChatPhoto> photos = List<ChatPhoto>.of(_pendingPhotos);
     _controller.clear();
     _retryAddsBubble = true;
-    await _sendContent(content);
+    await _sendContent(content, photos: photos);
   }
 
   Future<void> _retry() async {
     final String? content = _failedContent;
     if (content == null || _sending) return;
-    await _sendContent(content);
+    await _sendContent(content, photos: _failedPhotos ?? const <ChatPhoto>[]);
   }
 
-  /// Sends [content]. A fresh send shows the user's message immediately as a
-  /// local bubble; a retry does not (the failed attempt's user message was
-  /// reloaded from the server, so it must not appear twice).
-  Future<void> _sendContent(String content) async {
+  /// Sends [content] with [photos]. A fresh send shows the user's message
+  /// immediately as a local bubble; a retry does not (the failed attempt's
+  /// user message was reloaded from the server, so it must not appear twice).
+  Future<void> _sendContent(
+    String content, {
+    List<ChatPhoto> photos = const <ChatPhoto>[],
+  }) async {
     final String? accountId = _accountId;
     if (accountId == null) return;
     ref.read(playerChatStreamingProvider.notifier).state = true;
     final String assistantMessageId =
         'local-assistant-${DateTime.now().microsecondsSinceEpoch}';
     final bool addUserBubble = _retryAddsBubble;
+    final List<ChatPhoto> sentPhotos = List<ChatPhoto>.of(photos);
     _setStateIfMounted(() {
       _sending = true;
       _sendError = null;
       _sendFailure = null;
       _failedContent = null;
+      _failedPhotos = null;
       _streamingText = '';
       _streamingMessageId = assistantMessageId;
       _toolStatus = null;
@@ -397,6 +422,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
             id: 'local-user-${DateTime.now().microsecondsSinceEpoch}',
             role: 'user',
             content: content,
+            photoCount: sentPhotos.length,
+            // The bytes ride the local bubble this session; a reloaded
+            // history shows placeholder chips per photoCount instead.
+            photos: sentPhotos.isEmpty ? null : sentPhotos,
           ),
         ];
       }
@@ -404,10 +433,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
 
     String buffer = '';
     bool finished = false;
+    // The pending thumbnails clear once the send has demonstrably started
+    // producing frames; a turn that never starts keeps them staged (#901).
+    bool pendingPhotosCleared = sentPhotos.isEmpty;
     try {
-      await for (final ChatStreamEvent event
-          in ref.read(apiClientProvider).streamChatMessage(content)) {
+      await for (final ChatStreamEvent event in ref
+          .read(apiClientProvider)
+          .streamChatMessage(content, photos: sentPhotos)) {
         if (_disposed) return;
+        if (!pendingPhotosCleared) {
+          pendingPhotosCleared = true;
+          _setStateIfMounted(() => _pendingPhotos = const <ChatPhoto>[]);
+        }
         switch (event) {
           case ChatToken(:final String token):
             buffer += token;
@@ -433,7 +470,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               _refreshAllowanceAfterIncompleteTurn();
               final String message =
                   MayosCopy(ref.read(displayLanguageProvider)).aiAnswerTruncated;
-              await _failTurn(content, message);
+              await _failTurn(content, message, photos: sentPhotos);
               return;
             }
             if (lifterAllowance != null) {
@@ -497,6 +534,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               MayosCopy(ref.read(displayLanguageProvider))
                   .failureMessage(failure),
               failure: failure,
+              photos: sentPhotos,
             );
             return;
         }
@@ -515,6 +553,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         MayosCopy(ref.read(displayLanguageProvider)).failureMessage(failure),
         offline: offline,
         failure: failure,
+        photos: sentPhotos,
       );
       return;
     } on Object {
@@ -527,6 +566,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         content,
         MayosCopy(ref.read(displayLanguageProvider)).failureMessage(failure),
         failure: failure,
+        photos: sentPhotos,
       );
       return;
     }
@@ -539,15 +579,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         content,
         MayosCopy(ref.read(displayLanguageProvider)).failureMessage(failure),
         failure: failure,
+        photos: sentPhotos,
       );
     }
   }
 
   /// Records a failed turn: shows the error, reloads the server history so the
   /// persisted (unanswered) user message appears exactly once, and arms Retry.
-  /// A retry re-sends the same content without adding another local bubble.
+  /// A retry re-sends the same content and photos without adding another local
+  /// bubble (#901).
   Future<void> _failTurn(String content, String message,
-      {bool offline = false, FailureMessage? failure}) async {
+      {bool offline = false,
+      FailureMessage? failure,
+      List<ChatPhoto> photos = const <ChatPhoto>[]}) async {
     ref.read(playerChatStreamingProvider.notifier).state = false;
     _setStateIfMounted(() {
       _streamingText = null;
@@ -558,6 +602,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       _sendError = message;
       _sendFailure = failure;
       _failedContent = content;
+      _failedPhotos = photos.isEmpty ? null : List<ChatPhoto>.of(photos);
       // The reloaded server history already contains the user's message, so a
       // retry must not insert it again.
       _retryAddsBubble = false;
@@ -633,6 +678,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       _setStateIfMounted(() {
         _messages = <ChatMessage>[];
         _failedContent = null;
+        _failedPhotos = null;
+        _pendingPhotos = const <ChatPhoto>[];
         _offline = false;
       });
     } on ApiException catch (error) {
@@ -856,10 +903,70 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       role: message.role,
       child: message.role == 'assistant'
           ? _assistantReplyContent(message)
-          : FirstStrongDirection(
-              text: message.content,
-              child: Text(message.content),
-            ),
+          : _userMessageContent(message),
+    );
+  }
+
+  /// A user bubble shows the photos it was sent with as thumbnails this
+  /// session; restored history carries no bytes, so each [ChatMessage
+  /// .photoCount] renders as a placeholder chip instead (#901).
+  Widget _userMessageContent(ChatMessage message) {
+    final MayosCopy copy = _chatCopy(context);
+    final MayosThemeExtension c = MayosTheme.of(context);
+    final List<ChatPhoto>? photos = message.photos;
+    final List<Widget> rows = <Widget>[
+      if (message.content.isNotEmpty)
+        FirstStrongDirection(
+          text: message.content,
+          child: Text(message.content),
+        ),
+      if (photos != null && photos.isNotEmpty)
+        Wrap(
+          spacing: MayosSpacing.xs,
+          runSpacing: MayosSpacing.xs,
+          children: <Widget>[
+            for (final ChatPhoto photo in photos)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.memory(
+                  photo.bytes,
+                  width: 96,
+                  height: 96,
+                  fit: BoxFit.cover,
+                ),
+              ),
+          ],
+        )
+      else if (message.photoCount > 0)
+        Wrap(
+          spacing: MayosSpacing.xs,
+          runSpacing: MayosSpacing.xs,
+          children: <Widget>[
+            for (int index = 0; index < message.photoCount; index++)
+              Container(
+                key: Key('chat_photo_chip_$index'),
+                padding: const EdgeInsets.symmetric(
+                    horizontal: MayosSpacing.sm, vertical: MayosSpacing.xxs),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: c.onAccent),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Icon(Icons.photo_outlined, size: 14, color: c.onAccent),
+                    const SizedBox(width: MayosSpacing.xxs),
+                    Text(copy.chatPhoto),
+                  ],
+                ),
+              ),
+          ],
+        ),
+    ];
+    if (rows.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: rows,
     );
   }
 
@@ -1168,6 +1275,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           !message.isDebriefPointer &&
           (message.feedback != null || message.feedbackContext != null),
     );
+    final bool photoButtonEnabled = _composerEnabled &&
+        _pendingPhotos.length < _photoCapabilities.maxPhotos;
     final Widget composerRow = Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: <Widget>[
@@ -1195,6 +1304,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           ),
         ),
         const SizedBox(width: MayosSpacing.xs),
+        // The photo button exists only while the service reports photos on
+        // (#901); the tour target is absent with it, so the tour skips the
+        // step the way it skips other conditionally-registered targets.
+        if (_photoCapabilities.photos)
+          TourTarget(
+            id: 'chat_photos',
+            child: IconButton(
+              key: const Key('chat_photos_button'),
+              tooltip: copy.chatAddPhotos,
+              onPressed: photoButtonEnabled ? _chooseChatPhoto : null,
+              icon: const Icon(Icons.add_photo_alternate_outlined),
+            ),
+          ),
+        const SizedBox(width: MayosSpacing.xs),
         Semantics(
           label: copy.send,
           button: true,
@@ -1208,6 +1331,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               disabledForegroundColor: c.textDisabled,
               minimumSize: const Size(kMayosMinTapTarget, kMayosMinTapTarget),
             ),
+            // _send ignores a message with no text and no photo (#901).
             onPressed: _composerEnabled ? _send : null,
             icon: _sending
                 ? SizedBox(
@@ -1229,20 +1353,112 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       child: Padding(
         padding: const EdgeInsets.fromLTRB(MayosSpacing.sm, MayosSpacing.xxs,
             MayosSpacing.sm, MayosSpacing.xs),
-        // One TourTarget whose id switches (TourTarget unregisters the old id
-        // and registers the new one in didUpdateWidget, keeping this subtree
-        // mounted): while no rateable reply exists it carries the feedback
-        // entry's target id so Show me lands here; once a reply's vote bar
-        // exists, the bar takes the id over and the composer falls back to a
-        // stable unused id — so the composer never remounts and never loses
-        // focus or text when the first rateable reply arrives (#748).
-        child: TourTarget(
-          id: hasRateableReply
-              ? 'chat_composer'
-              : 'assistant_feedback_vote_buttons',
-          child: composerRow,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            if (_pendingPhotos.isNotEmpty)
+              _PendingPhotoStrip(
+                photos: _pendingPhotos,
+                removeLabel: copy.chatRemovePhoto,
+                onRemove: _removePendingPhoto,
+              ),
+            // One TourTarget whose id switches (TourTarget unregisters the old
+            // id and registers the new one in didUpdateWidget, keeping this
+            // subtree mounted): while no rateable reply exists it carries the
+            // feedback entry's target id so Show me lands here; once a reply's
+            // vote bar exists, the bar takes the id over and the composer
+            // falls back to a stable unused id — so the composer never
+            // remounts and never loses focus or text when the first rateable
+            // reply arrives (#748).
+            TourTarget(
+              id: hasRateableReply
+                  ? 'chat_composer'
+                  : 'assistant_feedback_vote_buttons',
+              child: composerRow,
+            ),
+          ],
         ),
       ),
+    );
+  }
+
+  /// The Camera/Gallery choice for a chat photo (#901). On web, image_picker
+  /// may fall back to the gallery when the camera is unavailable.
+  Future<void> _chooseChatPhoto() async {
+    final MayosCopy copy = _chatCopy(context);
+    final ImageSource? source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (BuildContext sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            ListTile(
+              key: const Key('chat_photo_source_camera'),
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: Text(copy.chatPhotoCamera),
+              onTap: () => Navigator.of(sheetContext).pop(ImageSource.camera),
+            ),
+            ListTile(
+              key: const Key('chat_photo_source_gallery'),
+              leading: const Icon(Icons.photo_library_outlined),
+              title: Text(copy.chatPhotoGallery),
+              onTap: () => Navigator.of(sheetContext).pop(ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+    await _pickChatPhoto(source);
+  }
+
+  /// Picks one photo, shrinks it to the chat upload limits, and stages it
+  /// above the composer. A photo that cannot be decoded or that stays over
+  /// the size limit is refused with a message; nothing is sent (#901).
+  Future<void> _pickChatPhoto(ImageSource source) async {
+    final ChatCapabilities capabilities = _photoCapabilities;
+    final WorkoutImagePicker picker = ref.read(workoutImagePickerProvider);
+    final Uint8List bytes;
+    try {
+      final XFile? picked = await picker(source);
+      if (picked == null || !mounted) return;
+      bytes = await picked.readAsBytes();
+    } on Object {
+      if (mounted) {
+        _showChatPhotoSnack(_chatCopy(context).chatPhotoUnsupported);
+      }
+      return;
+    }
+    final ChatPhotoPreparer preparer = ref.read(chatPhotoPreparerProvider);
+    final ChatPhotoPreparationResult prepared = await preparer(
+      bytes,
+      maxPhotoBytes: capabilities.maxPhotoBytes,
+    );
+    if (!mounted) return;
+    switch (prepared.status) {
+      case ChatPhotoPreparationStatus.ready:
+        _setStateIfMounted(
+          () => _pendingPhotos = <ChatPhoto>[..._pendingPhotos, prepared.photo!],
+        );
+      case ChatPhotoPreparationStatus.undecodable:
+        _showChatPhotoSnack(_chatCopy(context).chatPhotoUnsupported);
+      case ChatPhotoPreparationStatus.tooLarge:
+        _showChatPhotoSnack(_chatCopy(context).chatPhotoTooLarge);
+    }
+  }
+
+  void _removePendingPhoto(int index) {
+    _setStateIfMounted(() {
+      final List<ChatPhoto> remaining = List<ChatPhoto>.of(_pendingPhotos)
+        ..removeAt(index);
+      _pendingPhotos = remaining;
+    });
+  }
+
+  void _showChatPhotoSnack(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
     );
   }
 }
@@ -1412,6 +1628,83 @@ class _ErrorBanner extends StatelessWidget {
               onPressed: onRetry,
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// The staged photos waiting to ride the next message (#901). Each thumbnail
+/// has a remove button with a semantics label (the tooltip).
+class _PendingPhotoStrip extends StatelessWidget {
+  const _PendingPhotoStrip({
+    required this.photos,
+    required this.removeLabel,
+    required this.onRemove,
+  });
+
+  final List<ChatPhoto> photos;
+  final String removeLabel;
+  final void Function(int index) onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final MayosThemeExtension c = MayosTheme.of(context);
+    return SizedBox(
+      key: const Key('chat_pending_photos'),
+      height: 84,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.only(
+            top: MayosSpacing.xxs, bottom: MayosSpacing.xxs),
+        itemCount: photos.length,
+        separatorBuilder: (BuildContext context, int index) =>
+            const SizedBox(width: MayosSpacing.sm),
+        // The remove button's 48 px tap area stays inside the item, so it
+        // receives taps; only its 24 px circle is drawn.
+        itemBuilder: (BuildContext context, int index) => SizedBox(
+          width: 76,
+          height: 76,
+          child: Stack(
+            children: <Widget>[
+              PositionedDirectional(
+                start: 0,
+                bottom: 0,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.memory(
+                    photos[index].bytes,
+                    key: Key('chat_pending_photo_$index'),
+                    width: 64,
+                    height: 64,
+                    fit: BoxFit.cover,
+                  ),
+                ),
+              ),
+              PositionedDirectional(
+                top: 0,
+                end: 0,
+                child: IconButton(
+                  key: Key('chat_pending_photo_remove_$index'),
+                  tooltip: removeLabel,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                      minWidth: kMayosMinTapTarget,
+                      minHeight: kMayosMinTapTarget),
+                  onPressed: () => onRemove(index),
+                  icon: Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: c.surfaceElevated,
+                    ),
+                    child: Icon(Icons.close, size: 16, color: c.textPrimary),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

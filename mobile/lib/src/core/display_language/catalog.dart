@@ -54,6 +54,7 @@ class MayosCopy {
   String whatsNewRelease(int release) => switch (release) {
         1 || 4 => isArabic ? 'أكتوبر 2026' : 'October 2026',
         6 || 7 || 8 || 9 || 10 || 11 || 12 => isArabic ? 'نوفمبر 2026' : 'November 2026',
+        13 => isArabic ? 'ديسمبر 2026' : 'December 2026',
         _ => isArabic ? 'إصدار $release' : 'Release $release',
       };
   String get whatsNewProfile => whatsNewTitle;
@@ -273,6 +274,18 @@ class MayosCopy {
       isArabic ? 'المساعد يرد…' : 'Assistant is replying…';
   String get messageAssistant =>
       isArabic ? 'أرسل رسالة إلى المساعد' : 'Message your assistant';
+  // Chat photo attachments (#901).
+  String get chatAddPhotos => isArabic ? 'أضف صور' : 'Add photos';
+  String get chatPhotoCamera => isArabic ? 'الكاميرا' : 'Camera';
+  String get chatPhotoGallery => isArabic ? 'من المعرض' : 'Gallery';
+  String get chatRemovePhoto => isArabic ? 'شيل الصورة' : 'Remove photo';
+  String get chatPhoto => isArabic ? 'صورة' : 'Photo';
+  String get chatPhotoUnsupported => isArabic
+      ? 'تعذّر قراءة الصورة دي. جرّب صورة تانية.'
+      : "This photo can't be read. Try another one.";
+  String get chatPhotoTooLarge => isArabic
+      ? 'الصورة دي كبيرة أوي وماينفعش تتبعت.'
+      : 'This photo is too large to send.';
   String chatCharactersLeft(int count) => isArabic
       ? 'المتبقي: ${arabicCountPhrase(
           count,

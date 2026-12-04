@@ -400,7 +400,7 @@ void main() {
       }
       final Finder previousRelease = find.text(language == 'ar' ? 'أكتوبر 2026' : 'October 2026');
       await tester.scrollUntilVisible(previousRelease, 180,
-          scrollable: find.byType(Scrollable).first);
+          scrollable: find.byType(Scrollable).first, maxScrolls: 200);
       expect(previousRelease, findsWidgets);
       expect(find.text(language == 'ar' ? 'أرني' : 'Show me'), findsWidgets);
       expect(analytics.events.any((Map<String, Object> event) =>

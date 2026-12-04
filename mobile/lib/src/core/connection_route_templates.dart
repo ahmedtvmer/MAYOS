@@ -149,6 +149,7 @@ const Set<String> _templates = <String>{
   '/chat/preferences',
   '/chat/preferences/{id}',
   '/chat/messages',
+  '/chat/capabilities',
   '/chat/program-edit-previews/decision',
   '/checkpoint-reviews',
   '/checkpoint-reviews/{id}',

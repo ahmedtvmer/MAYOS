@@ -3687,6 +3687,23 @@ class ApiClient {
     return data;
   }
 
+  /// Whether the assistant chat accepts photos (`GET /chat/capabilities`,
+  /// #901). Best-effort: a transport failure, any refusal (including the 404
+  /// of a service older than the feature), or a malformed body is reported as
+  /// photos-off — callers must never surface an error for this call.
+  Future<ChatCapabilities> chatCapabilities() async {
+    try {
+      final response = await _send(() => _dio.get<dynamic>('/chat/capabilities'));
+      final dynamic data = response.data;
+      if (data is! Map<String, dynamic>) {
+        return const ChatCapabilities.off();
+      }
+      return ChatCapabilities.fromJson(data);
+    } on Object {
+      return const ChatCapabilities.off();
+    }
+  }
+
   /// The player's persisted assistant-chat history, oldest-first
   /// (`GET /chat/history`, ADR 016).
   Future<List<ChatMessage>> chatHistory() async {
@@ -3891,10 +3908,25 @@ class ApiClient {
   /// as an [ApiException] (network failures have a null status code) so the
   /// caller can show a needs-connection/refusal state and never treat a
   /// partial reply as finished.
-  Stream<ChatStreamEvent> streamChatMessage(String content) {
+  Stream<ChatStreamEvent> streamChatMessage(
+    String content, {
+    List<ChatPhoto> photos = const <ChatPhoto>[],
+  }) {
     return _streamSse(
       '/chat/messages',
-      <String, dynamic>{'content': content},
+      // Photo-less requests stay byte-for-byte unchanged: the `images` field
+      // is omitted entirely when there is nothing to send (#901).
+      <String, dynamic>{
+        'content': content,
+        if (photos.isNotEmpty)
+          'images': <Map<String, dynamic>>[
+            for (final ChatPhoto photo in photos)
+              <String, dynamic>{
+                'media_type': photo.mediaType,
+                'data': base64Encode(photo.bytes),
+              },
+          ],
+      },
       (Map<String, dynamic> frame) => ChatDone(
         responseContent: frame['response_content'] is String
             ? frame['response_content'] as String
