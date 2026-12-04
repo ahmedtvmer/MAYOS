@@ -12,6 +12,7 @@ from service import nutrition_alerts, meals
 from service.weight_history import player_local_date
 from svc.dependencies import account_id_of, get_db, get_ledger, get_verified_player
 from svc.schemas import (
+    FoodPriceIn,
     NutritionActivityIn,
     NutritionAdherenceIn,
     NutritionGoalSaveIn,
@@ -34,6 +35,43 @@ async def read_meals(request: Request,
     state = await asyncio.to_thread(meals.read, ledger, today)
     _apply_meal_permissions(state, ledger, assignment)
     return state
+
+
+@router.get("/weekly-cost")
+async def read_weekly_cost(player: Annotated[Any, Depends(get_verified_player)],
+                           ledger: Annotated[Any, Depends(get_ledger)],
+                           db: Annotated[Any, Depends(get_db)]):
+    """The plan's weekly food cost, computed by code (#978). Read-only."""
+    from service import food_budget
+
+    return await asyncio.to_thread(food_budget.weekly_food_cost, ledger, db)
+
+
+@router.get("/food-prices")
+async def list_food_prices(ledger: Annotated[Any, Depends(get_ledger)]):
+    """The lifter's own food prices; each overrides the MAYOS list (#978)."""
+    return {"prices": await asyncio.to_thread(ledger.list_food_price_overrides)}
+
+
+@router.put("/food-prices/{food_id}")
+async def set_food_price(body: FoodPriceIn,
+                         food_id: str,
+                         ledger: Annotated[Any, Depends(get_ledger)]):
+    try:
+        return await asyncio.to_thread(
+            ledger.upsert_food_price_override, food_id, body.price_egp, unit=body.unit
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+
+
+@router.delete("/food-prices/{food_id}")
+async def delete_food_price(food_id: str,
+                            ledger: Annotated[Any, Depends(get_ledger)]):
+    deleted = await asyncio.to_thread(ledger.delete_food_price_override, food_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="No price set for this food.")
+    return {"deleted": True}
 
 
 @router.post("/meals/enable")
