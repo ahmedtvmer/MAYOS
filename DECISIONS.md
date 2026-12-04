@@ -1025,6 +1025,7 @@ This document records the architectural, algorithmic, and heuristic decisions im
 * **Context**: The repo holds USDA data (13,576 foods) with no Arabic and no Egyptian staples. The Egyptian National Nutrition Institute tables (1985, 1996) appear only as catalog entries with no digital dataset or published licence.
 * **Rationale**: Public-domain source data avoids licensing risk; recipe-built rows make every Egyptian dish's numbers inspectable and reproducible instead of estimated; a curation file beside unchanged source rows is the pattern the exercise library already proved.
 * **Code References**: `database/food_library/builder.py`, `database/food_library/seeding.py`, `database/exercise_library/seeding.py`, `database/food_library/lookup.py`, `service/food_log.py`, `database/ledger/food_log.py`, `svc/routers/food_log.py`.
+* **Amendment (2026-12-03, #971)**: The curation file also curates recipe dishes by their `mayos:<key>` id: names, aliases, a household portion (plate, sandwich, piece), Hidden and Staple marks with limits. Nutrients stay computed from the recipe. A dish is shown as reviewed only when its recipe and its curation row are both reviewed. The owner reviewed all dishes, so Players find them by Egyptian Arabic names. Foods absent from USDA, such as halawa and labneh, are recipes of library ingredients like any other dish; both are breakfast fat Staples.
 
 ---
 

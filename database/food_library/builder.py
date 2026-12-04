@@ -176,6 +176,32 @@ def _group_recipes(recipe_rows):
         _append_recipe_ingredient(row, source)
     return recipes
 
+def _curate_recipe(row, fields):
+    """Names, aliases, portion and Staple marks for a recipe dish from the curation file (#971).
+
+    Nutrients stay computed from the recipe. The dish is shown as reviewed only
+    when both its recipe and its curation row are reviewed.
+    """
+    if not fields:
+        return
+    hidden_value = _text(fields.get("hidden")).casefold()
+    if hidden_value not in {"", "true", "false"}:
+        raise ValueError(f"Food curation row {row['id']!r} has invalid hidden value {hidden_value!r}")
+    row.update({
+        "name": _text(fields.get("display_name")) or row["name"],
+        "arabic_name": _text(fields.get("arabic_name")) or row["arabic_name"],
+        "aliases_en": _list(fields.get("aliases_en")),
+        "aliases_ar": _list(fields.get("aliases_ar")),
+        "hidden": hidden_value == "true",
+        "staple_roles": _list(fields.get("staple_roles")),
+        "reviewed": row["reviewed"] and _text(fields.get("reviewed")).casefold() == "true",
+        "portion_label": _text(fields.get("portion_label")) or None,
+        "portion_grams": _number(fields.get("portion_grams")),
+        "min_grams": fields.get("min_grams"),
+        "max_grams": fields.get("max_grams"),
+    })
+
+
 def _recipe_nutrients(row, source_by_id):
     yields = {yield_grams for _, _, yield_grams in row["ingredients"] if yield_grams is not None}
     if len(yields) > 1:
@@ -230,6 +256,7 @@ def build_food_library(
         _recipe_nutrients(recipe, source_by_id)
         recipe["vegetarian"] = all(source_by_id[part["food_id"]]["vegetarian"]
                                    for part in recipe["ingredients"])
+        _curate_recipe(recipe, curation.get(recipe["id"]))
     built_rows = sorted([*rows, *recipes.values()], key=lambda row: row["id"])
     annotations = _allergen_annotations(allergen_path)
     staple_order = {row["id"]: index for index, row in enumerate(curation_rows)}
