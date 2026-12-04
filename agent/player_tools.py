@@ -36,6 +36,8 @@ from service.food_log_context import nutrient_totals
 from service.player_weight_context import render_player_weight_context
 from service.training_status import saturday_week_start
 from service.weight_history import WeightTrendQuery, get_weight_trend, player_local_date
+from service.web_search import run_web_search_tool
+from service.web_search import web_search_enabled as _web_search_enabled
 from agent.player_prompt import (
     HOSTED_PROMPT_MAX_BYTES,
     HOSTED_PROMPT_TOOL_RESULT_RESERVE_BYTES,
@@ -1225,6 +1227,23 @@ def _read_program_rationale(ledger: Any, args: ProgramRationaleArgs) -> dict[str
 
 PLAYER_FACT_TOOL = "propose_player_fact"
 
+WEB_SEARCH_TOOL = "web_search"
+#: One external round trip needs more than a local ledger read (#976).
+WEB_SEARCH_TIMEOUT_SECONDS = 15.0
+
+
+class WebSearchArgs(BaseModel):
+    """The model's own short description of what to look up (#976)."""
+
+    kind: Literal["machine", "food_price"]
+    query: str = Field(min_length=3, max_length=200)
+
+
+def _run_web_search(ledger: Any, args: WebSearchArgs, store: Any, player_account_id: str | None) -> dict[str, Any]:
+    return run_web_search_tool(
+        args.kind, args.query, ledger=ledger, store=store, player_account_id=player_account_id
+    )
+
 
 def _propose_player_fact(ledger: Any, args: PlayerFactProposalArgs) -> dict[str, Any]:
     """Holds the fact for the Player's yes or no; nothing is saved here (#899)."""
@@ -1439,6 +1458,25 @@ PLAYER_READ_TOOL_REGISTRY: tuple[PlayerReadTool, ...] = (
         status_en="Searching your older chats…",
         status_ar="بدور في محادثاتك القديمة…",
     ),
+    PlayerReadTool(
+        name="web_search",
+        description=(
+            "Search the public web for exactly two things: a gym machine that is not in the "
+            "exercise library, or a food price MAYOS does not have. kind is 'machine' or "
+            "'food_price'. query is YOUR OWN short standalone description (machine type, "
+            "movement, brand or label; or the food and unit, Arabic or English, e.g. "
+            "'سعر القوانص كيلو مصر'): never the player's message word for word, and never "
+            "their name, photo or any personal detail. Results list title, url, domain, "
+            "snippet and date. Facts from the results are 'from the web' and must keep "
+            "their source links; under 2 different domains write 'one source says'; with "
+            "status refused or no_results say you could not confirm it online."
+        ),
+        args_schema=WebSearchArgs,
+        reader=_run_web_search,
+        status_en="Checking the web…",
+        status_ar="بدوّر على النت…",
+        timeout_seconds=WEB_SEARCH_TIMEOUT_SECONDS,
+    ),
 )
 
 
@@ -1513,11 +1551,19 @@ def build_player_read_tools(ledger: Any, store: Any = None, player_account_id: s
     recent_window_size = player_prompt_history_settings().window_size
     definitions = {definition.name: definition for definition in PLAYER_READ_TOOL_REGISTRY}
     for definition in PLAYER_READ_TOOL_REGISTRY:
+        if definition.name == WEB_SEARCH_TOOL and not _web_search_enabled():
+            # No key configured: the model never sees the tool and the prompt
+            # says the assistant cannot look things up (#976).
+            continue
         if definition.args_reader is not None:
             def reader(_definition=definition, **kwargs: Any) -> str:
                 args = _definition.args_schema(**kwargs)
                 if _definition.name == "get_active_program":
                     return _encode_tool_result(_read_active_program(ledger, args, store, player_account_id))
+                if _definition.name == WEB_SEARCH_TOOL:
+                    return _encode_tool_result(
+                        _run_web_search(ledger, args, store, player_account_id)
+                    )
                 if _definition.name == "search_chat_history":
                     return _encode_tool_result(
                         _read_chat_history_search(

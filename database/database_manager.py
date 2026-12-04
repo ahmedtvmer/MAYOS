@@ -46,6 +46,7 @@ from database.registry.coach_alerts import RegistryCoachAlertsMixin
 from database.registry.coach_analytics import RegistryCoachAnalyticsMixin
 from database.registry.check_ins import RegistryCheckInsMixin
 from database.registry.model_usage import RegistryModelUsageMixin
+from database.registry.web_search import RegistryWebSearchCacheMixin
 from database.registry.coach_exercises import RegistryCoachExercisesMixin
 from database.registry.program_templates import RegistryProgramTemplatesMixin
 from database.exercise_library.lookup import ExerciseLookupMixin
@@ -86,6 +87,7 @@ class DatabaseManager(
     RegistryCoachAnalyticsMixin,
     RegistryCheckInsMixin,
     RegistryModelUsageMixin,
+    RegistryWebSearchCacheMixin,
     RegistryCoachExercisesMixin,
     RegistryProgramTemplatesMixin,
     ExerciseLookupMixin,
