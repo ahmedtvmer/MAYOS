@@ -4,10 +4,31 @@ import json
 import logging
 import sqlite3
 from dataclasses import dataclass
+from datetime import date
 
 from core.food_search import food_match_rank, normalize_food_query as _normalized
 
 logger = logging.getLogger(__name__)
+
+#: A MAYOS price older than this is flagged "may be out of date", never
+#: silently trusted (#978).
+FOOD_PRICE_STALE_DAYS = 45
+
+
+def _food_price_view(row):
+    checked_on = str(row["checked_on"])
+    try:
+        age_days = (date.today() - date.fromisoformat(checked_on)).days
+    except ValueError:
+        age_days = None
+    return {
+        "food_id": str(row["food_id"]),
+        "price_egp": float(row["price_egp"]),
+        "unit": str(row["unit"]),
+        "checked_on": checked_on,
+        "source": str(row["source"]),
+        "stale": age_days is None or age_days > FOOD_PRICE_STALE_DAYS,
+    }
 
 
 def _food(row):
@@ -123,6 +144,27 @@ class FoodLookupMixin:
                 self.catalog_conn, "SELECT * FROM foods WHERE id=? AND hidden=0", (food_id,),
             )
         return _food(rows[0]) if rows else None
+
+    def mayos_food_price(self, food_id):
+        """The MAYOS list price for one food, with its staleness flag (#978)."""
+        return self.mayos_food_prices([food_id]).get(str(food_id))
+
+    def mayos_food_prices(self, food_ids):
+        """List prices by food id; a catalog without prices reads as empty."""
+        wanted = [str(food_id) for food_id in food_ids if food_id]
+        if not wanted:
+            return {}
+        try:
+            with self._catalog_lock:
+                rows = _named_rows(
+                    self.catalog_conn,
+                    "SELECT food_id, price_egp, unit, checked_on, source FROM food_prices"
+                    f" WHERE food_id IN ({','.join('?' for _ in wanted)})",
+                    wanted,
+                )
+        except sqlite3.OperationalError:
+            return {}
+        return {row["food_id"]: _food_price_view(row) for row in rows}
 
     def search_food_library(self, query, usage=None, limit=50):
         usage = usage or {}

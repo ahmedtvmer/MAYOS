@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 12;
+const int currentFeatureRelease = 13;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -63,6 +63,19 @@ List<String> validateFeatureEntries(
 }
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
+  FeatureEntry(
+    id: 'budget_nutrition',
+    titleEn: 'Make your Nutrition plan cheaper',
+    sentenceEn:
+        'Ask the assistant for a cheaper plan: it swaps foods for what you actually pay, keeps your calories and macros, and shows the weekly saving before anything changes.',
+    titleAr: 'خلّي خطة الأكل أرخص',
+    sentenceAr:
+        'اطلب من المساعد خطة أرخص: بيبدّل الأكلات بأسعارك الحقيقية، ويحافظ على سعراتك وماكروزك، وبيوريك التوفير في الأسبوع قبل أي تغيير.',
+    target: 'whats_new_edit_program_chat',
+    location: TourRouteLocation(chatPath),
+    release: 13,
+    audience: 'lifter',
+  ),
   FeatureEntry(
     id: 'chat_one_word_changes',
     titleEn: 'Change your program with one word',
