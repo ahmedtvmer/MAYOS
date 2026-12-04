@@ -141,10 +141,13 @@ def _strip_arabic_prefix(word: str) -> str:
 
 
 def _distinctive_words(text: str) -> set[str]:
+    """Case-folded word stems; a word qualifies at 4+ characters before any
+    attached Arabic article is stripped («الركبة» and «للركبة» are the same
+    word, and short stems like «ركبة» stay comparable through them)."""
     return {
         _strip_arabic_prefix(word.casefold())
         for word in _RE_WORD.findall(text or "")
-        if len(_strip_arabic_prefix(word)) >= 4
+        if len(word) >= 4
     }
 
 

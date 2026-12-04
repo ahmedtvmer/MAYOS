@@ -1473,6 +1473,7 @@ PLAYER_READ_TOOL_REGISTRY: tuple[PlayerReadTool, ...] = (
         ),
         args_schema=WebSearchArgs,
         reader=_run_web_search,
+        args_reader=_run_web_search,
         status_en="Checking the web…",
         status_ar="بدوّر على النت…",
         timeout_seconds=WEB_SEARCH_TIMEOUT_SECONDS,

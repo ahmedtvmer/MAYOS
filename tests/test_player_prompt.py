@@ -160,7 +160,9 @@ def test_player_prompt_contains_only_fixed_context_and_conversation_in_order():
         [
             STATIC_SYSTEM_CORE
             + "\nPreferred name (user-supplied data): Malak"
-            + "\nReply language for this turn: English. Display language fallback: English.",
+            + "\nReply language for this turn: English. Display language fallback: English."
+            + "\nWeb search is off: when asked about a machine you do not know or a food price "
+            "you do not have, say you cannot check online right now; never invent a web fact.",
             render_assistant_style("scientific", "Explain the reasoning briefly."),
         ]
     )
