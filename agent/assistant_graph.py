@@ -1531,18 +1531,35 @@ def _classify_single_clause(
             if resolved_target is None and _whole_word_catalog_hits(v_tgt, routing_context.store):
                 resolved_target = v_tgt
             if resolved_target is not None:
+                authorization = f"swap {v_src} for {resolved_target}"
+                if _unique_catalog_exercise_id(v_tgt, routing_context.store) is not None:
+                    # One exact library row: the swap runs like any explicit one.
+                    return {
+                        "intent": "exercise_substitution",
+                        "intent_metadata": {
+                            "mode": "direct_swap",
+                            "source_exercise": v_src,
+                            "target_exercise": resolved_target,
+                            "authorization_query": authorization,
+                            **({"target_day": target_day} if target_day else {}),
+                        },
+                        "query": c,
+                    }
+                # A family name ("pull ups") picks no row on its own: the node
+                # offers the change and nothing applies before yes (#933).
+                resolved_source = _resolve_arabic_source(routing_context.program, v_src)
+                source_name = (
+                    resolved_source[1].exercise_name if resolved_source is not None else v_src
+                )
                 return {
                     "intent": "exercise_substitution",
                     "intent_metadata": {
-                        "mode": "direct_swap",
-                        "source_exercise": v_src,
-                        "target_exercise": resolved_target,
-                        # The verbless phrasing has no swap verb the node's
-                        # authorization check can read; the router validated the
-                        # player's directive, so it carries its own words as
-                        # the authorization query (#858 metadata pattern).
-                        "authorization_query": f"swap {v_src} for {resolved_target}",
-                        **({"target_day": target_day} if target_day else {}),
+                        "mode": "verbless_offer",
+                        "verbless_offer": {
+                            "source_exercise": source_name,
+                            "target_exercise": resolved_target,
+                        },
+                        "authorization_query": authorization,
                     },
                     "query": c,
                 }
@@ -6668,6 +6685,38 @@ def _apply_validated_swap(
 def exercise_substitution_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     ledger, store = _graph_context(config)
     meta = state.get("intent_metadata", {})
+    offer = meta.get("verbless_offer")
+    if (
+        isinstance(offer, dict)
+        and callable(getattr(ledger, "set_pending_chat_change", None))
+    ):
+        # #900: a verbless swap ("lat pulldown to pull ups") whose target names a
+        # family, not one row, becomes the code-built change offer (#933): the
+        # offer stores the player's own command, and nothing applies before yes.
+        program = ledger.get_active_program()
+        language = resolve_reply_language(
+            _get_message_text(state["messages"][-1]) if state.get("messages") else "",
+            state.get("display_language", "en"),
+        )
+        if (
+            program is not None
+            and store is not None
+            and programs_service.player_controls_program(store, ledger, state.get("player_account_id"))
+        ):
+            source_name = str(offer.get("source_exercise") or "").strip()
+            target_name = str(offer.get("target_exercise") or "").strip()
+            offer_id = chat_change_offer.new_offer_id()
+            question = chat_change_offer.swap_offer_text(source_name, target_name, language, offer_id)
+            ledger.set_pending_chat_change({
+                "type": "command",
+                "offer_id": offer_id,
+                "command": f"swap {source_name} for {target_name}",
+                "program_version": program.version,
+                "language": language,
+            }, question)
+            return _response(question)
+        # No program or no player control: fall through to the normal flow,
+        # which answers with the coach-controlled refusal.
     if meta.get("arabic_data_validated") is True:
         return _apply_validated_swap(state, config, meta)
 
