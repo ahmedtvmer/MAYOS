@@ -18,6 +18,8 @@ from agent.assistant_graph import (
     _is_nutrition_budget_request,
     stream_assistant_turn,
 )
+from database.food_library.builder import NUTRIENTS
+from database.food_library.seeding import FoodLibraryPaths, seed_food_library
 from database.ledger.nutrition_meals import resolve_variant, reviewed_staples
 from service import food_budget, nutrition
 from service.food_budget import weekly_food_cost
@@ -27,6 +29,7 @@ from tests.test_808_routing_swaps import (  # noqa: F401 - fixtures used by name
     _turn,
     program_store,
 )
+from tests.test_food_log_api import _csv
 
 PROFILE = {"age": 30, "height_cm": 180.0, "weight_kg": 90.0, "gender": "male", "weekly_frequency": 3}
 SETUP = {
@@ -84,10 +87,39 @@ def _plan_food_ids(ledger, store):
     }
 
 
-def _budget_store(program_store):
-    """A Player with a plan whose foods are priced far above the alternatives."""
+def _budget_store(program_store, tmp_path):
+    """A Player whose plan uses the expensive staples; cheaper same-part
+    alternatives with identical macros exist in the catalog."""
     store = program_store
     ledger = store.ledger
+    paths = FoodLibraryPaths(*(tmp_path / name for name in (
+        "budget_foods.csv", "budget_portions.csv", "budget_curation.csv",
+        "budget_recipes.csv", "budget_allergens.csv")))
+    # Expensive foods come first in curation order, so generation picks them;
+    # the cheaper alternatives carry identical macros, so any swap keeps the
+    # day tolerances exactly.
+    sources = [
+        {"id": "protein", "name": "Chicken breast", "protein_g": 18.5, "fat_g": 6, "energy_kcal": 128},
+        {"id": "alt_protein", "name": "Chicken gizzards", "protein_g": 18.5, "fat_g": 6, "energy_kcal": 128},
+        {"id": "carb", "name": "Rice", "carbohydrate_g": 50, "energy_kcal": 200},
+        {"id": "alt_carb", "name": "Pasta", "carbohydrate_g": 50, "energy_kcal": 200},
+        {"id": "fat", "name": "Olive oil", "fat_g": 100, "energy_kcal": 900},
+    ]
+    _csv(paths.foods, ["id", "name", "category", "source", *NUTRIENTS], [
+        {**dict.fromkeys(NUTRIENTS, 0), "category": "Food", "source": "SR Legacy", **row} for row in sources])
+    _csv(paths.curation, ["id", "display_name", "reviewed", "hidden", "staple_roles", "portion_label", "portion_grams"], [
+        {"id": row["id"], "display_name": row["name"], "reviewed": "true", "hidden": "false",
+         "staple_roles": "protein" if "protein" in row["id"]
+         else "carb" if "carb" in row["id"] else "vegetable_fat",
+         "portion_label": "local portion" if row["id"] == "fat" else None,
+         "portion_grams": 1 if row["id"] == "fat" else None}
+        for row in sources
+    ])
+    _csv(paths.portions, ["food_id", "label", "gram_weight"], [])
+    _csv(paths.recipes, ["id", "display_name", "ingredient_fdc_id", "grams"], [])
+    _csv(paths.allergens, ["id", "allergens", "reviewed"], [])
+    with store.catalog_locked() as connection:
+        seed_food_library(connection, paths)
     ledger.upsert_player_profile(PROFILE)
     assert nutrition.setup(ledger, SETUP)["state"] == "ready"
     _seed_prices(store, ledger, plan_ids_expensive=_plan_food_ids(ledger, store))
@@ -95,8 +127,8 @@ def _budget_store(program_store):
 
 
 @pytest.fixture
-def budget_store(program_store):
-    return _budget_store(program_store)
+def budget_store(program_store, tmp_path):
+    return _budget_store(program_store, tmp_path)
 
 
 # --- routing -------------------------------------------------------------------
