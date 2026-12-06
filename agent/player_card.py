@@ -39,6 +39,9 @@ DESCRIPTION_MAX_CHARS = 300
 FACT_MAX_CHARS = 200
 RECENT_EXERCISE_DAYS = 28
 MAX_RECENT_EXERCISES = 12
+#: Program day lines name every exercise so the model knows what is on each day
+#: without a tool call, and never claims an exercise "isn't in the program" (#900).
+MAX_PROGRAM_EXERCISES = 60
 
 MAX_MEMORY_ITEMS = 50
 
@@ -233,12 +236,35 @@ def _now(ledger: Any, store: Any, today: date) -> str:
                 f"- next program day: {quote(day.day_name, 80)} (week {week}, day {day.day_order}),"
                 f" {_count(len(day.exercises or []), 'exercise')}; get_active_program has its sets."
             )
+        lines.append(_program_days_line(ledger, program))
     lines.append(_last_session_line(ledger, store))
     lines.append(_recent_exercises_line(ledger, today))
     status = _status_line(ledger, today)
     if status:
         lines.append(status)
     return "\n".join(lines)
+
+
+def _program_days_line(ledger: Any, program: Any) -> str:
+    """Every day of the current program week with its exercise names (#900)."""
+    week = ledger.get_program_position(program).current_week
+    days = sorted(
+        (day for day in program.days or [] if getattr(day, "week_order", 1) == week),
+        key=lambda day: day.day_order,
+    )
+    shown = 0
+    parts = []
+    for day in days:
+        names = []
+        for exercise in day.exercises or []:
+            if shown >= MAX_PROGRAM_EXERCISES:
+                break
+            names.append(quote(getattr(exercise, "exercise_name", None) or "not set", 80))
+            shown += 1
+        parts.append(f"{quote(day.day_name, 80)}: " + (", ".join(names) if names else "no exercises"))
+    total = sum(len(day.exercises or []) for day in days)
+    more = f"; and {total - shown} more (use get_active_program)" if total > shown else ""
+    return f"- program days (week {week}, all days, not only the next one): " + "; ".join(parts) + more + "."
 
 
 def _nutrition(ledger: Any, today: date) -> str:
