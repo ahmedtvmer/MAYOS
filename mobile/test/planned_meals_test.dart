@@ -65,14 +65,17 @@ void main() {
             find.textContaining(copy.foodAmount(150, 'cup', 50)),
             findsOneWidget,
           );
-          expect(
-            find.text(
-              language == 'ar'
-                  ? 'كل الأوزان مطبوخة، ما عدا خضار السلطة والفاكهة'
-                  : 'All weights are cooked, except salad vegetables and fruit',
-            ),
-            findsOneWidget,
-          );
+          // Part label under the food; hints open and close from the i (#974).
+          expect(find.byKey(const Key('meal_part_protein')), findsOneWidget);
+          expect(find.text(copy.partLabel('protein')), findsOneWidget);
+          expect(find.byKey(const Key('planned_meals_hints_box')), findsNothing);
+          await tester.tap(find.byKey(const Key('planned_meals_hints')));
+          await tester.pumpAndSettle();
+          expect(find.text(copy.hintWeighing), findsOneWidget);
+          expect(find.text(copy.hintProtein), findsOneWidget);
+          await tester.tap(find.byKey(const Key('planned_meals_hints')));
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('planned_meals_hints_box')), findsNothing);
           expect(find.text(copy.swapHint), findsOneWidget);
           expect(find.text(copy.foodColumn), findsOneWidget);
           expect(find.text(copy.amountColumn), findsOneWidget);
@@ -89,21 +92,24 @@ void main() {
             findsOneWidget,
           );
           expect(
-            find.descendant(of: targetRow, matching: find.text('150.0')),
+            find.descendant(of: targetRow, matching: find.text('150')),
             findsOneWidget,
           );
           expect(find.text('180'), findsNWidgets(3));
-          expect(find.text('45.0'), findsNWidgets(3));
-          expect(find.text('0.0'), findsNWidgets(6));
-          final Finder numericScroller = find.descendant(
-            of: find.byKey(const Key('planned_meals_numbers_food_breakfast_0')),
-            matching: find.byType(Scrollable),
+          expect(find.text('45'), findsNWidgets(3));
+          expect(find.text('0'), findsNWidgets(6));
+          // The whole table fits the phone width: nothing scrolls sideways (#974).
+          expect(
+            find.descendant(
+              of: find.byKey(const Key('planned_meals_numbers_food_breakfast_0')),
+              matching: find.byType(Scrollable),
+            ),
+            findsNothing,
           );
-          final ScrollPosition numericPosition = tester
-              .state<ScrollableState>(numericScroller)
-              .position;
-          expect(numericPosition.maxScrollExtent, greaterThan(0));
-          expect(numericPosition.pixels, 0);
+          expect(
+            tester.getRect(find.byKey(const Key('planned_meals_numbers_food_breakfast_0'))).right,
+            lessThanOrEqualTo(360),
+          );
           final Finder logButton = find.byKey(
             const Key('log_planned_breakfast'),
           );
@@ -117,7 +123,6 @@ void main() {
           final Finder mealFoodCell = find.byKey(
             const Key('planned_meals_food_meal_breakfast'),
           );
-          expect(tester.getRect(mealFoodCell).width, closeTo(170, 2));
           expect(
             tester.getRect(mealFoodCell).contains(tester.getCenter(logButton)),
             isTrue,
@@ -148,13 +153,6 @@ void main() {
               ),
             ).colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
           );
-          final Finder foodName = find.textContaining(
-            language == 'ar' ? 'جبن قريش' : 'Areesh',
-          );
-          final double fixedFoodX = tester.getTopLeft(foodName).dx;
-          numericPosition.jumpTo(numericPosition.maxScrollExtent);
-          await tester.pumpAndSettle();
-          expect(tester.getTopLeft(foodName).dx, fixedFoodX);
           expect(
             find.textContaining(
               language == 'ar'
@@ -229,15 +227,18 @@ void main() {
         final Finder fixedFoodCell = find.byKey(
           const Key('planned_meals_food_food_breakfast_0'),
         );
-        final Finder numericScroller = find.descendant(
-          of: find.byKey(const Key('planned_meals_numbers_food_breakfast_0')),
-          matching: find.byType(Scrollable),
+        // The whole table fits the phone width: nothing scrolls sideways (#974).
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('planned_meals_numbers_food_breakfast_0')),
+            matching: find.byType(Scrollable),
+          ),
+          findsNothing,
         );
-        final ScrollPosition numericPosition = tester
-            .state<ScrollableState>(numericScroller)
-            .position;
-        expect(numericPosition.pixels, 0);
-        expect(numericPosition.maxScrollExtent, greaterThan(0));
+        expect(
+          tester.getRect(find.byKey(const Key('planned_meals_numbers_food_breakfast_0'))).right,
+          lessThanOrEqualTo(360),
+        );
         expect(swapButton.hitTestable(), findsOneWidget);
         expect(tester.getRect(swapButton).width, greaterThanOrEqualTo(44));
         expect(tester.getRect(swapButton).height, greaterThanOrEqualTo(44));
@@ -296,15 +297,18 @@ void main() {
         final Finder fixedFoodCell = find.byKey(
           const Key('planned_meals_food_food_breakfast_0'),
         );
-        final Finder numericScroller = find.descendant(
-          of: find.byKey(const Key('planned_meals_numbers_food_breakfast_0')),
-          matching: find.byType(Scrollable),
+        // The whole table fits the phone width: nothing scrolls sideways (#974).
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('planned_meals_numbers_food_breakfast_0')),
+            matching: find.byType(Scrollable),
+          ),
+          findsNothing,
         );
-        final ScrollPosition numericPosition = tester
-            .state<ScrollableState>(numericScroller)
-            .position;
-        expect(numericPosition.pixels, 0);
-        expect(numericPosition.maxScrollExtent, greaterThan(0));
+        expect(
+          tester.getRect(find.byKey(const Key('planned_meals_numbers_food_breakfast_0'))).right,
+          lessThanOrEqualTo(360),
+        );
         expect(requestButton.hitTestable(), findsOneWidget);
         expect(tester.getRect(requestButton).width, greaterThanOrEqualTo(44));
         expect(tester.getRect(requestButton).height, greaterThanOrEqualTo(44));
@@ -328,7 +332,7 @@ void main() {
 
   for (final String language in <String>['en', 'ar']) {
     testWidgets(
-      '$language shows the day gap once and cooked weights once per Player meal',
+      '$language shows the day gap once per Player meal',
       (WidgetTester tester) async {
         final FakeMayosApi fake = _fake();
         final Map<String, String> gap = <String, String>{
@@ -357,14 +361,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text(gap[language]!), findsOneWidget);
         expect(find.text(gap[language == 'en' ? 'ar' : 'en']!), findsNothing);
-        expect(
-          find.text(
-            language == 'ar'
-                ? 'كل الأوزان مطبوخة، ما عدا خضار السلطة والفاكهة'
-                : 'All weights are cooked, except salad vegetables and fruit',
-          ),
-          findsOneWidget,
-        );
+        // The weighing hint lives in the i box now (#974), not under every meal.
+        expect(find.text(PlannedMealsCopy(language).hintWeighing), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );
@@ -782,6 +780,79 @@ void main() {
     expect(fake.lastPlannedMealLog, isNull);
     expect(tester.takeException(), isNull);
   });
+
+  for (final String language in <String>['en', 'ar']) {
+    testWidgets('$language Swap lists search results above the Staples', (
+      WidgetTester tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final FakeMayosApi fake = _fake();
+      fake.plannedMealsState = <String, dynamic>{
+        ...fake.plannedMealsState,
+        'status': 'ready',
+        'enabled': true,
+        'can_swap': true,
+        'plan_version_id': 2,
+        'meals': fake.generatedMeals,
+      };
+      Map<String, dynamic> candidate(String id, String name) => <String, dynamic>{
+        'food': <String, dynamic>{
+          'id': id,
+          'name': name,
+          'reviewed': true,
+          'nutrients': <String, dynamic>{
+            'energy_kcal': 120,
+            'protein_g': 20,
+            'carbohydrate_g': 0,
+            'fat_g': 4,
+          },
+          'staple_roles': <String>[],
+          'ingredients': <dynamic>[],
+        },
+        'allowed': true,
+        'grams': 150,
+        'totals': <String, dynamic>{'calories': 180, 'protein_g': 30},
+      };
+      fake.foodSwapCandidatesState = <String, dynamic>{
+        'staples': <Map<String, dynamic>>[candidate('alternative', 'Alternative protein')],
+        'search': <Map<String, dynamic>>[candidate('tuna', 'Canned tuna')],
+      };
+      await tester.pumpWidget(
+        _app(
+          fake,
+          language,
+          Brightness.dark,
+          SingleChildScrollView(child: TodayMeals(onLogged: () {})),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('swap_breakfast_protein')));
+      await tester.pumpAndSettle();
+      final FoodSwapCopy copy = FoodSwapCopy(language);
+      // Empty search: Staples only, as before.
+      expect(find.byKey(const Key('food_swap_search_heading')), findsNothing);
+      expect(find.text(copy.nextStaples), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('food_swap_search')), 'tuna');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      final Finder search = find.byKey(const Key('food_swap_search_heading'));
+      final Finder staples = find.byKey(const Key('food_swap_staples_heading'));
+      expect(search, findsOneWidget);
+      expect(tester.getTopLeft(search).dy, lessThan(tester.getTopLeft(staples).dy));
+      expect(
+        find.text(copy.otherStaples(PlannedMealsCopy(language).partLabel('protein'))),
+        findsOneWidget,
+      );
+      expect(
+        tester.getTopLeft(find.byKey(const Key('food_swap_search_tuna'))).dy,
+        lessThan(tester.getTopLeft(find.byKey(const Key('food_swap_staple_alternative'))).dy),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
 }
 
 FakeMayosApi _fake() => FakeMayosApi()
@@ -816,6 +887,7 @@ FakeMayosApi _fake() => FakeMayosApi()
           'portion_label': 'cup',
           'portion_grams': 50,
           'role': 'protein',
+          'part': 'protein',
           'macros': <String, dynamic>{
             'calories': 180,
             'protein_g': 45,
