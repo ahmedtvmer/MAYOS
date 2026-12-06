@@ -3,11 +3,9 @@
 from math import isfinite
 
 from core.meal_generator import NUTRIENT_KEYS, TARGET_KEYS, _meal_food, day_gap_note, meal_target_deviation, meal_totals
+from core.meal_parts import VEGETABLE_MAX_KCAL_PER_100G  # one threshold for swaps and part labels
 from core.meal_portions import portion_amounts, portion_normality
 
-
-# A food at or under this energy, outside the fruit categories, counts as a vegetable.
-VEGETABLE_MAX_KCAL_PER_100G = 60
 _ROLE_PREFIXES = ("breakfast_", "main_", "snack_")
 
 

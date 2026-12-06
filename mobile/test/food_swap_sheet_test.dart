@@ -86,8 +86,9 @@ void main() {
     await tester.enterText(find.byKey(const Key('food_swap_search')), 'Milk');
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
-    await _showSwapControl(tester, find.text('Next Staple foods'));
-    expect(find.text('Next Staple foods'), findsOneWidget);
+    await _showSwapControl(tester, find.byKey(const Key('food_swap_staples_heading')));
+    // With a search term the Staples follow below the results (#974).
+    expect(find.text('Other Staple foods'), findsOneWidget);
     await _showSwapControl(tester, find.byKey(const Key('food_swap_search_milk')));
     expect(find.text('Restricted food: Milk'), findsOneWidget);
     final ListTile blocked = tester.widget<ListTile>(find.byKey(const Key('food_swap_search_milk')));

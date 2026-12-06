@@ -5,6 +5,7 @@ import json
 import pytest
 
 from agent.player_tools import MAX_TOOL_RESULT_BYTES, build_player_read_tools, run_player_tool_calls
+from core.meal_parts import food_part
 from database.ledger.nutrition import NutritionPlanVersion
 from service import nutrition
 from tests.test_meals_api import _enable, _ledger_id, meals_api  # noqa: F401
@@ -54,7 +55,9 @@ def test_tool_reads_the_saved_day_variant_on_a_read_only_connection(meals_api, t
     assert response["meals_enabled"] and response["next_offset"] is None
     assert response["meals"] == [{"slot": meal["slot"], "foods": [
         {"name": food["name"], "grams": food["grams"],
-         **({"arabic_name": food["arabic_name"]} if food["arabic_name"] else {})}
+         **({"arabic_name": food["arabic_name"]} if food["arabic_name"] else {}),
+         # The part shown under each food (#974).
+         **({"part": food_part(food)} if food_part(food) else {})}
         for food in meal["foods"]]} for meal in payload["variants"][day_type]["meals"]]
     assert "screening" not in response and "authority_assignment_id" not in response
 
