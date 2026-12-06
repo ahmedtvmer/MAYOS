@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mayos_mobile/src/core/api_client.dart';
@@ -661,9 +660,17 @@ void main() {
         final Text tag = tester.widget<Text>(tagText);
         expect(tag.maxLines, 1);
         expect(tag.softWrap, isFalse);
-        final RenderParagraph paragraph =
-            tester.renderObject<RenderParagraph>(tagText);
-        expect(paragraph.getLineMetrics().length, 1);
+        final TextPainter oneLine = TextPainter(
+          text: TextSpan(
+            text: tag.data,
+            style: DefaultTextStyle.of(tester.element(tagText)).style.merge(tag.style),
+          ),
+          textDirection: TextDirection.ltr,
+          textScaler: MediaQuery.textScalerOf(tester.element(tagText)),
+          maxLines: 1,
+        )..layout();
+        expect(tester.getSize(tagText).height, closeTo(oneLine.height, 0.5));
+        oneLine.dispose();
 
         // A tap on the food name shows the whole name.
         final String full = language == 'ar' ? longAr : longEn;
