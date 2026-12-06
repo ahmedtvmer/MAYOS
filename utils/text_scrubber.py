@@ -62,6 +62,38 @@ def contains_pipeline_error_response(text: object) -> bool:
     return any(marker in reply for marker in PIPELINE_ERROR_RESPONSES)
 DEEPSEEK_END_OF_SENTENCE_TOKEN = "<｜end▁of▁sentence｜>"
 
+# V4.1 Flash sometimes prints its own planning as the reply (#900), e.g.
+# "#### 1. **Analyze the Request:**" or "### Why …\n\nThe player asks …".
+# A reply speaks to the Player as "you", so a reply that opens by analysing
+# the request, or a heading followed by talk about "the player", is a leak.
+REASONING_LEAK_WINDOW = 160
+_REASONING_STEP_OPENING = re.compile(
+    r"^(?:#{1,6}\s*)?(?:step\s*)?(?:\d+[.)]\s*)?\**\s*"
+    r"(?:analy[sz](?:e|ing)|understand(?:ing)?|identify(?:ing)?|determin(?:e|ing))\s+"
+    r"(?:the\s+)?(?:player'?s?|user'?s?)?\s*(?:request|message|question|query|intent)\b",
+    re.IGNORECASE,
+)
+_REASONING_THIRD_PERSON_OPENING = re.compile(
+    r"^\**\s*(?:the\s+)?(?:player|user)\s+(?:asks|asked|is\s+asking|wants|says|said)\b",
+    re.IGNORECASE,
+)
+_REASONING_HEADING_OPENING = re.compile(r"^#{1,6}")
+_REASONING_PLANNING = re.compile(
+    r"(?:^|\n)\s*\**\s*(?:the\s+)?(?:player|user)\s+(?:asks|asked|is\s+asking|wants|says|said)\b"
+    r"|\b(?:I\s+should|let\s+me\s+call|I\s+need\s+to\s+call|I'll\s+call)\b",
+    re.IGNORECASE,
+)
+
+
+def looks_like_reasoning_leak(text: object) -> bool:
+    """True when a reply opens with the model's own reasoning instead of an answer."""
+    head = str(text or "")[:REASONING_LEAK_WINDOW].lstrip()
+    if not head:
+        return False
+    if _REASONING_STEP_OPENING.match(head) or _REASONING_THIRD_PERSON_OPENING.match(head):
+        return True
+    return bool(_REASONING_HEADING_OPENING.match(head) and _REASONING_PLANNING.search(head))
+
 
 class CoachOutputScrubber:
     MAX_BUFFER = 512

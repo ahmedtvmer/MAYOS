@@ -133,6 +133,7 @@ from utils.text_scrubber import (
     PIPELINE_ERROR_RESPONSE,
     PIPELINE_ERROR_RESPONSE_AR,
     finalize_coach_output,
+    looks_like_reasoning_leak,
     pipeline_error_response,
 )
 
@@ -8033,6 +8034,8 @@ class _PlayerStreamOutput:
     round_visible_count: int = 0
     first_visible_released: bool = False
     off_topic: bool = False
+    # The model printed its own reasoning instead of an answer (#900).
+    reasoning_leak: bool = False
 
     def begin_answer(self) -> None:
         self.round_visible_count = len(self.visible)
@@ -8040,14 +8043,28 @@ class _PlayerStreamOutput:
         self.pending_output = ""
         self.first_visible_released = False
         self.off_topic = False
+        self.reasoning_leak = False
+
+    def _check_reasoning_leak(self) -> bool:
+        # The first characters are held (_TOOL_PREAMBLE_HOLD_CHARS), so a leak
+        # is caught before any of it reaches the Player.
+        if not self.reasoning_leak and not self.first_visible_released:
+            self.reasoning_leak = looks_like_reasoning_leak(self.pending_output)
+        if self.reasoning_leak:
+            self.pending_output = ""
+        return self.reasoning_leak
 
     def add_text(self, text: str) -> Generator[str, None, None]:
         for character in text:
+            if self.reasoning_leak:
+                return
             cleaned = self.scrubber.feed(character)
             if not cleaned:
                 continue
             # Partial lead and unsafe matches remain inside the scrubber until safe.
             self.pending_output += cleaned.translate(_WESTERN_DIGITS)
+            if self._check_reasoning_leak():
+                return
             release_end = self._visible_prefix_end()
             if release_end:
                 visible_text = self.pending_output[:release_end]
@@ -8075,8 +8092,11 @@ class _PlayerStreamOutput:
 
     def finish_answer(self, limited: bool) -> Generator[str, None, None]:
         cleaned = self.scrubber.finish()
-        if cleaned:
+        if cleaned and not self.reasoning_leak:
             self.pending_output += cleaned.translate(_WESTERN_DIGITS)
+        if self._check_reasoning_leak():
+            # The caller asks the model once more; nothing of this round is shown.
+            return
         if len(self.visible) == self.round_visible_count and off_topic.is_marker(self.pending_output):
             # The model judged the message out of scope (#950). The marker is
             # never shown; the caller replaces it with a code-built reply.
@@ -8436,6 +8456,40 @@ def _stream_player_answer(
     return _StreamedPlayerAnswer(message, [], capture.telemetry())
 
 
+def _stream_answer_without_reasoning_leak(
+    model: Any,
+    messages: Any,
+    output: _PlayerStreamOutput,
+) -> Generator[str, None, _StreamedPlayerAnswer]:
+    """Streams one answer round; asks once more when the model prints its reasoning (#900)."""
+    answer = yield from _stream_player_answer(
+        _stream_model_with_first_token_deadline(model, messages), output
+    )
+    if answer.tool_calls or not output.reasoning_leak:
+        return answer
+    logger.warning("Player model printed its reasoning instead of an answer; asking once more")
+    answer = yield from _stream_player_answer(
+        _stream_model_with_first_token_deadline(model, messages), output
+    )
+    if not answer.tool_calls and output.reasoning_leak:
+        output.visible.append(EMPTY_RESPONSE_FALLBACK)
+        yield EMPTY_RESPONSE_FALLBACK
+    return answer
+
+
+def _invoke_without_reasoning_leak(model: Any, messages: Any) -> Any:
+    """One model call; asks once more when the answer is the model's own reasoning (#900)."""
+    response = model.invoke(messages)
+    if getattr(response, "tool_calls", None) or not looks_like_reasoning_leak(response.content):
+        return response
+    logger.warning("Player model printed its reasoning instead of an answer; asking once more")
+    response = model.invoke(messages)
+    if not getattr(response, "tool_calls", None) and looks_like_reasoning_leak(response.content):
+        # An empty answer becomes the fixed rephrase reply.
+        return response.model_copy(update={"content": ""})
+    return response
+
+
 def _tool_reply_language(state: dict[str, Any]) -> str:
     latest = next(
         (
@@ -8468,7 +8522,7 @@ def _invoke_player_tool_loop(
     model_fetched_more = False
     try:
         for _round in range(MAX_PLAYER_TOOL_ROUNDS):
-            response = bound_model.invoke(messages)
+            response = _invoke_without_reasoning_leak(bound_model, messages)
             tool_calls = list(getattr(response, "tool_calls", ()) or ())
             if not tool_calls:
                 return response
@@ -8480,7 +8534,7 @@ def _invoke_player_tool_loop(
             )
             tool_messages = cap_tool_results_for_prompt([*messages, response], tool_messages)
             messages.extend([response, *tool_messages])
-        return llm.invoke(messages)
+        return _invoke_without_reasoning_leak(llm, messages)
     finally:
         _record_context_retrieval(context, model_fetched_more)
 
@@ -9036,9 +9090,8 @@ def stream_assistant_turn(
             model_messages = routed_context.messages
 
             for _round_index in range(MAX_PLAYER_TOOL_ROUNDS):
-                streamed_answer = yield from _stream_player_answer(
-                    _stream_model_with_first_token_deadline(bound_model, model_messages),
-                    stream_output,
+                streamed_answer = yield from _stream_answer_without_reasoning_leak(
+                    bound_model, model_messages, stream_output
                 )
                 if not streamed_answer.tool_calls:
                     telemetry = streamed_answer.telemetry
@@ -9073,9 +9126,8 @@ def stream_assistant_turn(
             else:
                 # The three tool rounds are complete. A plain model call gets
                 # the results and must answer without starting another round.
-                final_answer = yield from _stream_player_answer(
-                    _stream_model_with_first_token_deadline(llm, model_messages),
-                    stream_output,
+                final_answer = yield from _stream_answer_without_reasoning_leak(
+                    llm, model_messages, stream_output
                 )
                 telemetry = final_answer.telemetry
             _record_telemetry_event(
@@ -9115,7 +9167,7 @@ def stream_assistant_turn(
             )
         record_failure(exc)
         logger.exception("Assistant turn failed")
-        if stream_output.scrubber is not None:
+        if stream_output.scrubber is not None and not stream_output.reasoning_leak:
             cleaned = stream_output.scrubber.finish()
             if cleaned:
                 stream_output.pending_output += cleaned
