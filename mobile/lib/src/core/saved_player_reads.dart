@@ -16,6 +16,7 @@ class SavedPlayerReads extends Interceptor {
   static const String _contextKey = 'savedPlayerRead';
   static const String cachedResponse = 'savedPlayerResponse';
   static const String transportFailure = 'savedPlayerTransportFailure';
+  static const String _latestSession = '/workouts/sessions/latest';
   static const Set<String> _paths = <String>{
     '/auth/me',
     '/profile/schedule',
@@ -34,7 +35,9 @@ class SavedPlayerReads extends Interceptor {
   /// Runs [body] so its reads answer only from this device's saved copies and
   /// never reach the service. A read with no saved copy fails at once as a
   /// transport failure; [SavedOnlyRun.complete] is false when any read other
-  /// than a daily one (Nutrition, prescriptions) had no copy. Home uses it to
+  /// than a daily one (Nutrition, prescriptions) or the latest session had no
+  /// copy; a Player with no sessions has none, and Home falls back to its
+  /// workout cache for it. Home uses it to
   /// draw the last-known Home instantly while the live load runs.
   static Future<(T, SavedOnlyRun)> savedOnly<T>(Future<T> Function() body) async {
     final SavedOnlyRun run = SavedOnlyRun._();
@@ -58,7 +61,9 @@ class SavedPlayerReads extends Interceptor {
         handler.resolve(saved, true);
         return;
       }
-      if (!_isDaily(options.path)) savedOnly._complete = false;
+      if (!_isDaily(options.path) && options.path != _latestSession) {
+        savedOnly._complete = false;
+      }
       handler.reject(
         DioException(
           requestOptions: options,

@@ -534,6 +534,12 @@ void main() {
           container.read(authControllerProvider.notifier);
 
       await auth.initialize();
+      // Startup opens on the saved session; the background check ends it.
+      for (int i = 0;
+          i < 100 && container.read(authControllerProvider).isAuthenticated;
+          i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
 
       expect(container.read(authControllerProvider).status,
           AuthStatus.unauthenticated);

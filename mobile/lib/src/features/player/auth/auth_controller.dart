@@ -340,7 +340,12 @@ class AuthController extends StateNotifier<AuthState> {
     // start. A refusal still ends the session exactly as a failed startup
     // check does; a dropped connection falls back to saved data as before.
     final AccountSession? saved = await _repository.savedSession();
-    if (saved != null && _isCurrentRestore(revision)) {
+    // Only a fully set-up session opens early: one saved mid-onboarding may be
+    // stale, so it waits for the service as before.
+    if (saved != null &&
+        saved.onboarded &&
+        saved.hasRecoveryEmail &&
+        _isCurrentRestore(revision)) {
       state = AuthState.authenticated(saved);
       unawaited(_confirmStartupSession(revision));
       return false;
