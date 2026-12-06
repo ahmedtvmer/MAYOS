@@ -1,5 +1,7 @@
 // Hosted player-assistant chat models (ADR 016/036).
 
+import 'dart:typed_data';
+
 import 'models.dart';
 
 /// Signed, account-bound context for voting on or reporting one assistant
@@ -91,6 +93,56 @@ class ChatFeedbackState {
       };
 }
 
+/// One photo attached to a chat message: JPEG bytes ready to upload (#901).
+///
+/// The bytes exist only on the sending device for this session; the service
+/// never returns photos, so restored history carries a `photoCount` instead.
+class ChatPhoto {
+  const ChatPhoto({required this.bytes, required this.mediaType});
+
+  final Uint8List bytes;
+  final String mediaType;
+}
+
+/// What `GET /chat/capabilities` reports about chat photo support (#901).
+///
+/// [off] is also the answer to any transport failure, refusal (including a
+/// 404 from a service older than the feature), or malformed body: photos are
+/// simply hidden and no error is surfaced for this call.
+class ChatCapabilities {
+  const ChatCapabilities({
+    required this.photos,
+    required this.maxPhotos,
+    required this.maxPhotoBytes,
+  });
+
+  const ChatCapabilities.off()
+      : photos = false,
+        maxPhotos = 0,
+        maxPhotoBytes = 0;
+
+  factory ChatCapabilities.fromJson(Map<String, dynamic> json) {
+    final dynamic maxPhotos = json['max_photos'];
+    final dynamic maxPhotoBytes = json['max_photo_bytes'];
+    if (json['photos'] != true ||
+        maxPhotos is! int ||
+        maxPhotoBytes is! int ||
+        maxPhotos < 1 ||
+        maxPhotoBytes < 1) {
+      return const ChatCapabilities.off();
+    }
+    return ChatCapabilities(
+      photos: true,
+      maxPhotos: maxPhotos,
+      maxPhotoBytes: maxPhotoBytes,
+    );
+  }
+
+  final bool photos;
+  final int maxPhotos;
+  final int maxPhotoBytes;
+}
+
 /// One persisted turn in the player's chat history (`GET /chat/history`).
 class ChatMessage {
   const ChatMessage({
@@ -103,6 +155,9 @@ class ChatMessage {
     this.programEditPreview,
     this.feedback,
     this.feedbackContext,
+    this.photoCount = 0,
+    this.photos,
+    this.photoProposals = const <Map<String, dynamic>>[],
   });
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) => ChatMessage(
@@ -123,12 +178,26 @@ class ChatMessage {
             ? AssistantFeedbackContext.fromJson(
                 json['feedback_context'] as Map<String, dynamic>)
             : null,
+        photoCount: _count(json['photo_count']),
       );
 
   final String id;
   final String role;
   final String content;
   final String? createdAt;
+
+  /// How many photos the user attached to this message (#901). Absent or zero
+  /// means none; photos themselves are never returned by the service.
+  final int photoCount;
+
+  /// The photos this session sent with the message, for the local bubble's
+  /// thumbnails. Never serialized: restored history shows placeholder chips
+  /// per [photoCount] instead.
+  final List<ChatPhoto>? photos;
+
+  /// Confirm-before-save cards from this reply's photo turn (#901 §3). Like
+  /// [requestSuggestion] they are transient: never stored, never restored.
+  final List<Map<String, dynamic>> photoProposals;
 
   /// The server's classification of this message: `debrief` for a
   /// session-logged pointer written at workout commit (ADR 033/036), else
@@ -164,6 +233,9 @@ class ChatMessage {
         programEditPreview: programEditPreview,
         feedback: feedback ?? this.feedback,
         feedbackContext: feedbackContext ?? this.feedbackContext,
+        photoCount: photoCount,
+        photos: photos,
+        photoProposals: photoProposals,
       );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -172,6 +244,7 @@ class ChatMessage {
         'content': content,
         if (createdAt != null) 'created_at': createdAt,
         'kind': kind,
+        if (photoCount > 0) 'photo_count': photoCount,
         if (programEditPreview != null)
           'program_edit_preview': programEditPreview,
         if (feedback != null) 'feedback': feedback!.toJson(),
@@ -179,6 +252,13 @@ class ChatMessage {
       };
 
   static String _string(dynamic value) => value is String ? value : '';
+
+  /// Tolerant parse of a JSON count: absent, null, or a non-numeric value is
+  /// zero (#901); whole-number doubles are accepted too.
+  static int _count(dynamic value) {
+    if (value is num && value > 0) return value.toInt();
+    return 0;
+  }
 }
 
 /// One event decoded from the `POST /chat/messages` SSE stream.
@@ -212,6 +292,7 @@ class ChatDone extends ChatStreamEvent {
     this.coachAllowance,
     this.requestSuggestion,
     this.programEditPreview,
+    this.photoProposals = const <Map<String, dynamic>>[],
     this.feedbackContext,
   });
 
@@ -226,6 +307,9 @@ class ChatDone extends ChatStreamEvent {
   final AiAllowance? coachAllowance;
   final ProgramRequestDraft? requestSuggestion;
   final Map<String, dynamic>? programEditPreview;
+
+  /// Confirm-before-save cards the model proposed from this turn's photos (#901).
+  final List<Map<String, dynamic>> photoProposals;
 
   /// Signed context to vote on or report this reply (#748); null when the
   /// server could not sign one, which simply hides the feedback bar.
@@ -245,4 +329,25 @@ class ChatError extends ChatStreamEvent {
   final String? messageCode;
   final Map<String, dynamic>? messageParams;
   final String? messageFallback;
+}
+
+/// The proposal kinds the app knows how to show (#901 §3).
+const Set<String> chatPhotoProposalKinds = <String>{
+  'food',
+  'sets',
+  'cardio',
+  'body_composition',
+};
+
+/// Parses a done frame's `photo_proposals`; unknown kinds and malformed
+/// entries are dropped, so a newer service never breaks an older app.
+List<Map<String, dynamic>> parseChatPhotoProposals(dynamic value) {
+  if (value is! List<dynamic>) return const <Map<String, dynamic>>[];
+  return <Map<String, dynamic>>[
+    for (final dynamic item in value)
+      if (item is Map<String, dynamic> &&
+          item['id'] is String &&
+          chatPhotoProposalKinds.contains(item['kind']))
+        item,
+  ];
 }
