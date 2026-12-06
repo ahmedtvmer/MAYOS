@@ -411,6 +411,32 @@ def test_daily_cap_never_affects_text_only_messages(api, monkeypatch):
     assert model.calls, "the model was never called"
 
 
+def test_text_only_messages_never_run_the_photo_check(api, monkeypatch):
+    """NudeNet runs only on a photo send: a text message never reaches it (#901)."""
+    client, _ = api
+    headers = _authed(_register(client, "photo-check-text")["access_token"])
+    _enable_photos(monkeypatch)
+    checked: list[int] = []
+    monkeypatch.setattr(
+        image_safety, "check_images", lambda images: checked.append(len(images)) or True
+    )
+    monkeypatch.setattr(
+        image_safety, "_nudenet_detector",
+        lambda: pytest.fail("a text message loaded the photo checker"),
+    )
+    model = ScriptedChatModel(["Keep the elbows tucked."])
+    monkeypatch.setattr(assistant_graph, "llm", model)
+    _force_free_form_coaching_intent(monkeypatch)
+
+    response = client.post(
+        "/chat/messages", headers=headers, json={"content": "How should I cue my bench?"}
+    )
+
+    assert response.status_code == 200, response.text
+    assert _done_content(response.text) == "Keep the elbows tucked."
+    assert checked == []
+
+
 def test_safety_refused_photos_count_toward_the_cap(api, monkeypatch):
     client, db = api
     username = "photo-cap-refused"
