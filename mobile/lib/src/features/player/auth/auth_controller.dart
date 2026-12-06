@@ -335,6 +335,21 @@ class AuthController extends StateNotifier<AuthState> {
   Future<bool> initialize() async {
     _cancelRestore();
     final int revision = _sessionRevision;
+    // Open on this device's saved session at once and confirm it with the
+    // service in the background, so the app never waits on the network to
+    // start. A refusal still ends the session exactly as a failed startup
+    // check does; a dropped connection falls back to saved data as before.
+    final AccountSession? saved = await _repository.savedSession();
+    if (saved != null && _isCurrentRestore(revision)) {
+      state = AuthState.authenticated(saved);
+      unawaited(_confirmStartupSession(revision));
+      return false;
+    }
+    if (!_isCurrentRestore(revision)) return _isUnauthenticated();
+    return _confirmStartupSession(revision);
+  }
+
+  Future<bool> _confirmStartupSession(int revision) async {
     try {
       final AccountSession? session = await _repository.restore();
       if (!_isCurrentRestore(revision)) return _isUnauthenticated();
