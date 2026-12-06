@@ -12,7 +12,11 @@ import pytest
 
 from agent import assistant_graph
 from tests.test_939_routing import _route
-from tests.test_808_routing_swaps import program_store  # noqa: F401 - pytest fixture
+from tests.test_808_routing_swaps import (  # noqa: F401 - pytest fixtures
+    plank_variants_store,
+    program_store,
+)
+from tests.test_858_swap_question import _answer, _ask, _crunch_days
 
 
 @pytest.mark.parametrize("message, misroute", [
@@ -119,3 +123,43 @@ def test_plain_to_sentences_stay_out_of_the_swap_route(program_store, monkeypatc
     route = _route(program_store, message, monkeypatch)
 
     assert route["intent"] != "exercise_substitution"
+
+
+# --- Plural swap names («which plank?» in code, not the model) ---------------
+
+
+@pytest.mark.parametrize(("name", "singular"), [
+    ("crunches", "crunch"),
+    ("planks", "plank"),
+    ("lateral raises", "lateral raise"),
+    ("pull ups", "pull ups"),
+    ("rows", "row"),
+    ("bench press", "bench press"),
+    ("abs", "abs"),
+])
+def test_singular_exercise_words(name, singular):
+    assert assistant_graph._singular_exercise_words(name) == singular
+
+
+@pytest.mark.parametrize("answer, installed", [
+    ("front", "Front Plank (Weighted)"),
+    ("the side one", "Side Plank"),
+])
+def test_plural_swap_asks_which_plank_then_resumes(plank_variants_store, monkeypatch, answer, installed):
+    """Eval follow-en-01/02: "swap crunches for planks" went to the model, which
+    guessed a day. The plural names now resolve, code asks which plank, and the
+    answer installs it on every crunch day."""
+    store = plank_variants_store
+    before = store.ledger.get_active_program()
+    _, question = _ask(store, monkeypatch, "swap crunches for planks", None)
+    assert question.startswith("Did you mean ")
+    assert f"**{installed}**" in question
+
+    state, _ = _answer(store, monkeypatch, "swap crunches for planks", question, answer)
+
+    after = store.ledger.get_active_program()
+    assert state["program_updated"] is True
+    assert after.version == before.version + 1
+    for names in _crunch_days(after):
+        assert installed in names
+        assert "Kneeling Crunch (Cable)" not in names

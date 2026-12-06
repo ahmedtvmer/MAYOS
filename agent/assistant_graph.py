@@ -568,6 +568,46 @@ def _swap_source_is_on_program(
     return _resolve_arabic_source(program, source_name) is not None
 
 
+def _singular_exercise_words(name: str) -> str:
+    """"crunches" → "crunch", "planks" → "plank": plural words of a swap name (#900)."""
+    def singular(word: str) -> str:
+        lowered = word.casefold()
+        if len(lowered) > 4 and lowered.endswith(("ches", "shes", "sses", "xes")):
+            return word[:-2]
+        if len(lowered) > 3 and lowered.endswith("s") and not lowered.endswith(("ss", "us", "is")):
+            return word[:-1]
+        return word
+
+    return re.sub(r"[A-Za-z]+", lambda match: singular(match.group(0)), name)
+
+
+def _singular_swap_names(
+    source_name: str, target_name: str, routing_context: _SwapRoutingContext
+) -> tuple[str, str]:
+    """Plural swap names fall back to their singular form when only that one
+    places the source on the program or finds the target in the library:
+    "swap crunches for planks" asked the model instead of «which plank?» (#900)."""
+    singular_source = _singular_exercise_words(source_name)
+    if (
+        singular_source != source_name
+        and not _swap_source_is_on_program(source_name, routing_context)
+        and _swap_source_is_on_program(singular_source, routing_context)
+    ):
+        source_name = singular_source
+    singular_target = _singular_exercise_words(target_name)
+    if (
+        singular_target != target_name
+        and _resolved_catalog_target(target_name, routing_context) is None
+        and not _whole_word_catalog_hits(target_name, routing_context.store)
+        and (
+            _resolved_catalog_target(singular_target, routing_context) is not None
+            or _whole_word_catalog_hits(singular_target, routing_context.store)
+        )
+    ):
+        target_name = singular_target
+    return source_name, target_name
+
+
 def _catalog_candidate_matches_target_words(
     target_words: set[str], candidate: dict[str, Any]
 ) -> bool:
@@ -1483,6 +1523,7 @@ def _classify_single_clause(
         if src.lower() not in ["split", "routine", "program", "schedule"] and not RE_FREQ_DIGIT.search(tgt):
             resolved_target = None
             if routing_context is not None and routing_context.store is not None:
+                src, tgt = _singular_swap_names(src, tgt, routing_context)
                 resolved_target = _resolved_catalog_target(tgt, routing_context)
                 if (
                     resolved_target is None
