@@ -15,6 +15,7 @@ import 'package:mayos_mobile/src/core/display_language/controller.dart';
 import 'package:mayos_mobile/src/core/display_language/store.dart';
 import 'package:mayos_mobile/src/core/token_store.dart';
 import 'package:mayos_mobile/src/core/saved_player_data.dart';
+import 'package:mayos_mobile/src/core/saved_player_reads.dart';
 import 'package:mayos_mobile/src/features/player/auth/auth_controller.dart';
 import 'package:mayos_mobile/src/features/player/dashboard/dashboard_tab.dart';
 import 'package:mayos_mobile/src/features/player/tour/feature_list.dart';
@@ -533,6 +534,12 @@ void main() {
           container.read(authControllerProvider.notifier);
 
       await auth.initialize();
+      // Startup opens on the saved session; the background check ends it.
+      for (int i = 0;
+          i < 100 && container.read(authControllerProvider).isAuthenticated;
+          i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
 
       expect(container.read(authControllerProvider).status,
           AuthStatus.unauthenticated);
@@ -742,6 +749,13 @@ void main() {
     addTearDown(container.dispose);
     fake.meRefusalStatus = 403;
     await container.read(authControllerProvider.notifier).initialize();
+    // Startup opens on the saved session and confirms it in the background;
+    // the refusal then ends it.
+    for (int i = 0;
+        i < 100 && container.read(authControllerProvider).isAuthenticated;
+        i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
     expect(container.read(authControllerProvider).isAuthenticated, isFalse);
     expect(container.read(authControllerProvider).isShowingSavedData, isFalse);
     expect(await tokens.read(), isNotNull);
@@ -776,4 +790,108 @@ void main() {
     expect(await tokens.read(), isNotNull);
   });
 
+  test('startup opens on the saved session before the service answers',
+      () async {
+    final FakeMayosApi fake = FakeMayosApi();
+    final InMemoryTokenStore tokens = InMemoryTokenStore();
+    final InMemoryBrowserKeyValueStore storage = InMemoryBrowserKeyValueStore();
+    await _primePlayerCache(
+      fake: fake, tokens: tokens, storage: storage, language: 'en',
+    );
+    final ProviderContainer container = authContainerFor(
+      fake, tokens, savedPlayerDataBrowser: storage,
+    );
+    addTearDown(container.dispose);
+    final Completer<void> service = Completer<void>();
+    fake.adapter.beforeRespond = (FakeRequest _) => service.future;
+
+    final bool noSession =
+        await container.read(authControllerProvider.notifier).initialize();
+
+    final AuthState opened = container.read(authControllerProvider);
+    expect(noSession, isFalse);
+    expect(opened.isAuthenticated, isTrue);
+    expect(opened.session?.account.accountId, 'account-alice');
+    expect(opened.isShowingSavedData, isFalse);
+    service.complete();
+    for (int i = 0; i < 20; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(container.read(authControllerProvider).isAuthenticated, isTrue);
+    expect(container.read(authControllerProvider).isShowingSavedData, isFalse);
+  });
+
+  test('saved-only reads answer from saved copies and never reach the service',
+      () async {
+    final FakeMayosApi fake = FakeMayosApi();
+    final InMemoryTokenStore tokens = InMemoryTokenStore();
+    final InMemoryBrowserKeyValueStore storage = InMemoryBrowserKeyValueStore();
+    await _primePlayerCache(
+      fake: fake, tokens: tokens, storage: storage, language: 'en',
+    );
+    final ProviderContainer container = authContainerFor(
+      fake, tokens, savedPlayerDataBrowser: storage,
+    );
+    addTearDown(container.dispose);
+    final ApiClient api = container.read(apiClientProvider);
+    final int before = fake.adapter.requests.length;
+
+    final (Map<String, double> volume, SavedOnlyRun saved) =
+        await SavedPlayerReads.savedOnly(api.volume);
+    expect(volume['Chest'], 12.5);
+    expect(saved.complete, isTrue);
+
+    // No copy was saved for a 28-day volume: it fails at once, unsent.
+    final (Object? missing, SavedOnlyRun missed) =
+        await SavedPlayerReads.savedOnly<Object?>(() async {
+      try {
+        return await api.volume(days: 28);
+      } on ApiException catch (error) {
+        return error;
+      }
+    });
+    expect(missing, isA<ApiException>());
+    expect(missed.complete, isFalse);
+    expect(fake.adapter.requests.length, before);
+  });
+
+  testWidgets('Home shows the saved Home while the service has not answered',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = FakeMayosApi();
+    final InMemoryTokenStore tokens = InMemoryTokenStore();
+    final InMemoryBrowserKeyValueStore storage = InMemoryBrowserKeyValueStore();
+    await _primePlayerCache(
+      tester: tester,
+      fake: fake, tokens: tokens, storage: storage, language: 'en',
+    );
+    final Completer<void> service = Completer<void>();
+    fake.adapter.beforeRespond = (FakeRequest _) => service.future;
+
+    await tester.pumpWidget(authApp(
+      fake,
+      tokens,
+      savedPlayerDataBrowser: storage,
+    ));
+    await _pumpUntilFound(tester, find.byKey(DashboardTab.listKey));
+    await tester.scrollUntilVisible(
+      find.textContaining('Upper/Lower 4x'),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byKey(DashboardTab.listKey),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+
+    expect(service.isCompleted, isFalse);
+    expect(find.textContaining('Upper/Lower 4x'), findsWidgets);
+    expect(find.byKey(const Key('login_username')), findsNothing);
+    expect(find.text(const MayosCopy('en').offlineSavedData), findsNothing);
+
+    service.complete();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
+  });
 }

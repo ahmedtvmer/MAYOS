@@ -379,6 +379,31 @@ void main() {
     );
   });
 
+  testWidgets('the details box shows the latest session and a tap never moves the page',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = _signedInFake();
+    await _pumpProgress(tester, fake);
+
+    final Finder callout = find.byKey(const Key('progress.callout'));
+    expect(
+      find.descendant(
+          of: callout, matching: find.textContaining('105 kg × 3 reps')),
+      findsOneWidget,
+    );
+    final Finder recent = find.text('Recent sessions');
+    final double recentBefore = tester.getTopLeft(recent).dy;
+
+    await tester.tap(find.byKey(const Key('progress.chart')));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(
+      find.descendant(
+          of: callout, matching: find.textContaining('100 kg × 5 reps')),
+      findsOneWidget,
+    );
+    expect(tester.getTopLeft(recent).dy, recentBefore);
+  });
+
   testWidgets('zero-load body-weight history uses BW without e1RM',
       (WidgetTester tester) async {
     final FakeMayosApi fake = _signedInFake()
@@ -441,7 +466,7 @@ void main() {
           .any((request) => request.path.contains('overhead_press/history')),
       isTrue,
     );
-    expect(find.textContaining('40 kg × 8'), findsOneWidget);
+    expect(find.textContaining('40 kg × 8 @'), findsOneWidget);
   });
 
   testWidgets('volume period switching requests days=7, 28, and 90',
@@ -485,7 +510,13 @@ void main() {
 
     expect(find.byKey(const Key('progress.chart')), findsOneWidget);
     expect(find.textContaining('at least two sessions'), findsOneWidget);
-    expect(find.byKey(const Key('progress.callout')), findsNothing);
+    // The one session is already shown in the details box.
+    expect(
+      find.descendant(
+          of: find.byKey(const Key('progress.callout')),
+          matching: find.textContaining('95 kg × 5 reps')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('no history shows an honest empty state with a Program action',
