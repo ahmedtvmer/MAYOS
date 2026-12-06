@@ -34,6 +34,7 @@ import '../tour/tour_targets.dart';
 import '../workout/workout_share_card.dart'
     show WorkoutImagePicker, workoutImagePickerProvider;
 import 'chat_photo.dart';
+import 'chat_photo_proposal_card.dart';
 
 /// Hosted player-assistant chat (#37, ADR 016/036).
 ///
@@ -239,6 +240,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   // only after a successful fetch (#901).
   ChatCapabilities _photoCapabilities = const ChatCapabilities.off();
   final Set<String> _resolvedProgramEditPreviews = <String>{};
+  // What the Player did with each photo card this session (#901 §3).
+  final Map<String, ChatPhotoProposalOutcome> _photoProposalOutcomes =
+      <String, ChatPhotoProposalOutcome>{};
   final Set<String> _revealedReported = <String>{};
   late StateController<bool> _playerChatStreaming;
 
@@ -463,6 +467,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               :final AiAllowance? lifterAllowance,
               :final ProgramRequestDraft? requestSuggestion,
               :final Map<String, dynamic>? programEditPreview,
+              :final List<Map<String, dynamic>> photoProposals,
               :final AssistantFeedbackContext? feedbackContext
             ):
             if (outcome == 'truncated') {
@@ -493,6 +498,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                   content: reply,
                   requestSuggestion: requestSuggestion,
                   programEditPreview: programEditPreview,
+                  photoProposals: photoProposals,
                   feedbackContext: feedbackContext,
                 ),
               ];
@@ -1080,6 +1086,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
             arabic: _chatCopy(context).isArabic,
             onDecision: (bool confirm, List<String> selected) =>
                 _decideProgramEdit(editPreview, confirm, selected),
+          ),
+        for (final Map<String, dynamic> proposal in message.photoProposals)
+          ChatPhotoProposalCard(
+            key: ValueKey<String>('photo-proposal-${proposal['id']}'),
+            proposal: proposal,
+            arabic: _chatCopy(context).isArabic,
+            outcome: _photoProposalOutcomes[proposal['id']],
+            onResolved: (ChatPhotoProposalOutcome outcome) => _setStateIfMounted(
+                () => _photoProposalOutcomes[proposal['id'] as String] = outcome),
           ),
         if (message.feedback != null || message.feedbackContext != null)
           TourTarget(

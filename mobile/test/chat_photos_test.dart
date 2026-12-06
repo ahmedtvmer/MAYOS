@@ -455,4 +455,160 @@ void main() {
     expect(_photoChips, findsNWidgets(2));
     expect(find.text('Photo'), findsNWidgets(2));
   });
+
+  group('photo proposal cards (#901 §3)', () {
+    Future<void> sendForCards(WidgetTester tester, FakeMayosApi fake) async {
+      await _pumpChat(tester, fake, store: InMemoryChatCacheStore());
+      await _acceptDisclosure(tester);
+      await tester.enterText(find.byKey(const Key('chat_composer')), 'log this');
+      await tester.tap(find.byKey(const Key('chat_send')));
+      await _pumpUntilFound(tester, find.byKey(const Key('photo_proposal_save')));
+    }
+
+    Future<void> tapVisible(WidgetTester tester, Key key) async {
+      await tester.ensureVisible(find.byKey(key));
+      await tester.pump();
+      await tester.tap(find.byKey(key));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+
+    test('unknown kinds and malformed proposals are dropped', () {
+      expect(
+        parseChatPhotoProposals(<dynamic>[
+          <String, dynamic>{'id': 'a', 'kind': 'food', 'items': <dynamic>[]},
+          <String, dynamic>{'id': 'b', 'kind': 'selfie'},
+          <String, dynamic>{'kind': 'cardio'},
+          'nonsense',
+        ]).map((Map<String, dynamic> p) => p['id']),
+        <String>['a'],
+      );
+      expect(parseChatPhotoProposals(null), isEmpty);
+    });
+
+    testWidgets('a food card saves only the edited, confirmed values',
+        (tester) async {
+      final FakeMayosApi fake = _fakePlayer('card-food')
+        ..chatPhotoProposals = <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'p-food',
+            'kind': 'food',
+            'items': <dynamic>[
+              <String, dynamic>{
+                'name': 'Koshari', 'grams': 350, 'energy_kcal': 560,
+                'protein_g': 17, 'carbohydrate_g': 98, 'fat_g': 11,
+              },
+            ],
+          },
+        ];
+      await sendForCards(tester, fake);
+      expect(find.byKey(const Key('chat_photo_proposal_p-food')), findsOneWidget);
+      expect(fake.chatFoodItemRequests, isEmpty);
+
+      await tester.enterText(
+          find.byKey(const Key('photo_proposal_food_0_energy_kcal')), '600');
+      await tapVisible(tester, const Key('photo_proposal_meal_lunch'));
+      await tapVisible(tester, const Key('photo_proposal_save'));
+      await _pumpUntilFound(tester, find.byKey(const Key('photo_proposal_saved')));
+
+      expect(fake.chatFoodItemRequests, hasLength(1));
+      final Map<String, dynamic> body = fake.chatFoodItemRequests.single;
+      expect(body['meal_label'], 'lunch');
+      expect(body['items'], <dynamic>[
+        <String, dynamic>{
+          'name': 'Koshari', 'energy_kcal': 600.0, 'protein_g': 17.0,
+          'carbohydrate_g': 98.0, 'fat_g': 11.0,
+        },
+      ]);
+      expect(find.byKey(const Key('photo_proposal_save')), findsNothing);
+    });
+
+    testWidgets('declining a card saves nothing', (tester) async {
+      final FakeMayosApi fake = _fakePlayer('card-decline')
+        ..chatPhotoProposals = <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'p-body',
+            'kind': 'body_composition',
+            'test_date': '2026-11-30',
+            'weight_kg': 82.4,
+          },
+        ];
+      await sendForCards(tester, fake);
+
+      await tapVisible(tester, const Key('photo_proposal_decline'));
+
+      expect(find.byKey(const Key('photo_proposal_declined')), findsOneWidget);
+      expect(fake.bodyCompositionTests, isEmpty);
+      expect(fake.chatFoodItemRequests, isEmpty);
+    });
+
+    testWidgets('a body composition card saves the edited test', (tester) async {
+      final FakeMayosApi fake = _fakePlayer('card-body')
+        ..chatPhotoProposals = <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'p-body',
+            'kind': 'body_composition',
+            'test_date': '2026-11-30',
+            'weight_kg': 82.4,
+            'skeletal_muscle_kg': 37.1,
+            'body_fat_pct': 18.4,
+            'bmr_kcal': 1822,
+          },
+        ];
+      await sendForCards(tester, fake);
+
+      await tester.enterText(
+          find.byKey(const Key('photo_proposal_weight_kg')), '82.9');
+      await tapVisible(tester, const Key('photo_proposal_save'));
+      await _pumpUntilFound(tester, find.byKey(const Key('photo_proposal_saved')));
+
+      expect(fake.bodyCompositionTests, hasLength(1));
+      final Map<String, dynamic> test = fake.bodyCompositionTests.single;
+      expect(test['test_date'], '2026-11-30');
+      expect(test['weight_kg'], 82.9);
+      expect(test['skeletal_muscle_kg'], 37.1);
+      expect(test['bmr_kcal'], 1822);
+      expect(test.containsKey('body_fat_kg'), isTrue);
+      expect(test['body_fat_kg'], isNull);
+    });
+
+    testWidgets('sets need a workout in progress before they can be added',
+        (tester) async {
+      final FakeMayosApi fake = _fakePlayer('card-sets')
+        ..chatPhotoProposals = <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'p-sets',
+            'kind': 'sets',
+            'exercises': <dynamic>[
+              <String, dynamic>{
+                'read_name': 'Bench Press', 'exercise_id': 'bp',
+                'exercise_name': 'Barbell Bench Press',
+                'sets': <dynamic>[<String, dynamic>{'weight_kg': 80, 'reps': 8}],
+              },
+            ],
+          },
+        ];
+      await sendForCards(tester, fake);
+
+      expect(find.byKey(const Key('photo_proposal_no_workout')), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(find.byKey(const Key('photo_proposal_save'))).onPressed,
+        isNull,
+      );
+      expect(find.text('Barbell Bench Press'), findsOneWidget);
+    });
+
+    testWidgets('cards are transient: a restored history has none', (tester) async {
+      final FakeMayosApi fake = _fakePlayer('card-history');
+      fake.chatHistory.add(<String, dynamic>{
+        'id': 'a1', 'role': 'assistant', 'content': 'Here is what I read.',
+        'created_at': '2026-12-01T10:01:00Z',
+        'photo_proposals': <dynamic>[
+          <String, dynamic>{'id': 'x', 'kind': 'cardio', 'minutes': 20},
+        ],
+      });
+      await _pumpChat(tester, fake, store: InMemoryChatCacheStore());
+      expect(find.byKey(const Key('chat_photo_proposal_x')), findsNothing);
+    });
+  });
 }

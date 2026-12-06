@@ -27,6 +27,7 @@ import '../../../providers.dart';
 import '../tour/tour_targets.dart';
 import '../../../router.dart';
 import '../exercise/exercise_detail_screen.dart';
+import 'body_composition_section.dart';
 import 'progress_chart.dart';
 
 /// The player Progress tab (#48).
@@ -373,7 +374,7 @@ class _ProgressTabState extends ConsumerState<ProgressTab>
             onChanged: (String value) => setState(() => _section = value),
           ),
           const SizedBox(height: MayosSpacing.xl),
-          if (_section == 'weight')
+          if (_section == 'weight') ...<Widget>[
             _WeightSection(
               trend: _weightTrend,
               loading: _weightLoading,
@@ -384,7 +385,11 @@ class _ProgressTabState extends ConsumerState<ProgressTab>
               notice: _weightNotice,
               onAddWeight: _addWeightEntry,
               onRetry: _loadWeightTrend,
-            )
+            ),
+            const SizedBox(height: MayosSpacing.xl),
+            // Confirmed body composition tests and their trend (#901).
+            const BodyCompositionSection(),
+          ]
           else if (_section == 'volume')
             _VolumeSection(
               volume: _volume,

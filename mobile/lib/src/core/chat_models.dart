@@ -157,6 +157,7 @@ class ChatMessage {
     this.feedbackContext,
     this.photoCount = 0,
     this.photos,
+    this.photoProposals = const <Map<String, dynamic>>[],
   });
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) => ChatMessage(
@@ -194,6 +195,10 @@ class ChatMessage {
   /// per [photoCount] instead.
   final List<ChatPhoto>? photos;
 
+  /// Confirm-before-save cards from this reply's photo turn (#901 §3). Like
+  /// [requestSuggestion] they are transient: never stored, never restored.
+  final List<Map<String, dynamic>> photoProposals;
+
   /// The server's classification of this message: `debrief` for a
   /// session-logged pointer written at workout commit (ADR 033/036), else
   /// `message`. The client never re-derives it from the wording.
@@ -230,6 +235,7 @@ class ChatMessage {
         feedbackContext: feedbackContext ?? this.feedbackContext,
         photoCount: photoCount,
         photos: photos,
+        photoProposals: photoProposals,
       );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -286,6 +292,7 @@ class ChatDone extends ChatStreamEvent {
     this.coachAllowance,
     this.requestSuggestion,
     this.programEditPreview,
+    this.photoProposals = const <Map<String, dynamic>>[],
     this.feedbackContext,
   });
 
@@ -300,6 +307,9 @@ class ChatDone extends ChatStreamEvent {
   final AiAllowance? coachAllowance;
   final ProgramRequestDraft? requestSuggestion;
   final Map<String, dynamic>? programEditPreview;
+
+  /// Confirm-before-save cards the model proposed from this turn's photos (#901).
+  final List<Map<String, dynamic>> photoProposals;
 
   /// Signed context to vote on or report this reply (#748); null when the
   /// server could not sign one, which simply hides the feedback bar.
@@ -319,4 +329,25 @@ class ChatError extends ChatStreamEvent {
   final String? messageCode;
   final Map<String, dynamic>? messageParams;
   final String? messageFallback;
+}
+
+/// The proposal kinds the app knows how to show (#901 §3).
+const Set<String> chatPhotoProposalKinds = <String>{
+  'food',
+  'sets',
+  'cardio',
+  'body_composition',
+};
+
+/// Parses a done frame's `photo_proposals`; unknown kinds and malformed
+/// entries are dropped, so a newer service never breaks an older app.
+List<Map<String, dynamic>> parseChatPhotoProposals(dynamic value) {
+  if (value is! List<dynamic>) return const <Map<String, dynamic>>[];
+  return <Map<String, dynamic>>[
+    for (final dynamic item in value)
+      if (item is Map<String, dynamic> &&
+          item['id'] is String &&
+          chatPhotoProposalKinds.contains(item['kind']))
+        item,
+  ];
 }

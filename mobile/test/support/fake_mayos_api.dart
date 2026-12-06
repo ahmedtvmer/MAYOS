@@ -546,6 +546,13 @@ class FakeMayosApi {
   bool chatNutritionUpdated = false;
   Map<String, dynamic>? chatRequestSuggestion;
   Map<String, dynamic>? chatProgramEditPreview;
+  // Confirm-before-save cards on the next done frame (#901 §3).
+  List<Map<String, dynamic>> chatPhotoProposals = <Map<String, dynamic>>[];
+  final List<Map<String, dynamic>> chatFoodItemRequests = <Map<String, dynamic>>[];
+  bool chatFoodItemsFails = false;
+  // Confirmed body composition tests, oldest first (#901).
+  final List<Map<String, dynamic>> bodyCompositionTests = <Map<String, dynamic>>[];
+  int _bodyCompositionSeq = 0;
   Map<String, dynamic>? chatDoneAllowance;
   List<String> chatStatuses = <String>[];
   List<String> chatReplyChunks = <String>['Keep your ', 'elbows tucked.'];
@@ -675,6 +682,14 @@ class FakeMayosApi {
     }
     if (path == '/nutrition/food-log/copy-meal') return _copyFoodMeal(request);
     if (path == '/nutrition/food-log/quick-add') return _quickAdd(request);
+    if (path == '/nutrition/food-log/chat-items') {
+      // Confirmed foods from a chat photo card (#901 §3).
+      if (chatFoodItemsFails) {
+        return const FakeResponse(503, <String, dynamic>{'detail': 'Food log unavailable.'});
+      }
+      chatFoodItemRequests.add(Map<String, dynamic>.from(request.body));
+      return const FakeResponse(201, <String, dynamic>{'entries': <dynamic>[]});
+    }
     if (path.startsWith('/nutrition/food-log/')) return _changeFoodEntry(request);
     if (path.startsWith('/coach/assignments/') &&
         path.contains('/nutrition/pace-proposals/')) {
@@ -791,6 +806,10 @@ class FakeMayosApi {
     }
     if (path == '/chat/feedback/vote' || path == '/chat/feedback/report') {
       return _chatFeedback(request);
+    }
+    if (path == '/profile/body-composition' ||
+        path.startsWith('/profile/body-composition/')) {
+      return _bodyComposition(request, path);
     }
     if (path.startsWith('/profile/injuries')) {
       return _injuries(request);
@@ -2690,6 +2709,9 @@ class FakeMayosApi {
     final String programEditJson = chatProgramEditPreview == null
         ? ''
         : ', "program_edit_preview": ${jsonEncode(chatProgramEditPreview)}';
+    final String photoProposalsJson = chatPhotoProposals.isEmpty
+        ? ''
+        : ', "photo_proposals": ${jsonEncode(chatPhotoProposals)}';
     chatHistory.add(<String, dynamic>{
       'id': 'chat-${++_chatSeq}',
       'role': 'assistant',
@@ -2707,7 +2729,7 @@ class FakeMayosApi {
       'data: {"done": true, "response_content": ${jsonEncode(reply)}, '
           '"program_updated": ${chatProgramUpdated ? 'true' : 'false'}, '
           '"nutrition_updated": ${chatNutritionUpdated ? 'true' : 'false'}, '
-          '"outcome": "completed"$suggestionJson$allowanceJson$programEditJson$feedbackJson}\n\n',
+          '"outcome": "completed"$suggestionJson$allowanceJson$programEditJson$photoProposalsJson$feedbackJson}\n\n',
     ]);
   }
 
@@ -4197,6 +4219,38 @@ class FakeMayosApi {
       'entry_date': entryDate,
       'weight_kg': weightKg,
     });
+  }
+
+  FakeResponse _bodyComposition(FakeRequest request, String path) {
+    if (!_authorized(request)) {
+      return const FakeResponse(
+          401, <String, dynamic>{'detail': 'Token has been revoked.'});
+    }
+    if (request.method == 'DELETE') {
+      final String id = path.split('/').last;
+      final int before = bodyCompositionTests.length;
+      bodyCompositionTests.removeWhere((Map<String, dynamic> test) => test['id'] == id);
+      return before == bodyCompositionTests.length
+          ? const FakeResponse(404, <String, dynamic>{'detail': 'Test not found.'})
+          : const FakeResponse(204, null);
+    }
+    if (request.method == 'POST') {
+      final Map<String, dynamic> test = <String, dynamic>{
+        'id': 'bc-${++_bodyCompositionSeq}',
+        'skeletal_muscle_kg': null,
+        'body_fat_kg': null,
+        'body_fat_pct': null,
+        'fat_free_mass_kg': null,
+        'bmr_kcal': null,
+        'visceral_fat_level': null,
+        ...request.body,
+      };
+      bodyCompositionTests.add(test);
+      bodyCompositionTests.sort((Map<String, dynamic> a, Map<String, dynamic> b) =>
+          '${a['test_date']}'.compareTo('${b['test_date']}'));
+      return FakeResponse(201, test);
+    }
+    return FakeResponse(200, <String, dynamic>{'tests': bodyCompositionTests});
   }
 
   FakeResponse _weightTrend(FakeRequest request) {

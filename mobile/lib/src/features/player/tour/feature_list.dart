@@ -67,10 +67,10 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     id: 'chat-photos',
     titleEn: 'Photos in chat',
     sentenceEn:
-        'Attach a photo of a meal, a food label, a machine or a screen to a chat message, and your assistant reads it.',
+        'Attach a photo of a meal, a food label, a machine, a cardio screen or an InBody sheet, and your assistant reads it. Check the numbers on the card, then save them to your Food log, your workout or Progress.',
     titleAr: 'صور في الشات',
     sentenceAr:
-        'ابعت صورة أكلة أو ليبل أكل أو جهاز أو شاشة مع رسالتك في الشات، والمساعد يقراها.',
+        'ابعت صورة أكلة أو ليبل أكل أو جهاز أو شاشة كارديو أو ورقة InBody، والمساعد يقراها. راجع الأرقام في الكارت، وبعدين احفظها في سجل الأكل أو تمرينك أو التقدم.',
     target: 'chat_photos',
     location: TourRouteLocation(chatPath),
     release: 13,

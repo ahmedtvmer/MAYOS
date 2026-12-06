@@ -13,6 +13,7 @@ import 'package:flutter/foundation.dart'
 
 import 'app_failure.dart';
 import 'baselines.dart';
+import 'body_composition_models.dart';
 import 'chat_models.dart';
 import 'chat_stream_fetch.dart';
 import 'client_dimensions.dart';
@@ -2748,6 +2749,17 @@ class ApiClient {
       'The service returned invalid Food log data.');
   }
 
+  /// Saves the foods a Player confirmed from a chat photo card, all or none
+  /// (#901). Each becomes a named Quick add in [mealLabel] on [day].
+  Future<void> saveChatFoodItems({
+    required String day,
+    required String mealLabel,
+    required List<Map<String, dynamic>> items,
+  }) async {
+    await _send(() => _dio.post<dynamic>('/nutrition/food-log/chat-items',
+      data: <String, dynamic>{'entry_date': day, 'meal_label': mealLabel, 'items': items}));
+  }
+
   Future<FoodLibraryItem> createPersonalFood(Map<String, dynamic> body) async {
     final response = await _send(() => _dio.post<dynamic>('/nutrition/personal-foods', data: body));
     return _parseBody(response.data, FoodLibraryItem.fromJson,
@@ -3026,6 +3038,26 @@ class ApiClient {
       _invalidProfile,
       failureMessage: _invalidProfileFailure,
     );
+  }
+
+  /// The Player's confirmed body composition tests, oldest first (#901).
+  Future<List<BodyCompositionTest>> bodyCompositionTests() async {
+    final response = await _send(() => _dio.get<dynamic>('/profile/body-composition'));
+    return _parseBody(
+      response.data,
+      parseBodyCompositionTests,
+      _invalidProfile,
+      failureMessage: _invalidProfileFailure,
+    );
+  }
+
+  /// Saves one body composition test the Player confirmed (#901).
+  Future<void> saveBodyCompositionTest(Map<String, dynamic> body) async {
+    await _send(() => _dio.post<dynamic>('/profile/body-composition', data: body));
+  }
+
+  Future<void> deleteBodyCompositionTest(String testId) async {
+    await _send(() => _dio.delete<dynamic>('/profile/body-composition/$testId'));
   }
 
   /// Returns a date-only weight series and the current target.
@@ -3947,6 +3979,7 @@ class ApiClient {
             frame['program_edit_preview'] is Map<String, dynamic>
                 ? frame['program_edit_preview'] as Map<String, dynamic>
                 : null,
+        photoProposals: parseChatPhotoProposals(frame['photo_proposals']),
         feedbackContext:
             frame['feedback_context'] is Map<String, dynamic>
                 ? AssistantFeedbackContext.fromJson(
