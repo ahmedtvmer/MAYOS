@@ -43,6 +43,17 @@ async def search_foods(player: Player, ledger: Ledger, db: Store,
     return {"foods": await asyncio.to_thread(food_log.search_foods, db, ledger, q)}
 
 
+@router.get("/foods/{food_id}/profile")
+async def food_profile(food_id: str, player: Player, ledger: Ledger, db: Store):
+    """One food's profile: nutrition, portions, parts, allergens and price (#999). Read-only."""
+    from service import food_profile as profiles
+
+    try:
+        return await asyncio.to_thread(profiles.profile, db, ledger, food_id)
+    except profiles.FoodProfileNotFound as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
 @router.post("/personal-foods", status_code=201)
 async def create_personal_food(body: PersonalFoodIn, player: Player, ledger: Ledger):
     return await asyncio.to_thread(food_log.create_personal_food, ledger, body.model_dump())

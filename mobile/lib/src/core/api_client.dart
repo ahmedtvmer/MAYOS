@@ -26,6 +26,7 @@ import 'meal_setup_models.dart';
 import 'supplement_models.dart';
 import 'planned_meals_models.dart';
 import 'food_swap_models.dart';
+import 'food_profile_models.dart';
 import 'saved_player_reads.dart';
 import 'sse.dart';
 import 'token_store.dart';
@@ -2703,6 +2704,13 @@ class ApiClient {
     final response = await _send(() => _dio.put<dynamic>('/nutrition/meal-setup', data: setup.toJson()));
     return _parseBody(response.data, MealSetupState.fromJson,
       'The service returned invalid Meal setup data.');
+  }
+
+  Future<FoodProfile> foodProfile(String foodId) async {
+    final response = await _send(() => _dio.get<dynamic>(
+      '/nutrition/foods/${Uri.encodeComponent(foodId)}/profile'));
+    return _parseBody(response.data, FoodProfile.fromJson,
+      'The service returned invalid Food profile data.');
   }
 
   Future<List<FoodLibraryItem>> searchFoods(String query) async {

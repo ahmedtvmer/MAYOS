@@ -101,6 +101,19 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     audience: 'lifter',
   ),
   FeatureEntry(
+    id: 'food_profile',
+    titleEn: 'Food profile',
+    sentenceEn:
+        'Tap a food in your meals to see its full name, nutrition per 100 g and for your portion, usual portions, price with its source, and the foods that can replace it; set your own price or swap it from there.',
+    titleAr: 'ملف الأكلة',
+    sentenceAr:
+        'دوس على أي أكلة في وجباتك تشوف اسمها كامل، وقيمها لكل 100 جرام ولحصتك، والحصص المعتادة، وسعرها ومصدره، والأكلات اللي ممكن تبدلها بيها؛ وتقدر تحط سعرك أو تبدلها من هناك.',
+    target: 'food_profile',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 13,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'meal_part_hints',
     titleEn: 'Meals say what each food is for',
     sentenceEn: 'Each food in your meals shows its part: Protein, Carb, Fat or Fibers; tap i for what kcal, P, C and F mean, the table fits your screen, and Swap shows your search results first.',

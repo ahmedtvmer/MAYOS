@@ -12,6 +12,7 @@ import '../../../core/display_language/planned_meals_copy.dart';
 import '../../../core/theme/mayos_spacing.dart';
 import '../../../core/theme/mayos_theme.dart';
 import '../../../providers.dart';
+import 'food_profile_screen.dart';
 import 'food_restriction_badge.dart';
 import 'meal_part_tag.dart';
 import '../../../core/connectivity_message.dart';
@@ -316,7 +317,25 @@ class _FoodSwapSheetState extends ConsumerState<FoodSwapSheet> {
             onTap: !candidate.allowed || _saving
                 ? null
                 : () => setState(() => _selected = candidate),
-            title: Text(candidate.food.displayName(copy.isArabic)),
+            // The option's food profile, read-only (#999). A compact icon in
+            // the title row keeps the option the same height as before.
+            title: Row(children: <Widget>[
+              Expanded(child: Text(candidate.food.displayName(copy.isArabic))),
+              IconButton(
+                  key: Key('food_swap_profile_${candidate.food.id}'),
+                  tooltip: copy.foodProfile,
+                  onPressed: _saving
+                      ? null
+                      : () =>
+                          openFoodProfile(context, foodId: candidate.food.id),
+                  constraints:
+                      const BoxConstraints.tightFor(width: 28, height: 24),
+                  padding: EdgeInsets.zero,
+                  iconSize: 18,
+                  style: IconButton.styleFrom(
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                  icon: const Icon(Icons.info_outline)),
+            ]),
             subtitle: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[

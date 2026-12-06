@@ -55,6 +55,8 @@ class FoodLogCopy extends NutritionCopy {
   String get edit => isArabic ? 'تعديل الطعام' : 'Edit food';
   String get save => isArabic ? 'حفظ' : 'Save';
   String get delete => isArabic ? 'حذف' : 'Delete';
+  /// Opens the food profile (#999).
+  String get foodProfile => isArabic ? 'ملف الطعام' : 'Food profile';
   String get deleteTitle => isArabic ? 'حذف هذا الطعام؟' : 'Delete this food?';
   String get invalidAmount => isArabic
       ? 'أدخل كمية أكبر من صفر وحتى ١٠٬٠٠٠ جرام.'
