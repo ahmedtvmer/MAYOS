@@ -13,6 +13,7 @@ import '../../../core/theme/mayos_spacing.dart';
 import '../../../core/theme/mayos_theme.dart';
 import '../../../providers.dart';
 import 'food_restriction_badge.dart';
+import 'meal_part_tag.dart';
 import '../../../core/connectivity_message.dart';
 import '../../../core/display_language/copy_context.dart';
 
@@ -167,8 +168,23 @@ class _FoodSwapSheetState extends ConsumerState<FoodSwapSheet> {
                                           children: <Widget>[
                                             ListTile(
                                                 contentPadding: EdgeInsets.zero,
-                                                title:
-                                                    Text(copy.swapFood(name)),
+                                                title: Wrap(
+                                                    spacing: 8,
+                                                    crossAxisAlignment:
+                                                        WrapCrossAlignment
+                                                            .center,
+                                                    children: <Widget>[
+                                                      Text(copy.swapFood(name)),
+                                                      if (mealsCopy
+                                                          .partLabel(_food.part)
+                                                          .isNotEmpty)
+                                                        MealPartTag(
+                                                            part: _food.part,
+                                                            label: mealsCopy
+                                                                .partLabel(
+                                                                    _food
+                                                                        .part)),
+                                                    ]),
                                                 trailing: IconButton(
                                                     tooltip: copy.close,
                                                     onPressed: _saving
@@ -253,20 +269,33 @@ class _FoodSwapSheetState extends ConsumerState<FoodSwapSheet> {
                             ]))))));
   }
 
+  /// With a search term, what the Player searched for comes first and the
+  /// Staples follow (#974); an empty search shows the Staples as before.
   List<Widget> _results(FoodSwapCopy copy) {
     if (_loading || _candidates == null) return const <Widget>[];
-    return <Widget>[
-      Text(copy.nextStaples, style: Theme.of(context).textTheme.titleMedium),
+    final TextStyle? heading = Theme.of(context).textTheme.titleMedium;
+    final bool searching = _query.text.trim().isNotEmpty;
+    final List<Widget> staples = <Widget>[
+      Text(
+          searching
+              ? copy.otherStaples(
+                  PlannedMealsCopy(copy.languageCode).partLabel(_food.part))
+              : copy.nextStaples,
+          key: const Key('food_swap_staples_heading'),
+          style: heading),
       if (_candidates!.staples.isEmpty) Text(copy.noStaples),
       for (final FoodSwapCandidate candidate in _candidates!.staples)
         _tile(candidate, copy, 'staple'),
-      if (_query.text.trim().isNotEmpty) ...<Widget>[
-        Text(copy.searchResults,
-            style: Theme.of(context).textTheme.titleMedium),
-        if (_candidates!.search.isEmpty) Text(copy.noResults),
-        for (final FoodSwapCandidate candidate in _candidates!.search)
-          _tile(candidate, copy, 'search'),
-      ],
+    ];
+    if (!searching) return staples;
+    return <Widget>[
+      Text(copy.searchResults,
+          key: const Key('food_swap_search_heading'), style: heading),
+      if (_candidates!.search.isEmpty) Text(copy.noResults),
+      for (final FoodSwapCandidate candidate in _candidates!.search)
+        _tile(candidate, copy, 'search'),
+      const SizedBox(height: MayosSpacing.sm),
+      ...staples,
     ];
   }
 

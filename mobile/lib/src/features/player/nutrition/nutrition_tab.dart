@@ -399,13 +399,18 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
           ]));
 
   Widget _setupButton(NutritionCopy copy) => TourTarget(
-      id: 'meal_setup',
+      // No meals exist before Nutrition setup, so the setup button carries
+      // the meal hints TourTarget id the way it carries `food_log` (#748);
+      // the hints button owns the id again once meals are built (#974).
+      id: 'meal_part_hints',
       child: TourTarget(
-          id: 'food_log',
-          child: FilledButton(
-              key: const Key('food_log_entry_point'),
-              onPressed: _saving ? null : _save,
-              child: Text(_saving ? copy.saving : copy.showTargets))));
+          id: 'meal_setup',
+          child: TourTarget(
+              id: 'food_log',
+              child: FilledButton(
+                  key: const Key('food_log_entry_point'),
+                  onPressed: _saving ? null : _save,
+                  child: Text(_saving ? copy.saving : copy.showTargets)))));
 
   Widget _blocked(BuildContext context, NutritionCopy copy) => Center(
         child: Padding(

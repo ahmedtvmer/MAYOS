@@ -5,6 +5,9 @@ import json
 
 def _food_summary(food):
     summary = {"name": food["name"][:80], "grams": food["grams"]}
+    if food.get("part"):
+        # The part shown to the Player (#974), so replies name the same part.
+        summary["part"] = food["part"]
     if len(food["name"]) > 80:
         summary["name_truncated"] = True
     if food.get("arabic_name"):

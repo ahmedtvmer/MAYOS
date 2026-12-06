@@ -137,6 +137,7 @@ class PlannedFood {
     this.portionGrams,
     this.id = '',
     this.role = '',
+    this.part = '',
     this.macros = const PlannedMacros(),
   });
   factory PlannedFood.fromJson(Map<String, dynamic> json) => PlannedFood(
@@ -144,6 +145,7 @@ class PlannedFood {
     arabicName: json['arabic_name'] as String?,
     id: json['id'] as String? ?? '',
     role: json['role'] as String? ?? '',
+    part: json['part'] as String? ?? '',
     grams: (json['grams'] as num).toDouble(),
     portionLabel: json['portion_label'] as String?,
     portionGrams: (json['portion_grams'] as num?)?.toDouble(),
@@ -154,6 +156,9 @@ class PlannedFood {
   final String name;
   final String id;
   final String role;
+
+  /// protein, carb, fat or fiber, shown as a beginner's label (#974).
+  final String part;
   final String? arabicName;
   final double grams;
   final String? portionLabel;
