@@ -13,6 +13,10 @@ PORTION_PATH = BASE_DIR / "data" / "food_portions.csv"
 CURATION_PATH = BASE_DIR / "data" / "food_curation.csv"
 RECIPE_PATH = BASE_DIR / "data" / "food_recipes.csv"
 ALLERGEN_PATH = BASE_DIR / "data" / "food_allergens.csv"
+#: MAYOS EGP price list per Staple food, researched with cited sources and
+#: reviewed by Thomas (#978). A header-only file ships the mechanism; the
+#: researched rows land with the reviewed list.
+PRICE_PATH = BASE_DIR / "data" / "food_prices.csv"
 NUTRIENTS = (
     "energy_kcal", "protein_g", "carbohydrate_g", "fat_g", "fiber_g",
     "sugars_g", "saturated_fat_g", "sodium_mg",
@@ -71,6 +75,48 @@ def _is_branded(name):
         and token not in _EXCLUDED_BRAND_TOKENS
         for token in _BRAND_TOKEN.findall(name)
     )
+
+
+def build_food_prices(path=PRICE_PATH):
+    """The MAYOS EGP price rows for Staple foods, validated (#978).
+
+    Columns: ``food_id,price_egp,unit,checked_on,source``. ``unit`` is ``kg``
+    or ``unit``; ``checked_on`` is the date the price was last confirmed;
+    ``source`` cites where the price came from and is shown with it. A price
+    without a source or a date is refused, the same way a curation row is.
+    """
+    prices = []
+    seen = set()
+    for fields in _rows(path):
+        food_id = _text(fields.get("food_id"))
+        if not food_id:
+            continue
+        if food_id in seen:
+            raise ValueError(f"Food price row {food_id!r} appears twice")
+        seen.add(food_id)
+        try:
+            price = float(_text(fields.get("price_egp")))
+        except ValueError as error:
+            raise ValueError(f"Food price row {food_id!r}: price_egp must be a number") from error
+        if not math.isfinite(price) or price <= 0:
+            raise ValueError(f"Food price row {food_id!r}: price_egp must be > 0")
+        unit = _text(fields.get("unit")).lower() or "kg"
+        if unit not in ("kg", "unit"):
+            raise ValueError(f"Food price row {food_id!r}: unit must be 'kg' or 'unit'")
+        checked_on = _text(fields.get("checked_on"))
+        source = _text(fields.get("source"))
+        if not checked_on or not source:
+            raise ValueError(f"Food price row {food_id!r}: checked_on and source are required")
+        prices.append(
+            {
+                "food_id": food_id,
+                "price_egp": round(price, 2),
+                "unit": unit,
+                "checked_on": checked_on,
+                "source": source,
+            }
+        )
+    return prices
 
 
 def _default_hidden(row):

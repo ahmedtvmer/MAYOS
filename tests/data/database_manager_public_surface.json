@@ -461,6 +461,14 @@
       "kind": "method",
       "signature": "(self, assignment_id: str, session_id: str, now_iso: str) -> None"
     },
+    "mayos_food_price": {
+      "kind": "method",
+      "signature": "(self, food_id)"
+    },
+    "mayos_food_prices": {
+      "kind": "method",
+      "signature": "(self, food_ids)"
+    },
     "model_usage_rows_for_turn": {
       "kind": "method",
       "signature": "(self, turn_id: str, account_id: str) -> list[dict[str, typing.Any]]"

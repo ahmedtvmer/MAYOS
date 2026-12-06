@@ -77,6 +77,19 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     audience: 'lifter',
   ),
   FeatureEntry(
+    id: 'budget_nutrition',
+    titleEn: 'Make your Nutrition plan cheaper',
+    sentenceEn:
+        'Ask the assistant for a cheaper plan: it swaps foods for what you actually pay, keeps your calories and macros, and shows the weekly saving before anything changes.',
+    titleAr: 'خلّي خطة الأكل أرخص',
+    sentenceAr:
+        'اطلب من المساعد خطة أرخص: بيبدّل الأكلات بأسعارك الحقيقية، ويحافظ على سعراتك وماكروزك، وبيوريك التوفير في الأسبوع قبل أي تغيير.',
+    target: 'whats_new_edit_program_chat',
+    location: TourRouteLocation(chatPath),
+    release: 13,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'supplements',
     titleEn: 'Supplements and water reminders',
     sentenceEn: 'Add the supplements you take, tick them each day and get a reminder at their times; water reminders come every 1 to 3 hours, and no reminder fires in your Sleep hours.',
