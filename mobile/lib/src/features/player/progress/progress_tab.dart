@@ -625,6 +625,13 @@ class _StrengthSection extends StatelessWidget {
         selected?.name ?? displayCopyOf(context).exerciseFallbackName;
     final List<ExerciseHistoryPoint> points =
         history?.history ?? const <ExerciseHistoryPoint>[];
+    // The latest session is shown until another point is tapped, so the
+    // details box is always there and a tap never moves the page.
+    final int? shownPoint = points.isEmpty
+        ? null
+        : (selectedPoint != null && selectedPoint! < points.length
+            ? selectedPoint
+            : points.length - 1);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -656,7 +663,7 @@ class _StrengthSection extends StatelessWidget {
           _StrengthChart(
             exerciseName: name,
             points: points,
-            selectedIndex: selectedPoint,
+            selectedIndex: shownPoint,
             onSelectPoint: onSelectPoint,
           ),
           if (points.length < 2) ...<Widget>[
@@ -667,11 +674,10 @@ class _StrengthSection extends StatelessWidget {
                   .copyWith(color: c.textSecondary),
             ),
           ],
-          if (selectedPoint != null &&
-              selectedPoint! < points.length) ...<Widget>[
+          if (shownPoint != null) ...<Widget>[
             const SizedBox(height: MayosSpacing.md),
             _PointCallout(
-              point: points[selectedPoint!],
+              point: points[shownPoint],
               equipment: history?.equipment,
             ),
           ],
