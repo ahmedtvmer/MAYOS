@@ -51,6 +51,7 @@ from svc.request_metrics import RequestMetrics, RequestMetricsMiddleware, summar
 from svc.rate_limit import limiter
 from svc.routers import (
     admin,
+    supplements,
     admin_monitoring,
     client_connection_failures,
     alerts,
@@ -658,6 +659,7 @@ def create_app(*, sentry_transport=None) -> FastAPI:
     app.include_router(nutrition_drafts.router)
     app.include_router(nutrition_templates.router)
     app.include_router(food_log.router)
+    app.include_router(supplements.router)
     app.include_router(food_swaps.router)
     app.include_router(food_swap_requests.router)
     app.include_router(programs.router)
