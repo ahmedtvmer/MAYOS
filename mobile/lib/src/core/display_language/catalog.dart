@@ -274,6 +274,18 @@ class MayosCopy {
       isArabic ? 'المساعد يرد…' : 'Assistant is replying…';
   String get messageAssistant =>
       isArabic ? 'أرسل رسالة إلى المساعد' : 'Message your assistant';
+  // Chat photo attachments (#901).
+  String get chatAddPhotos => isArabic ? 'أضف صور' : 'Add photos';
+  String get chatPhotoCamera => isArabic ? 'الكاميرا' : 'Camera';
+  String get chatPhotoGallery => isArabic ? 'من المعرض' : 'Gallery';
+  String get chatRemovePhoto => isArabic ? 'شيل الصورة' : 'Remove photo';
+  String get chatPhoto => isArabic ? 'صورة' : 'Photo';
+  String get chatPhotoUnsupported => isArabic
+      ? 'تعذّر قراءة الصورة دي. جرّب صورة تانية.'
+      : "This photo can't be read. Try another one.";
+  String get chatPhotoTooLarge => isArabic
+      ? 'الصورة دي كبيرة أوي وماينفعش تتبعت.'
+      : 'This photo is too large to send.';
   String chatCharactersLeft(int count) => isArabic
       ? 'المتبقي: ${arabicCountPhrase(
           count,

@@ -763,6 +763,52 @@ class ActiveWorkoutController extends StateNotifier<ActiveWorkoutState> {
     );
   }
 
+  /// Adds an exercise whose sets the Player confirmed from a chat photo
+  /// (#901 §3): the confirmed rows arrive filled and ticked, so they reach the
+  /// Workout draft like sets logged by hand. Returns false when no workout is
+  /// in progress; nothing is added then.
+  Future<bool> addConfirmedExercise({
+    required String exerciseId,
+    required String exerciseName,
+    required List<({double weightKg, int reps})> sets,
+  }) async {
+    final ActiveWorkout? current = state.workout;
+    if (current == null || sets.isEmpty) {
+      return false;
+    }
+    final ActiveWorkoutExercise added = _unplannedExercise(
+      exerciseId: exerciseId,
+      exerciseName: exerciseName,
+    ).copyWith(sets: <ActiveWorkoutSet>[
+      for (final ({double weightKg, int reps}) set in sets)
+        ActiveWorkoutSet(
+          weightKg: set.weightKg,
+          reps: set.reps,
+          weightExplicitlyEntered: true,
+          ticked: true,
+        ),
+    ]);
+    await _persist(
+      current.copyWith(
+        exercises: <ActiveWorkoutExercise>[...current.exercises, added],
+      ),
+    );
+    return true;
+  }
+
+  /// Adds a cardio entry the Player confirmed from a chat photo (#901 §3),
+  /// ticked like one logged by hand. False when no workout is in progress or
+  /// the workout already has the 20 entries the service accepts.
+  Future<bool> addConfirmedCardio(WorkoutCardio cardio) async {
+    final ActiveWorkout? current = state.workout;
+    if (current == null || current.cardio.length >= 20) return false;
+    await _persist(current.copyWith(cardio: <WorkoutCardio>[
+      ...current.cardio,
+      cardio,
+    ]));
+    return true;
+  }
+
   /// The `ProgramExerciseSchema` payload an exercise picked from the catalog
   /// search is logged with (#34/#161/#162): the unplanned defaults the logger
   /// has always written, plus the search's picture path when it carried one.
