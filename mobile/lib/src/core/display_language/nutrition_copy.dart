@@ -132,6 +132,24 @@ class NutritionCopy {
   String get adjust => isArabic ? 'تعديل' : 'Adjust';
   String get saveGoal => isArabic ? 'حفظ هدف التغذية' : 'Save Nutrition goal';
   String get weeklyChange => isArabic ? 'التغير الأسبوعي' : 'Weekly change';
+  // --- Weekly food cost (#978) ---
+  String get weeklyCostTitle => isArabic ? 'تكلفة الأكل في الأسبوع' : 'Weekly food cost';
+  String weeklyCostEgp(double weekly) =>
+      isArabic ? '${weekly.round()} جنيه في الأسبوع' : '${weekly.round()} EGP a week';
+  String weeklyCostDays(int training, int rest) => isArabic
+      ? '$training يوم تمرين و $rest يوم راحة'
+      : '$training training days and $rest rest days';
+  String get yourPrice => isArabic ? 'سعرك أنت' : 'your price';
+  String priceListNote(String? date) => isArabic
+      ? 'قايمة MAYOS${date != null ? '، $date' : ''}'
+      : 'MAYOS list${date != null ? ', $date' : ''}';
+  String get stalePriceNote =>
+      isArabic ? 'ممكن تكون قديمة' : 'may be out of date';
+  String get setYourPrice => isArabic ? 'حدد سعرك' : 'Set your price';
+  String get savePrice => isArabic ? 'احفظ السعر' : 'Save price';
+  String get priceEgpLabel => isArabic ? 'السعر بالجنيه' : 'Price in EGP';
+  String get perKg => isArabic ? 'للكيلو' : 'per kg';
+  String get perUnit => isArabic ? 'للوحدة' : 'per unit';
   String weeklyRate(double value) {
     final String sign = value < 0 ? '−' : value > 0 ? '+' : '';
     final String amount = value.abs().toStringAsFixed(1);

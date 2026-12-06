@@ -1288,6 +1288,13 @@ class NutritionActivityIn(BaseModel):
     daily_activity: Literal["mostly_sitting", "on_feet", "physical_job"]
 
 
+class FoodPriceIn(BaseModel):
+    """The lifter's own price for one food; it overrides the MAYOS list (#978)."""
+    model_config = ConfigDict(extra="forbid")
+    price_egp: float = Field(gt=0, le=100_000)
+    unit: Literal["kg", "unit"] = "kg"
+
+
 class NutritionAdherenceIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     value: Literal["on_target", "roughly", "off"]

@@ -2785,6 +2785,34 @@ class ApiClient {
         'The service returned invalid Nutrition data.');
   }
 
+  Future<WeeklyFoodCost> weeklyFoodCost() async {
+    final response = await _send(() => _dio.get<dynamic>('/nutrition/weekly-cost'));
+    return _parseBody(response.data, WeeklyFoodCost.fromJson,
+        'The service returned invalid Nutrition cost data.');
+  }
+
+  Future<List<FoodPriceOverride>> foodPrices() async {
+    final response = await _send(() => _dio.get<dynamic>('/nutrition/food-prices'));
+    return _parseBody(response.data, (Map<String, dynamic> data) =>
+      (data['prices'] as List<dynamic>? ?? <dynamic>[])
+          .whereType<Map<String, dynamic>>()
+          .map(FoodPriceOverride.fromJson).toList(),
+      'The service returned invalid Food price data.');
+  }
+
+  Future<FoodPriceOverride> setFoodPrice(String foodId, double priceEgp, String unit) async {
+    final response = await _send(() => _dio.put<dynamic>(
+      '/nutrition/food-prices/$foodId', data: <String, dynamic>{
+        'price_egp': priceEgp, 'unit': unit,
+      }));
+    return _parseBody(response.data, FoodPriceOverride.fromJson,
+      'The service returned invalid Food price data.');
+  }
+
+  Future<void> deleteFoodPrice(String foodId) async {
+    await _send(() => _dio.delete<dynamic>('/nutrition/food-prices/$foodId'));
+  }
+
   Future<NutritionPlanState> setupNutrition({required String sex,
     required bool sexConfirmed, required String dailyActivity, required Map<String, bool> screening}) async {
     final response = await _send(() => _dio.post<dynamic>('/nutrition/setup', data: {

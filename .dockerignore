@@ -36,6 +36,7 @@ data/videos/
 !data/food_curation.csv
 !data/food_recipes.csv
 !data/food_allergens.csv
+!data/food_prices.csv
 
 # Future Flutter client (not part of the API image)
 mobile/
