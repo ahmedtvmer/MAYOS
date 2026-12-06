@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Iterator
 
 from database.ledger.auth import LedgerAuthMixin
+from database.ledger.body_composition import LedgerBodyCompositionMixin
 from database.ledger.assistant_feedback import LedgerAssistantFeedbackMixin
 from database.ledger.checkpoint_reviews import LedgerCheckpointReviewsMixin
 from database.ledger.chat import LedgerChatMixin
@@ -58,6 +59,7 @@ class TrainingLedger(
     LedgerNutritionMixin,
     LedgerPushMixin,
     LedgerFoodLogMixin,
+    LedgerBodyCompositionMixin,
     LedgerMealSetupMixin,
 ):
     """One player's ledger: a single connection plus the ledger operations on it."""

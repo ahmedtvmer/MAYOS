@@ -471,6 +471,10 @@ def _run_turn(
             done_payload["request_suggestion"] = state["request_suggestion"]
         if state.get("program_edit_preview") is not None:
             done_payload["program_edit_preview"] = state["program_edit_preview"]
+        if state.get("photo_proposals"):
+            # Confirm-before-save cards from this turn's photos (#901 §3); the
+            # app saves their values only when the Player confirms.
+            done_payload["photo_proposals"] = state["photo_proposals"]
         # Feedback context rides the done frame so the client can vote or report
         # without another round trip. A signing failure never breaks the turn.
         context = (
@@ -534,7 +538,8 @@ async def post_message(
             raise _photo_error(
                 image_safety.photo_daily_limit_message(language), status_code=429
             )
-        if image_safety.check_images(decoded):
+        # The checker runs a model on CPU: keep it off the event loop.
+        if await asyncio.to_thread(image_safety.check_images, decoded):
             turn_images = {
                 "text": body.content,
                 "images": [image.model_dump() for image in body.images],

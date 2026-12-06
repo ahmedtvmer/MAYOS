@@ -79,6 +79,9 @@ __all__ = [
     "AssignmentRedeemOut",
     "ChatMessageIn",
     "ChatImageIn",
+    "ChatFoodItemIn",
+    "ChatFoodItemsIn",
+    "BodyCompositionTestIn",
     "ChatMessageOut",
     "AssistantFeedbackContextIn",
     "AssistantFeedbackVoteIn",
@@ -1226,6 +1229,24 @@ class ProfileUpdate(BaseModel):
         return normalized
 
 
+class BodyCompositionTestIn(BaseModel):
+    """One body composition test the Player confirmed (#901).
+
+    The ranges match the ledger's CHECK constraints; only the date and the
+    weight are required, because sheets differ in what they print.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    test_date: date
+    weight_kg: float = Field(gt=0, le=400, allow_inf_nan=False)
+    skeletal_muscle_kg: float | None = Field(default=None, gt=0, le=200, allow_inf_nan=False)
+    body_fat_kg: float | None = Field(default=None, ge=0, le=300, allow_inf_nan=False)
+    body_fat_pct: float | None = Field(default=None, ge=1, le=75, allow_inf_nan=False)
+    fat_free_mass_kg: float | None = Field(default=None, gt=0, le=300, allow_inf_nan=False)
+    bmr_kcal: int | None = Field(default=None, ge=500, le=6000)
+    visceral_fat_level: float | None = Field(default=None, ge=1, le=60, allow_inf_nan=False)
+
+
 class WeightEntryIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -1321,6 +1342,26 @@ class QuickAddIn(BaseModel):
 
 class QuickAddEntryIn(QuickAddIn):
     entry_date: date
+
+
+class ChatFoodItemIn(BaseModel):
+    """One food a chat photo proposal listed, as the Player confirmed it (#901)."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=120)
+    energy_kcal: float = Field(ge=0, le=10000, allow_inf_nan=False)
+    protein_g: float | None = Field(default=None, ge=0, le=1000, allow_inf_nan=False)
+    carbohydrate_g: float | None = Field(default=None, ge=0, le=1000, allow_inf_nan=False)
+    fat_g: float | None = Field(default=None, ge=0, le=1000, allow_inf_nan=False)
+
+
+class ChatFoodItemsIn(BaseModel):
+    """Confirmed foods from a chat photo, saved together as Quick adds (#901)."""
+
+    model_config = ConfigDict(extra="forbid")
+    entry_date: date
+    meal_label: Literal["breakfast", "lunch", "dinner", "snack"]
+    items: list[ChatFoodItemIn] = Field(min_length=1, max_length=20)
 
 
 class PersonalFoodIn(BaseModel):

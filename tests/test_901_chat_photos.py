@@ -716,6 +716,9 @@ def test_v70_round_trip_adds_photo_count_and_preserves_rows(tmp_path):
         "VALUES ('m2', 'user', 'with photo', '2026-11-02T10:00:00', 2)"
     )
     assert conn.execute("SELECT photo_count FROM chat_history WHERE id = 'm2'").fetchone()[0] == 2
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert "body_composition_tests" in tables
+    assert conn.execute("SELECT COUNT(*) FROM body_composition_tests").fetchone()[0] == 0
 
 
 def test_fresh_ledger_chat_history_has_photo_count(api):

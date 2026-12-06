@@ -58,7 +58,7 @@ def test_register_with_acceptance_stores_the_policy_version(api):
     )
     assert response.status_code == 201, response.text
     version, accepted_at = _policy_columns(db, "with-consent")
-    assert version == POLICY_VERSION == "1.18"
+    assert version == POLICY_VERSION == "1.20"
     assert accepted_at
 
 

@@ -125,6 +125,26 @@ ASSISTANT_PREFERENCES_DDL: tuple[str, ...] = (
     ")",
 )
 
+# Body composition tests (InBody and similar) the Player confirmed, from a chat
+# photo or typed in (#901). Every value but the date and weight is optional,
+# because sheets differ in what they print.
+BODY_COMPOSITION_DDL: tuple[str, ...] = (
+    "CREATE TABLE IF NOT EXISTS body_composition_tests ("
+    " id TEXT PRIMARY KEY,"
+    " test_date TEXT NOT NULL,"
+    " weight_kg REAL NOT NULL CHECK (weight_kg > 0 AND weight_kg <= 400),"
+    " skeletal_muscle_kg REAL CHECK (skeletal_muscle_kg IS NULL OR (skeletal_muscle_kg > 0 AND skeletal_muscle_kg <= 200)),"
+    " body_fat_kg REAL CHECK (body_fat_kg IS NULL OR (body_fat_kg >= 0 AND body_fat_kg <= 300)),"
+    " body_fat_pct REAL CHECK (body_fat_pct IS NULL OR (body_fat_pct >= 1 AND body_fat_pct <= 75)),"
+    " fat_free_mass_kg REAL CHECK (fat_free_mass_kg IS NULL OR (fat_free_mass_kg > 0 AND fat_free_mass_kg <= 300)),"
+    " bmr_kcal INTEGER CHECK (bmr_kcal IS NULL OR (bmr_kcal >= 500 AND bmr_kcal <= 6000)),"
+    " visceral_fat_level REAL CHECK (visceral_fat_level IS NULL OR (visceral_fat_level >= 1 AND visceral_fat_level <= 60)),"
+    " created_at TEXT NOT NULL"
+    ")",
+    "CREATE INDEX IF NOT EXISTS idx_body_composition_tests_date"
+    " ON body_composition_tests(test_date, created_at)",
+)
+
 # Lasting facts the Player confirmed in chat; shown in the Player card (#899).
 PLAYER_FACTS_DDL: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS player_facts ("
@@ -1546,7 +1566,9 @@ def _migrate_v67_to_v68(conn: sqlite3.Connection) -> None:
 
 
 def _migrate_v69_to_v70(conn: sqlite3.Connection) -> None:
-    """Adds the chat photo count (issue #901). Starts at zero for every row.
+    """Adds the chat photo count and body composition tests (issue #901).
+
+    ``body_composition_tests`` starts empty. The photo count starts at zero for every row.
 
     Photos themselves are never stored — not in the ledger, on disk, in logs,
     Sentry, analytics or inference metrics; only how many a user message
@@ -1560,6 +1582,8 @@ def _migrate_v69_to_v70(conn: sqlite3.Connection) -> None:
     if columns and "photo_count" not in columns:
         # No columns means no chat_history yet; its later creation includes the column.
         conn.execute("ALTER TABLE chat_history ADD COLUMN photo_count INTEGER NOT NULL DEFAULT 0")
+    for statement in BODY_COMPOSITION_DDL:
+        conn.execute(statement)
 
 
 def get_ledger_schema_version(conn: sqlite3.Connection) -> int:

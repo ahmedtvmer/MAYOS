@@ -116,15 +116,15 @@ STATIC_SYSTEM_CORE = STATIC_SYSTEM_CORE.replace(
 ).replace("{chat_reply_token_limit}", str(PLAYER_CHAT_REPLY_MAX_OUTPUT_TOKENS))
 
 #: Appended to the system prompt on a turn that carries Player photos (#901).
-#: The eval (tests/eval/run_image_evaluation.py) keeps its own copy with the
-#: confirm-before-save propose_* tools it measures; those tools are not in the
-#: chat yet, so here nothing is saved from a photo.
+#: Identical to the rules the image evaluation measured
+#: (tests/eval/run_image_evaluation.py ``IMAGE_RULES``; a test keeps them equal).
+#: The propose_* tools are agent/photo_proposals.py: a call only shows a card.
 IMAGE_RULES = """
 Images from the Player:
 - Read numbers exactly as printed. Never invent a value that is not visible; say what you can't read.
 - If the photo is too blurry or dark to read, ask for a clearer photo instead of guessing.
-- Nothing is saved from a photo in chat yet. If the Player wants food, sets, cardio or test results logged, list
-  the values you read and tell them to add them in the Food log or the workout logger. Never say anything is saved.
+- Saving needs the Player's confirmation: to log food, sets, cardio or a body composition test, call the matching
+  propose_* tool. It only shows the values to the Player, who confirms or edits them. Never say it is saved.
 - Food photos without a label: estimate portions and say they are estimates; ask for the amount when it matters.
 - Per-100 g labels: scale to the amount the Player ate.
 - Body progress photos: comment on visible progress and training focus, kindly. Give a body-fat percentage only

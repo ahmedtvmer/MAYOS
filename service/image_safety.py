@@ -2,12 +2,14 @@
 
 Photos themselves are never stored anywhere — not in the ledger, on disk, in
 logs, Sentry, analytics or inference metrics. Only the per-message count is.
-The safety checker is interface-only for now: no classifier is chosen yet (a
-follow-up picks one by measurement), so every hook fails closed and
-``photos`` stays false in production until it lands.
+The safety check runs the checker ``IMAGE_SAFETY_CHECKER`` names (NudeNet
+today) and fails closed: with no checker, or on any error, photos are refused.
+``photos`` stays false until ``CHAT_PHOTOS_ENABLED``, the image-capable model
+and a configured checker all hold.
 """
 
 import os
+import threading
 from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -42,29 +44,102 @@ PHOTO_DAILY_LIMIT_EN = (
 PHOTO_DAILY_LIMIT_AR = "بعت الـ10 صور بتوع النهارده. الشات بالكلام شغال، والصور بترجع بكرة."
 
 
-def image_safety_configured() -> bool:
-    """True only once an image-safety checker is chosen.
+#: ``IMAGE_SAFETY_CHECKER`` names the checker; empty or unknown means none,
+#: and every photo is refused. Thomas chose NudeNet to try (2026-12-06).
+IMAGE_SAFETY_CHECKERS = ("nudenet",)
 
-    No classifier is selected yet; the follow-up picks one by measurement, and
-    that implementation replaces this body. While this returns False, photos
-    stay off and every turn's images are refused.
+#: NudeNet classes that block a photo. Exposed male chests, bellies and
+#: armpits never block: shirtless progress photos and swimwear must pass.
+NUDENET_BLOCKED_CLASSES = frozenset({
+    "FEMALE_GENITALIA_EXPOSED",
+    "MALE_GENITALIA_EXPOSED",
+    "FEMALE_BREAST_EXPOSED",
+    "ANUS_EXPOSED",
+    "BUTTOCKS_EXPOSED",
+})
+#: The score at or above which a blocked class refuses the photo. Override
+#: with ``IMAGE_SAFETY_THRESHOLD``; the measurement in the PR picks it.
+DEFAULT_NUDENET_THRESHOLD = 0.45
+
+_detector_lock = threading.Lock()
+_detector: Any = None
+
+
+def image_safety_checker() -> str:
+    name = os.getenv("IMAGE_SAFETY_CHECKER", "").strip().lower()
+    return name if name in IMAGE_SAFETY_CHECKERS else ""
+
+
+def nudenet_threshold() -> float:
+    try:
+        value = float(os.getenv("IMAGE_SAFETY_THRESHOLD", "") or DEFAULT_NUDENET_THRESHOLD)
+    except ValueError:
+        return DEFAULT_NUDENET_THRESHOLD
+    # Out-of-range settings fall back rather than silently passing everything.
+    return value if 0.05 <= value <= 0.95 else DEFAULT_NUDENET_THRESHOLD
+
+
+def _nudenet_detector() -> Any:
+    """The process-wide NudeNet detector, loaded once (the 320n model ships in
+    the package, so nothing is downloaded at run time)."""
+    global _detector
+    with _detector_lock:
+        if _detector is None:
+            from nudenet import NudeDetector
+
+            _detector = NudeDetector()
+        return _detector
+
+
+def _nudenet_installed() -> bool:
+    import importlib.util
+
+    return importlib.util.find_spec("nudenet") is not None
+
+
+def image_safety_configured() -> bool:
+    """True only when a known checker is selected and can be loaded.
+
+    While this returns False, photos stay off and every turn's photos are refused.
     """
+    checker = image_safety_checker()
+    if checker == "nudenet":
+        return _nudenet_installed()
     return False
 
 
-def check_images(images: list[bytes]) -> bool:
-    """Runs the configured checker over the decoded photos; fails closed.
+def nudenet_blocks(detections: list[dict[str, Any]], threshold: float) -> bool:
+    """Whether any detection is a blocked class at or above the threshold."""
+    return any(
+        str(item.get("class")) in NUDENET_BLOCKED_CLASSES
+        and float(item.get("score") or 0.0) >= threshold
+        for item in detections
+    )
 
-    Without a configured checker, or on any exception, the photos are refused:
-    an undecidable photo is never allowed to reach the model.
+
+def _nudenet_allows(images: list[bytes]) -> bool:
+    detector = _nudenet_detector()
+    threshold = nudenet_threshold()
+    for image in images:
+        detections = detector.detect(image)
+        if not isinstance(detections, list) or nudenet_blocks(detections, threshold):
+            return False
+    return True
+
+
+def check_images(images: list[bytes]) -> bool:
+    """True when every photo may reach the model; fails closed.
+
+    Without a configured checker, or on any error (an undecodable photo, a
+    model that won't load), the photos are refused: an undecidable photo
+    never reaches the model.
     """
-    if not image_safety_configured():
+    if not images or not image_safety_configured():
         return False
     try:
-        checker = None  # The measured classifier is wired here in the follow-up.
-        if checker is None:
-            return False
-        return bool(checker(images))
+        if image_safety_checker() == "nudenet":
+            return _nudenet_allows(images)
+        return False
     except Exception:
         return False
 
