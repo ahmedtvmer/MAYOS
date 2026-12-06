@@ -20,7 +20,7 @@ from utils.equipment_access import (
 logger = MayosLogger().get_logger(__name__)
 
 # Current target schema version for all user ledgers
-CURRENT_LEDGER_SCHEMA_VERSION: int = 68
+CURRENT_LEDGER_SCHEMA_VERSION: int = 69
 
 MEAL_SETUP_DDL: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS meal_setup ("
@@ -120,6 +120,32 @@ ASSISTANT_PREFERENCES_DDL: tuple[str, ...] = (
     " id TEXT PRIMARY KEY CHECK (id = 'forget'),"
     " preference_id TEXT NOT NULL,"
     " created_at TEXT NOT NULL"
+    ")",
+)
+
+# Supplements the Player takes and the doses ticked each day (#975). MAYOS
+# records them; it never suggests a dose. Archived rows keep old ticks readable.
+SUPPLEMENTS_DDL: tuple[str, ...] = (
+    "CREATE TABLE IF NOT EXISTS supplements ("
+    " id TEXT PRIMARY KEY,"
+    " name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 60),"
+    " amount REAL NOT NULL CHECK (amount > 0),"
+    " unit TEXT NOT NULL CHECK (unit IN ('capsule', 'tablet', 'g', 'scoop', 'ml')),"
+    " times_json TEXT NOT NULL DEFAULT '[]',"
+    " cue TEXT CHECK (cue IS NULL OR cue IN ('after_training', 'with_meal')),"
+    " days TEXT NOT NULL DEFAULT 'every_day' CHECK (days IN ('every_day', 'training_days')),"
+    " remind INTEGER NOT NULL DEFAULT 1 CHECK (remind IN (0, 1)),"
+    " food_json TEXT,"
+    " created_at TEXT NOT NULL,"
+    " archived_at TEXT"
+    ")",
+    "CREATE TABLE IF NOT EXISTS supplement_doses ("
+    " supplement_id TEXT NOT NULL REFERENCES supplements(id),"
+    " entry_date TEXT NOT NULL,"
+    " dose INTEGER NOT NULL CHECK (dose >= 0),"
+    " taken_at TEXT NOT NULL,"
+    " food_entry_id TEXT,"
+    " PRIMARY KEY (supplement_id, entry_date, dose)"
     ")",
 )
 
@@ -1543,6 +1569,12 @@ def _migrate_v67_to_v68(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+def _migrate_v68_to_v69(conn: sqlite3.Connection) -> None:
+    """Adds supplements and their daily doses (#975). Starts empty."""
+    for statement in SUPPLEMENTS_DDL:
+        conn.execute(statement)
+
+
 def get_ledger_schema_version(conn: sqlite3.Connection) -> int:
     """Reads the current user_version PRAGMA from the SQLite connection."""
     cursor = conn.cursor()
@@ -1707,6 +1739,7 @@ MIGRATION_REGISTRY: dict[int, MigrationCallable] = {
     65: _migrate_v65_to_v66,
     66: _migrate_v66_to_v67,
     67: _migrate_v67_to_v68,
+    68: _migrate_v68_to_v69,
 }
 
 
