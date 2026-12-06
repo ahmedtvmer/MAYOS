@@ -437,7 +437,7 @@ packages:
     source: hosted
     version: "4.1.2"
   image:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: image
       sha256: a1e7f4951e538a568e14b856702afc9ae1d2f4b202daced8d22c1b9cd211ce89
@@ -636,6 +636,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.0"
+  native_glass_navbar:
+    dependency: "direct main"
+    description:
+      name: native_glass_navbar
+      sha256: "25631e3a1c96fab5de385175c5413bcf77c8b4c2101eb4f2d95c6d6668141b93"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.2.0"
   objective_c:
     dependency: transitive
     description:

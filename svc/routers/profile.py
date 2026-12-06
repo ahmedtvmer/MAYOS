@@ -8,7 +8,9 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 
 from service import analytics, profile as profile_service
 from service import injuries as injuries_service
+from service import body_composition as body_composition_service
 from service import weight_history as weight_history_service
+from service.weight_history import player_local_date
 from service.weight_history import WeightTrendQuery
 from service.programs import player_controls_program
 from service import schedule as schedule_service
@@ -23,6 +25,7 @@ from svc.schemas import (
     TrainingScheduleOut,
     TrainingScheduleSetOut,
     TrainingScheduleUpdateIn,
+    BodyCompositionTestIn,
     WeightEntryIn,
     WeightEntryOut,
     WeightTrendOut,
@@ -268,6 +271,43 @@ async def record_weight(
     except Exception:
         logger.exception("Nutrition pace check failed after Weight history update")
     return WeightEntryOut(entry_date=point.date.isoformat(), weight_kg=point.weight_kg)
+
+
+@router.get("/body-composition")
+async def read_body_composition(
+    player: Annotated[Any, Depends(get_verified_player)],
+    ledger: Annotated[Any, Depends(get_ledger)],
+):
+    """The Player's confirmed body composition tests, oldest first (#901)."""
+    return {"tests": await asyncio.to_thread(body_composition_service.list_tests, ledger)}
+
+
+@router.post("/body-composition", status_code=status.HTTP_201_CREATED)
+async def add_body_composition(
+    body: BodyCompositionTestIn,
+    player: Annotated[Any, Depends(get_verified_player)],
+    ledger: Annotated[Any, Depends(get_ledger)],
+):
+    """Saves one test the Player confirmed, from a chat photo or typed in (#901)."""
+    today = player_local_date(ledger, str(player))
+    try:
+        return await asyncio.to_thread(
+            body_composition_service.add_test, ledger, body.model_dump(), today
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from None
+
+
+@router.delete("/body-composition/{test_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_body_composition(
+    test_id: str,
+    player: Annotated[Any, Depends(get_verified_player)],
+    ledger: Annotated[Any, Depends(get_ledger)],
+):
+    deleted = await asyncio.to_thread(body_composition_service.delete_test, ledger, test_id)
+    if not deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Test not found.")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/weight/trend", response_model=WeightTrendOut)

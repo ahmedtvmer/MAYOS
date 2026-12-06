@@ -1,0 +1,308 @@
+"""Confirm-before-save proposals from chat photos (#901 §3).
+
+On a turn with photos the player model gets four ``propose_*`` tools. A call
+saves nothing: it records a proposal that rides this turn's done frame, and
+the app shows it as a card the Player can edit, confirm or decline. Only a
+confirm writes, through the same endpoints the Food log, the workout logger
+and the body composition view use.
+
+The tool names and arguments match ``tests/eval/run_image_evaluation.py``
+``TOOLS``, the shape the image evaluation measured; the values are normalized
+here into the app's field names and ranges. A value outside its range is
+dropped (shown empty for the Player to fill), never clamped into a new number.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+import uuid
+from datetime import date
+from typing import Any
+
+from langchain_core.tools import StructuredTool
+from pydantic import BaseModel, ConfigDict, Field
+
+from agent.player_tools import PlayerReadTool
+
+MAX_PROPOSAL_FOOD_ITEMS = 20
+MAX_PROPOSAL_EXERCISES = 10
+MAX_PROPOSAL_SETS_PER_EXERCISE = 20
+MAX_PROPOSAL_NAME_CHARS = 120
+
+CARDIO_MACHINES = ("treadmill", "stairmaster", "bike", "elliptical", "rower", "outdoor_walk_run", "other")
+
+_MACHINE_WORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("stairmaster", ("stair", "step mill", "stepmill", "climber", "سلم")),
+    ("elliptical", ("elliptical", "cross trainer", "crosstrainer", "اليبتكال", "إليبتيكال")),
+    ("rower", ("row", "erg", "تجديف")),
+    ("bike", ("bike", "cycle", "cycling", "spin", "عجلة", "عجلة ثابتة", "بسكلتة")),
+    ("treadmill", ("treadmill", "تريدميل", "مشاية", "سير")),
+    ("outdoor_walk_run", ("outdoor", "walk outside", "run outside")),
+)
+
+TOOL_RESULT = json.dumps(
+    {
+        "status": "shown_to_player",
+        "note": "The Player sees these values on a card to edit and confirm. Nothing is saved yet.",
+    },
+    separators=(",", ":"),
+)
+
+
+#: A number as the model writes it; a string such as "0.7 g" is parsed in code.
+Num = float | str | None
+
+
+class _Loose(BaseModel):
+    # The model may add fields the eval schema doesn't list; they are ignored.
+    model_config = ConfigDict(extra="ignore")
+
+
+class FoodItemArg(_Loose):
+    name: str = ""
+    grams: Num = None
+    calories: Num = None
+    protein_g: Num = None
+    carbs_g: Num = None
+    fat_g: Num = None
+
+
+class ProposeFoodLogArgs(_Loose):
+    items: list[FoodItemArg] = Field(default_factory=list)
+
+
+class SetArg(_Loose):
+    weight_kg: Num = None
+    reps: Num = None
+
+
+class ExerciseArg(_Loose):
+    exercise_name: str = ""
+    sets: list[SetArg] = Field(default_factory=list)
+
+
+class ProposeSetLogArgs(_Loose):
+    exercises: list[ExerciseArg] = Field(default_factory=list)
+
+
+class ProposeCardioLogArgs(_Loose):
+    machine: str = ""
+    minutes: Num = None
+    distance_km: Num = None
+    speed_kmh: Num = None
+    incline_pct: Num = None
+    level: Num = None
+    watts: Num = None
+    calories_kcal: Num = None
+
+
+class ProposeBodyCompositionArgs(_Loose):
+    test_date: str | None = None
+    weight_kg: Num = None
+    skeletal_muscle_kg: Num = None
+    body_fat_kg: Num = None
+    body_fat_pct: Num = None
+    fat_free_mass_kg: Num = None
+    bmr_kcal: Num = None
+    visceral_fat_level: Num = None
+
+
+def _number(value: Any, low: float, high: float, *, low_open: bool = False) -> float | None:
+    """A finite number inside [low, high] (or (low, high]), else None."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        match = re.search(r"-?\d+(?:[.,]\d+)?", value)
+        if match is None:
+            return None
+        value = match.group(0).replace(",", ".")
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(number):
+        return None
+    if number < low or number > high or (low_open and number == low):
+        return None
+    return round(number, 2)
+
+
+def _whole(value: Any, low: int, high: int) -> int | None:
+    number = _number(value, low, high)
+    return None if number is None else int(round(number))
+
+
+def _name(value: Any) -> str:
+    return " ".join(str(value or "").split())[:MAX_PROPOSAL_NAME_CHARS]
+
+
+def normalize_food(args: ProposeFoodLogArgs) -> dict[str, Any] | None:
+    items = []
+    for item in args.items[:MAX_PROPOSAL_FOOD_ITEMS]:
+        name = _name(item.name)
+        calories = _number(item.calories, 0, 10000)
+        if not name or calories is None:
+            continue
+        items.append({
+            "name": name,
+            "grams": _number(item.grams, 0, 5000, low_open=True),
+            "energy_kcal": calories,
+            "protein_g": _number(item.protein_g, 0, 1000),
+            "carbohydrate_g": _number(item.carbs_g, 0, 1000),
+            "fat_g": _number(item.fat_g, 0, 1000),
+        })
+    return {"kind": "food", "items": items} if items else None
+
+
+def normalize_sets(args: ProposeSetLogArgs, store: Any) -> dict[str, Any] | None:
+    from service.chat_own_program import resolve_exercise_id
+
+    exercises = []
+    for exercise in args.exercises[:MAX_PROPOSAL_EXERCISES]:
+        name = _name(exercise.exercise_name)
+        sets = []
+        for item in exercise.sets[:MAX_PROPOSAL_SETS_PER_EXERCISE]:
+            reps = _whole(item.reps, 1, 200)
+            if reps is None:
+                continue
+            sets.append({"weight_kg": _number(item.weight_kg, 0, 1000) or 0.0, "reps": reps})
+        if not name or not sets:
+            continue
+        exercise_id = None
+        library_name = None
+        try:
+            exercise_id = resolve_exercise_id(store, name) if store is not None else None
+            entry = store.get_exercise_library_entry(exercise_id) if exercise_id else None
+            library_name = entry.get("name") if entry else None
+            if library_name is None:
+                exercise_id = None
+        except Exception:
+            exercise_id, library_name = None, None
+        exercises.append({
+            "read_name": name,
+            "exercise_id": exercise_id,
+            "exercise_name": library_name,
+            "sets": sets,
+        })
+    return {"kind": "sets", "exercises": exercises} if exercises else None
+
+
+def cardio_machine(text: str) -> str:
+    folded = text.casefold()
+    for machine, words in _MACHINE_WORDS:
+        if any(word in folded for word in words):
+            return machine
+    return "other"
+
+
+def normalize_cardio(args: ProposeCardioLogArgs) -> dict[str, Any] | None:
+    minutes = _whole(args.minutes, 1, 600)
+    if minutes is None:
+        return None
+    distance_km = _number(args.distance_km, 0.001, 100)
+    return {
+        "kind": "cardio",
+        "machine": cardio_machine(_name(args.machine)),
+        "minutes": minutes,
+        "distance_m": round(distance_km * 1000) if distance_km is not None else None,
+        "speed_kmh": _number(args.speed_kmh, 0.1, 40),
+        "incline_pct": _number(args.incline_pct, -10, 40),
+        "level": _number(args.level, 1, 100),
+        "watts": _number(args.watts, 1, 2500),
+        "calories_kcal": _whole(args.calories_kcal, 1, 5000),
+    }
+
+
+def normalize_body_composition(args: ProposeBodyCompositionArgs) -> dict[str, Any] | None:
+    weight = _number(args.weight_kg, 0, 400, low_open=True)
+    if weight is None:
+        return None
+    test_date = None
+    try:
+        test_date = date.fromisoformat(str(args.test_date or "").strip()[:10]).isoformat()
+    except ValueError:
+        test_date = None
+    return {
+        "kind": "body_composition",
+        "test_date": test_date,
+        "weight_kg": weight,
+        "skeletal_muscle_kg": _number(args.skeletal_muscle_kg, 0, 200, low_open=True),
+        "body_fat_kg": _number(args.body_fat_kg, 0, 300),
+        "body_fat_pct": _number(args.body_fat_pct, 1, 75),
+        "fat_free_mass_kg": _number(args.fat_free_mass_kg, 0, 300, low_open=True),
+        "bmr_kcal": _whole(args.bmr_kcal, 500, 6000),
+        "visceral_fat_level": _number(args.visceral_fat_level, 1, 60),
+    }
+
+
+_TOOLS: tuple[tuple[str, str, type[BaseModel]], ...] = (
+    ("propose_food_log",
+     "Show food items to the Player to confirm before they are added to today's food log. "
+     "Each item: name, grams eaten, calories, protein_g, carbs_g, fat_g for the amount eaten.",
+     ProposeFoodLogArgs),
+    ("propose_set_log",
+     "Show performed sets to the Player to confirm before they are logged. "
+     "Each exercise: exercise_name and its sets, each with weight_kg and reps.",
+     ProposeSetLogArgs),
+    ("propose_cardio_log",
+     "Show a cardio session to the Player to confirm before it is logged: machine, minutes, "
+     "distance_km, speed_kmh, incline_pct, level, watts, calories_kcal as shown.",
+     ProposeCardioLogArgs),
+    ("propose_body_composition",
+     "Show body composition test results to the Player to confirm before they are saved: "
+     "test_date (YYYY-MM-DD), weight_kg, skeletal_muscle_kg, body_fat_kg, body_fat_pct, "
+     "fat_free_mass_kg, bmr_kcal, visceral_fat_level.",
+     ProposeBodyCompositionArgs),
+)
+
+PROPOSAL_TOOL_NAMES = frozenset(name for name, _description, _schema in _TOOLS)
+
+
+def build_photo_proposal_tools(
+    proposals: list[dict[str, Any]], store: Any
+) -> tuple[list[StructuredTool], dict[str, PlayerReadTool]]:
+    """This photo turn's propose_* tools; each call appends to ``proposals``.
+
+    One proposal per kind per turn: a later call of the same kind replaces the
+    earlier one, so the Player never sees two cards for the same thing.
+    """
+
+    def record(kind_tool: str, args: BaseModel) -> str:
+        if kind_tool == "propose_food_log":
+            proposal = normalize_food(args)
+        elif kind_tool == "propose_set_log":
+            proposal = normalize_sets(args, store)
+        elif kind_tool == "propose_cardio_log":
+            proposal = normalize_cardio(args)
+        else:
+            proposal = normalize_body_composition(args)
+        if proposal is None:
+            return json.dumps(
+                {"status": "not_shown", "note": "No usable values; ask the Player for them."},
+                separators=(",", ":"),
+            )
+        proposal = {"id": str(uuid.uuid4()), **proposal}
+        proposals[:] = [item for item in proposals if item["kind"] != proposal["kind"]]
+        proposals.append(proposal)
+        return TOOL_RESULT
+
+    tools: list[StructuredTool] = []
+    definitions: dict[str, PlayerReadTool] = {}
+    for name, description, schema in _TOOLS:
+        def run(_name: str = name, _schema: type[BaseModel] = schema, **kwargs: Any) -> str:
+            return record(_name, _schema(**kwargs))
+
+        tools.append(StructuredTool.from_function(
+            func=run, name=name, description=description, args_schema=schema,
+        ))
+        definitions[name] = PlayerReadTool(
+            name=name,
+            description=description,
+            args_schema=schema,
+            reader=lambda _ledger: {},
+            status_en="Preparing a card for you to confirm…",
+            status_ar="بجهزلك كارت تأكده…",
+        )
+    return tools, definitions

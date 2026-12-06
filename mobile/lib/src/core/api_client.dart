@@ -13,6 +13,7 @@ import 'package:flutter/foundation.dart'
 
 import 'app_failure.dart';
 import 'baselines.dart';
+import 'body_composition_models.dart';
 import 'chat_models.dart';
 import 'chat_stream_fetch.dart';
 import 'client_dimensions.dart';
@@ -22,6 +23,7 @@ import 'models.dart';
 import 'coach_food_log_models.dart';
 import 'food_log_models.dart';
 import 'meal_setup_models.dart';
+import 'supplement_models.dart';
 import 'planned_meals_models.dart';
 import 'food_swap_models.dart';
 import 'saved_player_reads.dart';
@@ -2748,6 +2750,17 @@ class ApiClient {
       'The service returned invalid Food log data.');
   }
 
+  /// Saves the foods a Player confirmed from a chat photo card, all or none
+  /// (#901). Each becomes a named Quick add in [mealLabel] on [day].
+  Future<void> saveChatFoodItems({
+    required String day,
+    required String mealLabel,
+    required List<Map<String, dynamic>> items,
+  }) async {
+    await _send(() => _dio.post<dynamic>('/nutrition/food-log/chat-items',
+      data: <String, dynamic>{'entry_date': day, 'meal_label': mealLabel, 'items': items}));
+  }
+
   Future<FoodLibraryItem> createPersonalFood(Map<String, dynamic> body) async {
     final response = await _send(() => _dio.post<dynamic>('/nutrition/personal-foods', data: body));
     return _parseBody(response.data, FoodLibraryItem.fromJson,
@@ -2834,6 +2847,34 @@ class ApiClient {
         ? _dio.delete<dynamic>('/nutrition/water')
         : _dio.post<dynamic>('/nutrition/water'));
     return ((response.data as Map<String, dynamic>)['today_water_glasses'] as num).toInt();
+  }
+
+  /// The Player's supplements with today's or yesterday's ticks (#975).
+  Future<SupplementDay> supplements({String? entryDate}) async {
+    final response = await _send(() => _dio.get<dynamic>('/supplements',
+        queryParameters: <String, dynamic>{if (entryDate != null) 'entry_date': entryDate}));
+    return SupplementDay.fromJson(Map<String, dynamic>.from(response.data as Map));
+  }
+
+  Future<void> saveSupplement(Map<String, dynamic> body, {String? id}) async {
+    await _send(() => id == null
+        ? _dio.post<dynamic>('/supplements', data: body)
+        : _dio.put<dynamic>('/supplements/$id', data: body));
+  }
+
+  Future<void> archiveSupplement(String id) async {
+    await _send(() => _dio.delete<dynamic>('/supplements/$id'));
+  }
+
+  /// Ticks or unticks one dose; returns the refreshed day.
+  Future<SupplementDay> setSupplementDose(
+      String id, String entryDate, int dose, {required bool taken}) async {
+    final response = await _send(() => taken
+        ? _dio.put<dynamic>('/supplements/$id/doses',
+            data: <String, dynamic>{'entry_date': entryDate, 'dose': dose})
+        : _dio.delete<dynamic>('/supplements/$id/doses',
+            queryParameters: <String, dynamic>{'entry_date': entryDate, 'dose': dose}));
+    return SupplementDay.fromJson(Map<String, dynamic>.from(response.data as Map));
   }
 
   Future<Map<String, dynamic>> previewNutrition(String goal, String intensity) async {
@@ -3054,6 +3095,26 @@ class ApiClient {
       _invalidProfile,
       failureMessage: _invalidProfileFailure,
     );
+  }
+
+  /// The Player's confirmed body composition tests, oldest first (#901).
+  Future<List<BodyCompositionTest>> bodyCompositionTests() async {
+    final response = await _send(() => _dio.get<dynamic>('/profile/body-composition'));
+    return _parseBody(
+      response.data,
+      parseBodyCompositionTests,
+      _invalidProfile,
+      failureMessage: _invalidProfileFailure,
+    );
+  }
+
+  /// Saves one body composition test the Player confirmed (#901).
+  Future<void> saveBodyCompositionTest(Map<String, dynamic> body) async {
+    await _send(() => _dio.post<dynamic>('/profile/body-composition', data: body));
+  }
+
+  Future<void> deleteBodyCompositionTest(String testId) async {
+    await _send(() => _dio.delete<dynamic>('/profile/body-composition/$testId'));
   }
 
   /// Returns a date-only weight series and the current target.
@@ -3715,6 +3776,23 @@ class ApiClient {
     return data;
   }
 
+  /// Whether the assistant chat accepts photos (`GET /chat/capabilities`,
+  /// #901). Best-effort: a transport failure, any refusal (including the 404
+  /// of a service older than the feature), or a malformed body is reported as
+  /// photos-off — callers must never surface an error for this call.
+  Future<ChatCapabilities> chatCapabilities() async {
+    try {
+      final response = await _send(() => _dio.get<dynamic>('/chat/capabilities'));
+      final dynamic data = response.data;
+      if (data is! Map<String, dynamic>) {
+        return const ChatCapabilities.off();
+      }
+      return ChatCapabilities.fromJson(data);
+    } on Object {
+      return const ChatCapabilities.off();
+    }
+  }
+
   /// The player's persisted assistant-chat history, oldest-first
   /// (`GET /chat/history`, ADR 016).
   Future<List<ChatMessage>> chatHistory() async {
@@ -3919,10 +3997,25 @@ class ApiClient {
   /// as an [ApiException] (network failures have a null status code) so the
   /// caller can show a needs-connection/refusal state and never treat a
   /// partial reply as finished.
-  Stream<ChatStreamEvent> streamChatMessage(String content) {
+  Stream<ChatStreamEvent> streamChatMessage(
+    String content, {
+    List<ChatPhoto> photos = const <ChatPhoto>[],
+  }) {
     return _streamSse(
       '/chat/messages',
-      <String, dynamic>{'content': content},
+      // Photo-less requests stay byte-for-byte unchanged: the `images` field
+      // is omitted entirely when there is nothing to send (#901).
+      <String, dynamic>{
+        'content': content,
+        if (photos.isNotEmpty)
+          'images': <Map<String, dynamic>>[
+            for (final ChatPhoto photo in photos)
+              <String, dynamic>{
+                'media_type': photo.mediaType,
+                'data': base64Encode(photo.bytes),
+              },
+          ],
+      },
       (Map<String, dynamic> frame) => ChatDone(
         responseContent: frame['response_content'] is String
             ? frame['response_content'] as String
@@ -3943,6 +4036,7 @@ class ApiClient {
             frame['program_edit_preview'] is Map<String, dynamic>
                 ? frame['program_edit_preview'] as Map<String, dynamic>
                 : null,
+        photoProposals: parseChatPhotoProposals(frame['photo_proposals']),
         feedbackContext:
             frame['feedback_context'] is Map<String, dynamic>
                 ? AssistantFeedbackContext.fromJson(

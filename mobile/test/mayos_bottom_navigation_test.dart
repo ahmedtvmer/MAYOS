@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mayos_mobile/src/core/theme/mayos_spacing.dart';
 import 'package:mayos_mobile/src/core/theme/mayos_theme.dart';
 import 'package:mayos_mobile/src/core/ui/mayos_bottom_navigation.dart';
+import 'package:native_glass_navbar/native_glass_navbar.dart';
 
 const List<MayosNavItem> _english = <MayosNavItem>[
   MayosNavItem(label: 'Home', icon: Icons.home_outlined, selectedIcon: Icons.home),
@@ -38,6 +40,27 @@ const List<MayosNavItem> _arabic = <MayosNavItem>[
       icon: Icons.restaurant_menu_outlined,
       selectedIcon: Icons.restaurant_menu),
   MayosNavItem(label: 'التقدم', icon: Icons.insights_outlined, selectedIcon: Icons.insights),
+];
+
+const List<MayosNavItem> _withSymbols = <MayosNavItem>[
+  MayosNavItem(
+      label: 'Home',
+      icon: Icons.home_outlined,
+      selectedIcon: Icons.home,
+      iosSymbol: 'house',
+      iosSelectedSymbol: 'house.fill'),
+  MayosNavItem(
+      label: 'Program',
+      icon: Icons.article_outlined,
+      selectedIcon: Icons.article,
+      dot: true,
+      iosSymbol: 'doc.text'),
+  MayosNavItem(
+      label: 'Alerts',
+      icon: Icons.notifications_none,
+      selectedIcon: Icons.notifications,
+      badge: 3,
+      iosSymbol: 'bell'),
 ];
 
 Future<void> _pumpBar(
@@ -193,7 +216,83 @@ void main() {
     expect(640 - labelBottom, lessThan(30),
         reason: 'no tall empty strip under the labels');
     expect(tester.takeException(), isNull);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('Android keeps the whole gesture-bar inset under the labels',
+      (WidgetTester tester) async {
+    await _pumpBar(tester, items: _english, index: 0, width: 412, bottomInset: 34);
+    final Rect bar = tester.getRect(find.byType(MayosBottomNavigation));
+    expect(bar.height, MayosLayout.phoneBottomNavigationHeight + 34);
+    expect(bar.bottom, 640);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('Android never builds the native glass bar',
+      (WidgetTester tester) async {
+    await _pumpBar(tester, items: _withSymbols, index: 0);
+    expect(find.byType(NativeGlassNavBar), findsNothing);
+    expect(find.byKey(MayosBottomNavigation.indicatorKey), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('the iOS app hands its tabs, badges and selection to the glass bar',
+      (WidgetTester tester) async {
+    tester.platformDispatcher.localeTestValue = const Locale('en');
+    addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+    final List<int> selected = <int>[];
+    await _pumpBar(tester, items: _withSymbols, index: 1, onSelected: selected.add);
+
+    final NativeGlassNavBar glass =
+        tester.widget(find.byType(NativeGlassNavBar));
+    expect(glass.tabs.map((NativeGlassNavBarItem t) => t.label),
+        <String>['Home', 'Program', 'Alerts']);
+    expect(glass.tabs.map((NativeGlassNavBarItem t) => t.symbol),
+        <String>['house', 'doc.text', 'bell']);
+    expect(glass.tabs.first.selectedSymbol, 'house.fill');
+    expect(glass.tabs.map((NativeGlassNavBarItem t) => t.badgeValue),
+        <String?>[null, '', '3'],
+        reason: 'a dot is an empty badge, a count is its number');
+    expect(glass.currentIndex, 1);
+    glass.onTap(2);
+    expect(selected, <int>[2]);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('Arabic MAYOS on an English iPhone reverses the native tabs',
+      (WidgetTester tester) async {
+    tester.platformDispatcher.localeTestValue = const Locale('en');
+    addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+    final List<int> selected = <int>[];
+    await _pumpBar(
+      tester,
+      items: _withSymbols,
+      index: 0,
+      direction: TextDirection.rtl,
+      onSelected: selected.add,
+    );
+
+    final NativeGlassNavBar glass =
+        tester.widget(find.byType(NativeGlassNavBar));
+    expect(glass.tabs.map((NativeGlassNavBarItem t) => t.label),
+        <String>['Alerts', 'Program', 'Home']);
+    expect(glass.currentIndex, 2, reason: 'Home stays selected');
+    glass.onTap(0);
+    expect(selected, <int>[2], reason: 'the left tab is Alerts');
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('Arabic MAYOS on an Arabic iPhone keeps the tab order',
+      (WidgetTester tester) async {
+    tester.platformDispatcher.localeTestValue = const Locale('ar');
+    addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+    await _pumpBar(
+      tester,
+      items: _withSymbols,
+      index: 0,
+      direction: TextDirection.rtl,
+    );
+    final NativeGlassNavBar glass =
+        tester.widget(find.byType(NativeGlassNavBar));
+    expect(glass.tabs.map((NativeGlassNavBarItem t) => t.label),
+        <String>['Home', 'Program', 'Alerts']);
+    expect(glass.currentIndex, 0);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('without a system inset the bar keeps its own height',
       (WidgetTester tester) async {
@@ -201,4 +300,26 @@ void main() {
     final Rect bar = tester.getRect(find.byType(MayosBottomNavigation));
     expect(bar.height, MayosLayout.phoneBottomNavigationHeight);
   });
+
+  for (final TargetPlatform platform in <TargetPlatform>[TargetPlatform.iOS, TargetPlatform.android]) {
+    testWidgets('switching tabs ticks on an iPhone only ($platform)',
+        (WidgetTester tester) async {
+      final List<String> haptics = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform, (MethodCall call) async {
+        if (call.method == 'HapticFeedback.vibrate') haptics.add('${call.arguments}');
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null));
+      final List<int> selected = <int>[];
+      await _pumpBar(tester, items: _english, index: 0, onSelected: selected.add);
+      await tester.tap(find.text('Home'));
+      await tester.tap(find.text('Program'));
+      expect(selected, <int>[0, 1]);
+      expect(haptics, platform == TargetPlatform.iOS
+          ? <String>['HapticFeedbackType.selectionClick']
+          : isEmpty);
+    }, variant: TargetPlatformVariant.only(platform));
+  }
 }

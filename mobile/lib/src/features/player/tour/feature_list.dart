@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'chat-photos',
+    titleEn: 'Photos in chat',
+    sentenceEn:
+        'Attach a photo of a meal, a food label, a machine, a cardio screen or an InBody sheet, and your assistant reads it. Check the numbers on the card, then save them to your Food log, your workout or Progress.',
+    titleAr: 'صور في الشات',
+    sentenceAr:
+        'ابعت صورة أكلة أو ليبل أكل أو جهاز أو شاشة كارديو أو ورقة InBody، والمساعد يقراها. راجع الأرقام في الكارت، وبعدين احفظها في سجل الأكل أو تمرينك أو التقدم.',
+    target: 'chat_photos',
+    location: TourRouteLocation(chatPath),
+    release: 13,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'budget_nutrition',
     titleEn: 'Make your Nutrition plan cheaper',
     sentenceEn:
@@ -73,6 +86,17 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
         'اطلب من المساعد خطة أرخص: بيبدّل الأكلات بأسعارك الحقيقية، ويحافظ على سعراتك وماكروزك، وبيوريك التوفير في الأسبوع قبل أي تغيير.',
     target: 'whats_new_edit_program_chat',
     location: TourRouteLocation(chatPath),
+    release: 13,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'supplements',
+    titleEn: 'Supplements and water reminders',
+    sentenceEn: 'Add the supplements you take, tick them each day and get a reminder at their times; water reminders come every 1 to 3 hours, and no reminder fires in your Sleep hours.',
+    titleAr: 'المكملات وتذكير الماية',
+    sentenceAr: 'ضيف المكملات اللي بتاخدها، وعلّم عليها كل يوم، وهيجيلك تذكير في مواعيدها؛ وتذكير الماية كل ساعة لـ 3 ساعات، ومفيش أي تذكير في ساعات نومك.',
+    target: 'supplements',
+    location: TourShellTabLocation(tabIndex: 2),
     release: 13,
     audience: 'lifter',
   ),

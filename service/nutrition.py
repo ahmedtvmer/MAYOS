@@ -609,10 +609,16 @@ def _accept_pace_proposal(ledger: Any, proposal: dict[str, Any],
 
 def assistant_projection(ledger: Any, today: date) -> dict[str, Any]:
     """Returns only assistant-safe Nutrition facts, respecting target blocks."""
+    from service import supplements  # food_log imports this module
+
     nutrition_state = read(ledger, today=today)
+    # What the Player records taking (#975): context only, so replies never
+    # contradict it. The assistant does not suggest doses or new supplements.
+    recorded = {"supplements": supplements.model_context(ledger, today),
+                "supplements_note": "Recorded by the Player. Never suggest a dose or a new supplement."}
     if nutrition_state["state"] != "ready":
         status = nutrition_state["state"] if nutrition_state["state"] in ("blocked", "under_18") else "not_set"
-        return {"status": status, "targets": None}
+        return {"status": status, "targets": None, **recorded}
 
     start = today - timedelta(days=13)
     adherence = ledger.list_nutrition_adherence(start.isoformat(), today.isoformat())
@@ -626,6 +632,7 @@ def assistant_projection(ledger: Any, today: date) -> dict[str, Any]:
         "cardio_burned_kcal": nutrition_state.get("cardio_burned_kcal", 0),
         "cardio_adjustment_kcal": nutrition_state.get("cardio_adjustment_kcal", 0),
         **meal_context(nutrition_state),
+        **recorded,
     }
 
 

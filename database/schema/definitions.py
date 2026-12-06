@@ -15,8 +15,10 @@ from database.migration_manager import CHAT_HISTORY_FTS_DDL, CHAT_HISTORY_LEDGER
 from database.migration_manager import (
     ASSISTANT_GOAL_WEAK_POINT_PENDING_DDL,
     ASSISTANT_PREFERENCES_DDL,
+    BODY_COMPOSITION_DDL,
     PLAYER_FACTS_DDL,
     PROGRAM_DESIGN_OFFER_DDL,
+    SUPPLEMENTS_DDL,
 )
 from database.migration_manager import PROGRAM_EXERCISE_LOAD_COLUMN, PROGRAM_EXERCISE_SET_GROUPS_COLUMN
 from database.migration_manager import VOLUME_REVIEWS_DDL
@@ -467,6 +469,8 @@ class SchemaMixin:
                 *XP_DDL,
                 *PREFERRED_NAME_HISTORY_DDL,
                 *PLAYER_FACTS_DDL,
+                *SUPPLEMENTS_DDL,
+                *BODY_COMPOSITION_DDL,
                 *FOOD_PRICE_OVERRIDES_DDL,
             )
         ))

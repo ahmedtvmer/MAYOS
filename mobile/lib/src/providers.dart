@@ -503,6 +503,13 @@ final Provider<LocalReminderScheduler> localReminderSchedulerProvider =
 ///
 /// Only a signed-in Player fetches a plan; signing out clears this device's
 /// reminders so another account's never fire here.
+/// Re-plans this device's reminders after a glass or a tick (#975); a no-op
+/// where nothing is scheduled locally (web, tests).
+void resyncLocalReminders(WidgetRef ref) {
+  if (!ref.read(localReminderSchedulerProvider).isSupported) return;
+  unawaited(ref.read(localReminderSyncProvider).sync());
+}
+
 final Provider<LocalReminderSync> localReminderSyncProvider =
     Provider<LocalReminderSync>((ref) {
   final LocalReminderSync sync = LocalReminderSync(
@@ -512,15 +519,53 @@ final Provider<LocalReminderSync> localReminderSyncProvider =
         ref.read(authControllerProvider).session?.account.capabilities.player ==
         true,
   );
+  // "+ Glass" and "Taken" on a reminder (#975): logged once a Player is signed
+  // in (a tap can start the app before the session is restored).
+  DailyReminderAction? waiting;
+  bool signedIn() =>
+      ref.read(authControllerProvider).session?.account.capabilities.player ==
+      true;
+  Future<void> handle(DailyReminderAction action) async {
+    final ApiClient api = ref.read(apiClientProvider);
+    try {
+      if (action.action == DailyReminderAction.logWater) {
+        await api.changeWaterGlasses(undo: false);
+      } else if (action.action == DailyReminderAction.takeSupplement) {
+        await api.setSupplementDose(
+          action.payload['supplement_id'] as String,
+          action.payload['date'] as String,
+          (action.payload['dose'] as num).toInt(),
+          taken: true,
+        );
+      }
+      await sync.sync();
+    } on Object {
+      // The Player can still log it in the app.
+    }
+  }
+
+  sync.scheduler.onAction = (DailyReminderAction action) {
+    if (signedIn()) {
+      unawaited(handle(action));
+    } else {
+      waiting = action;
+    }
+  };
   ref.listen<String?>(
     authControllerProvider.select(
       (AuthState state) => state.session?.account.accountId,
     ),
     (String? previous, String? next) {
       if (next == null) {
+        waiting = null;
         unawaited(sync.clear());
       } else if (previous != next) {
         unawaited(sync.sync());
+        final DailyReminderAction? pending = waiting;
+        if (pending != null && signedIn()) {
+          waiting = null;
+          unawaited(handle(pending));
+        }
       }
     },
   );
@@ -582,6 +627,11 @@ final StateProvider<int> coachNewAlertsCountProvider = StateProvider<int>((
 ///
 /// Only chat bumps it; the Nutrition tab never does, so a bump cannot loop.
 final StateProvider<int> playerNutritionRevisionProvider = StateProvider<int>(
+  (ref) => 0,
+);
+
+/// Bumped when a body composition test is saved (#901), so Progress reloads.
+final StateProvider<int> bodyCompositionRevisionProvider = StateProvider<int>(
   (ref) => 0,
 );
 

@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Iterator
 
 from database.ledger.auth import LedgerAuthMixin
+from database.ledger.body_composition import LedgerBodyCompositionMixin
 from database.ledger.assistant_feedback import LedgerAssistantFeedbackMixin
 from database.ledger.checkpoint_reviews import LedgerCheckpointReviewsMixin
 from database.ledger.chat import LedgerChatMixin
@@ -37,6 +38,7 @@ from database.ledger.meal_setup import LedgerMealSetupMixin
 from database.ledger.food_prices import LedgerFoodPriceMixin
 from database.ledger.profile import LedgerProfileMixin
 from database.ledger.schedule import LedgerScheduleMixin
+from database.ledger.supplements import LedgerSupplementsMixin
 from database.ledger.training_program import LedgerTrainingProgramMixin
 from database.ledger.volume_reviews import LedgerVolumeReviewsMixin
 from database.ledger.workouts import LedgerWorkoutsMixin
@@ -59,6 +61,8 @@ class TrainingLedger(
     LedgerNutritionMixin,
     LedgerPushMixin,
     LedgerFoodLogMixin,
+    LedgerSupplementsMixin,
+    LedgerBodyCompositionMixin,
     LedgerMealSetupMixin,
     LedgerFoodPriceMixin,
 ):
