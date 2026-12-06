@@ -674,7 +674,7 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
       padding: EdgeInsetsDirectional.only(
         // Food rows sit indented under their meal (#753).
         start: row.kind == _MealTableRowKind.food
-            ? MayosSpacing.md
+            ? MayosSpacing.xs + MayosSpacing.md
             : MayosSpacing.xs,
         end: MayosSpacing.xs / 2,
         top: MayosSpacing.xs,
