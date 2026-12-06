@@ -6,6 +6,7 @@ Score realistic portions, then choose meals together against daily targets.
 from dataclasses import dataclass, field
 from math import floor, isfinite
 
+from core.meal_parts import food_part
 from core.meal_portions import portion_step as portion_step
 from core.meal_search import TOLERANCES, choose_day, meal_candidates
 from core.meal_setup import MEAL_LAYOUTS, SLOT_MINUTES, restriction_reasons
@@ -133,7 +134,7 @@ def meal_food_macros(food):
 
 
 def meals_with_food_macros(meals):
-    return [{**meal, "foods": [{**food, "macros": meal_food_macros(food)}
+    return [{**meal, "foods": [{**food, "macros": meal_food_macros(food), "part": food_part(food)}
                                 for food in meal["foods"]]}
             for meal in meals]
 

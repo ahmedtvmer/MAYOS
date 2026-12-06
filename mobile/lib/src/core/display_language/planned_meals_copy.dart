@@ -18,9 +18,26 @@ class PlannedMealsCopy {
       : 'Staple foods in realistic portions that respect your Food restrictions. '
           'We check the day against targets: 5% for calories and protein, '
           '10% for carbs and fat, and explain any gap outside those ranges.';
-  String get cookedWeights => arabic
-      ? 'كل الأوزان مطبوخة، ما عدا خضار السلطة والفاكهة'
-      : 'All weights are cooked, except salad vegetables and fruit';
+  /// Part labels under each food (#974).
+  String partLabel(String part) => switch (part) {
+    'protein' => arabic ? 'بروتين' : 'Protein',
+    'carb' => arabic ? 'نشويات' : 'Carb',
+    'fat' => arabic ? 'دهون' : 'Fat',
+    'fiber' => arabic ? 'ألياف' : 'Fibers',
+    _ => '',
+  };
+  String get hintsButton =>
+      arabic ? 'معنى السعرات والبروتين والنشويات والدهون' : 'What kcal, P, C and F mean';
+  String get hintKcal => arabic ? 'الطاقة في الأكل.' : 'Energy in the food.';
+  String get hintProtein =>
+      arabic ? 'بروتين بالجرام. يبني العضل.' : 'Protein, grams. Builds muscle.';
+  String get hintCarb =>
+      arabic ? 'نشويات بالجرام. وقود التمرين.' : 'Carbs, grams. Fuel for training.';
+  String get hintFat =>
+      arabic ? 'دهون بالجرام. مهمة للصحة.' : 'Fat, grams. Needed for health.';
+  String get hintWeighing => arabic
+      ? 'اوزن الأكل بعد الطبخ. السلطة والفاكهة: اوزنها نيّة.'
+      : 'Weigh after cooking. Salad and fruit: weigh raw.';
   String get swapHint => arabic
       ? 'اضغط على ⇄ لتبديل الطعام بطعام مشابه.'
       : 'Tap ⇄ to swap a food for a similar one.';

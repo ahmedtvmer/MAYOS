@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 12;
+const int currentFeatureRelease = 13;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -63,6 +63,17 @@ List<String> validateFeatureEntries(
 }
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
+  FeatureEntry(
+    id: 'meal_part_hints',
+    titleEn: 'Meals say what each food is for',
+    sentenceEn: 'Each food in your meals shows its part: Protein, Carb, Fat or Fibers; tap i for what kcal, P, C and F mean, the table fits your screen, and Swap shows your search results first.',
+    titleAr: 'الوجبات بتقولك كل أكلة بتاعة إيه',
+    sentenceAr: 'كل أكلة في وجباتك مكتوب تحتها نوعها: بروتين أو نشويات أو دهون أو ألياف؛ دوس i عشان تعرف يعني إيه kcal و P و C و F، والجدول بقى على قد الشاشة، والتبديل بيعرض نتايج البحث الأول.',
+    target: 'meal_part_hints',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 13,
+    audience: 'lifter',
+  ),
   FeatureEntry(
     id: 'chat_one_word_changes',
     titleEn: 'Change your program with one word',
@@ -370,9 +381,9 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
     id: 'food_log',
     titleEn: 'Food log',
-    sentenceEn: 'Search foods, log grams or local portions, Quick add calories and Macros, create a Personal food, or copy a meal from yesterday; your Nutrition adherence is worked out after each day unless you answer yourself.',
+    sentenceEn: 'Search foods and Egyptian dishes such as koshari, mahshi or halawa in English or Arabic, log grams or local portions, Quick add calories and Macros, create a Personal food, or copy a meal from yesterday; your Nutrition adherence is worked out after each day unless you answer yourself.',
     titleAr: 'سجل الطعام',
-    sentenceAr: 'ابحث عن الأطعمة وسجّلها بالجرام أو بالحصة المحلية، أو استخدم الإضافة السريعة، أو أنشئ طعامًا خاصًا، أو انسخ وجبة من أمس، ويُحسب التزامك الغذائي بعد نهاية اليوم ما لم تُجب بنفسك.',
+    sentenceAr: 'ابحث عن الأطعمة والأكلات المصرية مثل الكشري والمحشي والحلاوة بالعربي أو الإنجليزي، وسجّلها بالجرام أو بالحصة المحلية، أو استخدم الإضافة السريعة، أو أنشئ طعامًا خاصًا، أو انسخ وجبة من أمس، ويُحسب التزامك الغذائي بعد نهاية اليوم ما لم تُجب بنفسك.',
     target: 'food_log',
     location: TourShellTabLocation(tabIndex: 2),
     release: 5,

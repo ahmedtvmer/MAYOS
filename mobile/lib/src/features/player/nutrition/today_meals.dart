@@ -14,6 +14,8 @@ import '../../../core/theme/mayos_spacing.dart';
 import '../../../providers.dart';
 import 'food_swap_requests.dart';
 import 'food_swap_sheet.dart';
+import 'meal_part_tag.dart';
+import '../tour/tour_targets.dart';
 import 'nutrition_tile.dart';
 import '../../../core/connectivity_message.dart';
 import '../../../core/display_language/copy_context.dart';
@@ -40,11 +42,9 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
   PlannedMeals? _plan;
   String? _error;
   bool _busy = false;
-  bool _syncingTableScroll = false;
+  bool _showHints = false;
   int _request = 0;
   final Set<String> _loggedSlots = <String>{};
-  final Map<String, ScrollController> _tableScrollControllers =
-      <String, ScrollController>{};
 
   @override
   void initState() {
@@ -69,9 +69,6 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
 
   @override
   void dispose() {
-    for (final ScrollController controller in _tableScrollControllers.values) {
-      controller.dispose();
-    }
     super.dispose();
   }
 
@@ -239,7 +236,17 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     PlannedMealsCopy copy,
   ) => <Widget>[
     if (plan.author == 'Coach') Text(copy.coach),
-    Text(plan.dayType == 'training_day' ? copy.trainingDay : copy.restDay),
+    Row(
+      children: <Widget>[
+        Expanded(
+          child: Text(
+            plan.dayType == 'training_day' ? copy.trainingDay : copy.restDay,
+          ),
+        ),
+        _hintsButton(copy),
+      ],
+    ),
+    if (_showHints) _hintsBox(copy),
     if (plan.author == 'Player') ..._playerMealNotes(plan, copy),
     for (final PlannedMeal meal in plan.meals) ..._mealNotes(plan, meal, copy),
     const SizedBox(height: MayosSpacing.xs),
@@ -251,7 +258,6 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     PlannedMealsCopy copy,
   ) => <Widget>[
     if (plan.gapNote[copy.language] != null) Text(plan.gapNote[copy.language]!),
-    Text(copy.cookedWeights),
     if (widget.pastPlan == null) Text(copy.swapHint),
   ];
 
@@ -289,19 +295,17 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
   Widget _mealTable(PlannedMeals plan, PlannedMealsCopy copy) {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        final double foodWidth = _foodColumnWidth(constraints.maxWidth);
-        final double numberWidth = _numberColumnWidth(
-          constraints.maxWidth,
-          foodWidth,
-        );
+        final List<double> widths = _numberWidths(constraints.maxWidth);
+        final double foodWidth =
+            constraints.maxWidth - widths.fold<double>(0, (a, b) => a + b);
         final List<String> columns = _columnNames(copy);
         return Column(
           children: <Widget>[
-            _tableRow(_headerRow(copy), foodWidth, numberWidth, columns),
+            _tableRow(_headerRow(copy), foodWidth, widths, columns),
             for (final _MealTableRow row in _mealRows(plan, copy))
-              _tableRow(row, foodWidth, numberWidth, columns),
-            _tableRow(_dayTotalRow(plan, copy), foodWidth, numberWidth, columns),
-            _tableRow(_targetRow(plan, copy), foodWidth, numberWidth, columns),
+              _tableRow(row, foodWidth, widths, columns),
+            _tableRow(_dayTotalRow(plan, copy), foodWidth, widths, columns),
+            _tableRow(_targetRow(plan, copy), foodWidth, widths, columns),
           ],
         );
       },
@@ -321,12 +325,19 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     ];
   }
 
-  double _foodColumnWidth(double tableWidth) => tableWidth < 170
-      ? tableWidth
-      : (tableWidth * 0.52).clamp(170.0, 220.0).toDouble();
+  /// Amount, kcal, P, C, F: narrow fixed columns so the whole table fits the
+  /// phone width with no sideways scrolling (#974); the food column takes the
+  /// rest. On a very narrow screen every number column shrinks together.
+  static const List<double> _numberColumnWidths = <double>[64, 44, 36, 36, 36];
+  static const double _minFoodWidth = 120;
 
-  double _numberColumnWidth(double tableWidth, double foodWidth) =>
-      (tableWidth - foodWidth).clamp(340.0, double.infinity) / 5;
+  List<double> _numberWidths(double tableWidth) {
+    final double numbers = _numberColumnWidths.fold<double>(0, (a, b) => a + b);
+    final double scale = tableWidth >= numbers + _minFoodWidth
+        ? 1
+        : ((tableWidth - _minFoodWidth) / numbers).clamp(0.5, 1.0).toDouble();
+    return <double>[for (final double width in _numberColumnWidths) width * scale];
+  }
 
   _MealTableRow _headerRow(PlannedMealsCopy copy) => _MealTableRow(
     id: 'header',
@@ -417,8 +428,9 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
           ),
         ),
       ),
+      // The label can wrap: the food column is narrow on small phones (#974).
       if (_isLogged(meal))
-        _loggedMealLabel(meal, copy)
+        Flexible(child: _loggedMealLabel(meal, copy))
       else if (widget.pastPlan == null)
         _logMealButton(meal, copy),
     ],
@@ -433,6 +445,7 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     ),
     child: Text(
       '✓ ${copy.loggedLabel}',
+      softWrap: true,
       style: Theme.of(context).textTheme.labelMedium
           ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
     ),
@@ -468,16 +481,94 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     );
   }
 
-  Widget _foodName(PlannedMeal meal, PlannedFood food, PlannedMealsCopy copy) =>
-      Text(
-        copy.arabic ? food.arabicName ?? food.name : food.name,
-        style: _isLogged(meal)
-            ? TextStyle(
-                color: Theme.of(context).colorScheme.onSurfaceVariant
-                    .withValues(alpha: 0.7),
-              )
-            : null,
-      );
+  Widget _foodName(PlannedMeal meal, PlannedFood food, PlannedMealsCopy copy) {
+    final Widget name = Text(
+      copy.arabic ? food.arabicName ?? food.name : food.name,
+      style: _isLogged(meal)
+          ? TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant
+                  .withValues(alpha: 0.7),
+            )
+          : null,
+    );
+    final String label = copy.partLabel(food.part);
+    if (label.isEmpty) return name;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        name,
+        const SizedBox(height: 2),
+        MealPartTag(part: food.part, label: label),
+      ],
+    );
+  }
+
+  Widget _hintsButton(PlannedMealsCopy copy) => TourTarget(
+    id: 'meal_part_hints',
+    child: _hintsIconButton(copy),
+  );
+
+  Widget _hintsIconButton(PlannedMealsCopy copy) => IconButton(
+    key: const Key('planned_meals_hints'),
+    tooltip: copy.hintsButton,
+    isSelected: _showHints,
+    onPressed: () => setState(() => _showHints = !_showHints),
+    constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+    padding: EdgeInsets.zero,
+    icon: const Icon(Icons.info_outline, size: 22),
+    selectedIcon: const Icon(Icons.info, size: 22),
+  );
+
+  /// Short hints only: what the four numbers mean and how to weigh (#974).
+  Widget _hintsBox(PlannedMealsCopy copy) {
+    final bool dark = Theme.of(context).brightness == Brightness.dark;
+    final TextTheme text = Theme.of(context).textTheme;
+    Widget line(String key, Color? color, String hint) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          SizedBox(
+            width: 40,
+            child: Text(
+              key,
+              style: text.bodyMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+                color: color,
+              ),
+            ),
+          ),
+          Expanded(child: Text(hint, style: text.bodyMedium)),
+        ],
+      ),
+    );
+    return Container(
+      key: const Key('planned_meals_hints_box'),
+      margin: const EdgeInsets.only(bottom: MayosSpacing.xs),
+      padding: const EdgeInsets.all(MayosSpacing.sm),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          line('kcal', null, copy.hintKcal),
+          line('P', mealPartColor('protein', dark), copy.hintProtein),
+          line('C', mealPartColor('carb', dark), copy.hintCarb),
+          line('F', mealPartColor('fat', dark), copy.hintFat),
+          const Divider(height: MayosSpacing.md),
+          Text(
+            copy.hintWeighing,
+            style: text.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget? _foodActionFor(
     PlannedMeal meal,
@@ -536,7 +627,7 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
   Widget _tableRow(
     _MealTableRow row,
     double foodWidth,
-    double numberWidth,
+    List<double> numberWidths,
     List<String> columns,
   ) =>
       Container(
@@ -546,7 +637,7 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             _fixedFoodCell(row, foodWidth),
-            Expanded(child: _scrollingNumberCells(row, numberWidth, columns)),
+            _numberCells(row, numberWidths, columns),
           ],
         ),
       );
@@ -586,9 +677,9 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     ),
   );
 
-  Widget _scrollingNumberCells(
+  Widget _numberCells(
     _MealTableRow row,
-    double width,
+    List<double> widths,
     List<String> columns,
   ) {
     final TextStyle? style =
@@ -601,28 +692,20 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
                   ? Theme.of(context).colorScheme.onSurfaceVariant
                   : null,
             );
-    return NotificationListener<ScrollNotification>(
-      onNotification: (ScrollNotification notification) =>
-          _syncTableScroll(row.id, notification),
-      child: SingleChildScrollView(
-        key: Key('planned_meals_numbers_${row.id}'),
-        controller: _tableScrollController(row.id),
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            for (final (int index, String value) in row.values.indexed)
-              _numberCell(
-                value,
-                width,
-                style,
-                label: row.kind == _MealTableRowKind.header || value.isEmpty
-                    ? null
-                    : '${columns[index]}: $value',
-              ),
-          ],
-        ),
-      ),
+    return Row(
+      key: Key('planned_meals_numbers_${row.id}'),
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        for (final (int index, String value) in row.values.indexed)
+          _numberCell(
+            value,
+            widths[index],
+            index == 0 ? style?.copyWith(fontSize: (style.fontSize ?? 14) - 1) : style,
+            label: row.kind == _MealTableRowKind.header || value.isEmpty
+                ? null
+                : '${columns[index]}: $value',
+          ),
+      ],
     );
   }
 
@@ -636,7 +719,7 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
       width: width,
       child: Padding(
         padding: const EdgeInsets.symmetric(
-          horizontal: MayosSpacing.xxs,
+          horizontal: 1,
           vertical: MayosSpacing.xs,
         ),
         child: Center(
@@ -646,42 +729,8 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     );
     return label == null
         ? cell
-        : Semantics(label: label, excludeSemantics: true, child: cell);
-  }
-
-  ScrollController _tableScrollController(String rowId) =>
-      _tableScrollControllers.putIfAbsent(rowId, ScrollController.new);
-
-  bool _syncTableScroll(String sourceId, ScrollNotification notification) {
-    if (notification is! ScrollUpdateNotification ||
-        notification.metrics.axis != Axis.horizontal ||
-        _syncingTableScroll) {
-      return false;
-    }
-    _syncingTableScroll = true;
-    try {
-      _moveOtherTableScrolls(sourceId, notification.metrics.pixels);
-    } finally {
-      _syncingTableScroll = false;
-    }
-    return false;
-  }
-
-  void _moveOtherTableScrolls(String sourceId, double pixels) {
-    for (final MapEntry<String, ScrollController> entry
-        in _tableScrollControllers.entries) {
-      if (entry.key != sourceId) _moveTableScroll(entry.value, pixels);
-    }
-  }
-
-  void _moveTableScroll(ScrollController controller, double pixels) {
-    if (!controller.hasClients || !controller.position.hasContentDimensions)
-      return;
-    final ScrollPosition position = controller.position;
-    final double target = pixels
-        .clamp(position.minScrollExtent, position.maxScrollExtent)
-        .toDouble();
-    if (position.pixels != target) controller.jumpTo(target);
+        // Its own node: without the old scroll view, labels would merge into the row.
+        : Semantics(container: true, label: label, excludeSemantics: true, child: cell);
   }
 
   List<String> _macroValues(PlannedMacros macros) => <String>[
@@ -691,7 +740,8 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     _formatMacro(macros.fat),
   ];
 
-  String _formatMacro(double? amount) => amount?.toStringAsFixed(1) ?? '—';
+  // Whole grams: enough for a meal plan, and narrow enough to fit (#974).
+  String _formatMacro(double? amount) => amount?.round().toString() ?? '—';
 
   String _mealName(PlannedMeal meal, PlannedMealsCopy copy) =>
       meal.name.isEmpty ? copy.slot(meal.slot) : meal.name;
@@ -717,3 +767,4 @@ class _MealTableRow {
 }
 
 enum _MealTableRowKind { header, meal, food, total, target }
+
