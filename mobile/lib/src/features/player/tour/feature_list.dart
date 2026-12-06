@@ -77,6 +77,17 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     audience: 'lifter',
   ),
   FeatureEntry(
+    id: 'supplements',
+    titleEn: 'Supplements and water reminders',
+    sentenceEn: 'Add the supplements you take, tick them each day and get a reminder at their times; water reminders come every 1 to 3 hours, and no reminder fires in your Sleep hours.',
+    titleAr: 'المكملات وتذكير الماية',
+    sentenceAr: 'ضيف المكملات اللي بتاخدها، وعلّم عليها كل يوم، وهيجيلك تذكير في مواعيدها؛ وتذكير الماية كل ساعة لـ 3 ساعات، ومفيش أي تذكير في ساعات نومك.',
+    target: 'supplements',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 13,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'meal_part_hints',
     titleEn: 'Meals say what each food is for',
     sentenceEn: 'Each food in your meals shows its part: Protein, Carb, Fat or Fibers; tap i for what kcal, P, C and F mean, the table fits your screen, and Swap shows your search results first.',

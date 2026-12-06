@@ -31,6 +31,16 @@ class _FakeScheduler implements LocalReminderScheduler {
   Future<void> replaceAll(List<PlannedReminder> reminders) async {
     scheduled.add(reminders);
   }
+
+  final List<List<DailyReminder>> daily = <List<DailyReminder>>[];
+
+  @override
+  Future<void> replaceDaily(List<DailyReminder> reminders) async {
+    daily.add(reminders);
+  }
+
+  @override
+  set onAction(void Function(DailyReminderAction action)? handler) {}
 }
 
 Map<String, dynamic> _reminder(String date, String at) => <String, dynamic>{
@@ -188,5 +198,35 @@ void main() {
       expect(scheduler.scheduled, isEmpty);
       expect(find.textContaining('Notifications are blocked.'), findsOneWidget);
     });
+  });
+
+  test('daily water and supplement reminders are scheduled from the plan (#975)', () async {
+    final _FakeScheduler scheduler = _FakeScheduler();
+    final LocalReminderSync sync = LocalReminderSync(
+      scheduler: scheduler,
+      fetchPlan: () async => <String, dynamic>{
+        'reminders': <dynamic>[],
+        'daily': <dynamic>[
+          <String, dynamic>{
+            'kind': 'supplement', 'key': 'supplement:s1:2026-12-03:0', 'date': '2026-12-03',
+            'at': '2026-12-03T14:00:00+02:00', 'title': 'Vitamin D', 'body': '1 capsule.',
+            'action_label': 'Taken', 'later_label': 'Later',
+            'sleep_at': '2026-12-03T22:00:00+02:00', 'supplement_id': 's1', 'dose': 0,
+          },
+        ],
+      },
+    );
+    await sync.sync();
+    final DailyReminder reminder = scheduler.daily.single.single;
+    expect(reminder.kind, 'supplement');
+    expect(reminder.supplementId, 's1');
+    expect(reminder.dose, 0);
+    expect(reminder.actionLabel, 'Taken');
+  });
+
+  test('Later asks again in 30 minutes, never into Sleep hours (#975)', () {
+    final DateTime sleep = DateTime.utc(2026, 12, 3, 20);
+    expect(laterTime(DateTime.utc(2026, 12, 3, 12), sleep), DateTime.utc(2026, 12, 3, 12, 30));
+    expect(laterTime(DateTime.utc(2026, 12, 3, 19, 45), sleep), isNull);
   });
 }

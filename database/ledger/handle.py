@@ -36,6 +36,7 @@ from database.ledger.food_log import LedgerFoodLogMixin
 from database.ledger.meal_setup import LedgerMealSetupMixin
 from database.ledger.profile import LedgerProfileMixin
 from database.ledger.schedule import LedgerScheduleMixin
+from database.ledger.supplements import LedgerSupplementsMixin
 from database.ledger.training_program import LedgerTrainingProgramMixin
 from database.ledger.volume_reviews import LedgerVolumeReviewsMixin
 from database.ledger.workouts import LedgerWorkoutsMixin
@@ -58,6 +59,7 @@ class TrainingLedger(
     LedgerNutritionMixin,
     LedgerPushMixin,
     LedgerFoodLogMixin,
+    LedgerSupplementsMixin,
     LedgerMealSetupMixin,
 ):
     """One player's ledger: a single connection plus the ledger operations on it."""

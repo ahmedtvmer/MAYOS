@@ -16,6 +16,8 @@ class NutritionCheckInCard extends StatelessWidget {
       required this.onWaterChanged,
       required this.onVerdict,
       required this.onAnswerYesterday,
+      this.onOpenReminders,
+      this.remindersLabel,
       this.saving = false,
       super.key});
   final FoodLogDay day;
@@ -25,6 +27,10 @@ class NutritionCheckInCard extends StatelessWidget {
   final ValueChanged<bool> onWaterChanged;
   final ValueChanged<String> onVerdict;
   final ValueChanged<String> onAnswerYesterday;
+
+  /// Opens reminder settings from under the water row (#975); today only.
+  final VoidCallback? onOpenReminders;
+  final String? remindersLabel;
   final bool saving;
 
   bool get _today => day.date == day.today;
@@ -53,6 +59,18 @@ class NutritionCheckInCard extends StatelessWidget {
                   style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: MayosSpacing.sm),
               _waterRow(context),
+              if (_today && onOpenReminders != null)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    key: const Key('water_reminders_link'),
+                    onPressed: onOpenReminders,
+                    style: TextButton.styleFrom(
+                        minimumSize: const Size(44, 44)),
+                    icon: const Icon(Icons.notifications_none, size: 18),
+                    label: Text(remindersLabel ?? ''),
+                  ),
+                ),
               const Divider(height: MayosSpacing.xl),
               Text(
                   _today

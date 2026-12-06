@@ -29,7 +29,9 @@ class FoodLogDayView extends ConsumerStatefulWidget {
     required this.onShowTargets,
     super.key,
   });
-  final Widget Function(FoodLogDay day) checkInBuilder;
+  /// Builds the check-in area; [refresh] reloads this day's Food log, e.g.
+  /// after a supplement tick added an entry (#975).
+  final Widget Function(FoodLogDay day, VoidCallback refresh) checkInBuilder;
   final ValueChanged<int> onTodayWaterLoaded;
   final Map<String, dynamic>? targets;
   final Future<void> Function() onShowTargets;
@@ -343,7 +345,7 @@ class _FoodLogDayViewState extends ConsumerState<FoodLogDayView>
               ],
               _foodLogCard(day, copy),
               const SizedBox(height: MayosSpacing.md),
-              widget.checkInBuilder(day),
+              widget.checkInBuilder(day, () => _load(background: true)),
             ])
       ],
     );

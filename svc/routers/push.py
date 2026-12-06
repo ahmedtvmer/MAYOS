@@ -4,7 +4,7 @@ import asyncio
 import base64
 import os
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -30,6 +30,9 @@ class PushPreferences(BaseModel):
     quiet_start: str = Field(default="22:00", pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
     quiet_end: str = Field(default="08:00", pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
     timezone: str = Field(default="UTC", max_length=100)
+    # 0 = off; otherwise a water reminder every interval between Sleep hours (#975).
+    water_interval_minutes: Literal[0, 60, 90, 120, 180] = 0
+    supplement_reminders: StrictBool = True
 
     @field_validator("timezone")
     @classmethod

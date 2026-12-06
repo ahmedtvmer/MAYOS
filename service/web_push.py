@@ -9,6 +9,7 @@ from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from database import push as storage
+from service import daily_reminders
 from service.push_messages import EVENT_COPY, ROUTES, choose_reminder
 from service.schedule import timezone_for_versions
 from service.attendance import is_expected_day
@@ -137,6 +138,37 @@ def schedule_reminder(db, account, now):
                                now.isoformat(), template)
 
 
+# A water or supplement reminder older than this is dropped, not sent late (#975).
+DAILY_REMINDER_WINDOW = timedelta(minutes=45)
+# Notification type -> the preference that turns it on.
+PREFERENCE_FOR_TYPE = {"water_reminders": "water_interval_minutes"}
+
+
+def schedule_daily_reminders(db, account, now):
+    """Queue water and supplement reminders whose time arrived in the last window (#975)."""
+    prefs = storage.preferences(db, account["account_id"])
+    if not prefs["water_interval_minutes"] and not prefs["supplement_reminders"]:
+        return 0
+    with db.open_ledger(account["ledger_id"]) as ledger:
+        prefs["timezone"] = timezone_for_versions(
+            ledger.list_training_schedules(account["ledger_id"]), prefs["timezone"])
+        zone = ZoneInfo(prefs["timezone"])
+        today = now.astimezone(zone).date()
+        facts = daily_reminders.ledger_facts(ledger, account, today, 1)
+    due = [reminder for reminder in daily_reminders.plan(
+        facts, prefs, zone, account.get("display_language") or "en", today,
+        now - DAILY_REMINDER_WINDOW, 1) if reminder["at"] <= now]
+    queued = 0
+    with db.catalog_transaction(immediate=True):
+        conn = db.catalog_conn
+        for reminder in due:
+            kind = "water_reminders" if reminder["kind"] == "water" else "supplement_reminders"
+            payload = dict(title=reminder["title"], body=reminder["body"], url=reminder["url"], tag=reminder["key"])
+            queued += int(bool(storage.enqueue(conn, account["account_id"], reminder["key"], kind, payload,
+                                               now.isoformat())))
+    return queued
+
+
 def _webpush(subscription, payload):
     from pywebpush import webpush
 
@@ -181,7 +213,9 @@ def _delivery_preferences(db, claim, now):
     expired = now - datetime.fromisoformat(row["created_at"]) > timedelta(days=1)
     if row["notification_type"] == "workout_reminders" and not expired:
         expired = not _reminder_still_due(db, row, now, prefs)
-    if not prefs[row["notification_type"]] or expired:
+    if row["notification_type"] in ("water_reminders", "supplement_reminders"):
+        expired = now - datetime.fromisoformat(row["created_at"]) > DAILY_REMINDER_WINDOW
+    if not prefs[PREFERENCE_FOR_TYPE.get(row["notification_type"], row["notification_type"])] or expired:
         _finish(db, claim, "skipped", now)
         return None
     if in_quiet_hours(now, prefs):
@@ -314,11 +348,16 @@ def _sweep_player(db, account_id, now):
             drain_push_intents(db, ledger)
     except Exception:
         logger.warning("Push intent reconciliation failed", exc_info=False)
+    queued = 0
     try:
-        return int(schedule_reminder(db, account, now))
+        queued += int(schedule_reminder(db, account, now))
     except Exception:
         logger.warning("Push reminder evaluation failed", exc_info=False)
-        return 0
+    try:
+        queued += schedule_daily_reminders(db, account, now)
+    except Exception:
+        logger.warning("Push daily reminder evaluation failed", exc_info=False)
+    return queued
 
 
 def run_sweep(db, now=None):
