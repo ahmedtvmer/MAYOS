@@ -105,6 +105,7 @@ from agent.player_tools import (
     run_player_tool_calls,
 )
 from agent.context_router import RoutedContext, route_player_context
+from agent.photo_proposals import build_photo_proposal_tools
 from agent.swap_question import match_swap_answer
 from agent.telemetry_reconciler import (
     clean_movement_stem,
@@ -8028,14 +8029,55 @@ def _saved_player_tone(ledger: Any) -> dict[str, Any]:
         return {}
 
 
+#: Routes that still own a photo turn: the clinical and banned-movement safety
+#: replies come before anything the photo shows (#901).
+_PHOTO_TURN_KEPT_INTENTS = frozenset({"clinical_intercept", "banned_movement"})
+
+
+def _photo_turn(state: dict[str, Any]) -> bool:
+    return bool((state.get("turn_images") or {}).get("images"))
+
+
+def _image_url_part(image: dict[str, Any]) -> dict[str, Any]:
+    """One OpenAI-style image part for this turn's photo (#901)."""
+    media_type = str(image.get("media_type") or "image/jpeg")
+    return {
+        "type": "image_url",
+        "image_url": {"url": f"data:{media_type};base64,{image.get('data', '')}"},
+    }
+
+
+def _attach_turn_images(
+    payload: list[BaseMessage], turn_images: dict[str, Any] | None
+) -> list[BaseMessage]:
+    """Puts this turn's photos on the latest user message, this turn only (#901).
+
+    Later turns rebuild history from the ledger, so the photos are never resent.
+    The attach runs after the prompt budget is fitted, so the base64 never
+    enters the token estimate, and text parts carry the Player's own text.
+    """
+    images = (turn_images or {}).get("images") or []
+    if not images or not payload:
+        return payload
+    message = payload[-1]
+    if _message_role(message) != "user":
+        return payload
+    # The Player's own text, never the routing-only "[photo]" placeholder.
+    text = str((turn_images or {}).get("text", _get_message_text(message)) or "")
+    parts: list[dict[str, Any] | str] = [{"type": "text", "text": text}]
+    parts.extend(_image_url_part(image) for image in images)
+    return [*payload[:-1], HumanMessage(content=parts)]
+
+
 def build_prompt_payload(
     state: Dict[str, Any], config: dict[str, Any] | None = None
 ) -> list[BaseMessage]:
-    return build_player_chat_prompt(
+    payload = build_player_chat_prompt(
         _with_player_card(state, config),
         prompt_token_count=_prompt_token_count,
         prompt_budget=_prompt_budget,
     )
+    return _attach_turn_images(payload, state.get("turn_images"))
 
 
 def _response(
@@ -9071,6 +9113,7 @@ def stream_assistant_turn(
     model_fetched_more = False
     query = _get_message_text(original_messages[-1]) if original_messages else ""
     pending_area_clarification = False
+    photo_proposals: list[dict[str, Any]] = []
     try:
         if ledger is not None:
             from service import injuries as injuries_service
@@ -9078,6 +9121,10 @@ def stream_assistant_turn(
             pending_area_clarification = injuries_service.pending_clarification(ledger) is not None
         state.update(hydrate_context_node(state, config))
         state.update(router_node(state, config))
+        if _photo_turn(state) and state.get("intent") not in _PHOTO_TURN_KEPT_INTENTS:
+            # Only the model sees the photos: a photo turn answers on the model
+            # path unless a safety route already owns the turn (#901).
+            state["intent"] = "coaching_qa"
         intent = state.get("intent", "coaching_qa")
         router_ms = (time.perf_counter() - t_start) * 1000.0
         handlers = {
@@ -9121,6 +9168,13 @@ def stream_assistant_turn(
         else:
             payload = build_prompt_payload(state, config)
             tools, definitions = build_player_read_tools(ledger, store, state.get("player_account_id"))
+            if _photo_turn(state):
+                # Confirm-before-save cards (#901 §3): a propose_* call saves nothing.
+                proposal_tools, proposal_definitions = build_photo_proposal_tools(
+                    photo_proposals, store
+                )
+                tools = [*tools, *proposal_tools]
+                definitions = {**definitions, **proposal_definitions}
             bound_model = llm.bind_tools(tools)
             routed_context = RoutedContext(list(payload))
             if intent == "coaching_qa":
@@ -9273,5 +9327,7 @@ def stream_assistant_turn(
         program_change=result.get("program_change") if result else None,
         request_suggestion=result.get("request_suggestion") if result else None,
         program_edit_preview=result.get("program_edit_preview") if result else None,
+        # Only a model answer can carry cards; an error or fixed reply drops them.
+        photo_proposals=list(photo_proposals) if result is None else [],
     )
     state["messages"] = original_messages + [AIMessage(content=content)]
