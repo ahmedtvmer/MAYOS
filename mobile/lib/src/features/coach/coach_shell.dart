@@ -46,26 +46,35 @@ class CoachShell extends ConsumerWidget {
           label: copy.roster,
           icon: Icons.groups_outlined,
           selectedIcon: Icons.groups,
+          iosSymbol: 'person.3',
+          iosSelectedSymbol: 'person.3.fill',
         ),
         MayosNavItem(
           label: copy.alerts,
           icon: Icons.notifications_outlined,
           selectedIcon: Icons.notifications,
+          iosSymbol: 'bell',
+          iosSelectedSymbol: 'bell.fill',
         ),
         MayosNavItem(
           label: copy.requests,
           icon: Icons.inbox_outlined,
           selectedIcon: Icons.inbox,
+          iosSymbol: 'tray',
+          iosSelectedSymbol: 'tray.fill',
         ),
         MayosNavItem(
           label: copy.assistant,
           icon: Icons.auto_awesome_outlined,
           selectedIcon: Icons.auto_awesome,
+          iosSymbol: 'sparkles',
         ),
         MayosNavItem(
           label: copy.profile,
           icon: Icons.badge_outlined,
           selectedIcon: Icons.badge,
+          iosSymbol: 'person.text.rectangle',
+          iosSelectedSymbol: 'person.text.rectangle.fill',
         ),
       ];
 
@@ -122,6 +131,8 @@ class CoachShell extends ConsumerWidget {
               label: items[i].label,
               icon: items[i].icon,
               selectedIcon: items[i].selectedIcon,
+              iosSymbol: items[i].iosSymbol,
+              iosSelectedSymbol: items[i].iosSelectedSymbol,
               badge: switch (i) {
                 CoachShellTab.alerts => newAlerts,
                 CoachShellTab.requests => pendingRequests,
