@@ -15,7 +15,9 @@ def ensure_schema(conn):
             reminder_time TEXT NOT NULL DEFAULT '18:00',
             quiet_start TEXT NOT NULL DEFAULT '22:00',
             quiet_end TEXT NOT NULL DEFAULT '08:00',
-            timezone TEXT NOT NULL DEFAULT 'UTC'
+            timezone TEXT NOT NULL DEFAULT 'UTC',
+            water_interval_minutes INTEGER NOT NULL DEFAULT 0,
+            supplement_reminders INTEGER NOT NULL DEFAULT 1
         );
         CREATE TABLE IF NOT EXISTS push_subscriptions (
             subscription_id TEXT PRIMARY KEY,
@@ -59,10 +61,18 @@ def ensure_schema(conn):
     columns = {row[1] for row in conn.execute("PRAGMA table_info(push_deliveries)")}
     if "lease_token" not in columns:
         conn.execute("ALTER TABLE push_deliveries ADD COLUMN lease_token TEXT")
+    # Water and supplement reminders (#975); quiet hours are shown as Sleep hours.
+    preference_columns = {row[1] for row in conn.execute("PRAGMA table_info(push_preferences)")}
+    if "water_interval_minutes" not in preference_columns:
+        conn.execute("ALTER TABLE push_preferences ADD COLUMN water_interval_minutes INTEGER NOT NULL DEFAULT 0")
+    if "supplement_reminders" not in preference_columns:
+        conn.execute("ALTER TABLE push_preferences ADD COLUMN supplement_reminders INTEGER NOT NULL DEFAULT 1")
 
 
 DEFAULTS = dict(workout_reminders=False, alerts=True, coach_updates=True,
-                reminder_time="18:00", quiet_start="22:00", quiet_end="08:00", timezone="UTC")
+                reminder_time="18:00", quiet_start="22:00", quiet_end="08:00", timezone="UTC",
+                water_interval_minutes=0, supplement_reminders=True)
+_FLAGS = ("workout_reminders", "alerts", "coach_updates", "supplement_reminders")
 
 
 def preferences(db, account_id):
@@ -72,7 +82,7 @@ def preferences(db, account_id):
     if row is None:
         return dict(DEFAULTS)
     result = {key: row[index] for index, key in enumerate(DEFAULTS)}
-    for key in ("workout_reminders", "alerts", "coach_updates"):
+    for key in _FLAGS:
         result[key] = bool(result[key])
     return result
 
@@ -82,9 +92,10 @@ def save_preferences(db, account_id, values):
         conn = db.catalog_conn
         columns = ", ".join(DEFAULTS)
         updates = ", ".join(f"{key}=excluded.{key}" for key in DEFAULTS)
-        conn.execute(f"INSERT INTO push_preferences (account_id, {columns}) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+        placeholders = ", ".join("?" for _ in range(len(DEFAULTS) + 1))
+        conn.execute(f"INSERT INTO push_preferences (account_id, {columns}) VALUES ({placeholders}) "
                      f"ON CONFLICT(account_id) DO UPDATE SET {updates}",
-                     (account_id, *(values[key] for key in DEFAULTS)))
+                     (account_id, *(values.get(key, DEFAULTS[key]) for key in DEFAULTS)))
     return preferences(db, account_id)
 
 

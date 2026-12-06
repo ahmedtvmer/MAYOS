@@ -18,6 +18,7 @@ from database.migration_manager import (
     BODY_COMPOSITION_DDL,
     PLAYER_FACTS_DDL,
     PROGRAM_DESIGN_OFFER_DDL,
+    SUPPLEMENTS_DDL,
 )
 from database.migration_manager import PROGRAM_EXERCISE_LOAD_COLUMN, PROGRAM_EXERCISE_SET_GROUPS_COLUMN
 from database.migration_manager import VOLUME_REVIEWS_DDL
@@ -467,6 +468,7 @@ class SchemaMixin:
                 *XP_DDL,
                 *PREFERRED_NAME_HISTORY_DDL,
                 *PLAYER_FACTS_DDL,
+                *SUPPLEMENTS_DDL,
                 *BODY_COMPOSITION_DDL,
             )
         ))

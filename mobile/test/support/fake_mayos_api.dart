@@ -653,8 +653,60 @@ class FakeMayosApi {
   String intakeRejectMessage =
       'The service rejected this answer. Adjust it and try again.';
 
+  /// Supplements (#975): records and ticks, kept in memory.
+  final List<Map<String, dynamic>> supplements = <Map<String, dynamic>>[];
+  final Map<String, List<String?>> supplementDoses = <String, List<String?>>{};
+  int _supplementId = 0;
+
+  Map<String, dynamic> _supplementDay() => <String, dynamic>{
+        'entry_date': foodLogToday,
+        'supplements': <Map<String, dynamic>>[
+          for (final Map<String, dynamic> item in supplements)
+            <String, dynamic>{
+              ...item,
+              'doses': supplementDoses[item['id']] ??=
+                  List<String?>.filled(
+                      (item['times'] as List<dynamic>).isEmpty ? 1 : (item['times'] as List<dynamic>).length,
+                      null),
+            },
+        ],
+      };
+
+  FakeResponse _supplements(FakeRequest request) {
+    final List<String> parts = request.path.split('/');
+    if (parts.length == 2) {
+      if (request.method == 'POST') {
+        final Map<String, dynamic> item = <String, dynamic>{
+          'id': 's${++_supplementId}', ...request.body};
+        supplements.add(item);
+        return FakeResponse(201, item);
+      }
+      return FakeResponse(200, _supplementDay());
+    }
+    final String id = parts[2];
+    if (parts.length == 4) {
+      _supplementDay();
+      final int dose = request.method == 'PUT'
+          ? (request.body['dose'] as num).toInt()
+          : int.parse('${request.query['dose']}');
+      supplementDoses[id]![dose] =
+          request.method == 'PUT' ? '${foodLogToday}T09:15' : null;
+      return FakeResponse(200, _supplementDay());
+    }
+    if (request.method == 'DELETE') {
+      supplements.removeWhere((Map<String, dynamic> item) => item['id'] == id);
+      return const FakeResponse(204, null);
+    }
+    final int index = supplements.indexWhere((Map<String, dynamic> item) => item['id'] == id);
+    supplements[index] = <String, dynamic>{'id': id, ...request.body};
+    return FakeResponse(200, supplements[index]);
+  }
+
   FakeResponse _handle(FakeRequest request) {
     final String path = request.path;
+    if (path == '/supplements' || path.startsWith('/supplements/')) {
+      return _supplements(request);
+    }
     if (path.contains('/food-swap-requests')) return _foodSwapRequests(request);
     if (path.endsWith('/nutrition/draft/foods')) return _foodSwapRequestFoods(request);
     if (path == '/nutrition/food-log/yesterday-meals') {
