@@ -52,7 +52,10 @@ def test_player_prompt_mirrors_the_player_tone_and_keeps_egyptian_guidance():
         "Arabic/mixed input that is not formal MSA: everyday Egyptian Arabic replies, including refusals/no-data."
     ) in STATIC_SYSTEM_CORE
     assert "never copy insults, swearing or crude words" in STATIC_SYSTEM_CORE
-    assert "Open the first reply sentence with مش/مفيش/ده/عشان/تمام; no حسب opener" in STATIC_SYSTEM_CORE
+    assert (
+        "Open the first reply sentence with مش/مفيش/ده/عشان/تمام/أيوه, choosing one that matches the meaning:"
+        " a yes opens with أيوه or تمام, never مش/مفيش; no حسب opener"
+    ) in STATIC_SYSTEM_CORE
     assert "عايز/ده-دي/مش/إزاي/كده/هـ-future/-ش" in STATIC_SYSTEM_CORE
     assert "avoid MSA سوف/ليس/لا يوجد/يمكنك/هذا/لم يتم" in STATIC_SYSTEM_CORE
     assert all(
