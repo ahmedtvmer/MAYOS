@@ -378,19 +378,21 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
           ]));
 
   Widget _setupButton(NutritionCopy copy) => TourTarget(
-      // No supplements UI exists before Nutrition setup, so the setup button
-      // carries the supplements TourTarget id the way it carries `food_log`
-      // (#748); the Add supplement button owns the id again once the day
-      // view loads (#975).
+      // No supplements UI or meals exist before Nutrition setup, so the setup
+      // button carries both TourTarget ids the way it carries `food_log`
+      // (#748); the Add supplement button (#975) and the meal hints button
+      // (#974) own them again once the day view loads.
       id: 'supplements',
       child: TourTarget(
-          id: 'meal_setup',
+          id: 'meal_part_hints',
           child: TourTarget(
-              id: 'food_log',
-              child: FilledButton(
-                  key: const Key('food_log_entry_point'),
-                  onPressed: _saving ? null : _save,
-                  child: Text(_saving ? copy.saving : copy.showTargets)))));
+              id: 'meal_setup',
+              child: TourTarget(
+                  id: 'food_log',
+                  child: FilledButton(
+                      key: const Key('food_log_entry_point'),
+                      onPressed: _saving ? null : _save,
+                      child: Text(_saving ? copy.saving : copy.showTargets))))));
 
   Widget _blocked(BuildContext context, NutritionCopy copy) => Center(
         child: Padding(
