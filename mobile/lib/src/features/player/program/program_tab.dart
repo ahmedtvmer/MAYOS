@@ -209,6 +209,9 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
     }
     // Coach provenance: an active assignment means the publishing coach is
     // still the player's coach; without one, the coach is former (#40/#53).
+    // The screen can close while the program loads; `ref` must not be used
+    // after that (Sentry MAYOS-APP-2).
+    if (!mounted) return;
     try {
       final Assignment? assignment =
           await ref.read(apiClientProvider).myAssignment();
@@ -220,15 +223,17 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
     } on ApiException {
       // Leave the label as "Published by your coach" rather than guessing.
     }
+    if (!mounted) return;
     await _loadProgramChangeNotice();
   }
 
   Future<void> _decideVolumeReview(VolumeReview review, bool accept) async {
+    final ApiClient api = ref.read(apiClientProvider);
     setState(() => _decidingVolumeReview = review.reviewId);
     try {
-      await ref.read(apiClientProvider).decideVolumeReview(review.reviewId, accept: accept);
+      await api.decideVolumeReview(review.reviewId, accept: accept);
       if (accept) {
-        final TrainingProgram? updated = await ref.read(apiClientProvider).activeProgram();
+        final TrainingProgram? updated = await api.activeProgram();
         if (updated != null && mounted) _updateProgram(updated, _accountId, fromCache: false);
       }
       if (!mounted) return;
@@ -284,6 +289,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
       PreparingProgramBanner(assignment: _assignment!);
 
   Future<void> _loadProgramChangeNotice() async {
+    if (!mounted) return;
     try {
       final List<AssignmentNotice> notices =
           await ref.read(apiClientProvider).playerNotices();
