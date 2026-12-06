@@ -429,9 +429,19 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
           ),
         ),
       ),
-      // The label can wrap: the food column is narrow on small phones (#974).
+      // A gap keeps the Log button clear of the meal name (Thomas, 2026-12-06).
+      if (_isLogged(meal) || widget.pastPlan == null)
+        const SizedBox(key: Key('meal_name_action_gap'), width: MayosSpacing.sm),
+      // The label shrinks to fit on one line: the food column is narrow on
+      // small phones (#974).
       if (_isLogged(meal))
-        Flexible(child: _loggedMealLabel(meal, copy))
+        Flexible(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerEnd,
+            child: _loggedMealLabel(meal, copy),
+          ),
+        )
       else if (widget.pastPlan == null)
         _logMealButton(meal, copy),
     ],
@@ -446,7 +456,8 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     ),
     child: Text(
       '✓ ${copy.loggedLabel}',
-      softWrap: true,
+      maxLines: 1,
+      softWrap: false,
       style: Theme.of(context).textTheme.labelMedium
           ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
     ),
@@ -488,7 +499,13 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
           crossAxisAlignment: CrossAxisAlignment.center,
           children: <Widget>[
             if (label.isNotEmpty)
-              Flexible(child: MealPartTag(part: food.part, label: label)),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: MealPartTag(part: food.part, label: label),
+                ),
+              ),
             const Spacer(),
             if (action != null) action,
           ],
@@ -497,10 +514,12 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     );
   }
 
-  /// Whole words only, at most two lines (Thomas, 2026-12-06).
+  /// Whole words only, at most two lines (Thomas, 2026-12-06). A tap shows
+  /// the full name, so a name cut at two lines can still be read.
   Widget _foodName(PlannedMeal meal, PlannedFood food, PlannedMealsCopy copy) {
+    final String fullName = copy.arabic ? food.arabicName ?? food.name : food.name;
     final Widget name = FitTwoLinesText(
-      copy.arabic ? food.arabicName ?? food.name : food.name,
+      fullName,
       style: _isLogged(meal)
           ? TextStyle(
               color: Theme.of(context).colorScheme.onSurfaceVariant
@@ -508,7 +527,15 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
             )
           : null,
     );
-    return name;
+    return Tooltip(
+      key: Key('food_name_${meal.slot}_${food.id}'),
+      message: fullName,
+      triggerMode: TooltipTriggerMode.tap,
+      showDuration: const Duration(seconds: 4),
+      // The name is already read out; the tooltip would repeat it.
+      excludeFromSemantics: true,
+      child: name,
+    );
   }
 
   Widget _hintsButton(PlannedMealsCopy copy) => TourTarget(

@@ -29,8 +29,12 @@ class MealPartTag extends StatelessWidget {
         border: Border.all(color: color),
         borderRadius: BorderRadius.circular(999),
       ),
+      // One line always: a narrow cell shrinks the tag, never wraps it
+      // letter by letter (Thomas, 2026-12-06).
       child: Text(
         label,
+        maxLines: 1,
+        softWrap: false,
         style: Theme.of(context).textTheme.labelSmall?.copyWith(
           color: color,
           fontWeight: FontWeight.bold,
