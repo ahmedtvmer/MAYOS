@@ -148,11 +148,22 @@ def budget_store(program_store, tmp_path):
         "ميزانيتي ١٥٠٠ في الأسبوع",
         "قلل تكلفة الأكل",
         "arkhas khshit el akil",
+        "رخص الخطة",
+        "رخص الخطه",
+        "رخصلي الاكل",
+        "قلل المصاريف",
+        "نزل التكلفه شويه",
+        "وفرلي في الأكل",
+        "ميزانيتي ضيقة",
+        "عايز اكل على قد ميزانيتي",
+        "rakhas el khotta",
     ],
     ids=[
         "make-it-cheaper", "plan-cheaper", "cheapest", "cut-costs", "spend-less",
         "budget-amount", "ar-make-cheaper", "ar-cheaper-food", "ar-budget-amount",
-        "ar-reduce-cost", "franco",
+        "ar-reduce-cost", "franco", "ar-cheapen-plan", "ar-cheapen-plan-typo",
+        "ar-cheapen-food-short", "ar-cut-spending", "ar-lower-cost", "ar-save-on-food",
+        "ar-tight-budget", "ar-within-budget", "franco-cheapen-plan",
     ],
 )
 def test_budget_requests_route_in_code(message):
@@ -168,8 +179,21 @@ def test_budget_requests_route_in_code(message):
         "why is food expensive in Egypt?",
         "متخليهاش أرخص",
         "ليه الأكل غالي؟",
+        "خفف التمرين",
+        "نزل الوزن",
+        "قلل السيتات",
+        "خليها 4 مجموعات",
+        "قلل الأكل",
+        "ميزانيه",
+        "ميزانيتي",
+        "الفراخ ب 200 جنيه",
+        "nazel el wazn",
     ],
-    ids=["cost-question", "advice-question", "negation", "general", "ar-negation", "ar-question"],
+    ids=[
+        "cost-question", "advice-question", "negation", "general", "ar-negation", "ar-question",
+        "ar-lighter-workout", "ar-lose-weight", "ar-fewer-sets", "ar-four-sets", "ar-eat-less",
+        "ar-budget-word-only", "ar-my-budget-only", "ar-price-statement", "franco-lose-weight",
+    ],
 )
 def test_other_messages_stay_off_the_budget_route(message):
     assert _is_nutrition_budget_request(message) is False

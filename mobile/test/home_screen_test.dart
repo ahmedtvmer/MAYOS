@@ -389,7 +389,9 @@ void main() {
       await tester.tap(find.text(listLabel));
       await tester.pumpAndSettle();
       expect(container.read(routerProvider).routerDelegate.state.uri.path, whatsNewPath);
-      expect(find.text(language == 'ar' ? 'نوفمبر 2026' : 'November 2026'), findsOneWidget);
+      final Finder novemberHeading = find.text(language == 'ar' ? 'نوفمبر 2026' : 'November 2026');
+      await tester.scrollUntilVisible(novemberHeading, 180, scrollable: find.byType(Scrollable).first);
+      expect(novemberHeading, findsOneWidget);
       for (final FeatureEntry entry in releaseSevenEntries) {
         await tester.scrollUntilVisible(
           find.text(language == 'ar' ? entry.titleAr : entry.titleEn),

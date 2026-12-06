@@ -7514,18 +7514,36 @@ _RE_BUDGET_CHEAPER_EN = re.compile(
     re.IGNORECASE,
 )
 _RE_BUDGET_CHEAPER_FRANCO = re.compile(
-    r"\b(?:arkha[sp]|arkhes|awfr|afrly|wfr|wfry|khaliha\s+arkhas|nazzel\s+el\s+taklfa)\b",
+    r"\b(?:arkha[sp]|arkhes|awfr|afrly|wfr|wfry|khaliha\s+arkhas|nazzel\s+el\s+taklfa"
+    r"|ra[kx]h?a[sp](?:ha|li)?\s+el\s+(?:khot+a|plan|akl|akil))\b",
     re.IGNORECASE,
 )
+#: Money words: «قلل/نزل/خفف» are a budget request only with one of these,
+#: because «خفف التمرين», «نزل الوزن» and «قلل الأكل» are other changes.
+_AR_BUDGET_MONEY = (
+    r"(?:ال)?(?:تكلفه|تكاليف|مصاريف|مصروف|فلوس|صرف|حساب|اسعار|سعر|فاتوره|ميزانيه)"
+)
+#: Food words that «رخص/وفر» can make cheaper.
+_AR_BUDGET_FOOD = r"(?:ال)?(?:اكل|اكلات|اكلاف|حوايج|خطه|جروسري|جروسريز|طلبات)"
 _RE_BUDGET_CHEAPER_AR = re.compile(
-    r"(?:^|\s)(?:ارخص|رخصها|رخيصه|رخيص)\b"
-    r"|(?:^|\s)(?:وفر|وفرلي|قلل|نزل|خفف|خليها)\S*\s+(?:\S+\s+){0,2}"
-    r"(?:التكلفه|المصاريف|الاكلاف|الحوايج|الاكل|الاكلات|الخطه|الجروسريز)?"
-    r"|(?:^|\s)(?:ميزانيه|ميزانيتي|التكلفه)\b"
+    r"(?:^|\s)(?:ارخص|رخيصه|رخيص)(?:\s|$|[.!،,])"
+    r"|(?:^|\s)(?:رخص|رخصلي|رخصها|رخصهالي)(?:\s|$|[.!،,])"
+    r"|(?:^|\s)(?:وفر|وفرلي|نوفر|هوفر)\S{0,2}\s+(?:\S+\s+){0,2}(?:في\s+)?"
+    rf"(?:{_AR_BUDGET_MONEY}|{_AR_BUDGET_FOOD})(?:\s|$|[.!،,])"
+    r"|(?:^|\s)(?:قلل|قللي|قللل|نزل|نزلي|خفف|خففلي)\s+(?:\S+\s+){0,2}"
+    rf"{_AR_BUDGET_MONEY}(?:\s|$|[.!،,])"
+    r"|(?:ميزانيه|ميزانيتي)\s+(?:\S+\s+)?(?:ضيقه|محدوده|قليله|صغيره|علي\s+القد|ع\s+القد)"
+    r"|(?:علي|ع)\s+قد\s+(?:ميزانيتي|الميزانيه|ميزانيه|فلوسي|جيبي)"
 )
 _RE_BUDGET_AMOUNT = re.compile(
     r"(?:ميزانيه|ميزانيتي|التكلفه|budget|spend(?:ing)?)[^\d]{0,15}(\d{2,6})"
     r"|(\d{2,6})\s*(?:جنيه|egp|le\b|pounds?)",
+    re.IGNORECASE,
+)
+#: An amount alone («الفراخ ب 200 جنيه») is a price, not a budget: it routes
+#: only with a budget word or a period.
+_RE_BUDGET_AMOUNT_CONTEXT = re.compile(
+    r"ميزانيه|ميزانيتي|اسبوع|شهر|في\s+اليوم|يوميا|budget|spend|\bweek|weekly|\bmonth|per\s+day|a\s+day",
     re.IGNORECASE,
 )
 #: Colloquial negation of the cheaper request («متخليهاش أرخص»), which the
@@ -7562,7 +7580,7 @@ def _is_nutrition_budget_request(query: str) -> bool:
         or _RE_BUDGET_CHEAPER_AR.search(text)
     )
     amount = _budget_amount(query)
-    if not cheaper and amount is None:
+    if not cheaper and (amount is None or not _RE_BUDGET_AMOUNT_CONTEXT.search(text)):
         return False
     if _RE_BUDGET_BLOCK_EN.search(text) or _RE_NUTRITION_BLOCK_AR.search(text) \
             or _RE_BUDGET_BLOCK_AR.search(text):
