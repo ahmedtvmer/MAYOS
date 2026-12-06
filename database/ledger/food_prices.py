@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-#: Ledger schema v69 (#978). Starts empty: no Player has set a price yet.
+#: Ledger schema v71 (#978). Starts empty: no Player has set a price yet.
 FOOD_PRICE_OVERRIDES_DDL: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS food_price_overrides ("
     " food_id TEXT PRIMARY KEY,"
