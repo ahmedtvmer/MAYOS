@@ -412,7 +412,7 @@ def test_daily_cap_never_affects_text_only_messages(api, monkeypatch):
 
 
 def test_text_only_messages_never_run_the_photo_check(api, monkeypatch):
-    """NudeNet runs only on a photo send: a text message never reaches it (#901)."""
+    """The photo check runs only on a photo send: a text message never reaches it (#901)."""
     client, _ = api
     headers = _authed(_register(client, "photo-check-text")["access_token"])
     _enable_photos(monkeypatch)
@@ -421,8 +421,8 @@ def test_text_only_messages_never_run_the_photo_check(api, monkeypatch):
         image_safety, "check_images", lambda images: checked.append(len(images)) or True
     )
     monkeypatch.setattr(
-        image_safety, "_nudenet_detector",
-        lambda: pytest.fail("a text message loaded the photo checker"),
+        image_safety, "_moderation_scores",
+        lambda _image: pytest.fail("a text message reached the photo checker"),
     )
     model = ScriptedChatModel(["Keep the elbows tucked."])
     monkeypatch.setattr(assistant_graph, "llm", model)

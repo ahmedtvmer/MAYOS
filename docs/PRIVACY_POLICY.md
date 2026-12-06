@@ -332,10 +332,12 @@ can be health data. This is how they are handled:
 
 - **On your phone** the app shrinks each photo and removes its EXIF data,
   including location, before it is sent.
-- **A safety check runs first.** Each photo is checked on MAYOS's own server by
-  an automatic nudity detector (NudeNet) before any model sees it. A photo it
-  flags, or one it can't check, is refused with a fixed reply and goes no
-  further.
+- **A safety check runs first.** Before any model sees a photo, MAYOS sends it
+  to **OpenAI's moderation service** (in the United States), which only checks
+  it for sexual content and returns scores. A photo it flags, or one it can't
+  check, is refused with a fixed reply and goes no further. OpenAI processes the
+  photo as MAYOS's service provider, does not use it to train its models, and
+  may keep API inputs for up to 30 days to detect abuse.
 - **The model provider receives the photo for that one reply**, with your
   message and the chat context listed above. MAYOS asks the model to read
   numbers as printed, not to diagnose from lab reports, to give a body-fat

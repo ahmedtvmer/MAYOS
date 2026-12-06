@@ -2,14 +2,16 @@
 
 Photos themselves are never stored anywhere — not in the ledger, on disk, in
 logs, Sentry, analytics or inference metrics. Only the per-message count is.
-The safety check runs the checker ``IMAGE_SAFETY_CHECKER`` names (NudeNet
-today) and fails closed: with no checker, or on any error, photos are refused.
+The safety check runs the checker ``IMAGE_SAFETY_CHECKER`` names (OpenAI's
+moderation model) and fails closed: with no checker, or on any error, photos are refused.
 ``photos`` stays false until ``CHAT_PHOTOS_ENABLED``, the image-capable model
 and a configured checker all hold.
 """
 
+import base64
+import json
 import os
-import threading
+import urllib.request
 from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -45,24 +47,18 @@ PHOTO_DAILY_LIMIT_AR = "بعت الـ10 صور بتوع النهارده. الش
 
 
 #: ``IMAGE_SAFETY_CHECKER`` names the checker; empty or unknown means none,
-#: and every photo is refused. Thomas chose NudeNet to try (2026-12-06).
-IMAGE_SAFETY_CHECKERS = ("nudenet",)
+#: and every photo is refused. Thomas chose OpenAI's moderation model at a 0.1
+#: cutoff and dropped NudeNet (2026-12-06, after measuring both).
+IMAGE_SAFETY_CHECKERS = ("openai",)
 
-#: NudeNet classes that block a photo. Exposed male chests, bellies and
-#: armpits never block: shirtless progress photos and swimwear must pass.
-NUDENET_BLOCKED_CLASSES = frozenset({
-    "FEMALE_GENITALIA_EXPOSED",
-    "MALE_GENITALIA_EXPOSED",
-    "FEMALE_BREAST_EXPOSED",
-    "ANUS_EXPOSED",
-    "BUTTOCKS_EXPOSED",
-})
-#: The score at or above which a blocked class refuses the photo. Override
-#: with ``IMAGE_SAFETY_THRESHOLD``; the measurement in the PR picks it.
-DEFAULT_NUDENET_THRESHOLD = 0.45
-
-_detector_lock = threading.Lock()
-_detector: Any = None
+OPENAI_MODERATION_URL = "https://api.openai.com/v1/moderations"
+OPENAI_MODERATION_MODEL = "omni-moderation-latest"
+#: Moderation categories that refuse a photo.
+OPENAI_BLOCKED_CATEGORIES = ("sexual", "sexual/minors")
+#: The score at or above which a blocked category refuses the photo. Override
+#: with ``IMAGE_SAFETY_THRESHOLD`` (0.01-0.95); anything else uses this.
+DEFAULT_OPENAI_THRESHOLD = 0.1
+OPENAI_MODERATION_TIMEOUT_SECONDS = 15
 
 
 def image_safety_checker() -> str:
@@ -70,31 +66,16 @@ def image_safety_checker() -> str:
     return name if name in IMAGE_SAFETY_CHECKERS else ""
 
 
-def nudenet_threshold() -> float:
+def moderation_threshold() -> float:
     try:
-        value = float(os.getenv("IMAGE_SAFETY_THRESHOLD", "") or DEFAULT_NUDENET_THRESHOLD)
+        value = float(os.getenv("IMAGE_SAFETY_THRESHOLD", "") or DEFAULT_OPENAI_THRESHOLD)
     except ValueError:
-        return DEFAULT_NUDENET_THRESHOLD
-    # Out-of-range settings fall back rather than silently passing everything.
-    return value if 0.05 <= value <= 0.95 else DEFAULT_NUDENET_THRESHOLD
+        return DEFAULT_OPENAI_THRESHOLD
+    return value if 0.01 <= value <= 0.95 else DEFAULT_OPENAI_THRESHOLD
 
 
-def _nudenet_detector() -> Any:
-    """The process-wide NudeNet detector, loaded once (the 320n model ships in
-    the package, so nothing is downloaded at run time)."""
-    global _detector
-    with _detector_lock:
-        if _detector is None:
-            from nudenet import NudeDetector
-
-            _detector = NudeDetector()
-        return _detector
-
-
-def _nudenet_installed() -> bool:
-    import importlib.util
-
-    return importlib.util.find_spec("nudenet") is not None
+def _openai_key() -> str:
+    return os.getenv("OPENAI_API_KEY", "").strip()
 
 
 def image_safety_configured() -> bool:
@@ -102,43 +83,66 @@ def image_safety_configured() -> bool:
 
     While this returns False, photos stay off and every turn's photos are refused.
     """
-    checker = image_safety_checker()
-    if checker == "nudenet":
-        return _nudenet_installed()
-    return False
+    return image_safety_checker() == "openai" and bool(_openai_key())
 
 
-def nudenet_blocks(detections: list[dict[str, Any]], threshold: float) -> bool:
-    """Whether any detection is a blocked class at or above the threshold."""
-    return any(
-        str(item.get("class")) in NUDENET_BLOCKED_CLASSES
-        and float(item.get("score") or 0.0) >= threshold
-        for item in detections
+def _media_type(data: bytes) -> str | None:
+    if data[:3] == bytes((0xFF, 0xD8, 0xFF)):
+        return "image/jpeg"
+    if data[:8] == bytes((0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)):
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def _moderation_scores(image: bytes) -> dict[str, float]:
+    """OpenAI moderation scores for one photo. The photo is sent inline for this
+    one check and nothing about it is logged here; any failure raises."""
+    media_type = _media_type(image)
+    if media_type is None:
+        raise ValueError("unsupported image")
+    body = json.dumps({
+        "model": OPENAI_MODERATION_MODEL,
+        "input": [{
+            "type": "image_url",
+            "image_url": {"url": f"data:{media_type};base64," + base64.b64encode(image).decode("ascii")},
+        }],
+    }).encode("utf-8")
+    request = urllib.request.Request(
+        OPENAI_MODERATION_URL,
+        data=body,
+        headers={"Authorization": f"Bearer {_openai_key()}", "Content-Type": "application/json"},
+        method="POST",
     )
+    with urllib.request.urlopen(request, timeout=OPENAI_MODERATION_TIMEOUT_SECONDS) as response:
+        payload = json.load(response)
+    scores = payload["results"][0]["category_scores"]
+    return {category: float(scores[category]) for category in OPENAI_BLOCKED_CATEGORIES}
 
 
-def _nudenet_allows(images: list[bytes]) -> bool:
-    detector = _nudenet_detector()
-    threshold = nudenet_threshold()
-    for image in images:
-        detections = detector.detect(image)
-        if not isinstance(detections, list) or nudenet_blocks(detections, threshold):
-            return False
-    return True
+def moderation_blocks(scores: dict[str, float], threshold: float) -> bool:
+    """Whether any blocked category scores at or above the threshold."""
+    return any(scores.get(category, 1.0) >= threshold for category in OPENAI_BLOCKED_CATEGORIES)
+
+
+def _openai_allows(images: list[bytes]) -> bool:
+    threshold = moderation_threshold()
+    return not any(moderation_blocks(_moderation_scores(image), threshold) for image in images)
 
 
 def check_images(images: list[bytes]) -> bool:
     """True when every photo may reach the model; fails closed.
 
-    Without a configured checker, or on any error (an undecodable photo, a
-    model that won't load), the photos are refused: an undecidable photo
-    never reaches the model.
+    Without a configured checker, or on any error (an unsupported photo, a
+    timeout, an HTTP error or an unexpected answer), the photos are refused:
+    an undecidable photo never reaches the model.
     """
     if not images or not image_safety_configured():
         return False
     try:
-        if image_safety_checker() == "nudenet":
-            return _nudenet_allows(images)
+        if image_safety_checker() == "openai":
+            return _openai_allows(images)
         return False
     except Exception:
         return False
