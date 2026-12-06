@@ -44,6 +44,16 @@ abstract final class MayosPalette {
 
   // Semantic states. Success and warning keep their own hues; danger is the
   // brand red (see the class comment).
+  // Meal part labels (#974), matching P, C and F in the hints.
+  static const Color proteinDark = Color(0xFFFF6B74);
+  static const Color proteinLight = Color(0xFFB3001B);
+  static const Color carbDark = Color(0xFFF5A524);
+  static const Color carbLight = Color(0xFFB45309);
+  static const Color fatDark = Color(0xFFC4B5FD);
+  static const Color fatLight = Color(0xFF6D28D9);
+  static const Color fiberDark = Color(0xFF34D399);
+  static const Color fiberLight = Color(0xFF15803D);
+
   static const Color successDark = Color(0xFF34D399);
   static const Color warningDark = Color(0xFFF5A524);
   static const Color dangerDark = red;

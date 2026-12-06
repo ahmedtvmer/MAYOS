@@ -234,7 +234,7 @@ def test_past_day_meals_use_saved_switch_meals_and_totals(food_api):
         assert yesterday["targets"] == old_targets
         response_meals = yesterday["planned_meals"]["meals"]
         assert [{**meal, "foods": [
-            {key: value for key, value in food.items() if key != "macros"}
+            {key: value for key, value in food.items() if key not in ("macros", "part")}
             for food in meal["foods"]
         ]} for meal in response_meals] == old_meals
         assert response_meals[0]["foods"][0]["macros"] == {
