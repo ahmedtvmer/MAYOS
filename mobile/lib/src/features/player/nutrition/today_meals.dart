@@ -13,6 +13,7 @@ import '../../../core/planned_meals_models.dart';
 import '../../../core/theme/mayos_spacing.dart';
 import '../../../providers.dart';
 import 'food_swap_requests.dart';
+import 'fit_two_lines_text.dart';
 import 'food_swap_sheet.dart';
 import 'meal_part_tag.dart';
 import '../tour/tour_targets.dart';
@@ -471,18 +472,34 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     int foodIndex,
     PlannedMealsCopy copy,
   ) {
+    // The name takes the whole cell width; the part tag and the swap button
+    // share the line under it, so names don't stack word by word (2026-12-06).
     final Widget? action = _foodActionFor(meal, food, foodIndex, copy);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
+    final String label = copy.partLabel(food.part);
+    final Widget name = _foodName(meal, food, copy);
+    if (label.isEmpty && action == null) return name;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        Expanded(child: _foodName(meal, food, copy)),
-        if (action != null) action,
+        name,
+        const SizedBox(height: 2),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: <Widget>[
+            if (label.isNotEmpty)
+              Flexible(child: MealPartTag(part: food.part, label: label)),
+            const Spacer(),
+            if (action != null) action,
+          ],
+        ),
       ],
     );
   }
 
+  /// Whole words only, at most two lines (Thomas, 2026-12-06).
   Widget _foodName(PlannedMeal meal, PlannedFood food, PlannedMealsCopy copy) {
-    final Widget name = Text(
+    final Widget name = FitTwoLinesText(
       copy.arabic ? food.arabicName ?? food.name : food.name,
       style: _isLogged(meal)
           ? TextStyle(
@@ -491,17 +508,7 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
             )
           : null,
     );
-    final String label = copy.partLabel(food.part);
-    if (label.isEmpty) return name;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        name,
-        const SizedBox(height: 2),
-        MealPartTag(part: food.part, label: label),
-      ],
-    );
+    return name;
   }
 
   Widget _hintsButton(PlannedMealsCopy copy) => TourTarget(
@@ -667,9 +674,9 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
       padding: EdgeInsetsDirectional.only(
         // Food rows sit indented under their meal (#753).
         start: row.kind == _MealTableRowKind.food
-            ? MayosSpacing.xs + MayosSpacing.md
+            ? MayosSpacing.md
             : MayosSpacing.xs,
-        end: MayosSpacing.xs,
+        end: MayosSpacing.xs / 2,
         top: MayosSpacing.xs,
         bottom: MayosSpacing.xs,
       ),
