@@ -20,7 +20,7 @@ from utils.equipment_access import (
 logger = MayosLogger().get_logger(__name__)
 
 # Current target schema version for all user ledgers
-CURRENT_LEDGER_SCHEMA_VERSION: int = 69
+CURRENT_LEDGER_SCHEMA_VERSION: int = 70
 
 MEAL_SETUP_DDL: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS meal_setup ("
@@ -1545,12 +1545,12 @@ def _migrate_v67_to_v68(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
-def _migrate_v68_to_v69(conn: sqlite3.Connection) -> None:
+def _migrate_v69_to_v70(conn: sqlite3.Connection) -> None:
     """Adds the chat photo count (issue #901). Starts at zero for every row.
 
     Photos themselves are never stored — not in the ledger, on disk, in logs,
     Sentry, analytics or inference metrics; only how many a user message
-    carried. Ledgers at v68 already have ``chat_history`` (v62→v63 created it),
+    carried. Ledgers at v69 already have ``chat_history`` (v62→v63 created it),
     but the column is added only when missing, mirroring the tolerant pattern
     above.
     """
@@ -1726,7 +1726,7 @@ MIGRATION_REGISTRY: dict[int, MigrationCallable] = {
     65: _migrate_v65_to_v66,
     66: _migrate_v66_to_v67,
     67: _migrate_v67_to_v68,
-    68: _migrate_v68_to_v69,
+    69: _migrate_v69_to_v70,
 }
 
 

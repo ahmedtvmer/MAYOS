@@ -678,11 +678,11 @@ def test_get_message_text_keeps_string_and_dict_rows():
 
 
 # ---------------------------------------------------------------------------
-# Migration v69
+# Migration v70
 # ---------------------------------------------------------------------------
 
 
-def test_v69_round_trip_adds_photo_count_and_preserves_rows(tmp_path):
+def test_v70_round_trip_adds_photo_count_and_preserves_rows(tmp_path):
     conn = sqlite3.connect(":memory:")
     conn.execute(
         "CREATE TABLE chat_history ("
@@ -700,7 +700,7 @@ def test_v69_round_trip_adds_photo_count_and_preserves_rows(tmp_path):
         "INSERT INTO chat_history (id, role, content, created_at) "
         "VALUES ('m1', 'user', 'old message', '2026-11-01T10:00:00')"
     )
-    set_ledger_schema_version(conn, 68)
+    set_ledger_schema_version(conn, 69)
     conn.commit()
 
     apply_lazy_migrations(conn, "photo-count", tmp_path / "users", tmp_path / "backups")
