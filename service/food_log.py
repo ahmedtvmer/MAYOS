@@ -190,6 +190,32 @@ def add_quick_entry(ledger, body, today, current_time):
     return entry
 
 
+def add_chat_items(ledger, body, today, current_time):
+    """Saves the foods a Player confirmed from a chat photo, all or none (#901).
+
+    Each food becomes one Quick add that keeps the confirmed name, so the Food
+    log shows what was eaten. Nothing from the photo reaches here unconfirmed:
+    the app sends only the values the Player saw, edited and accepted.
+    """
+    require_write_day(body["entry_date"], today)
+    created_at = datetime.now(UTC).isoformat(timespec="microseconds")
+    entries = [
+        {"id": str(uuid4()), "entry_date": body["entry_date"].isoformat(),
+         "kind": "quick_add", "food_id": None, "name": item["name"], "arabic_name": None,
+         "grams": None, "unit": None, "quantity": None, "portion_label": None,
+         "portion_grams": None, "nutrients_per_100g": None,
+         "nutrients": {key: item.get(key) for key in NUTRIENT_KEYS},
+         "meal_label": body["meal_label"], "logged_time": current_time,
+         "created_at": created_at}
+        for item in body["items"]
+    ]
+    with ledger.ledger_transaction():
+        for entry in entries:
+            ledger.insert_food_log_entry(entry)
+        recompute_day(ledger, body["entry_date"], today)
+    return entries
+
+
 def edit_quick_entry(ledger, entry_id, body, today):
     with ledger.ledger_transaction(immediate=True):
         entry = ledger.get_food_log_entry(entry_id)

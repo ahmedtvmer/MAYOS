@@ -1,10 +1,15 @@
 """Planning and resolving confirmed Player chat Program edits."""
 
 import re
+import unicodedata
 import hashlib
 import json
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any
+
+from agent.fitness_abbreviations import expand_fitness_abbreviations
+from core.arabic import normalize_arabic_text
 
 from agent.ProgramState import program_exercise_working_sets
 from agent.focus_muscles import FOCUS_EXTRA_TABLE
@@ -33,12 +38,94 @@ MUSCLE_TERMS = {
 LOWER_TERMS = r"\b(?:leg|legs|lower|lower body)\b|أيام الرجل|يوم الرجل|الجزء السفلي"
 
 
+# --- #900: set-count changes on one exercise ---------------------------------
+# «خلي السيتد رو ٤ مجموعات», "make lat pulldown 4 sets", "add a set to X".
+# Detected and parsed in code before any model classifier (routing lives in
+# ``agent.assistant_graph._classify_single_clause``); planning reuses the
+# program edit preview and confirm path below.
+
+ARABIC_INDIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+
+#: Egyptian Arabic written number words for set counts, on the normalized form
+#: ``core.arabic.normalize_arabic_text`` produces (ة→ه, hamza forms folded).
+ARABIC_SET_NUMBER_WORDS = {
+    "واحده": 1, "واحد": 1, "اتنين": 2, "اثنين": 2,
+    "تلاته": 3, "تلات": 3, "اربعه": 4, "اربع": 4,
+    "خمسه": 5, "خمس": 5, "سته": 6, "ست": 6,
+}
+_ARABIC_SET_NUMBER = "|".join(sorted(ARABIC_SET_NUMBER_WORDS, key=len, reverse=True))
+_SET_WORD = r"(?:مجموعات|مجموعه|سيتات|سيتين|سيت|sets?)"
+MAX_PROGRAM_SETS = 10
+
+_ARABIC_SCRIPT = re.compile(r"[\u0600-\u06ff]")
+_ARABIC_COUNT_QUESTION = re.compile(r"(?<![\u0600-\u06ff])(?:كام|كم)(?![\u0600-\u06ff])")
+_ARABIC_PAST_PERFORMANCE = re.compile(r"(?:عملت|سجلت|لعبت|عدت)")
+_ARABIC_QUESTION_GUARD = re.compile(r"(?:^|\s)هل(?:\s|$)")
+_ENGLISH_QUESTION_GUARD = re.compile(
+    r"\b(?:how\s+(?:many|much|long)|should\s+i|did\s+i|do\s+i|can\s+i|could\s+i|would\s+i)\b"
+    r"|\b(?:did|done|completed)\b",
+    re.IGNORECASE,
+)
+
+_ENGLISH_DAY_PHRASE = re.compile(
+    r"\b(?:on|in)\s+(?:my\s+|the\s+)?([a-z][a-z\s-]{0,30}?)\s+days?\b(?!\w)", re.IGNORECASE,
+)
+_ARABIC_DAY_PHRASE = re.compile(
+    r"(?:^|\s)يوم\s+((?:ال)?[\u0600-\u06ff]+(?:\s+(?:ال)?[\u0600-\u06ff]+)*)"
+)
+#: Day words Players use in Arabic, mapped onto the English day-name words.
+_ARABIC_DAY_WORDS = {
+    "بول": "pull", "دفع": "push", "سحب": "pull", "باك": "back",
+    "ظهر": "back", "ضهر": "back", "رجل": "leg", "ارجل": "legs",
+    "صدر": "chest", "كتف": "shoulder",
+}
+
+_RE_ABSOLUTE_ENGLISH = re.compile(
+    r"\b(?:make|set|change|put)\s+(.+?)\s+(?:to\s+)?(\d+)\s+sets?\b", re.IGNORECASE,
+)
+_RE_COUNT_OF_ENGLISH = re.compile(r"\b(\d+)\s+sets?\s+of\s+(.+)$", re.IGNORECASE)
+_RE_PUT_ON_ENGLISH = re.compile(r"\bput\s+(\d+)\s+sets?\s+on\s+(.+)$", re.IGNORECASE)
+_RE_BARE_ENGLISH = re.compile(r"^(.+?)\s+(\d+)\s+sets?\s*$", re.IGNORECASE)
+_RE_ADD_SET_ENGLISH = re.compile(
+    r"\badd\s+(?:an?\s+|one\s+|\d+\s+)sets?\s+to\s+(.+)$", re.IGNORECASE,
+)
+_RE_MORE_SET_ENGLISH = re.compile(
+    r"\b(?:an?\s+|one\s+|\d+\s+)more\s+sets?\s+of\s+(.+)$", re.IGNORECASE,
+)
+_RE_REMOVE_SET_ENGLISH = re.compile(
+    r"\bremove\s+(?:an?\s+|one\s+|\d+\s+)sets?\s+from\s+(.+)$", re.IGNORECASE,
+)
+_RE_LESS_SET_ENGLISH = re.compile(
+    r"\b(?:an?\s+|one\s+|\d+\s+)less\s+sets?\s+of\s+(.+)$", re.IGNORECASE,
+)
+_RE_ABSOLUTE_ARABIC = re.compile(
+    rf"(?:^|\s)(?:خلي|خليه)\s+(.+?)\s+(?:ل\s*)?(\d+|{_ARABIC_SET_NUMBER})\s+{_SET_WORD}"
+)
+_RE_DOWN_TO_ARABIC = re.compile(
+    rf"(?:^|\s)نزل\s+(.+?)\s+(?:ل\s*)?(\d+|{_ARABIC_SET_NUMBER})\s+{_SET_WORD}"
+)
+_RE_MORE_ARABIC = re.compile(rf"(?:^|\s)زود\s+{_SET_WORD}\s+(?:في|علي|على|ب)\s+(.+)$")
+_RE_LESS_ARABIC = re.compile(rf"(?:^|\s)(?:قلل|نقص)\s+{_SET_WORD}\s+من\s+(.+)$")
+
+_NO_SET_CHANGE_OPERATION = {
+    "mentioned_muscles": [], "muscles": [], "optional_muscles": [], "required": [],
+    "named_request": None, "named_remove": None, "named_change": None,
+    "is_remove": False, "is_change": False,
+}
+
+
 def plan_chat_program_edit(
     db: Any, ledger: Any, player_account_id: str, query: str,
     *, base_program: Any | None = None,
 ) -> dict[str, Any]:
     if not player_controls_program(db, ledger, player_account_id):
         return {"error": "coach_controls"}
+    set_change = parse_set_change_request(query)
+    if set_change is not None:
+        context = _active_program_edit_context(ledger, base_program)
+        if context is None:
+            return {"error": "no_program"}
+        return _plan_set_change(db, ledger, player_account_id, query, context, set_change)
     context = _active_program_edit_context(ledger, base_program)
     if context is None:
         return {"error": "no_program"}
@@ -424,6 +511,282 @@ def _named_set_change(query):
         query, re.IGNORECASE,
     )
     return (match.group(1).strip(" .,!?"), int(match.group(2))) if match else None
+
+
+def _normalize_set_change_text(query: str) -> str:
+    text = unicodedata.normalize("NFKC", str(query or ""))
+    text = normalize_arabic_text(text.translate(ARABIC_INDIC_DIGITS).casefold())
+    text = re.sub(r"([اي])\1+", r"\1", text)
+    return re.sub(r"[ \t]+", " ", text).strip()
+
+
+def _set_change_excluded(text: str) -> bool:
+    """Questions and past-tense history never count as a set change (#900)."""
+    if _ENGLISH_QUESTION_GUARD.search(text):
+        return True
+    if _ARABIC_SCRIPT.search(text) and (
+        _ARABIC_COUNT_QUESTION.search(text)
+        or _ARABIC_PAST_PERFORMANCE.search(text)
+        or _ARABIC_QUESTION_GUARD.search(text)
+    ):
+        return True
+    return False
+
+
+def _clean_set_change_name(name: str) -> str:
+    name = re.sub(
+        r"\s+(?:on|in)\s+(?:my\s+|the\s+)?[a-z][a-z\s-]*?\s+days?\s*$",
+        "", name, flags=re.IGNORECASE,
+    )
+    name = re.sub(r"\s+(?:في|على)\s+يوم\s+.*$", "", name)
+    name = name.strip(" .,!?؟،:;«»\"'-")
+    name = re.sub(r"^(?:the|my|a|an)\s+", "", name, flags=re.IGNORECASE)
+    name = re.sub(r"^(?:في|من|علي|على|ل)\s+", "", name)
+    return re.sub(r"\s+", " ", name).strip()
+
+
+def _set_change_day_phrase(text: str) -> str | None:
+    match = _ENGLISH_DAY_PHRASE.search(text)
+    if match:
+        return match.group(1).strip()
+    match = _ARABIC_DAY_PHRASE.search(text)
+    if not match:
+        return None
+    translated = []
+    for word in match.group(1).split():
+        stem = word[2:] if word.startswith("ال") and len(word) > 2 else word
+        english = _ARABIC_DAY_WORDS.get(stem)
+        if english is None:
+            return None
+        translated.append(english)
+    return " ".join(translated)
+
+
+def _resolve_set_change_name(name: str) -> str:
+    expanded = name
+    if _ARABIC_SCRIPT.search(name):
+        from agent.assistant_graph import _translate_arabic_exercise_name
+
+        expanded = _translate_arabic_exercise_name(name)
+    return expand_fitness_abbreviations(expanded)
+
+
+def parse_set_change_request(query: str) -> Any | None:
+    """A set-count change on one exercise, parsed in code (#900), or None.
+
+    The legacy "change X to N sets on leg days" form keeps its existing
+    planning flow, and questions or past-tense history stay excluded.
+    """
+    text = _normalize_set_change_text(query)
+    if not text or _set_change_excluded(text) or _named_set_change(query) is not None:
+        return None
+    if _named_add_request(text) or _named_remove_request(text):
+        return None
+    arabic = bool(_ARABIC_SCRIPT.search(text))
+    target_sets: int | None = None
+    delta: int | None = None
+    name: str | None = None
+    match = _RE_ABSOLUTE_ENGLISH.search(text)
+    if match:
+        name, target_sets = match.group(1), int(match.group(2))
+    elif not arabic:
+        match = _RE_COUNT_OF_ENGLISH.search(text)
+        if match:
+            target_sets, name = int(match.group(1)), match.group(2)
+        else:
+            match = _RE_PUT_ON_ENGLISH.search(text)
+            if match:
+                target_sets, name = int(match.group(1)), match.group(2)
+            else:
+                match = _RE_BARE_ENGLISH.search(text)
+                if match:
+                    name, target_sets = match.group(1), int(match.group(2))
+    if name is None:
+        match = _RE_ABSOLUTE_ARABIC.search(text) or _RE_DOWN_TO_ARABIC.search(text)
+        if match:
+            name, number = match.group(1), match.group(2)
+            target_sets = int(number) if number.isdigit() else ARABIC_SET_NUMBER_WORDS[number]
+    if name is None:
+        for pattern, delta_value in (
+            (_RE_ADD_SET_ENGLISH, 1), (_RE_MORE_SET_ENGLISH, 1),
+            (_RE_REMOVE_SET_ENGLISH, -1), (_RE_LESS_SET_ENGLISH, -1),
+            (_RE_MORE_ARABIC, 1), (_RE_LESS_ARABIC, -1),
+        ):
+            match = pattern.search(text)
+            if match:
+                delta, name = delta_value, match.group(1)
+                break
+    if name is None or not re.search(r"[a-z\u0600-\u06ff]", name):
+        return None
+    name = _clean_set_change_name(name)
+    if not name:
+        return None
+    return {
+        "requested_name": name, "resolved_name": _resolve_set_change_name(name),
+        "target_sets": target_sets, "delta": delta,
+        "day_phrase": _set_change_day_phrase(text), "arabic": arabic,
+    }
+
+
+def _set_change_reply_language(query: str) -> str:
+    return "ar" if _ARABIC_SCRIPT.search(query) else "en"
+
+
+def _as_written(query: str, name: str) -> str:
+    """The Player's own spelling of a parsed name; parsing lowercases it (#900)."""
+    words = [re.escape(word) for word in name.split()]
+    match = re.search(r"\s+".join(words), str(query or ""), re.IGNORECASE) if words else None
+    return match.group(0) if match else name
+
+
+def _set_change_fixed_reply(query: str, resolution: dict[str, Any], change: dict[str, Any]) -> dict[str, Any]:
+    change = {**change, "resolved_name": _as_written(query, change["requested_name"])}
+    if resolution["kind"] == "ambiguous":
+        names = "، ".join(resolution["names"]) if _set_change_reply_language(query) == "ar" \
+            else ", ".join(resolution["names"])
+        if _set_change_reply_language(query) == "ar":
+            message = f"في أكتر من تمرين مطابق لـ{change['resolved_name']}: {names}. تقصد أنهي واحد؟"
+        else:
+            message = (f"Several program exercises match {change['resolved_name']}: "
+                       f"{names}. Which one did you mean?")
+        return {"error": "set_change_ambiguous", "message": message}
+    closest = resolution.get("closest") or []
+    if _set_change_reply_language(query) == "ar":
+        near = f" الأقرب: {'، '.join(closest)}." if closest else ""
+        message = f"{change['resolved_name']} مش موجود في برنامجك.{near} تقصد أنهي واحد؟"
+    else:
+        near = f" Closest: {', '.join(closest)}." if closest else ""
+        message = f"{change['resolved_name']} isn't in your program.{near} Which one did you mean?"
+    return {"error": "set_change_not_in_program", "message": message}
+
+
+def _set_change_already_reply(query: str, name: str, count: int) -> dict[str, Any]:
+    if _set_change_reply_language(query) == "ar":
+        count_text = "مجموعة واحدة" if count == 1 else f"{count} مجموعات"
+        return {"error": "set_change_already",
+                "message": f"{name} بالفعل عنده {count_text}. مفيش حاجة تتغير."}
+    return {"error": "set_change_already",
+            "message": f"{name} is already at {count} set{'s' if count != 1 else ''}. Nothing to change."}
+
+
+def _set_change_range_reply(query: str) -> dict[str, Any]:
+    if _set_change_reply_language(query) == "ar":
+        return {"error": "set_change_out_of_range",
+                "message": f"عدد المجموعات من 1 لـ {MAX_PROGRAM_SETS}. مفيش حاجة اتغيرت."}
+    return {"error": "set_change_out_of_range",
+            "message": f"Set counts stay between 1 and {MAX_PROGRAM_SETS}. Nothing changed."}
+
+
+def _resolve_set_change_exercise(days: Any, resolved_name: str) -> dict[str, Any]:
+    """Place the named exercise on the given program days (#900).
+
+    The swap source resolvers are reused: similarity first, then whole words,
+    then the closest program names for the not-in-program reply (#808).
+    """
+    from agent.assistant_graph import (
+        _closest_program_exercise_names,
+        _resolve_arabic_source,
+        _resolve_source_by_whole_words,
+    )
+
+    view = days if hasattr(days, "days") else SimpleNamespace(days=list(days))
+    match = _resolve_arabic_source(view, resolved_name)
+    if match is not None:
+        return _set_change_resolved(view, str(match[1].exercise_id), match[1].exercise_name)
+    whole = _resolve_source_by_whole_words(list(view.days), resolved_name)
+    if whole.source is not None:
+        exercise = whole.source[1]
+        return _set_change_resolved(view, str(exercise.exercise_id), exercise.exercise_name)
+    if whole.candidates:
+        return {"kind": "ambiguous", "names": [item["name"] for item in whole.candidates]}
+    return {"kind": "missing",
+            "closest": _closest_program_exercise_names(view, resolved_name, limit=3)}
+
+
+def _set_change_resolved(view: Any, exercise_id: str, exercise_name: str) -> dict[str, Any]:
+    day_orders = sorted({
+        int(day.day_order) for day in view.days
+        if any(str(exercise.exercise_id) == exercise_id for exercise in day.exercises)
+    })
+    return {"kind": "resolved", "exercise_id": exercise_id,
+            "exercise_name": exercise_name, "day_orders": day_orders}
+
+
+def _plan_set_change(
+    db: Any, ledger: Any, player_account_id: str, query: str,
+    context: Any, change: dict[str, Any],
+) -> dict[str, Any]:
+    _active, program, planning_ledger, week_order, days = context
+    week_days = [
+        day for day in program.days
+        if int(getattr(day, "week_order", 1) or 1) == int(week_order)
+    ]
+    requested_day = None
+    if change["day_phrase"]:
+        from agent.assistant_graph import _resolve_arabic_day
+
+        requested_day = _resolve_arabic_day(SimpleNamespace(days=week_days), change["day_phrase"])
+        if requested_day is None:
+            return {"error": "day_not_found",
+                    "message": _set_change_day_not_found_reply(query)}
+        scope = [requested_day]
+    else:
+        scope = week_days
+    resolved = _resolve_set_change_exercise(scope, change["resolved_name"])
+    if resolved["kind"] != "resolved" and requested_day is not None:
+        # Swap precedent (#808, owner decision 2026-11-24): when the named day
+        # lacks the exercise, change it on every day that holds it.
+        scope = week_days
+        resolved = _resolve_set_change_exercise(scope, change["resolved_name"])
+    if resolved["kind"] != "resolved":
+        return _set_change_fixed_reply(query, resolved, change)
+    if change["target_sets"] is not None and not 1 <= change["target_sets"] <= MAX_PROGRAM_SETS:
+        return _set_change_range_reply(query)
+    holding = [
+        day for day in scope
+        if int(day.day_order) in set(resolved["day_orders"])
+    ]
+    dict_by_order = {int(day["day_order"]): day for day in days}
+    requested_days, target_dict_days = [], []
+    exercise_name = resolved["exercise_name"]
+    new_counts: dict[int, int] = {}
+    changed = False
+    for day in holding:
+        dict_day = dict_by_order.get(int(day.day_order))
+        if dict_day is None:
+            continue
+        items = []
+        for index, row in enumerate(dict_day.get("exercises", [])):
+            exercise_id = str(row["exercise_id"])
+            if exercise_id != resolved["exercise_id"]:
+                items.append(ProgramEditExercise(index, exercise_id, program_exercise_working_sets(row)))
+                continue
+            current = program_exercise_working_sets(row)
+            new_sets = (change["target_sets"] if change["target_sets"] is not None
+                        else max(1, min(MAX_PROGRAM_SETS, current + (change["delta"] or 0))))
+            items.append(ProgramEditExercise(index, exercise_id, new_sets))
+            exercise_name = str(row.get("exercise_name") or exercise_name)
+            new_counts[int(day.day_order)] = new_sets
+            changed = changed or new_sets != current
+        requested_days.append((dict_day, items))
+        target_dict_days.append(dict_day)
+    if not requested_days or not changed:
+        return _set_change_already_reply(query, exercise_name,
+                                         next(iter(new_counts.values()), change["target_sets"] or 0))
+    operation = {**_NO_SET_CHANGE_OPERATION, "target_days": target_dict_days}
+    planning = _EditPlanningContext(
+        db, ledger, planning_ledger, program, player_account_id, week_order,
+        days, target_dict_days, query, operation,
+    )
+    return _build_preview_proposal(planning, {
+        "base_requests": requested_days, "optional_rows": [], "move_sources": {},
+    }, None)
+
+
+def _set_change_day_not_found_reply(query: str) -> str:
+    if _set_change_reply_language(query) == "ar":
+        return "مقدرتش ألاقي اليوم ده في برنامجك. مفيش حاجة اتغيرت."
+    return "I couldn't find that day in your program. Nothing changed."
 
 
 def _named_exercise_candidates(db, ledger, name, context):

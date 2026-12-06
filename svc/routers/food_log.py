@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from service import analytics, food_log, meal_setup
 from service.weight_history import player_local_date
 from svc.dependencies import account_id_of, get_db, get_ledger, get_verified_player
-from svc.schemas import CopyMealIn, FoodLogAmountIn, FoodLogEntryIn, PersonalFoodIn, QuickAddEntryIn, QuickAddIn
+from svc.schemas import ChatFoodItemsIn, CopyMealIn, FoodLogAmountIn, FoodLogEntryIn, PersonalFoodIn, QuickAddEntryIn, QuickAddIn
 from svc.schemas import MealSetupIn
 
 router = APIRouter(prefix="/nutrition", tags=["nutrition"])
@@ -89,6 +89,22 @@ async def quick_add_food(request: Request, body: QuickAddEntryIn, player: Player
         raise _http_error(error) from None
     _capture_entry(request, player, entry)
     return entry
+
+
+@router.post("/food-log/chat-items", status_code=201)
+async def add_chat_food_items(request: Request, body: ChatFoodItemsIn, player: Player, ledger: Ledger):
+    """Foods the Player confirmed from a chat photo, saved all or none (#901)."""
+    today = player_local_date(ledger, str(player))
+    try:
+        entries = await asyncio.to_thread(
+            food_log.add_chat_items, ledger, body.model_dump(), today,
+            food_log.local_time(ledger, str(player)),
+        )
+    except ValueError as error:
+        raise _http_error(error) from None
+    for entry in entries:
+        _capture_entry(request, player, entry)
+    return {"entries": entries}
 
 
 @router.put("/food-log/quick-add/{entry_id}")

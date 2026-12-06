@@ -924,6 +924,60 @@ def _seed_history_session(store, exercise_name_fragment):
     return slot
 
 
+# --- #900: a source-only Arabic swap asks in code, not through the model --------
+
+
+def test_an_attached_pronoun_source_only_swap_asks_which_one(fresh_store, monkeypatch):
+    before = _seed_program(fresh_store, duplicate_bench=True)
+    model = ScriptedChatModel(
+        [
+            {
+                "intent": "exercise_substitution",
+                "source_exercise": "البنش",
+                "target_exercise": "",
+            }
+        ]
+    )
+    monkeypatch.setattr("agent.assistant_graph.llm", model)
+    state = _turn("غيرلي البنش")
+
+    response = "".join(stream_assistant_turn(state, ledger=fresh_store.ledger, store=fresh_store))
+
+    after = fresh_store.ledger.get_active_program()
+    assert state["intent"] == "arabic_swap_clarification"
+    assert state["program_updated"] is False
+    assert after.version == before.version
+    candidates = state["intent_metadata"]["clarification_candidates"]
+    assert 2 <= len(candidates) <= 3
+    assert "؟" in response
+    assert fresh_store.ledger.get_pending_swap_question() is not None
+
+
+def test_a_unique_source_without_a_target_asks_for_the_target(fresh_store, monkeypatch):
+    before = _seed_program(fresh_store)
+    model = ScriptedChatModel(
+        [
+            {
+                "intent": "exercise_substitution",
+                "source_exercise": "Barbell Bench Press",
+                "target_exercise": "",
+            }
+        ]
+    )
+    monkeypatch.setattr("agent.assistant_graph.llm", model)
+    state = _turn("غيرلي الباربل بنش")
+
+    response = "".join(stream_assistant_turn(state, ledger=fresh_store.ledger, store=fresh_store))
+
+    after = fresh_store.ledger.get_active_program()
+    assert state["intent"] == "arabic_swap_clarification"
+    assert state["intent_metadata"]["clarification_kind"] == "target_missing"
+    assert state["program_updated"] is False
+    assert after.version == before.version
+    assert "Bench Press (Barbell)" in response
+    assert "؟" in response
+
+
 def test_arabic_last_workout_question_answers_from_the_seeded_session(
     fresh_store, monkeypatch
 ):

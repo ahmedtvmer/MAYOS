@@ -1,4 +1,9 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:native_glass_navbar/native_glass_navbar.dart';
 
 import '../theme/mayos_spacing.dart';
 import '../theme/mayos_theme.dart';
@@ -14,6 +19,8 @@ class MayosNavItem {
     this.dotLabel,
     this.key,
     this.decorateIcon,
+    this.iosSymbol,
+    this.iosSelectedSymbol,
   });
 
   final String label;
@@ -37,6 +44,14 @@ class MayosNavItem {
   /// Wraps the destination's icon, e.g. in a tour target, without the core UI
   /// depending on the feature that does the wrapping.
   final Widget Function(Widget icon)? decorateIcon;
+
+  /// SF Symbol for the native iOS glass tab bar, e.g. `house`. The native bar
+  /// is used only when every destination has one.
+  final String? iosSymbol;
+
+  /// SF Symbol for the selected tab, e.g. `house.fill`; defaults to
+  /// [iosSymbol].
+  final String? iosSelectedSymbol;
 }
 
 /// A restrained bottom bar: a thin top border over the surface, equal
@@ -55,8 +70,17 @@ class MayosBottomNavigation extends StatelessWidget {
   /// Key on the sliding pill, exposed for layout tests.
   static const Key indicatorKey = Key('mayos.bottomNav.indicator');
 
-  /// Share of the system bottom inset kept under the destinations.
-  static const double bottomInsetShare = 0.5;
+  /// Share of the system bottom inset kept under the destinations: all of it
+  /// on Android, where labels otherwise sit on the gesture bar, and half on an
+  /// iPhone, where the home indicator needs less (#963).
+  static double bottomInsetShare(TargetPlatform platform) =>
+      platform == TargetPlatform.iOS ? 0.5 : 1.0;
+
+  /// Whether the iOS app may use the native Liquid Glass tab bar. On iOS
+  /// before 26 the package falls back to the Flutter bar by itself; the web
+  /// app, even on an iPhone, always draws the Flutter bar.
+  static bool get _nativeGlassPlatform =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
   static const double _iconTop = 6;
   static const double _pillWidth = 56;
@@ -66,8 +90,30 @@ class MayosBottomNavigation extends StatelessWidget {
   final int index;
   final ValueChanged<int> onSelected;
 
+  /// Selects tab [i]; on an iPhone a tab change gives the light tick iOS
+  /// apps give (#6 of the iPhone list), Android stays as it was.
+  void _select(int i) {
+    if (i != index && defaultTargetPlatform == TargetPlatform.iOS) {
+      unawaited(HapticFeedback.selectionClick());
+    }
+    onSelected(i);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final Widget flutterBar = _flutterBar(context);
+    final bool symbolsReady =
+        items.every((MayosNavItem item) => item.iosSymbol != null);
+    if (!_nativeGlassPlatform || !symbolsReady) return flutterBar;
+    return _NativeGlassBottomBar(
+      items: items,
+      index: index,
+      onSelected: _select,
+      fallback: flutterBar,
+    );
+  }
+
+  Widget _flutterBar(BuildContext context) {
     final MayosThemeExtension c = MayosTheme.of(context);
     final TextTheme text = Theme.of(context).textTheme;
     final bool reduceMotion =
@@ -82,11 +128,9 @@ class MayosBottomNavigation extends StatelessWidget {
         top: false,
         bottom: false,
         child: Padding(
-          // Phones with a home indicator or gesture bar report a bottom inset
-          // (34 on an iPhone 15). Padding by all of it left a tall empty strip
-          // under the labels; the indicator needs only part of it.
           padding: EdgeInsets.only(
-            bottom: MediaQuery.paddingOf(context).bottom * bottomInsetShare,
+            bottom: MediaQuery.paddingOf(context).bottom *
+                bottomInsetShare(defaultTargetPlatform),
           ),
           child: SizedBox(
           height: MayosLayout.phoneBottomNavigationHeight,
@@ -123,7 +167,7 @@ class MayosBottomNavigation extends StatelessWidget {
                             key: items[i].key,
                             item: items[i],
                             selected: i == index,
-                            onTap: () => onSelected(i),
+                            onTap: () => _select(i),
                             labelStyle: text,
                           ),
                         ),
@@ -136,6 +180,82 @@ class MayosBottomNavigation extends StatelessWidget {
         ),
         ),
       ),
+    );
+  }
+}
+
+/// The native iOS Liquid Glass tab bar (UITabBar) for the iOS app, with the
+/// Flutter bar as its fallback on iOS before 26.
+class _NativeGlassBottomBar extends StatelessWidget {
+  const _NativeGlassBottomBar({
+    required this.items,
+    required this.index,
+    required this.onSelected,
+    required this.fallback,
+  });
+
+  final List<MayosNavItem> items;
+  final int index;
+  final ValueChanged<int> onSelected;
+  final Widget fallback;
+
+  /// Screen slot, counted from the left, of UIKit's tab [nativeIndex].
+  int _leftToRightSlot(int nativeIndex, bool phoneRtl) =>
+      phoneRtl ? items.length - 1 - nativeIndex : nativeIndex;
+
+  @override
+  Widget build(BuildContext context) {
+    final MayosThemeExtension c = MayosTheme.of(context);
+    // UIKit lays the tabs out in the phone's own language direction, while
+    // MAYOS can show Arabic on an English phone and the reverse. When the two
+    // differ, hand UIKit the tabs reversed so Home still sits at the start.
+    final bool phoneRtl =
+        View.of(context).platformDispatcher.locale.languageCode == 'ar';
+    final bool appRtl = Directionality.of(context) == TextDirection.rtl;
+    final List<int> order = <int>[
+      for (int i = 0; i < items.length; i++) i,
+    ];
+    final List<int> nativeOrder =
+        phoneRtl == appRtl ? order : order.reversed.toList();
+    return Stack(
+      children: <Widget>[
+        NativeGlassNavBar(
+          currentIndex: nativeOrder.indexOf(index),
+          onTap: (int nativeIndex) => onSelected(nativeOrder[nativeIndex]),
+          tintColor: c.accent,
+          fallback: fallback,
+          tabs: <NativeGlassNavBarItem>[
+            for (final int i in nativeOrder)
+              NativeGlassNavBarItem(
+                label: items[i].label,
+                symbol: items[i].iosSymbol!,
+                selectedSymbol: items[i].iosSelectedSymbol,
+                // An empty badge is UIKit's small dot.
+                badgeValue: items[i].badge > 0
+                    ? '${items[i].badge}'
+                    : (items[i].dot ? '' : null),
+              ),
+          ],
+        ),
+        // Tour spotlights need a Flutter widget where a tab sits; the native
+        // bar has none, so an invisible target marks the tab's place.
+        for (int i = 0; i < items.length; i++)
+          if (items[i].decorateIcon != null)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Align(
+                  alignment: Alignment(
+                    -1 + (2 * _leftToRightSlot(nativeOrder.indexOf(i), phoneRtl) + 1) /
+                        items.length,
+                    -1,
+                  ),
+                  child: items[i].decorateIcon!(
+                    const SizedBox(width: 44, height: 44),
+                  ),
+                ),
+              ),
+            ),
+      ],
     );
   }
 }

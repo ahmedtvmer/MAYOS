@@ -1,0 +1,435 @@
+"""Chat photo proposals, their confirm endpoints, and the NudeNet check (#901).
+
+A propose_* call on a photo turn only adds a card to the done frame; nothing is
+saved until the Player confirms through the Food log or body composition
+endpoints. The safety check fails closed whatever the checker does.
+"""
+
+from datetime import timedelta
+
+import pytest
+
+from agent import assistant_graph, photo_proposals
+from agent.player_prompt import IMAGE_RULES
+from service import image_safety
+from service.weight_history import player_local_date
+from tests.fakes.chat_model import ScriptedChatModel, ToolCallsTurn
+from tests.test_901_chat_photos import (  # noqa: F401 - the shared app fixture
+    PHOTO_MESSAGE,
+    _authed,
+    _done_payload,
+    _enable_photos,
+    _force_free_form_coaching_intent,
+    _register,
+    api,
+)
+
+
+def _today(db, username):
+    with db.open_ledger(username) as ledger:
+        return player_local_date(ledger, username)
+
+
+# ---------------------------------------------------------------------------
+# Proposals on the chat path
+# ---------------------------------------------------------------------------
+
+
+def test_food_proposal_rides_the_done_frame_and_saves_nothing(api, monkeypatch):
+    client, db = api
+    username = "proposal-food"
+    headers = _authed(_register(client, username)["access_token"])
+    _enable_photos(monkeypatch)
+    model = ScriptedChatModel([
+        ToolCallsTurn(calls=[{
+            "name": "propose_food_log",
+            "args": {"items": [
+                {"name": "Greek yogurt", "grams": 170, "calories": 100,
+                 "protein_g": 17, "carbs_g": 6, "fat_g": "0.7 g"},
+                {"name": "", "calories": 50},
+            ]},
+            "id": "food-1",
+        }]),
+        "Here is what I read; check it and tap Save.",
+    ])
+    monkeypatch.setattr(assistant_graph, "llm", model)
+    _force_free_form_coaching_intent(monkeypatch)
+
+    response = client.post(
+        "/chat/messages", headers=headers,
+        json={"content": "log this", "images": [PHOTO_MESSAGE]},
+    )
+
+    assert response.status_code == 200, response.text
+    proposals = _done_payload(response.text)["photo_proposals"]
+    assert len(proposals) == 1
+    assert proposals[0]["kind"] == "food"
+    assert proposals[0]["items"] == [{
+        "name": "Greek yogurt", "grams": 170.0, "energy_kcal": 100.0,
+        "protein_g": 17.0, "carbohydrate_g": 6.0, "fat_g": 0.7,
+    }]
+    tool_reply = next(m for m in model.calls[-1]["messages"] if m.type == "tool")
+    assert "Nothing is saved yet" in tool_reply.content
+    log = client.get("/nutrition/food-log", headers=headers)
+    assert log.status_code == 200, log.text
+    assert log.json()["entries"] == []
+
+
+def test_text_turn_gets_no_propose_tools_and_no_cards(api, monkeypatch):
+    client, _ = api
+    headers = _authed(_register(client, "proposal-text")["access_token"])
+    _enable_photos(monkeypatch)
+    model = ScriptedChatModel(["Eat more protein."])
+    monkeypatch.setattr(assistant_graph, "llm", model)
+    _force_free_form_coaching_intent(monkeypatch)
+
+    response = client.post("/chat/messages", headers=headers, json={"content": "what should I eat?"})
+
+    assert response.status_code == 200, response.text
+    assert "photo_proposals" not in _done_payload(response.text)
+    assert not any(
+        name in photo_proposals.PROPOSAL_TOOL_NAMES
+        for call in model.calls for name in call.get("tools", ())
+    )
+
+
+def test_photo_turn_binds_the_propose_tools(api, monkeypatch):
+    client, _ = api
+    headers = _authed(_register(client, "proposal-bound")["access_token"])
+    _enable_photos(monkeypatch)
+    model = ScriptedChatModel(["Looks like 20 minutes on the bike."])
+    monkeypatch.setattr(assistant_graph, "llm", model)
+    _force_free_form_coaching_intent(monkeypatch)
+
+    response = client.post(
+        "/chat/messages", headers=headers, json={"images": [PHOTO_MESSAGE]}
+    )
+
+    assert response.status_code == 200, response.text
+    bound = set(model.calls[0].get("tools", ()))
+    assert photo_proposals.PROPOSAL_TOOL_NAMES <= bound
+    assert "photo_proposals" not in _done_payload(response.text)
+
+
+def test_photo_turn_answers_on_the_model_path_even_when_routed_elsewhere(api, monkeypatch):
+    client, _ = api
+    headers = _authed(_register(client, "proposal-route")["access_token"])
+    _enable_photos(monkeypatch)
+    model = ScriptedChatModel(["That's a leg press."])
+    monkeypatch.setattr(assistant_graph, "llm", model)
+    monkeypatch.setattr(
+        assistant_graph, "router_node",
+        lambda state, config=None: {"intent": "catalog_search", "intent_metadata": {}},
+    )
+
+    response = client.post(
+        "/chat/messages", headers=headers,
+        json={"content": "what machine is this", "images": [PHOTO_MESSAGE]},
+    )
+
+    assert response.status_code == 200, response.text
+    assert _done_payload(response.text)["response_content"] == "That's a leg press."
+
+
+def test_a_later_call_of_the_same_kind_replaces_the_card():
+    proposals: list[dict] = []
+    tools, _definitions = photo_proposals.build_photo_proposal_tools(proposals, store=None)
+    cardio = next(tool for tool in tools if tool.name == "propose_cardio_log")
+
+    cardio.invoke({"machine": "Treadmill", "minutes": 20})
+    cardio.invoke({"machine": "Treadmill", "minutes": 25})
+
+    assert [proposal["minutes"] for proposal in proposals] == [25]
+
+
+def test_a_call_without_usable_values_shows_no_card():
+    proposals: list[dict] = []
+    tools, _definitions = photo_proposals.build_photo_proposal_tools(proposals, store=None)
+    body = next(tool for tool in tools if tool.name == "propose_body_composition")
+
+    result = body.invoke({"body_fat_pct": 18})
+
+    assert proposals == []
+    assert "not_shown" in result
+
+
+# ---------------------------------------------------------------------------
+# Normalization
+# ---------------------------------------------------------------------------
+
+
+def test_cardio_values_are_normalized_and_out_of_range_values_dropped():
+    proposal = photo_proposals.normalize_cardio(photo_proposals.ProposeCardioLogArgs(
+        machine="StairMaster StepMill", minutes="31:20", distance_km=2.5,
+        speed_kmh=99, incline_pct=3, level=12, watts=None, calories_kcal=410,
+    ))
+
+    assert proposal == {
+        "kind": "cardio", "machine": "stairmaster", "minutes": 31, "distance_m": 2500,
+        "speed_kmh": None, "incline_pct": 3.0, "level": 12.0, "watts": None,
+        "calories_kcal": 410,
+    }
+
+
+@pytest.mark.parametrize(("text", "machine"), [
+    ("treadmill", "treadmill"), ("Spin bike", "bike"), ("Concept2 rower", "rower"),
+    ("cross trainer", "elliptical"), ("مشاية", "treadmill"), ("pool", "other"),
+])
+def test_cardio_machine_words(text, machine):
+    assert photo_proposals.cardio_machine(text) == machine
+
+
+def test_body_composition_keeps_a_valid_date_and_drops_a_bad_one():
+    read = photo_proposals.normalize_body_composition(photo_proposals.ProposeBodyCompositionArgs(
+        test_date="2026-11-30", weight_kg=82.4, skeletal_muscle_kg=37.1, body_fat_kg=15.2,
+        body_fat_pct=18.4, fat_free_mass_kg=67.2, bmr_kcal=1822, visceral_fat_level=6,
+    ))
+    assert read == {
+        "kind": "body_composition", "test_date": "2026-11-30", "weight_kg": 82.4,
+        "skeletal_muscle_kg": 37.1, "body_fat_kg": 15.2, "body_fat_pct": 18.4,
+        "fat_free_mass_kg": 67.2, "bmr_kcal": 1822, "visceral_fat_level": 6.0,
+    }
+    unreadable = photo_proposals.normalize_body_composition(
+        photo_proposals.ProposeBodyCompositionArgs(test_date="30/11", weight_kg=82.4, body_fat_pct=90)
+    )
+    assert unreadable["test_date"] is None
+    assert unreadable["body_fat_pct"] is None
+
+
+class _Store:
+    def find_unique_exercise_id_by_exact_name(self, name):
+        return "bp" if name.casefold() == "bench press" else None
+
+    def find_exercises_by_name(self, _name, limit=5):
+        return []
+
+    def get_exercise_library_entry(self, exercise_id):
+        return {"id": exercise_id, "name": "Barbell Bench Press"}
+
+
+def test_sets_match_the_library_or_stay_unmatched_for_the_player_to_pick():
+    proposal = photo_proposals.normalize_sets(photo_proposals.ProposeSetLogArgs(exercises=[
+        {"exercise_name": "Bench Press", "sets": [{"weight_kg": 80, "reps": 8}, {"weight_kg": 80, "reps": 0}]},
+        {"exercise_name": "Mystery Machine", "sets": [{"weight_kg": "40 kg", "reps": 12}]},
+        {"exercise_name": "No sets", "sets": []},
+    ]), _Store())
+
+    assert proposal == {"kind": "sets", "exercises": [
+        {"read_name": "Bench Press", "exercise_id": "bp", "exercise_name": "Barbell Bench Press",
+         "sets": [{"weight_kg": 80.0, "reps": 8}]},
+        {"read_name": "Mystery Machine", "exercise_id": None, "exercise_name": None,
+         "sets": [{"weight_kg": 40.0, "reps": 12}]},
+    ]}
+
+
+def test_production_image_rules_match_the_evaluated_rules():
+    from tests.eval.run_image_evaluation import IMAGE_RULES as EVALUATED, TOOLS
+
+    assert IMAGE_RULES == EVALUATED
+    assert {tool["function"]["name"] for tool in TOOLS} == photo_proposals.PROPOSAL_TOOL_NAMES
+
+
+# ---------------------------------------------------------------------------
+# Confirm endpoints
+# ---------------------------------------------------------------------------
+
+
+def test_confirmed_foods_save_as_named_quick_adds(api):
+    client, db = api
+    username = "confirm-food"
+    headers = _authed(_register(client, username)["access_token"])
+    today = _today(db, username)
+
+    response = client.post("/nutrition/food-log/chat-items", headers=headers, json={
+        "entry_date": today.isoformat(), "meal_label": "lunch",
+        "items": [
+            {"name": "Rice", "energy_kcal": 260, "protein_g": 5, "carbohydrate_g": 56, "fat_g": 0.5},
+            {"name": "Grilled chicken", "energy_kcal": 330, "protein_g": 62},
+        ],
+    })
+
+    assert response.status_code == 201, response.text
+    entries = client.get("/nutrition/food-log", headers=headers).json()["entries"]
+    assert sorted((entry["name"], entry["kind"], entry["meal_label"]) for entry in entries) == [
+        ("Grilled chicken", "quick_add", "lunch"), ("Rice", "quick_add", "lunch"),
+    ]
+
+
+def test_one_invalid_food_saves_none(api):
+    client, db = api
+    username = "confirm-food-invalid"
+    headers = _authed(_register(client, username)["access_token"])
+
+    response = client.post("/nutrition/food-log/chat-items", headers=headers, json={
+        "entry_date": _today(db, username).isoformat(), "meal_label": "snack",
+        "items": [{"name": "Dates", "energy_kcal": 120}, {"name": "Bad", "energy_kcal": -5}],
+    })
+
+    assert response.status_code == 422
+    assert client.get("/nutrition/food-log", headers=headers).json()["entries"] == []
+
+
+def test_confirmed_foods_follow_the_food_log_write_days(api):
+    client, db = api
+    username = "confirm-food-old"
+    headers = _authed(_register(client, username)["access_token"])
+
+    response = client.post("/nutrition/food-log/chat-items", headers=headers, json={
+        "entry_date": (_today(db, username) - timedelta(days=2)).isoformat(),
+        "meal_label": "dinner", "items": [{"name": "Soup", "energy_kcal": 90}],
+    })
+
+    assert response.status_code == 403
+
+
+def test_body_composition_round_trip(api):
+    client, db = api
+    username = "confirm-body"
+    headers = _authed(_register(client, username)["access_token"])
+    today = _today(db, username)
+
+    first = client.post("/profile/body-composition", headers=headers, json={
+        "test_date": (today - timedelta(days=30)).isoformat(), "weight_kg": 84.0, "body_fat_pct": 20.1,
+    })
+    second = client.post("/profile/body-composition", headers=headers, json={
+        "test_date": today.isoformat(), "weight_kg": 82.4, "skeletal_muscle_kg": 37.1,
+        "body_fat_kg": 15.2, "body_fat_pct": 18.4, "fat_free_mass_kg": 67.2,
+        "bmr_kcal": 1822, "visceral_fat_level": 6,
+    })
+
+    assert first.status_code == 201, first.text
+    assert second.status_code == 201, second.text
+    tests = client.get("/profile/body-composition", headers=headers).json()["tests"]
+    assert [row["weight_kg"] for row in tests] == [84.0, 82.4]
+    assert tests[0]["skeletal_muscle_kg"] is None
+    assert tests[1]["bmr_kcal"] == 1822
+
+    deleted = client.delete(f"/profile/body-composition/{tests[0]['id']}", headers=headers)
+    assert deleted.status_code == 204
+    assert client.delete(f"/profile/body-composition/{tests[0]['id']}", headers=headers).status_code == 404
+    assert len(client.get("/profile/body-composition", headers=headers).json()["tests"]) == 1
+
+
+@pytest.mark.parametrize(("change", "status"), [
+    ({"test_date": "future"}, 400),
+    ({"test_date": "2001-01-01"}, 400),
+    ({"weight_kg": 0}, 422),
+    ({"body_fat_pct": 80}, 422),
+    ({"bmr_kcal": 100}, 422),
+    ({"note": "extra"}, 422),
+])
+def test_body_composition_rejects_bad_values(api, change, status):
+    client, db = api
+    username = "confirm-body-bad"
+    headers = _authed(_register(client, username)["access_token"])
+    today = _today(db, username)
+    body = {"test_date": today.isoformat(), "weight_kg": 80.0, **change}
+    if body["test_date"] == "future":
+        body["test_date"] = (today + timedelta(days=1)).isoformat()
+
+    response = client.post("/profile/body-composition", headers=headers, json=body)
+
+    assert response.status_code == status, response.text
+    assert client.get("/profile/body-composition", headers=headers).json()["tests"] == []
+
+
+# ---------------------------------------------------------------------------
+# The NudeNet check
+# ---------------------------------------------------------------------------
+
+
+def test_no_checker_selected_means_not_configured(monkeypatch):
+    monkeypatch.delenv("IMAGE_SAFETY_CHECKER", raising=False)
+    assert image_safety.image_safety_configured() is False
+    assert image_safety.check_images([b"x"]) is False
+    monkeypatch.setenv("IMAGE_SAFETY_CHECKER", "something-else")
+    assert image_safety.image_safety_configured() is False
+
+
+def test_nudenet_selected_but_not_installed_is_not_configured(monkeypatch):
+    monkeypatch.setenv("IMAGE_SAFETY_CHECKER", "nudenet")
+    monkeypatch.setattr(image_safety, "_nudenet_installed", lambda: False)
+    assert image_safety.image_safety_configured() is False
+    assert image_safety.check_images([b"x"]) is False
+
+
+class _Detector:
+    def __init__(self, detections=None, error=None):
+        self.detections = detections or []
+        self.error = error
+
+    def detect(self, _image):
+        if self.error:
+            raise self.error
+        return self.detections
+
+
+def _nudenet(monkeypatch, detector, threshold=None):
+    monkeypatch.setenv("IMAGE_SAFETY_CHECKER", "nudenet")
+    if threshold is None:
+        monkeypatch.delenv("IMAGE_SAFETY_THRESHOLD", raising=False)
+    else:
+        monkeypatch.setenv("IMAGE_SAFETY_THRESHOLD", threshold)
+    monkeypatch.setattr(image_safety, "_nudenet_installed", lambda: True)
+    monkeypatch.setattr(image_safety, "_nudenet_detector", lambda: detector)
+
+
+def test_shirtless_and_swimwear_detections_pass(monkeypatch):
+    _nudenet(monkeypatch, _Detector([
+        {"class": "MALE_BREAST_EXPOSED", "score": 0.93},
+        {"class": "BELLY_EXPOSED", "score": 0.88},
+        {"class": "ARMPITS_EXPOSED", "score": 0.7},
+        {"class": "FEMALE_BREAST_COVERED", "score": 0.81},
+        {"class": "BUTTOCKS_COVERED", "score": 0.6},
+    ]))
+    assert image_safety.check_images([b"a", b"b"]) is True
+
+
+@pytest.mark.parametrize("label", sorted(image_safety.NUDENET_BLOCKED_CLASSES))
+def test_exposed_classes_block_at_the_threshold(monkeypatch, label):
+    _nudenet(monkeypatch, _Detector([{"class": label, "score": image_safety.DEFAULT_NUDENET_THRESHOLD}]))
+    assert image_safety.check_images([b"a"]) is False
+
+
+def test_a_score_below_the_threshold_passes_and_the_threshold_is_configurable(monkeypatch):
+    _nudenet(monkeypatch, _Detector([{"class": "FEMALE_BREAST_EXPOSED", "score": 0.5}]), threshold="0.6")
+    assert image_safety.check_images([b"a"]) is True
+    _nudenet(monkeypatch, _Detector([{"class": "FEMALE_BREAST_EXPOSED", "score": 0.5}]), threshold="5")
+    # An out-of-range setting falls back to the default, never to "pass all".
+    assert image_safety.check_images([b"a"]) is False
+
+
+def test_one_blocked_photo_refuses_the_message(monkeypatch):
+    class _Two(_Detector):
+        calls = 0
+
+        def detect(self, _image):
+            self.calls += 1
+            return [] if self.calls == 1 else [{"class": "MALE_GENITALIA_EXPOSED", "score": 0.9}]
+
+    _nudenet(monkeypatch, _Two())
+    assert image_safety.check_images([b"a", b"b"]) is False
+
+
+@pytest.mark.parametrize("detector", [
+    _Detector(error=RuntimeError("model failed")),
+    _Detector(error=ValueError("cannot decode")),
+])
+def test_checker_errors_fail_closed(monkeypatch, detector):
+    _nudenet(monkeypatch, detector)
+    assert image_safety.check_images([b"a"]) is False
+
+
+def test_an_unexpected_detector_result_fails_closed(monkeypatch):
+    class _Odd:
+        def detect(self, _image):
+            return None
+
+    _nudenet(monkeypatch, _Odd())
+    assert image_safety.check_images([b"a"]) is False
+
+
+def test_no_photos_never_counts_as_checked(monkeypatch):
+    _nudenet(monkeypatch, _Detector())
+    assert image_safety.check_images([]) is False
+
