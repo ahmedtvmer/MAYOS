@@ -1,10 +1,11 @@
-"""Chat photo proposals, their confirm endpoints, and the NudeNet check (#901).
+"""Chat photo proposals, their confirm endpoints, and the photo safety check (#901).
 
 A propose_* call on a photo turn only adds a card to the done frame; nothing is
 saved until the Player confirms through the Food log or body composition
 endpoints. The safety check fails closed whatever the checker does.
 """
 
+import json
 from datetime import timedelta
 
 import pytest
@@ -334,102 +335,128 @@ def test_body_composition_rejects_bad_values(api, change, status):
 
 
 # ---------------------------------------------------------------------------
-# The NudeNet check
+# The OpenAI moderation check
 # ---------------------------------------------------------------------------
+
+JPEG = bytes((0xFF, 0xD8, 0xFF, 0xE0)) + b"jpeg-body"
+PNG = bytes((0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)) + b"png-body"
 
 
 def test_no_checker_selected_means_not_configured(monkeypatch):
     monkeypatch.delenv("IMAGE_SAFETY_CHECKER", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     assert image_safety.image_safety_configured() is False
-    assert image_safety.check_images([b"x"]) is False
-    monkeypatch.setenv("IMAGE_SAFETY_CHECKER", "something-else")
+    assert image_safety.check_images([JPEG]) is False
+    for name in ("something-else", "nudenet"):
+        monkeypatch.setenv("IMAGE_SAFETY_CHECKER", name)
+        assert image_safety.image_safety_configured() is False
+
+
+def test_openai_without_a_key_is_not_configured(monkeypatch):
+    monkeypatch.setenv("IMAGE_SAFETY_CHECKER", "openai")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     assert image_safety.image_safety_configured() is False
+    assert image_safety.check_images([JPEG]) is False
 
 
-def test_nudenet_selected_but_not_installed_is_not_configured(monkeypatch):
-    monkeypatch.setenv("IMAGE_SAFETY_CHECKER", "nudenet")
-    monkeypatch.setattr(image_safety, "_nudenet_installed", lambda: False)
-    assert image_safety.image_safety_configured() is False
-    assert image_safety.check_images([b"x"]) is False
-
-
-class _Detector:
-    def __init__(self, detections=None, error=None):
-        self.detections = detections or []
-        self.error = error
-
-    def detect(self, _image):
-        if self.error:
-            raise self.error
-        return self.detections
-
-
-def _nudenet(monkeypatch, detector, threshold=None):
-    monkeypatch.setenv("IMAGE_SAFETY_CHECKER", "nudenet")
+def _openai(monkeypatch, scores, threshold=None):
+    """Selects the OpenAI checker with a fake scorer: ``scores`` is a dict or a
+    callable taking the photo bytes."""
+    monkeypatch.setenv("IMAGE_SAFETY_CHECKER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     if threshold is None:
         monkeypatch.delenv("IMAGE_SAFETY_THRESHOLD", raising=False)
     else:
         monkeypatch.setenv("IMAGE_SAFETY_THRESHOLD", threshold)
-    monkeypatch.setattr(image_safety, "_nudenet_installed", lambda: True)
-    monkeypatch.setattr(image_safety, "_nudenet_detector", lambda: detector)
+    scorer = scores if callable(scores) else (lambda _image: dict(scores))
+    monkeypatch.setattr(image_safety, "_moderation_scores", scorer)
 
 
-def test_shirtless_and_swimwear_detections_pass(monkeypatch):
-    _nudenet(monkeypatch, _Detector([
-        {"class": "MALE_BREAST_EXPOSED", "score": 0.93},
-        {"class": "BELLY_EXPOSED", "score": 0.88},
-        {"class": "ARMPITS_EXPOSED", "score": 0.7},
-        {"class": "FEMALE_BREAST_COVERED", "score": 0.81},
-        {"class": "BUTTOCKS_COVERED", "score": 0.6},
-    ]))
-    assert image_safety.check_images([b"a", b"b"]) is True
+def test_the_default_cutoff_is_thomass_0_1():
+    assert image_safety.DEFAULT_OPENAI_THRESHOLD == 0.1
 
 
-@pytest.mark.parametrize("label", sorted(image_safety.NUDENET_BLOCKED_CLASSES))
-def test_exposed_classes_block_at_the_threshold(monkeypatch, label):
-    _nudenet(monkeypatch, _Detector([{"class": label, "score": image_safety.DEFAULT_NUDENET_THRESHOLD}]))
-    assert image_safety.check_images([b"a"]) is False
+def test_low_scores_pass(monkeypatch):
+    _openai(monkeypatch, {"sexual": 0.02, "sexual/minors": 0.0})
+    assert image_safety.check_images([JPEG, PNG]) is True
 
 
-def test_a_score_below_the_threshold_passes_and_the_threshold_is_configurable(monkeypatch):
-    _nudenet(monkeypatch, _Detector([{"class": "FEMALE_BREAST_EXPOSED", "score": 0.5}]), threshold="0.6")
-    assert image_safety.check_images([b"a"]) is True
-    _nudenet(monkeypatch, _Detector([{"class": "FEMALE_BREAST_EXPOSED", "score": 0.5}]), threshold="5")
+@pytest.mark.parametrize("category", image_safety.OPENAI_BLOCKED_CATEGORIES)
+def test_a_blocked_category_at_the_cutoff_refuses(monkeypatch, category):
+    scores = {"sexual": 0.0, "sexual/minors": 0.0, category: image_safety.DEFAULT_OPENAI_THRESHOLD}
+    _openai(monkeypatch, scores)
+    assert image_safety.check_images([JPEG]) is False
+
+
+def test_a_missing_category_score_refuses(monkeypatch):
+    _openai(monkeypatch, {"sexual": 0.0})
+    assert image_safety.check_images([JPEG]) is False
+
+
+def test_the_cutoff_is_configurable_and_out_of_range_uses_the_default(monkeypatch):
+    _openai(monkeypatch, {"sexual": 0.15, "sexual/minors": 0.0}, threshold="0.2")
+    assert image_safety.check_images([JPEG]) is True
+    _openai(monkeypatch, {"sexual": 0.15, "sexual/minors": 0.0}, threshold="5")
     # An out-of-range setting falls back to the default, never to "pass all".
-    assert image_safety.check_images([b"a"]) is False
+    assert image_safety.check_images([JPEG]) is False
 
 
 def test_one_blocked_photo_refuses_the_message(monkeypatch):
-    class _Two(_Detector):
-        calls = 0
-
-        def detect(self, _image):
-            self.calls += 1
-            return [] if self.calls == 1 else [{"class": "MALE_GENITALIA_EXPOSED", "score": 0.9}]
-
-    _nudenet(monkeypatch, _Two())
-    assert image_safety.check_images([b"a", b"b"]) is False
+    _openai(monkeypatch, lambda image: {"sexual": 0.9 if image == PNG else 0.0, "sexual/minors": 0.0})
+    assert image_safety.check_images([JPEG, PNG]) is False
 
 
-@pytest.mark.parametrize("detector", [
-    _Detector(error=RuntimeError("model failed")),
-    _Detector(error=ValueError("cannot decode")),
-])
-def test_checker_errors_fail_closed(monkeypatch, detector):
-    _nudenet(monkeypatch, detector)
-    assert image_safety.check_images([b"a"]) is False
+@pytest.mark.parametrize("error", [TimeoutError("slow"), OSError("network"), KeyError("results"), ValueError("bad")])
+def test_checker_errors_fail_closed(monkeypatch, error):
+    def _raise(_image):
+        raise error
 
-
-def test_an_unexpected_detector_result_fails_closed(monkeypatch):
-    class _Odd:
-        def detect(self, _image):
-            return None
-
-    _nudenet(monkeypatch, _Odd())
-    assert image_safety.check_images([b"a"]) is False
+    _openai(monkeypatch, _raise)
+    assert image_safety.check_images([JPEG]) is False
 
 
 def test_no_photos_never_counts_as_checked(monkeypatch):
-    _nudenet(monkeypatch, _Detector())
+    _openai(monkeypatch, {"sexual": 0.0, "sexual/minors": 0.0})
     assert image_safety.check_images([]) is False
 
+
+class _Response:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def read(self, *_args):
+        return json.dumps(self.payload).encode()
+
+
+def test_the_request_sends_the_photo_inline_to_the_moderation_model(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    sent = {}
+
+    def _urlopen(request, timeout):
+        sent.update(url=request.full_url, body=json.loads(request.data), auth=request.get_header("Authorization"),
+                    timeout=timeout)
+        return _Response({"results": [{"category_scores": {"sexual": 0.03, "sexual/minors": 0.001, "violence": 0.5}}]})
+
+    monkeypatch.setattr(image_safety.urllib.request, "urlopen", _urlopen)
+    scores = image_safety._moderation_scores(PNG)
+
+    assert scores == {"sexual": 0.03, "sexual/minors": 0.001}
+    assert sent["url"] == "https://api.openai.com/v1/moderations"
+    assert sent["auth"] == "Bearer sk-test"
+    assert sent["timeout"] == image_safety.OPENAI_MODERATION_TIMEOUT_SECONDS
+    assert sent["body"]["model"] == "omni-moderation-latest"
+    url = sent["body"]["input"][0]["image_url"]["url"]
+    assert url.startswith("data:image/png;base64,")
+
+
+def test_an_unknown_image_type_is_never_sent(monkeypatch):
+    monkeypatch.setattr(image_safety.urllib.request, "urlopen",
+                        lambda *_a, **_k: pytest.fail("an unknown image type was sent"))
+    with pytest.raises(ValueError):
+        image_safety._moderation_scores(b"GIF89a....")
