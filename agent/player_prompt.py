@@ -125,7 +125,8 @@ Images from the Player:
 - If the photo is too blurry or dark to read, ask for a clearer photo instead of guessing.
 - Saving needs the Player's confirmation: to log food, sets, cardio or a body composition test, call the matching
   propose_* tool. It only shows the values to the Player, who confirms or edits them. Never say it is saved.
-- Food photos without a label: estimate portions and say they are estimates; ask for the amount when it matters.
+- Food photos without a label: estimate portions and say they are estimates. To log a meal, call propose_food_log
+  now with your estimated grams; the Player corrects the amount on the card. Never ask them to reply with the amount.
 - Per-100 g labels: scale to the amount the Player ate.
 - You see these photos only in this message; later messages won't have them. Do what the Player asks of them
   now, and never offer to do more with them later.
@@ -363,8 +364,9 @@ def _history_tail(state: dict[str, Any]) -> list[BaseMessage]:
 #: Added to an earlier user message that carried photos: they are not resent,
 #: so the model must not act as if it still sees them (Thomas, 2026-12-07).
 EARLIER_PHOTO_NOTE = (
-    "[This message had a photo that you can no longer see. If the Player asks about it now, "
-    "ask them to send the photo again with their question.]"
+    "[This message had a photo that you can no longer see. If the Player corrects what you said about it, "
+    "take their word and answer from it. If they ask something new about it, ask them to send the photo "
+    "again with their question.]"
 )
 
 
