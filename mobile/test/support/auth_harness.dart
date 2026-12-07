@@ -7,6 +7,7 @@ import 'package:mayos_mobile/src/core/chat_storage.dart';
 import 'package:mayos_mobile/src/core/browser_key_value_store.dart';
 import 'package:mayos_mobile/src/core/saved_player_data.dart';
 import 'package:mayos_mobile/src/core/saved_player_reads.dart';
+import 'package:mayos_mobile/src/core/secure_store.dart';
 import 'package:mayos_mobile/src/core/display_language/store.dart';
 import 'package:mayos_mobile/src/core/token_store.dart';
 import 'package:mayos_mobile/src/providers.dart';
@@ -83,6 +84,7 @@ Widget authApp(
   FakeAnalyticsClient? analytics,
   InMemoryAppModeStore? modeStore,
   BrowserKeyValueStore? savedPlayerDataBrowser,
+  SecureStore? savedPlayerDataSecure,
 }) {
   final FakeAnalyticsClient fakeAnalytics = analytics ?? FakeAnalyticsClient();
   return ProviderScope(
@@ -95,9 +97,11 @@ Widget authApp(
           .overrideWithValue(InMemoryDisplayLanguageStore()),
       chatCacheStoreProvider.overrideWithValue(InMemoryChatCacheStore()),
       savedPlayerDataStoreProvider.overrideWith((ref) {
-        final SavedPlayerDataStore store = SavedPlayerDataStore(
-          browser: savedPlayerDataBrowser ?? createBrowserKeyValueStore(),
-        );
+        final SavedPlayerDataStore store = savedPlayerDataSecure != null
+            ? SavedPlayerDataStore(secure: savedPlayerDataSecure)
+            : SavedPlayerDataStore(
+                browser: savedPlayerDataBrowser ?? createBrowserKeyValueStore(),
+              );
         ref.onDispose(store.dispose);
         return store;
       }),
