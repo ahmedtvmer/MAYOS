@@ -16,7 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 from langchain_core.messages import HumanMessage
 from agent import assistant_graph
-from agent.player_prompt import IMAGE_RULES, get_message_text
+from agent.player_prompt import EARLIER_PHOTO_NOTE, IMAGE_RULES, get_message_text
 from database.database_manager import DatabaseManager
 from database.migration_manager import (
     CURRENT_LEDGER_SCHEMA_VERSION,
@@ -600,6 +600,38 @@ def test_next_turn_resends_no_images(api, monkeypatch):
         str(getattr(message, "content", "")) for message in second_messages if message.type == "system"
     )
     assert IMAGE_RULES.strip() not in system_text
+
+
+def test_next_turn_tells_the_model_the_earlier_photo_is_gone(api, monkeypatch):
+    # Thomas, 2026-12-07: after a physique photo the assistant offered a
+    # body-fat estimate, then refused it on the next message because the photo
+    # was no longer there. The earlier message now says so.
+    client, _ = api
+    headers = _authed(_register(client, "photo-gone")["access_token"])
+    _enable_photos(monkeypatch)
+    model = ScriptedChatModel(["First reply.", "Second reply."])
+    monkeypatch.setattr(assistant_graph, "llm", model)
+    _force_free_form_coaching_intent(monkeypatch)
+
+    first = client.post(
+        "/chat/messages", headers=headers,
+        json={"content": "What do you think of my level?", "images": [PHOTO_MESSAGE]},
+    )
+    assert first.status_code == 200, first.text
+    second = client.post("/chat/messages", headers=headers, json={"content": "Estimate my body fat"})
+    assert second.status_code == 200, second.text
+
+    first_messages = model.calls[0]["messages"]
+    assert all(EARLIER_PHOTO_NOTE not in str(message.content) for message in first_messages)
+    second_messages = model.calls[1]["messages"]
+    earlier = [m for m in second_messages if m.type == "human" and "What do you think of my level?" in str(m.content)]
+    assert len(earlier) == 1
+    assert EARLIER_PHOTO_NOTE in str(earlier[0].content)
+    assert second_messages[-1].content == "Estimate my body fat"
+
+
+def test_image_rules_say_photos_are_seen_only_once():
+    assert "never offer to do more with them later" in IMAGE_RULES
 
 
 # ---------------------------------------------------------------------------

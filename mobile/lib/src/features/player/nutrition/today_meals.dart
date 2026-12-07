@@ -434,9 +434,13 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
   Widget _mealCell(PlannedMeal meal, PlannedMealsCopy copy) => Row(
     crossAxisAlignment: CrossAxisAlignment.center,
     children: <Widget>[
+      // One line, shrinking a little if needed; a name too long even then
+      // wraps at a whole word, never mid-word (Thomas, 2026-12-07).
       Expanded(
-        child: Text(
+        child: FitTwoLinesText(
           _mealName(meal, copy),
+          key: Key('meal_name_${meal.slot}'),
+          oneLineFirst: true,
           style: Theme.of(context).textTheme.titleSmall?.copyWith(
             fontWeight: FontWeight.bold,
             color: _isLogged(meal)

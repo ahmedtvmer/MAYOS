@@ -2,7 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mayos_mobile/src/features/player/nutrition/fit_two_lines_text.dart';
 
-Widget _box(String text, double width, {TextDirection dir = TextDirection.ltr}) =>
+Widget _box(
+  String text,
+  double width, {
+  TextDirection dir = TextDirection.ltr,
+  bool oneLineFirst = false,
+}) =>
     MaterialApp(
       home: Directionality(
         textDirection: dir,
@@ -11,7 +16,11 @@ Widget _box(String text, double width, {TextDirection dir = TextDirection.ltr}) 
             alignment: Alignment.topLeft,
             child: SizedBox(
               width: width,
-              child: FitTwoLinesText(text, style: const TextStyle(fontSize: 14)),
+              child: FitTwoLinesText(
+                text,
+                style: const TextStyle(fontSize: 14),
+                oneLineFirst: oneLineFirst,
+              ),
             ),
           ),
         ),
@@ -72,5 +81,29 @@ void main() {
       tester.widget<Text>(find.text(name)).style!.fontSize,
       lessThan(14),
     );
+  });
+
+  testWidgets('a meal name shrinks to stay on one line when it can', (
+    WidgetTester tester,
+  ) async {
+    // 15 letters: 210 px at size 14, 178.5 px at 0.85, so it fits 180 px.
+    const String name = 'Afternoon snack';
+    await tester.pumpWidget(_box(name, 180, oneLineFirst: true));
+    final Text text = tester.widget<Text>(find.text(name));
+    expect(text.maxLines, 1);
+    expect(text.style!.fontSize, lessThan(14));
+    expect(_layout(tester, name, 180).$1, 1);
+  });
+
+  testWidgets('a meal name too long for one line wraps at a whole word', (
+    WidgetTester tester,
+  ) async {
+    // Even at the smallest size (about 164 px) it can't fit 120 px on one line.
+    const String name = 'Afternoon snack';
+    await tester.pumpWidget(_box(name, 120, oneLineFirst: true));
+    final (int lines, bool wordCut) = _layout(tester, name, 120);
+    expect(tester.widget<Text>(find.text(name)).maxLines, 2);
+    expect(lines, 2);
+    expect(wordCut, isFalse);
   });
 }

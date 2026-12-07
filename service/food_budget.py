@@ -336,7 +336,10 @@ def budget_preview(ledger: Any, store: Any, weekly_budget: float | None = None) 
     old_weekly, new_weekly = cost["weekly"], new_cost["weekly"]
     saving = round(old_weekly - new_weekly, 2)
     if not swap_notes or saving < MIN_SWAP_SAVING_EGP:
-        return {"state": "unchanged", "plan_id": cost["plan_id"], "weekly": old_weekly}
+        return {
+            "state": "unchanged", "plan_id": cost["plan_id"], "weekly": old_weekly,
+            "unpriced": cost.get("unpriced", []),
+        }
     budget_note = None
     if weekly_budget is not None and weekly_budget > 0:
         budget_note = (
