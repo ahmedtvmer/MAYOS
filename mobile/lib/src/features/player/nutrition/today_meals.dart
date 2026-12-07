@@ -14,6 +14,7 @@ import '../../../core/theme/mayos_spacing.dart';
 import '../../../providers.dart';
 import 'food_swap_requests.dart';
 import 'fit_two_lines_text.dart';
+import 'food_profile_screen.dart';
 import 'food_swap_sheet.dart';
 import 'meal_part_tag.dart';
 import '../tour/tour_targets.dart';
@@ -139,6 +140,21 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(copy.saved)));
     }
+    await _load();
+  }
+
+  Future<void> _openProfile(PlannedMeal meal, PlannedFood food) async {
+    final bool swapped = await openFoodProfile(
+      context,
+      foodId: food.id,
+      plannedGrams: food.grams,
+      swapTarget: _canSwapFood(meal, food)
+          ? FoodSwapTarget(plan: _plan!, slot: meal.slot, role: food.role)
+          : null,
+    );
+    if (!mounted || !swapped) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(FoodSwapCopy(ref.read(displayLanguageProvider)).saved)));
     await _load();
   }
 
@@ -514,8 +530,9 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     );
   }
 
-  /// Whole words only, at most two lines (Thomas, 2026-12-06). A tap shows
-  /// the full name, so a name cut at two lines can still be read.
+  /// Whole words only, at most two lines (Thomas, 2026-12-06). A tap opens
+  /// the food profile (#999), which shows the whole name; a food without an
+  /// id keeps the tap-for-full-name tooltip.
   Widget _foodName(PlannedMeal meal, PlannedFood food, PlannedMealsCopy copy) {
     final String fullName = copy.arabic ? food.arabicName ?? food.name : food.name;
     final Widget name = FitTwoLinesText(
@@ -527,6 +544,18 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
             )
           : null,
     );
+    if (food.id.isNotEmpty) {
+      final Widget link = Semantics(
+        button: true,
+        child: InkWell(
+          key: Key('food_name_${meal.slot}_${food.id}'),
+          onTap: () => _openProfile(meal, food),
+          child: name,
+        ),
+      );
+      final bool first = meal == _plan!.meals.first && food == meal.foods.first;
+      return first ? TourTarget(id: 'food_profile', child: link) : link;
+    }
     return Tooltip(
       key: Key('food_name_${meal.slot}_${food.id}'),
       message: fullName,

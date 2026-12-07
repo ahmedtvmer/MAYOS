@@ -141,6 +141,10 @@ class FakeMayosApi {
   };
   List<Map<String, dynamic>> generatedMeals = <Map<String, dynamic>>[];
   Map<String, dynamic>? lastFoodSwapRequest;
+  /// Food profiles by food id for `GET /nutrition/foods/{id}/profile` (#999).
+  Map<String, Map<String, dynamic>> foodProfiles = <String, Map<String, dynamic>>{};
+  final List<String> foodProfileRequests = <String>[];
+  final List<Map<String, dynamic>> foodPriceWrites = <Map<String, dynamic>>[];
   Map<String, dynamic>? lastPlannedMealLog;
   Map<String, dynamic> mealSetupState = <String, dynamic>{
     'meal_count': 3, 'training_time': 'evening',
@@ -743,6 +747,28 @@ class FakeMayosApi {
       return const FakeResponse(201, <String, dynamic>{'entries': <dynamic>[]});
     }
     if (path.startsWith('/nutrition/food-log/')) return _changeFoodEntry(request);
+    final RegExpMatch? profileMatch =
+        RegExp(r'^/nutrition/foods/([^/]+)/profile$').firstMatch(path);
+    if (profileMatch != null) {
+      final String foodId = Uri.decodeComponent(profileMatch.group(1)!);
+      foodProfileRequests.add(foodId);
+      final Map<String, dynamic>? profile = foodProfiles[foodId];
+      return profile == null
+          ? const FakeResponse(404, <String, dynamic>{'detail': "This food isn't in the Food library."})
+          : FakeResponse(200, profile);
+    }
+    if (path.startsWith('/nutrition/food-prices/') && request.method == 'PUT') {
+      final String foodId = Uri.decodeComponent(path.substring('/nutrition/food-prices/'.length));
+      final Map<String, dynamic> body = Map<String, dynamic>.from(request.body);
+      foodPriceWrites.add(<String, dynamic>{'food_id': foodId, ...body});
+      final Map<String, dynamic>? profile = foodProfiles[foodId];
+      if (profile != null) {
+        foodProfiles[foodId] = <String, dynamic>{...profile, 'price': <String, dynamic>{
+          'price_egp': body['price_egp'], 'unit': body['unit'], 'label': 'your price',
+          'checked_on': null, 'source': null, 'stale': false}};
+      }
+      return FakeResponse(200, <String, dynamic>{'food_id': foodId, ...body});
+    }
     if (path.startsWith('/coach/assignments/') &&
         path.contains('/nutrition/pace-proposals/')) {
       final String decision = request.body['decision'] as String;

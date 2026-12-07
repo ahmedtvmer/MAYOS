@@ -672,13 +672,23 @@ void main() {
         expect(tester.getSize(tagText).height, closeTo(oneLine.height, 0.5));
         oneLine.dispose();
 
-        // A tap on the food name shows the whole name.
+        // A tap on the food name opens its profile, which shows the whole
+        // name on whole words (#999 replaces #997's tooltip).
         final String full = language == 'ar' ? longAr : longEn;
         expect(find.text(full), findsOneWidget);
+        fake.foodProfiles['areesh'] = <String, dynamic>{
+          'food': <String, dynamic>{
+            'id': 'areesh', 'name': longEn, 'arabic_name': longAr, 'reviewed': true,
+            'nutrients': <String, dynamic>{'energy_kcal': 120, 'protein_g': 30, 'carbohydrate_g': 0, 'fat_g': 0},
+          },
+          'parts': <String>['protein'], 'allergens': <String>[], 'portions': <dynamic>[], 'price': null,
+        };
         await tester.tap(find.byKey(const Key('food_name_breakfast_areesh')));
-        await tester.pump(const Duration(milliseconds: 300));
-        expect(find.text(full), findsNWidgets(2));
-        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        expect(fake.foodProfileRequests, <String>['areesh']);
+        final Finder profileName = find.byKey(const Key('food_profile_name'));
+        expect(tester.widget<Text>(profileName).data, full);
+        Navigator.of(tester.element(profileName)).pop();
         await tester.pumpAndSettle();
 
         // The Log button keeps a clear gap from the meal name.

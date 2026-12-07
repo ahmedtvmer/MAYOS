@@ -116,6 +116,7 @@ const Set<String> _templates = <String>{
   '/nutrition/goal-offer/dismiss',
   '/nutrition/pace-proposals/{id}/decision',
   '/nutrition/foods',
+  '/nutrition/foods/{id}/profile',
   '/nutrition/personal-foods',
   '/nutrition/food-log',
   '/nutrition/food-log/yesterday-meals',

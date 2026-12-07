@@ -1,4 +1,5 @@
 import 'food_log_models.dart';
+import 'food_profile_models.dart';
 import 'planned_meals_models.dart';
 
 class FoodSwapTarget {
@@ -15,7 +16,7 @@ class FoodSwapTarget {
 
 class FoodSwapCandidate {
   const FoodSwapCandidate({required this.food, required this.allowed,
-    this.grams, this.calories, this.protein});
+    this.grams, this.calories, this.protein, this.price});
   factory FoodSwapCandidate.fromJson(Map<String, dynamic> json) {
     final Map<String, dynamic>? totals = json['totals'] as Map<String, dynamic>?;
     final bool allowed = json['allowed'] as bool;
@@ -25,6 +26,7 @@ class FoodSwapCandidate {
       grams: allowed ? (json['grams'] as num).toDouble() : null,
       calories: allowed ? (totals!['calories'] as num).toDouble() : null,
       protein: allowed ? (totals!['protein_g'] as num).toDouble() : null,
+      price: FoodPrice.maybe(json['price']),
     );
   }
   final FoodLibraryItem food;
@@ -32,6 +34,8 @@ class FoodSwapCandidate {
   final double? grams;
   final double? calories;
   final double? protein;
+  /// The resolved price, labeled like the weekly cost (#999); null when unpriced.
+  final FoodPrice? price;
 }
 
 class FoodSwapCandidates {

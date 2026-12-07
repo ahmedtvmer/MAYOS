@@ -104,7 +104,14 @@ def candidates(db, ledger, target, query):
         searched = db.search_food_library(query) if query.strip() else []
         search = [_candidate(food, meal, target.role, restrictions)
                   for food in searched if food["id"] != current and swap_role_fits(food, target.role)]
-    return {"staples": [food for food in staples if food["allowed"]], "search": search}
+    staples = [food for food in staples if food["allowed"]]
+    # Each option carries its resolved price, labeled the way the weekly cost is (#999).
+    from service.food_budget import resolved_prices
+
+    prices = resolved_prices(ledger, db, [option["food"]["id"] for option in [*staples, *search]])
+    for option in [*staples, *search]:
+        option["price"] = prices.get(str(option["food"]["id"]))
+    return {"staples": staples, "search": search}
 
 
 def _replace_variants(payload, command, replacement):

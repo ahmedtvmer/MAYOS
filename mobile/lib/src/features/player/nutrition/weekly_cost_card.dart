@@ -54,7 +54,7 @@ class WeeklyCostCard extends StatelessWidget {
 /// Sets the lifter's own price for one food; it overrides the MAYOS list for
 /// them only, and saving again corrects it (#978).
 Future<void> showFoodPriceEditor(
-    BuildContext context, NutritionCopy copy, WeeklyCostLine line,
+    BuildContext context, NutritionCopy copy, String foodName,
     {required Future<void> Function(double price, String unit) onSave}) async {
   final TextEditingController controller = TextEditingController();
   String unit = 'kg';
@@ -63,7 +63,7 @@ Future<void> showFoodPriceEditor(
       builder: (BuildContext dialogContext) => StatefulBuilder(
           builder: (BuildContext context, StateSetter setState) =>
               AlertDialog(
-                title: Text('${copy.setYourPrice} — ${line.name}'),
+                title: Text('${copy.setYourPrice} — $foodName'),
                 content: Column(mainAxisSize: MainAxisSize.min, children: <Widget>[
                   TextField(
                     controller: controller,
