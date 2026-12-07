@@ -5,18 +5,19 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING
 
 from core.food_swap import swap_day
 from core.meal_generator import MealGenerationInput
+from core.meal_limits import liver_allowed
 from core.meal_setup import restriction_reasons
 from core.meal_execution import generate_meals_bounded
 from database.food_library.lookup import _food
 from database.ledger.nutrition import NutritionMealGenerationCacheKey, NutritionPlanVersion
 from database.ledger.nutrition_swap_foods import library_food, swap_allowed
 
-MEAL_GENERATION_CACHE_VERSION = 4  # 4: reviewed Staple allergens (#967)
+MEAL_GENERATION_CACHE_VERSION = 5  # 5: organ-meat limits (2026-12-07); 4: Staple allergens (#967)
 
 if TYPE_CHECKING:
     from database.ledger.handle import TrainingLedger
@@ -75,6 +76,17 @@ def meal_switch_enabled(ledger, plan, payload):
     return bool(payload.get("enabled")) if payload and "enabled" in payload else True
 
 
+def day_type_days_per_week(ledger, day_type):
+    """How many days a week this day menu repeats, from today's schedule."""
+    schedule = ledger.get_schedule_effective_on(ledger.ledger_id, date.today().isoformat())
+    training = len(schedule["weekdays"]) if schedule else 0
+    return training if day_type == "training_day" else 7 - training
+
+
+def _liver_allowed(ledger, day_type):
+    return liver_allowed(day_type_days_per_week(ledger, day_type))
+
+
 def _variant_requests(ledger, targets, previous):
     setup = ledger.get_meal_setup()
     staples = reviewed_staples(ledger)
@@ -85,7 +97,7 @@ def _variant_requests(ledger, targets, previous):
         swaps[day_type], swap_foods = _allowed_swaps(ledger, previous, day_type, setup["restrictions"])
         requests[day_type] = MealGenerationInput(
             targets=selected_targets[day_type], setup=setup, training_day=day_type == "training_day", staples=staples,
-            swaps=swaps[day_type], swap_foods=swap_foods,
+            swaps=swaps[day_type], swap_foods=swap_foods, liver_allowed=_liver_allowed(ledger, day_type),
         )
     return requests, swaps
 
@@ -133,9 +145,9 @@ def _food_cache_identity(ledger):
     return hashlib.sha256(content.encode("utf-8")).hexdigest(), staples
 
 
-def _meal_cache_fingerprint(targets, setup, training_day, food_identity):
+def _meal_cache_fingerprint(targets, setup, training_day, food_identity, liver_ok=True):
     content = json.dumps({"version": MEAL_GENERATION_CACHE_VERSION, "targets": targets, "setup": setup,
-                          "training_day": training_day, "food_identity": food_identity},
+                          "training_day": training_day, "food_identity": food_identity, "liver": liver_ok},
                          sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
@@ -150,8 +162,9 @@ class _VariantCache:
     staples: list[dict] | None
 
     def get_or_generate(self, day_type, targets):
+        liver_ok = _liver_allowed(self.ledger, day_type)
         fingerprint = _meal_cache_fingerprint(
-            targets, self.setup, day_type == "training_day", self.food_identity,
+            targets, self.setup, day_type == "training_day", self.food_identity, liver_ok,
         )
         cache_key = NutritionMealGenerationCacheKey(
             self.entry_date, self.plan_version_id, fingerprint, day_type,
@@ -163,6 +176,7 @@ class _VariantCache:
             self.staples = reviewed_staples(self.ledger)
         request = MealGenerationInput(
             targets=targets, setup=self.setup, training_day=day_type == "training_day", staples=self.staples,
+            liver_allowed=liver_ok,
         )
         generation_key = _variant_generation_key(self.ledger, self.entry_date, day_type, fingerprint)
         variant = generate_meals_bounded(request, generation_key)

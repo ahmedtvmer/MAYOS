@@ -16,6 +16,13 @@ from typing import Any
 
 from core.food_swap import replacement_portion, swap_day
 from core.meal_generator import ROLES, TARGET_KEYS, role_matches
+from core.meal_limits import (
+    MAX_ORGAN_MEAT_MEALS_PER_DAY,
+    counted_organ_meat,
+    is_liver,
+    is_organ_meat,
+    liver_allowed,
+)
 from core.meal_search import fit_error
 from database.ledger.nutrition_meals import (
     _swaps,
@@ -209,14 +216,19 @@ def _day_targets(variant: dict[str, Any]) -> dict[str, float]:
 
 def _cheaper_swaps_for_variant(
     ledger: Any, store: Any, variant: dict[str, Any], prices: dict[str, dict[str, Any]],
-    staples: list[dict[str, Any]], restrictions: dict[str, Any],
+    staples: list[dict[str, Any]], restrictions: dict[str, Any], liver_ok: bool = True,
 ) -> list[dict[str, Any]]:
     """Greedy per-part re-picks: same part, allowed, priced, and cheaper.
 
     Macro preservation comes from ``replacement_portion`` (calories and
     protein); the day-level tolerance check runs after all swaps are chosen.
+    Organ meats keep their limits (core/meal_limits.py): at most one meal a
+    day, and liver only on a menu that repeats at most two days a week.
     """
     swaps: list[dict[str, Any]] = []
+    organ_meals = {
+        meal["slot"] for meal in variant.get("meals", []) if counted_organ_meat(meal.get("foods", []))
+    }
     for meal in variant.get("meals", []):
         for role in ROLES:
             current = next((food for food in meal["foods"] if food["role"] == role), None)
@@ -235,6 +247,10 @@ def _cheaper_swaps_for_variant(
                     continue
                 if not swap_allowed(candidate, restrictions):
                     continue
+                if is_liver(candidate) and not liver_ok:
+                    continue
+                if is_organ_meat(candidate) and len(organ_meals - {meal["slot"]}) >= MAX_ORGAN_MEAT_MEALS_PER_DAY:
+                    continue
                 price = prices.get(candidate["id"])
                 if price is None:
                     continue
@@ -252,6 +268,11 @@ def _cheaper_swaps_for_variant(
                     "slot": meal["slot"], "role": role, "food": best[1],
                     "replaces": {"id": current["id"], "name": current.get("name")},
                 })
+                others = [food for food in meal["foods"] if food is not current]
+                if is_organ_meat(best[1]) or counted_organ_meat(others):
+                    organ_meals.add(meal["slot"])
+                else:
+                    organ_meals.discard(meal["slot"])
     return swaps
 
 
@@ -307,7 +328,10 @@ def budget_preview(ledger: Any, store: Any, weekly_budget: float | None = None) 
     }.items():
         if variant.get("status") != "ready":
             continue
-        swaps = _cheaper_swaps_for_variant(ledger, store, variant, prices, staples, restrictions)
+        days = cost["training_days"] if day_type == "training_day" else cost["rest_days"]
+        swaps = _cheaper_swaps_for_variant(
+            ledger, store, variant, prices, staples, restrictions, liver_ok=liver_allowed(days),
+        )
         updated, kept = _tolerated(variant, swaps)
         if not kept:
             continue
