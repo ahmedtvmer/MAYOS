@@ -16,6 +16,7 @@ import 'package:mayos_mobile/src/core/display_language/store.dart';
 import 'package:mayos_mobile/src/core/token_store.dart';
 import 'package:mayos_mobile/src/core/saved_player_data.dart';
 import 'package:mayos_mobile/src/core/saved_player_reads.dart';
+import 'package:mayos_mobile/src/core/secure_store.dart';
 import 'package:mayos_mobile/src/features/player/auth/auth_controller.dart';
 import 'package:mayos_mobile/src/features/player/dashboard/dashboard_tab.dart';
 import 'package:mayos_mobile/src/features/player/tour/feature_list.dart';
