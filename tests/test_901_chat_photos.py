@@ -634,6 +634,16 @@ def test_image_rules_say_photos_are_seen_only_once():
     assert "never offer to do more with them later" in IMAGE_RULES
     # Thomas, 2026-12-07: asked to rate his arm, it blamed the distance instead.
     assert "Asked to rate a physique or a muscle" in IMAGE_RULES
+    # Thomas, 2026-12-07: it offered to log koshary "if you tell me the grams",
+    # then could not on the next message. The card goes out on the photo turn.
+    assert "call propose_food_log\n  now with your estimated grams" in IMAGE_RULES
+    assert "Never ask them to reply with the amount" in IMAGE_RULES
+
+
+def test_the_earlier_photo_note_takes_the_players_correction():
+    # Thomas corrected "reverse pec deck" to "a regular fly" after the photo
+    # was gone; the assistant should accept it, not ask for the photo again.
+    assert "If the Player corrects what you said about it, take their word" in EARLIER_PHOTO_NOTE
 
 
 # ---------------------------------------------------------------------------

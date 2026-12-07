@@ -79,6 +79,7 @@ id,display_name,arabic_name,aliases_en,aliases_ar,hidden,staple_roles,portion_la
 2705847,Roast beef,لحم بقري مشوي,,لحم بقري,,main_protein,,,true,,
 2706153,Beef liver,كبدة بقري,,كبدة,,main_protein,,,true,,
 2706154,Chicken liver,كبدة دجاج,,كبدة فراخ,,main_protein,,,true,,
+2706165,Chicken gizzards,قوانص فراخ,gizzards|chicken gizzard|chicken gizzards,قوانص|قونصة|قوانص فراخ|قوانص دجاج,,main_protein,,,true,,
 174754,Cooked ground beef,لحم بقري مفروم مطبوخ,,لحم مفروم,,main_protein,,,true,,
 169500,Roasted beef ribs,ريش بقري مشوية,,لحم بقري,,main_protein,,,true,,
 168679,"Roasted beef ribs, prime",ريش بقري مشوية,,لحم بقري,,main_protein,,,true,,
