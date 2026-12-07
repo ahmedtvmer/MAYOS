@@ -259,7 +259,6 @@ class _ProfileBodyState extends State<_ProfileBody> {
                 key: Key('food_profile_allergen_$allergen'),
                 avatar: const Icon(Icons.warning_amber_rounded, size: 16),
                 label: Text(copy.reason(allergen)),
-                tooltip: copy.allergensTitle,
                 visualDensity: VisualDensity.compact,
               ),
           ],
