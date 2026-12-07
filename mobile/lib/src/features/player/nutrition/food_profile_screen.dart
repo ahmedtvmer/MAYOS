@@ -179,7 +179,9 @@ class _FoodProfileScreenState extends ConsumerState<FoodProfileScreen> {
   }
 }
 
-class _ProfileBody extends StatelessWidget {
+/// The name, its labels and the price stay on top; nutrition, the usual
+/// portions and the alternatives are tabs under them (Thomas, 2026-12-07).
+class _ProfileBody extends StatefulWidget {
   const _ProfileBody({
     required this.profile,
     required this.copy,
@@ -197,7 +199,30 @@ class _ProfileBody extends StatelessWidget {
   final VoidCallback onSetPrice;
 
   @override
+  State<_ProfileBody> createState() => _ProfileBodyState();
+}
+
+enum _ProfileTab { nutrition, portions, alternatives }
+
+class _ProfileBodyState extends State<_ProfileBody> {
+  _ProfileTab _tab = _ProfileTab.nutrition;
+
+  List<_ProfileTab> get _tabs => <_ProfileTab>[
+        _ProfileTab.nutrition,
+        if (widget.profile.portions.isNotEmpty) _ProfileTab.portions,
+        if (widget.showAlternatives) _ProfileTab.alternatives,
+      ];
+
+  String _tabLabel(_ProfileTab tab) => switch (tab) {
+        _ProfileTab.nutrition => widget.copy.nutritionTab,
+        _ProfileTab.portions => widget.copy.portionsTab,
+        _ProfileTab.alternatives => widget.copy.alternativesTab,
+      };
+
+  @override
   Widget build(BuildContext context) {
+    final FoodProfile profile = widget.profile;
+    final FoodProfileCopy copy = widget.copy;
     final TextTheme text = Theme.of(context).textTheme;
     final FoodLibraryItem food = profile.food;
     final String name = food.displayName(copy.isArabic);
@@ -205,6 +230,8 @@ class _ProfileBody extends StatelessWidget {
         ? (food.arabicName != null ? food.name : null)
         : food.arabicName;
     final PlannedMealsCopy parts = PlannedMealsCopy(copy.languageCode);
+    final List<_ProfileTab> tabs = _tabs;
+    final _ProfileTab tab = tabs.contains(_tab) ? _tab : _ProfileTab.nutrition;
     return ListView(
       key: const Key('food_profile_body'),
       padding: const EdgeInsets.fromLTRB(
@@ -219,59 +246,80 @@ class _ProfileBody extends StatelessWidget {
               key: const Key('food_profile_other_name'),
               style: text.titleMedium),
         const SizedBox(height: MayosSpacing.sm),
-        Wrap(spacing: MayosSpacing.xs, runSpacing: MayosSpacing.xs, children: <Widget>[
-          for (final String part in profile.parts)
-            if (parts.partLabel(part).isNotEmpty)
-              MealPartTag(part: part, label: parts.partLabel(part)),
-        ]),
-        if (profile.allergens.isNotEmpty) ...<Widget>[
-          const SizedBox(height: MayosSpacing.sm),
-          Text(copy.allergensTitle, style: text.titleSmall),
-          const SizedBox(height: MayosSpacing.xxs),
-          Wrap(spacing: MayosSpacing.xs, runSpacing: MayosSpacing.xs, children: <Widget>[
+        Wrap(
+          spacing: MayosSpacing.xs,
+          runSpacing: MayosSpacing.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: <Widget>[
+            for (final String part in profile.parts)
+              if (parts.partLabel(part).isNotEmpty)
+                MealPartTag(part: part, label: parts.partLabel(part)),
             for (final String allergen in profile.allergens)
               Chip(
                 key: Key('food_profile_allergen_$allergen'),
+                avatar: const Icon(Icons.warning_amber_rounded, size: 16),
                 label: Text(copy.reason(allergen)),
                 visualDensity: VisualDensity.compact,
               ),
-          ]),
-        ],
-        _section(context, copy.nutrition),
-        _NutritionTable(food: food, copy: copy, plannedGrams: plannedGrams),
-        if (profile.portions.isNotEmpty) ...<Widget>[
-          _section(context, copy.portions),
-          for (final FoodPortion portion in profile.portions)
-            ListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              title: Text(portion.label),
-              trailing: Text(copy.gramsValue(portion.grams)),
-            ),
-        ],
-        _section(context, copy.price),
-        _PriceView(price: profile.price, copy: copy, onSetPrice: onSetPrice),
-        if (showAlternatives) ...<Widget>[
-          _section(context, copy.alternatives),
-          ..._alternativeTiles(context),
-        ],
+          ],
+        ),
+        const SizedBox(height: MayosSpacing.md),
+        _PriceView(price: profile.price, copy: copy, onSetPrice: widget.onSetPrice),
+        const SizedBox(height: MayosSpacing.md),
+        if (tabs.length > 1)
+          SegmentedButton<_ProfileTab>(
+            key: const Key('food_profile_tabs'),
+            showSelectedIcon: false,
+            segments: <ButtonSegment<_ProfileTab>>[
+              for (final _ProfileTab item in tabs)
+                ButtonSegment<_ProfileTab>(
+                  value: item,
+                  label: Text(
+                    _tabLabel(item),
+                    key: Key('food_profile_tab_${item.name}'),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.fade,
+                  ),
+                ),
+            ],
+            selected: <_ProfileTab>{tab},
+            onSelectionChanged: (Set<_ProfileTab> next) =>
+                setState(() => _tab = next.single),
+          )
+        else
+          Text(copy.nutrition, style: text.titleMedium),
+        const SizedBox(height: MayosSpacing.sm),
+        ...switch (tab) {
+          _ProfileTab.nutrition => <Widget>[
+              _NutritionTable(
+                  food: food, copy: copy, plannedGrams: widget.plannedGrams),
+            ],
+          _ProfileTab.portions => <Widget>[
+              for (final FoodPortion portion in profile.portions)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(portion.label),
+                  trailing: Text(copy.gramsValue(portion.grams)),
+                ),
+            ],
+          _ProfileTab.alternatives => _alternativeTiles(context),
+        },
       ],
     );
   }
 
-  Widget _section(BuildContext context, String title) => Padding(
-        padding: const EdgeInsets.only(top: MayosSpacing.lg, bottom: MayosSpacing.xs),
-        child: Text(title, style: Theme.of(context).textTheme.titleMedium),
-      );
-
   List<Widget> _alternativeTiles(BuildContext context) {
+    final FoodProfileCopy copy = widget.copy;
     final List<FoodSwapCandidate> options = <FoodSwapCandidate>[
       for (final FoodSwapCandidate option
-          in alternatives?.staples ?? const <FoodSwapCandidate>[])
-        if (option.allowed && option.food.id != profile.food.id) option,
+          in widget.alternatives?.staples ?? const <FoodSwapCandidate>[])
+        if (option.allowed && option.food.id != widget.profile.food.id) option,
     ];
     if (options.isEmpty) return <Widget>[Text(copy.noAlternatives)];
     return <Widget>[
+      Text(copy.alternatives, style: Theme.of(context).textTheme.titleSmall),
       for (final FoodSwapCandidate option in options.take(6))
         ListTile(
           key: Key('food_profile_alternative_${option.food.id}'),
@@ -315,7 +363,7 @@ class _PriceView extends StatelessWidget {
         else ...<Widget>[
           Text(copy.priceValue(value.priceEgp, value.unit),
               key: const Key('food_profile_price'),
-              style: Theme.of(context).textTheme.titleLarge),
+              style: Theme.of(context).textTheme.titleMedium),
           Text(
             value.isOwn
                 ? nutrition.yourPrice

@@ -120,11 +120,12 @@ void main() {
             find.byTooltip(copy.logMeal(copy.slot('breakfast'))),
             findsOneWidget,
           );
-          final Finder mealFoodCell = find.byKey(
-            const Key('planned_meals_food_meal_breakfast'),
+          // Log sits in the amount column, under the amount (Thomas, 2026-12-07).
+          final Finder mealNumbers = find.byKey(
+            const Key('planned_meals_numbers_meal_breakfast'),
           );
           expect(
-            tester.getRect(mealFoodCell).contains(tester.getCenter(logButton)),
+            tester.getRect(mealNumbers).contains(tester.getCenter(logButton)),
             isTrue,
           );
           await tester.tap(logButton);
@@ -242,8 +243,15 @@ void main() {
         expect(swapButton.hitTestable(), findsOneWidget);
         expect(tester.getRect(swapButton).width, greaterThanOrEqualTo(44));
         expect(tester.getRect(swapButton).height, greaterThanOrEqualTo(44));
+        // Swap sits under the amount, not in the food cell (Thomas, 2026-12-07).
         expect(
           tester.getRect(fixedFoodCell).contains(tester.getCenter(swapButton)),
+          isFalse,
+        );
+        expect(
+          tester
+              .getRect(find.byKey(const Key('planned_meals_numbers_food_breakfast_0')))
+              .contains(tester.getCenter(swapButton)),
           isTrue,
         );
         expect(find.byTooltip(FoodSwapCopy(language).swap), findsOneWidget);
@@ -314,7 +322,7 @@ void main() {
         expect(tester.getRect(requestButton).height, greaterThanOrEqualTo(44));
         expect(
           tester
-              .getRect(fixedFoodCell)
+              .getRect(find.byKey(const Key('planned_meals_numbers_food_breakfast_0')))
               .contains(tester.getCenter(requestButton)),
           isTrue,
         );
@@ -691,17 +699,19 @@ void main() {
         Navigator.of(tester.element(profileName)).pop();
         await tester.pumpAndSettle();
 
-        // The Log button keeps a clear gap from the meal name.
-        final Finder gap = find.byKey(const Key('meal_name_action_gap'));
-        expect(gap, findsOneWidget);
-        expect(tester.getSize(gap).width, greaterThanOrEqualTo(12));
-        final Rect gapRect = tester.getRect(gap);
+        // The Log button is in the amount column, clear of the meal name,
+        // which has the whole food column (Thomas, 2026-12-07).
+        final Rect nameCell = tester.getRect(
+          find.byKey(const Key('planned_meals_food_meal_breakfast')),
+        );
         final Rect log = tester.getRect(find.byKey(const Key('log_planned_breakfast')));
-        if (language == 'ar') {
-          expect(log.right, lessThanOrEqualTo(gapRect.left + 0.5));
-        } else {
-          expect(log.left, greaterThanOrEqualTo(gapRect.right - 0.5));
-        }
+        expect(nameCell.overlaps(log), isFalse);
+        expect(
+          tester
+              .getRect(find.byKey(const Key('planned_meals_numbers_meal_breakfast')))
+              .contains(log.center),
+          isTrue,
+        );
         expect(tester.takeException(), isNull);
       },
     );

@@ -168,12 +168,19 @@ void main() {
           find.descendant(of: table, matching: find.text(copy.protein)));
       expect(proteinLabel.maxLines, 1);
 
+      // Tabs: Nutrition first; portions and alternatives one tap away
+      // (Thomas, 2026-12-07).
+      expect(find.byKey(const Key('food_profile_tab_nutrition')), findsOneWidget);
+      expect(find.text('cup'), findsNothing);
+
       // 3. Usual portions.
-      expect(find.text(copy.portions), findsOneWidget);
+      await tester.tap(find.byKey(const Key('food_profile_tab_portions')));
+      await tester.pumpAndSettle();
       expect(find.text('cup'), findsOneWidget);
       expect(find.text(copy.gramsValue(50)), findsOneWidget);
+      expect(find.byKey(const Key('food_profile_nutrition')), findsNothing);
 
-      // 4. The MAYOS price with its date and source.
+      // 4. The MAYOS price with its date and source, in the header on every tab.
       expect(tester.widget<Text>(find.byKey(const Key('food_profile_price'))).data,
           copy.priceValue(85, 'kg'));
       expect(tester.widget<Text>(find.byKey(const Key('food_profile_price_label'))).data,
@@ -183,6 +190,8 @@ void main() {
       expect(find.byKey(const Key('food_profile_set_price')), findsOneWidget);
 
       // 8. Alternatives from the plan, with macros and price.
+      await tester.tap(find.byKey(const Key('food_profile_tab_alternatives')));
+      await tester.pumpAndSettle();
       expect(find.text(copy.alternatives), findsOneWidget);
       final Finder egg = find.byKey(const Key('food_profile_alternative_eggs'));
       expect(find.descendant(of: egg, matching: find.text(ar ? 'بيض' : 'Eggs')), findsOneWidget);
@@ -213,6 +222,7 @@ void main() {
 
       expect(find.byKey(const Key('food_profile_swap')), findsNothing);
       expect(find.text(copy.alternatives), findsNothing);
+      expect(find.byKey(const Key('food_profile_tab_alternatives')), findsNothing);
       // No planned portion: only the per-100 g column.
       expect(find.text(copy.yourPortion(150)), findsNothing);
       expect(tester.widget<Text>(find.byKey(const Key('food_profile_no_price'))).data,
@@ -248,6 +258,7 @@ void main() {
     expect(find.byKey(const Key('food_profile_name')), findsOneWidget);
     expect(find.byKey(const Key('food_profile_swap')), findsNothing);
     expect(find.text(const FoodProfileCopy('en').alternatives), findsNothing);
+    expect(find.byKey(const Key('food_profile_tab_alternatives')), findsNothing);
     expect(PlannedMealsCopy('en').partLabel('protein'), 'Protein');
   });
 }
