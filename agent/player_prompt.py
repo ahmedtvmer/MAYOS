@@ -353,9 +353,7 @@ def _history_tail(state: dict[str, Any]) -> list[BaseMessage]:
         ):
             text = text[:settings.assistant_reply_max_chars]
         if role != "assistant" and _earlier_photo_count(message):
-            text = f"{text}
-
-{EARLIER_PHOTO_NOTE}"
+            text = f"{text}\n\n{EARLIER_PHOTO_NOTE}"
         tail.append(AIMessage(content=text) if role == "assistant" else HumanMessage(content=text))
     return tail
 
