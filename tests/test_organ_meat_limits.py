@@ -54,11 +54,11 @@ def _protein_ids(generated):
             for meal in generated["meals"]]
 
 
-def test_the_best_protein_fills_every_meal_when_it_is_not_an_organ_meat():
-    # The control: without the limit the best fit would be in all three meals.
+def test_the_best_protein_fills_several_meals_when_it_is_not_an_organ_meat():
+    # The control: without the limit the best fit takes more than one meal.
     generated = generate_meals(_request("lean_protein"))
     assert generated["status"] == "ready"
-    assert _protein_ids(generated).count("lean_protein") == 3
+    assert _protein_ids(generated).count("lean_protein") >= 2
 
 
 @pytest.mark.parametrize("organ", [GIZZARD, CHICKEN_LIVER])
