@@ -1051,10 +1051,12 @@ class _LateTokenReadFailure extends InMemoryTokenStore {
   final Completer<String?> delayedRead = Completer<String?>();
   int _reads = 0;
 
+  // Startup reads the token for the saved session (#998), then for the
+  // service check; the delayed read is the first one after those.
   @override
   Future<String?> read() {
     _reads++;
-    if (_reads == 2) return delayedRead.future;
+    if (_reads == 3) return delayedRead.future;
     return super.read();
   }
 }

@@ -272,6 +272,16 @@ class LedgerChatMixin:
     def clear_pending_nutrition_rebuild(self) -> None:
         self._clear_pending_rebuild("nutrition_rebuild")
 
+    def set_pending_nutrition_budget(self, budget: dict[str, Any], offer_text: str) -> None:
+        """Chat showed the cheaper-plan offer and waits for yes or no (#978)."""
+        self._set_pending_rebuild("nutrition_budget", budget, offer_text)
+
+    def get_pending_nutrition_budget(self) -> dict[str, Any] | None:
+        return self._get_pending_rebuild("nutrition_budget")
+
+    def clear_pending_nutrition_budget(self) -> None:
+        self._clear_pending_rebuild("nutrition_budget")
+
     def set_pending_chat_change(self, change: dict[str, Any], offer_text: str) -> None:
         """Chat offered a Program change and waits for a one-word yes or no (#933)."""
         self._set_pending_rebuild("chat_change", change, offer_text)
@@ -285,7 +295,8 @@ class LedgerChatMixin:
     def get_pending_goal_weak_point_suggestion(self) -> dict[str, Any] | None:
         row = self.conn.execute(
             "SELECT muscles_json, offer_id, kind, offer_text, created_at "
-            "FROM assistant_goal_weak_point_pending WHERE id = 1 AND kind NOT IN ('swap_question', 'program_rebuild', 'nutrition_rebuild')"
+            "FROM assistant_goal_weak_point_pending WHERE id = 1 AND kind NOT IN "
+            "('swap_question', 'program_rebuild', 'nutrition_rebuild', 'nutrition_budget')"
         ).fetchone()
         if row is None:
             return None
@@ -566,6 +577,7 @@ class LedgerChatMixin:
         content: str,
         *,
         feedback_metadata: dict[str, Any] | None = None,
+        photo_count: int = 0,
     ) -> str:
         msg_id = str(uuid.uuid4())
         created_at = datetime.now(UTC).isoformat()
@@ -573,13 +585,14 @@ class LedgerChatMixin:
             self.conn.execute(
                 "INSERT INTO chat_history "
                 "(id, role, content, created_at, reply_language, assistant_route, assistant_model, "
-                "assistant_prompt_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "assistant_prompt_version, photo_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     msg_id, role, content, created_at,
                     (feedback_metadata or {}).get("language"),
                     (feedback_metadata or {}).get("route"),
                     (feedback_metadata or {}).get("model"),
                     (feedback_metadata or {}).get("prompt_version"),
+                    max(int(photo_count or 0), 0),
                 ),
             )
             search_text = _chat_search_text(role, content)
@@ -596,14 +609,28 @@ class LedgerChatMixin:
         if limit:
             cursor.execute(
                 "SELECT id, role, content, created_at, reply_language, assistant_route, assistant_model, "
-                "assistant_prompt_version FROM chat_history ORDER BY created_at DESC LIMIT ?", (limit,)
+                "assistant_prompt_version, photo_count FROM chat_history ORDER BY created_at DESC LIMIT ?",
+                (limit,),
             )
             return [dict(r) for r in reversed(cursor.fetchall())]
         cursor.execute(
             "SELECT id, role, content, created_at, reply_language, assistant_route, assistant_model, "
-            "assistant_prompt_version FROM chat_history ORDER BY created_at ASC"
+            "assistant_prompt_version, photo_count FROM chat_history ORDER BY created_at ASC"
         )
         return [dict(r) for r in cursor.fetchall()]
+
+    def user_photo_messages(self) -> list[dict[str, Any]]:
+        """User messages that carried photos: created_at plus the count only (#901).
+
+        Feeds the daily photo cap; the photos themselves were never stored.
+        """
+        rows = self.conn.execute(
+            "SELECT created_at, photo_count FROM chat_history "
+            "WHERE role = 'user' AND photo_count > 0 ORDER BY created_at ASC"
+        ).fetchall()
+        return [
+            {"created_at": str(row[0]), "photo_count": int(row[1] or 0)} for row in rows
+        ]
 
     def search_chat_history(
         self,

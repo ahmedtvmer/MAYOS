@@ -611,6 +611,102 @@ void main() {
     });
   }
 
+  for (final String language in <String>['en', 'ar']) {
+    testWidgets(
+      '$language part tags stay on one line, a tap shows the full name, Log sits clear of the meal name',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(360, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        const String longEn =
+            'Chicken breast, skinless, roasted with lemon, garlic and Egyptian spices';
+        const String longAr = 'صدور فراخ مشوية من غير جلد بالليمون والتوم والبهارات المصري';
+        final FakeMayosApi fake = _fake();
+        final Map<String, dynamic> meal = fake.generatedMeals.single;
+        final Map<String, dynamic> food =
+            (meal['foods'] as List<Map<String, dynamic>>).single;
+        fake.plannedMealsState = <String, dynamic>{
+          ...fake.plannedMealsState,
+          'status': 'ready',
+          'meals': <Map<String, dynamic>>[
+            <String, dynamic>{
+              ...meal,
+              'foods': <Map<String, dynamic>>[
+                <String, dynamic>{...food, 'name': longEn, 'arabic_name': longAr},
+              ],
+            },
+          ],
+        };
+        await tester.pumpWidget(
+          _app(
+            fake,
+            language,
+            Brightness.light,
+            Directionality(
+              textDirection: language == 'ar' ? TextDirection.rtl : TextDirection.ltr,
+              child: SingleChildScrollView(child: TodayMeals(onLogged: () {})),
+            ),
+            textScaler: TextScaler.linear(1.5),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // The part tag is one line, however narrow the food cell is.
+        final Finder tagText = find.descendant(
+          of: find.byKey(const Key('meal_part_protein')),
+          matching: find.byType(Text),
+        );
+        final Text tag = tester.widget<Text>(tagText);
+        expect(tag.maxLines, 1);
+        expect(tag.softWrap, isFalse);
+        final TextPainter oneLine = TextPainter(
+          text: TextSpan(
+            text: tag.data,
+            style: DefaultTextStyle.of(tester.element(tagText)).style.merge(tag.style),
+          ),
+          textDirection: TextDirection.ltr,
+          textScaler: MediaQuery.textScalerOf(tester.element(tagText)),
+          maxLines: 1,
+        )..layout();
+        expect(tester.getSize(tagText).height, closeTo(oneLine.height, 0.5));
+        oneLine.dispose();
+
+        // A tap on the food name opens its profile, which shows the whole
+        // name on whole words (#999 replaces #997's tooltip).
+        final String full = language == 'ar' ? longAr : longEn;
+        expect(find.text(full), findsOneWidget);
+        fake.foodProfiles['areesh'] = <String, dynamic>{
+          'food': <String, dynamic>{
+            'id': 'areesh', 'name': longEn, 'arabic_name': longAr, 'reviewed': true,
+            'nutrients': <String, dynamic>{'energy_kcal': 120, 'protein_g': 30, 'carbohydrate_g': 0, 'fat_g': 0},
+          },
+          'parts': <String>['protein'], 'allergens': <String>[], 'portions': <dynamic>[], 'price': null,
+        };
+        await tester.tap(find.byKey(const Key('food_name_breakfast_areesh')));
+        await tester.pumpAndSettle();
+        expect(fake.foodProfileRequests, <String>['areesh']);
+        final Finder profileName = find.byKey(const Key('food_profile_name'));
+        expect(tester.widget<Text>(profileName).data, full);
+        Navigator.of(tester.element(profileName)).pop();
+        await tester.pumpAndSettle();
+
+        // The Log button keeps a clear gap from the meal name.
+        final Finder gap = find.byKey(const Key('meal_name_action_gap'));
+        expect(gap, findsOneWidget);
+        expect(tester.getSize(gap).width, greaterThanOrEqualTo(12));
+        final Rect gapRect = tester.getRect(gap);
+        final Rect log = tester.getRect(find.byKey(const Key('log_planned_breakfast')));
+        if (language == 'ar') {
+          expect(log.right, lessThanOrEqualTo(gapRect.left + 0.5));
+        } else {
+          expect(log.left, greaterThanOrEqualTo(gapRect.right - 0.5));
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets(
     'food rows sit indented, numbers are labelled and a logged meal is muted (#753)',
     (WidgetTester tester) async {

@@ -15,6 +15,7 @@ from database.migration_manager import CHAT_HISTORY_FTS_DDL, CHAT_HISTORY_LEDGER
 from database.migration_manager import (
     ASSISTANT_GOAL_WEAK_POINT_PENDING_DDL,
     ASSISTANT_PREFERENCES_DDL,
+    BODY_COMPOSITION_DDL,
     PLAYER_FACTS_DDL,
     PROGRAM_DESIGN_OFFER_DDL,
     SUPPLEMENTS_DDL,
@@ -24,6 +25,7 @@ from database.migration_manager import VOLUME_REVIEWS_DDL
 from database.migration_manager import EQUIPMENT_ACCESS_DDL
 from database.migration_manager import CHECKPOINT_REVIEWS_DDL
 from database.ledger.nutrition_drafts import NUTRITION_DRAFTS_DDL
+from database.ledger.food_prices import FOOD_PRICE_OVERRIDES_DDL
 from database.ledger.nutrition import (
     NUTRITION_MEAL_GENERATION_CACHE_DDL,
     NUTRITION_MEAL_PREFERENCE_DDL,
@@ -468,6 +470,8 @@ class SchemaMixin:
                 *PREFERRED_NAME_HISTORY_DDL,
                 *PLAYER_FACTS_DDL,
                 *SUPPLEMENTS_DDL,
+                *BODY_COMPOSITION_DDL,
+                *FOOD_PRICE_OVERRIDES_DDL,
             )
         ))
         ensure_revision_schema(

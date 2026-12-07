@@ -105,6 +105,7 @@ from agent.player_tools import (
     run_player_tool_calls,
 )
 from agent.context_router import RoutedContext, route_player_context
+from agent.photo_proposals import build_photo_proposal_tools
 from agent.swap_question import match_swap_answer
 from agent.telemetry_reconciler import (
     clean_movement_stem,
@@ -134,6 +135,7 @@ from utils.text_scrubber import (
     PIPELINE_ERROR_RESPONSE,
     PIPELINE_ERROR_RESPONSE_AR,
     finalize_coach_output,
+    looks_like_reasoning_leak,
     pipeline_error_response,
 )
 
@@ -235,6 +237,7 @@ IntentType = Literal[
     "coach_controlled",
     "change_help",
     "nutrition_rebuild",
+    "nutrition_budget",
 ]
 
 # Tier-0a: unconditional acute-trauma signals (fail-closed; no fatigue bypass).
@@ -395,7 +398,16 @@ ARABIC_SWAP_LEAD_IN = r"(?:(?:تمام|ماشي|اوكي|أوكي|طيب|خلا�
 RE_ARABIC_SWAP_REQUEST = re.compile(
     r"(?:^|[.!?؟;؛]\s*)" + ARABIC_SWAP_LEAD_IN + r"(?:من فضلك\s+|لو سمحت\s+)?"
     r"(?:(?:عايز|عاوز|عايزة|عاوزة|محتاج|محتاجة)\s+)?"
-    rf"{ARABIC_SWAP_VERBS}(?:\s+لي)?(?:\s|$)"
+    rf"{ARABIC_SWAP_VERBS}(?:\s*لي)?(?:\s|$)"
+)
+#: «شيل X وحط Y» / «عايز اشيل X واحط Y»: remove X and put Y is a swap (#900).
+RE_ARABIC_REMOVE_AND_PUT = re.compile(
+    r"(?<![؀-ۿ])[اأ]?شيل(?:لي)?\s+\S.*?\s+و\s*[اأ]?حط(?:لي)?\s+\S"
+)
+#: «لات بول داون يبقى بول اب»: X becomes Y is a swap when the classifier sees
+#: one; the usual checks still need X on the program and Y in the library (#900).
+RE_ARABIC_BECOMES = re.compile(
+    r"^\s*\S.*?\s+(?:[يت]بق[ىي]|خليه|خليها)\s+\S"
 )
 RE_ARABIC_NAMED_SWAP = re.compile(
     r"^\s*" + ARABIC_SWAP_LEAD_IN + r"(?:(?:من\s+فضلك|لو\s+سمحت)\s+)?"
@@ -559,6 +571,46 @@ def _swap_source_is_on_program(
     return _resolve_arabic_source(program, source_name) is not None
 
 
+def _singular_exercise_words(name: str) -> str:
+    """"crunches" → "crunch", "planks" → "plank": plural words of a swap name (#900)."""
+    def singular(word: str) -> str:
+        lowered = word.casefold()
+        if len(lowered) > 4 and lowered.endswith(("ches", "shes", "sses", "xes")):
+            return word[:-2]
+        if len(lowered) > 3 and lowered.endswith("s") and not lowered.endswith(("ss", "us", "is")):
+            return word[:-1]
+        return word
+
+    return re.sub(r"[A-Za-z]+", lambda match: singular(match.group(0)), name)
+
+
+def _singular_swap_names(
+    source_name: str, target_name: str, routing_context: _SwapRoutingContext
+) -> tuple[str, str]:
+    """Plural swap names fall back to their singular form when only that one
+    places the source on the program or finds the target in the library:
+    "swap crunches for planks" asked the model instead of «which plank?» (#900)."""
+    singular_source = _singular_exercise_words(source_name)
+    if (
+        singular_source != source_name
+        and not _swap_source_is_on_program(source_name, routing_context)
+        and _swap_source_is_on_program(singular_source, routing_context)
+    ):
+        source_name = singular_source
+    singular_target = _singular_exercise_words(target_name)
+    if (
+        singular_target != target_name
+        and _resolved_catalog_target(target_name, routing_context) is None
+        and not _whole_word_catalog_hits(target_name, routing_context.store)
+        and (
+            _resolved_catalog_target(singular_target, routing_context) is not None
+            or _whole_word_catalog_hits(singular_target, routing_context.store)
+        )
+    ):
+        target_name = singular_target
+    return source_name, target_name
+
+
 def _catalog_candidate_matches_target_words(
     target_words: set[str], candidate: dict[str, Any]
 ) -> bool:
@@ -669,8 +721,43 @@ ARABIC_FREQUENCY_WORDS = {
     "سبعة": 7,
     "سبع": 7,
 }
+# #900: "don't change anything, just tell me ..." asks for information; the
+# change verb in it is negated, so it never routes to a change, a library
+# search or workout history.
+RE_NEGATED_CHANGE = re.compile(
+    r"\b(?:don'?t|dont|do\s+not|without)\s+(?:chang(?:e|ing)|touch(?:ing)?|edit(?:ing)?|swap(?:ping)?|modify(?:ing)?)\b"
+    r"|(?<![؀-ۿ])(?:ما\s*|م)ت?غيّ?رش(?![؀-ۿ])"
+    r"|من\s+غير\s+ما\s+ت?غيّ?ر",
+    re.IGNORECASE,
+)
+
+
+#: A mid-sentence Arabic swap command, «… بس بدل X بـ Y» (#900). The verb must
+#: start a word, so the negated «ما تغيرش» never counts as one.
+RE_ARABIC_SWAP_COMMAND_ANYWHERE = re.compile(
+    rf"(?<![؀-ۿ]){ARABIC_SWAP_VERBS}(?:\s+لي)?\s+\S.*?(?<![؀-ۿ])ب"
+)
+
+
+def _is_hands_off_request(query: str) -> bool:
+    """A negated change with no swap command in the same message (#900)."""
+    return bool(
+        RE_NEGATED_CHANGE.search(query)
+        and not RE_EXPLICIT_SWAP.search(query)
+        and not RE_ARABIC_SWAP_REQUEST.search(query)
+        and not RE_ARABIC_SWAP_COMMAND_ANYWHERE.search(query)
+    )
+
+
 RE_SINGLE_SWAP = re.compile(
     r"(?:(?:i\s+(?:just\s+)?want|show\s+me|give\s+me)\s+)?\b(?:swap|replace|substitute|alternatives?\s+(?:for|to)|switch(?:\s+out)?)\b\s+(?P<source>[a-zA-Z0-9\s\(\)\-\_]+)",
+    re.IGNORECASE,
+)
+#: "lat pulldown to pull ups": a verbless X to Y is a swap request too (#900).
+#: The router only takes it when the source is on the program and the target
+#: resolves in the library, so ordinary sentences keep their advice route.
+RE_VERBLESS_TO_SWAP = re.compile(
+    r"^(?P<source>[a-zA-Z][a-zA-Z0-9\s\(\)\.\'/-]{1,60}?)\s+\bto\b\s+(?P<target>[a-zA-Z].{0,80})$",
     re.IGNORECASE,
 )
 RE_PROGRAM_MUTATION = re.compile(
@@ -804,8 +891,9 @@ ARABIC_ROUTER_PROMPT = (
     "For a whole-session summary, set history_whole_session=true. The server validates "
     "these proposals against the player's Training program and Exercise library. Use "
     "exercise_substitution only when the player explicitly asks to replace or swap an "
-    "exercise and names the replacement, such as بدّل/غيّر/استبدل X بـ Y or "
-    "'swap X for Y'. Asking for a suggestion, an alternative, advice, or what to do "
+    "exercise and names the replacement, such as بدّل/غيّر/استبدل X بـ Y, "
+    "شيل X وحط Y (remove X and put Y), X يبقى Y (X becomes Y), or 'swap X for Y'. A question about what a "
+    "program day contains, such as يوم البوش فيه إيه, is coaching_qa, not exercise_history.Asking for a suggestion, an alternative, advice, or what to do "
     "instead (including اقترح, بديل, إيه البديل, 'suggest', 'alternative', and "
     "'what can I do instead') is coaching_qa, even when an exercise feels uncomfortable. "
     "Never invent a replacement the player did not name. Use composite_intent when the "
@@ -814,7 +902,7 @@ ARABIC_ROUTER_PROMPT = (
     "exercise names below. Return target_exercise as an English Exercise library-style "
     "exercise name, translating Arabic gym terms instead of copying them. Examples: "
     "بنش means Bench Press, دامبل means Dumbbell, بار means Barbell, ضغط مائل means "
-    "Incline Bench Press, ليج برس means Leg Press, سكوات means Squat, and رفرفة means "
+    "Incline Bench Press, ليج برس and ضغط الساق mean Leg Press, تمديد الساق means Leg Extension,سكوات means Squat, and رفرفة means "
     "Fly or Raise. When the player names only equipment or a variant for the same "
     "movement, apply it to the source movement: بالدامبل with Bench Press means "
     "Dumbbell Bench Press; بالبار means Barbell; على السميث means Smith Machine. "
@@ -1349,6 +1437,17 @@ def _authorized_action(query: str, intent: str) -> bool:
     return bool(RE_EXPLICIT_SWAP.match(command) or RE_SINGLE_SWAP.match(command)) and not bool(RE_PROGRAM_MUTATION.match(command))
 
 
+def _is_chat_program_set_change(clause: str) -> bool:
+    """#900: an absolute or relative set-count change on one exercise.
+
+    Reuses the planning parser so routing and planning never diverge; it runs
+    before any model classifier and excludes questions and past-tense history.
+    """
+    from service.chat_program_edit import parse_set_change_request
+
+    return parse_set_change_request(clause) is not None
+
+
 def _classify_single_clause(
     clause: str,
     telemetry: str = "",
@@ -1398,6 +1497,10 @@ def _classify_single_clause(
     ):
         return {"intent": "program_edit", "intent_metadata": {"raw_query": c}, "query": c}
 
+    # A set-count change on one exercise is a program edit, parsed in code (#900).
+    if _is_chat_program_set_change(c):
+        return {"intent": "program_edit", "intent_metadata": {"raw_query": c}, "query": c}
+
     choice = _deload_choice(c)
     if choice:
         return {"intent": "deload_choice", "intent_metadata": {"choice": choice}, "query": c}
@@ -1423,6 +1526,7 @@ def _classify_single_clause(
         if src.lower() not in ["split", "routine", "program", "schedule"] and not RE_FREQ_DIGIT.search(tgt):
             resolved_target = None
             if routing_context is not None and routing_context.store is not None:
+                src, tgt = _singular_swap_names(src, tgt, routing_context)
                 resolved_target = _resolved_catalog_target(tgt, routing_context)
                 if (
                     resolved_target is None
@@ -1450,6 +1554,60 @@ def _classify_single_clause(
                 },
                 "query": c,
             }
+
+    verbless_match = RE_VERBLESS_TO_SWAP.match(command)
+    if (
+        verbless_match is not None
+        and routing_context is not None
+        and routing_context.store is not None
+    ):
+        verbless = verbless_match.groupdict()
+        v_src = verbless["source"].strip()
+        v_tgt, target_day = _swap_target_and_day(verbless["target"], routing_context.program)
+        if (
+            v_src.lower() not in ["split", "routine", "program", "schedule"]
+            and not RE_FREQ_DIGIT.search(v_tgt)
+            and _swap_source_is_on_program(v_src, routing_context)
+        ):
+            # #900: "lat pulldown to pull ups" is a swap; the source must be on
+            # the program and the target must name a library exercise, so plain
+            # sentences ("turn to failure") keep their advice route.
+            resolved_target = _resolved_catalog_target(v_tgt, routing_context)
+            if resolved_target is None and _whole_word_catalog_hits(v_tgt, routing_context.store):
+                resolved_target = v_tgt
+            if resolved_target is not None:
+                authorization = f"swap {v_src} for {resolved_target}"
+                if _unique_catalog_exercise_id(v_tgt, routing_context.store) is not None:
+                    # One exact library row: the swap runs like any explicit one.
+                    return {
+                        "intent": "exercise_substitution",
+                        "intent_metadata": {
+                            "mode": "direct_swap",
+                            "source_exercise": v_src,
+                            "target_exercise": resolved_target,
+                            "authorization_query": authorization,
+                            **({"target_day": target_day} if target_day else {}),
+                        },
+                        "query": c,
+                    }
+                # A family name ("pull ups") picks no row on its own: the node
+                # offers the change and nothing applies before yes (#933).
+                resolved_source = _resolve_arabic_source(routing_context.program, v_src)
+                source_name = (
+                    resolved_source[1].exercise_name if resolved_source is not None else v_src
+                )
+                return {
+                    "intent": "exercise_substitution",
+                    "intent_metadata": {
+                        "mode": "verbless_offer",
+                        "verbless_offer": {
+                            "source_exercise": source_name,
+                            "target_exercise": resolved_target,
+                        },
+                        "authorization_query": authorization,
+                    },
+                    "query": c,
+                }
 
     single_match = RE_SINGLE_SWAP.match(command)
     if single_match:
@@ -1676,6 +1834,48 @@ _RE_WANTED_SPLIT_REQUEST = re.compile(
     r"(?:(?:[a-z][a-z\s/×x-]{0,30})?split(?!\s+squat)|\d+\s+days?)\b",
     re.IGNORECASE,
 )
+# #900: "i want full body 3 times a week" names a split and a weekly frequency
+# without the word "split". Both are required, so "i want a full body workout
+# today" stays a question. It only reaches the rebuild preview.
+# "make it 4 days": an imperative that only changes the weekly frequency (#900).
+# It names no split, so it only reaches the rebuild preview and keeps the split
+# choice to the generator.
+_RE_IMPERATIVE_FREQUENCY = re.compile(
+    r"\b(?:make|turn|switch|set|change|do|put)\s+it\s+(?:into\s+|to\s+)?"
+    r"(?:(?:\d+|one|two|three|four|five|six)\s*[-\s]?days?\b"
+    r"|(?:\d+|one|two|three|four|five|six)\s*(?:x|times?)\s*(?:a|per|every)\s+week\b)",
+    re.IGNORECASE,
+)
+_RE_WANTS = re.compile(
+    r"\b(?:i\s+(?:want|need|would\s+like|wanna)|i'?d\s+like|give\s+me|let'?s\s+do|switch\s+me\s+to|put\s+me\s+on)\b",
+    re.IGNORECASE,
+)
+_RE_NAMED_SPLIT = re.compile(
+    r"\b(?:full[\s-]?body|upper[\s/-]*(?:and\s+)?lower|ppl|push[\s/-]*pull[\s/-]*legs?|bro\s+split|arnold)\b",
+    re.IGNORECASE,
+)
+_RE_WEEKLY_TIMES = re.compile(
+    r"\b(\d+|one|two|three|four|five|six)\s*(?:x|times?)\s*(?:a|per|every)\s+week\b", re.IGNORECASE,
+)
+_WEEKLY_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+
+
+def _weekly_times(query: str) -> int | None:
+    match = _RE_WEEKLY_TIMES.search(query)
+    if match is None:
+        return None
+    value = match.group(1).lower()
+    return int(value) if value.isdigit() else _WEEKLY_WORDS[value]
+
+
+def _wanted_named_split_with_frequency(query: str) -> bool:
+    return bool(
+        _RE_WANTS.search(query)
+        and _RE_NAMED_SPLIT.search(query)
+        and (_weekly_times(query) is not None or _extract_frequency(query) is not None)
+    )
+
+
 # A body-part day composition ("a chest and back day") names a structure.
 _MUSCLE_DAY_WORD = r"chest|back|shoulders?|arms?|legs?|push|pull|upper|lower|glutes?|quads?|core"
 _RE_BODY_DAY_STRUCTURE = re.compile(
@@ -1723,6 +1923,8 @@ def _is_program_change_request(query: str) -> bool:
         or RE_SINGLE_SWAP.search(query)
         or _RE_PROGRAM_DIRECTIVE_REQUEST.search(query)
         or _RE_WANTED_SPLIT_REQUEST.search(query)
+        or _wanted_named_split_with_frequency(query)
+        or _RE_IMPERATIVE_FREQUENCY.search(query)
     )
 
 
@@ -2180,6 +2382,12 @@ def _resolve_arabic_target_by_whole_words(
     is the target, two or three ask with the list, and none reports the target
     as missing."""
     compatible = _arabic_target_whole_word_matches(context, source_entry, name)
+    if compatible and not RE_ONE_SIDED.search(name):
+        # #900: the same one-sided rule as close-name matches.
+        two_sided = [match for match in compatible if not RE_ONE_SIDED.search(str(match.get("name") or ""))]
+        if not two_sided:
+            return _two_sided_target_resolution(context, source_entry, name)
+        compatible = two_sided
     compatible.sort(
         key=lambda match: _arabic_target_name_similarity(name, match), reverse=True
     )
@@ -2206,6 +2414,37 @@ def _target_has_latin_words(name: str) -> bool:
     return bool(re.search(r"[a-zA-Z]", name))
 
 
+#: One-sided variants. A swap never installs one unless the Player named it:
+#: "leg press" must not become Single-Leg Horizontal Leg Press (#900).
+RE_ONE_SIDED = re.compile(
+    r"\b(?:single|one|1)[\s-]*(?:leg|arm|hand)(?:ged|ed)?\b|\bunilateral\b",
+    re.IGNORECASE,
+)
+
+
+def _two_sided_target_resolution(
+    context: _ArabicSwapTargetContext, source_entry: dict[str, Any], name: str
+) -> _ArabicTargetResolution:
+    """Every match was one-sided: look up the movement's core words instead
+    ("Horizontal Leg Press (Machine)" → "Leg Press") and offer the two-sided
+    hits, so the Player picks; never install a variant they did not ask for."""
+    core_words = re.sub(r"\([^)]*\)", " ", name).split()[-2:]
+    hits = [
+        hit for hit in _whole_word_catalog_hits(" ".join(core_words), context.store)
+        if not RE_ONE_SIDED.search(str(hit.get("name") or ""))
+        and str(hit["id"]) != str(context.source.exercise_id)
+    ]
+    compatible = _compatible_arabic_targets(hits, source_entry)
+    if len(compatible) > 1:
+        return _ArabicTargetResolution(clarification_candidates=tuple(compatible[:3]))
+    if len(compatible) == 1:
+        target_id = str(compatible[0]["id"])
+        target = context.store.get_exercise_library_entry(target_id)
+        if target:
+            return _ArabicTargetResolution(target=(target_id, target))
+    return _ArabicTargetResolution()
+
+
 def _resolve_arabic_target_name(
     context: _ArabicSwapTargetContext, source_entry: dict[str, Any], name: str
 ) -> _ArabicTargetResolution | None:
@@ -2220,6 +2459,11 @@ def _resolve_arabic_target_name(
         # Every catalog hit was below the fuzzy threshold (or none existed);
         # whole words are the last deterministic chance before "not found".
         return _resolve_arabic_target_by_whole_words(context, source_entry, name)
+    if not RE_ONE_SIDED.search(name):
+        two_sided = [match for match in matches if not RE_ONE_SIDED.search(str(match.get("name") or ""))]
+        if not two_sided:
+            return _two_sided_target_resolution(context, source_entry, name)
+        matches = two_sided
     matches, clarify = _prefer_or_clarify_exact_arabic_targets(
         matches, exact_ids, context.program
     )
@@ -2322,6 +2566,12 @@ def _arabic_swap_source(
     if intent.target_day and day is None:
         return _SwapSourceResolution()
     source_name = expand_fitness_abbreviations(intent.source_exercise.strip())
+    if ARABIC_SCRIPT_RE.search(source_name):
+        # «الانكلاين» names the movement in Arabic; the source resolver matches
+        # English names, so the gym-term translation runs first (#900).
+        translated = _translate_arabic_exercise_name(source_name)
+        if translated:
+            source_name = translated
     match = _resolve_arabic_source(
         program, source_name, requested_day=day.day_name if day else None
     )
@@ -2403,7 +2653,30 @@ def _validated_arabic_swap(
     program: Any, store: Any, intent: ArabicIntentClassification
 ) -> dict[str, Any] | None:
     if not intent.target_exercise:
-        return None
+        # #900: a swap that names a source but no target asks in code: an
+        # ambiguous source asks which one (the answer resumes this swap,
+        # #858), a unique source asks for the target, and a source that is
+        # on no program day says so.
+        source_resolution = _arabic_swap_source(program, intent)
+        if source_resolution.source is not None:
+            source_day, source = source_resolution.source
+            return {
+                "clarification_kind": "target_missing",
+                "source_exercise": source.exercise_name,
+                "source_day": source_day.day_name,
+                "swap_question": _target_swap_question(
+                    source_day, source, source_resolution.all_occurrences
+                ),
+            }
+        clarification = source_resolution.clarification
+        if clarification and clarification.get("clarification_candidates"):
+            clarification["swap_question"] = {
+                "side": "source",
+                "route": "arabic",
+                "target_text": "",
+                "target_day": intent.target_day or None,
+            }
+        return clarification
     source_resolution = _arabic_swap_source(program, intent)
     if source_resolution.source is None:
         clarification = source_resolution.clarification
@@ -2575,6 +2848,10 @@ ARABIC_EXERCISE_TERM_TRANSLATIONS = {
     "انكلين": "incline",
     "رومانيان": "romanian",
     "بول داون": "pulldown",
+    # Seated-row / lat-pulldown spellings Players write in Arabic (#900).
+    "سيتد": "seated",
+    "رو": "row",
+    "لات": "lat",
 }
 _ARABIC_HISTORY_LETTERS = "\u0621-\u064a"
 # Same noun affixes the clinical guard matches: optional و/ف/ب/ال/لل prefixes
@@ -2752,6 +3029,8 @@ RE_ARABIC_HISTORY_EXERCISE_PATTERNS = (
     re.compile(
         r"(?<!\w)(?:في|على)\s+(?:ال)?"
         rf"(?P<exercise>(?:{'|'.join(re.escape(term) for term in sorted(ARABIC_EXERCISE_TERM_TRANSLATIONS, key=len, reverse=True))}))"
+        # A whole term only: «في روتيني» must not read as «رو» (row) (#900).
+        r"(?![\u0600-\u06ff])"
     ),
     # «لعبت بنش كام»
     re.compile(
@@ -3063,9 +3342,12 @@ def _arabic_swap_route(
 def _classify_arabic_swap(
     query: str, classification: ArabicIntentClassification, program: Any, store: Any
 ) -> dict[str, Any]:
+    normalized = RE_ARABIC_DIACRITICS.sub("", query)
     if not (
         RE_EXPLICIT_SWAP.search(query)
-        or RE_ARABIC_SWAP_REQUEST.search(RE_ARABIC_DIACRITICS.sub("", query))
+        or RE_ARABIC_SWAP_REQUEST.search(normalized)
+        or RE_ARABIC_REMOVE_AND_PUT.search(normalized)
+        or RE_ARABIC_BECOMES.search(normalized)
     ):
         return {"intent": "coaching_qa", "intent_metadata": {}}
     metadata = _validated_arabic_swap(program, store, classification) if store is not None else None
@@ -3138,6 +3420,11 @@ def arabic_swap_clarification_node(
         return _source_not_in_program_reply(state, metadata)
     if kind == "target_not_found":
         return _target_not_found_reply(state, metadata)
+    if kind == "target_missing":
+        # #900: the source is settled; the swap still needs its target.
+        source = str(metadata.get("source_exercise") or "").strip()
+        message = f"تمام. تبدّل «{source}» بإيه؟"
+        return _response(message)
     response = {
         "program_change": ARABIC_PROGRAM_CHANGE_CLARIFICATION_RESPONSE,
         "program_reference": ARABIC_ACTION_CLARIFICATION_RESPONSE,
@@ -4423,6 +4710,19 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         nutrition_answer = _pending_nutrition_rebuild_route(query, messages, ledger)
         if nutrition_answer is not None:
             return nutrition_answer
+        budget_answer = _pending_nutrition_budget_route(query, messages, ledger)
+        if budget_answer is not None:
+            return budget_answer
+
+    budget_request = _is_nutrition_budget_request(query)
+    if budget_request:
+        return {
+            "intent": "nutrition_budget",
+            "intent_metadata": {"weekly_budget": _budget_amount(query)},
+        }
+
+    if _is_nutrition_cost_question(query):
+        return {"intent": "nutrition_budget", "intent_metadata": {"cost_question": True}}
 
     if _is_nutrition_rebuild_request(query):
         return {"intent": "nutrition_rebuild", "intent_metadata": {}}
@@ -4630,6 +4930,9 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
     name_response = _name_response(state, _graph_context(config)[0])
     if name_response:
         return {"intent": "telemetry_intercept", "intent_metadata": {"response_content": name_response}, "preferred_name": state.get("preferred_name")}
+
+    if _is_hands_off_request(query):
+        return {"intent": "coaching_qa", "intent_metadata": {}, "active_intents": []}
 
     if arabic_dominant:
         deterministic = _classify_single_clause(
@@ -6243,9 +6546,11 @@ def _loose_program_change_route(query: str) -> dict[str, Any] | None:
         RE_PROGRAM_MUTATION.search(query)
         or _RE_PROGRAM_DIRECTIVE_REQUEST.search(query)
         or _RE_WANTED_SPLIT_REQUEST.search(query)
+        or _wanted_named_split_with_frequency(query)
+        or _RE_IMPERATIVE_FREQUENCY.search(query)
     ):
         return None
-    frequency = _extract_frequency(query)
+    frequency = _extract_frequency(query) or _weekly_times(query)
     if match_split_keyword(query) is None and frequency is None:
         return None
     return {
@@ -6462,6 +6767,38 @@ def _apply_validated_swap(
 def exercise_substitution_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     ledger, store = _graph_context(config)
     meta = state.get("intent_metadata", {})
+    offer = meta.get("verbless_offer")
+    if (
+        isinstance(offer, dict)
+        and callable(getattr(ledger, "set_pending_chat_change", None))
+    ):
+        # #900: a verbless swap ("lat pulldown to pull ups") whose target names a
+        # family, not one row, becomes the code-built change offer (#933): the
+        # offer stores the player's own command, and nothing applies before yes.
+        program = ledger.get_active_program()
+        language = resolve_reply_language(
+            _get_message_text(state["messages"][-1]) if state.get("messages") else "",
+            state.get("display_language", "en"),
+        )
+        if (
+            program is not None
+            and store is not None
+            and programs_service.player_controls_program(store, ledger, state.get("player_account_id"))
+        ):
+            source_name = str(offer.get("source_exercise") or "").strip()
+            target_name = str(offer.get("target_exercise") or "").strip()
+            offer_id = chat_change_offer.new_offer_id()
+            question = chat_change_offer.swap_offer_text(source_name, target_name, language, offer_id)
+            ledger.set_pending_chat_change({
+                "type": "command",
+                "offer_id": offer_id,
+                "command": f"swap {source_name} for {target_name}",
+                "program_version": program.version,
+                "language": language,
+            }, question)
+            return _response(question)
+        # No program or no player control: fall through to the normal flow,
+        # which answers with the coach-controlled refusal.
     if meta.get("arabic_data_validated") is True:
         return _apply_validated_swap(state, config, meta)
 
@@ -7513,6 +7850,403 @@ def nutrition_rebuild_node(state: AssistantState, config: dict[str, Any] | None 
     return _response(offer_text)
 
 
+# Nutrition budget: a cheaper plan with the same macros, computed by code (#978).
+# Deterministic like the rebuild: a budget request never reaches the model,
+# and nothing changes before the Player answers the offer.
+_RE_BUDGET_CHEAPER_EN = re.compile(
+    r"\b(?:make|do)\s+it\s+cheaper\b"
+    r"|\bcheapest\s+(?:plan|foods?|options?|version)\b"
+    r"|\bcheaper\s+(?:plan|foods?|food|groceries|grocery\s*list|menu|alternatives?|options?)\b"
+    r"|\b(?:plan|foods?|food|groceries|grocery\s*list|menu)\s+cheaper\b"
+    r"|\b(?:cut|reduce|lower|trim)\s+(?:my\s+|the\s+|our\s+)?(?:food\s+|grocery\s+)?"
+    r"(?:cost|costs|spending|bill|budget|expenses?)\b"
+    r"|\bspend\s+less\s+on\s+(?:food|groceries|my\s+plan|the\s+plan)\b"
+    r"|\bsave\s+(?:some\s+|more\s+)?(?:money|cash)\s+on\s+(?:food|groceries|my\s+plan|the\s+plan)\b",
+    re.IGNORECASE,
+)
+_RE_BUDGET_CHEAPER_FRANCO = re.compile(
+    r"\b(?:arkha[sp]|arkhes|awfr|afrly|wfr|wfry|khaliha\s+arkhas|nazzel\s+el\s+taklfa"
+    r"|ra[kx]h?a[sp](?:ha|li)?\s+el\s+(?:khot+a|plan|akl|akil))\b",
+    re.IGNORECASE,
+)
+#: Money words: «قلل/نزل/خفف» are a budget request only with one of these,
+#: because «خفف التمرين», «نزل الوزن» and «قلل الأكل» are other changes.
+_AR_BUDGET_MONEY = (
+    r"(?:ال)?(?:تكلفه|تكاليف|مصاريف|مصروف|فلوس|صرف|حساب|اسعار|سعر|فاتوره|ميزانيه)"
+)
+#: Food words that «رخص/وفر» can make cheaper.
+_AR_BUDGET_FOOD = r"(?:ال)?(?:اكل|اكلات|اكلاف|حوايج|خطه|جروسري|جروسريز|طلبات)"
+_RE_BUDGET_CHEAPER_AR = re.compile(
+    r"(?:^|\s)(?:ارخص|رخيصه|رخيص)(?:\s|$|[.!،,])"
+    r"|(?:^|\s)(?:رخص|رخصلي|رخصها|رخصهالي)(?:\s|$|[.!،,])"
+    r"|(?:^|\s)(?:وفر|وفرلي|نوفر|هوفر)\S{0,2}\s+(?:\S+\s+){0,2}(?:في\s+)?"
+    rf"(?:{_AR_BUDGET_MONEY}|{_AR_BUDGET_FOOD})(?:\s|$|[.!،,])"
+    r"|(?:^|\s)(?:قلل|قللي|قللل|نزل|نزلي|خفف|خففلي)\s+(?:\S+\s+){0,2}"
+    rf"{_AR_BUDGET_MONEY}(?:\s|$|[.!،,])"
+    r"|(?:ميزانيه|ميزانيتي)\s+(?:\S+\s+)?(?:ضيقه|محدوده|قليله|صغيره|علي\s+القد|ع\s+القد)"
+    r"|(?:علي|ع)\s+قد\s+(?:ميزانيتي|الميزانيه|ميزانيه|فلوسي|جيبي)"
+)
+_RE_BUDGET_AMOUNT = re.compile(
+    r"(?:ميزانيه|ميزانيتي|التكلفه|budget|spend(?:ing)?)[^\d]{0,15}(\d{2,6})"
+    r"|(\d{2,6})\s*(?:جنيه|egp|le\b|pounds?)",
+    re.IGNORECASE,
+)
+#: An amount alone («الفراخ ب 200 جنيه») is a price, not a budget: it routes
+#: only with a budget word or a period.
+_RE_BUDGET_AMOUNT_CONTEXT = re.compile(
+    r"ميزانيه|ميزانيتي|اسبوع|شهر|في\s+اليوم|يوميا|budget|spend|\bweek|weekly|\bmonth|per\s+day|a\s+day",
+    re.IGNORECASE,
+)
+#: Colloquial negation of the cheaper request («متخليهاش أرخص»), which the
+#: shared Nutrition block patterns miss because there is no space after مت.
+_RE_BUDGET_BLOCK_AR = re.compile(r"(?:^|\s)مت\w*ش(?:\s|$)")
+_RE_BUDGET_BLOCK_EN = re.compile(
+    r"\b(?:don'?t|do\s+not|never|no\s+need\s+to|not)\s+(?:\w+\s+){0,2}"
+    r"(?:make|do|need|want|cut|reduce|lower|trim|save|spend)\b"
+    r"|^\s*(?:how|what|why|when|which|is|are|does|do|did|was)\b",
+    re.IGNORECASE,
+)
+
+
+def _budget_amount(query: str) -> float | None:
+    """The weekly budget the Player named, in EGP; ``None`` when there is none."""
+    match = _RE_BUDGET_AMOUNT.search(_normalize_nutrition_query(query))
+    if match is None:
+        return None
+    digits = next(group for group in match.groups() if group).translate(ARABIC_DIGIT_TRANSLATION)
+    value = int(digits)
+    return float(value) if 50 <= value <= 500_000 else None
+
+
+def _is_nutrition_budget_request(query: str) -> bool:
+    """A cheaper-plan or budget request, in code (#978). Questions about cost,
+    negations and "may I" forms follow the rebuild request's rules."""
+    text = _normalize_nutrition_query(query)
+    if not text:
+        return False
+    asks = "?" in text or "؟" in text
+    cheaper = (
+        _RE_BUDGET_CHEAPER_EN.search(text)
+        or _RE_BUDGET_CHEAPER_FRANCO.search(text)
+        or _RE_BUDGET_CHEAPER_AR.search(text)
+    )
+    amount = _budget_amount(query)
+    if not cheaper and (amount is None or not _RE_BUDGET_AMOUNT_CONTEXT.search(text)):
+        return False
+    if _RE_BUDGET_BLOCK_EN.search(text) or _RE_NUTRITION_BLOCK_AR.search(text) \
+            or _RE_BUDGET_BLOCK_AR.search(text):
+        return False
+    return not asks or bool(_RE_EN_REQUEST_QUESTION.search(text) or _RE_AR_REQUEST_QUESTION.search(text))
+
+
+#: "What does my plan cost a week?" is answered by code from the plan's
+#: prices, never by the model, which has no prices (Thomas, 2026-12-07).
+_RE_COST_QUESTION_EN = re.compile(
+    r"\bhow\s+much\s+(?:does|will|would|do|is|are)\s+(?:my|this|the|our)\s+"
+    r"(?:nutrition\s+|meal\s+|food\s+|diet\s+)?(?:plan|food|meals|diet|groceries)\b"
+    r"(?:\s+\w+){0,2}\s+cost"
+    r"|\bhow\s+much\s+(?:will|would|do|am)\s+i\s+(?:spend|pay|be\s+spending|be\s+paying)\b"
+    r"(?:\s+\w+){0,3}\s+(?:food|groceries|plan|meals|week|weekly|month|diet)\b"
+    r"|\b(?:what(?:'s|\s+is|\s+does)?|whats)\s+(?:my|the|this)\s+(?:weekly\s+)?"
+    r"(?:food|grocery|meal|plan|diet|nutrition)\s+(?:plan\s+)?(?:cost|bill|budget|spend(?:ing)?)\b"
+    r"|\b(?:weekly|week'?s|monthly)\s+(?:food|grocery|meal|plan)\s+(?:cost|bill)\b",
+    re.IGNORECASE,
+)
+_RE_COST_QUESTION_FRANCO = re.compile(
+    r"\b(?:ha?2?sraf|asraf|basraf|hadfa3|adfa3|badfa3)\s+(?:\w+\s+){0,2}kam\b"
+    r"|\b(?:el\s*)?(?:akl|akel|khot+a|plan)\s+(?:\w+\s+){0,2}b\s?kam\b",
+    re.IGNORECASE,
+)
+#: Spending verbs with «كام», or «كام/بكام» with the plan, the food or a week.
+_RE_COST_QUESTION_AR = re.compile(
+    r"(?:^|\s)(?:ه|ها|ب|ا|هن|هت|هي)?(?:صرف|اصرف|دفع|ادفع|تكلف|اتكلف)\S{0,4}\s+(?:\S+\s+){0,2}(?:ب)?كام(?:\s|$|[؟?.!])"
+    r"|(?:^|\s)(?:تكلفه|تكاليف|مصاريف|مصروف)\s+(?:\S+\s+){0,3}(?:ب)?كام(?:\s|$|[؟?.!])"
+    r"|(?:^|\s)(?:ال)?(?:اكل|خطه|وجبات|اكلات)\s+(?:\S+\s+){0,3}(?:ب)?كام\s+(?:في|كل|ف)\s+(?:ال)?(?:اسبوع|شهر)"
+    r"|(?:^|\s)(?:ال)?(?:اكل|خطه|وجبات)\s+(?:\S+\s+){0,2}بكام(?:\s|$|[؟?.!])"
+    r"|(?:^|\s)(?:ب)?كام\s+(?:في|كل|ف)\s+(?:ال)?(?:اسبوع|شهر)\s+(?:علي|ع|في)\s+(?:ال)?(?:اكل|خطه)",
+)
+
+
+#: The plan or its food must be named or implied by a week; the gym, a
+#: membership or a supplement is a different cost.
+_RE_COST_FOOD_CONTEXT = re.compile(
+    r"اكل|خطه|وجبات|اسبوع|food|plan|meal|grocer|diet|week|akl|akel|khot+a|esbo|osbo",
+    re.IGNORECASE,
+)
+_RE_COST_OTHER_THING = re.compile(
+    r"جيم|اشتراك|مكمل|كرياتين|(?:^|\s)واي(?:\s|$)|gym|membership|supplement|creatine|whey|coach|كوتش",
+    re.IGNORECASE,
+)
+
+
+def _is_nutrition_cost_question(query: str) -> bool:
+    """A question about what the Nutrition plan costs (a week), in code."""
+    text = _normalize_nutrition_query(query)
+    if not text or not _RE_COST_FOOD_CONTEXT.search(text) or _RE_COST_OTHER_THING.search(text):
+        return False
+    return bool(
+        _RE_COST_QUESTION_EN.search(text)
+        or _RE_COST_QUESTION_FRANCO.search(text)
+        or _RE_COST_QUESTION_AR.search(text)
+    )
+
+
+def _pending_nutrition_budget_route(
+    query: str, messages: Sequence[BaseMessage], ledger: Any
+) -> dict[str, Any] | None:
+    pending = ledger.get_pending_nutrition_budget()
+    if pending is None:
+        return None
+    latest_assistant = next(
+        (_get_message_text(item) for item in reversed(messages[:-1]) if isinstance(item, AIMessage)), ""
+    )
+    answer = _program_rebuild_answer(query)
+    if answer is not None and latest_assistant.strip() == str(pending.get("offer_text") or "").strip():
+        if answer == "yes":
+            return {
+                "intent": "nutrition_budget",
+                "intent_metadata": {
+                    "confirmed": True,
+                    "plan_id": pending.get("plan_id"),
+                    "language": pending.get("language"),
+                    "weekly_budget": pending.get("weekly_budget"),
+                },
+            }
+        ledger.clear_pending_nutrition_budget()
+        return {"intent": "telemetry_intercept", "intent_metadata": {
+            "response_content": _NUTRITION_BUDGET_TEXT["cancelled"][_language_index(pending.get("language"))],
+        }}
+    ledger.clear_pending_nutrition_budget()
+    return None
+
+
+_NUTRITION_BUDGET_TEXT = {
+    "coach": (
+        "Your Coach controls your Nutrition plan, so I can't change it. Ask your Coach to change it.",
+        "الكوتش بتاعك هو اللي ماسك خطة الأكل، فمقدرش أغيّرها. اطلب منه يغيرها.",
+    ),
+    "no_plan": (
+        "You don't have a Nutrition plan yet. Set it up in Nutrition first.",
+        "لسه معندكش خطة أكل. جهّزها الأول من صفحة التغذية.",
+    ),
+    "meals": (
+        "Planned meals are off right now, so there's nothing to make cheaper. "
+        "Turn planned meals on in Nutrition first.",
+        "الوجبات المخططة مقفولة دلوقتي، فمفيش حاجة أقدر أرخصها. شغّلها الأول من صفحة التغذية.",
+    ),
+    "no_prices": (
+        "None of the foods in your plan has a price yet, so I can't compute a weekly cost. "
+        "Tap a food in Nutrition to set your own price.",
+        "لسه مفيش سعر لأي أكلة في خطتك، فمش هقدر أحسب تكلفة الأسبوع. "
+        "دوس على أي أكلة في صفحة التغذية وحط سعرها.",
+    ),
+    "unchanged": (
+        "With the prices I have, your plan is already the cheapest I can build "
+        "while keeping your calories and macros.",
+        "بالأسعار اللي عندي، خطتك أرخص حاجة أقدر أعملها مع الحفاظ على سعراتك وماكروزك.",
+    ),
+    "stale": (
+        "Your Nutrition plan changed after I showed that cheaper plan, so nothing changed. "
+        "Ask again to see a new one.",
+        "خطة الأكل اتغيرت بعد ما وريتك الخطة الأرخص، فمفيش حاجة اتغيرت. اطلبها تاني عشان أوريك واحدة جديدة.",
+    ),
+    "cancelled": (
+        "Okay, I cancelled the cheaper plan. Nothing changed.",
+        "تمام، ألغيت خطة الأكل الأرخص. مفيش حاجة اتغيرت.",
+    ),
+}
+
+_BUDGET_SLOT_NAMES = {
+    "en": {
+        "breakfast": "breakfast", "morning_snack": "the morning snack", "lunch": "lunch",
+        "afternoon_snack": "the afternoon snack", "dinner": "dinner",
+    },
+    "ar": {
+        "breakfast": "الفطار", "morning_snack": "سناك الصبح", "lunch": "الغدا",
+        "afternoon_snack": "سناك العصر", "dinner": "العشا",
+    },
+}
+_BUDGET_PART_NAMES = {
+    "en": {"protein": "protein", "carb": "carb", "vegetable_fat": "vegetable or fat"},
+    "ar": {"protein": "البروتين", "carb": "النشويات", "vegetable_fat": "الخضار أو الدهون"},
+}
+_BUDGET_DAY_NAMES = {
+    "en": {"training_day": "Training days", "rest_day": "Rest days"},
+    "ar": {"training_day": "أيام التمرين", "rest_day": "أيام الراحة"},
+}
+
+
+def _egp(value: Any) -> str:
+    return f"{round(float(value or 0)):,}"
+
+
+def _nutrition_budget_state_text(
+    state_name: str, language: str, result: dict[str, Any] | None = None
+) -> str:
+    if state_name == "no_plan":
+        return _NUTRITION_BUDGET_TEXT["no_plan"][_language_index(language)]
+    text = _NUTRITION_BUDGET_TEXT.get(
+        state_name, _NUTRITION_BUDGET_TEXT["unchanged"]
+    )[_language_index(language)]
+    # "Already the cheapest" always says what the plan costs, so a follow-up
+    # "how much a week?" never meets a different answer (Thomas, 2026-12-07).
+    if state_name == "unchanged" and result and result.get("weekly") is not None:
+        arabic = language == "ar"
+        cost = (
+            f"تكلفتها حوالي {_egp(result['weekly'])} جنيه في الأسبوع."
+            if arabic else f"It costs about {_egp(result['weekly'])} EGP a week."
+        )
+        text = " ".join(part for part in (text, cost, _unpriced_note(result.get("unpriced"), language)) if part)
+    return text
+
+
+def _unpriced_note(names: Any, language: str) -> str:
+    """Which plan foods have no price and so aren't in the weekly cost."""
+    names = [str(name) for name in names or [] if name]
+    if not names:
+        return ""
+    shown = "، ".join(names[:3]) if language == "ar" else ", ".join(names[:3])
+    more = len(names) - 3
+    if language == "ar":
+        rest = f" و{more} غيرهم" if more > 0 else ""
+        return f"مش محسوب فيها {shown}{rest}: لسه من غير سعر. دوس على الأكلة في صفحة التغذية وحط سعرها."
+    rest = f" and {more} more" if more > 0 else ""
+    return f"Not counted, because they have no price yet: {shown}{rest}. Tap a food in Nutrition to set its price."
+
+
+def _nutrition_weekly_cost_text(cost: dict[str, Any], language: str) -> str:
+    """What the Player's Nutrition plan costs a week, computed by code."""
+    if cost["state"] != "ready":
+        return _nutrition_budget_state_text(cost["state"], language)
+    arabic = language == "ar"
+    weekly = _egp(cost["weekly"])
+    day_costs = cost.get("day_costs") or {}
+    training_days, rest_days = cost.get("training_days", 0), cost.get("rest_days", 7)
+    split = ""
+    if training_days and rest_days and "training_day" in day_costs and "rest_day" in day_costs:
+        training = _egp(day_costs["training_day"]["cost"])
+        rest = _egp(day_costs["rest_day"]["cost"])
+        split = (
+            f": {training_days} أيام تمرين بـ {training} جنيه في اليوم و{rest_days} أيام راحة بـ {rest} جنيه في اليوم"
+            if arabic else
+            f": {training_days} training days at {training} EGP a day and {rest_days} rest days at {rest} EGP a day"
+        )
+    head = (
+        f"خطة أكلك بتتكلف حوالي {weekly} جنيه في الأسبوع{split}."
+        if arabic else f"Your Nutrition plan costs about {weekly} EGP a week{split}."
+    )
+    tail = "عايزها أرخص؟ قول «خلي الأكل أرخص»." if arabic else "Want it cheaper? Say: make it cheaper."
+    return " ".join(part for part in (head, _unpriced_note(cost.get("unpriced"), language), tail) if part)
+
+
+def _nutrition_budget_preview_text(preview: dict[str, Any], language: str) -> str:
+    arabic = language == "ar"
+    slots = _BUDGET_SLOT_NAMES["ar" if arabic else "en"]
+    parts = _BUDGET_PART_NAMES["ar" if arabic else "en"]
+    days = _BUDGET_DAY_NAMES["ar" if arabic else "en"]
+    lines = []
+    for swap in preview["swaps"]:
+        day = days.get(swap["day_type"], swap["day_type"])
+        slot = slots.get(swap["slot"], swap["slot"])
+        part = parts.get(swap["role"], swap["role"])
+        note = swap["price_note"] + (" (may be out of date)" if swap.get("stale") else "") \
+            if not arabic else \
+            swap["price_note"].replace("MAYOS list", "قايمة MAYOS") + \
+            (" (ممكن تكون قديمة)" if swap.get("stale") else "")
+        replaces = swap.get("replaces_name") or ""
+        if arabic:
+            lines.append(
+                f"• {day} — {slot} ({part}): بدّل «{replaces}» بـ «{swap['food_name']}» ({note})"
+            )
+        else:
+            lines.append(
+                f"- {day}, {slot} ({part}): {replaces} → {swap['food_name']} ({note})"
+            )
+    body = "\n".join(lines)
+    before, after = _egp(preview["before"]["weekly"]), _egp(preview["after"]["weekly"])
+    saving = _egp(preview["saving"])
+    if arabic:
+        text = (
+            f"دي الخطة الأرخص — نفس السعرات والماكروز ضمن نفس النطاق:\n{body}\n\n"
+            f"تكلفة الأكل في الأسبوع: من {before} لـ {after} جنيه (توفر {saving} جنيه في الأسبوع)."
+        )
+        confirm = "رد بـ «أيوه» عشان أطبّقها، أو «لا» عشان ألغيها."
+    else:
+        text = (
+            "Here's the cheaper plan — same calories and macros within the same tolerances:\n"
+            f"{body}\n\n"
+            f"Weekly food cost: {before} → {after} EGP (you save {saving} EGP a week)."
+        )
+        confirm = "Reply yes to apply it, or no to cancel."
+    notes = []
+    if preview.get("budget") is not None:
+        over = preview.get("budget_note")
+        if isinstance(over, (int, float)) and over > 0:
+            notes.append(
+                f"لازمها أرخص من كده — أقرب حاجة أقدر أعملها لسه فاضلة {over:.0f} جنيه على ميزانيتك."
+                if arabic else
+                f"It's still {over:.0f} EGP over your {preview['budget']:.0f} EGP budget — "
+                "that's the closest your macros allow."
+            )
+        else:
+            notes.append(
+                "دي جوه ميزانيتك." if arabic else f"It's within your {preview['budget']:.0f} EGP budget."
+            )
+    if preview.get("unpriced"):
+        names = "، ".join(preview["unpriced"][:4])
+        notes.append(
+            f"مفيش سعر لسه لـ: {names} — مش محسوبة في التكلفة."
+            if arabic else
+            f"No price yet for: {names} — their cost isn't counted."
+        )
+    if notes:
+        text += "\n\n" + "\n".join(notes)
+    return f"{text}\n\n{confirm}"
+
+
+def _nutrition_budget_applied_text(result: dict[str, Any], language: str) -> str:
+    weekly, saving = _egp(result["weekly"]), _egp(result["saving"])
+    if language == "ar":
+        return f"خطة الأكل الأرخص اتطبقت. تكلفة الأسبوع بقت {weekly} جنيه — بتوفر {saving} جنيه في الأسبوع."
+    return (
+        f"Applied the cheaper plan. Your weekly food cost is now {weekly} EGP — "
+        f"saving {saving} EGP a week."
+    )
+
+
+def nutrition_budget_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Previews the cheaper plan, or saves it after yes (#978). Nothing is
+    computed by the model: prices, swaps, tolerances and costs are all code."""
+    ledger, store = _graph_context(config)
+    metadata = state.get("intent_metadata") or {}
+    query = _get_message_text(state["messages"][-1]) if state.get("messages") else ""
+    language = metadata.get("language") or resolve_reply_language(query, state.get("display_language", "en"))
+    from service import food_budget
+
+    if nutrition_service.coach_holds_nutrition_authority(store, ledger, state.get("player_account_id")):
+        ledger.clear_pending_nutrition_budget()
+        return _response(_NUTRITION_BUDGET_TEXT["coach"][_language_index(language)])
+    if metadata.get("cost_question"):
+        return _response(_nutrition_weekly_cost_text(food_budget.weekly_food_cost(ledger, store), language))
+    if metadata.get("confirmed"):
+        ledger.clear_pending_nutrition_budget()
+        result = food_budget.apply_budget(
+            ledger, store, metadata.get("plan_id"), metadata.get("weekly_budget")
+        )
+        if result["state"] == "applied":
+            return {**_response(_nutrition_budget_applied_text(result, language)), "nutrition_updated": True}
+        return _response(_nutrition_budget_state_text(result["state"], language, result))
+    preview = food_budget.budget_preview(ledger, store, metadata.get("weekly_budget"))
+    if preview["state"] != "ready":
+        return _response(_nutrition_budget_state_text(preview["state"], language, preview))
+    offer_text = finalize_coach_output(_nutrition_budget_preview_text(preview, language))
+    ledger.set_pending_nutrition_budget(
+        {"plan_id": preview["plan_id"], "language": language, "weekly_budget": preview.get("budget")},
+        offer_text,
+    )
+    return _response(offer_text)
+
+
 def deload_choice_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     ledger, store = _graph_context(config)
     choice = (state.get("intent_metadata") or {}).get("choice")
@@ -7731,14 +8465,55 @@ def _saved_player_tone(ledger: Any) -> dict[str, Any]:
         return {}
 
 
+#: Routes that still own a photo turn: the clinical and banned-movement safety
+#: replies come before anything the photo shows (#901).
+_PHOTO_TURN_KEPT_INTENTS = frozenset({"clinical_intercept", "banned_movement"})
+
+
+def _photo_turn(state: dict[str, Any]) -> bool:
+    return bool((state.get("turn_images") or {}).get("images"))
+
+
+def _image_url_part(image: dict[str, Any]) -> dict[str, Any]:
+    """One OpenAI-style image part for this turn's photo (#901)."""
+    media_type = str(image.get("media_type") or "image/jpeg")
+    return {
+        "type": "image_url",
+        "image_url": {"url": f"data:{media_type};base64,{image.get('data', '')}"},
+    }
+
+
+def _attach_turn_images(
+    payload: list[BaseMessage], turn_images: dict[str, Any] | None
+) -> list[BaseMessage]:
+    """Puts this turn's photos on the latest user message, this turn only (#901).
+
+    Later turns rebuild history from the ledger, so the photos are never resent.
+    The attach runs after the prompt budget is fitted, so the base64 never
+    enters the token estimate, and text parts carry the Player's own text.
+    """
+    images = (turn_images or {}).get("images") or []
+    if not images or not payload:
+        return payload
+    message = payload[-1]
+    if _message_role(message) != "user":
+        return payload
+    # The Player's own text, never the routing-only "[photo]" placeholder.
+    text = str((turn_images or {}).get("text", _get_message_text(message)) or "")
+    parts: list[dict[str, Any] | str] = [{"type": "text", "text": text}]
+    parts.extend(_image_url_part(image) for image in images)
+    return [*payload[:-1], HumanMessage(content=parts)]
+
+
 def build_prompt_payload(
     state: Dict[str, Any], config: dict[str, Any] | None = None
 ) -> list[BaseMessage]:
-    return build_player_chat_prompt(
+    payload = build_player_chat_prompt(
         _with_player_card(state, config),
         prompt_token_count=_prompt_token_count,
         prompt_budget=_prompt_budget,
     )
+    return _attach_turn_images(payload, state.get("turn_images"))
 
 
 def _response(
@@ -7778,6 +8553,8 @@ class _PlayerStreamOutput:
     round_visible_count: int = 0
     first_visible_released: bool = False
     off_topic: bool = False
+    # The model printed its own reasoning instead of an answer (#900).
+    reasoning_leak: bool = False
 
     def begin_answer(self) -> None:
         self.round_visible_count = len(self.visible)
@@ -7785,14 +8562,28 @@ class _PlayerStreamOutput:
         self.pending_output = ""
         self.first_visible_released = False
         self.off_topic = False
+        self.reasoning_leak = False
+
+    def _check_reasoning_leak(self) -> bool:
+        # The first characters are held (_TOOL_PREAMBLE_HOLD_CHARS), so a leak
+        # is caught before any of it reaches the Player.
+        if not self.reasoning_leak and not self.first_visible_released:
+            self.reasoning_leak = looks_like_reasoning_leak(self.pending_output)
+        if self.reasoning_leak:
+            self.pending_output = ""
+        return self.reasoning_leak
 
     def add_text(self, text: str) -> Generator[str, None, None]:
         for character in text:
+            if self.reasoning_leak:
+                return
             cleaned = self.scrubber.feed(character)
             if not cleaned:
                 continue
             # Partial lead and unsafe matches remain inside the scrubber until safe.
             self.pending_output += cleaned.translate(_WESTERN_DIGITS)
+            if self._check_reasoning_leak():
+                return
             release_end = self._visible_prefix_end()
             if release_end:
                 visible_text = self.pending_output[:release_end]
@@ -7820,8 +8611,11 @@ class _PlayerStreamOutput:
 
     def finish_answer(self, limited: bool) -> Generator[str, None, None]:
         cleaned = self.scrubber.finish()
-        if cleaned:
+        if cleaned and not self.reasoning_leak:
             self.pending_output += cleaned.translate(_WESTERN_DIGITS)
+        if self._check_reasoning_leak():
+            # The caller asks the model once more; nothing of this round is shown.
+            return
         if len(self.visible) == self.round_visible_count and off_topic.is_marker(self.pending_output):
             # The model judged the message out of scope (#950). The marker is
             # never shown; the caller replaces it with a code-built reply.
@@ -8181,6 +8975,40 @@ def _stream_player_answer(
     return _StreamedPlayerAnswer(message, [], capture.telemetry())
 
 
+def _stream_answer_without_reasoning_leak(
+    model: Any,
+    messages: Any,
+    output: _PlayerStreamOutput,
+) -> Generator[str, None, _StreamedPlayerAnswer]:
+    """Streams one answer round; asks once more when the model prints its reasoning (#900)."""
+    answer = yield from _stream_player_answer(
+        _stream_model_with_first_token_deadline(model, messages), output
+    )
+    if answer.tool_calls or not output.reasoning_leak:
+        return answer
+    logger.warning("Player model printed its reasoning instead of an answer; asking once more")
+    answer = yield from _stream_player_answer(
+        _stream_model_with_first_token_deadline(model, messages), output
+    )
+    if not answer.tool_calls and output.reasoning_leak:
+        output.visible.append(EMPTY_RESPONSE_FALLBACK)
+        yield EMPTY_RESPONSE_FALLBACK
+    return answer
+
+
+def _invoke_without_reasoning_leak(model: Any, messages: Any) -> Any:
+    """One model call; asks once more when the answer is the model's own reasoning (#900)."""
+    response = model.invoke(messages)
+    if getattr(response, "tool_calls", None) or not looks_like_reasoning_leak(response.content):
+        return response
+    logger.warning("Player model printed its reasoning instead of an answer; asking once more")
+    response = model.invoke(messages)
+    if not getattr(response, "tool_calls", None) and looks_like_reasoning_leak(response.content):
+        # An empty answer becomes the fixed rephrase reply.
+        return response.model_copy(update={"content": ""})
+    return response
+
+
 def _tool_reply_language(state: dict[str, Any]) -> str:
     latest = next(
         (
@@ -8213,7 +9041,7 @@ def _invoke_player_tool_loop(
     model_fetched_more = False
     try:
         for _round in range(MAX_PLAYER_TOOL_ROUNDS):
-            response = bound_model.invoke(messages)
+            response = _invoke_without_reasoning_leak(bound_model, messages)
             tool_calls = list(getattr(response, "tool_calls", ()) or ())
             if not tool_calls:
                 return response, _web_results_from_tool_messages(messages)
@@ -8225,7 +9053,7 @@ def _invoke_player_tool_loop(
             )
             tool_messages = cap_tool_results_for_prompt([*messages, response], tool_messages)
             messages.extend([response, *tool_messages])
-        return llm.invoke(messages), _web_results_from_tool_messages(messages)
+        return _invoke_without_reasoning_leak(llm, messages), _web_results_from_tool_messages(messages)
     finally:
         _record_context_retrieval(context, model_fetched_more)
 
@@ -8516,6 +9344,7 @@ builder.add_node("composite_intent", _safe_node(composite_intent_node))
 builder.add_node("coach_controlled", _safe_node(coach_controlled_node))
 builder.add_node("change_help", _safe_node(change_help_node))
 builder.add_node("nutrition_rebuild", _safe_node(nutrition_rebuild_node))
+builder.add_node("nutrition_budget", _safe_node(nutrition_budget_node))
 builder.add_node("generation", _safe_node(generation_node))
 
 builder.set_entry_point("hydrate_context")
@@ -8547,6 +9376,7 @@ builder.add_conditional_edges(
         "coach_controlled": "coach_controlled",
         "change_help": "change_help",
         "nutrition_rebuild": "nutrition_rebuild",
+        "nutrition_budget": "nutrition_budget",
         "coaching_qa": "generation",
     },
 )
@@ -8557,7 +9387,7 @@ for node in [
     "catalog_search", "injury_area_clarification", "injury_status_update",
     "injury_physician_followup", "exercise_clearance_update", "exercise_clearance_disambiguation",
     "assistant_preference_delete_confirmed",
-    "composite_intent", "coach_controlled", "change_help", "nutrition_rebuild", "generation",
+    "composite_intent", "coach_controlled", "change_help", "nutrition_rebuild", "nutrition_budget", "generation",
 ]:
     builder.add_edge(node, END)
 
@@ -8729,6 +9559,7 @@ def stream_assistant_turn(
     model_fetched_more = False
     query = _get_message_text(original_messages[-1]) if original_messages else ""
     pending_area_clarification = False
+    photo_proposals: list[dict[str, Any]] = []
     try:
         if ledger is not None:
             from service import injuries as injuries_service
@@ -8736,6 +9567,10 @@ def stream_assistant_turn(
             pending_area_clarification = injuries_service.pending_clarification(ledger) is not None
         state.update(hydrate_context_node(state, config))
         state.update(router_node(state, config))
+        if _photo_turn(state) and state.get("intent") not in _PHOTO_TURN_KEPT_INTENTS:
+            # Only the model sees the photos: a photo turn answers on the model
+            # path unless a safety route already owns the turn (#901).
+            state["intent"] = "coaching_qa"
         intent = state.get("intent", "coaching_qa")
         router_ms = (time.perf_counter() - t_start) * 1000.0
         handlers = {
@@ -8760,6 +9595,7 @@ def stream_assistant_turn(
             "coach_controlled": coach_controlled_node,
             "change_help": change_help_node,
             "nutrition_rebuild": nutrition_rebuild_node,
+            "nutrition_budget": nutrition_budget_node,
         }
         if intent == "exercise_history":
             result = exercise_history_node(state, config)
@@ -8779,6 +9615,13 @@ def stream_assistant_turn(
         else:
             payload = build_prompt_payload(state, config)
             tools, definitions = build_player_read_tools(ledger, store, state.get("player_account_id"))
+            if _photo_turn(state):
+                # Confirm-before-save cards (#901 §3): a propose_* call saves nothing.
+                proposal_tools, proposal_definitions = build_photo_proposal_tools(
+                    photo_proposals, store
+                )
+                tools = [*tools, *proposal_tools]
+                definitions = {**definitions, **proposal_definitions}
             bound_model = llm.bind_tools(tools)
             routed_context = RoutedContext(list(payload))
             if intent == "coaching_qa":
@@ -8789,9 +9632,8 @@ def stream_assistant_turn(
             model_messages = routed_context.messages
 
             for _round_index in range(MAX_PLAYER_TOOL_ROUNDS):
-                streamed_answer = yield from _stream_player_answer(
-                    _stream_model_with_first_token_deadline(bound_model, model_messages),
-                    stream_output,
+                streamed_answer = yield from _stream_answer_without_reasoning_leak(
+                    bound_model, model_messages, stream_output
                 )
                 if not streamed_answer.tool_calls:
                     telemetry = streamed_answer.telemetry
@@ -8826,9 +9668,8 @@ def stream_assistant_turn(
             else:
                 # The three tool rounds are complete. A plain model call gets
                 # the results and must answer without starting another round.
-                final_answer = yield from _stream_player_answer(
-                    _stream_model_with_first_token_deadline(llm, model_messages),
-                    stream_output,
+                final_answer = yield from _stream_answer_without_reasoning_leak(
+                    llm, model_messages, stream_output
                 )
                 telemetry = final_answer.telemetry
             # #976: the finished reply must cite what a web search returned.
@@ -8870,7 +9711,7 @@ def stream_assistant_turn(
             )
         record_failure(exc)
         logger.exception("Assistant turn failed")
-        if stream_output.scrubber is not None:
+        if stream_output.scrubber is not None and not stream_output.reasoning_leak:
             cleaned = stream_output.scrubber.finish()
             if cleaned:
                 stream_output.pending_output += cleaned
@@ -8949,5 +9790,7 @@ def stream_assistant_turn(
         program_change=result.get("program_change") if result else None,
         request_suggestion=result.get("request_suggestion") if result else None,
         program_edit_preview=result.get("program_edit_preview") if result else None,
+        # Only a model answer can carry cards; an error or fixed reply drops them.
+        photo_proposals=list(photo_proposals) if result is None else [],
     )
     state["messages"] = original_messages + [AIMessage(content=content)]

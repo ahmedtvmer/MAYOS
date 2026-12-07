@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -19,6 +21,7 @@ import '../tour/tour_targets.dart';
 import 'nutrition_pace_dial.dart';
 import 'food_log_day_view.dart';
 import 'nutrition_targets_view.dart';
+import 'weekly_cost_card.dart';
 import '../../../core/connectivity_message.dart';
 import '../../../core/display_language/copy_context.dart';
 
@@ -56,6 +59,9 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
   bool get _waterSaving => _waterPending > 0;
   String? _error;
 
+  /// The plan's weekly food cost, best-effort: the tab renders without it (#978).
+  WeeklyFoodCost? _cost;
+
   @override
   void initState() {
     super.initState();
@@ -77,6 +83,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
           _error = null;
         });
       }
+      unawaited(_loadCost());
     } on ApiException catch (error) {
       if (mounted)
         setState(() {
@@ -84,6 +91,27 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
           _loading = false;
         });
     }
+  }
+
+  Future<void> _loadCost() async {
+    try {
+      final WeeklyFoodCost cost =
+          await ref.read(apiClientProvider).weeklyFoodCost();
+      if (mounted) setState(() => _cost = cost);
+    } on ApiException {
+      // The cost card is supplementary; the tab renders without it (#978).
+      if (mounted) setState(() => _cost = null);
+    }
+  }
+
+  Future<void> _setFoodPrice(WeeklyCostLine line) async {
+    final NutritionCopy copy = NutritionCopy(ref.read(displayLanguageProvider));
+    await showFoodPriceEditor(
+      context, copy, line.name,
+      onSave: (double price, String unit) =>
+          ref.read(apiClientProvider).setFoodPrice(line.foodId, price, unit),
+    );
+    if (mounted) await _loadCost();
   }
 
   Future<void> _save() async {
@@ -381,18 +409,22 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
       // No supplements UI or meals exist before Nutrition setup, so the setup
       // button carries both TourTarget ids the way it carries `food_log`
       // (#748); the Add supplement button (#975) and the meal hints button
-      // (#974) own them again once the day view loads.
+      // (#974) own them again once the day view loads; the first food name
+      // in the meal table owns `food_profile` (#999).
       id: 'supplements',
       child: TourTarget(
           id: 'meal_part_hints',
           child: TourTarget(
-              id: 'meal_setup',
+              id: 'food_profile',
               child: TourTarget(
-                  id: 'food_log',
-                  child: FilledButton(
-                      key: const Key('food_log_entry_point'),
-                      onPressed: _saving ? null : _save,
-                      child: Text(_saving ? copy.saving : copy.showTargets))))));
+                  id: 'meal_setup',
+                  child: TourTarget(
+                      id: 'food_log',
+                      child: FilledButton(
+                          key: const Key('food_log_entry_point'),
+                          onPressed: _saving ? null : _save,
+                          child: Text(
+                              _saving ? copy.saving : copy.showTargets)))))));
 
   Widget _blocked(BuildContext context, NutritionCopy copy) => Center(
         child: Padding(
@@ -502,6 +534,11 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
               canDecide: _plan!.authority != 'coach',
               busy: _saving,
               onDecision: _decidePaceProposal),
+        if (_cost?.state == 'ready' && _cost!.lines.isNotEmpty)
+          Padding(
+              padding: const EdgeInsets.only(top: MayosSpacing.sm),
+              child: WeeklyCostCard(
+                  cost: _cost!, copy: copy, onSetPrice: _setFoodPrice)),
       ]));
 
   Future<void> _adjustGoal({String? initialGoal}) async {

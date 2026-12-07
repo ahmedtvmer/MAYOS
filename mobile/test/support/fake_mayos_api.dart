@@ -141,6 +141,10 @@ class FakeMayosApi {
   };
   List<Map<String, dynamic>> generatedMeals = <Map<String, dynamic>>[];
   Map<String, dynamic>? lastFoodSwapRequest;
+  /// Food profiles by food id for `GET /nutrition/foods/{id}/profile` (#999).
+  Map<String, Map<String, dynamic>> foodProfiles = <String, Map<String, dynamic>>{};
+  final List<String> foodProfileRequests = <String>[];
+  final List<Map<String, dynamic>> foodPriceWrites = <Map<String, dynamic>>[];
   Map<String, dynamic>? lastPlannedMealLog;
   Map<String, dynamic> mealSetupState = <String, dynamic>{
     'meal_count': 3, 'training_time': 'evening',
@@ -513,6 +517,18 @@ class FakeMayosApi {
 
   // Hosted player-assistant chat (#37).
   final List<Map<String, dynamic>> chatHistory = <Map<String, dynamic>>[];
+  // Chat photo attachments (#901). `chatCapabilitiesBody` answers
+  // `GET /chat/capabilities` (null → the 404 of a service without the
+  // feature); `chatCapabilitiesFails` answers a 500. `lastChatMessageBody`
+  // records the last `POST /chat/messages` body so tests can assert the
+  // `images` field.
+  Map<String, dynamic>? chatCapabilitiesBody = <String, dynamic>{
+    'photos': true,
+    'max_photos': 3,
+    'max_photo_bytes': 2000000,
+  };
+  bool chatCapabilitiesFails = false;
+  Map<String, dynamic>? lastChatMessageBody;
   final List<Map<String, dynamic>> assistantPreferences =
       <Map<String, dynamic>>[];
   int assistantPreferenceWriteFailuresRemaining = 0;
@@ -534,6 +550,13 @@ class FakeMayosApi {
   bool chatNutritionUpdated = false;
   Map<String, dynamic>? chatRequestSuggestion;
   Map<String, dynamic>? chatProgramEditPreview;
+  // Confirm-before-save cards on the next done frame (#901 §3).
+  List<Map<String, dynamic>> chatPhotoProposals = <Map<String, dynamic>>[];
+  final List<Map<String, dynamic>> chatFoodItemRequests = <Map<String, dynamic>>[];
+  bool chatFoodItemsFails = false;
+  // Confirmed body composition tests, oldest first (#901).
+  final List<Map<String, dynamic>> bodyCompositionTests = <Map<String, dynamic>>[];
+  int _bodyCompositionSeq = 0;
   Map<String, dynamic>? chatDoneAllowance;
   List<String> chatStatuses = <String>[];
   List<String> chatReplyChunks = <String>['Keep your ', 'elbows tucked.'];
@@ -715,7 +738,37 @@ class FakeMayosApi {
     }
     if (path == '/nutrition/food-log/copy-meal') return _copyFoodMeal(request);
     if (path == '/nutrition/food-log/quick-add') return _quickAdd(request);
+    if (path == '/nutrition/food-log/chat-items') {
+      // Confirmed foods from a chat photo card (#901 §3).
+      if (chatFoodItemsFails) {
+        return const FakeResponse(503, <String, dynamic>{'detail': 'Food log unavailable.'});
+      }
+      chatFoodItemRequests.add(Map<String, dynamic>.from(request.body));
+      return const FakeResponse(201, <String, dynamic>{'entries': <dynamic>[]});
+    }
     if (path.startsWith('/nutrition/food-log/')) return _changeFoodEntry(request);
+    final RegExpMatch? profileMatch =
+        RegExp(r'^/nutrition/foods/([^/]+)/profile$').firstMatch(path);
+    if (profileMatch != null) {
+      final String foodId = Uri.decodeComponent(profileMatch.group(1)!);
+      foodProfileRequests.add(foodId);
+      final Map<String, dynamic>? profile = foodProfiles[foodId];
+      return profile == null
+          ? const FakeResponse(404, <String, dynamic>{'detail': "This food isn't in the Food library."})
+          : FakeResponse(200, profile);
+    }
+    if (path.startsWith('/nutrition/food-prices/') && request.method == 'PUT') {
+      final String foodId = Uri.decodeComponent(path.substring('/nutrition/food-prices/'.length));
+      final Map<String, dynamic> body = Map<String, dynamic>.from(request.body);
+      foodPriceWrites.add(<String, dynamic>{'food_id': foodId, ...body});
+      final Map<String, dynamic>? profile = foodProfiles[foodId];
+      if (profile != null) {
+        foodProfiles[foodId] = <String, dynamic>{...profile, 'price': <String, dynamic>{
+          'price_egp': body['price_egp'], 'unit': body['unit'], 'label': 'your price',
+          'checked_on': null, 'source': null, 'stale': false}};
+      }
+      return FakeResponse(200, <String, dynamic>{'food_id': foodId, ...body});
+    }
     if (path.startsWith('/coach/assignments/') &&
         path.contains('/nutrition/pace-proposals/')) {
       final String decision = request.body['decision'] as String;
@@ -816,11 +869,25 @@ class FakeMayosApi {
         'version': 2,
       });
     }
+    if (path == '/chat/capabilities') {
+      if (chatCapabilitiesFails) {
+        return const FakeResponse(
+            500, <String, dynamic>{'detail': 'Database not ready.'});
+      }
+      if (chatCapabilitiesBody == null) {
+        return const FakeResponse(404, <String, dynamic>{'detail': 'Not found.'});
+      }
+      return FakeResponse(200, chatCapabilitiesBody);
+    }
     if (path == '/chat/history') {
       return _chatHistoryResponse(request);
     }
     if (path == '/chat/feedback/vote' || path == '/chat/feedback/report') {
       return _chatFeedback(request);
+    }
+    if (path == '/profile/body-composition' ||
+        path.startsWith('/profile/body-composition/')) {
+      return _bodyComposition(request, path);
     }
     if (path.startsWith('/profile/injuries')) {
       return _injuries(request);
@@ -2664,10 +2731,15 @@ class FakeMayosApi {
       return const FakeResponse.networkFailure();
     }
     final String content = (request.body['content'] as String?)?.trim() ?? '';
-    if (content.isEmpty) {
+    // A photo-only turn sends an empty `content` with an `images` list (#901).
+    final List<dynamic> images = request.body['images'] is List<dynamic>
+        ? request.body['images'] as List<dynamic>
+        : const <dynamic>[];
+    if (content.isEmpty && images.isEmpty) {
       return const FakeResponse(
           400, <String, dynamic>{'detail': 'content is required'});
     }
+    lastChatMessageBody = Map<String, dynamic>.from(request.body);
     // Idempotent retry: a failed turn leaves the user message unanswered, so a
     // retry of the same content already the last stored message reuses it
     // rather than inserting a duplicate (service/chat.py::prepare_user_turn).
@@ -2680,6 +2752,7 @@ class FakeMayosApi {
         'role': 'user',
         'content': content,
         'created_at': '2026-09-26T12:00:00Z',
+        if (images.isNotEmpty) 'photo_count': images.length,
       });
     }
     if (chatRefusal != null) {
@@ -2714,6 +2787,9 @@ class FakeMayosApi {
     final String programEditJson = chatProgramEditPreview == null
         ? ''
         : ', "program_edit_preview": ${jsonEncode(chatProgramEditPreview)}';
+    final String photoProposalsJson = chatPhotoProposals.isEmpty
+        ? ''
+        : ', "photo_proposals": ${jsonEncode(chatPhotoProposals)}';
     chatHistory.add(<String, dynamic>{
       'id': 'chat-${++_chatSeq}',
       'role': 'assistant',
@@ -2731,7 +2807,7 @@ class FakeMayosApi {
       'data: {"done": true, "response_content": ${jsonEncode(reply)}, '
           '"program_updated": ${chatProgramUpdated ? 'true' : 'false'}, '
           '"nutrition_updated": ${chatNutritionUpdated ? 'true' : 'false'}, '
-          '"outcome": "completed"$suggestionJson$allowanceJson$programEditJson$feedbackJson}\n\n',
+          '"outcome": "completed"$suggestionJson$allowanceJson$programEditJson$photoProposalsJson$feedbackJson}\n\n',
     ]);
   }
 
@@ -4221,6 +4297,38 @@ class FakeMayosApi {
       'entry_date': entryDate,
       'weight_kg': weightKg,
     });
+  }
+
+  FakeResponse _bodyComposition(FakeRequest request, String path) {
+    if (!_authorized(request)) {
+      return const FakeResponse(
+          401, <String, dynamic>{'detail': 'Token has been revoked.'});
+    }
+    if (request.method == 'DELETE') {
+      final String id = path.split('/').last;
+      final int before = bodyCompositionTests.length;
+      bodyCompositionTests.removeWhere((Map<String, dynamic> test) => test['id'] == id);
+      return before == bodyCompositionTests.length
+          ? const FakeResponse(404, <String, dynamic>{'detail': 'Test not found.'})
+          : const FakeResponse(204, null);
+    }
+    if (request.method == 'POST') {
+      final Map<String, dynamic> test = <String, dynamic>{
+        'id': 'bc-${++_bodyCompositionSeq}',
+        'skeletal_muscle_kg': null,
+        'body_fat_kg': null,
+        'body_fat_pct': null,
+        'fat_free_mass_kg': null,
+        'bmr_kcal': null,
+        'visceral_fat_level': null,
+        ...request.body,
+      };
+      bodyCompositionTests.add(test);
+      bodyCompositionTests.sort((Map<String, dynamic> a, Map<String, dynamic> b) =>
+          '${a['test_date']}'.compareTo('${b['test_date']}'));
+      return FakeResponse(201, test);
+    }
+    return FakeResponse(200, <String, dynamic>{'tests': bodyCompositionTests});
   }
 
   FakeResponse _weightTrend(FakeRequest request) {

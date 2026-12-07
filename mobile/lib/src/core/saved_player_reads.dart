@@ -16,6 +16,7 @@ class SavedPlayerReads extends Interceptor {
   static const String _contextKey = 'savedPlayerRead';
   static const String cachedResponse = 'savedPlayerResponse';
   static const String transportFailure = 'savedPlayerTransportFailure';
+  static const String _latestSession = '/workouts/sessions/latest';
   static const Set<String> _paths = <String>{
     '/auth/me',
     '/profile/schedule',
@@ -31,9 +32,47 @@ class SavedPlayerReads extends Interceptor {
     '/nutrition/food-log',
   };
 
+  /// Runs [body] so its reads answer only from this device's saved copies and
+  /// never reach the service. A read with no saved copy fails at once as a
+  /// transport failure; [SavedOnlyRun.complete] is false when any read other
+  /// than a daily one (Nutrition, prescriptions) or the latest session had no
+  /// copy; a Player with no sessions has none, and Home falls back to its
+  /// workout cache for it. Home uses it to
+  /// draw the last-known Home instantly while the live load runs.
+  static Future<(T, SavedOnlyRun)> savedOnly<T>(Future<T> Function() body) async {
+    final SavedOnlyRun run = SavedOnlyRun._();
+    final T value = await runZoned(
+      body,
+      zoneValues: <Object, Object>{SavedOnlyRun._zoneKey: run},
+    );
+    return (value, run);
+  }
+
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) async {
+    final SavedOnlyRun? savedOnly =
+        Zone.current[SavedOnlyRun._zoneKey] as SavedOnlyRun?;
     final _SavedReadContext? context = await _attachReadContext(options);
+    if (savedOnly != null) {
+      final Response<dynamic>? saved = context == null || options.path == '/auth/me'
+          ? null
+          : await _savedResponse(options, context);
+      if (saved != null) {
+        handler.resolve(saved, true);
+        return;
+      }
+      if (!_isDaily(options.path) && options.path != _latestSession) {
+        savedOnly._complete = false;
+      }
+      handler.reject(
+        DioException(
+          requestOptions: options,
+          type: DioExceptionType.cancel,
+          error: 'No saved copy',
+        ),
+      );
+      return;
+    }
     if (context == null || !_store.offline || options.path == '/auth/me') {
       handler.next(options);
       return;
@@ -231,4 +270,15 @@ class _SavedReadContext {
   final String token;
   final String? accountId;
   final int generation;
+}
+
+/// The outcome of a [SavedPlayerReads.savedOnly] run.
+class SavedOnlyRun {
+  SavedOnlyRun._();
+
+  static final Object _zoneKey = Object();
+  bool _complete = true;
+
+  /// True when every non-daily read was answered from a saved copy.
+  bool get complete => _complete;
 }

@@ -20,7 +20,7 @@ from utils.equipment_access import (
 logger = MayosLogger().get_logger(__name__)
 
 # Current target schema version for all user ledgers
-CURRENT_LEDGER_SCHEMA_VERSION: int = 69
+CURRENT_LEDGER_SCHEMA_VERSION: int = 71
 
 MEAL_SETUP_DDL: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS meal_setup ("
@@ -45,7 +45,9 @@ CHAT_HISTORY_DDL: str = (
     " reply_language TEXT,"
     " assistant_route TEXT,"
     " assistant_model TEXT,"
-    " assistant_prompt_version TEXT)"
+    " assistant_prompt_version TEXT,"
+    # Photos are never stored (#901); only how many a user message carried.
+    " photo_count INTEGER NOT NULL DEFAULT 0)"
 )
 CHAT_HISTORY_LEDGER_DDL: tuple[str, ...] = (
     CHAT_HISTORY_DDL,
@@ -147,6 +149,26 @@ SUPPLEMENTS_DDL: tuple[str, ...] = (
     " food_entry_id TEXT,"
     " PRIMARY KEY (supplement_id, entry_date, dose)"
     ")",
+)
+
+# Body composition tests (InBody and similar) the Player confirmed, from a chat
+# photo or typed in (#901). Every value but the date and weight is optional,
+# because sheets differ in what they print.
+BODY_COMPOSITION_DDL: tuple[str, ...] = (
+    "CREATE TABLE IF NOT EXISTS body_composition_tests ("
+    " id TEXT PRIMARY KEY,"
+    " test_date TEXT NOT NULL,"
+    " weight_kg REAL NOT NULL CHECK (weight_kg > 0 AND weight_kg <= 400),"
+    " skeletal_muscle_kg REAL CHECK (skeletal_muscle_kg IS NULL OR (skeletal_muscle_kg > 0 AND skeletal_muscle_kg <= 200)),"
+    " body_fat_kg REAL CHECK (body_fat_kg IS NULL OR (body_fat_kg >= 0 AND body_fat_kg <= 300)),"
+    " body_fat_pct REAL CHECK (body_fat_pct IS NULL OR (body_fat_pct >= 1 AND body_fat_pct <= 75)),"
+    " fat_free_mass_kg REAL CHECK (fat_free_mass_kg IS NULL OR (fat_free_mass_kg > 0 AND fat_free_mass_kg <= 300)),"
+    " bmr_kcal INTEGER CHECK (bmr_kcal IS NULL OR (bmr_kcal >= 500 AND bmr_kcal <= 6000)),"
+    " visceral_fat_level REAL CHECK (visceral_fat_level IS NULL OR (visceral_fat_level >= 1 AND visceral_fat_level <= 60)),"
+    " created_at TEXT NOT NULL"
+    ")",
+    "CREATE INDEX IF NOT EXISTS idx_body_composition_tests_date"
+    " ON body_composition_tests(test_date, created_at)",
 )
 
 # Lasting facts the Player confirmed in chat; shown in the Player card (#899).
@@ -1575,6 +1597,35 @@ def _migrate_v68_to_v69(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+def _migrate_v69_to_v70(conn: sqlite3.Connection) -> None:
+    """Adds the chat photo count and body composition tests (issue #901).
+
+    ``body_composition_tests`` starts empty. The photo count starts at zero for every row.
+
+    Photos themselves are never stored — not in the ledger, on disk, in logs,
+    Sentry, analytics or inference metrics; only how many a user message
+    carried. Ledgers at v69 already have ``chat_history`` (v62→v63 created it),
+    but the column is added only when missing, mirroring the tolerant pattern
+    above.
+    """
+    columns = {
+        str(row[1]) for row in conn.execute("PRAGMA table_info(chat_history)").fetchall()
+    }
+    if columns and "photo_count" not in columns:
+        # No columns means no chat_history yet; its later creation includes the column.
+        conn.execute("ALTER TABLE chat_history ADD COLUMN photo_count INTEGER NOT NULL DEFAULT 0")
+    for statement in BODY_COMPOSITION_DDL:
+        conn.execute(statement)
+
+
+def _migrate_v70_to_v71(conn: sqlite3.Connection) -> None:
+    """Adds the Player's own food prices, overriding the MAYOS list (#978). Starts empty."""
+    from database.ledger.food_prices import FOOD_PRICE_OVERRIDES_DDL
+
+    for statement in FOOD_PRICE_OVERRIDES_DDL:
+        conn.execute(statement)
+
+
 def get_ledger_schema_version(conn: sqlite3.Connection) -> int:
     """Reads the current user_version PRAGMA from the SQLite connection."""
     cursor = conn.cursor()
@@ -1740,6 +1791,8 @@ MIGRATION_REGISTRY: dict[int, MigrationCallable] = {
     66: _migrate_v66_to_v67,
     67: _migrate_v67_to_v68,
     68: _migrate_v68_to_v69,
+    69: _migrate_v69_to_v70,
+    70: _migrate_v70_to_v71,
 }
 
 

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/active_program.dart';
 import '../../../core/refetch_on_reconnect.dart';
+import '../../../core/saved_player_reads.dart';
 import '../../../core/app_failure.dart';
 import '../../../core/connectivity_message.dart';
 import '../../../core/api_client.dart';
@@ -96,25 +97,56 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
   bool _assignmentOverrideKnown = false;
   int _loadGeneration = 0;
 
+  /// The last-known Home, read from this device's saved copies, shown while
+  /// the first live load runs so Home opens at once.
+  _DashboardData? _savedHome;
+
   @override
   void initState() {
     super.initState();
     _future = _load();
+    unawaited(_showSavedHome());
   }
 
-  Future<_DashboardData> _load() async {
-    final int generation = ++_loadGeneration;
+  Future<void> _showSavedHome() async {
+    final int generation = _loadGeneration;
+    final Future<_DashboardData> live = _future;
+    bool liveDone = false;
+    unawaited(live.then((_) => liveDone = true, onError: (Object _) => liveDone = true));
+    try {
+      final (_DashboardData data, SavedOnlyRun run) =
+          await SavedPlayerReads.savedOnly(() => _load(savedOnly: true));
+      if (!mounted ||
+          liveDone ||
+          !run.complete ||
+          data.partialError != null ||
+          generation != _loadGeneration) {
+        return;
+      }
+      setState(() => _savedHome = data);
+    } on Object {
+      // No saved Home: the skeleton stays until the live load answers.
+    }
+  }
+
+  /// Loads Home from the service. With [savedOnly] it runs inside
+  /// [SavedPlayerReads.savedOnly] and changes nothing outside Home: no shared
+  /// state, caches, or prefetches.
+  Future<_DashboardData> _load({bool savedOnly = false}) async {
+    final int generation = savedOnly ? _loadGeneration : ++_loadGeneration;
     final ApiClient api = ref.read(apiClientProvider);
     final Future<Assignment?> assignmentFuture = _loadAssignment(api);
     final String? accountId =
         ref.read(authControllerProvider).session?.account.accountId;
     final cache = ref.read(workoutCacheStoreProvider);
-    if (accountId != null) {
+    if (accountId != null && !savedOnly) {
       unawaited(
         ref.read(trainingStatusProvider.notifier).refresh(accountId),
       );
     }
-    if (accountId != null && ref.read(offlineWorkoutDraftsEnabledProvider)) {
+    if (accountId != null &&
+        !savedOnly &&
+        ref.read(offlineWorkoutDraftsEnabledProvider)) {
       // Fire-and-forget baselines prefetch: cached on success, never awaited,
       // so Home cannot be delayed or failed by it (#123).
       unawaited(ref.read(baselinesServiceProvider).prefetch(accountId));
@@ -140,11 +172,15 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
     // rethrows and becomes the Home error state.
     late ActiveProgram active;
     try {
-      active = await loadActiveProgram(
-        api: api,
-        cache: cache,
-        accountId: accountId,
-      );
+      // The saved-only draw reads the saved snapshot alone: without one it is
+      // discarded anyway, so it never waits on the workout cache.
+      active = savedOnly
+          ? ActiveProgram(program: await api.activeProgram(), fromCache: false)
+          : await loadActiveProgram(
+              api: api,
+              cache: cache,
+              accountId: accountId,
+            );
     } on ApiException {
       if (!_isCurrentLoad(generation, accountId)) {
         return const _DashboardData(
@@ -159,7 +195,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
     final TrainingProgram? program = active.program;
     // Check the load is still current (and the screen mounted) before reading
     // providers after the await (#894).
-    if (accountId != null && _isCurrentLoad(generation, accountId)) {
+    if (accountId != null && !savedOnly && _isCurrentLoad(generation, accountId)) {
       final PlayerProgramUpdate? sharedProgram =
           ref.read(playerProgramUpdateProvider);
       if (!active.fromCache || sharedProgram?.accountId != accountId) {
@@ -200,7 +236,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
           break;
         }
       }
-      if (_isCurrentLoad(generation, accountId)) {
+      if (!savedOnly && _isCurrentLoad(generation, accountId)) {
         ref.read(pendingCheckpointReviewProvider.notifier).state =
             unopenedCheckpointReview?.checkpoint;
       }
@@ -211,7 +247,8 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
         await latestFuture;
     LatestSession? latestSession = fetchedLatest;
     if (latestError == null) {
-      if (latestSession != null &&
+      if (!savedOnly &&
+          latestSession != null &&
           accountId != null &&
           _isCurrentLoad(generation, accountId)) {
         // Cache the real ledger value so the next day still resolves offline.
@@ -222,7 +259,9 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
       latestSession =
           accountId == null ? null : await cache.readLatestSession(accountId);
     }
-    if (program != null && _isCurrentLoad(generation, accountId) &&
+    if (!savedOnly &&
+        program != null &&
+        _isCurrentLoad(generation, accountId) &&
         !ref.read(authControllerProvider).isShowingSavedData) {
       final ProgramDay? nextDay = selectNextDay(program, <TrainedDay>[
         if (latestSession != null) TrainedDay.fromLatestSession(latestSession),
@@ -405,6 +444,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
               : _load();
           setState(() {
             _assignmentOverrideKnown = false;
+            _savedHome = null;
             _future = future;
           });
         }
@@ -434,8 +474,14 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
       builder: (BuildContext context, AsyncSnapshot<_DashboardData> snapshot) {
         // A refresh keeps the loaded Home on screen; the skeleton is only for
         // the first load (#894).
+        // The saved Home stands in until the first live load answers.
+        final _DashboardData? saved =
+            snapshot.connectionState == ConnectionState.waiting
+                ? _savedHome
+                : null;
         if (snapshot.connectionState == ConnectionState.waiting &&
-            !snapshot.hasData) {
+            !snapshot.hasData &&
+            saved == null) {
           return const _HomeSkeleton();
         }
         if (snapshot.hasError) {
@@ -448,10 +494,10 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
         }
         final List<WorkoutDraft> drafts =
             ref.watch(draftSyncServiceProvider).drafts;
-        final _DashboardData loadedData = snapshot.data!;
+        final _DashboardData loadedData = snapshot.data ?? saved!;
         final bool hasSharedProgram =
             sharedProgram != null && sharedProgram.accountId == accountId;
-        final LatestSession? latest = snapshot.data!.latestSession;
+        final LatestSession? latest = loadedData.latestSession;
         return InstallPromptHost(
           enabled: ref.watch(playerShellTabProvider) == 0,
           child: Stack(

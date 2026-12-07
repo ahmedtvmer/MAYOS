@@ -85,7 +85,11 @@ Your training record is stored privately for your account and includes:
   no reminder is sent.
 - Your **Food log entries**: foods, amounts, portions, meal labels, logged times
   and nutrient values, including Quick add entries of calories and optional
-  Macros without a food name.
+  Macros, without a food name or with the name you confirmed from a chat photo.
+- Your **body composition tests** (for example InBody results): the test date,
+  weight, skeletal muscle mass, body fat in kg and %, fat-free mass, BMR and
+  visceral fat level, saved only after you confirm them. You can delete a test
+  in Progress.
 - Your **Personal foods**: the names, nutrient values and optional portions you
   enter for foods missing from the Food library. They belong to your account,
   not the shared Food library.
@@ -99,7 +103,8 @@ Your training record is stored privately for your account and includes:
   deleted with your account; a restricted whole-catalog recovery snapshot may
   retain deleted rows for up to 30 days.
 - Your **training schedule** and any schedule pauses.
-- Your **assistant chat** (your messages and the assistant's replies).
+- Your **assistant chat** (your messages and the assistant's replies). For a
+  message with **photos**, only the number of photos is kept, never the photos.
 - **Facts about you** that you confirmed in chat (for example your work
   shifts). They are saved only after you say yes, and you can edit or delete
   them in Settings. Deleting your chat history keeps them.
@@ -327,6 +332,34 @@ configured, the following is sent to it:
   query that contains those before it leaves the server. Results (titles,
   links, snippets, dates) are public facts and are cached for up to 7 days to
   save cost. Each search counts toward your daily AI allowance.
+
+### Photos in chat
+
+When photos in chat are switched on, you can attach up to 2 photos to a
+message and up to 10 a day: for example a meal, a food label, a gym machine, a
+cardio screen, an InBody sheet, a lab report or a body progress photo. Photos
+can be health data. This is how they are handled:
+
+- **On your phone** the app shrinks each photo and removes its EXIF data,
+  including location, before it is sent.
+- **A safety check runs first.** Before any model sees a photo, MAYOS sends it
+  to **OpenAI's moderation service** (in the United States), which only checks
+  it for sexual content and returns scores. A photo it flags, or one it can't
+  check, is refused with a fixed reply and goes no further. OpenAI processes the
+  photo as MAYOS's service provider, does not use it to train its models, and
+  may keep API inputs for up to 30 days to detect abuse.
+- **The model provider receives the photo for that one reply**, with your
+  message and the chat context listed above. MAYOS asks the model to read
+  numbers as printed, not to diagnose from lab reports, to give a body-fat
+  percentage only when you ask (as a rough range), and never to comment on
+  looks.
+- **Photos are not stored.** They are not kept in your training data, on disk,
+  in logs, in error reports or in analytics, and later replies never resend
+  them. Only how many photos a message had is saved.
+- **Nothing read from a photo is saved until you confirm it.** The assistant
+  shows what it read on a card. You can edit it, save it, or say no. Saved
+  values go to your Food log, your workout or your body composition tests like
+  values you enter yourself.
 
 **Free text you type can contain identifying information, and it may be sent to
 the model exactly as you wrote it when you use a model-supported feature.** Chat
@@ -558,7 +591,7 @@ policy. When we change what the service collects or how it is used — for
 example by enabling product analytics or adding a new AI feature — we will
 update this page and bump the version before the change takes effect.
 
-- **1.20 (2026-12-06)**: added the assistant web search feature: when enabled,
+- **1.21 (2026-12-07)**: added the assistant web search feature: when enabled,
   a short search query built by the assistant (never your photo, name,
   profile or your own words) goes to the configured search provider; results
   are public facts cached up to 7 days.

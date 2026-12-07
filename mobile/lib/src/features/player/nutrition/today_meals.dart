@@ -13,6 +13,8 @@ import '../../../core/planned_meals_models.dart';
 import '../../../core/theme/mayos_spacing.dart';
 import '../../../providers.dart';
 import 'food_swap_requests.dart';
+import 'fit_two_lines_text.dart';
+import 'food_profile_screen.dart';
 import 'food_swap_sheet.dart';
 import 'meal_part_tag.dart';
 import '../tour/tour_targets.dart';
@@ -138,6 +140,21 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(copy.saved)));
     }
+    await _load();
+  }
+
+  Future<void> _openProfile(PlannedMeal meal, PlannedFood food) async {
+    final bool swapped = await openFoodProfile(
+      context,
+      foodId: food.id,
+      plannedGrams: food.grams,
+      swapTarget: _canSwapFood(meal, food)
+          ? FoodSwapTarget(plan: _plan!, slot: meal.slot, role: food.role)
+          : null,
+    );
+    if (!mounted || !swapped) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(FoodSwapCopy(ref.read(displayLanguageProvider)).saved)));
     await _load();
   }
 
@@ -417,9 +434,13 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
   Widget _mealCell(PlannedMeal meal, PlannedMealsCopy copy) => Row(
     crossAxisAlignment: CrossAxisAlignment.center,
     children: <Widget>[
+      // One line, shrinking a little if needed; a name too long even then
+      // wraps at a whole word, never mid-word (Thomas, 2026-12-07).
       Expanded(
-        child: Text(
+        child: FitTwoLinesText(
           _mealName(meal, copy),
+          key: Key('meal_name_${meal.slot}'),
+          oneLineFirst: true,
           style: Theme.of(context).textTheme.titleSmall?.copyWith(
             fontWeight: FontWeight.bold,
             color: _isLogged(meal)
@@ -428,9 +449,19 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
           ),
         ),
       ),
-      // The label can wrap: the food column is narrow on small phones (#974).
+      // A gap keeps the Log button clear of the meal name (Thomas, 2026-12-06).
+      if (_isLogged(meal) || widget.pastPlan == null)
+        const SizedBox(key: Key('meal_name_action_gap'), width: MayosSpacing.sm),
+      // The label shrinks to fit on one line: the food column is narrow on
+      // small phones (#974).
       if (_isLogged(meal))
-        Flexible(child: _loggedMealLabel(meal, copy))
+        Flexible(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerEnd,
+            child: _loggedMealLabel(meal, copy),
+          ),
+        )
       else if (widget.pastPlan == null)
         _logMealButton(meal, copy),
     ],
@@ -445,7 +476,8 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     ),
     child: Text(
       '✓ ${copy.loggedLabel}',
-      softWrap: true,
+      maxLines: 1,
+      softWrap: false,
       style: Theme.of(context).textTheme.labelMedium
           ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
     ),
@@ -471,19 +503,44 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     int foodIndex,
     PlannedMealsCopy copy,
   ) {
+    // The name takes the whole cell width; the part tag and the swap button
+    // share the line under it, so names don't stack word by word (2026-12-06).
     final Widget? action = _foodActionFor(meal, food, foodIndex, copy);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
+    final String label = copy.partLabel(food.part);
+    final Widget name = _foodName(meal, food, copy);
+    if (label.isEmpty && action == null) return name;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        Expanded(child: _foodName(meal, food, copy)),
-        if (action != null) action,
+        name,
+        const SizedBox(height: 2),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: <Widget>[
+            if (label.isNotEmpty)
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: MealPartTag(part: food.part, label: label),
+                ),
+              ),
+            const Spacer(),
+            if (action != null) action,
+          ],
+        ),
       ],
     );
   }
 
+  /// Whole words only, at most two lines (Thomas, 2026-12-06). A tap opens
+  /// the food profile (#999), which shows the whole name; a food without an
+  /// id keeps the tap-for-full-name tooltip.
   Widget _foodName(PlannedMeal meal, PlannedFood food, PlannedMealsCopy copy) {
-    final Widget name = Text(
-      copy.arabic ? food.arabicName ?? food.name : food.name,
+    final String fullName = copy.arabic ? food.arabicName ?? food.name : food.name;
+    final Widget name = FitTwoLinesText(
+      fullName,
       style: _isLogged(meal)
           ? TextStyle(
               color: Theme.of(context).colorScheme.onSurfaceVariant
@@ -491,16 +548,26 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
             )
           : null,
     );
-    final String label = copy.partLabel(food.part);
-    if (label.isEmpty) return name;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        name,
-        const SizedBox(height: 2),
-        MealPartTag(part: food.part, label: label),
-      ],
+    if (food.id.isNotEmpty) {
+      final Widget link = Semantics(
+        button: true,
+        child: InkWell(
+          key: Key('food_name_${meal.slot}_${food.id}'),
+          onTap: () => _openProfile(meal, food),
+          child: name,
+        ),
+      );
+      final bool first = meal == _plan!.meals.first && food == meal.foods.first;
+      return first ? TourTarget(id: 'food_profile', child: link) : link;
+    }
+    return Tooltip(
+      key: Key('food_name_${meal.slot}_${food.id}'),
+      message: fullName,
+      triggerMode: TooltipTriggerMode.tap,
+      showDuration: const Duration(seconds: 4),
+      // The name is already read out; the tooltip would repeat it.
+      excludeFromSemantics: true,
+      child: name,
     );
   }
 
@@ -669,7 +736,7 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
         start: row.kind == _MealTableRowKind.food
             ? MayosSpacing.xs + MayosSpacing.md
             : MayosSpacing.xs,
-        end: MayosSpacing.xs,
+        end: MayosSpacing.xs / 2,
         top: MayosSpacing.xs,
         bottom: MayosSpacing.xs,
       ),

@@ -21,6 +21,10 @@ def get_history(
             message["kind"] = chat_message_kind(
                 str(message.get("role", "")), str(message.get("content", ""))
             )
+            # Photos are never returned (#901): a user message carries only the
+            # count of photos it had, and only when it had any.
+            if message.get("role") != "user" or not message.get("photo_count"):
+                message.pop("photo_count", None)
         # Attach the account's own vote/report state to every assistant reply
         # so the client can restore the 👍/👎 bar and the reported-hidden card.
         # A reply never voted on gets its server message id as the feedback id.
@@ -62,7 +66,9 @@ def add_user_message(db: Any, ledger_id: str, content: str, ledger: Any | None =
         ledger.add_chat_message("user", content)
 
 
-def prepare_user_turn(db: Any, content: str, ledger: Any) -> list[dict[str, Any]]:
+def prepare_user_turn(
+    db: Any, content: str, ledger: Any, *, photo_count: int = 0
+) -> list[dict[str, Any]]:
     """Persists a user turn idempotently and returns the full history to run against.
 
     A turn persists the user message *before* the model runs, so a failed turn
@@ -71,11 +77,14 @@ def prepare_user_turn(db: Any, content: str, ledger: Any) -> list[dict[str, Any]
     message with identical content and no assistant reply follows it, the turn
     runs against the existing history instead. Reusing the stored row also
     means the retried turn sees the same tail context as the original attempt.
+
+    ``photo_count`` is the only trace a photo message leaves (#901): the photos
+    themselves are never stored.
     """
     history = ledger.get_chat_history()
     if history and history[-1]["role"] == "user" and history[-1]["content"] == content:
         return history
-    ledger.add_chat_message("user", content)
+    ledger.add_chat_message("user", content, photo_count=photo_count)
     return history + [{"role": "user", "content": content}]
 
 
@@ -86,9 +95,17 @@ def clear_history(db: Any, ledger_id: str, ledger: Any | None = None) -> None:
 
 def build_tail_messages(records: list[dict[str, Any]]) -> list:
     tail = []
-    for record in records:
+    last = len(records) - 1
+    for index, record in enumerate(records):
         if record["role"] == "user":
-            tail.append(HumanMessage(content=record["content"]))
+            # An earlier photo message keeps only its count, so the prompt can
+            # tell the model the photo is gone (Thomas, 2026-12-07). The
+            # current turn's photos ride ``turn_images`` instead.
+            photos = int(record.get("photo_count") or 0) if index < last else 0
+            tail.append(HumanMessage(
+                content=record["content"],
+                additional_kwargs={"photo_count": photos} if photos else {},
+            ))
         elif record["role"] == "assistant":
             tail.append(AIMessage(content=record["content"]))
     return tail
@@ -100,6 +117,7 @@ def build_turn_state(
     coach_tone: str = DEFAULT_ASSISTANT_STYLE,
     custom_instructions: str = "",
     player_account_id: str | None = None,
+    turn_images: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return {
         "messages": tail_messages,
@@ -115,6 +133,9 @@ def build_turn_state(
         "program_change": None,
         "response_content": None,
         "request_suggestion": None,
+        # This turn's photos only (#901): they ride the state for the one turn
+        # they were sent in and are never rebuilt from the ledger later.
+        "turn_images": turn_images,
     }
 
 

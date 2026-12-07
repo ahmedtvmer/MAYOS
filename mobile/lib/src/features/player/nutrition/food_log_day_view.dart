@@ -12,6 +12,7 @@ import '../../../core/theme/mayos_theme.dart';
 import '../../../providers.dart';
 import '../tour/tour_targets.dart';
 import 'food_amount_screen.dart';
+import 'food_profile_screen.dart';
 import 'food_search_screen.dart';
 import 'copy_food_meal_button.dart';
 import 'quick_add_screen.dart';
@@ -417,11 +418,18 @@ class _FoodLogDayViewState extends ConsumerState<FoodLogDayView>
               style: Theme.of(context).textTheme.bodySmall),
           if (day.editable)
             PopupMenuButton<String>(
+                    key: Key('food_log_entry_menu_${entry.id}'),
                     icon: const Icon(Icons.more_vert),
               enabled: !_deleting,
-              onSelected: (String action) =>
-                  action == 'edit' ? _edit(entry) : _delete(entry, copy),
+              onSelected: (String action) => switch (action) {
+                'profile' => openFoodProfile(context, foodId: entry.food.id),
+                'edit' => _edit(entry),
+                _ => _delete(entry, copy),
+              },
               itemBuilder: (_) => <PopupMenuEntry<String>>[
+                // The food profile (#999), read-only; a read-only day shows no menu.
+                if (_hasProfile(entry))
+                  PopupMenuItem(value: 'profile', child: Text(copy.foodProfile)),
                 PopupMenuItem(value: 'edit', child: Text(copy.edit)),
                 PopupMenuItem(value: 'delete', child: Text(copy.delete)),
               ],
@@ -429,6 +437,9 @@ class _FoodLogDayViewState extends ConsumerState<FoodLogDayView>
         ]),
         onTap: day.editable && !_deleting ? () => _edit(entry) : null,
       );
+
+  bool _hasProfile(FoodLogEntry entry) =>
+      entry.kind != 'quick_add' && entry.food.id.isNotEmpty;
 
   String _quickMacros(FoodLogEntry entry, FoodLogCopy copy) => <String>[
         for (final (String key, String label, double value)

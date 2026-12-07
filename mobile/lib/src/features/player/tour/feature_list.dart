@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 13;
+const int currentFeatureRelease = 14;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -73,6 +73,32 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
         'اسأله عن جهاز مش في المكتبة أو عن سعر أكل: المساعد ممكن يدوّر على النت، ويعرض مصادره تحت الإجابة دايمًا.',
     target: 'whats_new_edit_program_chat',
     location: TourRouteLocation(chatPath),
+    release: 14,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'chat-photos',
+    titleEn: 'Photos in chat',
+    sentenceEn:
+        'Attach a photo of a meal, a food label, a machine, a cardio screen or an InBody sheet, and your assistant reads it. Check the numbers on the card, then save them to your Food log, your workout or Progress.',
+    titleAr: 'صور في الشات',
+    sentenceAr:
+        'ابعت صورة أكلة أو ليبل أكل أو جهاز أو شاشة كارديو أو ورقة InBody، والمساعد يقراها. راجع الأرقام في الكارت، وبعدين احفظها في سجل الأكل أو تمرينك أو التقدم.',
+    target: 'chat_photos',
+    location: TourRouteLocation(chatPath),
+    release: 13,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'budget_nutrition',
+    titleEn: 'Make your Nutrition plan cheaper',
+    sentenceEn:
+        'Ask the assistant for a cheaper plan: it swaps foods for what you actually pay, keeps your calories and macros, and shows the weekly saving before anything changes.',
+    titleAr: 'خلّي خطة الأكل أرخص',
+    sentenceAr:
+        'اطلب من المساعد خطة أرخص: بيبدّل الأكلات بأسعارك الحقيقية، ويحافظ على سعراتك وماكروزك، وبيوريك التوفير في الأسبوع قبل أي تغيير.',
+    target: 'whats_new_edit_program_chat',
+    location: TourRouteLocation(chatPath),
     release: 13,
     audience: 'lifter',
   ),
@@ -83,6 +109,19 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     titleAr: 'المكملات وتذكير الماية',
     sentenceAr: 'ضيف المكملات اللي بتاخدها، وعلّم عليها كل يوم، وهيجيلك تذكير في مواعيدها؛ وتذكير الماية كل ساعة لـ 3 ساعات، ومفيش أي تذكير في ساعات نومك.',
     target: 'supplements',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 13,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'food_profile',
+    titleEn: 'Food profile',
+    sentenceEn:
+        'Tap a food in your meals to see its full name, nutrition per 100 g and for your portion, usual portions, price with its source, and the foods that can replace it; set your own price or swap it from there.',
+    titleAr: 'ملف الأكلة',
+    sentenceAr:
+        'دوس على أي أكلة في وجباتك تشوف اسمها كامل، وقيمها لكل 100 جرام ولحصتك، والحصص المعتادة، وسعرها ومصدره، والأكلات اللي ممكن تبدلها بيها؛ وتقدر تحط سعرك أو تبدلها من هناك.',
+    target: 'food_profile',
     location: TourShellTabLocation(tabIndex: 2),
     release: 13,
     audience: 'lifter',

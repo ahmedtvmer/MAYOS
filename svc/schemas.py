@@ -78,6 +78,10 @@ __all__ = [
     "AssignmentRedeemIn",
     "AssignmentRedeemOut",
     "ChatMessageIn",
+    "ChatImageIn",
+    "ChatFoodItemIn",
+    "ChatFoodItemsIn",
+    "BodyCompositionTestIn",
     "ChatMessageOut",
     "AssistantFeedbackContextIn",
     "AssistantFeedbackVoteIn",
@@ -1225,6 +1229,24 @@ class ProfileUpdate(BaseModel):
         return normalized
 
 
+class BodyCompositionTestIn(BaseModel):
+    """One body composition test the Player confirmed (#901).
+
+    The ranges match the ledger's CHECK constraints; only the date and the
+    weight are required, because sheets differ in what they print.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    test_date: date
+    weight_kg: float = Field(gt=0, le=400, allow_inf_nan=False)
+    skeletal_muscle_kg: float | None = Field(default=None, gt=0, le=200, allow_inf_nan=False)
+    body_fat_kg: float | None = Field(default=None, ge=0, le=300, allow_inf_nan=False)
+    body_fat_pct: float | None = Field(default=None, ge=1, le=75, allow_inf_nan=False)
+    fat_free_mass_kg: float | None = Field(default=None, gt=0, le=300, allow_inf_nan=False)
+    bmr_kcal: int | None = Field(default=None, ge=500, le=6000)
+    visceral_fat_level: float | None = Field(default=None, ge=1, le=60, allow_inf_nan=False)
+
+
 class WeightEntryIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -1264,6 +1286,13 @@ class NutritionSetupIn(BaseModel):
 
 class NutritionActivityIn(BaseModel):
     daily_activity: Literal["mostly_sitting", "on_feet", "physical_job"]
+
+
+class FoodPriceIn(BaseModel):
+    """The lifter's own price for one food; it overrides the MAYOS list (#978)."""
+    model_config = ConfigDict(extra="forbid")
+    price_egp: float = Field(gt=0, le=100_000)
+    unit: Literal["kg", "unit"] = "kg"
 
 
 class NutritionAdherenceIn(BaseModel):
@@ -1320,6 +1349,26 @@ class QuickAddIn(BaseModel):
 
 class QuickAddEntryIn(QuickAddIn):
     entry_date: date
+
+
+class ChatFoodItemIn(BaseModel):
+    """One food a chat photo proposal listed, as the Player confirmed it (#901)."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=120)
+    energy_kcal: float = Field(ge=0, le=10000, allow_inf_nan=False)
+    protein_g: float | None = Field(default=None, ge=0, le=1000, allow_inf_nan=False)
+    carbohydrate_g: float | None = Field(default=None, ge=0, le=1000, allow_inf_nan=False)
+    fat_g: float | None = Field(default=None, ge=0, le=1000, allow_inf_nan=False)
+
+
+class ChatFoodItemsIn(BaseModel):
+    """Confirmed foods from a chat photo, saved together as Quick adds (#901)."""
+
+    model_config = ConfigDict(extra="forbid")
+    entry_date: date
+    meal_label: Literal["breakfast", "lunch", "dinner", "snack"]
+    items: list[ChatFoodItemIn] = Field(min_length=1, max_length=20)
 
 
 class PersonalFoodIn(BaseModel):
@@ -2338,8 +2387,26 @@ class BaselinesOut(BaseModel):
 CHAT_MESSAGE_MAX_CHARS = 400
 
 
+class ChatImageIn(BaseModel):
+    """One in-memory chat photo (#901). The bytes are never stored anywhere."""
+
+    media_type: str = Field(max_length=40)
+    # A hard parse-time bound (base64 of ~2 MB is ~2.7 MB); the route checks the
+    # exact limits and answers with the fixed messages.
+    data: str = Field(max_length=3_000_000)
+
+
 class ChatMessageIn(BaseModel):
-    content: str = Field(min_length=1, max_length=CHAT_MESSAGE_MAX_CHARS)
+    content: str = Field(default="", max_length=CHAT_MESSAGE_MAX_CHARS)
+    # The format (count, media type, base64, size, magic bytes) is validated on
+    # the route so every rejection carries one fixed message (#901).
+    images: list[ChatImageIn] = Field(default_factory=list, max_length=10)
+
+    @model_validator(mode="after")
+    def _content_is_required_without_images(self) -> "ChatMessageIn":
+        if not self.content and not self.images:
+            raise ValueError("Message content is required.")
+        return self
 
 
 class ChatProgramEditDecisionIn(BaseModel):
