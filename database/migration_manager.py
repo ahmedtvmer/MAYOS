@@ -20,7 +20,7 @@ from utils.equipment_access import (
 logger = MayosLogger().get_logger(__name__)
 
 # Current target schema version for all user ledgers
-CURRENT_LEDGER_SCHEMA_VERSION: int = 71
+CURRENT_LEDGER_SCHEMA_VERSION: int = 72
 
 MEAL_SETUP_DDL: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS meal_setup ("
@@ -1626,6 +1626,17 @@ def _migrate_v70_to_v71(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+def _migrate_v71_to_v72(conn: sqlite3.Connection) -> None:
+    """Adds self-coach slip alert episodes (issue #741, ADR 127).
+
+    Starts empty: alerts open from the next evaluation after the upgrade.
+    """
+    from database.ledger.self_alerts import SELF_ALERTS_DDL
+
+    for statement in SELF_ALERTS_DDL:
+        conn.execute(statement)
+
+
 def get_ledger_schema_version(conn: sqlite3.Connection) -> int:
     """Reads the current user_version PRAGMA from the SQLite connection."""
     cursor = conn.cursor()
@@ -1793,6 +1804,7 @@ MIGRATION_REGISTRY: dict[int, MigrationCallable] = {
     68: _migrate_v68_to_v69,
     69: _migrate_v69_to_v70,
     70: _migrate_v70_to_v71,
+    71: _migrate_v71_to_v72,
 }
 
 

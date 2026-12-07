@@ -81,6 +81,8 @@ Future<void> _disposeApp(
   WidgetTester tester,
   ProviderContainer container,
 ) async {
+  // Home's Needs attention card (#741) may still be fetching; let it finish.
+  await tester.pump(const Duration(seconds: 1));
   await tester.pumpWidget(const SizedBox.shrink());
   container.dispose();
   await tester.pump();

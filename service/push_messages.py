@@ -38,7 +38,15 @@ EVENT_COPY = {
     "program_published": ("Your coach published your Training program.", "نشر مدربك برنامجك التدريبي."),
     "nutrition_published": ("Your coach published your Nutrition plan.", "نشر مدربك خطة تغذيتك."),
     "swap_reply": ("Your coach replied to your request.", "رد مدربك على طلبك."),
-    "self_coach_slip": ("A little support for your training is ready. Open MAYOS when it suits you.", "بعض الدعم لتدريبك جاهز. افتح MAYOS عندما يناسبك."),
+    "self_coach_slip": ("We need to talk. Open MAYOS.", "محتاجين نتكلم.. افتح MAYOS."),
+    "checkpoint_review_ready": ("Your checkpoint review is ready.", "مراجعة محطة التقدم جاهزة."),
+    "rank_reached": ("You reached a new rank. Nice work.", "وصلت إلى رتبة جديدة. عمل رائع."),
+    "program_ending": ("You've reached the last week of your training plan. Time to plan your next block.", "وصلت إلى الأسبوع الأخير من خطة تدريبك. حان وقت التخطيط للمرحلة التالية."),
+    "pace_proposal": ("New Nutrition targets are ready for you to review.", "أهداف تغذية جديدة جاهزة لمراجعتك."),
+    "week_complete": ("Full week, every planned day. That's how it's done.", "أسبوع كامل من غير ولا يوم فاضي. كده الشغل!"),
+    "record_synced": ("New personal best. Go see it.", "رقم شخصي جديد.. ادخل شوفه 💪"),
+    "back_after_break": ("Welcome back. The first one after a break is the hardest.", "نورت تاني! أول تمرين بعد البريك هو أصعبهم."),
+    "slip_recovered": ("Back on track. Keep it rolling.", "رجعت على السكة.. كمّل كده."),
 }
 
 ROUTES = {
@@ -47,4 +55,8 @@ ROUTES = {
     "program_published": "/home?push=program", "nutrition_published": "/home?push=nutrition",
     "swap_reply": "/player-notifications?push=player", "food_swap_reply": "/food-swap-requests?push=player",
     "workout_reminder": "/home?push=program", "self_coach_slip": "/home?push=player",
+    "checkpoint_review_ready": "/home?push=progress", "rank_reached": "/home?push=player",
+    "program_ending": "/home?push=program", "pace_proposal": "/home?push=nutrition",
+    "week_complete": "/home?push=player", "record_synced": "/home?push=progress",
+    "back_after_break": "/home?push=player", "slip_recovered": "/home?push=player",
 }

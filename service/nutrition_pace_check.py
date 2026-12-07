@@ -46,6 +46,9 @@ def evaluate(ledger: Any, today: date) -> dict[str, Any] | None:
     with ledger.ledger_transaction():
         proposal_id = ledger.create_nutrition_pace_proposal(int(plan["id"]), proposal, now)
         ledger.record_nutrition_pace_check(today.isoformat())
+        from service import progress_pushes
+
+        progress_pushes.pace_proposal(ledger, int(proposal_id), now)
     return {"id": proposal_id, "plan_version_id": int(plan["id"]), "payload": proposal,
             "status": "pending", "created_at": now, "decided_at": None, "decided_by": None}
 

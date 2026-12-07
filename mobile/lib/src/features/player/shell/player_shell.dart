@@ -197,10 +197,15 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
   void _openPushTab() {
     if (!mounted) return;
     final tab = widget.pushTab;
-    if (tab == 'program' || tab == 'nutrition') {
-      ref.read(playerShellTabProvider.notifier).state = tab == 'program'
-          ? 1
-          : 2;
+    // A notification tap opens its tab; progress pushes land on Progress (#741).
+    final PlayerShellTab? target = switch (tab) {
+      'program' => PlayerShellTab.program,
+      'nutrition' => PlayerShellTab.nutrition,
+      'progress' => PlayerShellTab.progress,
+      _ => null,
+    };
+    if (target != null) {
+      ref.read(playerShellTabProvider.notifier).state = target.index;
     }
   }
 

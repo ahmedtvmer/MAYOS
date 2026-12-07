@@ -218,7 +218,7 @@ def test_v64_migrates_the_latest_player_meal_switch_choice(tmp_path, player_payl
     ).fetchall()
     assert rows == ([] if expected is None else [(expected,)])
     assert conn.execute("SELECT enabled,updated_at FROM nutrition_meal_preference").fetchall() == first
-    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 71
+    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 72
 
 
 def test_v71_food_price_overrides_round_trip_and_idempotence(temp_db_env):
@@ -234,13 +234,33 @@ def test_v71_food_price_overrides_round_trip_and_idempotence(temp_db_env):
     apply_lazy_migrations(conn, "food-prices-v71", ledgers_dir, backups_dir)
     apply_lazy_migrations(conn, "food-prices-v71", ledgers_dir, backups_dir)
 
-    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 71
+    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 72
     assert conn.execute(
         "SELECT sql FROM sqlite_master WHERE name='food_price_overrides'"
     ).fetchone()[0] == fresh_ddl
     # Starts empty; existing ledger rows are untouched.
     assert conn.execute("SELECT COUNT(*) FROM food_price_overrides").fetchone()[0] == 0
 
+
+
+def test_v72_self_alerts_table_is_added_once_and_starts_empty(temp_db_env):
+    db, ledgers_dir, backups_dir = temp_db_env
+    conn = db.conn
+    fresh_ddl = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='self_alerts'"
+    ).fetchone()[0]
+    conn.execute("DROP TABLE self_alerts")
+    set_ledger_schema_version(conn, 71)
+    conn.commit()
+
+    apply_lazy_migrations(conn, "self-alerts-v72", ledgers_dir, backups_dir)
+    apply_lazy_migrations(conn, "self-alerts-v72", ledgers_dir, backups_dir)
+
+    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 72
+    assert conn.execute(
+        "SELECT sql FROM sqlite_master WHERE name='self_alerts'"
+    ).fetchone()[0] == fresh_ddl
+    assert conn.execute("SELECT COUNT(*) FROM self_alerts").fetchone()[0] == 0
 
 def test_v47_scopes_existing_regeneration_decisions_to_design_v2():
     conn = sqlite3.connect(":memory:")

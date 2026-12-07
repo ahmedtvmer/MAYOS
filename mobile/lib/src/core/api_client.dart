@@ -186,6 +186,31 @@ class ApiClient {
     await _send(() => _dio.delete<dynamic>('/push/subscriptions/$deviceId'));
   }
 
+  /// Registers or refreshes this Android installation's FCM token (#749).
+  Future<void> registerFcmToken(String deviceId, String token) async {
+    await _send(
+      () => _dio.put<dynamic>(
+        '/push/fcm-tokens',
+        data: <String, dynamic>{'device_id': deviceId, 'token': token},
+      ),
+    );
+  }
+
+  /// Open self-coach slip alerts for Home's Needs attention card (#741).
+  Future<List<Map<String, dynamic>>> selfAlerts() async {
+    final response = await _send(() => _dio.get<dynamic>('/self-alerts'));
+    final Object? alerts = (response.data as Map)['alerts'];
+    return <Map<String, dynamic>>[
+      for (final Object? alert in alerts is List ? alerts : const <Object?>[])
+        if (alert is Map) Map<String, dynamic>.from(alert),
+    ];
+  }
+
+  /// Hides one slip alert until that slip gets worse (#741).
+  Future<void> dismissSelfAlert(String kind) async {
+    await _send(() => _dio.post<dynamic>('/self-alerts/$kind/dismiss'));
+  }
+
   ApiClient({
     required TokenStore tokens,
     required String baseUrl,

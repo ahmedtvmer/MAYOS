@@ -10,6 +10,7 @@ import 'core/account_data_eraser.dart';
 import 'core/acquisition_source.dart';
 import 'core/active_program.dart';
 import 'core/active_workout.dart';
+import 'core/android_push.dart';
 import 'core/analytics_client.dart';
 import 'core/api_client.dart';
 import 'core/app_update_required.dart';
@@ -189,6 +190,8 @@ final Provider<AuthRepository> authRepositoryProvider =
     readFirstTouch: () => ref.read(firstTouchCaptureProvider).capture(),
     clearFirstTouch: () =>
         ref.read(firstTouchCaptureProvider).clearAfterRegistration(),
+    // Read at sign-out time, so the providers never depend on each other.
+    detachNativePush: () => ref.read(androidPushRegistrationProvider).detach(),
     eraser: AccountDataEraser(
       drafts: ref.watch(draftStoreProvider),
       workoutCache: ref.watch(workoutCacheStoreProvider),
@@ -570,6 +573,46 @@ final Provider<LocalReminderSync> localReminderSyncProvider =
     },
   );
   return sync;
+});
+
+/// Firebase Messaging on Android, a no-op elsewhere (#749).
+final Provider<PushMessagingGateway> pushMessagingGatewayProvider =
+    Provider<PushMessagingGateway>((ref) {
+  return platformPushMessagingGateway(
+    channelName: () => ref.read(displayLanguageProvider).startsWith('ar')
+        ? 'التنبيهات والتحديثات'
+        : 'Alerts and updates',
+    channelDescription: () => ref.read(displayLanguageProvider).startsWith('ar')
+        ? 'تنبيهات التدريب وتحديثات المدرب'
+        : 'Training alerts and Coach updates',
+  );
+});
+
+final Provider<PushDeviceIdStore> pushDeviceIdStoreProvider =
+    Provider<PushDeviceIdStore>((ref) => SecurePushDeviceIdStore());
+
+/// Keeps this phone's push token registered for whoever is signed in (#749).
+///
+/// Sign-in registers when notifications are already allowed; sign-out is
+/// handled before the session ends (`AuthRepository.detachPushDevice`).
+final Provider<AndroidPushRegistration> androidPushRegistrationProvider =
+    Provider<AndroidPushRegistration>((ref) {
+  final AndroidPushRegistration registration = AndroidPushRegistration(
+    gateway: ref.watch(pushMessagingGatewayProvider),
+    api: ref.watch(apiClientProvider),
+    deviceIds: ref.watch(pushDeviceIdStoreProvider),
+    signedIn: () => ref.read(authControllerProvider).isAuthenticated,
+  );
+  ref.listen<String?>(
+    authControllerProvider.select(
+      (AuthState state) => state.isAuthenticated ? state.session?.account.accountId : null,
+    ),
+    (String? previous, String? next) {
+      if (next != null && previous != next) unawaited(registration.sync());
+    },
+    fireImmediately: true,
+  );
+  return registration;
 });
 
 final StateProvider<int?> pendingCheckpointReviewProvider =

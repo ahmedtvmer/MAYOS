@@ -16,6 +16,7 @@ import 'core/foreground_policy.dart';
 import 'core/display_language/controller.dart';
 import 'core/first_touch.dart';
 import 'core/models.dart';
+import 'core/notification_taps.dart';
 import 'core/safe_area_insets.dart';
 import 'core/safe_area_media_query.dart';
 import 'core/shared_program_text.dart';
@@ -53,12 +54,21 @@ class _MayosAppState extends ConsumerState<MayosApp>
   late final ResumeGate _resumeGate =
       ResumeGate(ref.read(foregroundPolicyProvider).resumeRefreshAfter);
   StreamSubscription<SharedProgramText>? _sharedTextSubscription;
+  final List<StreamSubscription<String>> _notificationTapSubscriptions =
+      <StreamSubscription<String>>[];
 
   @override
   void initState() {
     super.initState();
     // Starts the offline workout reminder sync, which follows sign-in (#840).
     ref.read(localReminderSyncProvider);
+    // Keeps this phone's push token registered for the signed-in account and
+    // opens the screen a tapped notification points to (#749).
+    ref.read(androidPushRegistrationProvider);
+    _notificationTapSubscriptions.addAll(<StreamSubscription<String>>[
+      ref.read(pushMessagingGatewayProvider).openedLocations.listen(_openNotification),
+      localNotificationTaps.listen(_openNotification),
+    ]);
     _analyticsAuthSubscription = ref.listenManual<AuthState>(
       authControllerProvider,
       (AuthState? previous, AuthState next) {
@@ -174,8 +184,17 @@ class _MayosAppState extends ConsumerState<MayosApp>
     _analyticsAuthSubscription.close();
     _connectivitySubscription?.close();
     _sharedTextSubscription?.cancel();
+    for (final StreamSubscription<String> subscription in _notificationTapSubscriptions) {
+      subscription.cancel();
+    }
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  /// Opens a tapped notification's screen; anything else is ignored (#749).
+  void _openNotification(String location) {
+    if (!mounted || !isNotificationDestination(location)) return;
+    ref.read(routerProvider).go(location);
   }
 
   @override
@@ -190,6 +209,8 @@ class _MayosAppState extends ConsumerState<MayosApp>
       unawaited(ref.read(authControllerProvider.notifier).refreshAccount());
       // Picks up program, training-day and setting changes made elsewhere (#840).
       unawaited(ref.read(localReminderSyncProvider).sync());
+      // Notifications may have been allowed in system settings meanwhile (#749).
+      unawaited(ref.read(androidPushRegistrationProvider).sync());
     } else if (state == AppLifecycleState.paused) {
       // Offline drafts sync only while the app is in the foreground (ADR 020/033).
       ref.read(draftSyncServiceProvider).pauseForeground();

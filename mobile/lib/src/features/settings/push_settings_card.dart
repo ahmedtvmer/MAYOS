@@ -1,16 +1,22 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/display_language/controller.dart';
 import '../../core/push_device.dart';
+import '../../core/secure_store.dart';
 import '../../providers.dart';
 import 'daily_reminder_settings.dart';
 
 /// The compact variant is offered only after a completed workout on Home.
 class PushSettingsCard extends ConsumerStatefulWidget {
-  const PushSettingsCard({super.key, this.compact = false});
+  const PushSettingsCard({super.key, this.compact = false, this.hasTrained = false});
   final bool compact;
+
+  /// Android: the compact reminder prompt waits for the first finished workout.
+  final bool hasTrained;
 
   @override
   ConsumerState<PushSettingsCard> createState() => _PushSettingsCardState();
@@ -158,9 +164,12 @@ class _PushSettingsCardState extends ConsumerState<PushSettingsCard> {
       if (!widget.compact && ref.watch(localReminderSchedulerProvider).isSupported) {
         return const AndroidReminderSettingsCard();
       }
-      return widget.compact
-          ? const SizedBox.shrink()
-          : Text(
+      if (widget.compact) {
+        return widget.hasTrained && ref.watch(localReminderSchedulerProvider).isSupported
+            ? const AndroidReminderPrompt()
+            : const SizedBox.shrink();
+      }
+      return Text(
               _copy(
                 'Push notifications are available in the installed web app.',
                 'تتوفر الإشعارات في تطبيق الويب المثبّت.',
@@ -262,10 +271,18 @@ class _PushSettingsCardState extends ConsumerState<PushSettingsCard> {
                 ('workout_reminders', 'Workout reminders', 'تذكيرات التدريب'),
                 ('alerts', 'Alerts', 'التنبيهات'),
                 ('coach_updates', 'Coach updates', 'تحديثات المدرب'),
+                ('slip_alerts', 'Slip alerts', 'تنبيهات التراجع'),
+                ('progress_updates', 'Progress updates', 'تحديثات التقدم'),
               ])
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(_copy(item.$2, item.$3)),
+                  subtitle: item.$1 == 'workout_reminders'
+                      ? Text(
+                          _copy('Recommended', 'موصى به'),
+                          key: const Key('workout_reminders_recommended'),
+                        )
+                      : null,
                   value: _prefs[item.$1] == true,
                   onChanged: _busy ? null : (value) => _save(item.$1, value),
                 ),
@@ -319,6 +336,11 @@ class _AndroidReminderSettingsCardState
   bool _failed = false;
   bool _blocked = false;
 
+  /// Notifications are allowed on this phone, so server pushes can arrive.
+  /// The server keeps alerts and Coach updates on by default; the switches
+  /// show them on only when they can really reach this phone (#749).
+  bool _pushAllowed = false;
+
   bool get _ar => ref.read(displayLanguageProvider).startsWith('ar');
   String _copy(String en, String ar) => _ar ? ar : en;
 
@@ -326,6 +348,17 @@ class _AndroidReminderSettingsCardState
   void initState() {
     super.initState();
     _load();
+    unawaited(_loadPushPermission());
+  }
+
+  Future<void> _loadPushPermission() async {
+    try {
+      final bool allowed =
+          await ref.read(pushMessagingGatewayProvider).hasPermission();
+      if (mounted) setState(() => _pushAllowed = allowed);
+    } on Object {
+      // Unknown permission reads as off; a tap asks again.
+    }
   }
 
   Future<void> _load({bool refresh = false}) async {
@@ -386,8 +419,26 @@ class _AndroidReminderSettingsCardState
       if (!mounted) return;
       setState(() => _blocked = !granted);
       if (!granted) return;
+      // The same permission lets server pushes reach this phone (#749).
+      unawaited(ref.read(androidPushRegistrationProvider).sync());
     }
     await _save('workout_reminders', value);
+  }
+
+  /// Training alerts or Coach updates; turning one on asks for permission
+  /// here, from the tap, and registers this phone for push (#749).
+  Future<void> _togglePush(String key, bool value) async {
+    if (value) {
+      final bool granted =
+          await ref.read(androidPushRegistrationProvider).enable();
+      if (!mounted) return;
+      setState(() {
+        _blocked = !granted;
+        _pushAllowed = granted;
+      });
+      if (!granted) return;
+    }
+    await _save(key, value);
   }
 
   Future<void> _time(String key) async {
@@ -451,6 +502,13 @@ class _AndroidReminderSettingsCardState
                 key: const Key('android_workout_reminders_switch'),
                 contentPadding: EdgeInsets.zero,
                 title: Text(_copy('Workout reminders', 'تذكيرات التدريب')),
+                subtitle: Text(
+                  _copy(
+                    'Recommended: a gentle nudge on your training days.',
+                    'موصى به: تذكير لطيف في أيام تدريبك.',
+                  ),
+                  key: const Key('workout_reminders_recommended'),
+                ),
                 value: prefs['workout_reminders'] == true,
                 onChanged: _busy ? null : _toggle,
               ),
@@ -476,7 +534,192 @@ class _AndroidReminderSettingsCardState
                   'حدد أيام التدريب في الملف الشخصي.',
                 ),
               ),
+              const SizedBox(height: 16),
+              Text(
+                _copy('Alerts and updates', 'التنبيهات والتحديثات'),
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              SwitchListTile(
+                key: const Key('android_alerts_switch'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(_copy('Training alerts', 'تنبيهات التدريب')),
+                subtitle: Text(_copy(
+                  'A heads-up when your training or nutrition slips.',
+                  'تنبيه لما تدريبك أو أكلك يتراجع.',
+                )),
+                value: _pushAllowed && prefs['alerts'] == true,
+                onChanged: _busy ? null : (bool value) => _togglePush('alerts', value),
+              ),
+              SwitchListTile(
+                key: const Key('android_coach_updates_switch'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(_copy('Coach updates', 'تحديثات المدرب')),
+                subtitle: Text(_copy(
+                  'New programs, meal plans and replies from your Coach.',
+                  'برامج وخطط وجبات جديدة وردود من مدربك.',
+                )),
+                value: _pushAllowed && prefs['coach_updates'] == true,
+                onChanged:
+                    _busy ? null : (bool value) => _togglePush('coach_updates', value),
+              ),
+              // Self-coach slip alerts (#741): the Home card and its push.
+              SwitchListTile(
+                key: const Key('android_slip_alerts_switch'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(_copy('Slip alerts', 'تنبيهات التراجع')),
+                subtitle: Text(_copy(
+                  'A Needs attention card on Home when your training or food slips. With a Coach, your Coach gets these instead.',
+                  'بطاقة "يحتاج انتباهك" في الرئيسية عندما يتراجع تدريبك أو أكلك. مع وجود مدرب، تصل هذه التنبيهات إلى مدربك بدلًا منك.',
+                )),
+                value: prefs['slip_alerts'] != false,
+                onChanged: _busy ? null : (bool value) => _save('slip_alerts', value),
+              ),
+              SwitchListTile(
+                key: const Key('android_progress_updates_switch'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(_copy('Progress updates', 'تحديثات التقدم')),
+                subtitle: Text(_copy(
+                  'Checkpoint reviews, a new rank, the last week of your training plan, new Nutrition targets, and a word when you do well (at most once a day).',
+                  'مراجعات محطات التقدم، والرتبة الجديدة، والأسبوع الأخير من خطة تدريبك، وأهداف التغذية الجديدة، وكلمة حلوة لما تعمل كويس (مرة في اليوم بالكتير).',
+                )),
+                value: _pushAllowed && prefs['progress_updates'] != false,
+                onChanged: _busy
+                    ? null
+                    : (bool value) => _togglePush('progress_updates', value),
+              ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Android: a one-time Home prompt to turn on workout reminders, shown after
+/// the first finished workout while reminders are off (owner request,
+/// 2026-11-29). "Not now" hides it for good on this phone for this account.
+class AndroidReminderPrompt extends ConsumerStatefulWidget {
+  const AndroidReminderPrompt({super.key, this.store});
+
+  /// Where the dismissal is kept; the phone's secure storage by default.
+  final SecureStore? store;
+
+  static const Key cardKey = ValueKey<String>('android_reminder_prompt');
+
+  @override
+  ConsumerState<AndroidReminderPrompt> createState() => _AndroidReminderPromptState();
+}
+
+class _AndroidReminderPromptState extends ConsumerState<AndroidReminderPrompt> {
+  late final SecureStore _store = widget.store ?? SecureStore();
+  Map<String, dynamic>? _prefs;
+  bool _hidden = true;
+  bool _busy = false;
+  bool _blocked = false;
+
+  bool get _ar => ref.read(displayLanguageProvider).startsWith('ar');
+  String _copy(String en, String ar) => _ar ? ar : en;
+  String? get _accountId => ref.read(authControllerProvider).session?.account.accountId;
+  String get _dismissKey => 'mayos.reminder_prompt.dismissed.$_accountId';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (_accountId == null) return;
+    try {
+      final bool dismissed = await _store.readString(_dismissKey) == '1';
+      if (dismissed || !mounted) return;
+      final Map<String, dynamic> status =
+          await ref.read(apiClientProvider).pushStatus('android-local');
+      final Map<String, dynamic> prefs = Map<String, dynamic>.from(status['preferences'] as Map);
+      if (!mounted) return;
+      setState(() {
+        _prefs = prefs;
+        _hidden = prefs['workout_reminders'] == true;
+      });
+    } on Object {
+      // No prompt when the settings cannot be read.
+    }
+  }
+
+  Future<void> _turnOn() async {
+    setState(() => _busy = true);
+    try {
+      final bool granted =
+          await ref.read(localReminderSchedulerProvider).requestPermission();
+      if (!mounted) return;
+      if (!granted) {
+        setState(() => _blocked = true);
+        return;
+      }
+      // The same permission lets server pushes reach this phone (#749).
+      unawaited(ref.read(androidPushRegistrationProvider).sync());
+      await ref
+          .read(apiClientProvider)
+          .savePushPreferences(<String, dynamic>{..._prefs!, 'workout_reminders': true});
+      await ref.read(localReminderSyncProvider).sync();
+      if (mounted) setState(() => _hidden = true);
+    } on Object {
+      // The Settings card offers the same switch.
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _notNow() async {
+    setState(() => _hidden = true);
+    try {
+      await _store.writeString(_dismissKey, '1');
+    } on Object {
+      // Hidden for this visit even if it could not be saved.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.watch(displayLanguageProvider);
+    if (_hidden || _prefs == null) return const SizedBox.shrink();
+    return Card(
+      key: AndroidReminderPrompt.cardKey,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              _copy('Workout reminders', 'تذكيرات التدريب'),
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            Text(_copy(
+              'Recommended: a gentle nudge on your training days, at the time you choose.',
+              'موصى به: تذكير لطيف في أيام تدريبك، في الوقت الذي تختاره.',
+            )),
+            if (_blocked)
+              Text(_copy(
+                'Notifications are blocked. Allow notifications for MAYOS in your phone settings, then try again.',
+                'الإشعارات محظورة. اسمح بإشعارات MAYOS من إعدادات الهاتف، ثم حاول مرة أخرى.',
+              )),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: <Widget>[
+                FilledButton(
+                  key: const Key('android_reminder_prompt_on'),
+                  onPressed: _busy ? null : _turnOn,
+                  child: Text(_copy('Turn on reminders', 'شغّل التذكيرات')),
+                ),
+                TextButton(
+                  key: const Key('android_reminder_prompt_not_now'),
+                  onPressed: _busy ? null : _notNow,
+                  child: Text(_copy('Not now', 'ليس الآن')),
+                ),
+              ],
+            ),
           ],
         ),
       ),

@@ -11,7 +11,8 @@
 #   SENTRY_APP_DSN         DSN of the mayos-app Sentry project (never the
 #                          server's SENTRY_DSN)
 #   POSTHOG_CLIENT_KEY     optional public PostHog key
-# Optional: MAYOS_API_BASE_URL (default https://api.mayos.online).
+# Optional: MAYOS_API_BASE_URL (default https://api.mayos.online),
+# MAYOS_FIREBASE_DIR (where google-services.json lives, default ~/keystores/firebase).
 #
 # The Sentry release is mayos-mobile@<versionName>+<versionCode>, read from
 # mobile/pubspec.yaml, so every Play build reports under its own release.
@@ -42,6 +43,18 @@ fi
 if [[ -n "${SENTRY_DSN:-}" && "$app_dsn" == "$SENTRY_DSN" ]]; then
   echo "error: SENTRY_APP_DSN equals the server SENTRY_DSN; use the mayos-app DSN." >&2
   exit 1
+fi
+
+# Firebase config (#749): it carries an API key, so it is gitignored and copied
+# in from a private folder (default ~/keystores/firebase) when missing.
+firebase_config="$repo_root/mobile/android/app/google-services.json"
+if [[ ! -f "$firebase_config" ]]; then
+  firebase_dir="${MAYOS_FIREBASE_DIR:-$HOME/keystores/firebase}"
+  if [[ ! -f "$firebase_dir/google-services.json" ]]; then
+    echo "error: google-services.json is missing; put it in $firebase_dir (Firebase console, project mayos1)." >&2
+    exit 1
+  fi
+  cp "$firebase_dir/google-services.json" "$firebase_config"
 fi
 
 version_line="$(grep -E '^version: ' "$repo_root/mobile/pubspec.yaml")"

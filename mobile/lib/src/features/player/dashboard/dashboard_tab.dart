@@ -29,6 +29,7 @@ import '../auth/auth_controller.dart';
 import '../workout/workout_share_card.dart';
 import '../workout/active_workout_prompt.dart';
 import 'home_planning.dart';
+import 'needs_attention_card.dart';
 import '../../shared/install_prompt.dart';
 import '../../settings/push_settings_card.dart';
 import '../exercise/exercise_detail_screen.dart';
@@ -645,9 +646,12 @@ class _HomeBody extends StatelessWidget {
             _InlineNotice(message: copy.failureMessage(data.partialError!)),
             const SizedBox(height: MayosSpacing.sm),
           ],
+          // Self-coach slip alerts at the top of Home (#741); empty while a
+          // Coach is assigned.
+          const NeedsAttentionCard(),
           // Reminders: shown only while they are available, off and not
           // dismissed (the card decides).
-          const PushSettingsCard(compact: true),
+          PushSettingsCard(compact: true, hasTrained: latest != null),
           // Rank, XP and Weekly streak, directly above the session (#796).
           if (trainingStatus case final TrainingStatus status
               when status.rank != null) ...<Widget>[

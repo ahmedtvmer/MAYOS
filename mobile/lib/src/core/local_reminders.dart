@@ -6,6 +6,8 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
+import 'notification_taps.dart';
+
 /// One workout reminder the server planned for this device (#840).
 @immutable
 class PlannedReminder {
@@ -183,16 +185,17 @@ class AndroidLocalReminderScheduler implements LocalReminderScheduler {
   Future<void>? _init;
 
   Future<void> _ensureInitialized() => _init ??= () async {
+        // Reminder buttons arrive through the one shared tap callback.
+        localActionHandler = _received;
         try {
           tzdata.initializeTimeZones();
         } on Object {
           // Scheduling below uses UTC instants, which need no local zone.
         }
+        // Shared with push (#749) so a tap on a reminder opens its screen.
         await _plugin.initialize(
-          settings: const InitializationSettings(
-            android: AndroidInitializationSettings('@mipmap/ic_launcher'),
-          ),
-          onDidReceiveNotificationResponse: _received,
+          settings: mayosNotificationSettings,
+          onDidReceiveNotificationResponse: onLocalNotificationTap,
           onDidReceiveBackgroundNotificationResponse: dailyReminderBackgroundAction,
         );
         // An action that started the app arrives here, not in the callback.

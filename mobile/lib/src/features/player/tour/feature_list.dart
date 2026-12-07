@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 14;
+const int currentFeatureRelease = 15;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -63,6 +63,28 @@ List<String> validateFeatureEntries(
 }
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
+  FeatureEntry(
+    id: 'android_push',
+    titleEn: 'Reminders and updates even when MAYOS is closed',
+    sentenceEn: 'Turn on notifications in Settings: workout reminders, good news and Coach updates reach your phone even when MAYOS is closed, never in your Sleep hours.',
+    titleAr: 'تذكيرات وأخبار حتى لو MAYOS مقفول',
+    sentenceAr: 'شغّل الإشعارات من الإعدادات: تذكير التمرين والأخبار الحلوة وتحديثات مدربك هتوصلك على الموبايل حتى لو MAYOS مقفول، ومفيش حاجة في ساعات نومك.',
+    target: 'push_notifications',
+    location: TourRouteLocation(settingsPath),
+    release: 15,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'slip_alerts',
+    titleEn: 'A gentle heads-up on Home',
+    sentenceEn: 'Without a Coach, Home shows a Needs attention card when training, food or weight drifts, with one next step; hide it any time.',
+    titleAr: 'تنبيه هادي في الرئيسية',
+    sentenceAr: 'من غير مدرب، الرئيسية بتعرضلك كارت "محتاج انتباهك" لما تمرينك أو أكلك أو وزنك يبعد شوية، ومعاه خطوة واحدة تعملها؛ وتقدر تخفيه في أي وقت.',
+    target: 'home',
+    location: TourShellTabLocation(tabIndex: 0),
+    release: 15,
+    audience: 'lifter',
+  ),
   FeatureEntry(
     id: 'web_sources',
     titleEn: 'The assistant checks the web — with sources',
