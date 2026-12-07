@@ -1863,12 +1863,13 @@ def test_tool_result_keeps_followup_payload_under_the_prompt_ceiling(api, monkey
         for _ in range(4):
             ledger.add_chat_message("assistant", "Earlier answer. " + "x" * 2_900)
         # #524 trims the first four replies to 600 chars. The five recent
-        # replies keep the initial prompt under the payload ceiling with
-        # ~780 bytes of headroom (re-tuned for the #767 prompt rule) while
-        # the ~2.7 KB Limitations result still overflows the follow-up
-        # budget and is truncated by cap_tool_results_for_prompt.
+        # replies keep the whole initial prompt (~30.8 KB with the ~9.8 KB
+        # system prompt) under the payload ceiling with ~1.5 KB of headroom
+        # for prompt growth (re-tuned for #1000; measured on the server),
+        # while the ~2.7 KB Limitations result still overflows the follow-up
+        # budget by ~1.2 KB and is truncated by cap_tool_results_for_prompt.
         for _ in range(5):
-            ledger.add_chat_message("assistant", "Earlier answer. " + "x" * 4_600)
+            ledger.add_chat_message("assistant", "Earlier answer. " + "x" * 3_700)
         ledger.upsert_player_profile(
             {"injuries_or_limitations": "PLAYER_LIMITATION " + "knee pain " * 260}
         )
@@ -1888,6 +1889,10 @@ def test_tool_result_keeps_followup_payload_under_the_prompt_ceiling(api, monkey
         response.read()
         assert response.status_code == 200
 
+    # Every seeded reply must reach the first call; if the system prompt grows
+    # past the headroom, history is dropped instead and this needs re-tuning.
+    first_call = model.calls[0]["messages"]
+    assert sum(str(m.content).startswith("Earlier answer.") for m in first_call) == 9
     followup = model.calls[1]["messages"]
     payload_bytes = sum(
         len(str(message.content).encode("utf-8")) for message in followup

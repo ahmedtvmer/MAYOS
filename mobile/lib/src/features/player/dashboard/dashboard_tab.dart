@@ -172,11 +172,15 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
     // rethrows and becomes the Home error state.
     late ActiveProgram active;
     try {
-      active = await loadActiveProgram(
-        api: api,
-        cache: cache,
-        accountId: accountId,
-      );
+      // The saved-only draw reads the saved snapshot alone: without one it is
+      // discarded anyway, so it never waits on the workout cache.
+      active = savedOnly
+          ? ActiveProgram(program: await api.activeProgram(), fromCache: false)
+          : await loadActiveProgram(
+              api: api,
+              cache: cache,
+              accountId: accountId,
+            );
     } on ApiException {
       if (!_isCurrentLoad(generation, accountId)) {
         return const _DashboardData(

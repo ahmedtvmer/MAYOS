@@ -894,4 +894,42 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
   });
+
+  testWidgets('startup reaches Home when saved data storage never answers',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = FakeMayosApi()
+      ..issuedToken = 'token-alice'
+      ..currentUsername = 'alice'
+      ..tokenValid = true
+      ..profileExists = true
+      ..recoveryEmail = 'alice@example.com';
+    final InMemoryTokenStore tokens = InMemoryTokenStore();
+    await tokens.save('token-alice');
+
+    await tester.pumpWidget(authApp(
+      fake,
+      tokens,
+      savedPlayerDataSecure: _SilentSecureStore(),
+    ));
+    await _pumpUntilFound(tester, find.byKey(DashboardTab.listKey));
+
+    expect(find.byKey(DashboardTab.listKey), findsOneWidget);
+    expect(find.byKey(const Key('login_username')), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
+  });
+}
+
+/// Device storage that never answers, like a stuck keystore.
+class _SilentSecureStore extends SecureStore {
+  @override
+  Future<dynamic> readJson(String key) => Completer<dynamic>().future;
+
+  @override
+  Future<void> writeJson({required String key, required Object value}) =>
+      Completer<void>().future;
+
+  @override
+  Future<void> delete(String key) => Completer<void>().future;
 }
