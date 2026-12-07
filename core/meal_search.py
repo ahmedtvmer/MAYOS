@@ -205,13 +205,19 @@ def meal_candidates(choices, targets, nutrient_keys):
     return _meal_candidates(list(product(*options)), targets)
 
 
-def choose_day(candidates, targets, shares):
+def choose_day(candidates, targets, shares, counted=None, limit=None):
+    """Best day under the beam. With ``counted`` and ``limit``, at most ``limit``
+    meals of the day may be counted (organ meats, core/meal_limits.py); when no
+    day can keep the limit, the best day without it is used."""
     states = [Candidate((0.,) * 4, 0., (), ())]
     consumed_targets = [0.] * 4
     for meals, share in zip(candidates, shares):
         consumed_targets = [amount + target for amount, target in zip(consumed_targets, share)]
-        combined = (Candidate(tuple(a + b for a, b in zip(state.totals, meal.totals)),
+        combined = [Candidate(tuple(a + b for a, b in zip(state.totals, meal.totals)),
                               state.normality + meal.normality, state.order + (meal.order,), state.choices + (meal,))
-                    for state in states for meal in meals)
+                    for state in states for meal in meals]
+        if counted is not None and limit is not None:
+            kept = [state for state in combined if sum(1 for meal in state.choices if counted(meal)) <= limit]
+            combined = kept or combined
         states = _shortlist(combined, consumed_targets, DAY_BEAM)
     return min(states, key=lambda candidate: _rank(candidate, targets))

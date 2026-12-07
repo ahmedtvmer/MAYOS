@@ -6,6 +6,7 @@ Score realistic portions, then choose meals together against daily targets.
 from dataclasses import dataclass, field
 from math import floor, isfinite
 
+from core.meal_limits import MAX_ORGAN_MEAT_MEALS_PER_DAY, counted_organ_meat, is_liver
 from core.meal_parts import food_part
 from core.meal_portions import portion_step as portion_step
 from core.meal_search import TOLERANCES, choose_day, meal_candidates
@@ -25,6 +26,9 @@ class MealGenerationInput:
     staples: list[dict]
     swaps: dict = field(default_factory=dict)
     swap_foods: dict = field(default_factory=dict)
+    # False when this day menu repeats on more than two days a week, so liver
+    # would pass its weekly limit (core/meal_limits.py, Thomas 2026-12-07).
+    liver_allowed: bool = True
 
 
 def _carb_weights(request):
@@ -89,6 +93,9 @@ def _role_candidates(request, slot, role):
         selected = [swap]
     else:
         liked = [food for food in allowed if food["id"] not in restrictions["dislikes"]]
+        if not request.liver_allowed:
+            # Keep liver only when nothing else is left for this part.
+            liked = [food for food in liked if not is_liver(food)] or liked
         tiers = ([food for food in liked if tags & set(food["staple_roles"])] for tags in role_tiers(slot, role))
         selected = next((tier for tier in tiers if tier), [])
     return [{**food, "role": role, "swapped": food["id"] == swap_id} for food in selected]
@@ -221,7 +228,9 @@ def generate_meals(request):
             unavailable.update(missing_slot=slot, missing_role=role)
         return unavailable
     selected = choose_day(candidates, tuple(targets[key] for key in TARGET_KEYS),
-                          [tuple(share[key] for key in TARGET_KEYS) for share in shares.values()])
+                          [tuple(share[key] for key in TARGET_KEYS) for share in shares.values()],
+                          counted=lambda meal: counted_organ_meat(food for food, _grams in meal.choices),
+                          limit=MAX_ORGAN_MEAT_MEALS_PER_DAY)
     meals = [_portioned_meal(slot, share, [food for food, _grams in candidate.choices],
                             [grams for _food, grams in candidate.choices])
              for (slot, share), candidate in zip(shares.items(), selected.choices)]
