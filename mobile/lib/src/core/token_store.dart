@@ -50,9 +50,19 @@ class SecureTokenStore implements TokenStore {
     return pending;
   }
 
+  /// The token, read from the keystore once and then kept in memory. Every
+  /// request reads it (auth header, saved-copy checks), and each keystore
+  /// read is slow and served one at a time on Android, so a cold start with
+  /// a dozen requests waited seconds for Home (2026-12-07).
+  String? _cachedToken;
+  bool _tokenKnown = false;
+  Future<String?>? _tokenLoad;
+
   @override
   Future<void> save(String token) {
     final int generation = _generation;
+    _cachedToken = token;
+    _tokenKnown = true;
     return _serializeWrite(() async {
       if (generation != _generation) return;
       await _storage.write(key: _tokenKey, value: token);
@@ -60,7 +70,19 @@ class SecureTokenStore implements TokenStore {
   }
 
   @override
-  Future<String?> read() => _storage.read(key: _tokenKey);
+  Future<String?> read() {
+    if (_tokenKnown) return Future<String?>.value(_cachedToken);
+    final int generation = _generation;
+    return _tokenLoad ??= _storage.read(key: _tokenKey).then((String? token) {
+      _tokenLoad = null;
+      // A save or clear during the read wins over the value read.
+      if (!_tokenKnown && generation == _generation) {
+        _cachedToken = token;
+        _tokenKnown = true;
+      }
+      return _tokenKnown ? _cachedToken : token;
+    });
+  }
 
   @override
   Future<void> saveAccountId(String accountId) {
@@ -75,6 +97,9 @@ class SecureTokenStore implements TokenStore {
 
   @override
   Future<String?> readAccountId() async {
+    // Kept current by saveAccountId and clear: no keystore read needed.
+    final String? known = _lastKnownAccountId;
+    if (known != null) return known;
     final int revision = _accountIdRevision;
     await _writeQueue;
     final String? accountId = await _storage.read(key: _accountIdKey);
@@ -89,6 +114,9 @@ class SecureTokenStore implements TokenStore {
     _accountIdRevision++;
     _lastKnownAccountId = null;
     final int generation = ++_generation;
+    _cachedToken = null;
+    _tokenKnown = true;
+    _tokenLoad = null;
     return _serializeWrite(() async {
       await _storage.delete(key: _tokenKey);
       if (generation != _generation) return;
