@@ -35,13 +35,13 @@ def _food(food_id, role, protein=0, carbs=0, fat=0, **curation):
 
 
 def _request(best_protein_id, *, liver_ok=True, swaps=None):
-    """The first protein fits every meal best; the second is a worse fit."""
+    """The first protein fits every meal best; the second is a much worse fit."""
     return MealGenerationInput(
         targets={"calories": 2610, "protein_g": 150, "carbs_g": 300, "fat_g": 90},
         setup={"meal_count": 3, "training_time": "evening", "restrictions": RESTRICTIONS},
         training_day=False,
         staples=[_food(best_protein_id, "protein", protein=30),
-                 _food("fish", "protein", protein=20, fat=12),
+                 _food("fish", "protein", protein=8, fat=30),
                  _food("carb", "carb", carbs=50),
                  _food("Oil", "vegetable_fat", fat=100, portion_label="local portion", portion_grams=1)],
         swaps=swaps or {},
