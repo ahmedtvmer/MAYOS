@@ -632,6 +632,8 @@ def test_next_turn_tells_the_model_the_earlier_photo_is_gone(api, monkeypatch):
 
 def test_image_rules_say_photos_are_seen_only_once():
     assert "never offer to do more with them later" in IMAGE_RULES
+    # Thomas, 2026-12-07: asked to rate his arm, it blamed the distance instead.
+    assert "Asked to rate a physique or a muscle" in IMAGE_RULES
 
 
 # ---------------------------------------------------------------------------
