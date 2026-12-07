@@ -121,6 +121,7 @@ from database.shared import _normalize_exercise_name
 from service import nutrition as nutrition_service
 from service import off_topic
 from service import programs as programs_service
+from service import web_search as web_search_service
 from service.program_requests import MAX_REASON_CHARS
 from service.program_substitution import ProgramSubstitution, substitute_program_exercise
 from agent.program_weeks import find_program_day
@@ -4470,6 +4471,30 @@ def _checked_reply_numbers(reply: str, model_messages: Sequence[BaseMessage], st
     except Exception:
         logger.exception("Reply number check failed; the reply is kept")
         return reply
+
+
+def _web_results_from_tool_messages(messages: Sequence[Any]) -> list[dict[str, Any]]:
+    """The sources the turn's web_search tool returned, for citing (#976).
+
+    Reads the latest web_search ToolMessage: only an ``ok`` result counts, so
+    a refused, empty or unavailable search leaves the reply untouched.
+    """
+    latest = None
+    for message in messages:
+        if isinstance(message, ToolMessage) and str(getattr(message, "name", "")) == "web_search":
+            latest = message
+    if latest is None:
+        return []
+    try:
+        payload = json.loads(str(latest.content))
+    except ValueError:
+        return []
+    if not isinstance(payload, dict) or payload.get("status") != "ok":
+        return []
+    results = payload.get("results")
+    if not isinstance(results, list):
+        return []
+    return [result for result in results if isinstance(result, dict) and result.get("url")]
 
 
 def _offer_chat_change(state: AssistantState, config: dict[str, Any] | None, reply: str) -> str | None:
@@ -9019,7 +9044,7 @@ def _invoke_player_tool_loop(
             response = _invoke_without_reasoning_leak(bound_model, messages)
             tool_calls = list(getattr(response, "tool_calls", ()) or ())
             if not tool_calls:
-                return response
+                return response, _web_results_from_tool_messages(messages)
             model_fetched_more = True
             _ensure_tool_call_ids(tool_calls)
             response = response.model_copy(update={"tool_calls": tool_calls})
@@ -9028,7 +9053,7 @@ def _invoke_player_tool_loop(
             )
             tool_messages = cap_tool_results_for_prompt([*messages, response], tool_messages)
             messages.extend([response, *tool_messages])
-        return _invoke_without_reasoning_leak(llm, messages)
+        return _invoke_without_reasoning_leak(llm, messages), _web_results_from_tool_messages(messages)
     finally:
         _record_context_retrieval(context, model_fetched_more)
 
@@ -9122,7 +9147,7 @@ def _pipeline_error_reply(state: AssistantState) -> str:
 def generation_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     try:
         payload = build_prompt_payload(state, config)
-        response = _invoke_player_tool_loop(state, config, payload)
+        response, web_results = _invoke_player_tool_loop(state, config, payload)
         content = finalize_coach_output(response.content)
         if off_topic.is_marker(content):
             ledger, store = _graph_context(config)
@@ -9136,6 +9161,13 @@ def generation_node(state: AssistantState, config: dict[str, Any] | None = None)
             content = _trim_to_last_complete_sentence(content)
             content = f"{content}\n\n{OUTPUT_LIMIT_RESPONSE}" if content else OUTPUT_LIMIT_RESPONSE
         content = _offer_chat_change(state, config, content) or content
+        if web_results:
+            # #976: cite what the web search returned, or replace with the fixed line.
+            language = _tool_reply_language(state)
+            if not web_search_service.reply_cites_any_source(content, web_results):
+                content = web_search_service.unconfirmed_reply_text(language)
+            else:
+                content += web_search_service.sources_footer(web_results, language)
         return {"response_content": content, "program_updated": False, "messages": [AIMessage(content=content)]}
     except PromptBudgetError as exc:
         return _response(str(exc))
@@ -9519,6 +9551,7 @@ def stream_assistant_turn(
     visible = []
     stream_output = _PlayerStreamOutput(visible)
     tool_metrics: list[tuple[str, float]] = []
+    web_results: list[dict[str, Any]] = []
     intent = "coaching_qa"
     router_ms = 0.0
     telemetry_recorded = False
@@ -9639,6 +9672,8 @@ def stream_assistant_turn(
                     llm, model_messages, stream_output
                 )
                 telemetry = final_answer.telemetry
+            # #976: the finished reply must cite what a web search returned.
+            web_results = _web_results_from_tool_messages(model_messages)
             _record_telemetry_event(
                 intent,
                 router_ms,
@@ -9708,6 +9743,20 @@ def stream_assistant_turn(
         if offered is not None:
             content = offered
             visible[:] = [content]
+    if result is None and web_results:
+        # #976: a reply that used web results either shows a source link or is
+        # replaced by the fixed line; every kept reply gets the code-built
+        # source chips under it.
+        language = _tool_reply_language(state)
+        if not web_search_service.reply_cites_any_source(content, web_results):
+            content = web_search_service.unconfirmed_reply_text(language)
+            visible[:] = [content]
+        else:
+            footer = web_search_service.sources_footer(web_results, language)
+            if footer:
+                visible.append(footer)
+                content += footer
+                yield footer
     if ledger is not None and not state.get("off_topic") and _can_append_physician_followup(
         intent, content, pending_area_clarification
     ):

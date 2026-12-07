@@ -322,6 +322,16 @@ configured, the following is sent to it:
   frequency, your gender context, and any split request your coach typed —
   attributed to the coach's account. Coach-side AI never receives your
   assistant chat, your username, or any contact details.
+- **Assistant web search (when enabled)**: when you ask about a gym machine
+  that is not in the exercise library, or a food price MAYOS does not have,
+  the assistant can search the web through a search provider configured by
+  the operator. Only a short search query built by MAYOS's assistant is sent
+  to the provider — a standalone description of the machine or the food and
+  its unit. It is never your photo, your name, your username, your profile,
+  your ledger data, or your message copied word for word; code refuses any
+  query that contains those before it leaves the server. Results (titles,
+  links, snippets, dates) are public facts and are cached for up to 7 days to
+  save cost. Each search counts toward your daily AI allowance.
 
 ### Photos in chat
 
@@ -580,6 +590,11 @@ The version and effective date at the top of this page identify the current
 policy. When we change what the service collects or how it is used — for
 example by enabling product analytics or adding a new AI feature — we will
 update this page and bump the version before the change takes effect.
+
+- **1.21 (2026-12-07)**: added the assistant web search feature: when enabled,
+  a short search query built by the assistant (never your photo, name,
+  profile or your own words) goes to the configured search provider; results
+  are public facts cached up to 7 days.
 
 ## Contact
 

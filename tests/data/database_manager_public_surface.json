@@ -277,6 +277,10 @@
       "kind": "method",
       "signature": "(self, account_id: str) -> str | None"
     },
+    "get_cached_web_search": {
+      "kind": "method",
+      "signature": "(self, cache_key: 'str') -> 'list[dict[str, Any]] | None'"
+    },
     "get_product_email_consent": {
       "kind": "method",
       "signature": "(self, account_id: str) -> tuple[bool, str | None]"
@@ -509,6 +513,10 @@
       "kind": "method",
       "signature": "(self, now_iso: str) -> int"
     },
+    "prune_web_search_cache": {
+      "kind": "method",
+      "signature": "(self) -> 'None'"
+    },
     "reapply_deletions": {
       "kind": "method",
       "signature": "(self) -> int"
@@ -636,6 +644,10 @@
     "set_account_whats_new_seen_release": {
       "kind": "method",
       "signature": "(self, account_id: str, release: int) -> bool"
+    },
+    "set_cached_web_search": {
+      "kind": "method",
+      "signature": "(self, cache_key: 'str', provider: 'str', results: 'list[dict[str, Any]]') -> 'None'"
     },
     "set_coach_stall_threshold": {
       "kind": "method",

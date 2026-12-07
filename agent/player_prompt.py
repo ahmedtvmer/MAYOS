@@ -18,6 +18,7 @@ from core.reply_language import (
     normalize_display_language,
     resolve_reply_language,
 )
+from service.web_search import web_search_enabled
 from utils.model_downloader import model_identity
 from utils.player_output_budgets import PLAYER_CHAT_REPLY_MAX_OUTPUT_TOKENS
 from utils.preferred_name import is_valid_preferred_name
@@ -424,7 +425,25 @@ def _system_core(state: dict[str, Any], *, name_in_card: bool = False) -> str:
         f" Display language fallback: {language_label(display_language)}."
     )
     register = seen.register or (state.get("player_tone") or {}).get("register")
-    return core + _TONE_THIS_TURN.get(register, "")
+    core = core + _TONE_THIS_TURN.get(register, "")
+    if web_search_enabled():
+        core += (
+            "\nWeb search: you can call the web_search tool only for a gym machine that is "
+            "not in the exercise library or a food price MAYOS does not have. Build the "
+            "query yourself as a short standalone description; never copy the Player's "
+            "message word for word, and never include their name, photo or any personal "
+            "detail. Answer from the returned results only: web facts carry the label "
+            "'from the web' with their source links, a fact needs at least 2 different "
+            "site domains, fewer means 'one source says', and empty results mean you say "
+            "you could not confirm it online."
+        )
+    else:
+        core += (
+            "\nWeb search is off: when asked about a machine you do not know or a food "
+            "price you do not have, say you cannot check online right now; never invent "
+            "a web fact."
+        )
+    return core
 
 
 #: Code-built tone line for the turn (#899): the latest message's register, else the saved one.
