@@ -22,6 +22,16 @@ class SavedPlayerDataStore extends ChangeNotifier {
   int _generation = 0;
   Future<void> _storageQueue = Future<void>.value();
   bool _offline = false;
+
+  /// Each account's saved copies, decrypted once and then kept in memory.
+  /// Home's saved draw makes about eight reads while the live load writes
+  /// eight answers; reading the whole encrypted blob behind every write made
+  /// the saved Home arrive after the live one, so Home showed placeholders
+  /// until the network answered (Thomas, build 11, 2026-12-07).
+  final Map<String, Map<String, dynamic>> _memory =
+      <String, Map<String, dynamic>>{};
+  final Map<String, Future<Map<String, dynamic>>> _loading =
+      <String, Future<Map<String, dynamic>>>{};
   bool _disposed = false;
 
   bool get offline => _offline;
@@ -67,35 +77,57 @@ class SavedPlayerDataStore extends ChangeNotifier {
     }
   }
 
-  Future<Map<String, dynamic>?> read(String accountId, String resource) =>
-      _serialized(() async {
-        final Map<String, dynamic> snapshots = await _readAccount(accountId);
-        final dynamic snapshot = snapshots[resource];
-        return snapshot is Map<String, dynamic> ? snapshot : null;
-      });
+  /// The account's saved copies: from memory, or one storage read shared by
+  /// every caller. It never waits behind queued writes.
+  Future<Map<String, dynamic>> _account(String accountId) {
+    final Map<String, dynamic>? cached = _memory[accountId];
+    if (cached != null) return Future<Map<String, dynamic>>.value(cached);
+    final int loadGeneration = _generation;
+    return _loading[accountId] ??= _readAccount(accountId).then(
+      (Map<String, dynamic> snapshots) {
+        _loading.remove(accountId);
+        // A logout or deletion during the read must not bring data back.
+        if (_generation != loadGeneration) return <String, dynamic>{};
+        return _memory[accountId] ??= snapshots;
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>?> read(String accountId, String resource) async {
+    final Map<String, dynamic> snapshots = await _account(accountId);
+    final dynamic snapshot = snapshots[resource];
+    return snapshot is Map<String, dynamic> ? snapshot : null;
+  }
 
   Future<void> write(String accountId, String resource,
-      Map<String, dynamic> snapshot, int expectedGeneration) =>
-      _serialized(() async {
-        if (generation != expectedGeneration) return;
-        final Map<String, dynamic> snapshots = await _readAccount(accountId);
-        snapshots[resource] = snapshot;
-        try {
-          final BrowserKeyValueStore? browser = _browser;
-          if (browser != null) {
-            browser.setItem(_key(accountId), jsonEncode(snapshots));
-          } else {
-            await _secure!.writeJson(key: _key(accountId), value: snapshots);
-          }
-        } on Object {
-          // The online result still succeeds when storage is unavailable.
+      Map<String, dynamic> snapshot, int expectedGeneration) async {
+    if (generation != expectedGeneration) return;
+    final Map<String, dynamic> snapshots = await _account(accountId);
+    if (generation != expectedGeneration) return;
+    // Readers see the new copy at once; the device copy follows in order.
+    snapshots[resource] = snapshot;
+    final Map<String, dynamic> persisted = Map<String, dynamic>.of(snapshots);
+    return _serialized(() async {
+      if (generation != expectedGeneration) return;
+      try {
+        final BrowserKeyValueStore? browser = _browser;
+        if (browser != null) {
+          browser.setItem(_key(accountId), jsonEncode(persisted));
+        } else {
+          await _secure!.writeJson(key: _key(accountId), value: persisted);
         }
-      });
+      } on Object {
+        // The online result still succeeds when storage is unavailable.
+      }
+    });
+  }
 
   /// Invalidate outstanding reads before erasure so a late response cannot
   /// recreate an account's saved data after logout or deletion.
   Future<void> clearAccount(String accountId) {
     _generation++;
+    _memory.remove(accountId);
+    _loading.remove(accountId);
     return _serialized(() async {
       try {
         final BrowserKeyValueStore? browser = _browser;
