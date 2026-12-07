@@ -83,7 +83,8 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
           _error = null;
         });
       }
-      unawaited(_loadCost());
+      // The tab may have closed while the plan loaded (Sentry MAYOS-APP-3).
+      if (mounted) unawaited(_loadCost());
     } on ApiException catch (error) {
       if (mounted)
         setState(() {
@@ -94,6 +95,8 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
   }
 
   Future<void> _loadCost() async {
+    // No ref read once the tab has closed (Sentry MAYOS-APP-3).
+    if (!mounted) return;
     try {
       final WeeklyFoodCost cost =
           await ref.read(apiClientProvider).weeklyFoodCost();
