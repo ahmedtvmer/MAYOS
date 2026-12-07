@@ -4696,6 +4696,9 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
             "intent_metadata": {"weekly_budget": _budget_amount(query)},
         }
 
+    if _is_nutrition_cost_question(query):
+        return {"intent": "nutrition_budget", "intent_metadata": {"cost_question": True}}
+
     if _is_nutrition_rebuild_request(query):
         return {"intent": "nutrition_rebuild", "intent_metadata": {}}
 
@@ -7911,6 +7914,58 @@ def _is_nutrition_budget_request(query: str) -> bool:
     return not asks or bool(_RE_EN_REQUEST_QUESTION.search(text) or _RE_AR_REQUEST_QUESTION.search(text))
 
 
+#: "What does my plan cost a week?" is answered by code from the plan's
+#: prices, never by the model, which has no prices (Thomas, 2026-12-07).
+_RE_COST_QUESTION_EN = re.compile(
+    r"\bhow\s+much\s+(?:does|will|would|do|is|are)\s+(?:my|this|the|our)\s+"
+    r"(?:nutrition\s+|meal\s+|food\s+|diet\s+)?(?:plan|food|meals|diet|groceries)\b"
+    r"(?:\s+\w+){0,2}\s+cost"
+    r"|\bhow\s+much\s+(?:will|would|do|am)\s+i\s+(?:spend|pay|be\s+spending|be\s+paying)\b"
+    r"(?:\s+\w+){0,3}\s+(?:food|groceries|plan|meals|week|weekly|month|diet)\b"
+    r"|\b(?:what(?:'s|\s+is|\s+does)?|whats)\s+(?:my|the|this)\s+(?:weekly\s+)?"
+    r"(?:food|grocery|meal|plan|diet|nutrition)\s+(?:plan\s+)?(?:cost|bill|budget|spend(?:ing)?)\b"
+    r"|\b(?:weekly|week'?s|monthly)\s+(?:food|grocery|meal|plan)\s+(?:cost|bill)\b",
+    re.IGNORECASE,
+)
+_RE_COST_QUESTION_FRANCO = re.compile(
+    r"\b(?:ha?2?sraf|asraf|basraf|hadfa3|adfa3|badfa3)\s+(?:\w+\s+){0,2}kam\b"
+    r"|\b(?:el\s*)?(?:akl|akel|khot+a|plan)\s+(?:\w+\s+){0,2}b\s?kam\b",
+    re.IGNORECASE,
+)
+#: Spending verbs with «كام», or «كام/بكام» with the plan, the food or a week.
+_RE_COST_QUESTION_AR = re.compile(
+    r"(?:^|\s)(?:ه|ها|ب|ا|هن|هت|هي)?(?:صرف|اصرف|دفع|ادفع|تكلف|اتكلف)\S{0,4}\s+(?:\S+\s+){0,2}(?:ب)?كام(?:\s|$|[؟?.!])"
+    r"|(?:^|\s)(?:تكلفه|تكاليف|مصاريف|مصروف)\s+(?:\S+\s+){0,3}(?:ب)?كام(?:\s|$|[؟?.!])"
+    r"|(?:^|\s)(?:ال)?(?:اكل|خطه|وجبات|اكلات)\s+(?:\S+\s+){0,3}(?:ب)?كام\s+(?:في|كل|ف)\s+(?:ال)?(?:اسبوع|شهر)"
+    r"|(?:^|\s)(?:ال)?(?:اكل|خطه|وجبات)\s+(?:\S+\s+){0,2}بكام(?:\s|$|[؟?.!])"
+    r"|(?:^|\s)(?:ب)?كام\s+(?:في|كل|ف)\s+(?:ال)?(?:اسبوع|شهر)\s+(?:علي|ع|في)\s+(?:ال)?(?:اكل|خطه)",
+)
+
+
+#: The plan or its food must be named or implied by a week; the gym, a
+#: membership or a supplement is a different cost.
+_RE_COST_FOOD_CONTEXT = re.compile(
+    r"اكل|خطه|وجبات|اسبوع|food|plan|meal|grocer|diet|week|akl|akel|khot+a|esbo|osbo",
+    re.IGNORECASE,
+)
+_RE_COST_OTHER_THING = re.compile(
+    r"جيم|اشتراك|مكمل|كرياتين|(?:^|\s)واي(?:\s|$)|gym|membership|supplement|creatine|whey|coach|كوتش",
+    re.IGNORECASE,
+)
+
+
+def _is_nutrition_cost_question(query: str) -> bool:
+    """A question about what the Nutrition plan costs (a week), in code."""
+    text = _normalize_nutrition_query(query)
+    if not text or not _RE_COST_FOOD_CONTEXT.search(text) or _RE_COST_OTHER_THING.search(text):
+        return False
+    return bool(
+        _RE_COST_QUESTION_EN.search(text)
+        or _RE_COST_QUESTION_FRANCO.search(text)
+        or _RE_COST_QUESTION_AR.search(text)
+    )
+
+
 def _pending_nutrition_budget_route(
     query: str, messages: Sequence[BaseMessage], ledger: Any
 ) -> dict[str, Any] | None:
@@ -7955,10 +8010,10 @@ _NUTRITION_BUDGET_TEXT = {
         "الوجبات المخططة مقفولة دلوقتي، فمفيش حاجة أقدر أرخصها. شغّلها الأول من صفحة التغذية.",
     ),
     "no_prices": (
-        "I don't have prices for the foods in your plan yet, so I can't compute a weekly cost. "
-        "Set your own food prices in Nutrition, or ask me again once the MAYOS price list is live.",
-        "لسه معنديش أسعار لأكلات خطتك، فمش هقدر أحسب تكلفة الأسبوع. "
-        "حدد أسعارك بنفسك من صفحة التغذية، أو اسألني تاني لما قايمة أسعار MAYOS تتشغل.",
+        "None of the foods in your plan has a price yet, so I can't compute a weekly cost. "
+        "Tap a food in Nutrition to set your own price.",
+        "لسه مفيش سعر لأي أكلة في خطتك، فمش هقدر أحسب تكلفة الأسبوع. "
+        "دوس على أي أكلة في صفحة التغذية وحط سعرها.",
     ),
     "unchanged": (
         "With the prices I have, your plan is already the cheapest I can build "
@@ -8000,12 +8055,63 @@ def _egp(value: Any) -> str:
     return f"{round(float(value or 0)):,}"
 
 
-def _nutrition_budget_state_text(state_name: str, language: str) -> str:
+def _nutrition_budget_state_text(
+    state_name: str, language: str, result: dict[str, Any] | None = None
+) -> str:
     if state_name == "no_plan":
         return _NUTRITION_BUDGET_TEXT["no_plan"][_language_index(language)]
-    return _NUTRITION_BUDGET_TEXT.get(
+    text = _NUTRITION_BUDGET_TEXT.get(
         state_name, _NUTRITION_BUDGET_TEXT["unchanged"]
     )[_language_index(language)]
+    # "Already the cheapest" always says what the plan costs, so a follow-up
+    # "how much a week?" never meets a different answer (Thomas, 2026-12-07).
+    if state_name == "unchanged" and result and result.get("weekly") is not None:
+        arabic = language == "ar"
+        cost = (
+            f"تكلفتها حوالي {_egp(result['weekly'])} جنيه في الأسبوع."
+            if arabic else f"It costs about {_egp(result['weekly'])} EGP a week."
+        )
+        text = " ".join(part for part in (text, cost, _unpriced_note(result.get("unpriced"), language)) if part)
+    return text
+
+
+def _unpriced_note(names: Any, language: str) -> str:
+    """Which plan foods have no price and so aren't in the weekly cost."""
+    names = [str(name) for name in names or [] if name]
+    if not names:
+        return ""
+    shown = "، ".join(names[:3]) if language == "ar" else ", ".join(names[:3])
+    more = len(names) - 3
+    if language == "ar":
+        rest = f" و{more} غيرهم" if more > 0 else ""
+        return f"مش محسوب فيها {shown}{rest}: لسه من غير سعر. دوس على الأكلة في صفحة التغذية وحط سعرها."
+    rest = f" and {more} more" if more > 0 else ""
+    return f"Not counted, because they have no price yet: {shown}{rest}. Tap a food in Nutrition to set its price."
+
+
+def _nutrition_weekly_cost_text(cost: dict[str, Any], language: str) -> str:
+    """What the Player's Nutrition plan costs a week, computed by code."""
+    if cost["state"] != "ready":
+        return _nutrition_budget_state_text(cost["state"], language)
+    arabic = language == "ar"
+    weekly = _egp(cost["weekly"])
+    day_costs = cost.get("day_costs") or {}
+    training_days, rest_days = cost.get("training_days", 0), cost.get("rest_days", 7)
+    split = ""
+    if training_days and rest_days and "training_day" in day_costs and "rest_day" in day_costs:
+        training = _egp(day_costs["training_day"]["cost"])
+        rest = _egp(day_costs["rest_day"]["cost"])
+        split = (
+            f": {training_days} أيام تمرين بـ {training} جنيه في اليوم و{rest_days} أيام راحة بـ {rest} جنيه في اليوم"
+            if arabic else
+            f": {training_days} training days at {training} EGP a day and {rest_days} rest days at {rest} EGP a day"
+        )
+    head = (
+        f"خطة أكلك بتتكلف حوالي {weekly} جنيه في الأسبوع{split}."
+        if arabic else f"Your Nutrition plan costs about {weekly} EGP a week{split}."
+    )
+    tail = "عايزها أرخص؟ قول «خلي الأكل أرخص»." if arabic else "Want it cheaper? Say: make it cheaper."
+    return " ".join(part for part in (head, _unpriced_note(cost.get("unpriced"), language), tail) if part)
 
 
 def _nutrition_budget_preview_text(preview: dict[str, Any], language: str) -> str:
@@ -8095,6 +8201,8 @@ def nutrition_budget_node(state: AssistantState, config: dict[str, Any] | None =
     if nutrition_service.coach_holds_nutrition_authority(store, ledger, state.get("player_account_id")):
         ledger.clear_pending_nutrition_budget()
         return _response(_NUTRITION_BUDGET_TEXT["coach"][_language_index(language)])
+    if metadata.get("cost_question"):
+        return _response(_nutrition_weekly_cost_text(food_budget.weekly_food_cost(ledger, store), language))
     if metadata.get("confirmed"):
         ledger.clear_pending_nutrition_budget()
         result = food_budget.apply_budget(
@@ -8102,10 +8210,10 @@ def nutrition_budget_node(state: AssistantState, config: dict[str, Any] | None =
         )
         if result["state"] == "applied":
             return {**_response(_nutrition_budget_applied_text(result, language)), "nutrition_updated": True}
-        return _response(_nutrition_budget_state_text(result["state"], language))
+        return _response(_nutrition_budget_state_text(result["state"], language, result))
     preview = food_budget.budget_preview(ledger, store, metadata.get("weekly_budget"))
     if preview["state"] != "ready":
-        return _response(_nutrition_budget_state_text(preview["state"], language))
+        return _response(_nutrition_budget_state_text(preview["state"], language, preview))
     offer_text = finalize_coach_output(_nutrition_budget_preview_text(preview, language))
     ledger.set_pending_nutrition_budget(
         {"plan_id": preview["plan_id"], "language": language, "weekly_budget": preview.get("budget")},

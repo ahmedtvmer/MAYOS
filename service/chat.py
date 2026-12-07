@@ -95,9 +95,17 @@ def clear_history(db: Any, ledger_id: str, ledger: Any | None = None) -> None:
 
 def build_tail_messages(records: list[dict[str, Any]]) -> list:
     tail = []
-    for record in records:
+    last = len(records) - 1
+    for index, record in enumerate(records):
         if record["role"] == "user":
-            tail.append(HumanMessage(content=record["content"]))
+            # An earlier photo message keeps only its count, so the prompt can
+            # tell the model the photo is gone (Thomas, 2026-12-07). The
+            # current turn's photos ride ``turn_images`` instead.
+            photos = int(record.get("photo_count") or 0) if index < last else 0
+            tail.append(HumanMessage(
+                content=record["content"],
+                additional_kwargs={"photo_count": photos} if photos else {},
+            ))
         elif record["role"] == "assistant":
             tail.append(AIMessage(content=record["content"]))
     return tail

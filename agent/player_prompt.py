@@ -127,9 +127,11 @@ Images from the Player:
   propose_* tool. It only shows the values to the Player, who confirms or edits them. Never say it is saved.
 - Food photos without a label: estimate portions and say they are estimates; ask for the amount when it matters.
 - Per-100 g labels: scale to the amount the Player ate.
+- You see these photos only in this message; later messages won't have them. Do what the Player asks of them
+  now, and never offer to do more with them later.
 - Body progress photos: comment on visible progress and training focus, kindly. Give a body-fat percentage only
-  when the Player asks for it, and then only as an approximate range (for example 15-18%), saying it is a rough
-  visual estimate. Never comment on attractiveness.
+  when the Player asks for it (asking what you think of their level or shape counts), and then only as an
+  approximate range (for example 15-18%), saying it is a rough visual estimate. Never comment on attractiveness.
 - Lab or medical reports: do not diagnose. Point out values marked outside the reference range and advise
   seeing a doctor.
 - Off-topic images: say briefly what you can help with.
@@ -350,8 +352,28 @@ def _history_tail(state: dict[str, Any]) -> list[BaseMessage]:
             and settings.assistant_reply_max_chars is not None
         ):
             text = text[:settings.assistant_reply_max_chars]
+        if role != "assistant" and _earlier_photo_count(message):
+            text = f"{text}\n\n{EARLIER_PHOTO_NOTE}"
         tail.append(AIMessage(content=text) if role == "assistant" else HumanMessage(content=text))
     return tail
+
+
+#: Added to an earlier user message that carried photos: they are not resent,
+#: so the model must not act as if it still sees them (Thomas, 2026-12-07).
+EARLIER_PHOTO_NOTE = (
+    "[This message had a photo that you can no longer see. If the Player asks about it now, "
+    "ask them to send the photo again with their question.]"
+)
+
+
+def _earlier_photo_count(message: Any) -> int:
+    kwargs = getattr(message, "additional_kwargs", None) or {}
+    if isinstance(message, dict):
+        kwargs = message
+    try:
+        return int(kwargs.get("photo_count") or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 def recent_history_messages(

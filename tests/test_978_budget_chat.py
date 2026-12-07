@@ -16,6 +16,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from agent.assistant_graph import (
     _budget_amount,
     _is_nutrition_budget_request,
+    _is_nutrition_cost_question,
     stream_assistant_turn,
 )
 from database.food_library.builder import NUTRIENTS
@@ -256,7 +257,9 @@ def test_without_any_prices_the_state_is_honest(budget_store, monkeypatch):
     state, reply = _ask(store, monkeypatch, "make it cheaper")
 
     assert state["intent"] == "nutrition_budget"
-    assert "don't have prices" in reply
+    assert "has a price yet" in reply
+    # The MAYOS price list is live (#996): the reply never says to wait for it.
+    assert "price list is live" not in reply
     assert ledger.get_pending_nutrition_budget() is None
 
 
@@ -379,8 +382,87 @@ def test_no_cheaper_alternative_is_unchanged(budget_store, monkeypatch):
     state, reply = _ask(store, monkeypatch, "make it cheaper")
 
     assert "already the cheapest" in reply
+    # It says what the plan costs, so "how much a week?" can't contradict it.
+    weekly = weekly_food_cost(ledger, store)["weekly"]
+    assert f"It costs about {round(weekly):,} EGP a week." in reply
     assert ledger.get_pending_nutrition_budget() is None
     assert state["nutrition_updated"] is not True
+
+
+# --- what the plan costs a week (Thomas, 2026-12-07) ------------------------------
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "الخطة دي هاخليني اصرف كام كل اسبوع؟",
+        "هصرف كام في الأسبوع على الأكل؟",
+        "الأكل ده بكام",
+        "تكلفة الخطة كام",
+        "how much will this plan cost per week?",
+        "how much does my food cost?",
+        "how much will I spend on food a week",
+        "what's my weekly food cost",
+        "ha2sraf kam fel esboo3",
+    ],
+)
+def test_weekly_cost_questions_route_in_code(message):
+    assert _is_nutrition_cost_question(message) is True
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "الفراخ بكام",
+        "خلي الاكل ارخص",
+        "كام جرام بروتين",
+        "اصرف كام على الجيم",
+        "اشتراك الجيم بكام في الشهر",
+        "how much protein should I eat",
+        "how much does creatine cost",
+        "what does my plan look like",
+    ],
+)
+def test_other_questions_are_not_weekly_cost_questions(message):
+    assert _is_nutrition_cost_question(message) is False
+
+
+def test_a_weekly_cost_question_gets_the_computed_cost(budget_store, monkeypatch):
+    store, ledger = budget_store, budget_store.ledger
+    weekly = weekly_food_cost(ledger, store)["weekly"]
+
+    state, reply = _ask(store, monkeypatch, "how much will this plan cost per week?")
+
+    assert state["intent"] == "nutrition_budget"
+    assert f"about {round(weekly):,} EGP a week" in reply
+    assert COACHING_REPLY not in reply
+    assert ledger.get_pending_nutrition_budget() is None
+    assert state["nutrition_updated"] is not True
+
+
+def test_an_arabic_weekly_cost_question_answers_in_arabic(budget_store, monkeypatch):
+    store, ledger = budget_store, budget_store.ledger
+    weekly = weekly_food_cost(ledger, store)["weekly"]
+
+    state, reply = _ask(store, monkeypatch, "الخطة دي هاخليني اصرف كام كل اسبوع؟")
+
+    assert state["intent"] == "nutrition_budget"
+    assert f"حوالي {round(weekly):,} جنيه في الأسبوع" in reply
+
+
+def test_a_cost_answer_names_the_foods_it_could_not_price(budget_store, monkeypatch):
+    store, ledger = budget_store, budget_store.ledger
+    food_ids = sorted(_plan_food_ids(ledger, store))
+    with store._catalog_lock:
+        store.catalog_conn.execute("DELETE FROM food_prices WHERE food_id = ?", (food_ids[0],))
+        store._commit_catalog()
+    cost = weekly_food_cost(ledger, store)
+    assert cost["unpriced"], "the fixture must leave one plan food unpriced"
+
+    state, reply = _ask(store, monkeypatch, "how much does my food cost?")
+
+    assert "no price yet" in reply
+    assert cost["unpriced"][0] in reply
 
 
 def test_a_named_budget_is_carried_into_the_preview(budget_store, monkeypatch):

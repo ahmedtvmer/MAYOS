@@ -24,7 +24,7 @@ class MealPartTag extends StatelessWidget {
     );
     return Container(
       key: Key('meal_part_$part'),
-      padding: const EdgeInsets.symmetric(horizontal: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
       decoration: BoxDecoration(
         border: Border.all(color: color),
         borderRadius: BorderRadius.circular(999),
@@ -35,7 +35,9 @@ class MealPartTag extends StatelessWidget {
         label,
         maxLines: 1,
         softWrap: false,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+        // A step up from labelSmall: the line under the name has room for
+        // it (Thomas, 2026-12-07); the cell still shrinks it on small phones.
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(
           color: color,
           fontWeight: FontWeight.bold,
         ),
