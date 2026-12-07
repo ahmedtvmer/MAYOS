@@ -384,6 +384,7 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
         id: 'meal_${meal.slot}',
         food: _mealCell(meal, copy),
         values: <String>['', ..._macroValues(meal.totals)],
+        amountAction: _mealAction(meal, copy),
         kind: _MealTableRowKind.meal,
         // A logged meal's summary row is muted like its foods (#753).
         muted: _isLogged(meal),
@@ -396,11 +397,14 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     PlannedMealsCopy copy,
   ) => _MealTableRow(
     id: 'food_${meal.slot}_$index',
-    food: _foodCell(meal, food, index, copy),
+    food: _foodCell(meal, food, copy),
     values: <String>[
       copy.foodAmount(food.grams, food.portionLabel, food.portionGrams),
       ..._macroValues(food.macros),
     ],
+    // Swap sits under the amount, so the name keeps the food column (Thomas,
+    // 2026-12-07).
+    amountAction: _foodActionFor(meal, food, index, copy),
     kind: _MealTableRowKind.food,
     muted: _isLogged(meal),
   );
@@ -431,41 +435,29 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     );
   }
 
-  Widget _mealCell(PlannedMeal meal, PlannedMealsCopy copy) => Row(
-    crossAxisAlignment: CrossAxisAlignment.center,
-    children: <Widget>[
-      // One line, shrinking a little if needed; a name too long even then
-      // wraps at a whole word, never mid-word (Thomas, 2026-12-07).
-      Expanded(
-        child: FitTwoLinesText(
-          _mealName(meal, copy),
-          key: Key('meal_name_${meal.slot}'),
-          oneLineFirst: true,
-          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.bold,
-            color: _isLogged(meal)
-                ? Theme.of(context).colorScheme.onSurfaceVariant
-                : null,
-          ),
-        ),
-      ),
-      // A gap keeps the Log button clear of the meal name (Thomas, 2026-12-06).
-      if (_isLogged(meal) || widget.pastPlan == null)
-        const SizedBox(key: Key('meal_name_action_gap'), width: MayosSpacing.sm),
-      // The label shrinks to fit on one line: the food column is narrow on
-      // small phones (#974).
-      if (_isLogged(meal))
-        Flexible(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: AlignmentDirectional.centerEnd,
-            child: _loggedMealLabel(meal, copy),
-          ),
-        )
-      else if (widget.pastPlan == null)
-        _logMealButton(meal, copy),
-    ],
+  /// The meal name has the whole food column: one line, shrinking a little
+  /// if needed, wrapping only at a whole word (Thomas, 2026-12-07). Its Log
+  /// button sits in the amount column ([_mealAction]).
+  Widget _mealCell(PlannedMeal meal, PlannedMealsCopy copy) => FitTwoLinesText(
+    _mealName(meal, copy),
+    key: Key('meal_name_${meal.slot}'),
+    oneLineFirst: true,
+    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+      fontWeight: FontWeight.bold,
+      color: _isLogged(meal)
+          ? Theme.of(context).colorScheme.onSurfaceVariant
+          : null,
+    ),
   );
+
+  /// Log, or the Logged label, in the meal row's amount column (Thomas,
+  /// 2026-12-07); it shrinks to the column on small phones (#974).
+  Widget? _mealAction(PlannedMeal meal, PlannedMealsCopy copy) {
+    if (_isLogged(meal)) {
+      return FittedBox(fit: BoxFit.scaleDown, child: _loggedMealLabel(meal, copy));
+    }
+    return widget.pastPlan == null ? _logMealButton(meal, copy) : null;
+  }
 
   Widget _loggedMealLabel(PlannedMeal meal, PlannedMealsCopy copy) => Container(
     key: Key('logged_planned_${meal.slot}'),
@@ -497,38 +489,24 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     ),
   );
 
-  Widget _foodCell(
-    PlannedMeal meal,
-    PlannedFood food,
-    int foodIndex,
-    PlannedMealsCopy copy,
-  ) {
-    // The name takes the whole cell width; the part tag and the swap button
-    // share the line under it, so names don't stack word by word (2026-12-06).
-    final Widget? action = _foodActionFor(meal, food, foodIndex, copy);
+  Widget _foodCell(PlannedMeal meal, PlannedFood food, PlannedMealsCopy copy) {
+    // The name takes the whole cell width with its part tag under it; the
+    // swap button is in the amount column (Thomas, 2026-12-07).
     final String label = copy.partLabel(food.part);
     final Widget name = _foodName(meal, food, copy);
-    if (label.isEmpty && action == null) return name;
+    if (label.isEmpty) return name;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         name,
         const SizedBox(height: 2),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: <Widget>[
-            if (label.isNotEmpty)
-              Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: AlignmentDirectional.centerStart,
-                  child: MealPartTag(part: food.part, label: label),
-                ),
-              ),
-            const Spacer(),
-            if (action != null) action,
-          ],
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: MealPartTag(part: food.part, label: label),
+          ),
         ),
       ],
     );
@@ -771,6 +749,7 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
             label: row.kind == _MealTableRowKind.header || value.isEmpty
                 ? null
                 : '${columns[index]}: $value',
+            action: index == 0 ? row.amountAction : null,
           ),
       ],
     );
@@ -781,7 +760,30 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     double width,
     TextStyle? style, {
     String? label,
+    Widget? action,
   }) {
+    if (action != null) {
+      // The amount with its action under it (Thomas, 2026-12-07); the text
+      // keeps its own spoken label and the button stays a button.
+      final Widget amount = Text(value, textAlign: TextAlign.center, style: style);
+      return SizedBox(
+        width: width,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 1, vertical: MayosSpacing.xs),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (value.isNotEmpty)
+                label == null
+                    ? amount
+                    : Semantics(label: label, excludeSemantics: true, child: amount),
+              if (value.isNotEmpty) const SizedBox(height: 2),
+              action,
+            ],
+          ),
+        ),
+      );
+    }
     final Widget cell = SizedBox(
       width: width,
       child: Padding(
@@ -821,11 +823,15 @@ class _MealTableRow {
     required this.values,
     required this.kind,
     this.muted = false,
+    this.amountAction,
   });
 
   final String id;
   final Widget food;
   final List<String> values;
+
+  /// Log or Swap, shown under the amount (Thomas, 2026-12-07).
+  final Widget? amountAction;
   final _MealTableRowKind kind;
   final bool muted;
 

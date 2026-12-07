@@ -35,6 +35,10 @@ class FoodProfileCopy extends FoodSwapCopy {
       ? 'لا توجد بدائل مناسبة في خطتك.'
       : 'No suitable alternatives in your plan.';
   String get swapThisFood => isArabic ? 'بدّل هذا الطعام' : 'Swap this food';
+  // Short tab labels (Thomas, 2026-12-07).
+  String get nutritionTab => isArabic ? 'القيم الغذائية' : 'Nutrition';
+  String get portionsTab => isArabic ? 'الحصص' : 'Portions';
+  String get alternativesTab => isArabic ? 'البدائل' : 'Alternatives';
   String get allergensTitle => isArabic ? 'مسببات الحساسية' : 'Allergens';
   String get loadFailed => isArabic
       ? 'تعذر تحميل ملف الطعام.'
