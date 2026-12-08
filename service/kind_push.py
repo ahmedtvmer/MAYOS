@@ -59,6 +59,10 @@ ROUTE_TOMORROW = "/home?nudge=tomorrow"
 ROUTE_FOOD = "/home?push=nutrition"
 ROUTE_KEEP_STRICT = "/home?voice=strict"
 ROUTE_GENTLE = "/home?voice=gentle"
+# A tap on the message itself: iPhone web push shows no buttons, so the app
+# offers the same choices when it opens.
+ROUTE_CHOOSE_WORKOUT = "/home?nudge=choose"
+ROUTE_CHOOSE_VOICE = "/home?voice=ask"
 
 _WEEKDAYS = {
     "en": ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"),
@@ -143,7 +147,7 @@ def workout_nudge(language: str, voice: str, session_name: str | None) -> dict[s
         }[voice]
         actions = [{"action": "short", "title": "20 min", "url": ROUTE_SHORT},
                    {"action": "tomorrow", "title": "Tomorrow", "url": ROUTE_TOMORROW}]
-    return {"title": title, "body": body, "url": "/home?push=program", "actions": actions}
+    return {"title": title, "body": body, "url": ROUTE_CHOOSE_WORKOUT, "actions": actions}
 
 
 def food_nudge(language: str, voice: str) -> dict[str, Any]:
@@ -168,11 +172,11 @@ def food_nudge(language: str, voice: str) -> dict[str, Any]:
 def strict_trial_question(language: str) -> dict[str, Any]:
     if _lang(language) == "ar":
         return {"title": "أسبوعين بالأسلوب الحازم", "body": "تكمّل بيه ولا ترجع للهادي؟",
-                "url": "/home?push=player", "actions": [
+                "url": ROUTE_CHOOSE_VOICE, "actions": [
                     {"action": "keep_strict", "title": "كمّل حازم", "url": ROUTE_KEEP_STRICT},
                     {"action": "gentle", "title": "الهادي", "url": ROUTE_GENTLE}]}
     return {"title": "Two weeks of Strict", "body": "Keep it, or go back to Gentle?",
-            "url": "/home?push=player", "actions": [
+            "url": ROUTE_CHOOSE_VOICE, "actions": [
                 {"action": "keep_strict", "title": "Keep Strict", "url": ROUTE_KEEP_STRICT},
                 {"action": "gentle", "title": "Gentle", "url": ROUTE_GENTLE}]}
 

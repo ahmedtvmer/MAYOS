@@ -7,7 +7,8 @@ const pushRoutes = new Set([
   '/player-notifications?push=player', '/food-swap-requests?push=player',
   '/home?push=progress',
   // Kind-push buttons (#983); the app runs the action when it opens.
-  '/home?nudge=short', '/home?nudge=tomorrow', '/home?voice=strict', '/home?voice=gentle',
+  '/home?nudge=short', '/home?nudge=tomorrow', '/home?nudge=choose',
+  '/home?voice=strict', '/home?voice=gentle', '/home?voice=ask',
 ]);
 
 function pushTarget(route) {

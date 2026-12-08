@@ -24,6 +24,47 @@ Future<void> runNudgeAction(
   void tell(String text) =>
       messenger?.showSnackBar(SnackBar(content: Text(text)));
   final ApiClient api = ref.read(apiClientProvider);
+  // A tap on the message itself (iPhone web push has no buttons): offer the
+  // same choices here.
+  if (nudge == 'choose' || voice == 'ask') {
+    final List<(String, String)> options = nudge == 'choose'
+        ? <(String, String)>[('short', copy('20 min', '20 دقيقة')), ('tomorrow', copy('Tomorrow', 'بكرة'))]
+        : <(String, String)>[('strict', copy('Keep Strict', 'كمّل حازم')), ('gentle', copy('Gentle', 'الهادي'))];
+    final String? picked = await showModalBottomSheet<String>(
+      context: context,
+      builder: (BuildContext sheet) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Text(
+                nudge == 'choose'
+                    ? copy('Busy day? 🙂', 'يومك زحمة؟ 🙂')
+                    : copy('Two weeks of Strict', 'أسبوعين بالأسلوب الحازم'),
+                style: Theme.of(sheet).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 12),
+              for (final (String id, String label) in options)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: OutlinedButton(
+                    key: ValueKey<String>('nudge_choice.$id'),
+                    onPressed: () => Navigator.of(sheet).pop(id),
+                    child: Text(label),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked == null || !context.mounted) return;
+    return nudge == 'choose'
+        ? runNudgeAction(context, ref, nudge: picked)
+        : runNudgeAction(context, ref, voice: picked);
+  }
   try {
     if (nudge == 'tomorrow') {
       await api.moveWorkoutToTomorrow();

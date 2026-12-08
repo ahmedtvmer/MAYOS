@@ -405,3 +405,9 @@ def test_reminders_the_phone_schedules_never_also_come_through_fcm(fresh_store):
         types = [row[0] for row in conn.execute(
             "SELECT e.notification_type FROM push_deliveries d JOIN push_events e USING(event_id)")]
     assert types == ["nudges"]
+
+
+def test_a_tap_on_the_message_itself_offers_the_same_choices_in_the_app():
+    # iPhone web push shows no buttons: the tap opens the app's own choice.
+    assert kind_push.workout_nudge("en", "gentle", "Push")["url"] == kind_push.ROUTE_CHOOSE_WORKOUT
+    assert kind_push.strict_trial_question("ar")["url"] == kind_push.ROUTE_CHOOSE_VOICE

@@ -803,8 +803,8 @@ const Set<String> _playerNotificationDestinations = <String>{
   '/home?push=player', '/home?push=program', '/home?push=nutrition',
   '/home?push=progress',
   // Kind-push buttons (#983): Home runs the action when it opens.
-  '/home?nudge=short', '/home?nudge=tomorrow',
-  '/home?voice=strict', '/home?voice=gentle',
+  '/home?nudge=short', '/home?nudge=tomorrow', '/home?nudge=choose',
+  '/home?voice=strict', '/home?voice=gentle', '/home?voice=ask',
   '/player-notifications?push=player', '/food-swap-requests?push=player',
 };
 
