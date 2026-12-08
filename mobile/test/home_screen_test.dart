@@ -27,6 +27,10 @@ import 'package:mayos_mobile/src/features/player/tour/spotlight_overlay.dart';
 import 'package:mayos_mobile/src/features/player/tour/whats_new_screen.dart';
 import 'package:mayos_mobile/src/features/player/workout/workout_share_card.dart';
 import 'package:mayos_mobile/src/features/player/dashboard/dashboard_tab.dart';
+import 'package:mayos_mobile/src/features/settings/push_settings_card.dart';
+import 'package:mayos_mobile/src/core/local_reminders.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:mayos_mobile/src/features/player/dashboard/needs_attention_card.dart';
 import 'package:mayos_mobile/src/features/player/tour/tour_targets.dart';
 import 'package:mayos_mobile/src/features/player/workout/active_workout_controller.dart';
 import 'package:mayos_mobile/src/router.dart';
@@ -389,7 +393,7 @@ void main() {
       await tester.tap(find.text(listLabel));
       await tester.pumpAndSettle();
       expect(container.read(routerProvider).routerDelegate.state.uri.path, whatsNewPath);
-      // The current release (13) is grouped under December 2026.
+      // The current release is grouped under December 2026.
       expect(find.text(language == 'ar' ? 'ديسمبر 2026' : 'December 2026'), findsOneWidget);
       for (final FeatureEntry entry in releaseSevenEntries) {
         await tester.scrollUntilVisible(
@@ -2367,6 +2371,136 @@ void main() {
     expect(tester.state(find.byType(DashboardTab)), same(homeState));
   });
 
+  group('Android reminder prompt after the first workout', () {
+    Map<String, dynamic> latest() => <String, dynamic>{
+      'session_id': 'sess-prompt', 'session_date': '2026-09-20', 'split_name': 'Upper 1',
+      'day_order': null, 'program_version': 1, 'duration_seconds': 3600,
+      'working_sets': 3, 'volume_kg': 1500,
+    };
+    Map<String, dynamic> prefs() => <String, dynamic>{
+      'workout_reminders': false, 'alerts': true, 'coach_updates': true,
+      'reminder_time': '18:00', 'quiet_start': '22:00', 'quiet_end': '08:00', 'timezone': 'UTC',
+    };
+
+    setUp(() => FlutterSecureStorage.setMockInitialValues(<String, String>{}));
+
+    testWidgets('turning reminders on asks once, saves them and hides the prompt', (tester) async {
+      final _PromptScheduler scheduler = _PromptScheduler();
+      final FakeMayosApi fake = _signedInFake()
+        ..latestSessionBody = latest()
+        ..pushPreferences = prefs();
+      await _pumpHome(tester, fake, extraOverrides: <Override>[
+        localReminderSchedulerProvider.overrideWithValue(scheduler),
+      ]);
+      await _pumpUntilFound(tester, find.byKey(AndroidReminderPrompt.cardKey));
+      expect(find.text('Recommended: a gentle nudge on your training days, at the time you choose.'),
+          findsOneWidget);
+      await tester.tap(find.byKey(const Key('android_reminder_prompt_on')));
+      await tester.pumpAndSettle();
+      expect(scheduler.permissionRequests, 1);
+      expect(fake.pushPreferences!['workout_reminders'], isTrue);
+      expect(find.byKey(AndroidReminderPrompt.cardKey), findsNothing);
+    });
+
+    testWidgets('Not now hides the prompt for good', (tester) async {
+      final FakeMayosApi fake = _signedInFake()
+        ..latestSessionBody = latest()
+        ..pushPreferences = prefs();
+      final List<Override> overrides = <Override>[
+        localReminderSchedulerProvider.overrideWithValue(_PromptScheduler()),
+      ];
+      await _pumpHome(tester, fake, extraOverrides: overrides);
+      await _pumpUntilFound(tester, find.byKey(AndroidReminderPrompt.cardKey));
+      await tester.tap(find.byKey(const Key('android_reminder_prompt_not_now')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(AndroidReminderPrompt.cardKey), findsNothing);
+      expect(fake.pushPreferences!['workout_reminders'], isFalse);
+
+      await _pumpHome(tester, fake, extraOverrides: overrides);
+      await _pumpUntilFound(tester, find.byKey(DashboardTab.listKey));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byKey(AndroidReminderPrompt.cardKey), findsNothing);
+    });
+
+    testWidgets('no prompt before the first finished workout', (tester) async {
+      final FakeMayosApi fake = _signedInFake()..pushPreferences = prefs();
+      await _pumpHome(tester, fake, extraOverrides: <Override>[
+        localReminderSchedulerProvider.overrideWithValue(_PromptScheduler()),
+      ]);
+      await _pumpUntilFound(tester, find.byKey(DashboardTab.listKey));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byKey(AndroidReminderPrompt.cardKey), findsNothing);
+    });
+  });
+
+  testWidgets('a self-coached lifter sees a kind Needs attention card and can say Not now (#741, #983)', (tester) async {
+    final FakeMayosApi fake = _signedInFake()
+      ..selfAlerts = <Map<String, dynamic>>[
+        <String, dynamic>{'kind': 'missed_days', 'details': <String, dynamic>{'days': 3}},
+      ];
+    await _pumpHome(tester, fake);
+    await _pumpUntilFound(tester, find.byKey(NeedsAttentionCard.cardKey));
+    expect(find.text('Busy few days? 🙂'), findsOneWidget);
+    expect(find.text('A quick 20 minutes still counts this week, or move it to tomorrow.'), findsOneWidget);
+    expect(find.text('20 min'), findsOneWidget);
+    expect(find.text('Tomorrow'), findsOneWidget);
+    expect(find.text('Busy week?'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey<String>('needs_attention.dismiss')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(NeedsAttentionCard.cardKey), findsNothing);
+    expect(fake.dismissedSelfAlerts, <String>['missed_days']);
+  });
+
+  testWidgets('Needs attention speaks Arabic and hides with nothing to show (#741)', (tester) async {
+    final FakeMayosApi fake = _signedInFake()
+      ..selfAlerts = <Map<String, dynamic>>[
+        <String, dynamic>{'kind': 'nutrition', 'details': <String, dynamic>{'reason': 'not_logged', 'days': 4}},
+      ];
+    await _pumpHome(tester, fake, languageCode: 'ar');
+    await _pumpUntilFound(tester, find.byKey(NeedsAttentionCard.cardKey));
+    expect(find.text('محتاج انتباهك'), findsOneWidget);
+    expect(find.text('سجل الأكل'), findsOneWidget);
+    expect(find.text('سجّل أكل النهارده في ضغطتين، ولو بالتقريب.'), findsOneWidget);
+
+    final FakeMayosApi quiet = _signedInFake();
+    await _pumpHome(tester, quiet);
+    await _pumpUntilFound(tester, find.byKey(DashboardTab.listKey));
+    expect(find.byKey(NeedsAttentionCard.cardKey), findsNothing);
+  });
+
+  test('every card is kind: no counts, no blame words, a way forward (#983)', () {
+    final Map<String, Map<String, dynamic>> details = <String, Map<String, dynamic>>{
+      'missed_days': <String, dynamic>{'days': 6},
+      'regression': <String, dynamic>{'exercise_name': 'Bench Press', 'drop_percent': 7.5},
+      'stall': <String, dynamic>{'exercise_name': 'Squat', 'sessions': 9},
+      'nutrition': <String, dynamic>{'reason': 'off_target', 'days': 3},
+      'weight_trend': <String, dynamic>{'kg_further': 1.4},
+      'quieter': <String, dynamic>{},
+      'voice_returned': <String, dynamic>{},
+    };
+    const List<String> blame = <String>['missed', 'failed', 'skipped', 'slacking', 'avoiding',
+      'فين يا عم', 'بتهرب', 'تهاون', 'غلط'];
+    for (final MapEntry<String, Map<String, dynamic>> entry in details.entries) {
+      for (final bool arabic in <bool>[false, true]) {
+        final SlipAlertCopy copy = SlipAlertCopy.of(
+            <String, dynamic>{'kind': entry.key, 'details': entry.value}, arabic: arabic);
+        final String text = '${copy.title} ${copy.sentence}';
+        expect(copy.title, isNotEmpty);
+        expect(copy.actions, isNotEmpty, reason: entry.key);
+        for (final num number in entry.value.values.whereType<num>()) {
+          expect(text, isNot(contains('$number'.replaceAll(RegExp(r'\.0$'), ''))),
+              reason: '${entry.key} arabic=$arabic');
+        }
+        for (final String word in blame) {
+          expect(text.toLowerCase(), isNot(contains(word)), reason: '${entry.key} arabic=$arabic');
+        }
+      }
+    }
+    expect(SlipAlertCopy.of(<String, dynamic>{'kind': 'regression', 'details': details['regression']},
+        arabic: false).title, 'Bench Press felt heavier today');
+  });
+
   testWidgets('a resume refresh keeps loaded Home on screen (#894)', (tester) async {
     final FakeMayosApi fake = _signedInFake();
     await _pumpHome(tester, fake);
@@ -2818,4 +2952,25 @@ void main() {
 Finder _registeredTourTarget(ProviderContainer container, FeatureEntry entry) {
   final Key? key = container.read(tourTargetRegistryProvider)[entry.target]?.key;
   return key == null ? find.text(entry.titleEn) : find.byKey(key);
+}
+
+
+class _PromptScheduler implements LocalReminderScheduler {
+  int permissionRequests = 0;
+
+  @override
+  bool get isSupported => true;
+
+  @override
+  Future<bool> requestPermission() async {
+    permissionRequests += 1;
+    return true;
+  }
+
+  @override
+  Future<void> replaceAll(List<PlannedReminder> reminders) async {}
+  @override
+  Future<void> replaceDaily(List<DailyReminder> reminders) async {}
+  @override
+  set onAction(void Function(DailyReminderAction action)? handler) {}
 }

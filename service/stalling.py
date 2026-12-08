@@ -104,21 +104,23 @@ def recount_assignment(db: Any, assignment: dict[str, Any]) -> tuple[int, str | 
         logger.warning("Skipping stall-length recount for account %s; no ledger exists.", assignment["player_account_id"])
         return 0, None
     with db.open_ledger(account["ledger_id"]) as ledger:
-        program = ledger.get_active_program_view()
-        if program is None or program.version is None:
-            length, window_start = 0, None
-        else:
-            weeks = normalize_program_weeks(program)
-            exercise_ids = sorted(
-                {
-                    str(exercise["exercise_id"])
-                    for week in weeks
-                    for day in week["days"]
-                    for exercise in day["exercises"]
-                    if exercise["exercise_id"]
-                }
-            )
-            sessions = ledger.stall_recount_facts(STALL_LOOKBACK_SESSIONS)
-            length, window_start = stalling_facts(sessions, int(program.version), set(exercise_ids))
+        length, window_start = stall_length_for_ledger(ledger)
     db.upsert_roster_attendance(assignment["assignment_id"], stall_length=length)
     return length, window_start
+
+
+def stall_length_for_ledger(ledger: Any) -> tuple[int, str | None]:
+    """The open ledger's stall length and start, shared by Coach and self alerts (#741)."""
+    program = ledger.get_active_program_view()
+    if program is None or program.version is None:
+        return 0, None
+    weeks = normalize_program_weeks(program)
+    exercise_ids = {
+        str(exercise["exercise_id"])
+        for week in weeks
+        for day in week["days"]
+        for exercise in day["exercises"]
+        if exercise["exercise_id"]
+    }
+    sessions = ledger.stall_recount_facts(STALL_LOOKBACK_SESSIONS)
+    return stalling_facts(sessions, int(program.version), exercise_ids)

@@ -289,7 +289,7 @@ def create_checkpoint_review(
     )
     rating = rate_checkpoint_facts(facts)
     start_date, end_date = _period_date_bounds(period)
-    return ledger.insert_checkpoint_review(
+    created = ledger.insert_checkpoint_review(
         {
             "checkpoint": checkpoint,
             "session_id": workouts[checkpoint - 1]["session_id"],
@@ -300,6 +300,11 @@ def create_checkpoint_review(
             "created_at": created_at,
         }
     )
+    if created:
+        from service import progress_pushes
+
+        progress_pushes.checkpoint_review_ready(ledger, checkpoint, created_at)
+    return created
 
 
 def _template_review_from_row(row: Any, language: str) -> dict[str, Any]:

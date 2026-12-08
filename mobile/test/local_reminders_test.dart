@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mayos_mobile/src/core/android_push.dart';
 import 'package:mayos_mobile/src/core/api_client.dart';
 import 'package:mayos_mobile/src/core/display_language/controller.dart';
 import 'package:mayos_mobile/src/core/display_language/store.dart';
@@ -10,6 +11,11 @@ import 'package:mayos_mobile/src/features/settings/push_settings_card.dart';
 import 'package:mayos_mobile/src/providers.dart';
 
 import 'support/fake_api_adapter.dart';
+
+class _FixedDeviceIds implements PushDeviceIdStore {
+  @override
+  Future<String> deviceId() async => 'android-test';
+}
 
 class _FakeScheduler implements LocalReminderScheduler {
   _FakeScheduler({this.grant = true});
@@ -162,8 +168,17 @@ void main() {
             scheduler: scheduler,
             fetchPlan: api.localReminders,
           )),
+          pushMessagingGatewayProvider
+              .overrideWithValue(const NoopPushMessagingGateway()),
+          androidPushRegistrationProvider.overrideWithValue(AndroidPushRegistration(
+            gateway: const NoopPushMessagingGateway(),
+            api: api,
+            deviceIds: _FixedDeviceIds(),
+            signedIn: () => true,
+          )),
         ],
-        child: const MaterialApp(home: Scaffold(body: PushSettingsCard())),
+        // Settings scrolls in the app; the card is taller than this test screen.
+        child: const MaterialApp(home: Scaffold(body: SingleChildScrollView(child: PushSettingsCard()))),
       ));
       await tester.pumpAndSettle();
       return (requests, scheduler);
@@ -176,6 +191,7 @@ void main() {
       expect(find.byKey(const Key('android_reminder_settings')), findsOneWidget);
       expect(find.text('Push notifications are available in the installed web app.'), findsNothing);
       expect(scheduler.permissionRequests, 0, reason: 'never asked before the Player turns reminders on');
+      expect(find.text('Recommended: a gentle nudge on your training days.'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('android_workout_reminders_switch')));
       await tester.pumpAndSettle();

@@ -188,6 +188,12 @@ const Set<String> _templates = <String>{
   '/push/preferences',
   '/push/subscriptions',
   '/push/subscriptions/{id}',
+  '/push/voice',
+  '/push/fcm-tokens',
+  '/nudges/tomorrow',
+  '/nudges/pause-week',
+  '/self-alerts',
+  '/self-alerts/{id}/dismiss',
 };
 
 final Map<String, RegExp> _parameterRoutes = <String, RegExp>{

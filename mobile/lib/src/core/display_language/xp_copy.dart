@@ -56,6 +56,9 @@ class XpCopy {
   String get streakPaused => isArabic ? 'السلسلة متوقفة مؤقتًا' : 'Streak paused';
   String get paused => isArabic ? 'متوقفة' : 'paused';
   String get noStreakYet => isArabic ? 'لا سلسلة بعد' : 'No streak yet';
+  /// A saved streak shield (#983).
+  String get shieldSaved =>
+      isArabic ? 'معاك درع للستريك' : 'streak shield saved';
   String get thisWeekDone =>
       isArabic ? 'هذا الأسبوع مكتمل' : 'this week done';
 
@@ -75,6 +78,7 @@ class XpCopy {
         'cardio' => isArabic ? 'تسجيل جلسة كارديو' : 'Cardio session logged',
         'weekly_streak' =>
           isArabic ? 'الحفاظ على السلسلة الأسبوعية' : 'Weekly streak kept',
+        'comeback' => isArabic ? 'رجوع بعد بريك' : 'Back after a break',
         _ => kind,
       };
 
@@ -87,6 +91,7 @@ class XpCopy {
         (label: ruleLabel('personal_record'), value: isArabic ? '+2 لكل رقم' : '+2 each'),
         (label: ruleLabel('cardio'), value: '+2'),
         (label: ruleLabel('weekly_streak'), value: '+5'),
+        (label: ruleLabel('comeback'), value: '+50'),
       ];
 
   String get earningFootnote => isArabic

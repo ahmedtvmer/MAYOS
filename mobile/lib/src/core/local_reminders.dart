@@ -6,6 +6,8 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
+import 'notification_taps.dart';
+
 /// One workout reminder the server planned for this device (#840).
 @immutable
 class PlannedReminder {
@@ -51,6 +53,8 @@ class DailyReminder {
     required this.date,
     this.supplementId,
     this.dose,
+    this.doses = const <Map<String, dynamic>>[],
+    this.water = false,
   });
 
   factory DailyReminder.fromJson(Map<String, dynamic> json) => DailyReminder(
@@ -65,6 +69,11 @@ class DailyReminder {
         date: json['date'] as String,
         supplementId: json['supplement_id'] as String?,
         dose: (json['dose'] as num?)?.toInt(),
+        doses: <Map<String, dynamic>>[
+          for (final Object? item in (json['doses'] as List<Object?>? ?? const <Object?>[]))
+            if (item is Map) Map<String, dynamic>.from(item),
+        ],
+        water: json['water'] == true,
       );
 
   /// water or supplement.
@@ -82,6 +91,14 @@ class DailyReminder {
   final String? supplementId;
   final int? dose;
 
+  /// A grouped reminder (#983): every supplement dose due together, and
+  /// whether a glass of water joined them. "All taken" / "Done" logs them all.
+  final List<Map<String, dynamic>> doses;
+  final bool water;
+
+  /// The button's action for this reminder's kind.
+  String get action => actionForKind(kind);
+
   /// What the action handler needs, kept in the notification payload.
   String toPayload() => jsonEncode(<String, dynamic>{
         'kind': kind,
@@ -93,8 +110,17 @@ class DailyReminder {
         'sleep_at': sleepAt.toUtc().toIso8601String(),
         if (supplementId != null) 'supplement_id': supplementId,
         if (dose != null) 'dose': dose,
+        if (kind == 'group') 'doses': doses,
+        if (kind == 'group') 'water': water,
       });
 }
+
+/// The button's action for a water, supplement or grouped reminder.
+String actionForKind(Object? kind) => switch (kind) {
+      'water' => DailyReminderAction.logWater,
+      'group' => DailyReminderAction.doneGroup,
+      _ => DailyReminderAction.takeSupplement,
+    };
 
 /// An action tapped on a water or supplement reminder (#975).
 @immutable
@@ -102,6 +128,7 @@ class DailyReminderAction {
   const DailyReminderAction({required this.action, required this.payload});
   static const String logWater = 'water_add';
   static const String takeSupplement = 'supplement_taken';
+  static const String doneGroup = 'group_done';
   static const String later = 'later';
 
   /// water_add or supplement_taken.
@@ -183,16 +210,17 @@ class AndroidLocalReminderScheduler implements LocalReminderScheduler {
   Future<void>? _init;
 
   Future<void> _ensureInitialized() => _init ??= () async {
+        // Reminder buttons arrive through the one shared tap callback.
+        localActionHandler = _received;
         try {
           tzdata.initializeTimeZones();
         } on Object {
           // Scheduling below uses UTC instants, which need no local zone.
         }
+        // Shared with push (#749) so a tap on a reminder opens its screen.
         await _plugin.initialize(
-          settings: const InitializationSettings(
-            android: AndroidInitializationSettings('@mipmap/ic_launcher'),
-          ),
-          onDidReceiveNotificationResponse: _received,
+          settings: mayosNotificationSettings,
+          onDidReceiveNotificationResponse: onLocalNotificationTap,
           onDidReceiveBackgroundNotificationResponse: dailyReminderBackgroundAction,
         );
         // An action that started the app arrives here, not in the callback.
@@ -277,9 +305,7 @@ class AndroidLocalReminderScheduler implements LocalReminderScheduler {
             _dailyChannelName(),
             actionLabel: reminder.actionLabel,
             laterLabel: reminder.laterLabel,
-            action: reminder.kind == 'water'
-                ? DailyReminderAction.logWater
-                : DailyReminderAction.takeSupplement,
+            action: reminder.action,
           ),
           androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
           payload: reminder.toPayload(),
@@ -449,9 +475,7 @@ Future<void> scheduleLater(FlutterLocalNotificationsPlugin plugin,
       'Water and supplements',
       actionLabel: data['action_label'] as String,
       laterLabel: data['later_label'] as String,
-      action: data['kind'] == 'water'
-          ? DailyReminderAction.logWater
-          : DailyReminderAction.takeSupplement,
+      action: actionForKind(data['kind']),
     ),
     androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
     payload: jsonEncode(data),

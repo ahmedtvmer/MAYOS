@@ -1,3 +1,4 @@
+import 'nudge_actions.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -45,7 +46,7 @@ import '../xp/xp_widgets.dart';
 /// logout) is reached from Settings or the header, never a placeholder
 /// destination.
 class PlayerShell extends ConsumerStatefulWidget {
-  const PlayerShell({super.key, this.pushTab});
+  const PlayerShell({super.key, this.pushTab, this.nudge, this.voice});
 
   /// Key on the bar's AI Assistant destination.
   static const Key assistantDestinationKey =
@@ -55,6 +56,12 @@ class PlayerShell extends ConsumerStatefulWidget {
   static const Key profileAvatarKey = ValueKey<String>('player.header.profile');
 
   final String? pushTab;
+
+  /// A kind-push button that opened the app (#983): `short` or `tomorrow`.
+  final String? nudge;
+
+  /// The Strict trial's answer (#983): `strict` or `gentle`.
+  final String? voice;
 
   @override
   ConsumerState<PlayerShell> createState() => _PlayerShellState();
@@ -189,18 +196,34 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
     Future<void>.microtask(() {
       if (mounted) {
         _openPushTab();
+        _runNudge();
         _offerStartupNotices();
       }
     });
   }
 
+  /// Runs a notification button once, then leaves plain Home in the address
+  /// bar so a rebuild or reload never runs it twice.
+  void _runNudge() {
+    if (!mounted || (widget.nudge == null && widget.voice == null)) return;
+    final String? nudge = widget.nudge;
+    final String? voice = widget.voice;
+    context.go(homePath);
+    unawaited(runNudgeAction(context, ref, nudge: nudge, voice: voice));
+  }
+
   void _openPushTab() {
     if (!mounted) return;
     final tab = widget.pushTab;
-    if (tab == 'program' || tab == 'nutrition') {
-      ref.read(playerShellTabProvider.notifier).state = tab == 'program'
-          ? 1
-          : 2;
+    // A notification tap opens its tab; progress pushes land on Progress (#741).
+    final PlayerShellTab? target = switch (tab) {
+      'program' => PlayerShellTab.program,
+      'nutrition' => PlayerShellTab.nutrition,
+      'progress' => PlayerShellTab.progress,
+      _ => null,
+    };
+    if (target != null) {
+      ref.read(playerShellTabProvider.notifier).state = target.index;
     }
   }
 
@@ -209,6 +232,9 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.pushTab != widget.pushTab)
       Future<void>.microtask(_openPushTab);
+    if (oldWidget.nudge != widget.nudge || oldWidget.voice != widget.voice) {
+      Future<void>.microtask(_runNudge);
+    }
   }
 
   Future<void> _offerStartupNotices() async {

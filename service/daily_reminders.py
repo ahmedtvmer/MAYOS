@@ -51,9 +51,13 @@ def water_minutes(prefs: dict[str, Any]) -> list[int]:
 
 
 ACTIONS = {
-    "en": {"water": "+ Glass", "supplement": "Taken", "later": "Later"},
-    "ar": {"water": "+ كوباية", "supplement": "اتاخد", "later": "بعدين"},
+    "en": {"water": "+ Glass", "supplement": "Taken", "later": "Later",
+           "group": "All taken", "group_water": "Done"},
+    "ar": {"water": "+ كوباية", "supplement": "اتاخد", "later": "بعدين",
+           "group": "خدتهم كلهم", "group_water": "تم"},
 }
+# Reminders closer than this come as one notification (#983, option B).
+MERGE_WINDOW = timedelta(minutes=30)
 
 
 def _sleep_at(at: datetime, prefs: dict[str, Any]) -> datetime:
@@ -144,8 +148,62 @@ def ledger_facts(ledger: Any, account: dict[str, Any], today: date, days: int) -
     }
 
 
+def _slot_title(at: datetime, language: str) -> str:
+    if at.hour < 12:
+        return "مكملات الصبح" if language == "ar" else "Morning supplements"
+    if at.hour < 17:
+        return "مكملات الضهر" if language == "ar" else "Afternoon supplements"
+    return "مكملات بالليل" if language == "ar" else "Evening supplements"
+
+
+def _merged(members: list[dict[str, Any]], language: str) -> dict[str, Any]:
+    """One notification for reminders due together: "All taken" ticks every dose."""
+    ar = language == "ar"
+    supplements = [item for item in members if item["kind"] == "supplement"]
+    water = any(item["kind"] == "water" for item in members)
+    names = " · ".join(item["title"] for item in supplements)
+    labels = ACTIONS["ar" if ar else "en"]
+    if water and len(supplements) == 1:
+        dose = supplements[0]["body"].rstrip(".")
+        title = f"{supplements[0]['title']} + {'ماية' if ar else 'water'} 💧"
+        body = f"{dose}، وكوباية ماية." if ar else f"{dose}, and a glass of water."
+    elif water:
+        title = f"{_slot_title(members[0]['at'], language)} + {'ماية' if ar else 'water'} 💧"
+        body = f"{names} · {'كوباية ماية' if ar else 'a glass of water'}"
+    else:
+        title = f"{_slot_title(members[0]['at'], language)} 💊"
+        body = names
+    first = members[0]
+    return {
+        **first, "kind": "group", "title": title, "body": body,
+        "key": f"group:{first['date']}:{first['at'].strftime('%H%M')}",
+        "doses": [{"supplement_id": item["supplement_id"], "dose": item["dose"]} for item in supplements],
+        "water": water, "action_label": labels["group_water" if water else "group"],
+    }
+
+
+def grouped(reminders: list[dict[str, Any]], language: str) -> list[dict[str, Any]]:
+    """Supplements due at the same time, and anything within 30 minutes, as one push.
+
+    Example: Vitamin D at 13:00 and water at 13:20 arrive together at 13:00 as
+    "Vitamin D + water 💧". A reminder alone stays as it is.
+    """
+    result: list[dict[str, Any]] = []
+    batch: list[dict[str, Any]] = []
+    for reminder in sorted(reminders, key=lambda item: item["at"]):
+        if batch and reminder["at"] - batch[0]["at"] < MERGE_WINDOW:
+            batch.append(reminder)
+            continue
+        if batch:
+            result.append(batch[0] if len(batch) == 1 else _merged(batch, language))
+        batch = [reminder]
+    if batch:
+        result.append(batch[0] if len(batch) == 1 else _merged(batch, language))
+    return result
+
+
 def plan(facts: dict[str, Any], prefs: dict[str, Any], zone: ZoneInfo, language: str,
-         today: date, now: datetime, days: int) -> list[dict[str, Any]]:
+         today: date, now: datetime, days: int, *, group: bool = False) -> list[dict[str, Any]]:
     reminders = []
     for offset in range(days):
         day = today + timedelta(days=offset)
@@ -154,4 +212,6 @@ def plan(facts: dict[str, Any], prefs: dict[str, Any], zone: ZoneInfo, language:
             expected_training_day=facts["expected"][day], target_glasses=facts["target_glasses"],
             glasses=facts["glasses"] if offset == 0 else None,
             taken=facts["taken"] if offset == 0 else frozenset())
+    if group:
+        reminders = grouped(reminders, "ar" if language.startswith("ar") else "en")
     return [reminder for reminder in reminders if reminder["at"] > now]

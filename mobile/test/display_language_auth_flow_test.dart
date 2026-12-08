@@ -262,6 +262,8 @@ void main() {
     expect(home, findsOneWidget);
     expect(Directionality.of(tester.element(home)), TextDirection.rtl);
     expect(fake.coach, isFalse);
+    // Home's Needs attention card (#741) may still be fetching; let it finish.
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets(

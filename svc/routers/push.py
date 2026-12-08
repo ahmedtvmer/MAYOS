@@ -1,4 +1,4 @@
-"""Authenticated, account-scoped Web Push lifecycle and preferences."""
+"""Authenticated, account-scoped push lifecycle and preferences (Web Push and FCM)."""
 
 import asyncio
 import base64
@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 from database import push as storage
-from service import web_push
+from service import fcm_push, web_push
 from svc.dependencies import VerifiedAccount, get_verified_account, get_db
 from svc.rate_limit import ASSIGNMENT_MUTATE_LIMIT, limiter
 
@@ -33,6 +33,19 @@ class PushPreferences(BaseModel):
     # 0 = off; otherwise a water reminder every interval between Sleep hours (#975).
     water_interval_minutes: Literal[0, 60, 90, 120, 180] = 0
     supplement_reminders: StrictBool = True
+    # Self-coach slip alerts (#741). Clients that omit it keep the stored value.
+    slip_alerts: StrictBool | None = None
+    progress_updates: StrictBool | None = None
+    # Kind push (#983). Omitted keeps the stored value, so older apps never
+    # reset it.
+    nudges_quiet: StrictBool | None = None
+    nudges_quiet_seen: StrictBool | None = None
+    voice_returned: StrictBool | None = None
+    # Apps send back the whole map GET /push returned, so these are accepted
+    # and ignored: the voice changes only through POST /push/voice.
+    voice: str | None = Field(default=None, max_length=20)
+    voice_trial_started: str | None = Field(default=None, max_length=40)
+    voice_trial_asked: str | None = Field(default=None, max_length=40)
 
     @field_validator("timezone")
     @classmethod
@@ -79,6 +92,14 @@ class PushSubscription(BaseModel):
         return value
 
 
+class FcmToken(BaseModel):
+    """An Android FCM registration token for one installation (#749)."""
+
+    model_config = ConfigDict(extra="forbid")
+    device_id: str = Field(min_length=1, max_length=100, pattern=r"^[a-zA-Z0-9_-]+$")
+    token: str = Field(min_length=20, max_length=4096, pattern=r"^[A-Za-z0-9_:\-]+$")
+
+
 @router.get("")
 async def status(account: Account, db: Store, device_id: str = ""):
     prefs = await asyncio.to_thread(web_push.account_preferences, db, account.account_id)
@@ -86,26 +107,60 @@ async def status(account: Account, db: Store, device_id: str = ""):
         subscribed = conn.execute("SELECT 1 FROM push_subscriptions WHERE account_id=? AND device_id=?",
                                   (account.account_id, device_id)).fetchone() is not None
     return {"enabled": web_push.configured(),
+            "fcm_enabled": fcm_push.configured(),
             "subscribed": subscribed,
             "public_key": os.getenv("VAPID_PUBLIC_KEY", "") if web_push.configured() else None,
             "preferences": prefs}
 
 
 @router.get("/local-reminders")
-async def local_reminders(account: Account, db: Store):
+async def local_reminders(request: Request, account: Account, db: Store):
     """The next 14 days of workout reminders for a device that schedules them offline (#840)."""
     from service import local_reminders as plan
+    from service.app_version import ANDROID_BUILD_HEADER, parse_android_build
 
     record = await asyncio.to_thread(db.get_account, account.account_id)
     if not record or not record.get("is_player") or not db.ledger_exists(record["ledger_id"]):
         return {"timezone": "UTC", "reminders": []}
-    return await asyncio.to_thread(plan.reminder_plan, db, record, datetime.now(UTC))
+    build = parse_android_build(request.headers.get(ANDROID_BUILD_HEADER))
+    return await asyncio.to_thread(lambda: plan.reminder_plan(db, record, datetime.now(UTC), build=build))
 
 
 @router.put("/preferences")
 @limiter.limit(ASSIGNMENT_MUTATE_LIMIT)
 async def preferences(request: Request, body: PushPreferences, account: Account, db: Store):
-    return await asyncio.to_thread(storage.save_preferences, db, account.account_id, body.model_dump())
+    values = body.model_dump()
+    stored = await asyncio.to_thread(storage.preferences, db, account.account_id)
+    for key in ("slip_alerts", "progress_updates", "nudges_quiet", "nudges_quiet_seen", "voice_returned"):
+        if values[key] is None:
+            values[key] = stored[key]
+    for key in ("voice", "voice_trial_started", "voice_trial_asked"):
+        values[key] = stored[key]
+    return await asyncio.to_thread(storage.save_preferences, db, account.account_id, values)
+
+
+class VoiceChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    voice: Literal["gentle", "buddy", "strict"]
+
+
+@router.post("/voice")
+@limiter.limit(ASSIGNMENT_MUTATE_LIMIT)
+async def choose_voice(request: Request, body: VoiceChoice, account: Account, db: Store):
+    """Settings and the trial question's buttons (Keep Strict / Gentle)."""
+    stored = await asyncio.to_thread(storage.preferences, db, account.account_id)
+    changes = {"voice": body.voice, "voice_returned": False,
+               **_voice_trial(stored, body.voice, datetime.now(UTC))}
+    return await asyncio.to_thread(storage.update_preferences, db, account.account_id, **changes)
+
+
+def _voice_trial(stored, voice, now):
+    """Strict starts a 2-week trial; choosing again (Keep Strict) or leaving ends it (#983)."""
+    if voice == "strict" and stored["voice"] != "strict":
+        return {"voice_trial_started": now.isoformat(), "voice_trial_asked": None}
+    if voice == "strict" and not stored.get("voice_trial_asked"):
+        return {"voice_trial_started": stored.get("voice_trial_started"), "voice_trial_asked": None}
+    return {"voice_trial_started": None, "voice_trial_asked": None}
 
 
 @router.put("/subscriptions")
@@ -116,6 +171,20 @@ async def subscribe(request: Request, body: PushSubscription, account: Account, 
     try:
         await asyncio.to_thread(storage.subscribe, db, account.account_id, body.device_id,
                                 body.endpoint, body.keys, datetime.now(UTC).isoformat())
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+    return {"ok": True}
+
+
+@router.put("/fcm-tokens")
+@limiter.limit(ASSIGNMENT_MUTATE_LIMIT)
+async def register_fcm_token(request: Request, body: FcmToken, account: Account, db: Store):
+    """Register or refresh this Android installation's FCM token."""
+    if not fcm_push.configured():
+        raise HTTPException(503, "Push notifications are unavailable.")
+    try:
+        await asyncio.to_thread(storage.subscribe, db, account.account_id, body.device_id,
+                                body.token, {}, datetime.now(UTC).isoformat(), storage.FCM)
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
     return {"ok": True}

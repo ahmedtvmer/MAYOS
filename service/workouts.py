@@ -35,6 +35,7 @@ from service import analytics
 from service import workout_analytics
 from service import stall_alerts, stalling
 from service import training_status as training_status_service
+from service import progress_pushes
 from service import xp as xp_service
 from service import checkpoint_reviews as checkpoint_reviews_service
 from service import programs
@@ -391,6 +392,22 @@ def _evaluate_progression_alerts(
         logger.exception("Progression alert evaluation raised unexpectedly after session commit")
 
 
+def _evaluate_self_alerts(
+    db: Any,
+    account_id: str,
+    session_id: str,
+    session_date: str,
+    exercise_summaries: list[dict[str, Any]],
+) -> None:
+    """Best-effort self-coach slip alerts after a commit (#741); never fails the commit."""
+    try:
+        from service import self_alerts
+
+        self_alerts.evaluate_commit(db, account_id, session_id, session_date, exercise_summaries)
+    except Exception:
+        logger.exception("Self-coach slip alert evaluation raised unexpectedly after session commit")
+
+
 def _evaluate_program_end_alerts(db: Any, account_id: str) -> None:
     """Best-effort final-week alerts after a committed workout (#332)."""
     try:
@@ -415,6 +432,7 @@ def _run_post_commit_hooks(
     _evaluate_missed_days(db, account_id)
     _evaluate_stalling(db, account_id, session_id)
     _evaluate_progression_alerts(db, account_id, session_id, session_date, exercise_summaries, fatigue_post)
+    _evaluate_self_alerts(db, account_id, session_id, session_date, exercise_summaries)
     _evaluate_program_end_alerts(db, account_id)
 
 
@@ -1248,6 +1266,9 @@ def commit_session(
                 ledger, body, imported_workouts, now_iso
             )
             body["xp"] = xp_service.commit_xp_summary(ledger, session_id, xp_before)
+            progress_pushes.after_commit(
+                ledger, body, now_iso, captured_offline=bool(sync and sync.captured_offline)
+            )
             ledger.consume_deload_choice()
 
         if account_id:
@@ -1379,6 +1400,9 @@ def commit_logged_session(
                     ledger, body, imported_workouts, now_iso
                 )
                 body["xp"] = xp_service.commit_xp_summary(ledger, session_id, xp_before)
+                progress_pushes.after_commit(
+                    ledger, body, now_iso, captured_offline=sync.captured_offline
+                )
                 ledger.record_session_commit(client_session_id, session_id, json.dumps(body), now_iso)
                 ledger.consume_deload_choice()
                 outcome = CommitOutcome(body, created=True)

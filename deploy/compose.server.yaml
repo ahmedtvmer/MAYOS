@@ -23,6 +23,8 @@ services:
       POSTHOG_PROJECT_URL: "${POSTHOG_PROJECT_URL:-}"
       LLM_API_KEY: "${LLM_API_KEY:?set LLM_API_KEY in /opt/mayos/.env}"
       MAYOS_DATA_DIR: /data
+      # Android push (#749): the FCM service account, mounted read-only below.
+      FCM_SERVICE_ACCOUNT_FILE: "${FCM_SERVICE_ACCOUNT_FILE:-/run/mayos-secrets/fcm-service-account.json}"
       MAYOS_REQUIRE_PERSISTENT_DATA: "true"
       MAYOS_CLIENT_IP_HEADER: cf-connecting-ip
       MAYOS_LITESTREAM: "true"
@@ -33,6 +35,13 @@ services:
       - type: bind
         source: /mnt/mayos-data/data
         target: /data
+        bind:
+          create_host_path: false
+      # Server-only secrets (FCM service account, #749). Never baked into the image.
+      - type: bind
+        source: /opt/mayos/state/secrets
+        target: /run/mayos-secrets
+        read_only: true
         bind:
           create_host_path: false
     command:

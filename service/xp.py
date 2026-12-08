@@ -21,6 +21,11 @@ XP_PER_RECORD = 2
 MAX_RECORDS_PER_WORKOUT = 2
 XP_CARDIO = 2
 XP_WEEKLY_STREAK = 5
+# The first workout after a break of a week or more (#983, samples approved
+# 2026-12-04). Counted only from the kind-push release, never for old history.
+XP_COMEBACK = 50
+COMEBACK_BREAK_DAYS = 7
+COMEBACK_START = date(2026, 12, 5)
 
 # A logged effort may sit this much above the target and still count as in
 # range (RPE is logged in half steps).
@@ -191,6 +196,15 @@ def _day_plan_for(ledger: Any, session: dict[str, Any], programs: dict[int, Any]
     return None
 
 
+def _comeback(session_date: str, counted_dates: set[str]) -> bool:
+    """The session comes a week or more after the last counted workout."""
+    day = date.fromisoformat(session_date[:10])
+    if day < COMEBACK_START:
+        return False
+    earlier = [date.fromisoformat(value[:10]) for value in counted_dates if value[:10] < session_date[:10]]
+    return bool(earlier) and (day - max(earlier)).days >= COMEBACK_BREAK_DAYS
+
+
 def ensure_xp_current(
     ledger: Any,
     imported_workouts: int,
@@ -235,6 +249,8 @@ def ensure_xp_current(
             facts = _session_facts(ledger, session, _day_plan_for(ledger, session, programs))
             for kind, xp in award_session(facts):
                 ledger.add_xp_award(kind, xp, now_iso=now_iso, session_id=session_id)
+            if _comeback(session_date, counted_dates):
+                ledger.add_xp_award("comeback", XP_COMEBACK, now_iso=now_iso, session_id=session_id)
             ledger.mark_xp_session(
                 session_id, counted=True, session_date=session_date, now_iso=now_iso
             )
@@ -280,7 +296,7 @@ def commit_xp_summary(ledger: Any, session_id: str, xp_before: int) -> dict[str,
         "awarded": sum(awards.values()),
         "breakdown": [
             {"kind": kind, "xp": int(awards.get(kind, 0))} for kind in AWARD_RULES
-        ],
+        ] + ([{"kind": "comeback", "xp": int(awards["comeback"])}] if "comeback" in awards else []),
         "rank_up": after_rank.as_dict() if after_rank.threshold > before_rank.threshold else None,
         **rank_progress(total),
     }

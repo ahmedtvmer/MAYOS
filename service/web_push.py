@@ -1,4 +1,7 @@
-"""VAPID delivery and minute sweep; no network work runs in domain transactions."""
+"""Push outbox delivery and minute sweep; no network work runs in domain transactions.
+
+Browsers receive Web Push (VAPID); the Android app receives FCM (#749).
+"""
 
 import json
 import logging
@@ -10,7 +13,10 @@ from zoneinfo import ZoneInfo
 
 from database import push as storage
 from service import daily_reminders
-from service.push_messages import EVENT_COPY, ROUTES, choose_reminder
+from service import fcm_push
+from service import kind_push
+from service.progress_pushes import EVENTS as PROGRESS_EVENTS
+from service.push_messages import EVENT_COPY, ROUTES
 from service.schedule import timezone_for_versions
 from service.attendance import is_expected_day
 from service.training_status import TrainingStatusFacts, compute_training_status
@@ -30,6 +36,8 @@ DELIVERY_COLUMN_MAPPING = {
     "endpoint": "s.endpoint",
     "keys_json": "s.keys_json",
     "state": "d.state",
+    "channel": "s.channel",
+    "template_id": "e.template_id",
 }
 
 
@@ -41,8 +49,19 @@ class DeliveryClaim:
 
 
 def configured():
+    """True when browser Web Push (VAPID) can send."""
     return all(os.getenv(name, "").strip() for name in
                ("VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT"))
+
+
+def configured_channels():
+    """The subscription channels this server can deliver to right now."""
+    channels = []
+    if configured():
+        channels.append(storage.WEBPUSH)
+    if fcm_push.configured():
+        channels.append(storage.FCM)
+    return tuple(channels)
 
 
 def queue_event(conn, account_id, event, key, now=None):
@@ -52,11 +71,33 @@ def queue_event(conn, account_id, event, key, now=None):
     if account is None:
         return False
     language = account[0] or "en"
+    if event == SELF_COACH_SLIP:
+        # Slips stay on Home's card; only the kind nudges push (#983).
+        return False
     copy_key = "swap_reply" if event == "food_swap_reply" else event
-    body = EVENT_COPY[copy_key][1 if language.startswith("ar") else 0]
-    category = "alerts" if event in ("coach_alert", "program_request", "food_swap_request", SELF_COACH_SLIP) else "coach_updates"
-    payload = dict(title="MAYOS", body=body, url=ROUTES[event], tag=key)
-    return storage.enqueue(conn, account_id, key, category, payload, now)
+    titled = kind_push.EVENT_TITLES.get(copy_key)
+    if titled is not None:
+        title, body = titled[1 if language.startswith("ar") else 0]
+    else:
+        title, body = "MAYOS", EVENT_COPY[copy_key][1 if language.startswith("ar") else 0]
+    if event in ("coach_alert", "program_request", "food_swap_request"):
+        category = "alerts"
+    elif event in PROGRESS_EVENTS:
+        category = "progress_updates"
+    else:
+        category = "coach_updates"
+    payload = dict(title=title, body=body, url=ROUTES[event], tag=key)
+    # Good news is counted for the nudge rules (#983), so it keeps its name.
+    template = event if event in kind_push.GOOD_NEWS else None
+    return storage.enqueue(conn, account_id, key, category, payload, now, template)
+
+
+def queue_message(conn, account_id, key, category, message, now, template=None):
+    """A kind-push message with its own title, body and buttons (#983)."""
+    payload = dict(title=message["title"], body=message["body"], url=message["url"], tag=key)
+    if message.get("actions"):
+        payload["actions"] = message["actions"]
+    return storage.enqueue(conn, account_id, key, category, payload, now, template)
 
 
 def send_notification(db, account_id, event, dedupe_key):
@@ -115,7 +156,12 @@ def _prepare_reminder(db, account, prefs, now):
         facts = TrainingStatusFacts(versions=versions, pauses=pauses, performed_dates=performed,
                                     weekly_frequency=int(program.weekly_frequency) if program else 0,
                                     local_today=today, mayos_workouts=len(performed))
-        return today, _reminder_context(program, facts, performed)
+        from service.nudges import session_names
+
+        names = session_names(ledger, program)
+        context = _reminder_context(program, facts, performed)
+        context["session_name"] = names[0] if names else None
+        return today, context
 
 
 def schedule_reminder(db, account, now):
@@ -127,21 +173,22 @@ def schedule_reminder(db, account, now):
         return False
     today, context = prepared
     key = f"workout-reminder:{today.isoformat()}"
+    # The day and its session, in the lifter's voice (#983).
+    title, body = kind_push.workout_reminder(
+        account.get("display_language") or "en", kind_push.voice_of(prefs), day=today,
+        session_name=context.get("session_name"), streak=context.get("streak", 0))
     with db.catalog_transaction(immediate=True):
-        conn = db.catalog_conn
-        recent = [row[0] for row in conn.execute(
-            "SELECT template_id FROM push_events WHERE account_id=? AND template_id IS NOT NULL "
-            "ORDER BY created_at DESC, rowid DESC LIMIT 5", (account["account_id"],))]
-        template, body = choose_reminder(account.get("display_language") or "en", recent, **context)
-        payload = dict(title="MAYOS", body=body, url=ROUTES["workout_reminder"], tag=key)
-        return storage.enqueue(conn, account["account_id"], key, "workout_reminders", payload,
-                               now.isoformat(), template)
+        payload = dict(title=title, body=body, url=ROUTES["workout_reminder"], tag=key)
+        return storage.enqueue(db.catalog_conn, account["account_id"], key, "workout_reminders", payload,
+                               now.isoformat())
 
 
 # A water or supplement reminder older than this is dropped, not sent late (#975).
 DAILY_REMINDER_WINDOW = timedelta(minutes=45)
 # Notification type -> the preference that turns it on.
-PREFERENCE_FOR_TYPE = {"water_reminders": "water_interval_minutes"}
+PREFERENCE_FOR_TYPE = {"water_reminders": "water_interval_minutes", "nudges": "slip_alerts", "voice": None}
+# A nudge that could not go out soon after its moment is dropped, never sent late (#983).
+NUDGE_WINDOW = timedelta(hours=2)
 
 
 def schedule_daily_reminders(db, account, now):
@@ -157,12 +204,14 @@ def schedule_daily_reminders(db, account, now):
         facts = daily_reminders.ledger_facts(ledger, account, today, 1)
     due = [reminder for reminder in daily_reminders.plan(
         facts, prefs, zone, account.get("display_language") or "en", today,
-        now - DAILY_REMINDER_WINDOW, 1) if reminder["at"] <= now]
+        now - DAILY_REMINDER_WINDOW, 1, group=True) if reminder["at"] <= now]
     queued = 0
     with db.catalog_transaction(immediate=True):
         conn = db.catalog_conn
         for reminder in due:
             kind = "water_reminders" if reminder["kind"] == "water" else "supplement_reminders"
+            if reminder["kind"] == "group" and not reminder["doses"]:
+                kind = "water_reminders"
             payload = dict(title=reminder["title"], body=reminder["body"], url=reminder["url"], tag=reminder["key"])
             queued += int(bool(storage.enqueue(conn, account["account_id"], reminder["key"], kind, payload,
                                                now.isoformat())))
@@ -191,20 +240,28 @@ def account_preferences(db, account_id):
     return prefs
 
 
-def deliver_pending(db, now=None, sender=None):
-    if not configured():
+def deliver_pending(db, now=None, sender=None, fcm_sender=None):
+    """Send due deliveries; ``sender`` is Web Push and ``fcm_sender`` is FCM.
+
+    A delivery for a channel without credentials stays pending, so it is sent
+    once that channel is configured instead of being consumed.
+    """
+    channels = configured_channels()
+    if not channels:
         return 0
     fixed_now = now
     now = now or datetime.now(UTC)
-    sender = sender or _webpush
+    senders = {storage.WEBPUSH: sender or _webpush, storage.FCM: fcm_sender or fcm_push.send}
     with db.catalog_locked() as conn:
         columns = ", ".join(DELIVERY_COLUMN_MAPPING.values())
+        placeholders = ", ".join("?" for _ in channels)
         rows = [_delivery_from_row(row) for row in conn.execute(
             f"SELECT {columns} FROM push_deliveries d "
             "JOIN push_events e USING(event_id) JOIN push_subscriptions s USING(subscription_id) "
             "JOIN accounts a ON a.account_id=e.account_id "
-            "WHERE a.status='active' AND d.state='pending' AND d.next_attempt<=? LIMIT 100", (now.isoformat(),))]
-    return sum(_deliver_one(db, row, fixed_now or datetime.now(UTC), sender) for row in rows)
+            f"WHERE a.status='active' AND d.state='pending' AND d.next_attempt<=? AND s.channel IN ({placeholders}) "
+            "LIMIT 100", (now.isoformat(), *channels))]
+    return sum(_deliver_one(db, row, fixed_now or datetime.now(UTC), senders[row["channel"]]) for row in rows)
 
 
 def _delivery_preferences(db, claim, now):
@@ -215,13 +272,24 @@ def _delivery_preferences(db, claim, now):
         expired = not _reminder_still_due(db, row, now, prefs)
     if row["notification_type"] in ("water_reminders", "supplement_reminders"):
         expired = now - datetime.fromisoformat(row["created_at"]) > DAILY_REMINDER_WINDOW
-    if not prefs[PREFERENCE_FOR_TYPE.get(row["notification_type"], row["notification_type"])] or expired:
+    if row["notification_type"] == "nudges":
+        expired = now - datetime.fromisoformat(row["created_at"]) > NUDGE_WINDOW or (
+            row.get("template_id") == kind_push.NUDGE_WORKOUT and _trained_today(db, row, prefs, now))
+    preference = PREFERENCE_FOR_TYPE.get(row["notification_type"], row["notification_type"])
+    if (preference is not None and not prefs[preference]) or expired:
         _finish(db, claim, "skipped", now)
         return None
     if in_quiet_hours(now, prefs):
         _finish(db, claim, "deferred", _quiet_end(now, prefs))
         return None
     return prefs
+
+
+def _trained_today(db, row, prefs, now):
+    today = now.astimezone(ZoneInfo(prefs["timezone"])).date().isoformat()
+    account = db.get_account(row["account_id"])
+    with db.open_ledger(account["ledger_id"]) as ledger:
+        return today in [str(day)[:10] for day in ledger.list_performed_dates()]
 
 
 def _reminder_still_due(db, row, now, prefs):
@@ -277,8 +345,9 @@ def _deliver_one(db, row, now, sender):
         payload["ttl"] = _delivery_ttl(now, prefs)
         sender(dict(endpoint=row["endpoint"], keys=json.loads(row["keys_json"])), payload)
     except Exception as error:
-        # WebPushException/transport failures may include credentials in their
-        # text. Keep the boundary broad, persist retry state and log only status.
+        # WebPushException/FcmSendError/transport failures may include
+        # credentials in their text. Keep the boundary broad, persist retry
+        # state and log only status.
         _delivery_failed(db, claim, now, getattr(getattr(error, "response", None), "status_code", None))
         return 0
     return int(_finish(db, claim, "sent", now))
@@ -312,15 +381,24 @@ def _delivery_failed(db, claim, now, status):
         _finish(db, claim, "failed", now)
     else:
         _finish(db, claim, "pending", now + timedelta(minutes=2 ** claim.attempts))
-    logger.warning("Web Push delivery failed (HTTP %s)", status or "unavailable")
+    logger.warning("Push delivery failed (%s, HTTP %s)", row.get("channel", storage.WEBPUSH),
+                   status or "unavailable")
 
 
-def drain_push_intents(db, ledger):
-    """Transfer committed ledger intents into the catalog outbox idempotently."""
+def drain_push_intents(db, ledger, owner_account_id=None):
+    """Transfer committed ledger intents into the catalog outbox idempotently.
+
+    An intent without an account (progress pushes, #741) goes to the ledger's
+    owner, ``owner_account_id``; a caller that does not know the owner leaves
+    it for the minute sweep, which does.
+    """
     intents = ledger.pending_push_intents()
     for intent in intents:
+        recipient = intent["account_id"] or owner_account_id
+        if not recipient:
+            continue
         with db.catalog_transaction(immediate=True):
-            queue_event(db.catalog_conn, intent["account_id"], intent["event"],
+            queue_event(db.catalog_conn, recipient, intent["event"],
                         intent["dedupe_key"], intent["created_at"])
         with ledger.ledger_transaction(immediate=True):
             ledger.delete_push_intent(intent["intent_id"])
@@ -345,7 +423,7 @@ def _sweep_player(db, account_id, now):
         return 0
     try:
         with db.open_ledger(account["ledger_id"]) as ledger:
-            drain_push_intents(db, ledger)
+            drain_push_intents(db, ledger, account_id)
     except Exception:
         logger.warning("Push intent reconciliation failed", exc_info=False)
     queued = 0
@@ -357,13 +435,16 @@ def _sweep_player(db, account_id, now):
         queued += schedule_daily_reminders(db, account, now)
     except Exception:
         logger.warning("Push daily reminder evaluation failed", exc_info=False)
+    from service import nudges
+
+    queued += nudges.run(db, account, now)
     return queued
 
 
 def run_sweep(db, now=None):
     delivery_now = now
     now = now or datetime.now(UTC)
-    if not configured():
+    if not configured_channels():
         return {"reminders": 0, "sent": 0}
     with db.catalog_locked() as conn:
         ids = [row[0] for row in conn.execute("SELECT DISTINCT account_id FROM push_subscriptions")]

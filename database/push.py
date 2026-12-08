@@ -1,4 +1,9 @@
-"""Catalog storage for device subscriptions and the durable Web Push outbox."""
+"""Catalog storage for device subscriptions and the durable push outbox.
+
+A subscription is a browser Web Push endpoint (channel ``webpush``) or an
+Android FCM registration token (channel ``fcm``, #749). Android schedules
+workout reminders on the device, so they are never queued for FCM devices.
+"""
 
 import json
 import uuid
@@ -17,7 +22,15 @@ def ensure_schema(conn):
             quiet_end TEXT NOT NULL DEFAULT '08:00',
             timezone TEXT NOT NULL DEFAULT 'UTC',
             water_interval_minutes INTEGER NOT NULL DEFAULT 0,
-            supplement_reminders INTEGER NOT NULL DEFAULT 1
+            supplement_reminders INTEGER NOT NULL DEFAULT 1,
+            slip_alerts INTEGER NOT NULL DEFAULT 1,
+            progress_updates INTEGER NOT NULL DEFAULT 1,
+            voice TEXT NOT NULL DEFAULT 'gentle',
+            voice_trial_started TEXT,
+            voice_trial_asked TEXT,
+            nudges_quiet INTEGER NOT NULL DEFAULT 0,
+            nudges_quiet_seen INTEGER NOT NULL DEFAULT 0,
+            voice_returned INTEGER NOT NULL DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS push_subscriptions (
             subscription_id TEXT PRIMARY KEY,
@@ -67,12 +80,41 @@ def ensure_schema(conn):
         conn.execute("ALTER TABLE push_preferences ADD COLUMN water_interval_minutes INTEGER NOT NULL DEFAULT 0")
     if "supplement_reminders" not in preference_columns:
         conn.execute("ALTER TABLE push_preferences ADD COLUMN supplement_reminders INTEGER NOT NULL DEFAULT 1")
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(push_subscriptions)")}
+    if "channel" not in columns:
+        conn.execute("ALTER TABLE push_subscriptions ADD COLUMN channel TEXT NOT NULL DEFAULT 'webpush'")
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(push_preferences)")}
+    if "slip_alerts" not in columns:
+        # Self-coach slip alerts (#741): the Home card and its push, on by default.
+        conn.execute("ALTER TABLE push_preferences ADD COLUMN slip_alerts INTEGER NOT NULL DEFAULT 1")
+    if "progress_updates" not in columns:
+        # Checkpoint reviews, ranks, program ending and new Nutrition targets.
+        conn.execute("ALTER TABLE push_preferences ADD COLUMN progress_updates INTEGER NOT NULL DEFAULT 1")
+    # Kind push (#983): coach voice with the Strict trial, and quieter nudges.
+    for column, ddl in (("voice", "TEXT NOT NULL DEFAULT 'gentle'"), ("voice_trial_started", "TEXT"),
+                        ("voice_trial_asked", "TEXT"), ("nudges_quiet", "INTEGER NOT NULL DEFAULT 0"),
+                        ("nudges_quiet_seen", "INTEGER NOT NULL DEFAULT 0"),
+                        ("voice_returned", "INTEGER NOT NULL DEFAULT 0")):
+        if column not in columns:
+            conn.execute(f"ALTER TABLE push_preferences ADD COLUMN {column} {ddl}")
+
+
+WEBPUSH = "webpush"
+FCM = "fcm"
+# Android schedules these on the device (#840, #975), so FCM never delivers
+# them: a second copy from the server would arrive twice.
+DEVICE_SCHEDULED_TYPES = ("workout_reminders", "water_reminders", "supplement_reminders")
 
 
 DEFAULTS = dict(workout_reminders=False, alerts=True, coach_updates=True,
                 reminder_time="18:00", quiet_start="22:00", quiet_end="08:00", timezone="UTC",
-                water_interval_minutes=0, supplement_reminders=True)
-_FLAGS = ("workout_reminders", "alerts", "coach_updates", "supplement_reminders")
+                water_interval_minutes=0, supplement_reminders=True,
+                slip_alerts=True, progress_updates=True,
+                voice="gentle", voice_trial_started=None, voice_trial_asked=None,
+                nudges_quiet=False, nudges_quiet_seen=False, voice_returned=False)
+BOOLEAN_PREFERENCES = ("workout_reminders", "alerts", "coach_updates", "supplement_reminders",
+                       "slip_alerts", "progress_updates", "nudges_quiet", "nudges_quiet_seen",
+                       "voice_returned")
 
 
 def preferences(db, account_id):
@@ -82,7 +124,7 @@ def preferences(db, account_id):
     if row is None:
         return dict(DEFAULTS)
     result = {key: row[index] for index, key in enumerate(DEFAULTS)}
-    for key in _FLAGS:
+    for key in BOOLEAN_PREFERENCES:
         result[key] = bool(result[key])
     return result
 
@@ -99,7 +141,32 @@ def save_preferences(db, account_id, values):
     return preferences(db, account_id)
 
 
-def subscribe(db, account_id, device_id, endpoint, keys, now):
+def update_preferences(db, account_id, **changes):
+    """Changes some stored preferences and keeps the rest (#983)."""
+    with db.catalog_transaction(immediate=True):
+        conn = db.catalog_conn
+        columns = ", ".join(DEFAULTS)
+        row = conn.execute(f"SELECT {columns} FROM push_preferences WHERE account_id=?",
+                           (account_id,)).fetchone()
+        values = dict(DEFAULTS) if row is None else {key: row[index] for index, key in enumerate(DEFAULTS)}
+        values.update(changes)
+        updates = ", ".join(f"{key}=excluded.{key}" for key in DEFAULTS)
+        placeholders = ", ".join("?" for _ in range(len(DEFAULTS) + 1))
+        conn.execute(f"INSERT INTO push_preferences (account_id, {columns}) VALUES ({placeholders}) "
+                     f"ON CONFLICT(account_id) DO UPDATE SET {updates}",
+                     (account_id, *(values[key] for key in DEFAULTS)))
+    return preferences(db, account_id)
+
+
+def counted_events(conn, account_id, since):
+    """Nudges and good news since ``since`` (ISO), oldest first, for the kind-push rules."""
+    return [{"template_id": row[0], "created_at": row[1], "dedupe_key": row[2]} for row in conn.execute(
+        "SELECT template_id, created_at, dedupe_key FROM push_events "
+        "WHERE account_id=? AND template_id IS NOT NULL AND created_at>=? ORDER BY created_at, rowid",
+        (account_id, since))]
+
+
+def subscribe(db, account_id, device_id, endpoint, keys, now, channel=WEBPUSH):
     with db.catalog_transaction(immediate=True):
         conn = db.catalog_conn
         # An endpoint belongs to the account currently signed in on that browser.
@@ -110,10 +177,12 @@ def subscribe(db, account_id, device_id, endpoint, keys, now):
         if existing is None and conn.execute("SELECT COUNT(*) FROM push_subscriptions WHERE account_id=?",
                                              (account_id,)).fetchone()[0] >= 20:
             raise ValueError("Too many push devices. Remove an old device first.")
-        conn.execute("INSERT INTO push_subscriptions VALUES (?, ?, ?, ?, ?, ?, ?) "
+        conn.execute("INSERT INTO push_subscriptions "
+                     "(subscription_id, account_id, device_id, endpoint, keys_json, created_at, updated_at, channel) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
                      "ON CONFLICT(account_id, device_id) DO UPDATE SET endpoint=excluded.endpoint, "
-                     "keys_json=excluded.keys_json, updated_at=excluded.updated_at",
-                     (uuid.uuid4().hex, account_id, device_id, endpoint, json.dumps(keys), now, now))
+                     "keys_json=excluded.keys_json, updated_at=excluded.updated_at, channel=excluded.channel",
+                     (uuid.uuid4().hex, account_id, device_id, endpoint, json.dumps(keys), now, now, channel))
 
 
 def unsubscribe(db, account_id, device_id):
@@ -132,7 +201,9 @@ def enqueue(conn, account_id, key, notification_type, payload, now=None, templat
                            json.dumps(payload, ensure_ascii=False), template_id, now))
     if cursor.rowcount != 1:
         return False
+    device_scheduled = notification_type in DEVICE_SCHEDULED_TYPES
     conn.execute("INSERT INTO push_deliveries (event_id, subscription_id, next_attempt) "
-                 "SELECT ?, subscription_id, ? FROM push_subscriptions WHERE account_id=?",
-                 (event_id, now, account_id))
+                 "SELECT ?, subscription_id, ? FROM push_subscriptions WHERE account_id=? "
+                 "AND (? = 0 OR channel != ?)",
+                 (event_id, now, account_id, int(device_scheduled), FCM))
     return True

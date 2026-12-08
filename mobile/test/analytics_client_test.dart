@@ -151,6 +151,8 @@ void main() {
 
     expect(analytics.identifiedAccountIds, <String>['account-alice']);
     expect(analytics.identifiedRoles, <String>['player']);
+    // Home's Needs attention card (#741) may still be fetching; let it finish.
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('sign-out resets the analytics identity',

@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 14;
+const int currentFeatureRelease = 15;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -63,6 +63,28 @@ List<String> validateFeatureEntries(
 }
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
+  FeatureEntry(
+    id: 'android_push',
+    titleEn: 'Reminders and updates even when MAYOS is closed',
+    sentenceEn: 'Turn on notifications in Settings: workout reminders, good news and Coach updates reach your phone even when MAYOS is closed, never in your Sleep hours.',
+    titleAr: 'تذكيرات وأخبار حتى لو MAYOS مقفول',
+    sentenceAr: 'شغّل الإشعارات من الإعدادات: تذكير التمرين والأخبار الحلوة وتحديثات مدربك هتوصلك على الموبايل حتى لو MAYOS مقفول، ومفيش حاجة في ساعات نومك.',
+    target: 'push_notifications',
+    location: TourRouteLocation(settingsPath),
+    release: 15,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'kind_push',
+    titleEn: 'Reminders in your voice, never blame',
+    sentenceEn: "Pick Gentle, Buddy or Strict. If a workout doesn't happen you get a 20-minute option or Tomorrow, at most 3 nudges a week, and a streak shield saves a busy week.",
+    titleAr: 'تذكيرات بأسلوبك، من غير لوم',
+    sentenceAr: 'اختار هادي أو صاحبك أو حازم. لو التمرينة متعملتش هيجيلك اختيار 20 دقيقة أو بكرة، 3 تنبيهات في الأسبوع بالكتير، ودرع الستريك بيحمي أسبوعك الزحمة.',
+    target: 'push_notifications',
+    location: TourRouteLocation(settingsPath),
+    release: 15,
+    audience: 'lifter',
+  ),
   FeatureEntry(
     id: 'web_sources',
     titleEn: 'The assistant checks the web — with sources',

@@ -56,6 +56,8 @@ from svc.routers import (
     client_connection_failures,
     alerts,
     push,
+    self_alerts,
+    nudges,
     assignments,
     auth,
     chat,
@@ -656,6 +658,8 @@ def create_app(*, sentry_transport=None) -> FastAPI:
     app.include_router(assignments.player_router)
     app.include_router(alerts.router)
     app.include_router(push.router)
+    app.include_router(self_alerts.router)
+    app.include_router(nudges.router)
     app.include_router(media.router)
     app.include_router(profile.router)
     app.include_router(nutrition.router)

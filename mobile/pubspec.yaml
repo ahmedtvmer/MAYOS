@@ -48,6 +48,8 @@ dependencies:
   sentry_flutter: ^10.0.0
   sign_in_with_apple: ^8.2.0
   crypto: ^3.0.8
+  firebase_core: ^5.2.0
+  firebase_messaging: ^17.1.0
 
 dev_dependencies:
   flutter_test:

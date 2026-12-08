@@ -49,6 +49,7 @@ class AuthRepository {
     DisplayLanguageStore? displayLanguageStore,
     Future<FirstTouch?> Function()? readFirstTouch,
     Future<void> Function()? clearFirstTouch,
+    Future<void> Function()? detachNativePush,
   })  : _api = api,
         _tokens = tokens,
         _eraser = eraser,
@@ -56,7 +57,8 @@ class AuthRepository {
         _savedData = savedData,
         _displayLanguageStore = displayLanguageStore,
         _readFirstTouch = readFirstTouch,
-        _clearFirstTouch = clearFirstTouch;
+        _clearFirstTouch = clearFirstTouch,
+        _detachNativePush = detachNativePush;
 
   final ApiClient _api;
   final TokenStore _tokens;
@@ -66,6 +68,9 @@ class AuthRepository {
   final DisplayLanguageStore? _displayLanguageStore;
   final Future<FirstTouch?> Function()? _readFirstTouch;
   final Future<void> Function()? _clearFirstTouch;
+
+  /// Android: forgets this phone's FCM token before the session ends (#749).
+  final Future<void> Function()? _detachNativePush;
   final Set<Future<void>> _restoreWrites = <Future<void>>{};
   int _restoreRevision = 0;
   bool _sessionEnded = false;
@@ -577,6 +582,11 @@ class AuthRepository {
   /// an endpoint left behind by a failed offline delete.
   Future<void> detachPushDevice() async {
     _invalidateRestores();
+    try {
+      await _detachNativePush?.call();
+    } on Object {
+      // Push cleanup must never trap someone in their account.
+    }
     try {
       final device = pushDeviceState();
       if (device['supported'] != true) return;

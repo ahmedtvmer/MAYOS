@@ -1,0 +1,260 @@
+"""Kind push: what a lifter's notifications say and when a nudge may go (#983).
+
+Owner rules (Thomas, 2026-12-03/04; samples page approved 2026-12-04):
+
+* Pushes only for: the workout reminder, a workout that didn't happen, a food
+  log not filled in, water, supplements, good news and Coach updates. A weaker
+  lift, a stall, food off target and the weight trend stay in the app.
+* No blame: no count of missed days, never "missed" or "failed". Every nudge
+  carries a way forward as buttons.
+* At most 3 nudges in 7 days (1 once the lifter went quieter). Reminders the
+  lifter turned on don't count.
+* After a nudge, the next one waits for two good-news pushes.
+* Three nudges in a row with nothing done: halve (cap 1) and say so in the app.
+* Voices: Gentle (default), Buddy, Strict. Strict starts a 2-week trial; good
+  news and Coach updates read the same in every voice.
+
+Copy is lock-screen safe: no weights, body numbers or health details.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+from typing import Any
+
+GENTLE = "gentle"
+BUDDY = "buddy"
+STRICT = "strict"
+VOICES = (GENTLE, BUDDY, STRICT)
+
+STRICT_TRIAL_DAYS = 14
+# No answer this long after the trial question: back to Gentle (no second push).
+STRICT_TRIAL_ANSWER_DAYS = 3
+
+# Push event names (push_events.template_id for the kinds that are counted).
+NUDGE_WORKOUT = "nudge_workout"
+NUDGE_FOOD = "nudge_food"
+NUDGES = (NUDGE_WORKOUT, NUDGE_FOOD)
+STRICT_TRIAL = "strict_trial"
+SHIELD_EARNED = "shield_earned"
+SHIELD_USED = "shield_used"
+# Good news: the existing encouraging and progress events, plus the shield.
+GOOD_NEWS = ("record_synced", "week_complete", "rank_reached", "back_after_break",
+             "slip_recovered", SHIELD_EARNED, SHIELD_USED)
+
+NUDGE_CAP = 3
+QUIET_NUDGE_CAP = 1
+NUDGE_WINDOW = timedelta(days=7)
+GOOD_NEWS_BEFORE_NUDGE = 2
+IGNORED_IN_A_ROW = 3
+# A workout nudge goes this long after the lifter's usual training time.
+NUDGE_AFTER_TRAINING = timedelta(hours=2)
+# The food nudge goes this long before Sleep hours start.
+FOOD_NUDGE_BEFORE_SLEEP = timedelta(hours=2)
+COMEBACK_XP = 50
+
+# Button routes; the app and the web worker run the action on open.
+ROUTE_SHORT = "/home?nudge=short"
+ROUTE_TOMORROW = "/home?nudge=tomorrow"
+ROUTE_FOOD = "/home?push=nutrition"
+ROUTE_KEEP_STRICT = "/home?voice=strict"
+ROUTE_GENTLE = "/home?voice=gentle"
+# A tap on the message itself: iPhone web push shows no buttons, so the app
+# offers the same choices when it opens.
+ROUTE_CHOOSE_WORKOUT = "/home?nudge=choose"
+ROUTE_CHOOSE_VOICE = "/home?voice=ask"
+
+_WEEKDAYS = {
+    "en": ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"),
+    "ar": ("الاتنين", "التلات", "الأربع", "الخميس", "الجمعة", "السبت", "الحد"),
+}
+
+
+def voice_of(prefs: dict[str, Any]) -> str:
+    voice = prefs.get("voice")
+    return voice if voice in VOICES else GENTLE
+
+
+def _lang(language: str | None) -> str:
+    return "ar" if (language or "").startswith("ar") else "en"
+
+
+def session_day(name: str | None, language: str) -> str:
+    """"Push day" from a program day name; "Leg day" stays as it is."""
+    session = " ".join(str(name or "").split())[:40]
+    if _lang(language) == "ar":
+        return f"يوم {session}" if session else "يوم التمرين"
+    if not session:
+        return "Training day"
+    return session if session.lower().endswith("day") else f"{session} day"
+
+
+def _session(name: str | None, language: str) -> str:
+    session = " ".join(str(name or "").split())[:40]
+    if session:
+        return session
+    return "التمرين" if _lang(language) == "ar" else "Training"
+
+
+# --- Workout reminder (turned on by the lifter) ---------------------------------
+
+
+def workout_reminder(language: str, voice: str, *, day: date, session_name: str | None,
+                     streak: int = 0) -> tuple[str, str]:
+    """Title and body naming the day and its session; emojis per the samples."""
+    lang = _lang(language)
+    weekday = _WEEKDAYS[lang][day.weekday()]
+    label = session_day(session_name, lang)
+    session = _session(session_name, lang)
+    if lang == "ar":
+        if voice == BUDDY:
+            return f"{label}، يلا بينا 🔥", "هات انت الطاقة وأنا أعدّلك الستات 😎"
+        if voice == STRICT:
+            return f"{label}. 💪", "الخطة جاهزة. انزل وخلّصها."
+        if streak >= 2:
+            return f"النهارده {label} 🔥", f"الأسبوع رقم {streak} في الستريك. تمرينة كمان وتكمّل."
+        return f"{weekday} {label} 💪", "الخطة جاهزة، انزل بس."
+    if voice == BUDDY:
+        return f"{label}, let's gooo 🔥", "You bring the energy, I'll count the sets 😎"
+    if voice == STRICT:
+        return f"{label}. 💪", "The plan is ready. Show up and get it done."
+    if streak >= 2:
+        return f"{label} today 🔥", f"Week {streak} of your streak. One more {session} keeps it going."
+    return f"{weekday} is {label} 💪", "Your plan is set, just show up."
+
+
+# --- Nudges (count toward 3) ------------------------------------------------------
+
+
+def workout_nudge(language: str, voice: str, session_name: str | None) -> dict[str, Any]:
+    """The workout that didn't happen: 20 min first, then Tomorrow."""
+    lang = _lang(language)
+    label = session_day(session_name, lang)
+    session = _session(session_name, lang)
+    if lang == "ar":
+        title, body = {
+            GENTLE: ("يومك زحمة؟ 🙂", f"20 دقيقة سريعين دلوقتي بيتحسبوا، أو نأجل الـ {session} لبكرة."),
+            BUDDY: ("ولا يهمك 😉", f"{session} سريع 20 دقيقة والأسبوع ماشي، أو بكرة تمام."),
+            STRICT: (f"تمرين {session} لسه قايم", "20 دقيقة دلوقتي أو بكرة أول حاجة. اختار."),
+        }[voice]
+        actions = [{"action": "short", "title": "20 دقيقة", "url": ROUTE_SHORT},
+                   {"action": "tomorrow", "title": "بكرة", "url": ROUTE_TOMORROW}]
+    else:
+        title, body = {
+            GENTLE: ("Busy day? 🙂", f"A quick 20 minutes now still counts, or {label} can move to tomorrow."),
+            BUDDY: ("No stress 😉", f"A fast 20-minute {session} keeps the week alive, or tomorrow works."),
+            STRICT: (f"{label} is still on", "20 minutes now, or first thing tomorrow. Pick one."),
+        }[voice]
+        actions = [{"action": "short", "title": "20 min", "url": ROUTE_SHORT},
+                   {"action": "tomorrow", "title": "Tomorrow", "url": ROUTE_TOMORROW}]
+    return {"title": title, "body": body, "url": ROUTE_CHOOSE_WORKOUT, "actions": actions}
+
+
+def food_nudge(language: str, voice: str) -> dict[str, Any]:
+    lang = _lang(language)
+    if lang == "ar":
+        title, body = {
+            GENTLE: ("كلت إيه النهارده؟", "سجّله في ضغطتين قبل ما تنام."),
+            BUDDY: ("اتعشيت؟", "سجّل أكل النهارده، ولو بالتقريب."),
+            STRICT: ("سجّل أكل النهارده", "دقيقة واحدة وخلصت."),
+        }[voice]
+        actions = [{"action": "food", "title": "سجّل الأكل", "url": ROUTE_FOOD}]
+    else:
+        title, body = {
+            GENTLE: ("What did you eat today?", "Two taps to log it before bed."),
+            BUDDY: ("Dinner done?", "Throw today's food in the log. Even a rough guess helps."),
+            STRICT: ("Log today's food", "One minute, then you're done."),
+        }[voice]
+        actions = [{"action": "food", "title": "Log food", "url": ROUTE_FOOD}]
+    return {"title": title, "body": body, "url": ROUTE_FOOD, "actions": actions}
+
+
+def strict_trial_question(language: str) -> dict[str, Any]:
+    if _lang(language) == "ar":
+        return {"title": "أسبوعين بالأسلوب الحازم", "body": "تكمّل بيه ولا ترجع للهادي؟",
+                "url": ROUTE_CHOOSE_VOICE, "actions": [
+                    {"action": "keep_strict", "title": "كمّل حازم", "url": ROUTE_KEEP_STRICT},
+                    {"action": "gentle", "title": "الهادي", "url": ROUTE_GENTLE}]}
+    return {"title": "Two weeks of Strict", "body": "Keep it, or go back to Gentle?",
+            "url": ROUTE_CHOOSE_VOICE, "actions": [
+                {"action": "keep_strict", "title": "Keep Strict", "url": ROUTE_KEEP_STRICT},
+                {"action": "gentle", "title": "Gentle", "url": ROUTE_GENTLE}]}
+
+
+# --- Good news and the rest (same words in every voice) ---------------------------
+
+EVENT_TITLES = {
+    "record_synced": (("New PR 🏆", "Go see it 💪"), ("PR جديد 🏆", "ادخل شوفه 💪")),
+    "week_complete": (("Full week", "Every planned day. That's how it's done."),
+                      ("أسبوع كامل", "كل الأيام اللي خططت لها. كده الشغل!")),
+    "rank_reached": (("You reached a new rank", "Nice work. See what's next."),
+                     ("وصلت لرانك جديد", "شغل حلو. شوف اللي جاي.")),
+    "back_after_break": (("Welcome back", f"+{COMEBACK_XP} comeback XP. The first one back is the hardest."),
+                         ("نورت تاني", f"+{COMEBACK_XP} XP رجوع. أول تمرينة بعد البريك هي الأصعب.")),
+    "slip_recovered": (("Back on track", "Keep it rolling."), ("رجعت على السكة", "كمّل كده.")),
+    SHIELD_EARNED: (("You earned a streak shield", "Two full weeks. It protects your streak on a busy week."),
+                    ("كسبت درع للستريك", "أسبوعين كاملين. بيحمي الستريك في أسبوع زحمة.")),
+}
+
+
+def shield_used(language: str, weeks: int) -> tuple[str, str]:
+    if _lang(language) == "ar":
+        return "الدرع حمى الستريك بتاعك", f"{weeks} أسابيع ولسه. هتكسب درع جديد بعد أسبوعين كاملين."
+    return "Your shield saved your streak", f"{weeks} weeks and counting. Earn a new one in 2 full weeks."
+
+
+# --- When a nudge may go ------------------------------------------------------------
+
+
+def nudge_allowed(events: list[dict[str, Any]], now: datetime, *, quiet: bool) -> bool:
+    """``events``: this account's push events, each with ``template_id`` and ``created_at``.
+
+    At most 3 (quiet: 1) nudges in the last 7 days; after a nudge, two good-news
+    pushes must have gone out before the next. A first nudge needs no good news.
+    """
+    def at(event: dict[str, Any]) -> datetime:
+        return datetime.fromisoformat(str(event["created_at"]))
+
+    nudges = sorted((event for event in events if event.get("template_id") in NUDGES), key=at)
+    recent = [event for event in nudges if now - at(event) < NUDGE_WINDOW]
+    if len(recent) >= (QUIET_NUDGE_CAP if quiet else NUDGE_CAP):
+        return False
+    if not nudges:
+        return True
+    last = at(nudges[-1])
+    good_news = sum(1 for event in events if event.get("template_id") in GOOD_NEWS and at(event) > last)
+    return good_news >= GOOD_NEWS_BEFORE_NUDGE
+
+
+def ignored_in_a_row(nudges: list[dict[str, Any]], acted: Any) -> bool:
+    """The last three nudges, newest last, all went without the thing being done.
+
+    ``acted(nudge)`` says whether the lifter trained (or moved the day) for a
+    workout nudge, or logged food that day for a food nudge.
+    """
+    last = nudges[-IGNORED_IN_A_ROW:]
+    return len(last) == IGNORED_IN_A_ROW and not any(acted(nudge) for nudge in last)
+
+
+# Words no push may use (EN and AR), checked over every copy table in tests.
+BLAME_WORDS = ("missed", "failed", "skipped", "lazy", "excuse", "need to talk",
+               "فاتك", "فشلت", "كسلان", "محتاجين نتكلم", "زوغت")
+
+
+def all_copy() -> list[str]:
+    """Every push string, for the no-blame test."""
+    texts: list[str] = []
+    for language in ("en", "ar"):
+        for voice in VOICES:
+            for streak in (0, 5):
+                texts += workout_reminder(language, voice, day=date(2026, 12, 8),
+                                          session_name="Push", streak=streak)
+            for message in (workout_nudge(language, voice, "Push"), food_nudge(language, voice)):
+                texts += [message["title"], message["body"], *(a["title"] for a in message["actions"])]
+        trial = strict_trial_question(language)
+        texts += [trial["title"], trial["body"], *(a["title"] for a in trial["actions"])]
+        texts += shield_used(language, 6)
+    for pair in EVENT_TITLES.values():
+        for title, body in pair:
+            texts += [title, body]
+    return texts

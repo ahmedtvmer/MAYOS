@@ -506,6 +506,27 @@ also keep your earlier preferred names, only for redaction, until no chat
 message old enough to contain them remains. Deleting your account removes the
 feedback and reports, and those names.
 
+## Notifications
+
+Notifications are optional and you choose each kind in Settings: workout,
+water and supplement reminders, nudges when a workout doesn't happen or the
+Food log stays empty (at most 3 a week), good news, and Coach updates.
+
+- **What a notification says** is written for the lock screen: it never shows
+  a weight, a body number or a health detail.
+- **Android**: MAYOS registers your phone with Google's Firebase Cloud
+  Messaging, which delivers pushes. Google receives a device token and each
+  notification's title, body and buttons, only to deliver it. Workout, water
+  and supplement reminders are scheduled on the phone itself and never go
+  through Google.
+- **Web**: your browser's own push service (Google, Mozilla, Apple or
+  Microsoft, depending on the browser) receives an encrypted notification for
+  your device.
+- **What we keep**: your notification settings, a token or endpoint per device
+  you turned notifications on, and the notifications sent in the last 90 days
+  (to keep the weekly limit and never send one twice). Turning notifications
+  off on a device removes its token; deleting your account removes all of it.
+
 ## How long we keep your data
 
 - **Live data is kept while your account exists**, and is deleted when you
@@ -591,6 +612,9 @@ policy. When we change what the service collects or how it is used — for
 example by enabling product analytics or adding a new AI feature — we will
 update this page and bump the version before the change takes effect.
 
+- **1.22 (2026-12-08)**: added the Notifications section: Android pushes go
+  through Google's Firebase Cloud Messaging, with lock-screen-safe text, and
+  kind nudges are limited to 3 a week.
 - **1.21 (2026-12-07)**: added the assistant web search feature: when enabled,
   a short search query built by the assistant (never your photo, name,
   profile or your own words) goes to the configured search provider; results

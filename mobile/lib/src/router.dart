@@ -480,7 +480,12 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((ref) {
         path: homePath,
         builder: (BuildContext context, GoRouterState state) =>
             _withRecoveryEmailReminder(
-              state, PlayerShell(pushTab: state.uri.queryParameters['push'])),
+              state,
+              PlayerShell(
+                pushTab: state.uri.queryParameters['push'],
+                nudge: state.uri.queryParameters['nudge'],
+                voice: state.uri.queryParameters['voice'],
+              )),
       ),
       GoRoute(
         path: settingsPath,
@@ -769,6 +774,7 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((ref) {
                 body: WorkoutLoggerScreen(
                   dayOrder:
                       int.tryParse(state.pathParameters['day'] ?? '') ?? 1,
+                  short: state.uri.queryParameters['short'] == '1',
                 ),
               ),
             ),
@@ -790,15 +796,31 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((ref) {
   );
 });
 
+const Set<String> _coachNotificationDestinations = <String>{
+  '/coach/alerts?push=coach', '/coach/requests?push=coach',
+};
+const Set<String> _playerNotificationDestinations = <String>{
+  '/home?push=player', '/home?push=program', '/home?push=nutrition',
+  '/home?push=progress',
+  // Kind-push buttons (#983): Home runs the action when it opens.
+  '/home?nudge=short', '/home?nudge=tomorrow', '/home?nudge=choose',
+  '/home?voice=strict', '/home?voice=gentle', '/home?voice=ask',
+  '/player-notifications?push=player', '/food-swap-requests?push=player',
+};
+
+/// True for the locations a MAYOS notification may open (#749). A tapped
+/// notification's location is routed only when this holds.
+bool isNotificationDestination(String location) =>
+    _coachNotificationDestinations.contains(location) ||
+    _playerNotificationDestinations.contains(location);
+
 /// Only explicit notification destinations can change the account's mode.
 AppMode? notificationModeFor(String location, Account? account) {
   if (account == null) return null;
-  if (account.isCoach && const <String>{
-    '/coach/alerts?push=coach', '/coach/requests?push=coach',
-  }.contains(location)) return AppMode.coach;
-  if (account.capabilities.player && const <String>{
-    '/home?push=player', '/home?push=program', '/home?push=nutrition',
-    '/player-notifications?push=player', '/food-swap-requests?push=player',
-  }.contains(location)) return AppMode.player;
+  if (account.isCoach && _coachNotificationDestinations.contains(location)) {
+    return AppMode.coach;
+  }
+  if (account.capabilities.player &&
+      _playerNotificationDestinations.contains(location)) return AppMode.player;
   return null;
 }

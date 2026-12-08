@@ -122,6 +122,14 @@ class FakeMayosApi {
     'state': 'not_started', 'targets': null,
   };
   int waterGlasses = 0;
+
+  /// Open self-coach slip alerts served at GET /self-alerts (#741).
+  List<Map<String, dynamic>> selfAlerts = <Map<String, dynamic>>[];
+  final List<String> dismissedSelfAlerts = <String>[];
+
+  /// Push preferences served at /push; null keeps /push unknown (404), so
+  /// only tests that opt in see the Android reminder prompt.
+  Map<String, dynamic>? pushPreferences;
   final Map<String, int> waterGlassesByDay = <String, int>{};
   final Map<String, Map<String, dynamic>> foodLogPlannedMeals = <String, Map<String, dynamic>>{};
   bool waterChangeFails = false;
@@ -746,6 +754,15 @@ class FakeMayosApi {
       chatFoodItemRequests.add(Map<String, dynamic>.from(request.body));
       return const FakeResponse(201, <String, dynamic>{'entries': <dynamic>[]});
     }
+    if (path.startsWith('/self-alerts/') && path.endsWith('/dismiss')) {
+      final String kind = path.split('/')[2];
+      dismissedSelfAlerts.add(kind);
+      selfAlerts = <Map<String, dynamic>>[
+        for (final Map<String, dynamic> alert in selfAlerts)
+          if (alert['kind'] != kind) alert,
+      ];
+      return const FakeResponse(200, <String, dynamic>{'dismissed': true});
+    }
     if (path.startsWith('/nutrition/food-log/')) return _changeFoodEntry(request);
     final RegExpMatch? profileMatch =
         RegExp(r'^/nutrition/foods/([^/]+)/profile$').firstMatch(path);
@@ -1277,6 +1294,21 @@ class FakeMayosApi {
         return FakeResponse(201, food);
       case '/nutrition/food-log':
         return _foodLog(request);
+      case '/self-alerts':
+        return FakeResponse(200, <String, dynamic>{'alerts': selfAlerts});
+      case '/push':
+        final Map<String, dynamic>? prefs = pushPreferences;
+        if (prefs == null) return const FakeResponse(404, <String, dynamic>{'detail': 'Not found.'});
+        return FakeResponse(200, <String, dynamic>{
+          'enabled': false, 'fcm_enabled': false, 'subscribed': false, 'public_key': null,
+          'preferences': prefs,
+        });
+      case '/push/preferences':
+        if (pushPreferences == null) return const FakeResponse(404, <String, dynamic>{'detail': 'Not found.'});
+        pushPreferences = Map<String, dynamic>.from(request.body);
+        return FakeResponse(200, pushPreferences!);
+      case '/push/local-reminders':
+        return const FakeResponse(200, <String, dynamic>{'timezone': 'UTC', 'reminders': <Object>[]});
       case '/nutrition/water':
         if (waterChangeFails) {
           return const FakeResponse(409, <String, dynamic>{'detail': 'Water glass count limit.'});

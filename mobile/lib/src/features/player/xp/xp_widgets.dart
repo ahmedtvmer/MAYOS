@@ -172,7 +172,11 @@ class _StreakChip extends StatelessWidget {
             ? copy.weekStreak(status.weeklyStreak)
             : copy.noStreakYet;
     return Semantics(
-      label: status.thisWeekDone ? '$label, ${copy.thisWeekDone}' : label,
+      label: <String>[
+        label,
+        if (status.thisWeekDone) copy.thisWeekDone,
+        if (status.streakShields > 0) copy.shieldSaved,
+      ].join(', '),
       excludeSemantics: true,
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -187,6 +191,12 @@ class _StreakChip extends StatelessWidget {
             const SizedBox(width: 3),
             Icon(Icons.check, size: 16, color: c.success,
                 key: const ValueKey<String>('xp.thisWeekTick')),
+          ],
+          // A saved streak shield (#983).
+          if (status.streakShields > 0) ...<Widget>[
+            const SizedBox(width: 4),
+            Icon(Icons.shield_outlined, size: 16, color: c.textSecondary,
+                key: const ValueKey<String>('xp.streakShield')),
           ],
         ],
       ),
