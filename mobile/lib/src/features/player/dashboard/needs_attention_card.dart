@@ -12,14 +12,16 @@ import '../../../core/ui/mayos_button.dart';
 import '../../../core/ui/mayos_card.dart';
 import '../../../providers.dart';
 import '../../../router.dart';
+import '../shell/nudge_actions.dart';
 
 /// Home's "Needs attention" cards: self-coach slip alerts for a lifter
 /// without a Coach (#741, ADR 123).
 ///
-/// Each card offers one next step and "Ask the assistant"; nothing changes the
-/// program or targets from here. Dismissing hides a card until that slip gets
-/// worse. The server sends nothing while a Coach is assigned, so the card
-/// shows only for self-coached lifters. A failed load shows nothing.
+/// Each card offers one way forward and "Not now"; only Tomorrow and Busy
+/// week change anything (the schedule). "Not now" hides a card until that
+/// slip gets worse. Slips show only for self-coached lifters; the notes about
+/// quieter nudges and the Strict trial show for everyone. A failed load shows
+/// nothing.
 class NeedsAttentionCard extends ConsumerStatefulWidget {
   const NeedsAttentionCard({super.key});
 
@@ -77,17 +79,15 @@ class _NeedsAttentionCardState extends ConsumerState<NeedsAttentionCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(ar ? 'يحتاج انتباهك' : 'Needs attention',
+            Text(ar ? 'محتاج انتباهك' : 'Needs attention',
                 style: type.label.copyWith(color: c.textSecondary)),
             for (final Map<String, dynamic> alert in _alerts)
               _AlertRow(
                 key: ValueKey<String>('needs_attention.${alert['kind']}'),
                 copy: SlipAlertCopy.of(alert, arabic: ar),
-                onPrimary: () => _primary(context, alert['kind'] as String?),
-                onAsk: () => context.go(chatPath),
+                onAction: (String id) => _act(context, alert['kind'] as String, id),
                 onDismiss: () => _dismiss(alert['kind'] as String),
-                dismissLabel: ar ? 'إخفاء' : 'Dismiss',
-                askLabel: ar ? 'اسأل المساعد' : 'Ask the assistant',
+                dismissLabel: ar ? 'مش دلوقتي' : 'Not now',
               ),
           ],
         ),
@@ -95,15 +95,36 @@ class _NeedsAttentionCardState extends ConsumerState<NeedsAttentionCard> {
     );
   }
 
-  void _primary(BuildContext context, String? kind) {
-    switch (kind) {
-      case 'missed_days':
-        context.go(profilePath);
-      case 'regression':
-      case 'stall':
+  /// One way forward (#983). Tomorrow and Busy week change the schedule, so
+  /// the card goes once they are done; the rest only open a screen.
+  Future<void> _act(BuildContext context, String kind, String id) async {
+    switch (id) {
+      case 'short':
+        await runNudgeAction(context, ref, nudge: 'short');
+      case 'tomorrow':
+        await runNudgeAction(context, ref, nudge: 'tomorrow');
+        await _dismiss(kind);
+      case 'pause_week':
+        final bool ar = displayCopyOf(context).isArabic;
+        final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(context);
+        try {
+          await ref.read(apiClientProvider).pauseThisWeek();
+          messenger?.showSnackBar(SnackBar(content: Text(ar
+              ? 'الأسبوع ده متوقف. الستريك محفوظ.'
+              : 'This week is paused. Your streak is safe.')));
+          await _dismiss(kind);
+        } on Object {
+          messenger?.showSnackBar(SnackBar(content: Text(ar
+              ? 'معرفناش نوقف الأسبوع دلوقتي. جرّب تاني.'
+              : "Couldn't pause the week now. Try again.")));
+        }
+      case 'program':
         _openTab(PlayerShellTab.program);
       case 'nutrition':
         _openTab(PlayerShellTab.nutrition);
+      case 'settings':
+        await _dismiss(kind);
+        if (context.mounted) unawaited(context.push(settingsPath));
       default:
         context.go(chatPath);
     }
@@ -114,19 +135,15 @@ class _AlertRow extends StatelessWidget {
   const _AlertRow({
     super.key,
     required this.copy,
-    required this.onPrimary,
-    required this.onAsk,
+    required this.onAction,
     required this.onDismiss,
     required this.dismissLabel,
-    required this.askLabel,
   });
 
   final SlipAlertCopy copy;
-  final VoidCallback onPrimary;
-  final VoidCallback onAsk;
+  final void Function(String id) onAction;
   final VoidCallback onDismiss;
   final String dismissLabel;
-  final String askLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -136,30 +153,27 @@ class _AlertRow extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Row(
-            children: <Widget>[
-              Expanded(child: Text(copy.title, style: type.exerciseTitle)),
-              IconButton(
-                key: const ValueKey<String>('needs_attention.dismiss'),
-                tooltip: dismissLabel,
-                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                icon: const Icon(Icons.close),
-                onPressed: onDismiss,
-              ),
-            ],
-          ),
+          Text(copy.title, style: type.exerciseTitle),
           Text(copy.sentence, style: type.body),
           const SizedBox(height: MayosSpacing.sm),
           Wrap(
             spacing: MayosSpacing.sm,
             runSpacing: MayosSpacing.xs,
             children: <Widget>[
-              if (copy.action != null)
-                MayosButton(label: copy.action!, onPressed: onPrimary, expand: false),
+              for (int index = 0; index < copy.actions.length; index++)
+                MayosButton(
+                  key: ValueKey<String>('needs_attention.action.${copy.actions[index].id}'),
+                  label: copy.actions[index].label,
+                  onPressed: () => onAction(copy.actions[index].id),
+                  // Grey, never red (#983): no filled red button here.
+                  variant: MayosButtonVariant.secondary,
+                  expand: false,
+                ),
               MayosButton(
-                label: askLabel,
-                onPressed: onAsk,
-                variant: MayosButtonVariant.secondary,
+                key: const ValueKey<String>('needs_attention.dismiss'),
+                label: dismissLabel,
+                onPressed: onDismiss,
+                variant: MayosButtonVariant.tertiary,
                 expand: false,
               ),
             ],
@@ -170,77 +184,89 @@ class _AlertRow extends StatelessWidget {
   }
 }
 
-/// Blunt Egyptian copy for one slip alert, in AR and EN (owner choice,
-/// 2026-11-29). It names the slip and the next step; it never comments on the
-/// body, only on the log, the trend or the training.
+/// Kind copy for one Needs attention card (#983, samples approved
+/// 2026-12-04): no blame, no count of missed days, one way forward. Grey,
+/// never red. It never comments on the body, only on the log or the training.
 class SlipAlertCopy {
-  const SlipAlertCopy({required this.title, required this.sentence, this.action});
+  const SlipAlertCopy({required this.title, required this.sentence, this.actions = const <SlipAction>[]});
 
   final String title;
   final String sentence;
 
-  /// The one concrete next step; null when "Ask the assistant" is the step.
-  final String? action;
+  /// The ways forward, first one primary; "Not now" is always added.
+  final List<SlipAction> actions;
 
   static SlipAlertCopy of(Map<String, dynamic> alert, {required bool arabic}) {
     final Map<String, dynamic> d =
         Map<String, dynamic>.from(alert['details'] as Map? ?? const <String, dynamic>{});
-    String n(String key) {
-      final Object? value = d[key];
-      if (value is num) return value == value.roundToDouble() ? value.toInt().toString() : value.toString();
-      return '$value';
-    }
-
+    final String lift = '${d['exercise_name'] ?? (arabic ? 'التمرين' : 'Your lift')}';
+    SlipAction act(String id, String en, String ar) => SlipAction(id, arabic ? ar : en);
     switch (alert['kind']) {
       case 'missed_days':
-        return arabic
-            ? SlipAlertCopy(title: 'فين يا عم؟',
-                sentence: '${n('days')} أيام ورا بعض من غير تمرين.. كده مش هينفع خالص.',
-                action: 'غيّر أيام تدريبك')
-            : SlipAlertCopy(title: 'Where have you been?',
-                sentence: "${n('days')} planned days skipped in a row. This isn't how results happen.",
-                action: 'Shift your training days');
+        return SlipAlertCopy(
+          title: arabic ? 'أيام زحمة؟ 🙂' : 'Busy few days? 🙂',
+          sentence: arabic
+              ? '20 دقيقة سريعين لسه بيتحسبوا الأسبوع ده، أو أجّل لبكرة.'
+              : 'A quick 20 minutes still counts this week, or move it to tomorrow.',
+          actions: <SlipAction>[
+            act('short', '20 min', '20 دقيقة'),
+            act('tomorrow', 'Tomorrow', 'بكرة'),
+            act('pause_week', 'Busy week?', 'أسبوع زحمة؟'),
+          ],
+        );
       case 'regression':
-        final String lift = '${d['exercise_name'] ?? (arabic ? 'التمرين' : 'Your lift')}';
-        return arabic
-            ? SlipAlertCopy(title: '$lift رجع لورا',
-                sentence: 'أضعف من أحسن رقم ليك بـ ${n('drop_percent')}%.. في حاجة غلط بتعملها.',
-                action: 'استبدل التمرين')
-            : SlipAlertCopy(title: '$lift went backwards',
-                sentence: "${n('drop_percent')}% weaker than your best. Something you're doing isn't working.",
-                action: 'Swap the lift');
+        return SlipAlertCopy(
+          title: arabic ? '$lift كان تقيل النهارده' : '$lift felt heavier today',
+          sentence: arabic ? 'يوم وحش عادي، بيحصل لأي حد.' : 'One off day is normal.',
+          actions: <SlipAction>[act('chat', 'Ask the coach', 'اسأل الكوتش')],
+        );
       case 'stall':
-        return arabic
-            ? SlipAlertCopy(title: 'نفس الأرقام تاني',
-                sentence: '${n('sessions')} حصص ومفيش جديد.. إنت بتروح وخلاص.',
-                action: 'استبدل التمرين')
-            : SlipAlertCopy(title: 'Same numbers again',
-                sentence: "${n('sessions')} sessions and nothing new. You're just going through the motions.",
-                action: 'Swap the lift');
+        return SlipAlertCopy(
+          title: arabic ? '$lift ثابت بقاله فترة' : '$lift has held steady for a while',
+          sentence: arabic ? 'تغيير صغير ممكن يحرّكه.' : 'A small change can restart it.',
+          actions: <SlipAction>[act('program', 'See options', 'شوف الاختيارات')],
+        );
       case 'nutrition':
-        final bool offTarget = d['reason'] == 'off_target';
-        if (arabic) {
-          return offTarget
-              ? SlipAlertCopy(title: '${n('days')} أيام بعيد عن الخطة',
-                  sentence: 'إنت عارف المفروض تاكل إيه.. وده مش هو.',
-                  action: 'راجع أهدافك')
-              : SlipAlertCopy(title: '${n('days')} أيام من غير تسجيل؟',
-                  sentence: 'ناسي ولا بتهرب؟ مش هتستخبى من اللي أكلته.',
-                  action: 'سجّل اليوم');
+        if (d['reason'] == 'off_target') {
+          return SlipAlertCopy(
+            title: arabic ? 'أكل الأسبوع ده' : "This week's food",
+            sentence: arabic ? 'أكل الأسبوع ده بعد شوية عن أهدافك.' : "This week's food ran a bit off your targets.",
+            actions: <SlipAction>[act('nutrition', 'Review targets', 'راجع أهدافك')],
+          );
         }
-        return offTarget
-            ? SlipAlertCopy(title: '${n('days')} days off your plan',
-                sentence: "You know what you should be eating. This isn't it.",
-                action: 'Review targets')
-            : SlipAlertCopy(title: '${n('days')} days without logging?',
-                sentence: "Forgot, or avoiding it? Skipping the log won't hide what you ate.",
-                action: 'Log today');
+        return SlipAlertCopy(
+          title: arabic ? 'سجل الأكل' : 'Your Food log',
+          sentence: arabic ? 'سجّل أكل النهارده في ضغطتين، ولو بالتقريب.' : "Two taps to log today's food, even a rough guess.",
+          actions: <SlipAction>[act('nutrition', 'Log food', 'سجّل الأكل')],
+        );
+      case 'quieter':
+        return SlipAlertCopy(
+          title: arabic ? 'هنقلل الإشعارات' : "We'll go quieter",
+          sentence: arabic ? 'هنقلل الإشعارات. ترجّعها وقت ما تحب.' : "We'll go quieter. Turn it back up anytime.",
+          actions: <SlipAction>[act('settings', 'Reminders settings', 'إعدادات التذكيرات')],
+        );
+      case 'voice_returned':
+        return SlipAlertCopy(
+          title: arabic ? 'رجعنا للهادي' : 'Back to Gentle',
+          sentence: arabic
+              ? 'الأسبوعين بالأسلوب الحازم خلصوا، فالتذكيرات رجعت هادية. تقدر تغيّره من الإعدادات.'
+              : 'Your two weeks of Strict ended, so reminders are Gentle again. Change it anytime in Settings.',
+          actions: <SlipAction>[act('settings', 'Settings', 'الإعدادات')],
+        );
       default:
-        return arabic
-            ? SlipAlertCopy(title: 'في الاتجاه الغلط',
-                sentence: 'بعدت ${n('kg_further')} كجم عن هدفك.. أسبوعين تهاون.')
-            : SlipAlertCopy(title: 'Wrong direction',
-                sentence: '${n('kg_further')} kg further from your goal. Two weeks of slacking.');
+        return SlipAlertCopy(
+          title: arabic ? 'وزنك' : 'Your weight',
+          sentence: arabic ? 'وزنك ماشي عكس هدفك.' : 'Your weight is moving the other way from your goal.',
+          actions: <SlipAction>[act('chat', 'Talk it through', 'نتكلم فيها')],
+        );
     }
   }
+}
+
+/// One way forward on a card: [id] says what it does, [label] what it reads.
+class SlipAction {
+  const SlipAction(this.id, this.label);
+
+  final String id;
+  final String label;
 }

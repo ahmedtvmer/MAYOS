@@ -5,6 +5,7 @@ import json
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from string import Formatter
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
@@ -108,7 +109,7 @@ def test_subscription_refresh_and_delete_are_account_scoped(fresh_store, monkeyp
 
 
 @pytest.mark.parametrize(("event", "toggle"), [("coach_alert", "alerts"), ("program_published", "coach_updates"),
-                                                ("self_coach_slip", "alerts")])
+                                                ("rank_reached", "progress_updates")])
 def test_disabled_type_suppresses_delivery(push_store, event, toggle):
     db, account = push_store
     prefs = storage.preferences(db, account["account_id"])
@@ -340,7 +341,10 @@ def test_missing_keys_disable_push_without_consuming_outbox(push_store, monkeypa
 
 
 @pytest.mark.parametrize("language", ["en", "ar"])
-def test_reminder_rotation_survives_saved_history_without_recent_repeats(push_store, language):
+def test_the_daily_reminder_names_the_day_once_a_day_in_the_lifters_voice(push_store, language):
+    """The day and its session, in the lifter's voice (#983), once per day."""
+    from service import kind_push
+
     db, account = push_store
     db.set_account_display_language(account["account_id"], language)
     account = db.get_account(account["account_id"])
@@ -349,16 +353,17 @@ def test_reminder_rotation_survives_saved_history_without_recent_repeats(push_st
     with db.open_ledger(account["ledger_id"]) as ledger:
         ledger.append_training_schedule(account["ledger_id"], list(range(1, 8)), "Africa/Cairo",
                                         "2026-11-01", "2026-11-01T00:00:00+00:00")
-    for offset in range(14):
+    for offset in range(7):
         instant = NOW + timedelta(days=offset)
         assert web_push.schedule_reminder(db, account, instant)
         assert not web_push.schedule_reminder(db, account, instant)
     with db.catalog_locked() as conn:
-        events = list(conn.execute("SELECT template_id, payload_json FROM push_events ORDER BY rowid"))
-    assert len(events) == 14
-    for index, (template, payload) in enumerate(events):
-        assert template not in [row[0] for row in events[max(0, index - 5):index]]
-        assert json.loads(payload)["body"] == MESSAGES[template][language == "ar"]
+        payloads = [json.loads(row[0]) for row in conn.execute("SELECT payload_json FROM push_events ORDER BY rowid")]
+    assert len(payloads) == 7
+    for offset, payload in enumerate(payloads):
+        day = (NOW + timedelta(days=offset)).astimezone(ZoneInfo("Africa/Cairo")).date()
+        title, body = kind_push.workout_reminder(language, kind_push.GENTLE, day=day, session_name=None)
+        assert (payload["title"], payload["body"]) == (title, body)
 
 
 @pytest.mark.parametrize(("context", "template", "fragment"), [

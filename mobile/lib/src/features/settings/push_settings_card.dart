@@ -9,6 +9,7 @@ import '../../core/push_device.dart';
 import '../../core/secure_store.dart';
 import '../../providers.dart';
 import 'daily_reminder_settings.dart';
+import 'kind_push_settings.dart';
 
 /// The compact variant is offered only after a completed workout on Home.
 class PushSettingsCard extends ConsumerStatefulWidget {
@@ -157,6 +158,23 @@ class _PushSettingsCardState extends ConsumerState<PushSettingsCard> {
     setState(() => _dismissed = true);
   }
 
+  /// Gentle, Buddy or Strict (#983); its own endpoint, so other settings
+  /// never answer the Strict trial.
+  Future<void> _voice(String voice) async {
+    setState(() {
+      _busy = true;
+      _failed = false;
+    });
+    try {
+      await ref.read(apiClientProvider).choosePushVoice(voice);
+      await _load(refresh: true);
+    } on Object {
+      if (mounted) setState(() => _failed = true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.watch(displayLanguageProvider);
@@ -271,7 +289,6 @@ class _PushSettingsCardState extends ConsumerState<PushSettingsCard> {
                 ('workout_reminders', 'Workout reminders', 'تذكيرات التدريب'),
                 ('alerts', 'Alerts', 'التنبيهات'),
                 ('coach_updates', 'Coach updates', 'تحديثات المدرب'),
-                ('slip_alerts', 'Slip alerts', 'تنبيهات التراجع'),
                 ('progress_updates', 'Progress updates', 'تحديثات التقدم'),
               ])
                 SwitchListTile(
@@ -286,6 +303,13 @@ class _PushSettingsCardState extends ConsumerState<PushSettingsCard> {
                   value: _prefs[item.$1] == true,
                   onChanged: _busy ? null : (value) => _save(item.$1, value),
                 ),
+              KindPushSettings(
+                prefs: _prefs,
+                arabic: _ar,
+                busy: _busy,
+                onSave: _save,
+                onVoice: _voice,
+              ),
               DailyReminderSettings(
                 prefs: _prefs,
                 arabic: _ar,
@@ -456,6 +480,23 @@ class _AndroidReminderSettingsCardState
     }
   }
 
+  Future<void> _voice(String voice) async {
+    setState(() {
+      _busy = true;
+      _failed = false;
+    });
+    try {
+      await ref.read(apiClientProvider).choosePushVoice(voice);
+      await _load(refresh: true);
+      // Workout reminders are written on the phone in the chosen voice.
+      await ref.read(localReminderSyncProvider).sync();
+    } on Object {
+      if (mounted) setState(() => _failed = true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.watch(displayLanguageProvider);
@@ -539,17 +580,19 @@ class _AndroidReminderSettingsCardState
                 _copy('Alerts and updates', 'التنبيهات والتحديثات'),
                 style: Theme.of(context).textTheme.titleSmall,
               ),
-              SwitchListTile(
-                key: const Key('android_alerts_switch'),
-                contentPadding: EdgeInsets.zero,
-                title: Text(_copy('Training alerts', 'تنبيهات التدريب')),
-                subtitle: Text(_copy(
-                  'A heads-up when your training or nutrition slips.',
-                  'تنبيه لما تدريبك أو أكلك يتراجع.',
-                )),
-                value: _pushAllowed && prefs['alerts'] == true,
-                onChanged: _busy ? null : (bool value) => _togglePush('alerts', value),
-              ),
+              // Coach alerts: new alerts and requests from Players (#749).
+              if (ref.read(authControllerProvider).session?.account.isCoach ?? false)
+                SwitchListTile(
+                  key: const Key('android_alerts_switch'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(_copy('Coach alerts', 'تنبيهات المدرب')),
+                  subtitle: Text(_copy(
+                    'New alerts and requests from your Players.',
+                    'تنبيهات وطلبات جديدة من لاعيبتك.',
+                  )),
+                  value: _pushAllowed && prefs['alerts'] == true,
+                  onChanged: _busy ? null : (bool value) => _togglePush('alerts', value),
+                ),
               SwitchListTile(
                 key: const Key('android_coach_updates_switch'),
                 contentPadding: EdgeInsets.zero,
@@ -562,25 +605,24 @@ class _AndroidReminderSettingsCardState
                 onChanged:
                     _busy ? null : (bool value) => _togglePush('coach_updates', value),
               ),
-              // Self-coach slip alerts (#741): the Home card and its push.
-              SwitchListTile(
-                key: const Key('android_slip_alerts_switch'),
-                contentPadding: EdgeInsets.zero,
-                title: Text(_copy('Slip alerts', 'تنبيهات التراجع')),
-                subtitle: Text(_copy(
-                  'A Needs attention card on Home when your training or food slips. With a Coach, your Coach gets these instead.',
-                  'بطاقة "يحتاج انتباهك" في الرئيسية عندما يتراجع تدريبك أو أكلك. مع وجود مدرب، تصل هذه التنبيهات إلى مدربك بدلًا منك.',
-                )),
-                value: prefs['slip_alerts'] != false,
-                onChanged: _busy ? null : (bool value) => _save('slip_alerts', value),
+              // Kind push (#983): voice, nudges and the way back from quieter.
+              KindPushSettings(
+                prefs: prefs,
+                arabic: _ar,
+                busy: _busy,
+                onSave: (String key, Object value) =>
+                    key == 'slip_alerts' && value == true
+                        ? _togglePush(key, true)
+                        : _save(key, value),
+                onVoice: _voice,
               ),
               SwitchListTile(
                 key: const Key('android_progress_updates_switch'),
                 contentPadding: EdgeInsets.zero,
                 title: Text(_copy('Progress updates', 'تحديثات التقدم')),
                 subtitle: Text(_copy(
-                  'Checkpoint reviews, a new rank, the last week of your training plan, new Nutrition targets, and a word when you do well (at most once a day).',
-                  'مراجعات محطات التقدم، والرتبة الجديدة، والأسبوع الأخير من خطة تدريبك، وأهداف التغذية الجديدة، وكلمة حلوة لما تعمل كويس (مرة في اليوم بالكتير).',
+                  'Good news: a new PR, a full week, a new rank, a streak shield, and your checkpoint reviews and new Nutrition targets.',
+                  'الأخبار الحلوة: PR جديد، أسبوع كامل، رانك جديد، درع للستريك، ومراجعات محطات التقدم وأهداف الأكل الجديدة.',
                 )),
                 value: _pushAllowed && prefs['progress_updates'] != false,
                 onChanged: _busy

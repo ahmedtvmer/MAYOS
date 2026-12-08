@@ -53,7 +53,7 @@ def api(tmp_path: Path, monkeypatch):
 
 
 def _register(client, username):
-    response = client.post("/auth/register", json={"trainee_id": username, "password": "correct-horse-1"})
+    response = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": username, "password": "correct-horse-1"})
     assert response.status_code == 201, response.text
     account_id = client.app.dependency_overrides[get_db]().get_active_account_by_username(username)["account_id"]
     return account_id, {"Authorization": f"Bearer {response.json()['access_token']}"}
@@ -89,13 +89,13 @@ def test_an_episode_opens_once_updates_quietly_and_resolves_on_recovery(api):
     assert _apply(db, account, self_alerts.MISSED, missed) == "unchanged"
     assert _apply(db, account, self_alerts.MISSED,
                   Observation(severity=3, details={"days": 3}, episode="2026-11-27")) == "updated"
-    # Only the opening pushes.
-    assert _intents(db, account) == ["self_coach_slip"]
+    # Slips stay on the card: no push, ever (#983).
+    assert _intents(db, account) == []
     assert _apply(db, account, self_alerts.MISSED, None) == "resolved"
     assert _apply(db, account, self_alerts.MISSED, None) == "unchanged"
     later = NOW + timedelta(days=3)
     assert _apply(db, account, self_alerts.MISSED, missed, later) == "opened"
-    assert _intents(db, account) == ["self_coach_slip", "self_coach_slip"]
+    assert _intents(db, account) == []
 
 
 def test_a_dismissed_card_returns_only_when_the_slip_worsens(api):
@@ -106,11 +106,11 @@ def test_a_dismissed_card_returns_only_when_the_slip_worsens(api):
     assert self_alerts.open_alerts(db, account) == []
     assert _apply(db, account, self_alerts.MISSED, Observation(severity=3, details={"days": 3}, episode="e")) == "updated"
     assert self_alerts.open_alerts(db, account) == []
-    # 2 missed days became 4: the card and one push come back.
+    # 2 days became 4: the card comes back (never a push, #983).
     assert _apply(db, account, self_alerts.MISSED, Observation(severity=4, details={"days": 4}, episode="e"),
                   NOW + timedelta(days=2)) == "reopened"
     assert [alert["kind"] for alert in self_alerts.open_alerts(db, account)] == [self_alerts.MISSED]
-    assert _intents(db, account) == ["self_coach_slip", "self_coach_slip"]
+    assert _intents(db, account) == []
 
 
 def test_the_sweep_opens_a_missed_days_alert_idempotently(api):
@@ -172,9 +172,9 @@ def test_a_client_that_omits_the_setting_keeps_it(api):
     assert push_storage.preferences(db, account["account_id"])["slip_alerts"] is False
 
 
-def test_v68_adds_the_self_alerts_table():
+def test_v72_adds_the_self_alerts_table():
     conn = sqlite3.connect(":memory:")
-    MIGRATION_REGISTRY[67](conn)
+    MIGRATION_REGISTRY[71](conn)
     columns = {row[1] for row in conn.execute("PRAGMA table_info(self_alerts)")}
     assert {"kind", "episode_key", "state", "severity", "dismissed_severity", "chat_mentioned_at"} <= columns
     conn.close()
@@ -199,7 +199,7 @@ def test_training_again_after_missed_days_is_encouraged_but_a_schedule_change_is
     with db.open_ledger(account["ledger_id"]) as ledger:
         with ledger.ledger_transaction(immediate=True):
             assert self_alerts.apply(ledger, account["account_id"], self_alerts.MISSED, None, NOW) == "resolved"
-    assert _intents(db, account) == ["self_coach_slip"]
+    assert _intents(db, account) == []
     _apply(db, account, self_alerts.MISSED, missed, NOW + timedelta(days=1))
     with db.open_ledger(account["ledger_id"]) as ledger:
         with ledger.ledger_transaction(immediate=True):

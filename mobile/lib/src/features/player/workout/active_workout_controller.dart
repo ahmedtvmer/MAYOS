@@ -388,6 +388,11 @@ class ActiveWorkoutController extends StateNotifier<ActiveWorkoutState> {
     _restOverrides = <String, int>{...loaded, ..._restOverrides};
   }
 
+  /// The 20-minute session (#984): this many of the day's first exercises,
+  /// at most [shortWorkoutSets] working sets each.
+  static const int shortWorkoutExercises = 3;
+  static const int shortWorkoutSets = 2;
+
   /// Starts a workout from [day]: resolves the prescription and the baseline
   /// (freezing the latter), seeds the planned set rows, and persists. Returns
   /// [StartWorkoutOutcome.activeExists] when an Active workout already exists,
@@ -399,6 +404,7 @@ class ActiveWorkoutController extends StateNotifier<ActiveWorkoutState> {
     required ProgramDay day,
     required int? programVersion,
     int programWeekCount = 1,
+    bool short = false,
   }) async {
     await syncAccount(accountId);
     if (state.workout != null) {
@@ -452,20 +458,26 @@ class ActiveWorkoutController extends StateNotifier<ActiveWorkoutState> {
       programWeekCount: programWeekCount,
       dayName: day.dayName,
       warmupMovements: <ActiveWarmupMovement>[
-        for (final WarmupExercise movement in day.warmupExercises)
-          ActiveWarmupMovement.fromPrescription(movement),
+        if (!short)
+          for (final WarmupExercise movement in day.warmupExercises)
+            ActiveWarmupMovement.fromPrescription(movement),
       ],
-      cardio: day.hasCardio
+      cardio: day.hasCardio && !short
           ? <WorkoutCardio>[WorkoutCardio.fromPrescription(day.cardio)]
           : const <WorkoutCardio>[],
       deload: prescription?.deload,
       programVersion: programVersion,
       exercises: <ActiveWorkoutExercise>[
-        for (final ProgramExercise exercise in day.exercises)
+        // The 20-minute version (#984): the day's first main lifts, fewer
+        // sets. It is a normal workout, so it counts for the week.
+        for (final ProgramExercise exercise in short
+            ? day.exercises.take(shortWorkoutExercises)
+            : day.exercises)
           _seedExercise(
             exercise,
             prescription,
             baselinesByExercise,
+            maxSets: short ? shortWorkoutSets : null,
           ),
       ],
       baselines: baselinesByExercise,
@@ -1483,12 +1495,15 @@ class ActiveWorkoutController extends StateNotifier<ActiveWorkoutState> {
   static ActiveWorkoutExercise _seedExercise(
     ProgramExercise exercise,
     Prescription? prescription,
-    Map<String, BaselineExercise> baselines,
-  ) {
+    Map<String, BaselineExercise> baselines, {
+    int? maxSets,
+  }) {
     final PrescriptionTarget? target = prescription?.forExercise(
       exercise.exerciseId,
     );
-    final int setCount = target?.effectiveSets ?? exercise.workingSetCount;
+    final int plannedSets = target?.effectiveSets ?? exercise.workingSetCount;
+    final int setCount =
+        maxSets != null && plannedSets > maxSets ? maxSets : plannedSets;
     final PrescriptionHint? hint = _prescriptionHint(
       exercise.toJson(),
       target,

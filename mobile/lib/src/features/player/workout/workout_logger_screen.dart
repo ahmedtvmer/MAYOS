@@ -304,11 +304,14 @@ class _LoggerReplacementPick {
 /// highlights the Current set and pins Finish above the system navigation;
 /// everything below the pixels is unchanged.
 class WorkoutLoggerScreen extends ConsumerStatefulWidget {
-  const WorkoutLoggerScreen({super.key, required this.dayOrder});
+  const WorkoutLoggerScreen({super.key, required this.dayOrder, this.short = false});
 
   /// The day this route was opened for; only used when no Active workout
   /// exists yet and one has to be started from the cached program.
   final int dayOrder;
+
+  /// Start the 20-minute version of the day (#984), from a nudge or Home card.
+  final bool short;
 
   @override
   ConsumerState<WorkoutLoggerScreen> createState() =>
@@ -604,6 +607,7 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen>
         day: day,
         programVersion: program?.version,
         programWeekCount: program?.weekCount ?? 1,
+        short: widget.short,
       );
       if (outcome == StartWorkoutOutcome.started) {
         ref.read(analyticsClientProvider).workoutStarted();

@@ -444,12 +444,17 @@ def test_staging_compose_isolates_data_secrets_and_runtime_settings():
         "DISCORD_ALERT_WEBHOOK_URL": "", "DISCORD_FEEDBACK_WEBHOOK_URL": "", "SMTP_HOST": "",
         "VAPID_PUBLIC_KEY": "", "VAPID_PRIVATE_KEY": "", "VAPID_SUBJECT": "",
         "MAYOS_DATA_DIR": "/data",
+        "FCM_SERVICE_ACCOUNT_FILE": "/run/mayos-secrets/fcm-service-account.json",
         "MAYOS_REQUIRE_PERSISTENT_DATA": "true", "MAYOS_CLIENT_IP_HEADER": "cf-connecting-ip",
         "RESET_LINK_BASE_URL": "https://${MAYOS_STAGING_HOSTNAME:?set MAYOS_STAGING_HOSTNAME in /opt/mayos/staging.env}",
     }
     assert api["volumes"] == [{
         "type": "bind", "source": "/mnt/mayos-data/staging", "target": "/data",
         "bind": {"create_host_path": False},
+    }, {
+        # Android push (#983): staging's own copy of the FCM key, read-only.
+        "type": "bind", "source": "/opt/mayos/state/staging/secrets", "target": "/run/mayos-secrets",
+        "read_only": True, "bind": {"create_host_path": False},
     }]
     production_mounts = {
         mount["source"] for service in production["services"].values()

@@ -176,6 +176,25 @@ class ApiClient {
     await _send(() => _dio.put<dynamic>('/push/preferences', data: values));
   }
 
+  /// Gentle, Buddy or Strict (#983); Strict starts a 2-week trial, and
+  /// choosing Strict again after the trial question keeps it.
+  Future<Map<String, dynamic>> choosePushVoice(String voice) async {
+    final response = await _send(
+      () => _dio.post<dynamic>('/push/voice', data: <String, dynamic>{'voice': voice}),
+    );
+    return Map<String, dynamic>.from(response.data as Map);
+  }
+
+  /// Moves today's session to tomorrow: today becomes a one-day pause (#983).
+  Future<void> moveWorkoutToTomorrow() async {
+    await _send(() => _dio.post<dynamic>('/nudges/tomorrow'));
+  }
+
+  /// Pauses this Saturday-to-Friday week, so the streak holds (#983).
+  Future<void> pauseThisWeek() async {
+    await _send(() => _dio.post<dynamic>('/nudges/pause-week'));
+  }
+
   Future<void> savePushSubscription(Map<String, dynamic> subscription) async {
     await _send(
       () => _dio.put<dynamic>('/push/subscriptions', data: subscription),

@@ -2705,6 +2705,7 @@ class TrainingStatus {
     this.nextRank,
     this.xpIntoRank = 0,
     this.xpForNextRank,
+    this.streakShields = 0,
   });
 
   factory TrainingStatus.fromJson(Map<String, dynamic> json) {
@@ -2730,9 +2731,13 @@ class TrainingStatus {
       nextRank: PlayerRank.tryParse(json['next_rank']),
       xpIntoRank: (json['xp_into_rank'] as num?)?.toInt() ?? 0,
       xpForNextRank: (json['xp_for_next_rank'] as num?)?.toInt(),
+      streakShields: (json['streak_shields'] as num?)?.toInt() ?? 0,
     );
   }
 
+  /// A saved streak shield (#983): 0 or 1. It keeps the streak through a
+  /// whole week with no training.
+  final int streakShields;
   final int longestStreak;
   final bool thisWeekDone;
   final bool weekPaused;
@@ -2768,6 +2773,7 @@ class TrainingStatus {
         if (nextRank != null) 'next_rank': nextRank!.toJson(),
         'xp_into_rank': xpIntoRank,
         if (xpForNextRank != null) 'xp_for_next_rank': xpForNextRank,
+        'streak_shields': streakShields,
       };
 
   static int _requiredInt(Map<String, dynamic> json, String key) {

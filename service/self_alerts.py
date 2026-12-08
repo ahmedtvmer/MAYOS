@@ -10,7 +10,7 @@ same deterministic rules that raise Coach alerts for a coached Player:
 * bodyweight trending away from the goal (ADR 068).
 
 Each signal keeps one episode in the ledger (``self_alerts``). A new episode
-opens the Home card and queues one push. Dismissing hides the card until the
+opens the Home card (never a push, #983). Dismissing hides the card until the
 slip worsens by that signal's step; recovering resolves it. Repeated sweeps and
 commits with the same facts change nothing.
 """
@@ -23,7 +23,6 @@ from datetime import UTC, datetime
 from typing import Any
 
 from database import push as push_storage
-from database.ledger.push import PushIntent
 
 logger = logging.getLogger(__name__)
 
@@ -122,8 +121,11 @@ def apply(ledger: Any, account_id: str, kind: str, observation: Observation | No
 
 
 def _queue_push(ledger: Any, account_id: str, kind: str, episode: str, now_iso: str) -> None:
-    # One push per opening; the copy is generic and lock-screen safe (#742).
-    ledger.record_push_intent(PushIntent(account_id, PUSH_EVENT, f"self-slip:{kind}:{episode}:{now_iso}", now_iso))
+    """Slips are never pushed (#983): the card on Home and the chat carry them.
+
+    A workout that didn't happen and an empty Food log have their own kind
+    nudges (``service.nudges``), with the weekly cap and a way forward.
+    """
 
 
 # --- Signals ----------------------------------------------------------------
@@ -236,19 +238,45 @@ def evaluate_commit(db: Any, account_id: str, session_id: str, session_date: str
     return _apply_all(db, account, observations, now, after_workout=True)
 
 
-def open_alerts(db: Any, account: dict[str, Any]) -> list[dict[str, Any]]:
-    """The cards Home shows now; empty while a Coach is assigned or alerts are off."""
-    if not enabled(db, account):
+# Notes about the pushes themselves (#983), for every lifter, coached or not:
+# nudges went quieter after three were left, or the Strict trial ended.
+QUIETER = "quieter"
+VOICE_RETURNED = "voice_returned"
+NOTES = (QUIETER, VOICE_RETURNED)
+
+
+def _notes(db: Any, account: dict[str, Any]) -> list[dict[str, Any]]:
+    if not account.get("is_player"):
         return []
+    prefs = push_storage.preferences(db, account["account_id"])
+    notes = []
+    if prefs["nudges_quiet"] and not prefs["nudges_quiet_seen"]:
+        notes.append({"kind": QUIETER, "details": {}, "opened_at": None})
+    if prefs["voice_returned"]:
+        notes.append({"kind": VOICE_RETURNED, "details": {}, "opened_at": None})
+    return notes
+
+
+def open_alerts(db: Any, account: dict[str, Any]) -> list[dict[str, Any]]:
+    """The cards Home shows now. Slips: empty while a Coach is assigned or alerts are off."""
+    notes = _notes(db, account)
+    if not enabled(db, account):
+        return notes
     with db.open_ledger(account["ledger_id"]) as ledger:
         rows = ledger.list_self_alerts()
     return [{"kind": row["kind"], "details": row["details"], "opened_at": row["opened_at"]}
-            for row in rows if row["state"] == "open"]
+            for row in rows if row["state"] == "open"] + notes
 
 
 def dismiss(db: Any, account: dict[str, Any], kind: str, now: datetime | None = None) -> bool:
-    """Hides an open card until that slip worsens."""
+    """Hides an open card until that slip worsens; a note goes for good."""
     now = now or datetime.now(UTC)
+    if kind == QUIETER:
+        push_storage.update_preferences(db, account["account_id"], nudges_quiet_seen=True)
+        return True
+    if kind == VOICE_RETURNED:
+        push_storage.update_preferences(db, account["account_id"], voice_returned=False)
+        return True
     with db.open_ledger(account["ledger_id"]) as ledger:
         with ledger.ledger_transaction(immediate=True):
             current = ledger.get_self_alert(kind)

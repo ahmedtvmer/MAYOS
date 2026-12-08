@@ -28,6 +28,11 @@ class TrainingStatus:
     this_week_done: bool = False
     week_paused: bool = False
     xp: dict[str, Any] | None = None
+    # Streak shield (#983): 0 or 1 saved, and the last finished week's news.
+    streak_shields: int = 0
+    shield_progress: int = 0
+    shield_earned_week: str | None = None
+    shield_used_week: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """The stable API and commit-response representation."""
@@ -119,12 +124,56 @@ def week_fully_paused(week_start: date, pauses: list[dict[str, Any]]) -> bool:
     return all(pause_covers(pauses, week_start + timedelta(days=offset)) for offset in range(7))
 
 
-def _streaks(facts: TrainingStatusFacts, performed_dates: list[date]) -> tuple[int, int]:
+# Shields count only from the kind-push release on (#983): no shield is
+# earned or spent for earlier weeks.
+SHIELD_START = date(2026, 12, 5)
+SHIELD_FULL_WEEKS = 2
+
+
+@dataclass(frozen=True)
+class ShieldState:
+    held: int
+    progress: int
+    used_weeks: frozenset[date]
+    earned_weeks: frozenset[date]
+
+
+def shield_state(facts: TrainingStatusFacts, performed_dates: list[date]) -> ShieldState:
+    """Streak shields (#983), derived from history like the streak itself.
+
+    Every 2 full weeks (every planned day done) earn a shield; at most one is
+    saved. A finished week with no workout, not fully paused, spends it, so
+    the streak holds. Only weeks from ``SHIELD_START`` count.
+    """
+    current_week = saturday_week_start(facts.local_today)
+    workout_weeks = {saturday_week_start(day) for day in performed_dates}
+    held = progress = 0
+    used: set[date] = set()
+    earned: set[date] = set()
+    week = SHIELD_START
+    while week < current_week:
+        target = _week_target(week, facts)
+        if week in workout_weeks:
+            if not held and target > 0 and _week_done(week, performed_dates) >= target:
+                progress += 1
+                if progress >= SHIELD_FULL_WEEKS:
+                    held, progress = 1, 0
+                    earned.add(week)
+        elif not week_fully_paused(week, facts.pauses) and target > 0 and held:
+            held = 0
+            used.add(week)
+        week += timedelta(days=7)
+    return ShieldState(held, progress, frozenset(used), frozenset(earned))
+
+
+def _streaks(facts: TrainingStatusFacts, performed_dates: list[date],
+             shielded: frozenset[date] = frozenset()) -> tuple[int, int]:
     """The current and longest Weekly streak (#743).
 
     A week extends the streak when it has at least one completed workout. A
-    fully paused week neither breaks nor extends it, and the week in progress
-    never breaks it (it extends it once it has a workout).
+    fully paused week or a week saved by a shield (#983) neither breaks nor
+    extends it, and the week in progress never breaks it (it extends it once
+    it has a workout).
     """
     if not performed_dates:
         return 0, 0
@@ -137,7 +186,7 @@ def _streaks(facts: TrainingStatusFacts, performed_dates: list[date]) -> tuple[i
     while week >= first_week:
         if week in workout_weeks:
             current += 1
-        elif not week_fully_paused(week, facts.pauses):
+        elif week not in shielded and not week_fully_paused(week, facts.pauses):
             break
         week -= timedelta(days=7)
     if current_week in workout_weeks:
@@ -149,7 +198,7 @@ def _streaks(facts: TrainingStatusFacts, performed_dates: list[date]) -> tuple[i
         if week in workout_weeks:
             run += 1
             longest = max(longest, run)
-        elif week != current_week and not week_fully_paused(week, facts.pauses):
+        elif week != current_week and week not in shielded and not week_fully_paused(week, facts.pauses):
             run = 0
         week += timedelta(days=7)
     return current, max(longest, current)
@@ -161,7 +210,9 @@ def compute_training_status(facts: TrainingStatusFacts) -> TrainingStatus:
     current_week = saturday_week_start(facts.local_today)
     week_done = _week_done(current_week, performed_dates)
     week_target = _week_target(current_week, facts)
-    streak, longest = _streaks(facts, performed_dates)
+    shields = shield_state(facts, performed_dates)
+    streak, longest = _streaks(facts, performed_dates, shields.used_weeks)
+    last_week = current_week - timedelta(days=7)
 
     count = max(0, int(facts.mayos_workouts))
     checkpoint = next_checkpoint_for(count)
@@ -176,6 +227,10 @@ def compute_training_status(facts: TrainingStatusFacts) -> TrainingStatus:
         longest_streak=longest,
         this_week_done=week_done > 0,
         week_paused=week_fully_paused(current_week, facts.pauses),
+        streak_shields=shields.held,
+        shield_progress=shields.progress,
+        shield_earned_week=last_week.isoformat() if last_week in shields.earned_weeks else None,
+        shield_used_week=last_week.isoformat() if last_week in shields.used_weeks else None,
     )
 
 

@@ -60,6 +60,10 @@ class _NoScheduler implements LocalReminderScheduler {
   Future<bool> requestPermission() async => true;
   @override
   Future<void> replaceAll(List<PlannedReminder> reminders) async {}
+  @override
+  Future<void> replaceDaily(List<DailyReminder> reminders) async {}
+  @override
+  set onAction(void Function(DailyReminderAction action)? handler) {}
 }
 
 typedef _Server = ({ApiClient api, List<FakeRequest> requests, Map<String, dynamic> prefs});
@@ -213,25 +217,31 @@ void main() {
     testWidgets('switches show off until notifications are allowed, and never ask on open',
         (WidgetTester tester) async {
       final (_Server _, _FakeGateway gateway) = await pumpSettings(tester);
-      expect(switchValue(tester, 'android_alerts_switch'), isFalse);
+      // Coach alerts show only for Coaches; a lifter sees progress updates.
+      expect(find.byKey(const Key('android_alerts_switch')), findsNothing);
+      expect(switchValue(tester, 'android_progress_updates_switch'), isFalse);
       expect(switchValue(tester, 'android_coach_updates_switch'), isFalse);
       expect(gateway.permissionRequests, 0);
     });
 
-    testWidgets('turning alerts on asks, registers the phone and saves the choice',
+    testWidgets('turning progress updates on asks, registers the phone and saves the choice',
         (WidgetTester tester) async {
       final (_Server server, _FakeGateway gateway) = await pumpSettings(tester);
-      await tester.tap(find.byKey(const Key('android_alerts_switch')));
+      await tester.ensureVisible(find.byKey(const Key('android_progress_updates_switch')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('android_progress_updates_switch')));
       await tester.pumpAndSettle();
       expect(gateway.permissionRequests, 1);
       expect(_tokenPuts(server.requests), hasLength(1));
-      expect(server.prefs['alerts'], isTrue);
-      expect(switchValue(tester, 'android_alerts_switch'), isTrue);
+      expect(server.prefs['progress_updates'], isTrue);
+      expect(switchValue(tester, 'android_progress_updates_switch'), isTrue);
     });
 
     testWidgets('a refused permission saves nothing and explains how to allow it',
         (WidgetTester tester) async {
       final (_Server server, _FakeGateway _) = await pumpSettings(tester, grant: false);
+      await tester.ensureVisible(find.byKey(const Key('android_coach_updates_switch')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('android_coach_updates_switch')));
       await tester.pumpAndSettle();
       expect(server.requests.where((FakeRequest r) => r.path == '/push/preferences'), isEmpty);
@@ -242,6 +252,8 @@ void main() {
     testWidgets('turning Coach updates off saves without asking', (WidgetTester tester) async {
       final (_Server server, _FakeGateway gateway) = await pumpSettings(tester, allowed: true);
       expect(switchValue(tester, 'android_coach_updates_switch'), isTrue);
+      await tester.ensureVisible(find.byKey(const Key('android_coach_updates_switch')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('android_coach_updates_switch')));
       await tester.pumpAndSettle();
       expect(gateway.permissionRequests, 0);

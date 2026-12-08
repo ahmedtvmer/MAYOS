@@ -540,6 +540,21 @@ final Provider<LocalReminderSync> localReminderSyncProvider =
           (action.payload['dose'] as num).toInt(),
           taken: true,
         );
+      } else if (action.action == DailyReminderAction.doneGroup) {
+        // Everything due together (#983): every dose, and the glass if joined.
+        for (final Object? item
+            in action.payload['doses'] as List<Object?>? ?? const <Object?>[]) {
+          if (item is! Map) continue;
+          await api.setSupplementDose(
+            item['supplement_id'] as String,
+            action.payload['date'] as String,
+            (item['dose'] as num).toInt(),
+            taken: true,
+          );
+        }
+        if (action.payload['water'] == true) {
+          await api.changeWaterGlasses(undo: false);
+        }
       }
       await sync.sync();
     } on Object {

@@ -15,7 +15,9 @@ from zoneinfo import ZoneInfo
 
 from service import daily_reminders
 from service.attendance import is_expected_day
-from service.push_messages import ROUTES, choose_reminder
+from service import kind_push
+from service.nudges import session_names
+from service.push_messages import ROUTES
 from service.schedule import timezone_for_versions
 from service.training_status import TrainingStatusFacts, compute_training_status
 from database import push as storage
@@ -43,7 +45,12 @@ def _fire_time(day: date, prefs: dict[str, Any], zone: ZoneInfo) -> datetime | N
     return None
 
 
-def reminder_plan(db: Any, account: dict[str, Any], now: datetime, days: int = PLAN_DAYS) -> dict[str, Any]:
+# Grouped water and supplement reminders need an app that knows "group" (#983).
+GROUPED_FROM_BUILD = 13
+
+
+def reminder_plan(db: Any, account: dict[str, Any], now: datetime, days: int = PLAN_DAYS,
+                  *, build: int | None = None) -> dict[str, Any]:
     prefs = storage.preferences(db, account["account_id"])
     language = account.get("display_language") or "en"
     with db.open_ledger(account["ledger_id"]) as ledger:
@@ -57,7 +64,8 @@ def reminder_plan(db: Any, account: dict[str, Any], now: datetime, days: int = P
         facts = daily_reminders.ledger_facts(ledger, account, today, DAILY_PLAN_DAYS)
         daily = [{**reminder, "at": reminder["at"].isoformat(), "sleep_at": reminder["sleep_at"].isoformat()}
                  for reminder in
-                 daily_reminders.plan(facts, prefs, zone, language, today, now, DAILY_PLAN_DAYS)]
+                 daily_reminders.plan(facts, prefs, zone, language, today, now, DAILY_PLAN_DAYS,
+                                      group=build is not None and build >= GROUPED_FROM_BUILD)]
         if not prefs["workout_reminders"]:
             return {"timezone": timezone, "reminders": [], "daily": daily}
         pauses = ledger.list_training_pauses(account["ledger_id"])
@@ -70,24 +78,25 @@ def reminder_plan(db: Any, account: dict[str, Any], now: datetime, days: int = P
             local_today=today, mayos_workouts=len(performed),
         )
         streak = compute_training_status(facts).weekly_streak
-        latest = max((date.fromisoformat(str(day)[:10]) for day in performed), default=None)
+        # The day and its session, in the lifter's voice (#983); the k-th
+        # planned day ahead gets the k-th session after the next one.
+        names = session_names(ledger, program)
+        voice = kind_push.voice_of(prefs)
         reminders = []
-        recent: list[str] = []
+        upcoming = 0
         for offset in range(days):
             day = today + timedelta(days=offset)
             if not is_expected_day(versions, pauses, day) or day.isoformat() in trained:
                 continue
+            session = names[upcoming % len(names)] if names else None
+            upcoming += 1
             fire_at = _fire_time(day, prefs, zone)
             if fire_at is None or fire_at <= now:
                 continue
-            returning = latest is not None and (day - latest).days >= 7
-            template, body = choose_reminder(
-                account.get("display_language") or "en", recent,
-                session_ready=program is not None, streak=streak, returning=returning,
-            )
-            recent.insert(0, template)
+            title, body = kind_push.workout_reminder(language, voice, day=day, session_name=session,
+                                                     streak=streak)
             reminders.append({
-                "date": day.isoformat(), "at": fire_at.isoformat(), "template": template,
-                "title": "MAYOS", "body": body, "url": ROUTES["workout_reminder"],
+                "date": day.isoformat(), "at": fire_at.isoformat(), "template": voice,
+                "title": title, "body": body, "url": ROUTES["workout_reminder"],
             })
     return {"timezone": timezone, "reminders": reminders, "daily": daily}

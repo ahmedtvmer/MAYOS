@@ -69,9 +69,28 @@ def _access_token(path):
 
 
 def message_for(token, payload):
-    """The FCM v1 message for one device; the copy stays lock-screen safe."""
+    """The FCM v1 message for one device; the copy stays lock-screen safe.
+
+    A push with buttons (#983: 20 min / Tomorrow, Log food, Keep Strict) goes
+    as a data message: Android shows a plain notification without buttons, so
+    the app builds this one itself, buttons included.
+    """
     tag = str(payload["tag"])
     ttl = max(0, int(payload.get("ttl", 3600)))
+    actions = payload.get("actions")
+    if actions:
+        return {
+            "message": {
+                "token": token,
+                "data": {
+                    "url": str(payload["url"]), "tag": tag, "title": str(payload["title"]),
+                    "body": str(payload["body"]),
+                    "actions": json.dumps([{"title": str(action["title"]), "url": str(action["url"])}
+                                           for action in actions], ensure_ascii=False),
+                },
+                "android": {"ttl": f"{ttl}s", "priority": "high", "collapse_key": tag},
+            }
+        }
     return {
         "message": {
             "token": token,

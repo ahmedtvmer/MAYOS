@@ -45,10 +45,10 @@ def test_daily_schedule_plans_two_weeks_at_the_reminder_time_without_repeats(pus
         (TODAY + timedelta(days=offset)).isoformat() for offset in range(14)
     ]
     assert all(item["at"].endswith("T18:00:00+02:00") for item in reminders)
-    assert all(item["url"] == "/home?push=program" and item["title"] == "MAYOS" for item in reminders)
-    templates = [item["template"] for item in reminders]
-    for index in range(len(templates)):
-        assert templates[index] not in templates[max(0, index - 5):index], templates
+    assert all(item["url"] == "/home?push=program" for item in reminders)
+    # The day and its session, in the lifter's voice (#983): no generic "MAYOS".
+    assert all(item["title"] != "MAYOS" and item["template"] == "gentle" for item in reminders)
+    assert len({item["title"] for item in reminders[:7]}) == 7
 
 
 def test_only_expected_untrained_unpaused_days_get_a_reminder(push_store):  # noqa: F811

@@ -480,7 +480,12 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((ref) {
         path: homePath,
         builder: (BuildContext context, GoRouterState state) =>
             _withRecoveryEmailReminder(
-              state, PlayerShell(pushTab: state.uri.queryParameters['push'])),
+              state,
+              PlayerShell(
+                pushTab: state.uri.queryParameters['push'],
+                nudge: state.uri.queryParameters['nudge'],
+                voice: state.uri.queryParameters['voice'],
+              )),
       ),
       GoRoute(
         path: settingsPath,
@@ -769,6 +774,7 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((ref) {
                 body: WorkoutLoggerScreen(
                   dayOrder:
                       int.tryParse(state.pathParameters['day'] ?? '') ?? 1,
+                  short: state.uri.queryParameters['short'] == '1',
                 ),
               ),
             ),
@@ -796,6 +802,9 @@ const Set<String> _coachNotificationDestinations = <String>{
 const Set<String> _playerNotificationDestinations = <String>{
   '/home?push=player', '/home?push=program', '/home?push=nutrition',
   '/home?push=progress',
+  // Kind-push buttons (#983): Home runs the action when it opens.
+  '/home?nudge=short', '/home?nudge=tomorrow',
+  '/home?voice=strict', '/home?voice=gentle',
   '/player-notifications?push=player', '/food-swap-requests?push=player',
 };
 

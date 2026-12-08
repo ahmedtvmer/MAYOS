@@ -5,6 +5,9 @@ const pushRoutes = new Set([
   '/home', '/home?push=player', '/home?push=program', '/home?push=nutrition',
   '/coach/alerts?push=coach', '/coach/requests?push=coach',
   '/player-notifications?push=player', '/food-swap-requests?push=player',
+  '/home?push=progress',
+  // Kind-push buttons (#983); the app runs the action when it opens.
+  '/home?nudge=short', '/home?nudge=tomorrow', '/home?voice=strict', '/home?voice=gentle',
 ]);
 
 function pushTarget(route) {
@@ -46,10 +49,20 @@ self.addEventListener('push', event => {
     try { payload = event.data.json(); } catch (_) { return; }
     if (!payload || typeof payload.tag !== 'string' || typeof payload.body !== 'string') return;
     if (!(await firstPush(payload.tag))) return;
-    await self.registration.showNotification('MAYOS', {
+    const title = typeof payload.title === 'string' && payload.title ? payload.title : 'MAYOS';
+    const buttons = Array.isArray(payload.actions) ? payload.actions.slice(0, 2) : [];
+    const routes = {};
+    const actions = buttons
+      .filter(button => button && typeof button.title === 'string' && typeof button.url === 'string')
+      .map((button, index) => {
+        routes[`a${index}`] = pushTarget(button.url);
+        return {action: `a${index}`, title: button.title};
+      });
+    await self.registration.showNotification(title, {
       body: payload.body, tag: payload.tag, renotify: false,
       icon: new URL('mayos-icon-192.png', self.registration.scope).href,
-      data: {url: pushTarget(payload.url)},
+      data: {url: pushTarget(payload.url), routes},
+      actions,
     });
   })());
 });
@@ -57,7 +70,8 @@ self.addEventListener('push', event => {
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   event.waitUntil((async () => {
-    const supplied = event.notification.data && event.notification.data.url;
+    const data = event.notification.data || {};
+    const supplied = (event.action && data.routes && data.routes[event.action]) || data.url;
     const allowed = [...pushRoutes].map(pushTarget);
     const target = allowed.includes(supplied) ? supplied : pushTarget('/home');
     const windows = await self.clients.matchAll({type: 'window', includeUncontrolled: true});

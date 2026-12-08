@@ -24,7 +24,13 @@ def ensure_schema(conn):
             water_interval_minutes INTEGER NOT NULL DEFAULT 0,
             supplement_reminders INTEGER NOT NULL DEFAULT 1,
             slip_alerts INTEGER NOT NULL DEFAULT 1,
-            progress_updates INTEGER NOT NULL DEFAULT 1
+            progress_updates INTEGER NOT NULL DEFAULT 1,
+            voice TEXT NOT NULL DEFAULT 'gentle',
+            voice_trial_started TEXT,
+            voice_trial_asked TEXT,
+            nudges_quiet INTEGER NOT NULL DEFAULT 0,
+            nudges_quiet_seen INTEGER NOT NULL DEFAULT 0,
+            voice_returned INTEGER NOT NULL DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS push_subscriptions (
             subscription_id TEXT PRIMARY KEY,
@@ -84,20 +90,31 @@ def ensure_schema(conn):
     if "progress_updates" not in columns:
         # Checkpoint reviews, ranks, program ending and new Nutrition targets.
         conn.execute("ALTER TABLE push_preferences ADD COLUMN progress_updates INTEGER NOT NULL DEFAULT 1")
+    # Kind push (#983): coach voice with the Strict trial, and quieter nudges.
+    for column, ddl in (("voice", "TEXT NOT NULL DEFAULT 'gentle'"), ("voice_trial_started", "TEXT"),
+                        ("voice_trial_asked", "TEXT"), ("nudges_quiet", "INTEGER NOT NULL DEFAULT 0"),
+                        ("nudges_quiet_seen", "INTEGER NOT NULL DEFAULT 0"),
+                        ("voice_returned", "INTEGER NOT NULL DEFAULT 0")):
+        if column not in columns:
+            conn.execute(f"ALTER TABLE push_preferences ADD COLUMN {column} {ddl}")
 
 
 WEBPUSH = "webpush"
 FCM = "fcm"
-# Android schedules these on the device (#840), so FCM never delivers them.
-DEVICE_SCHEDULED_TYPES = ("workout_reminders",)
+# Android schedules these on the device (#840, #975), so FCM never delivers
+# them: a second copy from the server would arrive twice.
+DEVICE_SCHEDULED_TYPES = ("workout_reminders", "water_reminders", "supplement_reminders")
 
 
 DEFAULTS = dict(workout_reminders=False, alerts=True, coach_updates=True,
                 reminder_time="18:00", quiet_start="22:00", quiet_end="08:00", timezone="UTC",
                 water_interval_minutes=0, supplement_reminders=True,
-                slip_alerts=True, progress_updates=True)
+                slip_alerts=True, progress_updates=True,
+                voice="gentle", voice_trial_started=None, voice_trial_asked=None,
+                nudges_quiet=False, nudges_quiet_seen=False, voice_returned=False)
 BOOLEAN_PREFERENCES = ("workout_reminders", "alerts", "coach_updates", "supplement_reminders",
-                       "slip_alerts", "progress_updates")
+                       "slip_alerts", "progress_updates", "nudges_quiet", "nudges_quiet_seen",
+                       "voice_returned")
 
 
 def preferences(db, account_id):
@@ -122,6 +139,31 @@ def save_preferences(db, account_id, values):
                      f"ON CONFLICT(account_id) DO UPDATE SET {updates}",
                      (account_id, *(values.get(key, DEFAULTS[key]) for key in DEFAULTS)))
     return preferences(db, account_id)
+
+
+def update_preferences(db, account_id, **changes):
+    """Changes some stored preferences and keeps the rest (#983)."""
+    with db.catalog_transaction(immediate=True):
+        conn = db.catalog_conn
+        columns = ", ".join(DEFAULTS)
+        row = conn.execute(f"SELECT {columns} FROM push_preferences WHERE account_id=?",
+                           (account_id,)).fetchone()
+        values = dict(DEFAULTS) if row is None else {key: row[index] for index, key in enumerate(DEFAULTS)}
+        values.update(changes)
+        updates = ", ".join(f"{key}=excluded.{key}" for key in DEFAULTS)
+        placeholders = ", ".join("?" for _ in range(len(DEFAULTS) + 1))
+        conn.execute(f"INSERT INTO push_preferences (account_id, {columns}) VALUES ({placeholders}) "
+                     f"ON CONFLICT(account_id) DO UPDATE SET {updates}",
+                     (account_id, *(values[key] for key in DEFAULTS)))
+    return preferences(db, account_id)
+
+
+def counted_events(conn, account_id, since):
+    """Nudges and good news since ``since`` (ISO), oldest first, for the kind-push rules."""
+    return [{"template_id": row[0], "created_at": row[1], "dedupe_key": row[2]} for row in conn.execute(
+        "SELECT template_id, created_at, dedupe_key FROM push_events "
+        "WHERE account_id=? AND template_id IS NOT NULL AND created_at>=? ORDER BY created_at, rowid",
+        (account_id, since))]
 
 
 def subscribe(db, account_id, device_id, endpoint, keys, now, channel=WEBPUSH):

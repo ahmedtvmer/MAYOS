@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:firebase_core/firebase_core.dart';
@@ -14,6 +15,66 @@ import 'secure_store.dart';
 /// The Android notification channel server pushes use; the server's FCM
 /// message names the same id (`service/fcm_push.py`, #749).
 const String mayosUpdatesChannelId = 'mayos_updates';
+
+/// A kind-push message with buttons (#983): the server sends it as data, and
+/// MAYOS shows it with its buttons. Each button's id is the app location it
+/// opens; the app runs the action there (20 min, Tomorrow, Keep Strict).
+Future<void> showDataPush(
+  FlutterLocalNotificationsPlugin plugin,
+  Map<String, dynamic> data, {
+  String channelName = 'MAYOS',
+}) async {
+  final Object? title = data['title'];
+  final Object? body = data['body'];
+  final Object? tag = data['tag'];
+  if (title is! String || body is! String) return;
+  final List<AndroidNotificationAction> actions = <AndroidNotificationAction>[];
+  final Object? rawActions = data['actions'];
+  if (rawActions is String) {
+    try {
+      for (final Object? item in jsonDecode(rawActions) as List<Object?>) {
+        if (item is Map && item['url'] is String && item['title'] is String) {
+          final String url = item['url'] as String;
+          if (!url.startsWith('/')) continue;
+          actions.add(AndroidNotificationAction(url, item['title'] as String,
+              showsUserInterface: true, cancelNotification: true));
+        }
+      }
+    } on Object {
+      // A malformed button list still shows the message.
+    }
+  }
+  await plugin.show(
+    id: (tag is String ? tag : title).hashCode & 0x7fffffff,
+    title: title,
+    body: body,
+    notificationDetails: NotificationDetails(
+      android: AndroidNotificationDetails(
+        mayosUpdatesChannelId,
+        channelName,
+        importance: Importance.high,
+        priority: Priority.high,
+        visibility: NotificationVisibility.public,
+        autoCancel: true,
+        actions: actions.take(2).toList(),
+      ),
+    ),
+    payload: data['url'] is String ? data['url'] as String : null,
+  );
+}
+
+/// FCM data messages while MAYOS is closed: runs in a background isolate.
+@pragma('vm:entry-point')
+Future<void> mayosBackgroundMessage(RemoteMessage message) async {
+  if (message.notification != null) return;
+  try {
+    final FlutterLocalNotificationsPlugin plugin = FlutterLocalNotificationsPlugin();
+    await plugin.initialize(settings: mayosNotificationSettings);
+    await showDataPush(plugin, message.data);
+  } on Object {
+    // Best-effort: the Home card still has the same way forward.
+  }
+}
 
 /// Firebase Cloud Messaging behind a seam, so tests use a fake (#749).
 abstract class PushMessagingGateway {
@@ -87,6 +148,9 @@ class FirebasePushMessagingGateway implements PushMessagingGateway {
                 description: _channelDescription(),
                 importance: Importance.high,
               ));
+          // Pushes with buttons arrive as data messages (#983); the app shows
+          // them, also while it is closed.
+          FirebaseMessaging.onBackgroundMessage(mayosBackgroundMessage);
           final FirebaseMessaging messaging = FirebaseMessaging.instance;
           FirebaseMessaging.onMessage.listen(_showWhileOpen);
           FirebaseMessaging.onMessageOpenedApp.listen(_openMessage);
@@ -108,7 +172,10 @@ class FirebasePushMessagingGateway implements PushMessagingGateway {
   /// same lock-screen-safe copy itself.
   Future<void> _showWhileOpen(RemoteMessage message) async {
     final RemoteNotification? notification = message.notification;
-    if (notification == null) return;
+    if (notification == null) {
+      await showDataPush(_local, message.data, channelName: _channelName());
+      return;
+    }
     final Object? tag = message.data['tag'];
     await _local.show(
       id: (tag is String ? tag : notification.hashCode.toString()).hashCode & 0x7fffffff,

@@ -32,10 +32,10 @@ async def list_open(account: Account, db: Store):
 @limiter.limit(ASSIGNMENT_MUTATE_LIMIT)
 async def dismiss(request: Request, kind: str, account: Account, db: Store):
     """Hides one card until that slip gets worse."""
-    if kind not in self_alerts.KINDS:
+    if kind not in self_alerts.KINDS and kind not in self_alerts.NOTES:
         raise HTTPException(404, "Unknown alert.")
     record = await asyncio.to_thread(_record, db, account)
-    if not await asyncio.to_thread(self_alerts.enabled, db, record):
+    if kind in self_alerts.KINDS and not await asyncio.to_thread(self_alerts.enabled, db, record):
         raise HTTPException(404, "Unknown alert.")
     dismissed = await asyncio.to_thread(self_alerts.dismiss, db, record, kind)
     return {"dismissed": dismissed}

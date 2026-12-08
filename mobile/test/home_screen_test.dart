@@ -2433,17 +2433,18 @@ void main() {
     });
   });
 
-  testWidgets('a self-coached lifter sees Needs attention and can dismiss it (#741)', (tester) async {
+  testWidgets('a self-coached lifter sees a kind Needs attention card and can say Not now (#741, #983)', (tester) async {
     final FakeMayosApi fake = _signedInFake()
       ..selfAlerts = <Map<String, dynamic>>[
         <String, dynamic>{'kind': 'missed_days', 'details': <String, dynamic>{'days': 3}},
       ];
     await _pumpHome(tester, fake);
     await _pumpUntilFound(tester, find.byKey(NeedsAttentionCard.cardKey));
-    expect(find.text('Where have you been?'), findsOneWidget);
-    expect(find.text("3 planned days skipped in a row. This isn't how results happen."), findsOneWidget);
-    expect(find.text('Shift your training days'), findsOneWidget);
-    expect(find.text('Ask the assistant'), findsOneWidget);
+    expect(find.text('Busy few days? 🙂'), findsOneWidget);
+    expect(find.text('A quick 20 minutes still counts this week, or move it to tomorrow.'), findsOneWidget);
+    expect(find.text('20 min'), findsOneWidget);
+    expect(find.text('Tomorrow'), findsOneWidget);
+    expect(find.text('Busy week?'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey<String>('needs_attention.dismiss')));
     await tester.pumpAndSettle();
@@ -2458,9 +2459,9 @@ void main() {
       ];
     await _pumpHome(tester, fake, languageCode: 'ar');
     await _pumpUntilFound(tester, find.byKey(NeedsAttentionCard.cardKey));
-    expect(find.text('يحتاج انتباهك'), findsOneWidget);
-    expect(find.text('4 أيام من غير تسجيل؟'), findsOneWidget);
-    expect(find.text('ناسي ولا بتهرب؟ مش هتستخبى من اللي أكلته.'), findsOneWidget);
+    expect(find.text('محتاج انتباهك'), findsOneWidget);
+    expect(find.text('سجل الأكل'), findsOneWidget);
+    expect(find.text('سجّل أكل النهارده في ضغطتين، ولو بالتقريب.'), findsOneWidget);
 
     final FakeMayosApi quiet = _signedInFake();
     await _pumpHome(tester, quiet);
@@ -2468,25 +2469,36 @@ void main() {
     expect(find.byKey(NeedsAttentionCard.cardKey), findsNothing);
   });
 
-  test('every slip alert kind has its copy with its numbers (#741)', () {
+  test('every card is kind: no counts, no blame words, a way forward (#983)', () {
     final Map<String, Map<String, dynamic>> details = <String, Map<String, dynamic>>{
-      'missed_days': <String, dynamic>{'days': 2},
+      'missed_days': <String, dynamic>{'days': 6},
       'regression': <String, dynamic>{'exercise_name': 'Bench Press', 'drop_percent': 7.5},
-      'stall': <String, dynamic>{'sessions': 9},
+      'stall': <String, dynamic>{'exercise_name': 'Squat', 'sessions': 9},
       'nutrition': <String, dynamic>{'reason': 'off_target', 'days': 3},
       'weight_trend': <String, dynamic>{'kg_further': 1.4},
+      'quieter': <String, dynamic>{},
+      'voice_returned': <String, dynamic>{},
     };
+    const List<String> blame = <String>['missed', 'failed', 'skipped', 'slacking', 'avoiding',
+      'فين يا عم', 'بتهرب', 'تهاون', 'غلط'];
     for (final MapEntry<String, Map<String, dynamic>> entry in details.entries) {
       for (final bool arabic in <bool>[false, true]) {
         final SlipAlertCopy copy = SlipAlertCopy.of(
             <String, dynamic>{'kind': entry.key, 'details': entry.value}, arabic: arabic);
+        final String text = '${copy.title} ${copy.sentence}';
         expect(copy.title, isNotEmpty);
-        final String number = '${entry.value.values.whereType<num>().first}'.replaceAll(RegExp(r'\.0$'), '');
-        expect('${copy.title} ${copy.sentence}', contains(number), reason: '${entry.key} arabic=$arabic');
+        expect(copy.actions, isNotEmpty, reason: entry.key);
+        for (final num number in entry.value.values.whereType<num>()) {
+          expect(text, isNot(contains('$number'.replaceAll(RegExp(r'\.0$'), ''))),
+              reason: '${entry.key} arabic=$arabic');
+        }
+        for (final String word in blame) {
+          expect(text.toLowerCase(), isNot(contains(word)), reason: '${entry.key} arabic=$arabic');
+        }
       }
     }
     expect(SlipAlertCopy.of(<String, dynamic>{'kind': 'regression', 'details': details['regression']},
-        arabic: false).title, 'Bench Press went backwards');
+        arabic: false).title, 'Bench Press felt heavier today');
   });
 
   testWidgets('a resume refresh keeps loaded Home on screen (#894)', (tester) async {
@@ -2957,4 +2969,8 @@ class _PromptScheduler implements LocalReminderScheduler {
 
   @override
   Future<void> replaceAll(List<PlannedReminder> reminders) async {}
+  @override
+  Future<void> replaceDaily(List<DailyReminder> reminders) async {}
+  @override
+  set onAction(void Function(DailyReminderAction action)? handler) {}
 }

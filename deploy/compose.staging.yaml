@@ -23,6 +23,9 @@ services:
       VAPID_PRIVATE_KEY: ""
       VAPID_SUBJECT: ""
       MAYOS_DATA_DIR: /data
+      # Android push (#749, #983): the same Firebase project as production,
+      # so a staging build's phone receives its pushes.
+      FCM_SERVICE_ACCOUNT_FILE: /run/mayos-secrets/fcm-service-account.json
       MAYOS_REQUIRE_PERSISTENT_DATA: "true"
       MAYOS_CLIENT_IP_HEADER: cf-connecting-ip
       RESET_LINK_BASE_URL: "https://${MAYOS_STAGING_HOSTNAME:?set MAYOS_STAGING_HOSTNAME in /opt/mayos/staging.env}"
@@ -35,6 +38,13 @@ services:
       - type: bind
         source: /mnt/mayos-data/staging
         target: /data
+        bind:
+          create_host_path: false
+      # Staging's own copy of the key: no production folder is mounted.
+      - type: bind
+        source: /opt/mayos/state/staging/secrets
+        target: /run/mayos-secrets
+        read_only: true
         bind:
           create_host_path: false
     networks:

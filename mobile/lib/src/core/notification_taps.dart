@@ -17,6 +17,12 @@ Stream<String> get localNotificationTaps => _taps.stream;
 /// Water and supplement reminders (#975) carry a JSON payload with their
 /// buttons; those go to [localActionHandler] instead of the router.
 void onLocalNotificationTap(NotificationResponse response) {
+  // A kind-push button (#983) carries its own app location as its id.
+  final String? button = response.actionId;
+  if (button != null && button.startsWith('/')) {
+    _taps.add(button);
+    return;
+  }
   final String? payload = response.payload;
   if (payload == null || payload.isEmpty) return;
   if (payload.startsWith('{')) {

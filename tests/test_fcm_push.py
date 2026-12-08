@@ -41,7 +41,7 @@ def android_player(fresh_store, fcm_credentials):
     return fresh_store, account
 
 
-def _queue(db, account, event="self_coach_slip", key="slip:1"):
+def _queue(db, account, event="rank_reached", key="rank:regular"):
     with db.catalog_transaction(immediate=True):
         return web_push.queue_event(db.catalog_conn, account["account_id"], event, key, NOW.isoformat())
 
@@ -119,7 +119,7 @@ def test_send_posts_to_the_project_with_a_bearer_token(fcm_credentials, monkeypa
     assert body["message"]["token"] == TOKEN
 
 
-def test_slip_alert_reaches_the_android_device_once(android_player):
+def test_good_news_reaches_the_android_device_once(android_player):
     db, account = android_player
     assert _queue(db, account)
     sent = []
@@ -190,7 +190,7 @@ def test_android_token_route_registers_refreshes_and_removes(fresh_store, fcm_cr
     app = create_app()
     app.dependency_overrides[get_db] = lambda: fresh_store
     with TestClient(app) as client:
-        response = client.post("/auth/register", json={"trainee_id": "fcm-route", "password": "correct-horse-1"})
+        response = client.post("/auth/register", json={"accept_privacy_policy": True, "trainee_id": "fcm-route", "password": "correct-horse-1"})
         assert response.status_code == 201, response.text
         headers = {"Authorization": f"Bearer {response.json()['access_token']}"}
         body = {"device_id": "android-1", "token": TOKEN}

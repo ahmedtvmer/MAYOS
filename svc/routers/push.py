@@ -36,6 +36,16 @@ class PushPreferences(BaseModel):
     # Self-coach slip alerts (#741). Clients that omit it keep the stored value.
     slip_alerts: StrictBool | None = None
     progress_updates: StrictBool | None = None
+    # Kind push (#983). Omitted keeps the stored value, so older apps never
+    # reset it.
+    nudges_quiet: StrictBool | None = None
+    nudges_quiet_seen: StrictBool | None = None
+    voice_returned: StrictBool | None = None
+    # Apps send back the whole map GET /push returned, so these are accepted
+    # and ignored: the voice changes only through POST /push/voice.
+    voice: str | None = Field(default=None, max_length=20)
+    voice_trial_started: str | None = Field(default=None, max_length=40)
+    voice_trial_asked: str | None = Field(default=None, max_length=40)
 
     @field_validator("timezone")
     @classmethod
@@ -104,26 +114,53 @@ async def status(account: Account, db: Store, device_id: str = ""):
 
 
 @router.get("/local-reminders")
-async def local_reminders(account: Account, db: Store):
+async def local_reminders(request: Request, account: Account, db: Store):
     """The next 14 days of workout reminders for a device that schedules them offline (#840)."""
     from service import local_reminders as plan
+    from service.app_version import ANDROID_BUILD_HEADER, parse_android_build
 
     record = await asyncio.to_thread(db.get_account, account.account_id)
     if not record or not record.get("is_player") or not db.ledger_exists(record["ledger_id"]):
         return {"timezone": "UTC", "reminders": []}
-    return await asyncio.to_thread(plan.reminder_plan, db, record, datetime.now(UTC))
+    build = parse_android_build(request.headers.get(ANDROID_BUILD_HEADER))
+    return await asyncio.to_thread(lambda: plan.reminder_plan(db, record, datetime.now(UTC), build=build))
 
 
 @router.put("/preferences")
 @limiter.limit(ASSIGNMENT_MUTATE_LIMIT)
 async def preferences(request: Request, body: PushPreferences, account: Account, db: Store):
     values = body.model_dump()
-    missing = [key for key in ("slip_alerts", "progress_updates") if values[key] is None]
-    if missing:
-        stored = await asyncio.to_thread(storage.preferences, db, account.account_id)
-        for key in missing:
+    stored = await asyncio.to_thread(storage.preferences, db, account.account_id)
+    for key in ("slip_alerts", "progress_updates", "nudges_quiet", "nudges_quiet_seen", "voice_returned"):
+        if values[key] is None:
             values[key] = stored[key]
+    for key in ("voice", "voice_trial_started", "voice_trial_asked"):
+        values[key] = stored[key]
     return await asyncio.to_thread(storage.save_preferences, db, account.account_id, values)
+
+
+class VoiceChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    voice: Literal["gentle", "buddy", "strict"]
+
+
+@router.post("/voice")
+@limiter.limit(ASSIGNMENT_MUTATE_LIMIT)
+async def choose_voice(request: Request, body: VoiceChoice, account: Account, db: Store):
+    """Settings and the trial question's buttons (Keep Strict / Gentle)."""
+    stored = await asyncio.to_thread(storage.preferences, db, account.account_id)
+    changes = {"voice": body.voice, "voice_returned": False,
+               **_voice_trial(stored, body.voice, datetime.now(UTC))}
+    return await asyncio.to_thread(storage.update_preferences, db, account.account_id, **changes)
+
+
+def _voice_trial(stored, voice, now):
+    """Strict starts a 2-week trial; choosing again (Keep Strict) or leaving ends it (#983)."""
+    if voice == "strict" and stored["voice"] != "strict":
+        return {"voice_trial_started": now.isoformat(), "voice_trial_asked": None}
+    if voice == "strict" and not stored.get("voice_trial_asked"):
+        return {"voice_trial_started": stored.get("voice_trial_started"), "voice_trial_asked": None}
+    return {"voice_trial_started": None, "voice_trial_asked": None}
 
 
 @router.put("/subscriptions")
