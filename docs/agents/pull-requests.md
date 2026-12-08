@@ -17,7 +17,7 @@ evidence below remain orchestrator work after Thomas says yes in chat.
    git worktree add ../MAYOS-N -b issue-N origin/master
    ```
 
-2. Delegate implementation under `AGENTS.md`. The implementer edits the worktree
+2. Delegate implementation under `CLAUDE.md`. The implementer edits the worktree
    and does not commit. After completion, the orchestrator reviews the final
    diff against the acceptance criteria and verifies relevant CI results.
    Follow [backend test guidance](backend-tests.md) for backend changes. Any
