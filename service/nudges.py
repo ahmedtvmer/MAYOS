@@ -65,9 +65,7 @@ def session_names(ledger: Any, program: Any) -> list[str]:
 def usual_training_minute(ledger: Any, zone: ZoneInfo, prefs: dict[str, Any]) -> int:
     """Median local start time of recent workouts; the reminder time before any."""
     minutes = []
-    for (started,) in ledger.conn.execute(
-            "SELECT started_at FROM workout_sessions ORDER BY session_date DESC, rowid DESC LIMIT ?",
-            (USUAL_TIME_SESSIONS,)):
+    for started in ledger.recent_workout_start_times(USUAL_TIME_SESSIONS):
         try:
             local = datetime.fromisoformat(str(started).replace("Z", "+00:00")).astimezone(zone)
         except (TypeError, ValueError):

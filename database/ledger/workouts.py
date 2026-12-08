@@ -558,6 +558,13 @@ class LedgerWorkoutsMixin:
             for row in cursor.fetchall()
         }
 
+    def recent_workout_start_times(self, limit: int) -> list[str]:
+        """Start instants of the newest workouts, newest first (#983: usual training time)."""
+        return [str(row[0]) for row in self.conn.execute(
+            "SELECT started_at FROM workout_sessions ORDER BY session_date DESC, rowid DESC LIMIT ?",
+            (int(limit),),
+        ).fetchall()]
+
     def list_performed_dates(self) -> list[str]:
         """One local date per committed session, oldest-first, including duplicates.
 
