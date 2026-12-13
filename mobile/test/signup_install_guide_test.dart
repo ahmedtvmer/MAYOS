@@ -124,10 +124,12 @@ void main() {
     expect(find.byKey(const Key('signup_install_guide_safari')), findsOneWidget);
     expect(find.text('Install MAYOS first, then create your account'),
         findsOneWidget);
-    expect(find.text('1 · Tap Share in the bottom bar'), findsOneWidget);
-    expect(find.text('2 · Choose Add to Home Screen'), findsOneWidget);
+    expect(find.text('1 · Tap ☰ inside the address bar at the bottom'),
+        findsOneWidget);
+    expect(find.text('2 · Tap Share'), findsOneWidget);
+    expect(find.text('3 · Choose Add to Home Screen'), findsOneWidget);
     expect(
-        find.text('3 · Open MAYOS from your home screen and create your account'),
+        find.text('4 · Open MAYOS from your home screen and create your account'),
         findsOneWidget);
     expect(find.byKey(const Key('register_username')), findsNothing);
     expect(find.byKey(const Key('register_submit')), findsNothing);
@@ -140,7 +142,8 @@ void main() {
     expect(find.byKey(const Key('signup_install_guide_topBar')), findsOneWidget);
     expect(find.text('1 · Tap Share next to the address at the top'),
         findsOneWidget);
-    expect(find.text('1 · Tap Share in the bottom bar'), findsNothing);
+    expect(find.text('1 · Tap ☰ inside the address bar at the bottom'),
+        findsNothing);
     expect(find.byKey(const Key('register_username')), findsNothing);
   });
 
@@ -183,7 +186,8 @@ void main() {
     await _openSignUp(tester,
         guide: SignupInstallGuide.safari, language: 'ar');
     expect(find.text('ثبّت ميوس أولًا، ثم أنشئ حسابك'), findsOneWidget);
-    expect(find.text('١ · اضغط زر المشاركة في الأسفل'), findsOneWidget);
-    expect(find.text('٢ · اختر «إضافة إلى الشاشة الرئيسية»'), findsOneWidget);
+    expect(find.text('١ · اضغط ☰ داخل شريط العنوان في الأسفل'), findsOneWidget);
+    expect(find.text('٢ · اضغط «مشاركة»'), findsOneWidget);
+    expect(find.text('٣ · اختر «إضافة إلى الشاشة الرئيسية»'), findsOneWidget);
   });
 }
