@@ -83,7 +83,7 @@ When the doctor said stop completely:
 - Style A: solid figures, light grey on a dark circle, MAYOS red accents. One picture per question.
 - Every figure exists as a male and a female version and follows the gender answer. The gender question itself shows both.
 - Motion is done in Flutter: the picture rises in, the session ring draws itself (red is lifting, amber is warm-up and cardio), and body-map areas pulse when picked. No motion under reduced motion.
-- About 30 vector files. Where they come from (a designer, or a generated set cleaned up by hand) is open.
+- About 30 vector files, generated and then cleaned up by hand into SVG (Thomas, 2026-12-13).
 
 ## Approaches considered
 
