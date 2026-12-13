@@ -31,12 +31,13 @@ ROOT = Path(__file__).resolve().parents[1]
 # --- 1. "2 eggs and a toast" picks whole eggs and bread ---------------------------
 
 
-def _food_row(food_id, name, arabic, kcal, aliases_en=(), aliases_ar=(), staple=(), reviewed=1):
+def _food_row(food_id, name, arabic, kcal, aliases_en=(), aliases_ar=(), staple=(), reviewed=1,
+              portions=(), portion_label=None, portion_grams=None):
     return (
         food_id, name, name, arabic,
         json.dumps({"energy_kcal": kcal, "protein_g": 10.0, "carbohydrate_g": 10.0, "fat_g": 5.0}),
-        json.dumps([]), json.dumps(list(aliases_en)), json.dumps(list(aliases_ar)),
-        json.dumps(list(staple)), 0, reviewed, None, None, json.dumps([]),
+        json.dumps(list(portions)), json.dumps(list(aliases_en)), json.dumps(list(aliases_ar)),
+        json.dumps(list(staple)), 0, reviewed, portion_label, portion_grams, json.dumps([]),
         "", 0, json.dumps([]), 1, 0, None, None,
     )
 
@@ -56,12 +57,16 @@ def _seed_egg_and_toast_slice(db) -> None:
                 _food_row("2707170", "Cooked egg whites, no added fat", "بياض بيض مطبوخ", 52.0,
                           aliases_en=("egg whites",), aliases_ar=("بياض البيض",),
                           staple=("breakfast_protein",)),
-                _food_row("2707154", "Boiled egg", "بيض مسلوق", 155.0,
+                _food_row("2707154", "Boiled egg", "بيض مسلوق", 143.0,
                           aliases_en=("egg", "eggs", "whole egg", "whole eggs"),
-                          aliases_ar=("بيض مسلوق", "بيض", "بيضة"), staple=("breakfast_protein",)),
+                          aliases_ar=("بيض مسلوق", "بيض", "بيضة"), staple=("breakfast_protein",),
+                          portion_label="large egg", portion_grams=50.0),
                 _food_row("2707152", "Whole egg, raw", "بيض كامل ني", 143.0, aliases_ar=("بيض",)),
-                _food_row("2707598", "White bread", "خبز أبيض", 266.0,
-                          aliases_en=("toast", "toast bread"), aliases_ar=("توست",), staple=("carb",)),
+                _food_row("2707598", "White bread", "خبز أبيض", 267.0,
+                          aliases_en=("toast", "toast bread"), aliases_ar=("توست",), staple=("carb",),
+                          portions=[{"grams": 2.8, "label": "1 cubic inch"},
+                                    {"grams": 28.0, "label": "1 medium or regular slice"},
+                                    {"grams": 28.0, "label": "Quantity not specified"}]),
                 _food_row("172001", "Toaster pastries, brown-sugar-cinnamon", None, 412.0, reviewed=0),
             ],
         )
@@ -100,6 +105,23 @@ def test_loose_hit_on_unreviewed_food_uses_the_estimate(api):
 
     assert proposal["items"][0]["source"] == "estimate"
     assert proposal["items"][0]["energy_kcal"] == 80.0
+
+
+def test_two_eggs_are_two_usual_portions_and_toast_is_a_slice(api):
+    _client, db = api
+    _seed_egg_and_toast_slice(db)
+
+    proposal = photo_proposals.normalize_food(
+        photo_proposals.ProposeFoodLogArgs(items=[{"name": "eggs", "count": 2}, {"name": "toast"}]),
+        store=db,
+    )
+
+    eggs, toast = proposal["items"]
+    assert eggs["grams"] == 100.0 and eggs["energy_kcal"] == 143.0
+    assert eggs["portion_label"] == "2 × large egg"
+    # USDA's first portion is a 2.8 g "cubic inch"; its own usual amount is a 28 g slice.
+    assert toast["grams"] == 28.0
+    assert "portion_label" not in toast
 
 
 def test_food_curation_names_plain_eggs_and_toast():
@@ -145,6 +167,7 @@ def _turn_after(store, monkeypatch, history, answer, turns=()):
     ("plank", "plank"),
     ("عندك نصايح لعضلات البطن؟", None),
     ("مش بلانك", None),
+    ("بلانم", "plank"),
 ])
 def test_free_target_text(answer, expected):
     assert free_target_text(answer) == expected
@@ -299,3 +322,81 @@ def test_price_note_asks_for_each_matching_food(api):
 def test_prompt_ties_price_words_to_the_price_tool_and_pr_to_log_workout():
     assert "Never call a food cheap or expensive without its price from get_food_price." in STATIC_SYSTEM_CORE
     assert "record it in Log workout («تسجيل حصة تدريبية») so it counts — not Checkpoint" in STATIC_SYSTEM_CORE
+
+
+# --- Second staging chat (#1053) -------------------------------------------------------
+
+
+def test_chat_food_log_reader_names_food_saved_from_chat():
+    from agent.player_tools import _food_log_entry
+
+    def entry(name):
+        return {"kind": "quick_add", "name": name, "logged_time": "21:14", "meal_label": "dinner",
+                "grams": None, "nutrients": {"energy_kcal": 143.0}}
+
+    assert _food_log_entry(entry("Boiled egg"))["name"] == "Boiled egg"
+    assert _food_log_entry(entry("quick_add"))["name"] == "Quick add"
+    assert _food_log_entry(entry("Boiled egg"))["time"] == "21:14"
+
+
+@pytest.mark.parametrize(("text", "language", "expected"), [
+    ("تمام سجله", "ar", "اتسجّل ✓ Boiled egg، White bread في سجل أكل النهارده (≈ 218 kcal)."),
+    ("i confirm", "en", "Saved ✓ Boiled egg, White bread are in today's Food log (≈ 218 kcal)."),
+    ("هو الفول بكام؟", "ar", None),
+])
+def test_typed_yes_after_card_save_is_confirmed_in_code(api, text, language, expected):
+    client, db = api
+    username = f"card-yes-{language}-{len(text)}"
+    _register(client, username)
+    now = datetime.now(UTC).isoformat()
+    with db.open_ledger(username) as ledger:
+        with ledger.ledger_transaction():
+            ledger.insert_food_log_entry({**_saved_entry("Boiled egg", 143.0, now), "id": "e1"})
+            ledger.insert_food_log_entry({**_saved_entry("White bread", 75.0, now), "id": "e2"})
+        assert photo_proposals.just_saved_food_reply(ledger, text, language) == expected
+
+
+def test_typed_yes_without_a_recent_card_save_goes_to_the_model(api):
+    client, db = api
+    _register(client, "card-yes-old")
+    old = (datetime.now(UTC) - timedelta(minutes=5)).isoformat()
+    with db.open_ledger("card-yes-old") as ledger:
+        with ledger.ledger_transaction():
+            ledger.insert_food_log_entry(_saved_entry("Boiled egg", 143.0, old))
+            ledger.insert_food_log_entry({
+                **_saved_entry("Koshari", 500.0, datetime.now(UTC).isoformat()),
+                "id": "library-koshari", "kind": "library_food", "food_id": "mayos:koshari",
+            })
+        assert photo_proposals.just_saved_food_reply(ledger, "yes", "en") is None
+
+
+def test_last_meal_question_is_not_routed_to_workout_history(program_store, monkeypatch):
+    _scripted(monkeypatch, [{"intent": "exercise_history"}], default_turn=COACHING_REPLY)
+    state = _turn("نفس اخر وجبة سجلتها")
+    "".join(stream_assistant_turn(state, ledger=program_store.ledger, store=program_store))
+
+    assert not str(state["intent"]).startswith("exercise_history")
+
+
+def test_model_swap_command_with_several_targets_becomes_choice_buttons(plank_variants_store, monkeypatch):
+    store = plank_variants_store
+    before = store.ledger.get_active_program()
+    reply = 'Planks train the abs without flexion. To make the change, send "swap Kneeling Crunch for Plank".'
+    _scripted(monkeypatch, default_turn=reply)
+    first = _turn("any tips for my abs?")
+    first["messages"] = [HumanMessage(content="any tips for my abs?")]
+    text = "".join(stream_assistant_turn(first, ledger=store.ledger, store=store))
+
+    assert 'send "swap' not in first["response_content"]
+    assert {action["offer_kind"] for action in first["reply_actions"]} == {"swap_choice"}
+    assert store.ledger.get_active_program().version == before.version
+
+    history = [HumanMessage(content="any tips for my abs?"),
+               AIMessage(content=first["response_content"],
+                         additional_kwargs={"reply_actions": first["reply_actions"]})]
+    state, _ = _turn_after(store, monkeypatch, history, "front")
+
+    after = store.ledger.get_active_program()
+    assert state["program_updated"] is True
+    assert all("Front Plank (Weighted)" in names for names in _crunch_days(after))
+    assert text

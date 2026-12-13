@@ -230,7 +230,10 @@ def test_an_apply_word_without_a_program_in_the_chat_goes_to_the_model(program_s
 
 def test_the_model_prompt_keeps_its_swap_wording():
     """The offer reads the model's «…» swap command, so the prompt keeps asking for it (#933, #900)."""
-    assert 'For a swap, give the exact message that makes it («بدل X بـ Y» / "swap X for Y") only when' in (
+    # #1053: the command stays in quotes for the offer, but is never presented as something to type.
+    assert 'For a swap, write it once in quotes («بدل X بـ Y» / "swap X for Y") only when' in (
+        player_prompt.STATIC_SYSTEM_CORE)
+    assert "never tell the Player to type, send or write it" in (
         player_prompt.STATIC_SYSTEM_CORE)
     assert "change-offer" not in player_prompt.STATIC_SYSTEM_CORE
 

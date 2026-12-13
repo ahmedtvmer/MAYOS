@@ -188,7 +188,8 @@ class _CoachFoodLogViewState extends ConsumerState<CoachFoodLogView>
       'personal_food' => copy.personalFood,
       _ => entry.foodId?.startsWith('mayos:') == true ? copy.recipe : null,
     };
-    final String name = entry.kind == 'quick_add' ? copy.quickAdd
+    final String name = entry.kind == 'quick_add'
+        ? (<String>{'', 'quick_add', 'Quick add'}.contains(entry.name.trim()) ? copy.quickAdd : entry.name)
       : copy.isArabic ? entry.arabicName ?? entry.name : entry.name;
     return SizedBox(width: 260, child: Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),

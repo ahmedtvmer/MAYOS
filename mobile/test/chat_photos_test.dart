@@ -19,6 +19,7 @@ import 'package:mayos_mobile/src/core/token_store.dart';
 import 'package:mayos_mobile/src/core/theme/theme_mode_store.dart';
 import 'package:mayos_mobile/src/core/workout_storage.dart';
 import 'package:mayos_mobile/src/features/player/chat/chat_photo.dart';
+import 'package:mayos_mobile/src/features/player/chat/chat_photo_proposal_card.dart';
 import 'package:mayos_mobile/src/features/player/workout/workout_share_card.dart';
 import 'package:mayos_mobile/src/providers.dart';
 
@@ -521,6 +522,59 @@ void main() {
         },
       ]);
       expect(find.byKey(const Key('photo_proposal_save')), findsNothing);
+    });
+
+    Map<String, dynamic> eggsCard() => <String, dynamic>{
+          'id': 'p-eggs',
+          'kind': 'food',
+          'items': <dynamic>[
+            <String, dynamic>{
+              'name': 'Boiled egg', 'grams': 100, 'energy_kcal': 143,
+              'protein_g': 12.4, 'carbohydrate_g': 1, 'fat_g': 10,
+            },
+          ],
+        };
+
+    testWidgets('a typed short yes saves an unedited food card (#1053)',
+        (tester) async {
+      final FakeMayosApi fake = _fakePlayer('card-typed-yes')
+        ..chatPhotoProposals = <Map<String, dynamic>>[eggsCard()];
+      await sendForCards(tester, fake);
+      fake.chatPhotoProposals = <Map<String, dynamic>>[];
+
+      await tester.enterText(find.byKey(const Key('chat_composer')), 'تمام سجله');
+      await tester.tap(find.byKey(const Key('chat_send')));
+      await _pumpUntilFound(tester, find.byKey(const Key('photo_proposal_saved')));
+
+      expect(fake.chatFoodItemRequests, hasLength(1));
+      expect((fake.chatFoodItemRequests.single['items'] as List<dynamic>).single['name'],
+          'Boiled egg');
+    });
+
+    testWidgets('a typed yes does not save an edited food card (#1053)',
+        (tester) async {
+      final FakeMayosApi fake = _fakePlayer('card-typed-yes-edited')
+        ..chatPhotoProposals = <Map<String, dynamic>>[eggsCard()];
+      await sendForCards(tester, fake);
+      fake.chatPhotoProposals = <Map<String, dynamic>>[];
+      await tester.enterText(
+          find.byKey(const Key('photo_proposal_food_0_energy_kcal')), '200');
+
+      await tester.enterText(find.byKey(const Key('chat_composer')), 'i confirm');
+      await tester.tap(find.byKey(const Key('chat_send')));
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(fake.chatFoodItemRequests, isEmpty);
+      expect(find.byKey(const Key('photo_proposal_save')), findsOneWidget);
+    });
+
+    test('short confirmations are recognised; questions are not (#1053)', () {
+      for (final String text in <String>['yes', 'i confirm', 'تمام سجله', 'ايوه', 'log it', 'save it', 'tamam']) {
+        expect(isFoodCardConfirmation(text), isTrue, reason: text);
+      }
+      for (final String text in <String>['it', 'yes but make it 3 eggs', 'هو الفول بكام؟', 'i', '']) {
+        expect(isFoodCardConfirmation(text), isFalse, reason: text);
+      }
     });
 
     testWidgets('declining a card saves nothing', (tester) async {

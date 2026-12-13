@@ -73,6 +73,7 @@ class _Loose(BaseModel):
 class FoodItemArg(_Loose):
     name: str = ""
     grams: Num = None
+    count: Num = None
     calories: Num = None
     protein_g: Num = None
     carbs_g: Num = None
@@ -275,17 +276,28 @@ def _match_mayos_food(
     return None, None
 
 
+#: USDA's own "usual amount" label; the list's first portion can be a
+#: "1 cubic inch" sliver of bread (2.8 g, #1053).
+_USDA_DEFAULT_PORTION_LABEL = "quantity not specified"
+
+
 def _usual_portion(food: dict[str, Any]) -> tuple[float, str | None]:
     """Usual portion grams and label for a MAYOS food when the Player gave no grams."""
     portion_grams = _number(food.get("portion_grams"), 0, 5000, low_open=True)
     if portion_grams is not None:
         return portion_grams, _name(food.get("portion_label")) or None
-    for portion in food.get("portions") or ():
-        if not isinstance(portion, dict):
-            continue
-        grams = _number(portion.get("grams"), 0, 5000, low_open=True)
-        if grams is not None:
-            return grams, _name(portion.get("label")) or None
+    portions = [
+        (grams, _name(portion.get("label")) or None)
+        for portion in food.get("portions") or ()
+        if isinstance(portion, dict)
+        and (grams := _number(portion.get("grams"), 0, 5000, low_open=True)) is not None
+    ]
+    for grams, label in portions:
+        if (label or "").casefold() == _USDA_DEFAULT_PORTION_LABEL:
+            # The amount is the usual one, but its label says nothing to a Player.
+            return grams, None
+    if portions:
+        return portions[0]
     return DEFAULT_LIBRARY_PORTION_GRAMS, None
 
 
@@ -295,6 +307,7 @@ def _library_food_item(
     stated_grams: float | None,
     fallback_name: str,
     language: str,
+    count: float | None = None,
 ) -> dict[str, Any] | None:
     nutrients = food.get("nutrients") or {}
     kcal_100 = _number(nutrients.get("energy_kcal"), 0, 10000)
@@ -304,6 +317,11 @@ def _library_food_item(
         grams, portion_label = stated_grams, None
     else:
         grams, portion_label = _usual_portion(food)
+        if count is not None:
+            # "2 eggs" is two usual portions (#1053).
+            grams = round(grams * count, 2)
+            if portion_label:
+                portion_label = f"{count:g} × {portion_label}"
     per_100 = {
         "energy_kcal": kcal_100,
         "protein_g": _number(nutrients.get("protein_g"), 0, 1000),
@@ -350,9 +368,10 @@ def normalize_food(
         if not name:
             continue
         stated_grams = _number(item.grams, 0, 5000, low_open=True)
+        count = _number(item.count, 0, 50, low_open=True)
         matched, source = _match_mayos_food(name, store, ledger)
         if matched is not None and source is not None:
-            resolved = _library_food_item(matched, source, stated_grams, name, language)
+            resolved = _library_food_item(matched, source, stated_grams, name, language, count)
             if resolved is not None:
                 items.append(resolved)
                 continue
@@ -457,6 +476,7 @@ _TOOLS: tuple[tuple[str, str, type[BaseModel]], ...] = (
      "Show food items on a confirm/edit card before they are added to today's Food log. "
      "Saves nothing until the Player taps Save. Pass each item's name and grams if stated "
      "(omit grams when the Player gave none so MAYOS uses the usual portion). "
+     "Pass count for pieces the Player named without grams (\"2 eggs\" -> name egg, count 2). "
      "MAYOS fills macros from the Food library when the food is found; also provide estimated "
      "calories, protein_g, carbs_g, fat_g as fallback for foods not in the library. "
      "Set eaten_again only when the Player says they ate the same food again.",
@@ -514,6 +534,59 @@ def _recently_logged_items(ledger: Any, proposal: dict[str, Any]) -> list[str] |
             return None
         names.append(str(item.get("name")))
     return names or None
+
+
+#: A typed "yes" under a food card: the app saved the card just before sending (#1053).
+FOOD_CARD_CONFIRMATION_WORDS = frozenset({
+    "yes", "yeah", "yep", "yup", "ok", "okay", "sure", "confirm", "confirmed", "i", "save",
+    "it", "log", "done", "please", "pls", "aywa", "aiwa", "ah", "tamam", "tmam", "mashy",
+    "mashi", "sagelo", "sagel", "ايوه", "ايوة", "أيوه", "أيوة", "اه", "آه", "تمام", "ماشي",
+    "اكيد", "أكيد", "اوكي", "أوكي", "سجل", "سجله", "سجلها", "احفظ", "احفظه", "احفظها", "اكد",
+    "أكد", "موافق",
+})
+_FILLER_ONLY = frozenset({"i", "it", "please", "pls"})
+#: How recent the card save behind a typed "yes" is.
+CARD_SAVE_WINDOW = timedelta(seconds=90)
+
+
+def is_food_card_confirmation(text: str) -> bool:
+    words = re.sub(r"[^\w\s]", " ", (text or "").casefold()).split()
+    return (
+        0 < len(words) <= 4
+        and all(word in FOOD_CARD_CONFIRMATION_WORDS for word in words)
+        and not all(word in _FILLER_ONLY for word in words)
+    )
+
+
+def just_saved_food_reply(ledger: Any, query: str, language: str) -> str | None:
+    """The code-made reply after a typed "yes" saved a food card (#1053).
+
+    None when nothing was saved from chat in the last moments, so the turn
+    routes as usual (an edited card is not saved by a typed "yes").
+    """
+    lister = getattr(ledger, "list_food_log_entries_created_since", None)
+    if not callable(lister) or not is_food_card_confirmation(query):
+        return None
+    since = (datetime.now(UTC) - CARD_SAVE_WINDOW).isoformat()
+    try:
+        entries = [
+            entry for entry in lister(since) or []
+            # Chat saves are named Quick adds; a food logged in the Nutrition tab is not.
+            if entry.get("kind") == "quick_add"
+            and str(entry.get("name") or "").strip() not in ("", "quick_add", "Quick add")
+        ]
+    except Exception:
+        return None
+    if not entries:
+        return None
+    names = "، ".join if language == "ar" else ", ".join
+    listed = names(str(entry["name"]) for entry in entries)
+    kcal = round(sum(
+        _number((entry.get("nutrients") or {}).get("energy_kcal"), 0, 100000) or 0 for entry in entries
+    ))
+    if language == "ar":
+        return f"اتسجّل ✓ {listed} في سجل أكل النهارده (≈ {kcal} kcal)."
+    return f"Saved ✓ {listed} {'is' if len(entries) == 1 else 'are'} in today's Food log (≈ {kcal} kcal)."
 
 
 def _already_logged_result(names: list[str]) -> str:
