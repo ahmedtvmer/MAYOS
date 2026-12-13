@@ -104,7 +104,7 @@ from agent.player_tools import (
     cap_tool_results_for_prompt,
     run_player_tool_calls,
 )
-from agent.context_router import RoutedContext, route_player_context
+from agent.context_router import RoutedContext, is_add_food_to_plan_question, route_player_context
 from agent.photo_proposals import build_photo_proposal_tools
 from agent.swap_question import match_swap_answer
 from agent.telemetry_reconciler import (
@@ -821,9 +821,22 @@ RE_ACTION_HINT = re.compile(
     re.IGNORECASE,
 )
 RE_INQUISITIVE_PREFIX = re.compile(
-    r"^(?:should\s+i|can\s+(?:you|i)|could\s+(?:you|i)|would\s+it|what\s+if|why\s+(?:is|does|did)|is\s+it|how\s+(?:does|do|can|should)|explain|thoughts\s+on)\b",
+    r"^(?:(?:should|shld|shd|shoud)\s+i|can\s+(?:you|i)|could\s+(?:you|i)|would\s+it|what\s+if|why\s+(?:is|does|did)|is\s+it|how\s+(?:does|do|can|should)|explain|thoughts\s+on)\b",
     re.IGNORECASE,
 )
+_RE_ENGLISH_ADVICE_QUESTION = re.compile(
+    r"^\s*(?:(?:should|shld|shd|shoud|shud)\s+i\b"
+    r"|(?:do|would)\s+you\s+(?:recommend|advise|suggest)\b"
+    r"|is\s+it\s+(?:a\s+good\s+idea|good|ok|okay|fine|worth)\s+to\b)",
+    re.IGNORECASE,
+)
+
+
+def _is_advice_question_clause(clause: str) -> bool:
+    """True for advice/permission questions that must stay on coaching_qa, not program_edit (#1012)."""
+    if _RE_ENGLISH_ADVICE_QUESTION.search(clause):
+        return True
+    return bool(ARABIC_SCRIPT_RE.search(clause) and _arabic_program_change_is_blocked(clause))
 RE_CLAUSE_SPLIT = re.compile(
     r"(?:[;؛\n]+|(?:\.|\?|\!)\s+|\s+(?:and\s+also|and\s+then|also|plus|then)\s+|\s+and\s+(?=(?:swap|replace|substitute|switch|change|how|what|why|is|can|could|should|rebuild|new\s+split|search|find|behind[\s-]the[\s-]neck|upright[\s-]rows?)\b))",
     re.IGNORECASE,
@@ -1619,6 +1632,7 @@ def _classify_single_clause(
 
     if (
         (RE_PROGRAM_DAY_EDIT.search(c) or RE_ARABIC_PROGRAM_DAY_EDIT.search(c))
+        and not _is_advice_question_clause(clause)
         and not _authorized_action(c, "program_mutation")
     ):
         return {"intent": "program_edit", "intent_metadata": {"raw_query": c}, "query": c}
@@ -3507,6 +3521,10 @@ def _classify_arabic_intent(
     if _is_food_log_query(query):
         return {"intent": "coaching_qa", "intent_metadata": {}}
     ledger, store = _graph_context(config)
+    if is_add_food_to_plan_question(
+        query, ledger=ledger, store=store, previous_messages=previous_messages
+    ):
+        return {"intent": "coaching_qa", "intent_metadata": {}}
     program = ledger.get_active_program() if ledger is not None else None
     explicit_swap = _classify_explicit_latin_named_arabic_swap(query, program, store)
     if explicit_swap is not None:
@@ -6686,6 +6704,7 @@ def _apply_program_authority_gate(
         # guards; the sub-intent handlers refuse under a Coach themselves.
         gated = False
     query = _get_message_text(state["messages"][-1]) if state.get("messages") else ""
+    ledger, store = _graph_context(config)
     if not gated and not (
         intent == "coaching_qa"
         # A deliberately marked advice request (#738: "swap X for an
@@ -6693,6 +6712,16 @@ def _apply_program_authority_gate(
         and not (route.get("intent_metadata") or {}).get("advice_request")
         and not (route.get("intent_metadata") or {}).get("food_log_request")
         and _is_program_change_request(query)
+        # An add-a-FOOD question naming the program is Nutrition advice (#1012):
+        # the model answers it with the Nutrition context, so the fixed
+        # change-help reply must not swallow it. Exercise, muscle and other
+        # training wordings stay change requests (`_has_training_reference`).
+        and not is_add_food_to_plan_question(
+            query,
+            ledger=ledger,
+            store=store,
+            previous_messages=list(state.get("messages") or [])[:-1],
+        )
     ):
         return route
     if _program_authority(state, config) == "coach":

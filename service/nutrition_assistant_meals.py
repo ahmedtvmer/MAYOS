@@ -1,6 +1,59 @@
 """Minimal saved-meal facts and bounded pages for Player inference."""
 
+import csv
+from functools import lru_cache
 import json
+
+from core import meal_limits
+from database.food_library.builder import CURATION_PATH
+
+
+@lru_cache(maxsize=1)
+def _curation_food_names():
+    """Curated English/Arabic names by food id, for unseeded or synthetic catalogs."""
+    if not CURATION_PATH.is_file():
+        return {}
+    names = {}
+    with CURATION_PATH.open(newline="", encoding="utf-8-sig") as stream:
+        for row in csv.DictReader(stream):
+            food_id = (row.get("id") or "").strip()
+            name = (row.get("display_name") or "").strip()
+            if not food_id or not name:
+                continue
+            arabic_name = (row.get("arabic_name") or "").strip() or None
+            names[food_id] = {"name": name, "arabic_name": arabic_name}
+    return names
+
+
+def limited_food_names(ledger):
+    """Catalog names (falling back to curated CSV) for every id in ``core.meal_limits``."""
+    target_ids = sorted(meal_limits.ORGAN_MEAT_IDS | meal_limits.LIVER_IDS)
+    if not target_ids:
+        return {}
+    foods = {}
+    lookup = getattr(ledger, "food_names_by_ids", None)
+    if callable(lookup):
+        try:
+            found = lookup(target_ids)
+        except Exception:  # noqa: BLE001 - closed/mocked ledger falls back to curation CSV
+            found = None
+        if isinstance(found, dict):
+            foods.update(found)
+    curation = _curation_food_names()
+    for food_id in target_ids:
+        if food_id not in foods and food_id in curation:
+            foods[food_id] = curation[food_id]
+    return foods
+
+
+def plan_food_limits_context(ledger):
+    """Structured plan food limits for Nutrition tool results (#1012)."""
+    return meal_limits.plan_food_limits(limited_food_names(ledger))
+
+
+def plan_food_limits_card_line(ledger):
+    """Single-line plan food limits for the Player card (#1012)."""
+    return meal_limits.render_plan_food_limits_line(limited_food_names(ledger))
 
 
 def _food_summary(food):

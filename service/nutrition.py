@@ -22,7 +22,7 @@ from database.ledger.nutrition_meals import (
     resolve_variant,
 )
 from service import nutrition_pace_check
-from service.nutrition_assistant_meals import meal_context
+from service.nutrition_assistant_meals import meal_context, plan_food_limits_context
 
 
 SCREENING_KEYS = (
@@ -631,6 +631,7 @@ def assistant_projection(ledger: Any, today: date) -> dict[str, Any]:
         "adherence": _adherence_counts(adherence),
         "cardio_burned_kcal": nutrition_state.get("cardio_burned_kcal", 0),
         "cardio_adjustment_kcal": nutrition_state.get("cardio_adjustment_kcal", 0),
+        "food_limits": plan_food_limits_context(ledger),
         **meal_context(nutrition_state),
         **recorded,
     }

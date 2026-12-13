@@ -1383,7 +1383,8 @@ PLAYER_READ_TOOL_REGISTRY: tuple[PlayerReadTool, ...] = (
             "or claim allergy safety without restriction data. "
             "Read-only: explain meals and suggest which food to swap; never change the Nutrition plan "
             "or claim a swap was made. Direct swaps to the food's swap action in Nutrition; "
-            "Coach-authored plans need a Food swap request. Direct target changes to Nutrition."
+            "Coach-authored plans need a Food swap request. Direct target changes to Nutrition. "
+            "food_limits lists foods with automatic plan limits."
         ),
         args_schema=PlayerNutritionArgs,
         reader=lambda ledger: _read_player_nutrition(ledger, PlayerNutritionArgs()),
