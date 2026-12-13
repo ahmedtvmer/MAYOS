@@ -1,10 +1,13 @@
-"""Confirm-before-save proposals from chat photos (#901 §3).
+"""Confirm-before-save proposals from chat (#901 §3, #1010).
 
-On a turn with photos the player model gets four ``propose_*`` tools. A call
-saves nothing: it records a proposal that rides this turn's done frame, and
-the app shows it as a card the Player can edit, confirm or decline. Only a
-confirm writes, through the same endpoints the Food log, the workout logger
-and the body composition view use.
+``propose_food_log`` is available on every Player chat turn so text food
+requests, follow-ups after a photo and food photos all show the same
+confirm/edit card, using MAYOS Food library / Personal food data first.
+On a photo turn the player model also gets the three photo-only ``propose_*``
+tools (sets, cardio, body composition). A call saves nothing: it records a
+proposal that rides this turn's done frame, and the app shows it as a card the
+Player can edit, confirm or decline. Only a confirm writes, through the same
+endpoints the Food log, the workout logger and the body composition view use.
 
 The tool names and arguments match ``tests/eval/run_image_evaluation.py``
 ``TOOLS``, the shape the image evaluation measured; the values are normalized
@@ -19,17 +22,24 @@ import math
 import re
 import uuid
 from datetime import date
+from difflib import SequenceMatcher
 from typing import Any
 
 from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent.player_tools import PlayerReadTool
+from core.food_search import food_match_rank, normalize_food_query
 
 MAX_PROPOSAL_FOOD_ITEMS = 20
 MAX_PROPOSAL_EXERCISES = 10
 MAX_PROPOSAL_SETS_PER_EXERCISE = 20
 MAX_PROPOSAL_NAME_CHARS = 120
+DEFAULT_LIBRARY_PORTION_GRAMS = 100.0
+_FOOD_FUZZY_THRESHOLD = 0.82
+_ARABIC_CHAR_RE = re.compile(r"[\u0600-\u06ff]")
+_LEADING_EN_ARTICLE_RE = re.compile(r"^(?:a|an|the)\s+", re.IGNORECASE)
+_ARABIC_DEFINITE_WORD_RE = re.compile(r"(?<![\u0600-\u06ff])ال(?=[\u0600-\u06ff]{2,})")
 
 CARDIO_MACHINES = ("treadmill", "stairmaster", "bike", "elliptical", "rower", "outdoor_walk_run", "other")
 
@@ -138,20 +148,221 @@ def _name(value: Any) -> str:
     return " ".join(str(value or "").split())[:MAX_PROPOSAL_NAME_CHARS]
 
 
-def normalize_food(args: ProposeFoodLogArgs) -> dict[str, Any] | None:
+def _strip_food_articles(name: str) -> str:
+    """Drop leading EN/AR articles («الكشري» -> «كشري», "the koshary" -> "koshary")."""
+    stripped = _LEADING_EN_ARTICLE_RE.sub("", name.strip())
+    return _ARABIC_DEFINITE_WORD_RE.sub("", stripped).strip()
+
+
+def _candidate_food_queries(name: str) -> tuple[str, ...]:
+    raw = name.strip()
+    stripped = _strip_food_articles(raw)
+    return tuple(dict.fromkeys(query for query in (raw, stripped) if query))
+
+
+def _personal_food_match(ledger: Any, queries: tuple[str, ...]) -> dict[str, Any] | None:
+    lister = getattr(ledger, "list_personal_foods", None)
+    if not callable(lister):
+        return None
+    try:
+        foods = lister() or []
+    except Exception:
+        return None
+    for candidate in queries:
+        normalized = normalize_food_query(candidate)
+        if len(normalized) < 2:
+            continue
+        ranked = []
+        for food in foods:
+            food_name = normalize_food_query(food.get("name"))
+            rank = food_match_rank((food_name,), (), normalized)
+            if rank == 0 or (rank == 1 and len(normalized) >= 3):
+                ranked.append((rank, len(food_name), str(food.get("id") or ""), food))
+        if ranked:
+            return min(ranked, key=lambda row: row[:3])[-1]
+    return None
+
+
+def _library_food_sort_key(food: dict[str, Any], normalized_query: str) -> tuple[Any, ...]:
+    names = [normalize_food_query(food.get("name"))]
+    if food.get("arabic_name"):
+        names.append(normalize_food_query(food.get("arabic_name")))
+    aliases = [
+        normalize_food_query(alias)
+        for alias in (*(food.get("aliases_en") or ()), *(food.get("aliases_ar") or ()))
+        if alias
+    ]
+    rank = food_match_rank(names, aliases, normalized_query)
+    exact_match = rank == 0 or normalized_query in aliases
+    return (
+        0 if exact_match else 1,
+        not bool(food.get("staple_roles")),
+        not bool(food.get("reviewed")),
+        rank if rank is not None else 9,
+        len(str(food.get("name") or "")),
+        str(food.get("id") or ""),
+    )
+
+
+def _fuzzy_library_food_match(store: Any, queries: tuple[str, ...]) -> dict[str, Any] | None:
+    """Strict typo fallback against reviewed Food library entries («koshry», «كوشري»)."""
+    index_getter = getattr(store, "_get_food_search_index", None)
+    food_getter = getattr(store, "get_food_library_food", None)
+    if not callable(index_getter) or not callable(food_getter):
+        return None
+    try:
+        _revision, index = index_getter()
+    except Exception:
+        return None
+    best: tuple[float, int, int, str] | None = None
+    for candidate in queries:
+        normalized = normalize_food_query(candidate)
+        if len(normalized) < 4:
+            continue
+        query_arabic = bool(_ARABIC_CHAR_RE.search(normalized))
+        for food_id, indexed in index.items():
+            if not indexed.reviewed:
+                continue
+            for term in (*indexed.names, *indexed.aliases):
+                if len(term) < 4 or bool(_ARABIC_CHAR_RE.search(term)) != query_arabic:
+                    continue
+                if abs(len(normalized) - len(term)) > 2:
+                    continue
+                ratio = SequenceMatcher(None, normalized, term).ratio()
+                if ratio < _FOOD_FUZZY_THRESHOLD:
+                    continue
+                score = (ratio, 1 if indexed.staple else 0, -len(term), str(food_id))
+                if best is None or score > best:
+                    best = score
+    if best is None:
+        return None
+    try:
+        return food_getter(best[-1])
+    except Exception:
+        return None
+
+
+def _match_mayos_food(
+    name: str, store: Any, ledger: Any
+) -> tuple[dict[str, Any], str] | tuple[None, None]:
+    queries = _candidate_food_queries(name)
+    if not queries:
+        return None, None
+    personal = _personal_food_match(ledger, queries)
+    if personal is not None:
+        return personal, "personal"
+    searcher = getattr(store, "search_food_library", None)
+    if not callable(searcher):
+        return None, None
+    for candidate in queries:
+        normalized = normalize_food_query(candidate)
+        if len(normalized) < 2:
+            continue
+        try:
+            matches = searcher(candidate, limit=10) or []
+        except Exception:
+            return None, None
+        if matches:
+            best = min(matches, key=lambda food: _library_food_sort_key(food, normalized))
+            return best, "library"
+    fuzzy = _fuzzy_library_food_match(store, queries)
+    if fuzzy is not None:
+        return fuzzy, "library"
+    return None, None
+
+
+def _usual_portion(food: dict[str, Any]) -> tuple[float, str | None]:
+    """Usual portion grams and label for a MAYOS food when the Player gave no grams."""
+    portion_grams = _number(food.get("portion_grams"), 0, 5000, low_open=True)
+    if portion_grams is not None:
+        return portion_grams, _name(food.get("portion_label")) or None
+    for portion in food.get("portions") or ():
+        if not isinstance(portion, dict):
+            continue
+        grams = _number(portion.get("grams"), 0, 5000, low_open=True)
+        if grams is not None:
+            return grams, _name(portion.get("label")) or None
+    return DEFAULT_LIBRARY_PORTION_GRAMS, None
+
+
+def _library_food_item(
+    food: dict[str, Any],
+    source: str,
+    stated_grams: float | None,
+    fallback_name: str,
+    language: str,
+) -> dict[str, Any] | None:
+    nutrients = food.get("nutrients") or {}
+    kcal_100 = _number(nutrients.get("energy_kcal"), 0, 10000)
+    if kcal_100 is None:
+        return None
+    if stated_grams is not None:
+        grams, portion_label = stated_grams, None
+    else:
+        grams, portion_label = _usual_portion(food)
+    per_100 = {
+        "energy_kcal": kcal_100,
+        "protein_g": _number(nutrients.get("protein_g"), 0, 1000),
+        "carbohydrate_g": _number(nutrients.get("carbohydrate_g"), 0, 1000),
+        "fat_g": _number(nutrients.get("fat_g"), 0, 1000),
+    }
+
+    def scaled(value: float | None) -> float | None:
+        return None if value is None else round(value * grams / 100.0, 2)
+
+    display_name = (
+        _name(food.get("arabic_name"))
+        if language == "ar"
+        and food.get("arabic_name")
+        and _ARABIC_CHAR_RE.search(fallback_name)
+        else _name(food.get("name"))
+    ) or fallback_name
+    item: dict[str, Any] = {
+        "name": display_name,
+        "grams": grams,
+        "energy_kcal": scaled(per_100["energy_kcal"]),
+        "protein_g": scaled(per_100["protein_g"]),
+        "carbohydrate_g": scaled(per_100["carbohydrate_g"]),
+        "fat_g": scaled(per_100["fat_g"]),
+        "source": source,
+        "food_id": str(food["id"]),
+        "nutrients_per_100g": per_100,
+    }
+    if portion_label:
+        item["portion_label"] = portion_label
+    return item
+
+
+def normalize_food(
+    args: ProposeFoodLogArgs,
+    store: Any = None,
+    ledger: Any = None,
+    *,
+    language: str = "en",
+) -> dict[str, Any] | None:
     items = []
     for item in args.items[:MAX_PROPOSAL_FOOD_ITEMS]:
         name = _name(item.name)
+        if not name:
+            continue
+        stated_grams = _number(item.grams, 0, 5000, low_open=True)
+        matched, source = _match_mayos_food(name, store, ledger)
+        if matched is not None and source is not None:
+            resolved = _library_food_item(matched, source, stated_grams, name, language)
+            if resolved is not None:
+                items.append(resolved)
+                continue
         calories = _number(item.calories, 0, 10000)
-        if not name or calories is None:
+        if calories is None:
             continue
         items.append({
             "name": name,
-            "grams": _number(item.grams, 0, 5000, low_open=True),
+            "grams": stated_grams,
             "energy_kcal": calories,
             "protein_g": _number(item.protein_g, 0, 1000),
             "carbohydrate_g": _number(item.carbs_g, 0, 1000),
             "fat_g": _number(item.fat_g, 0, 1000),
+            "source": "estimate",
         })
     return {"kind": "food", "items": items} if items else None
 
@@ -239,8 +450,11 @@ def normalize_body_composition(args: ProposeBodyCompositionArgs) -> dict[str, An
 
 _TOOLS: tuple[tuple[str, str, type[BaseModel]], ...] = (
     ("propose_food_log",
-     "Show food items to the Player to confirm before they are added to today's food log. "
-     "Each item: name, grams eaten, calories, protein_g, carbs_g, fat_g for the amount eaten.",
+     "Show food items on a confirm/edit card before they are added to today's Food log. "
+     "Saves nothing until the Player taps Save. Pass each item's name and grams if stated "
+     "(omit grams when the Player gave none so MAYOS uses the usual portion). "
+     "MAYOS fills macros from the Food library when the food is found; also provide estimated "
+     "calories, protein_g, carbs_g, fat_g as fallback for foods not in the library.",
      ProposeFoodLogArgs),
     ("propose_set_log",
      "Show performed sets to the Player to confirm before they are logged. "
@@ -258,20 +472,53 @@ _TOOLS: tuple[tuple[str, str, type[BaseModel]], ...] = (
 )
 
 PROPOSAL_TOOL_NAMES = frozenset(name for name, _description, _schema in _TOOLS)
+PHOTO_ONLY_PROPOSAL_TOOL_NAMES = PROPOSAL_TOOL_NAMES - {"propose_food_log"}
+
+
+def _food_tool_result(proposal: dict[str, Any]) -> str:
+    """Return resolved card values to the model so its reply matches MAYOS data."""
+    summary = [
+        {
+            key: item[key]
+            for key in (
+                "name", "grams", "portion_label", "energy_kcal",
+                "protein_g", "carbohydrate_g", "fat_g", "source",
+            )
+            if key in item and item[key] is not None
+        }
+        for item in proposal["items"]
+    ]
+    return json.dumps(
+        {
+            "status": "shown_to_player",
+            "items": summary,
+            "note": "The Player sees these values on a card to edit and confirm. Nothing is saved yet.",
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
 
 
 def build_photo_proposal_tools(
-    proposals: list[dict[str, Any]], store: Any
+    proposals: list[dict[str, Any]],
+    store: Any,
+    *,
+    ledger: Any = None,
+    language: str = "en",
+    include_photo_only: bool = True,
 ) -> tuple[list[StructuredTool], dict[str, PlayerReadTool]]:
-    """This photo turn's propose_* tools; each call appends to ``proposals``.
+    """This turn's propose_* tools; each call appends to ``proposals``.
 
-    One proposal per kind per turn: a later call of the same kind replaces the
-    earlier one, so the Player never sees two cards for the same thing.
+    ``propose_food_log`` is always included (#1010); the photo-only tools
+    (sets, cardio, body composition) are included when ``include_photo_only``
+    is True. One proposal per kind per turn: a later call of the same kind
+    replaces the earlier one, so the Player never sees two cards for the same
+    thing.
     """
 
     def record(kind_tool: str, args: BaseModel) -> str:
         if kind_tool == "propose_food_log":
-            proposal = normalize_food(args)
+            proposal = normalize_food(args, store, ledger, language=language)
         elif kind_tool == "propose_set_log":
             proposal = normalize_sets(args, store)
         elif kind_tool == "propose_cardio_log":
@@ -286,11 +533,16 @@ def build_photo_proposal_tools(
         proposal = {"id": str(uuid.uuid4()), **proposal}
         proposals[:] = [item for item in proposals if item["kind"] != proposal["kind"]]
         proposals.append(proposal)
+        if kind_tool == "propose_food_log":
+            return _food_tool_result(proposal)
         return TOOL_RESULT
 
     tools: list[StructuredTool] = []
     definitions: dict[str, PlayerReadTool] = {}
-    for name, description, schema in _TOOLS:
+    selected = _TOOLS if include_photo_only else tuple(
+        entry for entry in _TOOLS if entry[0] == "propose_food_log"
+    )
+    for name, description, schema in selected:
         def run(_name: str = name, _schema: type[BaseModel] = schema, **kwargs: Any) -> str:
             return record(_name, _schema(**kwargs))
 

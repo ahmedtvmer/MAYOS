@@ -942,6 +942,7 @@ class AssistantState(TypedDict):
     request_suggestion: dict[str, Any] | None
     pipeline_error: str | None
     nutrition_updated: NotRequired[bool]
+    photo_proposals: NotRequired[list[dict[str, Any]]]
 
 
 def _match_substitution_source(days: list[Any], source_name: str) -> tuple[Any, Any, float]:
@@ -1288,6 +1289,129 @@ def _is_food_log_query(query: str) -> bool:
     return bool(RE_FOOD_LOG_QUERY.search(RE_ARABIC_DIACRITICS.sub("", query)))
 
 
+_RE_NON_FOOD_LOG_CONTEXT = re.compile(
+    r"\b(?:workout|session|sets?|reps?|rir|rpe|exercise|program|routine|split|"
+    r"squat|bench|deadlift|pulldown|press|curl|row|lunge|cardio|treadmill|bike|"
+    r"elliptical|rower|stairmaster|inbody|body\s+fat|my\s+weight|bodyweight|"
+    r"kgs?|lbs?|km|miles?|mins?|minutes?|preference|goal|tamrin|tamrina|tamaren|"
+    r"bernamg|bernameg|setat|3adat|kilo|wazn|wazny|wazni)\b|"
+    r"(?<![\u0600-\u06ff])(?:ال)?(?:تمرين|تمرينه|تمارين|حصه|حصت|جلسه|جلست|سيت|سيتات|"
+    r"مجموعه|مجموعات|مجموعت|عدات|تكرار|تكرارات|برنامج|روتين|تقسيمه|تقسيمت|بنش|سكوات|"
+    r"قرفصاء|ديدليفت|كارديو|مشايه|مشايت|عجله|عجلت|كيلو|كجم|دقيقه|دقايق|دقيقت|وزن|تفضيل|هدف|"
+    r"يوم\s+(?:الرجل|الصدر|الظهر|الضهر|الكتف|الدراع|العلوي|السفلي))"
+    r"(?:ها|نا|هم|ي|ك|ه)?(?![\u0600-\u06ff])",
+    re.IGNORECASE,
+)
+_RE_FOOD_GRAMS = re.compile(
+    r"\d+(?:[.,]\d+)?\s*(?:جم|جرام|غرام|ج(?![\u0600-\u06ff])|(?:grams?|gms?|g)\b)",
+    re.IGNORECASE,
+)
+_RE_ARABIC_FOOD_LOG_FOLLOWUP = re.compile(
+    r"^(?:(?:تمام|ماشي|طيب|اوك|اوكي|لو\s+سمحت|من\s+فضلك|ممكن|ينفع|"
+    r"عايز|عاوز|عايزه|عاوزه|محتاج|محتاجه)\s+)*"
+    r"(?:[ات]?سجل|سجلي|سجللي|[ات]?ضيف|ضيفلي)(?:ه|ها|هم|هولي|هالي|لي)?"
+    r"(?:\s+(?:انت|انتا|ده|دي|دول|دلوقتي|في\s+السجل|في\s+سجل\s+(?:الاكل|الطعام)|"
+    r"للاكل|للطعام|فطار|فطور|غدا|غداء|عشا|عشاء|سناك))*\s*[.!؟?]*$"
+)
+_RE_ARABIC_FOOD_LOG_VERB = re.compile(
+    r"(?<![\u0600-\u06ff])(?:[ات]?سجل|سجلي|سجللي|[ات]?ضيف|ضيفلي|[ات]?حط|حطلي|"
+    r"[ات]?كتب|اكتبلي)(?:ه|ها|هم|هولي|هالي|لي)?(?![\u0600-\u06ff])"
+)
+_RE_ARABIC_FOOD_LOG_COMMAND = re.compile(
+    r"^(?:(?:تمام|ماشي|طيب|اوك|اوكي|لو\s+سمحت|من\s+فضلك|ممكن|ينفع|"
+    r"عايز|عاوز|عايزه|عاوزه|محتاج|محتاجه)\s+)*"
+    r"(?:[ات]?سجل|سجلي|سجللي)(?:لي|ه|ها|هم|هولي|هالي)?\s+\S"
+)
+_RE_ARABIC_FOOD_RECALL_QUESTION = re.compile(
+    r"(?<![\u0600-\u06ff])(?:كام|كم|ايه|امتي|فين|هل|ليه)(?![\u0600-\u06ff])"
+)
+_RE_EN_FOOD_LOG_FOLLOWUP = re.compile(
+    r"^(?:(?:please|can\s+you|could\s+you|just|go\s+ahead\s+and)\s+)*"
+    r"(?:log|lg|lgo|record|track|save|add)\s+"
+    r"(?:it|this|that|them|the\s+(?:food|meal|dish))"
+    r"(?:\s+(?:for\s+me|please|now|to\s+(?:my\s+)?(?:food\s+)?log|"
+    r"for\s+(?:breakfast|lunch|dinner|snack)))*\s*[.!?]*$",
+    re.IGNORECASE,
+)
+_RE_EN_FOOD_LOG_GRAMS_VERB = re.compile(
+    r"\b(?:log|lg|lgo|add|record|track|save|put)\b",
+    re.IGNORECASE,
+)
+_RE_EN_FOOD_LOG_COMMAND = re.compile(
+    r"^(?:(?:please|can\s+you|could\s+you|i\s+(?:want|wanna|need)\s+to|i'?d\s+like\s+to)\s+)*"
+    r"(?:log|lg|lgo|track)\s+"
+    r"(?!my\s+(?:weight|workout|sets?|reps?|session|cardio|progress|program|body)\b)\S",
+    re.IGNORECASE,
+)
+_FRANCO_LOG_VERBS = (
+    r"(?:[at]?sagel|[at]?saggel|[at]?sajel|[at]?sajjel|tesagel|tsagel|sgl|"
+    r"sagelo|sageloh|sagleh|saglha|sagelha|sagelhom|sagelli|sageli|sagelholy|sagelholi|"
+    r"asagelo|asagelha|tsagelo|tesagelo|"
+    r"def|deef|defo|defoh|defha|adif|adeef|"
+    r"7ot|7oto|7otoh|7otha|7otly|7otli|7otoly|a7ot|t7ot|alog)"
+)
+_FRANCO_LOG_LEAD_IN = (
+    r"(?:(?:ana|3ayez|3ayz|3awz|3ayza|3awza|me7tag|m7tag|momken|mmkn|yenfa3|ynfa3|"
+    r"law\s+sama7t|tamam|mashy|mashi|ya\s+(?:basha|m3lm|me3alem|3am|kbeer|sa7by)|yasta)\s+)*"
+)
+_RE_FRANCO_FOOD_LOG_FOLLOWUP = re.compile(
+    rf"^{_FRANCO_LOG_LEAD_IN}"
+    r"(?:sagelo|sageloh|sagleh|saglha|sagelha|sagelhom|sagelholy|sagelholi|"
+    r"asagelo|asagelha|tsagelo|tesagelo|defo|defoh|defha|7oto|7otoh|7otha|7otoly|"
+    r"(?:[at]?sagel|[at]?saggel|[at]?sajel|tesagel|tsagel|sgl|7ot|def|alog)\s+(?:da|di|dah|deh|dol|it|this|that))"
+    r"(?:\s+(?:enta|inta|ya\s+(?:basha|m3lm|3am)|yasta|delwa2ty|dlw2ty|fel\s+(?:log|akl)|f\s+el\s+log))*\s*[.!?]*$",
+    re.IGNORECASE,
+)
+_RE_FRANCO_FOOD_LOG_GRAMS_VERB = re.compile(
+    rf"\b(?:{_FRANCO_LOG_VERBS}|log|lg|lgo)\b",
+    re.IGNORECASE,
+)
+_RE_FRANCO_FOOD_LOG_COMMAND = re.compile(
+    rf"^{_FRANCO_LOG_LEAD_IN}"
+    r"(?:[at]?sagel|[at]?saggel|[at]?sajel|[at]?sajjel|tesagel|tsagel|sgl|alog|sagelli|sageli)\s+\S",
+    re.IGNORECASE,
+)
+
+
+def _normalized_food_log_text(query: str) -> str:
+    text = unicodedata.normalize("NFKC", query or "").translate(_WESTERN_DIGITS)
+    return normalize_arabic_text(text).strip()
+
+
+def _is_franco_food_log_request(query: str) -> bool:
+    """Explicit food-logging request in Franco-Arabic (short, typo'd, or with grams) (#1010)."""
+    text = _normalized_food_log_text(query)
+    if not text or ARABIC_SCRIPT_RE.search(text) or _RE_NON_FOOD_LOG_CONTEXT.search(text):
+        return False
+    if _RE_FRANCO_FOOD_LOG_FOLLOWUP.fullmatch(text):
+        return True
+    if _RE_FOOD_GRAMS.search(text) and _RE_FRANCO_FOOD_LOG_GRAMS_VERB.search(text):
+        return True
+    return bool(_RE_FRANCO_FOOD_LOG_COMMAND.match(text))
+
+
+def _is_food_log_request(query: str) -> bool:
+    """Explicit food-logging request in EN, AR or Franco, incl. short follow-ups (#1010)."""
+    text = _normalized_food_log_text(query)
+    if not text or _RE_NON_FOOD_LOG_CONTEXT.search(text):
+        return False
+    if ARABIC_SCRIPT_RE.search(text):
+        if _RE_ARABIC_FOOD_LOG_FOLLOWUP.fullmatch(text):
+            return True
+        if _RE_FOOD_GRAMS.search(text) and _RE_ARABIC_FOOD_LOG_VERB.search(text):
+            return True
+        if _RE_ARABIC_FOOD_LOG_COMMAND.match(text) and not _RE_ARABIC_FOOD_RECALL_QUESTION.search(text):
+            return True
+        return False
+    if _is_franco_food_log_request(query):
+        return True
+    if _RE_EN_FOOD_LOG_FOLLOWUP.fullmatch(text):
+        return True
+    if _RE_FOOD_GRAMS.search(text) and _RE_EN_FOOD_LOG_GRAMS_VERB.search(text):
+        return True
+    return bool(_RE_EN_FOOD_LOG_COMMAND.match(text))
+
+
 def _extract_frequency(text: str) -> int | None:
     freq = extract_frequency_from_text(text)
     if freq is not None:
@@ -1325,7 +1449,7 @@ def _clinical_candidate_metadata(
     routing_context: _SwapRoutingContext | None = None,
 ) -> dict[str, Any] | None:
     if is_franco_arabic(candidate) and (
-        not franco_understanding_enabled()
+        (not franco_understanding_enabled() and not _is_franco_food_log_request(candidate))
         or is_franco_clinical_franco_message(candidate)
         # Mixed English-Franco with a symptom word is always clinical (ADR 083).
         or has_deterministic_clinical_signal(candidate)
@@ -1469,7 +1593,9 @@ def _classify_single_clause(
     if RE_BANNED_MOVEMENT.search(c):
         return {"intent": "banned_movement", "intent_metadata": {"raw_query": c}, "query": c}
 
-    # Food recall shares history phrasing and dates, but needs the Food log tool.
+    # Food recall and food-log commands go to the model (with propose_food_log, #1010).
+    if _is_food_log_request(c):
+        return {"intent": "coaching_qa", "intent_metadata": {"food_log_request": True}, "query": c}
     if _is_food_log_query(c):
         return {"intent": "coaching_qa", "intent_metadata": {}, "query": c}
 
@@ -3486,7 +3612,12 @@ def _clinical_turn_metadata(
     if franco_swap_query is not None:
         franco_clinical_check = is_franco_clinical_franco_message
     franco_clinical = franco_clinical_check(query)
-    if franco_clinical or (franco_detected and franco_swap_query is None and not franco_understanding_enabled()):
+    if franco_clinical or (
+        franco_detected
+        and franco_swap_query is None
+        and not _is_franco_food_log_request(query)
+        and not franco_understanding_enabled()
+    ):
         return {"raw_query": query, "franco": True}
     # With FRANCO_UNDERSTANDING_ENABLED, non-clinical Franco still takes every English check below.
     query_for_clinical_screen = franco_swap_query or query
@@ -4933,6 +5064,13 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
 
     if _is_hands_off_request(query):
         return {"intent": "coaching_qa", "intent_metadata": {}, "active_intents": []}
+
+    if _is_food_log_request(query):
+        return {
+            "intent": "coaching_qa",
+            "intent_metadata": {"food_log_request": True},
+            "active_intents": [],
+        }
 
     if arabic_dominant:
         deterministic = _classify_single_clause(
@@ -6522,8 +6660,9 @@ def _apply_program_authority_gate(
     if not gated and not (
         intent == "coaching_qa"
         # A deliberately marked advice request (#738: "swap X for an
-        # alternative") is advice, not a change request, and keeps the model.
+        # alternative") or food-log request (#1010) is not a program change.
         and not (route.get("intent_metadata") or {}).get("advice_request")
+        and not (route.get("intent_metadata") or {}).get("food_log_request")
         and _is_program_change_request(query)
     ):
         return route
@@ -9027,15 +9166,28 @@ def _invoke_player_tool_loop(
     state: AssistantState,
     config: dict[str, Any] | None,
     payload: list[BaseMessage],
+    *,
+    photo_proposals: list[dict[str, Any]] | None = None,
 ) -> Any:
     """Invokes the same bounded read-tool loop for non-streaming graph callers."""
     ledger, _store = _graph_context(config)
+    language = _tool_reply_language(state)
     tools, definitions = build_player_read_tools(ledger, _store, state.get("player_account_id"))
+    proposals = photo_proposals if photo_proposals is not None else []
+    proposal_tools, proposal_definitions = build_photo_proposal_tools(
+        proposals,
+        _store,
+        ledger=ledger,
+        language=language,
+        include_photo_only=_photo_turn(state),
+    )
+    tools = [*tools, *proposal_tools]
+    definitions = {**definitions, **proposal_definitions}
     bound_model = llm.bind_tools(tools)
     context = RoutedContext(list(payload))
     if (state.get("intent") or "coaching_qa") == "coaching_qa":
         context = route_player_context(payload, ledger, _store, {
-            "tools": tools, "definitions": definitions, "language": _tool_reply_language(state),
+            "tools": tools, "definitions": definitions, "language": language,
         })
     messages = context.messages
     model_fetched_more = False
@@ -9049,7 +9201,7 @@ def _invoke_player_tool_loop(
             _ensure_tool_call_ids(tool_calls)
             response = response.model_copy(update={"tool_calls": tool_calls})
             tool_messages, _telemetry = run_player_tool_calls(
-                tool_calls, tools=tools, definitions=definitions, language=_tool_reply_language(state),
+                tool_calls, tools=tools, definitions=definitions, language=language,
             )
             tool_messages = cap_tool_results_for_prompt([*messages, response], tool_messages)
             messages.extend([response, *tool_messages])
@@ -9147,7 +9299,10 @@ def _pipeline_error_reply(state: AssistantState) -> str:
 def generation_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     try:
         payload = build_prompt_payload(state, config)
-        response, web_results = _invoke_player_tool_loop(state, config, payload)
+        proposals: list[dict[str, Any]] = []
+        response, web_results = _invoke_player_tool_loop(
+            state, config, payload, photo_proposals=proposals
+        )
         content = finalize_coach_output(response.content)
         if off_topic.is_marker(content):
             ledger, store = _graph_context(config)
@@ -9168,7 +9323,14 @@ def generation_node(state: AssistantState, config: dict[str, Any] | None = None)
                 content = web_search_service.unconfirmed_reply_text(language)
             else:
                 content += web_search_service.sources_footer(web_results, language)
-        return {"response_content": content, "program_updated": False, "messages": [AIMessage(content=content)]}
+        result: dict[str, Any] = {
+            "response_content": content,
+            "program_updated": False,
+            "messages": [AIMessage(content=content)],
+        }
+        if proposals:
+            result["photo_proposals"] = proposals
+        return result
     except PromptBudgetError as exc:
         return _response(str(exc))
     except Exception:
@@ -9216,6 +9378,7 @@ def composite_intent_node(state: AssistantState, config: dict[str, Any] | None =
     request_suggestion = None
     program_edit_preview = None
     rebuild_preview = False
+    composite_proposals: list[dict[str, Any]] = []
 
     handler_map = {
         "clinical_intercept": clinical_intercept_node,
@@ -9258,6 +9421,12 @@ def composite_intent_node(state: AssistantState, config: dict[str, Any] | None =
                 program_change = res.get("program_change", program_change)
             if res.get("program_edit_preview") is not None:
                 program_edit_preview = res["program_edit_preview"]
+            if res.get("photo_proposals"):
+                for proposal in res["photo_proposals"]:
+                    composite_proposals[:] = [
+                        item for item in composite_proposals if item.get("kind") != proposal.get("kind")
+                    ]
+                    composite_proposals.append(proposal)
             rebuild_preview = rebuild_preview or bool(res.get("rebuild_preview"))
             if request_suggestion is None:
                 request_suggestion = res.get("request_suggestion")
@@ -9280,6 +9449,8 @@ def composite_intent_node(state: AssistantState, config: dict[str, Any] | None =
         "response_content": combined_response,
         "messages": [AIMessage(content=combined_response)],
     }
+    if composite_proposals:
+        result["photo_proposals"] = composite_proposals
     if program_edit_preview is not None:
         ledger, _store = _graph_context(config)
         if ledger is not None:
@@ -9615,13 +9786,17 @@ def stream_assistant_turn(
         else:
             payload = build_prompt_payload(state, config)
             tools, definitions = build_player_read_tools(ledger, store, state.get("player_account_id"))
-            if _photo_turn(state):
-                # Confirm-before-save cards (#901 §3): a propose_* call saves nothing.
-                proposal_tools, proposal_definitions = build_photo_proposal_tools(
-                    photo_proposals, store
-                )
-                tools = [*tools, *proposal_tools]
-                definitions = {**definitions, **proposal_definitions}
+            # Confirm-before-save cards (#901 §3, #1010): propose_food_log is
+            # available on every turn; the photo-only cards ride photo turns.
+            proposal_tools, proposal_definitions = build_photo_proposal_tools(
+                photo_proposals,
+                store,
+                ledger=ledger,
+                language=_tool_reply_language(state),
+                include_photo_only=_photo_turn(state),
+            )
+            tools = [*tools, *proposal_tools]
+            definitions = {**definitions, **proposal_definitions}
             bound_model = llm.bind_tools(tools)
             routed_context = RoutedContext(list(payload))
             if intent == "coaching_qa":
@@ -9790,7 +9965,11 @@ def stream_assistant_turn(
         program_change=result.get("program_change") if result else None,
         request_suggestion=result.get("request_suggestion") if result else None,
         program_edit_preview=result.get("program_edit_preview") if result else None,
-        # Only a model answer can carry cards; an error or fixed reply drops them.
-        photo_proposals=list(photo_proposals) if result is None else [],
+        # Only a model answer (or composite containing one) can carry cards; errors/fixed replies drop them.
+        photo_proposals=(
+            list(photo_proposals)
+            if result is None
+            else list(result.get("photo_proposals") or [])
+        ),
     )
     state["messages"] = original_messages + [AIMessage(content=content)]

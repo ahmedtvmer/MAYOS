@@ -68,6 +68,7 @@ def test_food_proposal_rides_the_done_frame_and_saves_nothing(api, monkeypatch):
     assert proposals[0]["items"] == [{
         "name": "Greek yogurt", "grams": 170.0, "energy_kcal": 100.0,
         "protein_g": 17.0, "carbohydrate_g": 6.0, "fat_g": 0.7,
+        "source": "estimate",
     }]
     tool_reply = next(m for m in model.calls[-1]["messages"] if m.type == "tool")
     assert "Nothing is saved yet" in tool_reply.content
@@ -76,7 +77,7 @@ def test_food_proposal_rides_the_done_frame_and_saves_nothing(api, monkeypatch):
     assert log.json()["entries"] == []
 
 
-def test_text_turn_gets_no_propose_tools_and_no_cards(api, monkeypatch):
+def test_text_turn_gets_only_food_propose_tool_and_no_cards_when_unused(api, monkeypatch):
     client, _ = api
     headers = _authed(_register(client, "proposal-text")["access_token"])
     _enable_photos(monkeypatch)
@@ -88,10 +89,9 @@ def test_text_turn_gets_no_propose_tools_and_no_cards(api, monkeypatch):
 
     assert response.status_code == 200, response.text
     assert "photo_proposals" not in _done_payload(response.text)
-    assert not any(
-        name in photo_proposals.PROPOSAL_TOOL_NAMES
-        for call in model.calls for name in call.get("tools", ())
-    )
+    bound = set(model.calls[0].get("tools", ()))
+    assert "propose_food_log" in bound
+    assert not (bound & photo_proposals.PHOTO_ONLY_PROPOSAL_TOOL_NAMES)
 
 
 def test_photo_turn_binds_the_propose_tools(api, monkeypatch):

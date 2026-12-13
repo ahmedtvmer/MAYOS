@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 15;
+const int currentFeatureRelease = 16;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -63,6 +63,19 @@ List<String> validateFeatureEntries(
 }
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
+  FeatureEntry(
+    id: 'chat_food_log',
+    titleEn: 'Log food from chat',
+    sentenceEn:
+        'Ask the assistant in chat to log a food or meal — with or without grams — and confirm or edit the card before it saves to your Food log, using Food library values first.',
+    titleAr: 'سجّل طعامك من المحادثة',
+    sentenceAr:
+        'اطلب من المساعد في المحادثة تسجيل طعام أو وجبة — بالجرام أو بدونه — ثم راجع البطاقة أو عدّلها قبل حفظها في سجل الطعام، بالاعتماد على مكتبة الأطعمة أولًا.',
+    target: 'whats_new_edit_program_chat',
+    location: TourRouteLocation(chatPath),
+    release: 16,
+    audience: 'lifter',
+  ),
   FeatureEntry(
     id: 'android_push',
     titleEn: 'Reminders and updates even when MAYOS is closed',
