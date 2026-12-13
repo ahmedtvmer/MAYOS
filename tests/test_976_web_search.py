@@ -324,7 +324,7 @@ def test_a_single_domain_gets_the_one_source_note():
 
 def test_the_footer_is_bilingual():
     footer = web_search.sources_footer(ONE_DOMAIN_RESULTS, "ar")
-    assert "المصادر — من الإنترنت:" in footer
+    assert "المصادر — من النت:" in footer
     assert "(مصدر واحد بس، فدي مش معلومة مؤكدة.)" in footer
 
 
@@ -418,7 +418,7 @@ def test_the_fixed_line_and_chips_are_arabic_on_an_arabic_turn(monkeypatch, fres
         "دي مكينة تجديف بتستهدف الظهر حسب example.com.",
     ])
     content = _run_turn(monkeypatch, fresh_store, model, "في الجيم مكينة غريبة، بتدرب إيه؟")
-    assert "المصادر — من الإنترنت:" in content
+    assert "المصادر — من النت:" in content
     assert "مصدر واحد بس" in content
 
 
