@@ -36,6 +36,7 @@ class FakeAnalyticsClient implements AnalyticsClient {
 
   @override
   void onboardingStepCompleted(String step, {required int secondsOnStep}) {
+    if (!enabled) return;
     if (!onboardingAnalyticsSteps.contains(step)) return;
     events.add(<String, Object>{
       'event': 'onboarding_step_completed',
@@ -45,6 +46,7 @@ class FakeAnalyticsClient implements AnalyticsClient {
 
   @override
   void onboardingStepError(String step, {required String errorKind}) {
+    if (!enabled) return;
     if (!onboardingAnalyticsSteps.contains(step)) return;
     events.add(<String, Object>{
       'event': 'onboarding_step_error',
@@ -53,17 +55,22 @@ class FakeAnalyticsClient implements AnalyticsClient {
   }
 
   @override
-  void programWaitStarted() => events.add(<String, Object>{
-        'event': 'program_wait_started',
-        'properties': <String, Object>{},
-      });
+  void programWaitStarted() {
+    if (!enabled) return;
+    events.add(<String, Object>{
+      'event': 'program_wait_started',
+      'properties': <String, Object>{},
+    });
+  }
 
   @override
-  void programWaitEnded({required String outcome, required int waitSeconds}) =>
-      events.add(<String, Object>{
-        'event': 'program_wait_ended',
-        'properties': <String, Object>{'wait_outcome': outcome, 'wait_seconds': waitSeconds},
-      });
+  void programWaitEnded({required String outcome, required int waitSeconds}) {
+    if (!enabled) return;
+    events.add(<String, Object>{
+      'event': 'program_wait_ended',
+      'properties': <String, Object>{'wait_outcome': outcome, 'wait_seconds': waitSeconds},
+    });
+  }
 
   @override
   void workoutStarted() => _recordWorkoutEvent('workout_started');

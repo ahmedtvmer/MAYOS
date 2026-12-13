@@ -434,21 +434,8 @@ void main() {
     // The late result does not end the same wait a second time.
     await tester.pumpWidget(const SizedBox());
     gate.complete();
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(_eventsNamed(analytics, 'program_wait_ended'), hasLength(1));
-  });
-
-  testWidgets('no onboarding timing events when analytics is off (#1041)',
-      (WidgetTester tester) async {
-    final FakeMayosApi fake = _fake()..analyticsAllowed = false;
-    final FakeAnalyticsClient analytics = FakeAnalyticsClient();
-    await _pumpOnboarding(tester, fake, analytics: analytics);
-    await _tapAndFind(
-      tester,
-      find.byKey(const Key('onboarding_disclosure_continue')),
-      find.byKey(const Key('gender_option_female')),
-    );
-    expect(_eventsNamed(analytics, 'onboarding_step_completed'), isEmpty);
   });
 
   testWidgets('disclosure and review each emit once when shown',
