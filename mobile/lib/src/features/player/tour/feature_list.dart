@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 15;
+const int currentFeatureRelease = 16;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -63,6 +63,19 @@ List<String> validateFeatureEntries(
 }
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
+  FeatureEntry(
+    id: 'chat_answer_buttons',
+    titleEn: 'Tap to answer the assistant',
+    sentenceEn:
+        'Offers to change or rebuild your Training program or Nutrition plan show Yes and No buttons, and choice questions show one button per option, while typed replies keep working.',
+    titleAr: 'أجب المساعد بضغطة واحدة',
+    sentenceAr:
+        'تظهر أزرار نعم ولا لكل عرض لتعديل أو إعادة بناء برنامجك التدريبي أو خطة التغذية، وزر لكل خيار في أسئلة التوضيح، مع استمرار عمل الإجابات المكتوبة.',
+    target: 'whats_new_edit_program_chat',
+    location: TourRouteLocation(chatPath),
+    release: 16,
+    audience: 'lifter',
+  ),
   FeatureEntry(
     id: 'android_push',
     titleEn: 'Reminders and updates even when MAYOS is closed',

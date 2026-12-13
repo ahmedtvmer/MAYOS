@@ -10,11 +10,14 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections.abc import Sequence
 from typing import Any
 
 from agent.player_facts import _decision
+from agent.reply_actions import actions_have_offer_id, parse_offer_decision, yes_no_actions
 
 KIND = "chat_change"
+# Legacy marker pattern kept only to answer pre-v73 stored messages (#1013).
 MARKER_RE = re.compile(r"<!--change-offer:([0-9a-f-]{36})-->")
 BUTTON_RE = re.compile(r"\s*(yes|no)\s+([0-9a-f-]{36})\s*", re.IGNORECASE)
 _QUOTED_RE = re.compile(r"«\s*([^«»\n]{3,200}?)\s*»|“([^”\n]{3,200}?)”|\"([^\"\n]{3,200}?)\"")
@@ -30,28 +33,41 @@ def quoted_commands(reply: str) -> list[str]:
     return [next(group for group in match.groups() if group).strip(" .،,") for match in _QUOTED_RE.finditer(reply or "")]
 
 
-def _with_marker(text: str, offer_id: str) -> str:
-    return f"{text}\n<!--change-offer:{offer_id}-->"
+def offer_actions(offer_id: str) -> list[dict[str, Any]]:
+    """Structured Yes/No reply actions for a Program change offer (#1013)."""
+    return yes_no_actions(
+        offer_id,
+        offer_kind="chat_change",
+        yes_en="Yes, do it",
+        yes_ar="آه، نفّذ",
+        no_en="No",
+        no_ar="لأ",
+    )
 
 
-def swap_offer_text(source: str, target: str, language: str, offer_id: str) -> str:
+def swap_offer_text(
+    source: str, target: str, language: str, offer_id: str | None = None
+) -> str:
+    del offer_id  # Carried on structured reply actions (#1013), never as hidden HTML.
     if language == "ar":
-        return _with_marker(f"تمام. هبدّل {source} بـ {target} في برنامجك. أنفّذ؟", offer_id)
-    return _with_marker(f"Got it. I'll swap {source} for {target} in your program. Shall I do it?", offer_id)
+        return f"تمام. هبدّل {source} بـ {target} في برنامجك. أنفّذ؟"
+    return f"Got it. I'll swap {source} for {target} in your program. Shall I do it?"
 
 
-def own_program_offer_text(days: list[dict[str, Any]], language: str, offer_id: str) -> str:
+def own_program_offer_text(
+    days: list[dict[str, Any]], language: str, offer_id: str | None = None
+) -> str:
+    del offer_id  # Carried on structured reply actions (#1013), never as hidden HTML.
     count = sum(len(day["exercises"]) for day in days)
     names = [day["name"] for day in days[:MAX_LISTED_DAYS]]
     if language == "ar":
         listed = "، ".join(names)
         days_label = "يومين" if len(days) == 2 else f"{len(days)} أيام"
-        return _with_marker(
-            f"تمام. هغيّر برنامجك لـ {days_label}: {listed} ({count} تمرين). أنفّذ؟", offer_id)
+        return f"تمام. هغيّر برنامجك لـ {days_label}: {listed} ({count} تمرين). أنفّذ؟"
     listed = ", ".join(names)
-    return _with_marker(
-        f"Got it. I'll change your program to {len(days)} days: {listed} ({count} exercises). Shall I do it?",
-        offer_id)
+    return (
+        f"Got it. I'll change your program to {len(days)} days: {listed} ({count} exercises). Shall I do it?"
+    )
 
 
 def unknown_exercises_text(names: list[str], language: str) -> str:
@@ -70,13 +86,31 @@ def blocked_text(reason: str, language: str) -> str:
             else "One of these exercises is blocked by your saved movement restrictions. Nothing changed.")
 
 
-def answer(query: str, latest_assistant: str, offer_id: str) -> str | None:
+def answer(
+    query: str,
+    latest_assistant: str,
+    offer_id: str,
+    *,
+    offer_text: str | None = None,
+    latest_actions: Sequence[dict[str, Any]] | None = None,
+) -> str | None:
     """"yes" or "no" when this message answers the open offer; None otherwise."""
-    button = BUTTON_RE.fullmatch(query or "")
-    if button:
-        return button.group(1).lower() if button.group(2) == offer_id else None
-    marker = MARKER_RE.search(latest_assistant or "")
-    if marker is None or marker.group(1) != offer_id:
+    decision, is_button = parse_offer_decision(query, offer_id)
+    if is_button:
+        return decision
+    latest = (latest_assistant or "").strip()
+    marker = MARKER_RE.search(latest)
+    matches_offer = (
+        actions_have_offer_id(latest_actions, offer_id)
+        or (marker is not None and marker.group(1) == offer_id)
+        or (offer_text is not None and latest == offer_text.strip())
+        or (
+            offer_text is None
+            and latest_actions is None
+            and latest.endswith(("Shall I do it?", "أنفّذ؟"))
+        )
+    )
+    if not matches_offer:
         return None
     return _decision(query)
 

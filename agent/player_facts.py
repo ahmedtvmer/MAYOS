@@ -9,10 +9,14 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
+from collections.abc import Sequence
 from typing import Any
+
+from agent.reply_actions import actions_have_offer_id, parse_offer_decision, yes_no_actions
 
 logger = logging.getLogger(__name__)
 
+# Legacy marker pattern kept only to answer pre-v73 stored messages (#1013).
 FACT_OFFER_MARKER_RE = re.compile(r"<!--fact-offer:([0-9a-f-]{36})-->")
 FACT_DECISION_RE = re.compile(r"\s*(yes|no)\s+([0-9a-f-]{36})\s*", re.IGNORECASE)
 
@@ -50,8 +54,22 @@ def _decision(query: str) -> str | None:
     return None
 
 
-def offer_chunk(ledger: Any, query: str, language: str, reply: str) -> str | None:
-    """The question to append after this turn's reply, or None (and the offer dropped)."""
+def offer_actions(offer_id: str) -> list[dict[str, Any]]:
+    """Structured Yes/No reply actions for a Player fact offer (#1013)."""
+    return yes_no_actions(
+        offer_id,
+        offer_kind="player_fact",
+        yes_en="Yes, remember it",
+        yes_ar="أيوه، افتكرها",
+        no_en="No",
+        no_ar="لأ",
+    )
+
+
+def offer_turn(
+    ledger: Any, query: str, language: str, reply: str
+) -> tuple[str, list[dict[str, Any]]] | None:
+    """The question chunk and structured reply actions to attach, or None."""
     getter = getattr(ledger, "get_pending_player_fact", None)
     pending = getter() if callable(getter) else None
     if pending is None or pending["shown"]:
@@ -60,11 +78,25 @@ def offer_chunk(ledger: Any, query: str, language: str, reply: str) -> str | Non
         ledger.clear_pending_player_fact()
         return None
     ledger.mark_pending_player_fact_shown(pending["offer_id"])
-    return f"\n\n{offer_text(pending['text'], language)}\n<!--fact-offer:{pending['offer_id']}-->"
+    return (
+        f"\n\n{offer_text(pending['text'], language)}",
+        offer_actions(pending["offer_id"]),
+    )
+
+
+def offer_chunk(ledger: Any, query: str, language: str, reply: str) -> str | None:
+    """The question to append after this turn's reply, or None (and the offer dropped)."""
+    offered = offer_turn(ledger, query, language, reply)
+    return offered[0] if offered is not None else None
 
 
 def confirmation_reply(
-    ledger: Any, query: str, latest_assistant: str, language: str
+    ledger: Any,
+    query: str,
+    latest_assistant: str,
+    language: str,
+    *,
+    latest_actions: Sequence[dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
     """Saves or drops the open offer when the Player answers it; None when this turn is not an answer.
 
@@ -77,13 +109,21 @@ def confirmation_reply(
     if not pending["shown"]:
         ledger.clear_pending_player_fact()  # left over from a turn that failed before the offer
         return None
-    button = FACT_DECISION_RE.fullmatch(query or "")
-    if button and button.group(2) != pending["offer_id"]:
+    decision, is_button = parse_offer_decision(query, pending["offer_id"])
+    if is_button and decision is None:
         return None
-    marker = FACT_OFFER_MARKER_RE.search(latest_assistant or "")
-    answer = button.group(1).lower() if button else (
-        _decision(query) if marker and marker.group(1) == pending["offer_id"] else None
-    )
+    if is_button:
+        answer = decision
+    else:
+        latest = latest_assistant or ""
+        marker = FACT_OFFER_MARKER_RE.search(latest)
+        matches_offer = (
+            actions_have_offer_id(latest_actions, pending["offer_id"])
+            or (marker is not None and marker.group(1) == pending["offer_id"])
+            or offer_text(pending["text"], "en") in latest
+            or offer_text(pending["text"], "ar") in latest
+        )
+        answer = _decision(query) if matches_offer else None
     ledger.clear_pending_player_fact()
     if answer is None:
         return None

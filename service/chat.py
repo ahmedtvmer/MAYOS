@@ -6,6 +6,11 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from agent.chat_markers import chat_message_kind
 from agent.prompts import DEFAULT_ASSISTANT_STYLE
+from agent.reply_actions import (
+    legacy_marker_actions,
+    parse_stored_reply_actions,
+    sanitize_reply_actions,
+)
 from service._base import ledger_scope
 
 
@@ -25,6 +30,18 @@ def get_history(
             # count of photos it had, and only when it had any.
             if message.get("role") != "user" or not message.get("photo_count"):
                 message.pop("photo_count", None)
+            raw_actions = message.pop("actions_json", None)
+            if message.get("role") == "assistant":
+                # Pre-v73 rows have actions_json IS NULL and may carry legacy
+                # hidden offer markers; post-v73 rows store explicit JSON ('[]'
+                # when empty), so model text can never synthesize actions (#1013).
+                actions = (
+                    legacy_marker_actions(str(message.get("content", "")))
+                    if raw_actions is None
+                    else parse_stored_reply_actions(raw_actions)
+                )
+                if actions:
+                    message["actions"] = actions
         # Attach the account's own vote/report state to every assistant reply
         # so the client can restore the 👍/👎 bar and the reported-hidden card.
         # A reply never voted on gets its server message id as the feedback id.
@@ -107,7 +124,20 @@ def build_tail_messages(records: list[dict[str, Any]]) -> list:
                 additional_kwargs={"photo_count": photos} if photos else {},
             ))
         elif record["role"] == "assistant":
-            tail.append(AIMessage(content=record["content"]))
+            actions: list[dict[str, Any]] = []
+            if isinstance(record.get("actions"), list):
+                actions = sanitize_reply_actions(record["actions"])
+            elif "actions_json" in record:
+                raw_actions = record.get("actions_json")
+                actions = (
+                    legacy_marker_actions(str(record.get("content", "")))
+                    if raw_actions is None
+                    else parse_stored_reply_actions(raw_actions)
+                )
+            tail.append(AIMessage(
+                content=record["content"],
+                additional_kwargs={"reply_actions": actions} if actions else {},
+            ))
     return tail
 
 
@@ -140,8 +170,17 @@ def build_turn_state(
 
 
 def persist_assistant_message(
-    ledger: Any, response: str | None, metadata: dict[str, Any] | None = None
+    ledger: Any,
+    response: str | None,
+    metadata: dict[str, Any] | None = None,
+    *,
+    actions: list[dict[str, Any]] | None = None,
 ) -> str | None:
     if response:
-        return ledger.add_chat_message("assistant", response, feedback_metadata=metadata)
+        return ledger.add_chat_message(
+            "assistant",
+            response,
+            feedback_metadata=metadata,
+            actions=actions,
+        )
     return None

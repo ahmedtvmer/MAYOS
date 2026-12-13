@@ -143,6 +143,99 @@ class ChatCapabilities {
   final int maxPhotoBytes;
 }
 
+/// The reply-action kinds the app knows how to render (#1013).
+/// Extensible by [kind] for downstream navigation actions such as #1014
+/// (`open_exercise`, `open_food`); unknown kinds are dropped safely.
+const Set<String> chatReplyActionKinds = <String>{'reply'};
+
+/// One structured server-attached action rendered under an assistant reply
+/// (#1013). Only deterministic server code produces actions; the model never
+/// emits them.
+class ChatReplyAction {
+  const ChatReplyAction({
+    required this.kind,
+    required this.labelEn,
+    required this.labelAr,
+    this.answer,
+    this.offerId,
+    this.offerKind,
+    this.style,
+    this.raw = const <String, dynamic>{},
+  });
+
+  final String kind;
+  final String labelEn;
+  final String labelAr;
+  final String? answer;
+  final String? offerId;
+  final String? offerKind;
+  final String? style;
+  final Map<String, dynamic> raw;
+
+  String label({required bool arabic}) => arabic ? labelAr : labelEn;
+
+  bool get isReply =>
+      kind == 'reply' &&
+      answer != null &&
+      answer!.isNotEmpty &&
+      offerId != null &&
+      offerId!.isNotEmpty;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        ...raw,
+        'kind': kind,
+        'label_en': labelEn,
+        'label_ar': labelAr,
+        if (answer != null) 'answer': answer,
+        if (offerId != null) 'offer_id': offerId,
+        if (offerKind != null) 'offer_kind': offerKind,
+        if (style != null) 'style': style,
+      };
+
+  static ChatReplyAction? tryFromJson(dynamic value) {
+    if (value is! Map<String, dynamic>) return null;
+    final String kind = value['kind'] is String ? (value['kind'] as String).trim() : '';
+    if (!chatReplyActionKinds.contains(kind)) return null;
+    final String labelEn =
+        value['label_en'] is String ? (value['label_en'] as String).trim() : '';
+    final String labelAr =
+        value['label_ar'] is String ? (value['label_ar'] as String).trim() : '';
+    if (labelEn.isEmpty || labelAr.isEmpty) return null;
+    final String? answer =
+        value['answer'] is String ? (value['answer'] as String).trim() : null;
+    final String? offerId =
+        value['offer_id'] is String ? (value['offer_id'] as String).trim() : null;
+    final String? offerKind =
+        value['offer_kind'] is String ? (value['offer_kind'] as String).trim() : null;
+    final String? style =
+        value['style'] is String ? (value['style'] as String).trim() : null;
+    if (kind == 'reply' &&
+        (answer == null || answer.isEmpty || offerId == null || offerId.isEmpty)) {
+      return null;
+    }
+    return ChatReplyAction(
+      kind: kind,
+      labelEn: labelEn,
+      labelAr: labelAr,
+      answer: answer,
+      offerId: offerId,
+      offerKind: offerKind != null && offerKind.isNotEmpty ? offerKind : null,
+      style: style != null && style.isNotEmpty ? style : null,
+      raw: Map<String, dynamic>.unmodifiable(value),
+    );
+  }
+}
+
+/// Parses `actions` from an SSE done frame or `GET /chat/history` message;
+/// unknown kinds and malformed entries are dropped safely.
+List<ChatReplyAction> parseChatReplyActions(dynamic value) {
+  if (value is! List<dynamic>) return const <ChatReplyAction>[];
+  return <ChatReplyAction>[
+    for (final dynamic item in value)
+      if (ChatReplyAction.tryFromJson(item) case final ChatReplyAction parsed) parsed,
+  ];
+}
+
 /// One persisted turn in the player's chat history (`GET /chat/history`).
 class ChatMessage {
   const ChatMessage({
@@ -158,6 +251,7 @@ class ChatMessage {
     this.photoCount = 0,
     this.photos,
     this.photoProposals = const <Map<String, dynamic>>[],
+    this.actions = const <ChatReplyAction>[],
   });
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) => ChatMessage(
@@ -179,6 +273,7 @@ class ChatMessage {
                 json['feedback_context'] as Map<String, dynamic>)
             : null,
         photoCount: _count(json['photo_count']),
+        actions: parseChatReplyActions(json['actions']),
       );
 
   final String id;
@@ -198,6 +293,9 @@ class ChatMessage {
   /// Confirm-before-save cards from this reply's photo turn (#901 §3). Like
   /// [requestSuggestion] they are transient: never stored, never restored.
   final List<Map<String, dynamic>> photoProposals;
+
+  /// Code-attached reply actions persisted with this assistant reply (#1013).
+  final List<ChatReplyAction> actions;
 
   /// The server's classification of this message: `debrief` for a
   /// session-logged pointer written at workout commit (ADR 033/036), else
@@ -236,6 +334,7 @@ class ChatMessage {
         photoCount: photoCount,
         photos: photos,
         photoProposals: photoProposals,
+        actions: actions,
       );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -249,6 +348,10 @@ class ChatMessage {
           'program_edit_preview': programEditPreview,
         if (feedback != null) 'feedback': feedback!.toJson(),
         if (feedbackContext != null) 'feedback_context': feedbackContext!.toJson(),
+        if (actions.isNotEmpty)
+          'actions': <Map<String, dynamic>>[
+            for (final ChatReplyAction action in actions) action.toJson(),
+          ],
       };
 
   static String _string(dynamic value) => value is String ? value : '';
@@ -293,6 +396,7 @@ class ChatDone extends ChatStreamEvent {
     this.requestSuggestion,
     this.programEditPreview,
     this.photoProposals = const <Map<String, dynamic>>[],
+    this.actions = const <ChatReplyAction>[],
     this.feedbackContext,
   });
 
@@ -310,6 +414,9 @@ class ChatDone extends ChatStreamEvent {
 
   /// Confirm-before-save cards the model proposed from this turn's photos (#901).
   final List<Map<String, dynamic>> photoProposals;
+
+  /// Structured code-made reply actions attached to this assistant turn (#1013).
+  final List<ChatReplyAction> actions;
 
   /// Signed context to vote on or report this reply (#748); null when the
   /// server could not sign one, which simply hides the feedback bar.

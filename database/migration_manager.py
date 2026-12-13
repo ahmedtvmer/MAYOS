@@ -20,7 +20,7 @@ from utils.equipment_access import (
 logger = MayosLogger().get_logger(__name__)
 
 # Current target schema version for all user ledgers
-CURRENT_LEDGER_SCHEMA_VERSION: int = 72
+CURRENT_LEDGER_SCHEMA_VERSION: int = 73
 
 MEAL_SETUP_DDL: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS meal_setup ("
@@ -47,7 +47,9 @@ CHAT_HISTORY_DDL: str = (
     " assistant_model TEXT,"
     " assistant_prompt_version TEXT,"
     # Photos are never stored (#901); only how many a user message carried.
-    " photo_count INTEGER NOT NULL DEFAULT 0)"
+    " photo_count INTEGER NOT NULL DEFAULT 0,"
+    # Code-attached reply actions (#1013); NULL on pre-v73 rows, JSON array on new assistant rows.
+    " actions_json TEXT)"
 )
 CHAT_HISTORY_LEDGER_DDL: tuple[str, ...] = (
     CHAT_HISTORY_DDL,
@@ -1637,6 +1639,22 @@ def _migrate_v71_to_v72(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+def _migrate_v72_to_v73(conn: sqlite3.Connection) -> None:
+    """Adds structured reply actions on stored assistant messages (issue #1013).
+
+    Ledgers at v72 already have ``chat_history`` (v62→v63 created it),
+    but the column is added only when missing, mirroring v69→v70.
+    Pre-existing rows keep ``NULL`` so history reads can synthesize actions from
+    legacy hidden markers; new assistant turns store JSON (``[]`` when empty).
+    """
+    columns = {
+        str(row[1]) for row in conn.execute("PRAGMA table_info(chat_history)").fetchall()
+    }
+    if columns and "actions_json" not in columns:
+        # No columns means no chat_history yet; its later creation includes the column.
+        conn.execute("ALTER TABLE chat_history ADD COLUMN actions_json TEXT")
+
+
 def get_ledger_schema_version(conn: sqlite3.Connection) -> int:
     """Reads the current user_version PRAGMA from the SQLite connection."""
     cursor = conn.cursor()
@@ -1805,6 +1823,7 @@ MIGRATION_REGISTRY: dict[int, MigrationCallable] = {
     69: _migrate_v69_to_v70,
     70: _migrate_v70_to_v71,
     71: _migrate_v71_to_v72,
+    72: _migrate_v72_to_v73,
 }
 
 
