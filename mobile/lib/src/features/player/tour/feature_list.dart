@@ -90,6 +90,19 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     audience: 'lifter',
   ),
   FeatureEntry(
+    id: 'assistant_hype',
+    titleEn: 'Your assistant hypes your wins and photos',
+    sentenceEn:
+        'It matches your tone when rating progress photos, celebrating PRs, streaks and rank-ups, or backing you up after a tough day — in clean Egyptian gym wording with zero blame.',
+    titleAr: 'المساعد بيشجعك على إنجازاتك وصورك',
+    sentenceAr:
+        'بيشجعك بنفس أسلوبك في تقييم صور التقدم والـ PR والستريك والرانك، وبيدعمك في الأيام الصعبة من غير لوم وبكلام جيم مصري مظبوط.',
+    target: 'whats_new_edit_program_chat',
+    location: TourRouteLocation(chatPath),
+    release: 16,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'android_push',
     titleEn: 'Reminders and updates even when MAYOS is closed',
     sentenceEn: 'Turn on notifications in Settings: workout reminders, good news and Coach updates reach your phone even when MAYOS is closed, never in your Sleep hours.',
