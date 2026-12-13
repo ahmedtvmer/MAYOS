@@ -4473,6 +4473,49 @@ def _checked_reply_numbers(reply: str, model_messages: Sequence[BaseMessage], st
         return reply
 
 
+def _checked_arabic_wording(
+    reply: str, state: AssistantState, config: dict[str, Any] | None = None
+) -> str:
+    """Flag Arabic split terms, English anatomy words and register switches (#1019).
+
+    Logs only issue kinds and counts (never user or reply content) and
+    deterministically repairs unambiguous split terms («باي سيبس» → «بايسبس»).
+    """
+    if not reply.strip():
+        return reply
+    try:
+        from agent import arabic_reply_check
+
+        latest_user_message = next(
+            (
+                _get_message_text(message)
+                for message in reversed(state.get("messages", []))
+                if _message_role(message) == "user"
+            ),
+            "",
+        )
+        saved_tone = state.get("player_tone")
+        if not saved_tone and config is not None:
+            ledger, _store = _graph_context(config)
+            if ledger is not None:
+                saved_tone = _saved_player_tone(ledger)
+        register = (
+            player_tone.detect(latest_user_message).register
+            or (saved_tone or {}).get("register")
+        )
+        issues = arabic_reply_check.check_arabic_reply(reply, register=register)
+        if not issues:
+            return reply
+        kinds = sorted({issue.kind for issue in issues})
+        logger.info("[ARABIC_WORDING] flagged kinds=%s count=%d", ",".join(kinds), len(issues))
+        if "split_term" in kinds:
+            return arabic_reply_check.repair_split_terms(reply)
+        return reply
+    except Exception:
+        logger.exception("Arabic wording check failed; the reply is kept")
+        return reply
+
+
 def _web_results_from_tool_messages(messages: Sequence[Any]) -> list[dict[str, Any]]:
     """The sources the turn's web_search tool returned, for citing (#976).
 
@@ -9160,6 +9203,7 @@ def generation_node(state: AssistantState, config: dict[str, Any] | None = None)
         if _finish_limited(response):
             content = _trim_to_last_complete_sentence(content)
             content = f"{content}\n\n{OUTPUT_LIMIT_RESPONSE}" if content else OUTPUT_LIMIT_RESPONSE
+        content = _checked_arabic_wording(content, state, config)
         content = _offer_chat_change(state, config, content) or content
         if web_results:
             # #976: cite what the web search returned, or replace with the fixed line.
@@ -9736,6 +9780,12 @@ def stream_assistant_turn(
         checked = _checked_reply_numbers(content, routed_context.messages, state)
         if checked != content:
             content = checked
+            visible[:] = [content]
+    if result is None:
+        # Arabic replies: flag split gym terms, English anatomy and mixed register (#1019).
+        checked_ar = _checked_arabic_wording(content, state, config)
+        if checked_ar != content:
+            content = checked_ar
             visible[:] = [content]
     if result is None and ledger is not None:
         # The model's own answer streamed; a change it names becomes a one-word question (#933).

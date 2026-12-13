@@ -167,16 +167,71 @@ def _last_session_line(ledger: Any, store: Any) -> str:
     session = sessions[0]
     exercise_count = len(session.get("exercises") or [])
     summary = ledger.get_latest_session_summary()
-    prs = (
-        int(summary.get("pr_count") or 0)
-        if isinstance(summary, dict) and str(summary.get("session_date")) == str(session.get("date"))
-        else 0
-    )
+    prs = 0
+    if isinstance(summary, dict) and str(summary.get("session_date")) == str(session.get("date")):
+        prs = int(summary.get("pr_count") or 0)
+        if not prs and summary.get("session_id"):
+            pr_reader = getattr(ledger, "xp_session_record_exercises", None)
+            if callable(pr_reader):
+                raw_prs = pr_reader(str(summary["session_id"]))
+                if isinstance(raw_prs, int) and not isinstance(raw_prs, bool):
+                    prs = raw_prs
     pr_text = f", {_count(prs, 'personal record')}" if prs else ""
     return (
         f"- last session: {session.get('date')} {quote(session.get('day'), 80)},"
         f" {_count(exercise_count, 'exercise')}{pr_text}; get_workout_history has its sets."
     )
+
+
+def _wins_line(ledger: Any, program: Any, today: date) -> str | None:
+    """Code-computed streak and rank facts for honest encouragement (#1019)."""
+    from service import xp as xp_service
+    from service.training_status import TrainingStatusFacts, compute_training_status
+
+    parts: list[str] = []
+    xp_reader = getattr(ledger, "xp_total", None)
+    if callable(xp_reader):
+        raw_xp = xp_reader()
+        if isinstance(raw_xp, int) and not isinstance(raw_xp, bool):
+            rank = xp_service.rank_for(raw_xp)
+            rank_note = f"{rank.name_en} ({rank.name_ar}"
+            summary = ledger.get_latest_session_summary()
+            awards_reader = getattr(ledger, "xp_awards_for_session", None)
+            if isinstance(summary, dict) and summary.get("session_id") and callable(awards_reader):
+                awards = awards_reader(str(summary["session_id"]))
+                if isinstance(awards, list):
+                    session_xp = sum(
+                        int(item.get("xp") or 0) for item in awards if isinstance(item, dict)
+                    )
+                    if session_xp > 0 and xp_service.rank_for(max(0, raw_xp - session_xp)).rank_id != rank.rank_id:
+                        rank_note += ", just ranked up"
+            parts.append(f"rank {rank_note})")
+    dates_reader = getattr(ledger, "list_performed_dates", None)
+    schedules_reader = getattr(ledger, "list_training_schedules", None)
+    pauses_reader = getattr(ledger, "list_training_pauses", None)
+    if callable(dates_reader) and callable(schedules_reader) and callable(pauses_reader):
+        performed_dates = dates_reader()
+        versions = schedules_reader(ledger.ledger_id)
+        pauses = pauses_reader(ledger.ledger_id)
+        if isinstance(performed_dates, list) and isinstance(versions, list) and isinstance(pauses, list):
+            status = compute_training_status(
+                TrainingStatusFacts(
+                    versions=versions,
+                    pauses=pauses,
+                    performed_dates=performed_dates,
+                    weekly_frequency=int(program.weekly_frequency) if program is not None else 0,
+                    local_today=today,
+                    mayos_workouts=len(performed_dates),
+                )
+            )
+            streak_text = f"weekly streak {_count(status.weekly_streak, 'week')}"
+            if status.week_target > 0:
+                streak_text += f" ({status.week_done}/{status.week_target} planned sessions this week"
+                if status.week_done >= status.week_target:
+                    streak_text += ", full week done"
+                streak_text += ")"
+            parts.append(streak_text)
+    return ("- progress: " + "; ".join(parts) + ".") if parts else None
 
 
 def _recent_exercises_line(ledger: Any, today: date) -> str:
@@ -238,6 +293,9 @@ def _now(ledger: Any, store: Any, today: date) -> str:
             )
         lines.append(_program_days_line(ledger, program))
     lines.append(_last_session_line(ledger, store))
+    wins = _wins_line(ledger, program, today)
+    if wins:
+        lines.append(wins)
     lines.append(_recent_exercises_line(ledger, today))
     status = _status_line(ledger, today)
     if status:
@@ -271,12 +329,12 @@ def _nutrition(ledger: Any, today: date) -> str:
     from service import nutrition
 
     state = nutrition.read(ledger, today=today)
+    targets = state.get("targets") if state.get("state") not in {"under_18", "blocked"} else None
     if state.get("state") == "under_18":
         targets_text = "no automatic targets (Player is under 18)"
     elif state.get("state") == "blocked":
         targets_text = "targets withheld by the health screening"
-    elif state.get("targets"):
-        targets = state["targets"]
+    elif targets:
         targets_text = (
             f"targets {targets.get('calories'):g} kcal, protein {targets.get('protein_g'):g} g,"
             f" carbs {targets.get('carbs_g'):g} g, fat {targets.get('fat_g'):g} g"
@@ -290,6 +348,9 @@ def _nutrition(ledger: Any, today: date) -> str:
             f"food logged today ({len(entries)} entries): {totals['energy_kcal']:g} kcal,"
             f" protein {totals['protein_g']:g} g, carbs {totals['carbohydrate_g']:g} g, fat {totals['fat_g']:g} g"
         )
+        protein_target = float(targets.get("protein_g") or 0) if isinstance(targets, dict) else 0.0
+        if protein_target > 0 and totals["protein_g"] >= protein_target:
+            logged += ", protein target hit"
     else:
         logged = "no food logged today"
     return f"Nutrition ({today.isoformat()}): {targets_text}; {logged}."

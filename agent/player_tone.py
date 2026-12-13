@@ -82,6 +82,7 @@ _STREET_PHRASES = tuple(_normalize(item) for item in (
 ))
 _FORMAL_PHRASES = tuple(_normalize(item) for item in (
     "حضرتك", "سيادتك", "سعادتك", "أرجو", "ارجو", "تفضل", "شكرا جزيلا",
+    "7adratak", "7adretak", "hadratak", "hadretak",
     "could you please", "would you please", "would you kindly", "kindly", "sir", "madam",
     "i would like", "i would appreciate", "thank you very much",
 ))
