@@ -21,7 +21,7 @@ import json
 import math
 import re
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from difflib import SequenceMatcher
 from typing import Any
 
@@ -81,6 +81,7 @@ class FoodItemArg(_Loose):
 
 class ProposeFoodLogArgs(_Loose):
     items: list[FoodItemArg] = Field(default_factory=list)
+    eaten_again: bool = False
 
 
 class SetArg(_Loose):
@@ -264,7 +265,10 @@ def _match_mayos_food(
             return None, None
         if matches:
             best = min(matches, key=lambda food: _library_food_sort_key(food, normalized))
-            return best, "library"
+            # #1053: a loose hit on an unchecked entry («toast» -> "Toaster pastries")
+            # is a wrong food; the model's estimate is better than that.
+            if _library_food_sort_key(best, normalized)[0] == 0 or best.get("reviewed"):
+                return best, "library"
     fuzzy = _fuzzy_library_food_match(store, queries)
     if fuzzy is not None:
         return fuzzy, "library"
@@ -454,7 +458,8 @@ _TOOLS: tuple[tuple[str, str, type[BaseModel]], ...] = (
      "Saves nothing until the Player taps Save. Pass each item's name and grams if stated "
      "(omit grams when the Player gave none so MAYOS uses the usual portion). "
      "MAYOS fills macros from the Food library when the food is found; also provide estimated "
-     "calories, protein_g, carbs_g, fat_g as fallback for foods not in the library.",
+     "calories, protein_g, carbs_g, fat_g as fallback for foods not in the library. "
+     "Set eaten_again only when the Player says they ate the same food again.",
      ProposeFoodLogArgs),
     ("propose_set_log",
      "Show performed sets to the Player to confirm before they are logged. "
@@ -473,6 +478,56 @@ _TOOLS: tuple[tuple[str, str, type[BaseModel]], ...] = (
 
 PROPOSAL_TOOL_NAMES = frozenset(name for name, _description, _schema in _TOOLS)
 PHOTO_ONLY_PROPOSAL_TOOL_NAMES = PROPOSAL_TOOL_NAMES - {"propose_food_log"}
+
+
+#: A meal saved this recently is the one a repeated "log it" points at (#1053).
+RECENT_FOOD_LOG_WINDOW = timedelta(hours=3)
+
+
+def _recently_logged_items(ledger: Any, proposal: dict[str, Any]) -> list[str] | None:
+    """Names of a card whose every item was already saved in the recent window.
+
+    A second «سجله» after Save must not offer the same meal again: the Player
+    would log it twice. None when any item is new.
+    """
+    lister = getattr(ledger, "list_food_log_entries_created_since", None)
+    if not callable(lister):
+        return None
+    since = (datetime.now(UTC) - RECENT_FOOD_LOG_WINDOW).isoformat()
+    try:
+        entries = lister(since) or []
+    except Exception:
+        return None
+    saved = [
+        (normalize_food_query(entry.get("name")), _number((entry.get("nutrients") or {}).get("energy_kcal"), 0, 100000))
+        for entry in entries
+    ]
+    names = []
+    for item in proposal["items"]:
+        name = normalize_food_query(item.get("name"))
+        kcal = item.get("energy_kcal")
+        if not any(
+            saved_name == name
+            and (kcal is None or saved_kcal is None or abs(saved_kcal - kcal) <= max(15.0, 0.1 * kcal))
+            for saved_name, saved_kcal in saved
+        ):
+            return None
+        names.append(str(item.get("name")))
+    return names or None
+
+
+def _already_logged_result(names: list[str]) -> str:
+    return json.dumps(
+        {
+            "status": "already_logged",
+            "items": names,
+            "note": "These were already saved to today's Food log, so no card was shown. "
+                    "Say they're already logged; if the Player ate them again, call "
+                    "propose_food_log again with eaten_again true.",
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
 
 
 def _food_tool_result(proposal: dict[str, Any]) -> str:
@@ -530,6 +585,10 @@ def build_photo_proposal_tools(
                 {"status": "not_shown", "note": "No usable values; ask the Player for them."},
                 separators=(",", ":"),
             )
+        if kind_tool == "propose_food_log" and not getattr(args, "eaten_again", False):
+            logged = _recently_logged_items(ledger, proposal)
+            if logged:
+                return _already_logged_result(logged)
         proposal = {"id": str(uuid.uuid4()), **proposal}
         proposals[:] = [item for item in proposals if item["kind"] != proposal["kind"]]
         proposals.append(proposal)

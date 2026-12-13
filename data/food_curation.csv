@@ -1,6 +1,6 @@
 id,display_name,arabic_name,aliases_en,aliases_ar,hidden,staple_roles,portion_label,portion_grams,reviewed,min_grams,max_grams
 2707152,"Whole egg, raw",بيض كامل ني,,بيض,,,,,true,,
-2707154,Boiled egg,بيض مسلوق,,بيض مسلوق,,breakfast_protein|main_protein,large egg,50,true,,
+2707154,Boiled egg,بيض مسلوق,egg|eggs|whole egg|whole eggs,بيض مسلوق|بيض|بيضة|بيضه,,breakfast_protein|main_protein,large egg,50,true,,
 173424,Hard-boiled egg,بيض مسلوق,,بيض,,,large egg,50,false,,
 172183,Raw egg white,بياض بيض نيء,,,,,,,false,,
 172186,Poached egg,بيض مسلوق بدون قشر,,,,,,,false,,
@@ -50,7 +50,7 @@ id,display_name,arabic_name,aliases_en,aliases_ar,hidden,staple_roles,portion_la
 2707616,Pita bread,خبز,pita bread,عيش,,,,,false,,
 172688,Whole-wheat bread,خبز قمح كامل,,عيش قمح كامل,,carb,,,true,,
 335240,Whole-wheat bread,خبز قمح كامل,,عيش قمح كامل,,,,,false,,
-2707598,White bread,خبز أبيض,,عيش أبيض,,carb,,,true,,
+2707598,White bread,خبز أبيض,toast|toast bread|sliced bread,عيش أبيض|توست|عيش توست,,carb,,,true,,
 2707709,Whole-wheat bread,خبز قمح كامل,,عيش قمح كامل,,carb,,,true,,
 168013,Multigrain bread,خبز متعدد الحبوب,,عيش حبوب كاملة,,carb,,,true,,
 172690,Homemade whole-wheat bread,خبز قمح كامل منزلي,,عيش قمح كامل,,carb,,,true,,

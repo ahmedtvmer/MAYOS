@@ -42,6 +42,13 @@ class LedgerFoodLogMixin:
             (str(entry_date),),
         ).fetchall()]
 
+    def list_food_log_entries_created_since(self, created_after):
+        """Entries saved at or after an ISO UTC time (#1053: "log it" twice)."""
+        return [_entry(row) for row in self.conn.execute(
+            "SELECT * FROM food_log_entries WHERE created_at>=? ORDER BY created_at, id",
+            (str(created_after),),
+        ).fetchall()]
+
     def list_food_log_nutrients(self, entry_date):
         return [json.loads(row[0]) for row in self.conn.execute(
             "SELECT nutrients_json FROM food_log_entries WHERE entry_date=?",

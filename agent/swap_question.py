@@ -102,6 +102,24 @@ def _answer_words(answer: str) -> tuple[list[str], list[str]]:
     return words, negated
 
 
+_ARABIC_SCRIPT_RE = re.compile(r"[\u0600-\u06ff]")
+
+
+def free_target_text(answer: str) -> str | None:
+    """The target an answer to "swap X for what?" names, in English words (#1053).
+
+    «بلانك» -> "plank". None when the message is too long to be an answer,
+    negates something, or keeps an Arabic word that is not an exercise word
+    (a new question, not a target).
+    """
+    if len(_words(answer)) > MAX_ANSWER_WORDS:
+        return None
+    words, negated = _answer_words(answer)
+    if negated or not words or any(_ARABIC_SCRIPT_RE.search(word) for word in words):
+        return None
+    return " ".join(words)
+
+
 def _stem(word: str) -> str:
     return word[:-1] if len(word) > 3 and word.endswith("s") else word
 

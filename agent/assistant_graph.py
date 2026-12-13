@@ -113,7 +113,7 @@ from agent.reply_actions import (
     parse_offer_decision,
     yes_no_actions,
 )
-from agent.swap_question import match_swap_answer
+from agent.swap_question import free_target_text, match_swap_answer
 from agent.telemetry_reconciler import (
     clean_movement_stem,
     extract_ledger_exercise_name,
@@ -3576,7 +3576,10 @@ def arabic_swap_clarification_node(
         # #900: the source is settled; the swap still needs its target.
         source = str(metadata.get("source_exercise") or "").strip()
         message = f"تمام. تبدّل «{source}» بإيه؟"
-        return _response(message)
+        reply = _response(message)
+        # #1053: the next message names the target and resumes this swap.
+        _remember_swap_question(config, metadata.get("swap_question"), [], "ar", reply)
+        return reply
     response = {
         "program_change": ARABIC_PROGRAM_CHANGE_CLARIFICATION_RESPONSE,
         "program_reference": ARABIC_ACTION_CLARIFICATION_RESPONSE,
@@ -4620,6 +4623,18 @@ def _pending_swap_question_route(
             )
         )
     )
+    if current and not candidates and question.get("side") == "target":
+        # #1053: "swap X for what?" has no list; the answer is the target's name.
+        target_text = free_target_text(query)
+        ledger.clear_pending_swap_question()
+        if not target_text:
+            return None
+        return _resumed_source_swap(
+            {"route": "arabic", "target_text": target_text, "target_day": question.get("target_day")},
+            str(question.get("source_exercise") or ""),
+            store,
+            program,
+        )
     matches = match_swap_answer(query, candidates) if current else []
     if not matches:
         ledger.clear_pending_swap_question()
