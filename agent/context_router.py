@@ -245,6 +245,7 @@ _EXTRA_MUSCLES = {
     "triceps": ("tri", "تراي", "التراي"),
     "quads": ("كواد", "كوادز", "رجل امامي", "الرجل الامامي"),
     "hamstrings": ("هامسترنج", "رجل خلفي", "الرجل الخلفي"),
+    "calves": ("سمانة",),
 }
 _REGIONS = {
     "lower": ("leg day", "leg days", "lower day", "lower days", "lower body",
@@ -272,6 +273,46 @@ _EXERCISE_SHORT_NAMES = {
     "row": ("row", "rows"),
     "leg curl": ("leg curl", "leg curls"),
 }
+# "Should I add this food to my plan?" (#1012): short, typo'd and Franco wording.
+_ADD_FOOD_VERB = re.compile(
+    r"\b(?:add(?:ing)?|include|put(?:ting)?)\b|"
+    r"(?<!\w)(?:ادخل|تدخل|ندخل|دخل|اضيف|تضيف|نضيف|ضيف|احط|تحط|نحط|حط|ازود|تزود|زود)(?:ه|ها|هم|لي)?(?!\w)|"
+    r"\b(?:ad[5k]h?a?l(?:ha|o|hom)?|ada[5k]h?a?l(?:ha|o|hom)?|d5l(?:ha|o)?|"
+    r"ade+f(?:ha|o)?|adif(?:ha|o)?|a7ot+(?:ha|o)?|a7t(?:ha|o)?|azaw[ei]d(?:ha|o)?)\b",
+    re.IGNORECASE,
+)
+_ADD_FOOD_PLAN_NOUN = re.compile(
+    r"\b(?:(?:nutrition|meal|food|eating|diet)\s+)?plan\b|\bmy\s+(?:diet|meals)\b|\bdiet\b|\bprograms?\b|"
+    r"(?<!\w)(?:لل|[بلكف]?ال|[بلكف])?(?:جدول|خط[ةه]|خطت|نظام|دايت|وجبات|برنامج)(?:ي|نا|ك|ها)?(?!\w)|"
+    r"\b(?:g[ae]?dw[ae]?l[iy]?|5ot+(?:a|y|ty|et)|khot+(?:a|y|ty|et)|nezam[iy]?|nizam[iy]?)\b",
+    re.IGNORECASE,
+)
+_ADD_FOOD_QUESTION_FRAMING = re.compile(
+    r"\b(?:should|shld|shd|shoud|can|could|may|would|recommend|advise|suggest|worth|good\s+idea)\b|"
+    r"(?<!\w)(?:تنصحني|تنصح|ينفع|ممكن|اقدر|تفتكر|رايك|هل|"
+    r"(?:ادخل|اضيف|احط|ازود)(?:ه|ها|هم)?)(?!\w)|"
+    r"\b(?:t[ae]?nsa7n[iy]|tnsa7|y[ae]?nfa3|ynfa3|momken|mmkn|rayak|ra2yak|tefteker|"
+    r"ad[5k]h?a?l\w*|ada[5k]h?a?l\w*|ade+f\w*|adif\w*|a7ot+\w*|a7t\w*|azaw[ei]d\w*)\b",
+    re.IGNORECASE,
+)
+_TRAINING_ADD_TERMS = re.compile(
+    r"\b(?:workout|workouts|exercise|exercises|training|sets?|reps?|lift|lifts|split|routine)\b|"
+    r"(?<!\w)(?:[بوكل]?ال)?(?:تمرين|تمارين|تمرين[ةه]|تدريب|سيت|سيتات|مجموع[ةه]|مجموعات|تقسيم[ةه])(?:ي|ك|نا)?(?!\w)|"
+    r"\b(?:tamr[ei]+n\w*|tamarin|sets?|reps?|split)\b",
+    re.IGNORECASE,
+)
+_ADD_FOOD_PRONOUN_ONLY = re.compile(
+    r"\b(?:add|include|put)\s+(?:it|them|this|that|those)\b|"
+    r"(?<!\w)(?:ادخل|تدخل|ندخل|دخل|اضيف|تضيف|نضيف|ضيف|احط|تحط|نحط|حط|ازود|تزود|زود)(?:ه|ها|هم)(?!\w)|"
+    r"\b(?:ad[5k]h?a?l|ada[5k]h?a?l|d5l|ade+f|adif|a7ot+|a7t|azaw[ei]d)(?:ha|o|hom)\b",
+    re.IGNORECASE,
+)
+_EXPLICIT_FOOD_PLAN_HINT = re.compile(
+    r"\b(?:nutrition|meal|food|eating|diet)\b|"
+    r"(?<!\w)(?:[بوكل]?ال)?(?:اكل|طعام|وجب[ةه]|وجبات|تغذي[ةه]|غذائي[ةه]?|دايت)(?:ي|نا|ك|ها)?(?!\w)|"
+    r"\b(?:akl[iy]?|akel|diet|food|meal)\b",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -713,15 +754,91 @@ def _piece_name(call: dict[str, Any]) -> str:
     }.get(name, "player.read")
 
 
+def _has_training_reference(text: str, ledger: Any, store: Any) -> bool:
+    if _TRAINING_ADD_TERMS.search(text) or _muscle_mentions(text):
+        return True
+    short_vocab = [(stem, alias) for stem, aliases in _EXERCISE_SHORT_NAMES.items() for alias in aliases]
+    if _mentions(text, short_vocab):
+        return True
+    if ledger is not None or store is not None:
+        days = _program_days(ledger) if ledger is not None else []
+        if _exercise_mentions(text, days, store):
+            return True
+    return False
+
+
+def _previous_user_is_training_topic(
+    previous_messages: Sequence[Any], ledger: Any, store: Any,
+) -> bool:
+    previous = next(
+        (get_message_text(message) for message in reversed(previous_messages)
+         if message_role(message) == "user"),
+        "",
+    )
+    if not previous:
+        return False
+    prev_text = _normalize(previous)
+    if (_NUTRITION_TERMS.search(prev_text)
+            or _FOOD_LOG_QUESTION.search(prev_text)
+            or _EXPLICIT_FOOD_PLAN_HINT.search(prev_text)):
+        return False
+    return _has_training_reference(prev_text, ledger, store)
+
+
+def is_add_food_to_plan_question(
+    query: str,
+    *,
+    ledger: Any = None,
+    store: Any = None,
+    previous_messages: Sequence[Any] = (),
+) -> bool:
+    """True when the Player asks whether to add a food to their Nutrition plan (#1012).
+
+    The plan may be called "plan"/جدولي/خطتي or "program"/البرنامج/برنامجي; a
+    program wording still counts only when nothing in the message is a training
+    word, muscle or exercise (``_has_training_reference``), so exercise
+    questions keep their routes.
+    """
+    text = _normalize(query)
+    if not text:
+        return False
+    if (_LOG_READ_DECLINED.search(text) or _FOOD_RECORD.search(text)
+            or _CARDIO_WORD.search(text) or _HYPOTHETICAL_CONTEXT.search(_FACT_CHECK_IF.sub("", text))):
+        return False
+    if not (_ADD_FOOD_VERB.search(text) and _ADD_FOOD_PLAN_NOUN.search(text)):
+        return False
+    if not (_ADD_FOOD_QUESTION_FRAMING.search(text) or re.search(r"[?؟]", query)):
+        return False
+    if _has_training_reference(text, ledger, store):
+        return False
+    if (
+        _ADD_FOOD_PRONOUN_ONLY.search(text)
+        and not (_NUTRITION_TERMS.search(text)
+                 or _FOOD_LOG_QUESTION.search(text)
+                 or _EXPLICIT_FOOD_PLAN_HINT.search(text))
+        and _previous_user_is_training_topic(previous_messages, ledger, store)
+    ):
+        return False
+    return True
+
+
 def route_player_context(
     messages: Sequence[BaseMessage], ledger: Any, store: Any, tool_context: dict[str, Any],
 ) -> RoutedContext:
     """Add bounded simulated reads only at hosted-model entry, after deterministic gates."""
-    latest = next((get_message_text(message) for message in reversed(messages)
-                   if message_role(message) == "user"), "")
+    latest_index = next(
+        (index for index in range(len(messages) - 1, -1, -1)
+         if message_role(messages[index]) == "user"),
+        None,
+    )
+    latest = get_message_text(messages[latest_index]) if latest_index is not None else ""
+    previous = messages[:latest_index] if latest_index is not None else ()
     text = _normalize(latest)
     if ledger is None:
         return RoutedContext(list(messages))
+    if is_add_food_to_plan_question(latest, ledger=ledger, store=store, previous_messages=previous):
+        calls = [{"name": "get_player_nutrition", "args": {}, "id": "context-1", "type": "tool_call"}]
+        return _route_tool_context(messages, calls, NUTRITION_TOPIC, tool_context)
     if ((_NUTRITION_TERMS.search(text) or _FOOD_LOG_QUESTION.search(text) or _CARDIO_WORD.search(text))
             and _personal_log_excluded(text)):
         return RoutedContext(list(messages))

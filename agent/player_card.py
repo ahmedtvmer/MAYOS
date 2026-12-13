@@ -26,6 +26,7 @@ from agent.player_tools import (
 )
 from service.food_log import NUTRIENT_KEYS
 from service.food_log_context import nutrient_totals
+from service.nutrition_assistant_meals import plan_food_limits_card_line
 from service.weight_history import player_local_date
 
 logger = logging.getLogger(__name__)
@@ -292,7 +293,11 @@ def _nutrition(ledger: Any, today: date) -> str:
         )
     else:
         logged = "no food logged today"
-    return f"Nutrition ({today.isoformat()}): {targets_text}; {logged}."
+    head = f"Nutrition ({today.isoformat()}): {targets_text}; {logged}."
+    if state.get("state") in ("under_18", "blocked"):
+        return head
+    limits_line = plan_food_limits_card_line(ledger)
+    return f"{head}\n{limits_line}" if limits_line else head
 
 
 def _memory(ledger: Any) -> str:
