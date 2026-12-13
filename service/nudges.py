@@ -235,11 +235,37 @@ def shield_pushes(db: Any, account: dict[str, Any], prefs: dict[str, Any], now: 
     return queued
 
 
+# --- Birthday (#1044) ---------------------------------------------------------------
+
+#: The birthday greeting waits for the lifter's morning.
+BIRTHDAY_EARLIEST = time(9, 0)
+
+
+def birthday_push(db: Any, account: dict[str, Any], prefs: dict[str, Any], now: datetime) -> bool:
+    """One greeting on the local birthday, once a year; not counted in the nudge cap."""
+    if not prefs["progress_updates"]:
+        return False
+    with db.open_ledger(account["ledger_id"]) as ledger:
+        profile = ledger.get_player_profile() or {}
+        versions = ledger.list_training_schedules(account["ledger_id"])
+    if not profile.get("birthday"):
+        return False
+    local = now.astimezone(ZoneInfo(timezone_for_versions(versions, prefs["timezone"])))
+    if not kind_push.is_birthday(profile["birthday"], local.date()):
+        return False
+    if local.time() < BIRTHDAY_EARLIEST or in_sleep(local, prefs):
+        return False
+    message = kind_push.birthday(account.get("display_language") or "en", kind_push.voice_of(prefs),
+                                 female=profile.get("gender") == "female")
+    # No template: a birthday never counts toward the weekly nudge cap.
+    return _queue(db, account, f"birthday:{local.year}", "progress_updates", message, now, None)
+
+
 def run(db: Any, account: dict[str, Any], now: datetime | None = None) -> int:
     """Every kind-push decision for one lifter; one failure never blocks the rest."""
     now = now or datetime.now(UTC)
     queued = 0
-    for step in (update_quiet, workout_nudge, food_nudge, strict_trial, shield_pushes):
+    for step in (update_quiet, workout_nudge, food_nudge, strict_trial, shield_pushes, birthday_push):
         try:
             prefs = storage.preferences(db, account["account_id"])
             queued += int(step(db, account, prefs, now))

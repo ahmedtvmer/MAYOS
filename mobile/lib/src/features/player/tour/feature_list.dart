@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'birthday_push',
+    titleEn: 'A happy birthday from MAYOS',
+    sentenceEn: 'Add your birthday in Training profile and MAYOS sends you one warm message on the day, '
+        'in the voice you picked for notifications.',
+    titleAr: 'كل سنة وانت طيب من MAYOS',
+    sentenceAr: 'ضيف عيد ميلادك في ملفك التدريبي وMAYOS هيبعتلك رسالة حلوة واحدة في اليوم ده، '
+        'بنفس الأسلوب اللي اخترته للإشعارات.',
+    target: 'push_notifications',
+    location: TourRouteLocation(settingsPath),
+    release: 16,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'skipped_exercises',
     titleEn: 'Exercises you skip stay out',
     sentenceEn: 'In Training profile, pick exercises you would rather not do; '
