@@ -184,8 +184,8 @@
     .install-in-app p.install-fallback{margin-block-start:8px;color:var(--muted);font-size:12px;text-align:center}
     /* The arrow points at the browser's Share button: bottom in Safari, top elsewhere. */
     .install-arrow{position:fixed;inset-inline:0;margin-inline:auto;width:32px;height:32px;color:#0A84FF;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
-    /* Safari: ☰ sits at the left end of the bottom address bar, about a fifth of the width in on every iPhone. */
-    html[data-browser="safari"] .install-arrow-down{display:block;bottom:calc(8px + env(safe-area-inset-bottom,0px));left:calc(20vw - 16px);right:auto;margin:0;animation:nudge-down 1.2s ease-in-out infinite}
+    /* Safari: ☰ sits at the left end of the bottom address bar, about a quarter of the width in on every iPhone. */
+    html[data-browser="safari"] .install-arrow-down{display:block;bottom:calc(8px + env(safe-area-inset-bottom,0px));left:calc(25vw - 16px);right:auto;margin:0;animation:nudge-down 1.2s ease-in-out infinite}
     html[data-browser="top-bar"] .install-arrow-up,html[data-browser="in-app"] .install-arrow-up{display:block;top:12px;left:auto;right:20px;margin:0;animation:nudge-up 1.2s ease-in-out infinite}
     /* Chrome on iPhone keeps Share at the top left. */
     html[data-browser="top-bar"] .install-arrow-up{left:calc(14px + env(safe-area-inset-left,0px));right:auto}
