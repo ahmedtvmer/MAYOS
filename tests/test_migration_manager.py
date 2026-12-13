@@ -218,7 +218,7 @@ def test_v64_migrates_the_latest_player_meal_switch_choice(tmp_path, player_payl
     ).fetchall()
     assert rows == ([] if expected is None else [(expected,)])
     assert conn.execute("SELECT enabled,updated_at FROM nutrition_meal_preference").fetchall() == first
-    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 72
+    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 73
 
 
 def test_v71_food_price_overrides_round_trip_and_idempotence(temp_db_env):
@@ -234,7 +234,7 @@ def test_v71_food_price_overrides_round_trip_and_idempotence(temp_db_env):
     apply_lazy_migrations(conn, "food-prices-v71", ledgers_dir, backups_dir)
     apply_lazy_migrations(conn, "food-prices-v71", ledgers_dir, backups_dir)
 
-    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 72
+    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 73
     assert conn.execute(
         "SELECT sql FROM sqlite_master WHERE name='food_price_overrides'"
     ).fetchone()[0] == fresh_ddl
@@ -256,11 +256,52 @@ def test_v72_self_alerts_table_is_added_once_and_starts_empty(temp_db_env):
     apply_lazy_migrations(conn, "self-alerts-v72", ledgers_dir, backups_dir)
     apply_lazy_migrations(conn, "self-alerts-v72", ledgers_dir, backups_dir)
 
-    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 72
+    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 73
     assert conn.execute(
         "SELECT sql FROM sqlite_master WHERE name='self_alerts'"
     ).fetchone()[0] == fresh_ddl
     assert conn.execute("SELECT COUNT(*) FROM self_alerts").fetchone()[0] == 0
+
+
+def test_v73_chat_history_actions_column_added_once_and_preserves_existing_rows(temp_db_env):
+    db, ledgers_dir, backups_dir = temp_db_env
+    conn = db.conn
+    # Recreate a v72 chat_history table without actions_json and seed an older message.
+    conn.execute("DROP TABLE IF EXISTS chat_history")
+    conn.execute(
+        "CREATE TABLE chat_history ("
+        " id TEXT PRIMARY KEY,"
+        " role TEXT CHECK(role IN ('user', 'assistant', 'system')) NOT NULL,"
+        " content TEXT NOT NULL,"
+        " created_at TEXT NOT NULL,"
+        " reply_language TEXT,"
+        " assistant_route TEXT,"
+        " assistant_model TEXT,"
+        " assistant_prompt_version TEXT,"
+        " photo_count INTEGER NOT NULL DEFAULT 0)"
+    )
+    conn.execute(
+        "INSERT INTO chat_history (id, role, content, created_at) "
+        "VALUES ('old-1', 'assistant', 'Hi', '2026-12-01T00:00:00+00:00')"
+    )
+    set_ledger_schema_version(conn, 72)
+    conn.commit()
+
+    apply_lazy_migrations(conn, "chat-actions-v73", ledgers_dir, backups_dir)
+    apply_lazy_migrations(conn, "chat-actions-v73", ledgers_dir, backups_dir)
+
+    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 73
+    columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(chat_history)").fetchall()}
+    assert "actions_json" in columns
+    row = conn.execute("SELECT content, actions_json FROM chat_history WHERE id = 'old-1'").fetchone()
+    assert tuple(row) == ("Hi", None)
+
+    # Tolerant on ledgers where chat_history was never created yet.
+    conn.execute("DROP TABLE chat_history")
+    set_ledger_schema_version(conn, 72)
+    conn.commit()
+    apply_lazy_migrations(conn, "chat-actions-v73-lazy", ledgers_dir, backups_dir)
+    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 73
 
 def test_v47_scopes_existing_regeneration_decisions_to_design_v2():
     conn = sqlite3.connect(":memory:")

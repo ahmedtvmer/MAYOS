@@ -144,7 +144,18 @@ def match_swap_answer(
     none means the message is not an answer to the question.
     """
     raw_words = _words(answer)
-    if not raw_words or len(raw_words) > MAX_ANSWER_WORDS or not candidates:
+    if not raw_words or not candidates:
+        return []
+    # Exact candidate name match works even for long exercise names (> MAX_ANSWER_WORDS),
+    # e.g. when a Player taps a choice button (#1013).
+    exact_joined = " ".join(raw_words)
+    exact = [
+        candidate for candidate in candidates
+        if " ".join(_words(candidate.get("name") or "")) == exact_joined
+    ]
+    if len(exact) == 1:
+        return exact
+    if len(raw_words) > MAX_ANSWER_WORDS:
         return []
     words, negated = _answer_words(answer)
     if negated:

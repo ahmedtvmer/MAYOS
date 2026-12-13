@@ -106,6 +106,13 @@ from agent.player_tools import (
 )
 from agent.context_router import RoutedContext, is_add_food_to_plan_question, route_player_context
 from agent.photo_proposals import build_photo_proposal_tools
+from agent.reply_actions import (
+    OFFER_DECISION_RE,
+    actions_have_offer_id,
+    choice_actions,
+    parse_offer_decision,
+    yes_no_actions,
+)
 from agent.swap_question import match_swap_answer
 from agent.telemetry_reconciler import (
     clean_movement_stem,
@@ -253,7 +260,7 @@ FRANCO_ARABIC_RE = re.compile(
     re.IGNORECASE,
 )
 FRANCO_WORD_RE = re.compile(r"[A-Za-z0-9]+")
-RE_MOVEMENT_RESTRICTION_DECISION = re.compile(r"\s*(yes|no)\s+([0-9a-f-]{36})\s*", re.IGNORECASE)
+RE_MOVEMENT_RESTRICTION_DECISION = OFFER_DECISION_RE
 FRANCO_COMMON_WORDS = frozenset(
     {
         "ana", "enta", "enty", "3ayez", "keda", "delwa2ty",
@@ -956,6 +963,7 @@ class AssistantState(TypedDict):
     pipeline_error: str | None
     nutrition_updated: NotRequired[bool]
     photo_proposals: NotRequired[list[dict[str, Any]]]
+    reply_actions: NotRequired[list[dict[str, Any]]]
 
 
 def _match_substitution_source(days: list[Any], source_name: str) -> tuple[Any, Any, float]:
@@ -3748,8 +3756,47 @@ def _forget_confirmation(query: str) -> bool | None:
     return None
 
 
-def _preference_intent_reply(reply: str) -> dict[str, Any]:
-    return {"intent": "telemetry_intercept", "intent_metadata": {"response_content": reply}}
+def _latest_assistant_actions(messages: Sequence[Any]) -> list[dict[str, Any]]:
+    """Structured reply actions carried by the latest assistant message before the current turn."""
+    latest = next(
+        (item for item in reversed(messages[:-1]) if isinstance(item, AIMessage)),
+        None,
+    )
+    if latest is None:
+        return []
+    raw = (getattr(latest, "additional_kwargs", None) or {}).get("reply_actions")
+    return raw if isinstance(raw, list) else []
+
+
+def _latest_assistant_text(messages: Sequence[Any]) -> str:
+    return next(
+        (_get_message_text(item) for item in reversed(messages[:-1]) if isinstance(item, AIMessage)),
+        "",
+    )
+
+
+def _button_reply_language(
+    query: str, latest_assistant: str, state: AssistantState | None = None
+) -> str:
+    """Keeps Arabic replies in Arabic when the Player taps a button whose fixed answer is ``yes/no <uuid>`` (#1013)."""
+    if OFFER_DECISION_RE.fullmatch(query or ""):
+        if ARABIC_SCRIPT_RE.search(latest_assistant or ""):
+            return "ar"
+        if latest_assistant:
+            return "en"
+        return str((state or {}).get("display_language") or "en")
+    if state is not None:
+        return _tool_reply_language(state)
+    return _tool_reply_language({"messages": [HumanMessage(content=query)]})
+
+
+def _preference_intent_reply(
+    reply: str, *, reply_actions: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
+    meta: dict[str, Any] = {"response_content": reply}
+    if reply_actions:
+        meta["reply_actions"] = list(reply_actions)
+    return {"intent": "telemetry_intercept", "intent_metadata": meta}
 
 
 def _forget_proposal(text: str, language: str) -> str:
@@ -3762,10 +3809,16 @@ def _pending_preference_confirmation(
     query: str, ledger: Any, messages: list[Any]
 ) -> dict[str, Any] | None:
     pending = ledger.get_pending_assistant_preference_deletion()
-    confirmation = _forget_confirmation(query)
-    if pending is None or confirmation is None:
-        if pending is not None:
-            ledger.clear_pending_assistant_preference_deletion()
+    if pending is None:
+        return None
+    button_decision, is_button = parse_offer_decision(query, pending["id"])
+    if is_button and button_decision is None:
+        return None
+    confirmation = (
+        (button_decision == "yes") if is_button else _forget_confirmation(query)
+    )
+    if confirmation is None:
+        ledger.clear_pending_assistant_preference_deletion()
         return None
     latest_assistant = next(
         (
@@ -3788,7 +3841,11 @@ def _pending_preference_confirmation(
         return None
     text = preference["text"]
     proposals = {_forget_proposal(text, "en"), _forget_proposal(text, "ar")}
-    if latest_assistant not in proposals:
+    if (
+        not is_button
+        and latest_assistant not in proposals
+        and not actions_have_offer_id(_latest_assistant_actions(messages), pending["id"])
+    ):
         ledger.clear_pending_assistant_preference_deletion()
         return None
     if confirmation:
@@ -3797,7 +3854,7 @@ def _pending_preference_confirmation(
             "intent_metadata": {"preference_id": pending["id"]},
         }
     ledger.clear_pending_assistant_preference_deletion()
-    language = _tool_reply_language({"messages": [HumanMessage(content=query)]})
+    language = _button_reply_language(query, latest_assistant or "")
     reply = "Okay, I kept that preference." if language == "en" else "تمام، سبت التفضيل زي ما هو."
     return _preference_intent_reply(reply)
 
@@ -3821,10 +3878,20 @@ def _forget_preference(text: str, ledger: Any, language: str) -> dict[str, Any]:
     preference = ledger.closest_assistant_preference(text)
     if preference is None:
         reply = "You don’t have any saved preferences yet." if language == "en" else "مافيش تفضيلات محفوظة لسه."
-    else:
-        ledger.set_pending_assistant_preference_deletion(preference["id"])
-        reply = _forget_proposal(preference["text"], language)
-    return _preference_intent_reply(reply)
+        return _preference_intent_reply(reply)
+    ledger.set_pending_assistant_preference_deletion(preference["id"])
+    reply = _forget_proposal(preference["text"], language)
+    return _preference_intent_reply(
+        reply,
+        reply_actions=yes_no_actions(
+            preference["id"],
+            offer_kind="preference_delete",
+            yes_en="Yes, delete it",
+            yes_ar="نعم، احذفها",
+            no_en="No",
+            no_ar="لا",
+        ),
+    )
 
 
 def _preference_write_intent(
@@ -4034,10 +4101,15 @@ def _goal_suggestion_overflow(candidates: list[str], language: str) -> dict[str,
 
 
 def _save_goal_weak_points(
-    selected: list[str], ledger: Any, store: Any, state: AssistantState
+    selected: list[str],
+    ledger: Any,
+    store: Any,
+    state: AssistantState,
+    *,
+    language: str | None = None,
 ) -> dict[str, Any]:
-    language = _tool_reply_language(state)
-    weak_points, invalid_reply = _validated_chat_weak_points(selected, language)
+    resolved_language = language or _tool_reply_language(state)
+    weak_points, invalid_reply = _validated_chat_weak_points(selected, resolved_language)
     if invalid_reply is not None:
         return _response(invalid_reply)
     from service.profile import update_profile
@@ -4047,8 +4119,8 @@ def _save_goal_weak_points(
         state.get("player_account_id"), ledger,
     )
     ledger.clear_pending_goal_weak_point_suggestion()
-    labels = [_WEAK_POINT_CHAT_LABELS[muscle][0 if language == "en" else 1] for muscle in selected]
-    return _response(_weak_point_write_confirmation(labels, saved, language))
+    labels = [_WEAK_POINT_CHAT_LABELS[muscle][0 if resolved_language == "en" else 1] for muscle in selected]
+    return _response(_weak_point_write_confirmation(labels, saved, resolved_language))
 
 
 def _decline_goal_weak_point_suggestion(ledger: Any, language: str) -> dict[str, Any]:
@@ -4070,13 +4142,19 @@ def _goal_change_question_response(goal: str) -> dict[str, Any]:
 
 
 def _save_chat_goal_reply(
-    goal_change: tuple[str, str], query: str, ledger: Any, store: Any, state: AssistantState
+    goal_change: tuple[str, str],
+    query: str,
+    ledger: Any,
+    store: Any,
+    state: AssistantState,
+    *,
+    language: str | None = None,
 ) -> dict[str, Any]:
     suggestions = _write_chat_goal(goal_change, ledger, store, state)
-    language = _tool_reply_language({"messages": [HumanMessage(content=query)]})
+    resolved_language = language or _tool_reply_language({"messages": [HumanMessage(content=query)]})
     if not suggestions:
-        return _response("I updated your goal." if language == "en" else "حدّثت هدفك.")
-    return _offer_goal_weak_points(suggestions, ledger, language)
+        return _response("I updated your goal." if resolved_language == "en" else "حدّثت هدفك.")
+    return _offer_goal_weak_points(suggestions, ledger, resolved_language)
 
 
 def _pending_goal_change_confirmation(
@@ -4085,26 +4163,45 @@ def _pending_goal_change_confirmation(
     pending = ledger.get_pending_goal_weak_point_suggestion()
     if not pending or pending.get("kind") != "goal_change":
         return None
-    offer = {
-        **pending,
-        "offer_text": _goal_change_question_response(pending["offer_text"])["response_content"],
-    }
-    if _goal_confirmation_turn(state.get("messages", []), offer) != "goal_change":
+    button_decision, is_button = parse_offer_decision(query, pending.get("offer_id"))
+    if is_button and button_decision is None:
         return None
-    confirmation = _goal_confirmation_kind(query)
+    if is_button:
+        confirmation = button_decision
+    else:
+        offer = {
+            **pending,
+            "offer_text": _goal_change_question_response(pending["offer_text"])["response_content"],
+        }
+        if (
+            _goal_confirmation_turn(state.get("messages", []), offer) != "goal_change"
+            and not actions_have_offer_id(
+                _latest_assistant_actions(state.get("messages", [])),
+                pending.get("offer_id"),
+            )
+        ):
+            return None
+        confirmation = _goal_confirmation_kind(query)
     if confirmation is None:
         ledger.clear_pending_goal_weak_point_suggestion()
         return None
     ledger.clear_pending_goal_weak_point_suggestion()
+    reply_language = _button_reply_language(
+        query, _latest_assistant_text(state.get("messages", [])), state
+    )
     if confirmation == "no":
-        language = _tool_reply_language({"messages": [HumanMessage(content=query)]})
         return _response(
             "Okay, I left your goal unchanged."
-            if language == "en"
+            if reply_language == "en"
             else "تمام، سبت هدفك زي ما هو."
         )
     return _save_chat_goal_reply(
-        (pending["muscles"][0], pending["offer_text"]), query, ledger, store, state
+        (pending["muscles"][0], pending["offer_text"]),
+        query,
+        ledger,
+        store,
+        state,
+        language=reply_language,
     )
 
 
@@ -4114,31 +4211,55 @@ def _inferred_goal_change_intent(
     inferred = _inferred_goal_change_from_statement(query)
     if inferred is None or not _inferred_goal_change_targets_body(inferred[1]):
         return None
+    offer_id = ledger.set_pending_goal_weak_point_suggestion([inferred[0]], "goal_change", inferred[1])
     response = _goal_change_question_response(inferred[1])
-    ledger.set_pending_goal_weak_point_suggestion([inferred[0]], "goal_change", inferred[1])
-    return response
+    return {
+        **response,
+        "reply_actions": yes_no_actions(
+            offer_id,
+            offer_kind="goal_change",
+            yes_en="Yes, update goal",
+            yes_ar="أيوه، حدّث الهدف",
+            no_en="No",
+            no_ar="لا",
+        ),
+    }
 
 
 def _pending_goal_confirmation(
     query: str, ledger: Any, messages: list[Any]
-) -> tuple[list[str], str] | None:
+) -> tuple[list[str], str, str | None] | None:
     if _weak_point_names_from_statement(query) is not None:
         return None
     pending_state = ledger.get_pending_goal_weak_point_suggestion()
     if not pending_state or pending_state.get("kind") == "goal_change":
         return None
+    button_decision, is_button = parse_offer_decision(query, pending_state.get("offer_id"))
+    if is_button and button_decision is None:
+        return None
+    if is_button:
+        return pending_state["muscles"], str(pending_state.get("kind") or "offer"), button_decision
     turn = _goal_confirmation_turn(messages, pending_state)
+    if turn is None and actions_have_offer_id(
+        _latest_assistant_actions(messages), pending_state.get("offer_id")
+    ):
+        turn = pending_state.get("kind")
     if turn is None or turn != pending_state.get("kind"):
         ledger.clear_pending_goal_weak_point_suggestion()
         return None
-    return pending_state["muscles"], turn
+    return pending_state["muscles"], turn, None
 
 
 def _resolve_goal_weak_point_selection(
-    query: str, pending: list[str], turn: str, ledger: Any
+    query: str,
+    pending: list[str],
+    turn: str,
+    ledger: Any,
+    *,
+    button_confirmation: str | None = None,
 ) -> tuple[list[str], list[str] | None]:
     candidates = _goal_suggestion_candidates(ledger, pending)
-    confirmation = _goal_confirmation_kind(query)
+    confirmation = button_confirmation or _goal_confirmation_kind(query)
     if confirmation == "yes":
         selected = pending
     else:
@@ -4169,13 +4290,17 @@ def _goal_weak_point_confirmation(
     pending_context = _pending_goal_confirmation(query, ledger, messages)
     if pending_context is None:
         return None
-    pending, confirmation_turn = pending_context
-    language = _tool_reply_language({"messages": [HumanMessage(content=query)]})
-    confirmation = _goal_confirmation_kind(query)
+    pending, confirmation_turn, button_confirmation = pending_context
+    language = _button_reply_language(query, _latest_assistant_text(messages), state)
+    confirmation = button_confirmation or _goal_confirmation_kind(query)
     if confirmation == "no":
         return _decline_goal_weak_point_suggestion(ledger, language)
     candidates, selected = _resolve_goal_weak_point_selection(
-        query, pending, confirmation_turn, ledger
+        query,
+        pending,
+        confirmation_turn,
+        ledger,
+        button_confirmation=button_confirmation,
     )
     if selected is None:
         return None
@@ -4185,7 +4310,7 @@ def _goal_weak_point_confirmation(
             candidates, "choose", overflow["response_content"]
         )
         return overflow
-    return _save_goal_weak_points(selected, ledger, store, state)
+    return _save_goal_weak_points(selected, ledger, store, state, language=language)
 
 
 def _write_chat_goal(
@@ -4213,14 +4338,25 @@ def _offer_goal_weak_points(
         else f"حدّثت هدفك. أضيف {labels} كنقطة ضعف؟ رد أيوه أو لا."
     )
     response = _response(offer)
-    ledger.set_pending_goal_weak_point_suggestion(
+    offer_id = ledger.set_pending_goal_weak_point_suggestion(
         suggestions, "offer", response["response_content"]
     )
-    return response
+    return {
+        **response,
+        "reply_actions": yes_no_actions(
+            offer_id,
+            offer_kind="goal_weak_point",
+            yes_en="Yes, add it",
+            yes_ar="أيوه، أضفها",
+            no_en="No",
+            no_ar="لا",
+        ),
+    }
 
 
 def _movement_restriction_chat_intent(query: str, ledger: Any, store: Any, state: AssistantState) -> dict[str, Any] | None:
-    language = _tool_reply_language({"messages": [HumanMessage(content=query)]})
+    latest_text = _latest_assistant_text(state.get("messages", []))
+    language = _button_reply_language(query, latest_text, state)
     offer_decision = RE_MOVEMENT_RESTRICTION_DECISION.fullmatch(query)
     pending = ledger.get_pending_movement_restriction_offer()
     if pending:
@@ -4231,7 +4367,12 @@ def _movement_restriction_chat_intent(query: str, ledger: Any, store: Any, state
             )
         latest = next((_get_message_text(item) for item in reversed(state.get("messages", [])[:-1]) if isinstance(item, AIMessage)), "")
         id_matches_pending = bool(offer_decision and offer_decision.group(2) == pending["offer_id"])
-        text_matches_pending = latest.strip().split("\n<!--movement-offer:", 1)[0] == pending["offer_text"].strip()
+        text_matches_pending = (
+            latest.strip().split("\n<!--movement-offer:", 1)[0] == pending["offer_text"].strip()
+            or actions_have_offer_id(
+                _latest_assistant_actions(state.get("messages", [])), pending["offer_id"]
+            )
+        )
         if id_matches_pending or text_matches_pending:
             answer = (
                 offer_decision.group(1).lower()
@@ -4396,7 +4537,8 @@ def assistant_preference_delete_node(state: AssistantState, config: dict[str, An
     ledger, _store = _graph_context(config)
     meta = state.get("intent_metadata", {})
     deleted = ledger.delete_assistant_preference(str(meta["preference_id"])) if ledger else False
-    language = _tool_reply_language(state)
+    query = _get_message_text(state["messages"][-1]) if state.get("messages") else ""
+    language = _button_reply_language(query, _latest_assistant_text(state.get("messages", [])), state)
     reply = (
         "I forgot that preference." if deleted else "That preference is no longer saved."
     ) if language == "en" else (
@@ -4471,7 +4613,12 @@ def _pending_swap_question_route(
     current = (
         program is not None
         and getattr(program, "version", None) == question.get("program_version")
-        and latest_assistant.strip() == str(question.get("question_text") or "").strip()
+        and (
+            latest_assistant.strip() == str(question.get("question_text") or "").strip()
+            or actions_have_offer_id(
+                _latest_assistant_actions(messages), question.get("offer_id")
+            )
+        )
     )
     matches = match_swap_answer(query, candidates) if current else []
     if not matches:
@@ -4479,11 +4626,20 @@ def _pending_swap_question_route(
         return None
     if len(matches) > 1:
         reply = _name_clarification_reply(matches, question.get("language") or "en")
-        ledger.set_pending_swap_question(
+        offer_id = ledger.set_pending_swap_question(
             {**question, "candidates": matches}, reply["response_content"]
         )
-        return {"intent": "telemetry_intercept", "intent_metadata": {
-            "response_content": reply["response_content"]}}
+        return {
+            "intent": "telemetry_intercept",
+            "intent_metadata": {
+                "response_content": reply["response_content"],
+                "reply_actions": choice_actions(
+                    offer_id,
+                    [str(match["name"]) for match in matches[:3]],
+                    offer_kind="swap_choice",
+                ),
+            },
+        }
     ledger.clear_pending_swap_question()
     if question.get("side") == "target":
         return _resumed_target_swap(question, matches[0])
@@ -4504,7 +4660,11 @@ def router_node(state: AssistantState, config: dict[str, Any] | None = None) -> 
         return confirmed
     offered = _chat_own_program_offer(state, config)
     if offered is not None:
-        return {"intent": "telemetry_intercept", "intent_metadata": {"response_content": offered}}
+        offered_text, offered_actions = offered
+        meta: dict[str, Any] = {"response_content": offered_text}
+        if offered_actions:
+            meta["reply_actions"] = offered_actions
+        return {"intent": "telemetry_intercept", "intent_metadata": meta}
     return _apply_program_authority_gate(_route_player_turn(state, config), state, config)
 
 
@@ -4549,8 +4709,17 @@ def _confirmed_chat_change(state: AssistantState, config: dict[str, Any] | None)
         (_get_message_text(item) for item in reversed(messages[:-1]) if isinstance(item, AIMessage)), ""
     )
     answer = chat_change_offer.answer(
-        _get_message_text(messages[-1]), latest_assistant, str(pending.get("offer_id") or "")
+        _get_message_text(messages[-1]),
+        latest_assistant,
+        str(pending.get("offer_id") or ""),
+        offer_text=pending.get("offer_text"),
+        latest_actions=_latest_assistant_actions(messages),
     )
+    _, is_button = parse_offer_decision(
+        _get_message_text(messages[-1]), str(pending.get("offer_id") or "")
+    )
+    if is_button and answer is None:
+        return None
     ledger.clear_pending_chat_change()
     if answer is None:
         return None
@@ -4675,7 +4844,9 @@ def _web_results_from_tool_messages(messages: Sequence[Any]) -> list[dict[str, A
     return _web_search_turn_context(messages).results
 
 
-def _offer_chat_change(state: AssistantState, config: dict[str, Any] | None, reply: str) -> str | None:
+def _offer_chat_change(
+    state: AssistantState, config: dict[str, Any] | None, reply: str
+) -> tuple[str, list[dict[str, Any]]] | None:
     """A short code-built yes/no question for a change the model's reply names (#933, #934).
 
     The model's prompt and tools never change for this; only its finished reply is read.
@@ -4713,7 +4884,7 @@ def _offer_chat_change(state: AssistantState, config: dict[str, Any] | None, rep
                 "type": "command", "offer_id": offer_id, "command": command,
                 "program_version": program.version, "language": language,
             }, text)
-            return text
+            return text, chat_change_offer.offer_actions(offer_id)
     except Exception:
         logger.exception("Chat change offer failed; the model reply is kept")
     return None
@@ -4733,7 +4904,9 @@ _REFERENT_RE = re.compile(r"(?:^|\s)(?:ده|دي|دى|دول|دا)(?:\s|$|[.!؟?
 OWN_PROGRAM_LOOKBACK = 6
 
 
-def _chat_own_program_offer(state: AssistantState, config: dict[str, Any] | None) -> str | None:
+def _chat_own_program_offer(
+    state: AssistantState, config: dict[str, Any] | None
+) -> tuple[str, list[dict[str, Any]]] | None:
     """#934 without a model call: "apply these" over a program already in the chat.
 
     The program is the Player's latest message or one of the last few messages;
@@ -4766,7 +4939,9 @@ def _chat_own_program_offer(state: AssistantState, config: dict[str, Any] | None
         return None
 
 
-def _own_program_offer(state, ledger, store, program, reply, query, language, *, requested=False) -> str | None:
+def _own_program_offer(
+    state, ledger, store, program, reply, query, language, *, requested=False
+) -> tuple[str, list[dict[str, Any]]] | None:
     from service.chat_own_program import parse_own_program, plan_own_program
 
     if not requested and "«" not in reply and not _APPLY_REQUEST_RE.search(RE_ARABIC_DIACRITICS.sub("", query)):
@@ -4776,16 +4951,16 @@ def _own_program_offer(state, ledger, store, program, reply, query, language, *,
         return None
     plan = plan_own_program(store, ledger, state.get("player_account_id"), parsed)
     if plan.blocked:
-        return chat_change_offer.blocked_text(plan.blocked, language)
+        return chat_change_offer.blocked_text(plan.blocked, language), []
     if plan.unknown:
-        return chat_change_offer.unknown_exercises_text(plan.unknown, language)
+        return chat_change_offer.unknown_exercises_text(plan.unknown, language), []
     offer_id = chat_change_offer.new_offer_id()
     text = chat_change_offer.own_program_offer_text(plan.days, language, offer_id)
     ledger.set_pending_chat_change({
         "type": "own_program", "offer_id": offer_id, "days": plan.days,
         "program_version": program.version, "language": language,
     }, text)
-    return text
+    return text, chat_change_offer.offer_actions(offer_id)
 
 
 _SENTENCE_END = ".!?؟\n"
@@ -4928,15 +5103,13 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         return {"intent": "program_edit", "intent_metadata": {"raw_query": query}}
 
     if ledger is not None:
+        latest_assistant_for_fact = _latest_assistant_text(state.get("messages", []))
         fact_reply = player_facts.confirmation_reply(
             ledger,
             query,
-            next(
-                (_get_message_text(item) for item in reversed(state.get("messages", [])[:-1])
-                 if isinstance(item, AIMessage)),
-                "",
-            ),
-            _tool_reply_language(state),
+            latest_assistant_for_fact,
+            _button_reply_language(query, latest_assistant_for_fact, state),
+            latest_actions=_latest_assistant_actions(state.get("messages", [])),
         )
         if fact_reply is not None:
             return {"intent": "telemetry_intercept", "intent_metadata": {
@@ -4954,9 +5127,12 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
             query, ledger, _graph_context(config)[1], state
         )
         if goal_write is not None:
+            goal_meta: dict[str, Any] = {"response_content": goal_write["response_content"]}
+            if goal_write.get("reply_actions"):
+                goal_meta["reply_actions"] = goal_write["reply_actions"]
             return {
                 "intent": "telemetry_intercept",
-                "intent_metadata": {"response_content": goal_write["response_content"]},
+                "intent_metadata": goal_meta,
             }
         weak_point_intent = _weak_point_write_intent(
             query, ledger, _graph_context(config)[1], state.get("player_account_id")
@@ -5011,7 +5187,14 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
             }
         physician_followup_answer = injuries_service.pending_physician_followup_answer(ledger)
         if physician_followup_answer is not None:
-            answer = injuries_service.confirmation_reply(query)
+            button_decision, is_button = parse_offer_decision(
+                query, str(physician_followup_answer["id"])
+            )
+            answer = (
+                (button_decision == "yes")
+                if is_button and button_decision is not None
+                else None if is_button else injuries_service.confirmation_reply(query)
+            )
             explicit_visit = injuries_service.has_matching_status_update(ledger, query)
             if answer is not None or explicit_visit:
                 ledger.clear_pending_assistant_preference_deletion()
@@ -5024,9 +5207,10 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
                     },
                     "active_intents": [],
                 }
-            ledger.set_physician_followup_pending(
-                str(physician_followup_answer["id"]), False
-            )
+            if not is_button:
+                ledger.set_physician_followup_pending(
+                    str(physician_followup_answer["id"]), False
+                )
         pending_exercise = injuries_service.pending_exercise_followup(ledger)
         # Only a direct answer may leave the exercise unnamed (#865).
         pending_exercise_name = (
@@ -5232,6 +5416,7 @@ def clinical_intercept_node(state: AssistantState, config: dict[str, Any] | None
         response_key = (language, response_type)
     content = CLINICAL_SAFEGUARD_RESPONSES[response_key]
     ledger, store = _graph_context(config)
+    reply_actions: list[dict[str, Any]] = []
     if ledger is not None and store is not None and raw_query and not meta.get("franco"):
         from service import injuries as injuries_service
 
@@ -5256,10 +5441,25 @@ def clinical_intercept_node(state: AssistantState, config: dict[str, Any] | None
                 labels = ", ".join(label if language == "en" else arabic_labels[label] for label in suggestions)
                 offer = (f"Should I keep these out of your program? {labels}. Reply yes or no." if language == "en" else f"هل أستبعد هذه الحركات من برنامجك؟ {labels}. أجب بنعم أو لا.")
                 offer_id = ledger.set_pending_movement_restriction_offer(suggestions, content + "\n\n" + offer)
-                content += "\n\n" + offer + f"\n<!--movement-offer:{offer_id}-->"
+                content += "\n\n" + offer
+                reply_actions = yes_no_actions(
+                    offer_id,
+                    offer_kind="movement_restriction",
+                    yes_en="Yes, keep them out",
+                    yes_ar="نعم، استبعدها",
+                    no_en="No",
+                    no_ar="لا",
+                )
         except Exception:
             logger.exception("Could not record an injury or movement restriction offer from clinical intercept")
-    return {"program_updated": False, "response_content": content, "messages": [AIMessage(content=content)]}
+    result: dict[str, Any] = {
+        "program_updated": False,
+        "response_content": content,
+        "messages": [AIMessage(content=content)],
+    }
+    if reply_actions:
+        result["reply_actions"] = reply_actions
+    return result
 
 
 def injury_area_clarification_node(
@@ -5312,9 +5512,19 @@ def injury_physician_followup_node(
             if arabic else f"What did your physician say about {exercise_name}?"
         )
     else:
+        reply_actions: list[dict[str, Any]] = []
         if injury is not None:
             injuries_service.mark_physician_followup_asked(ledger, str(injury_id))
+            reply_actions = yes_no_actions(
+                str(injury_id),
+                offer_kind="physician_followup",
+                yes_en="Yes",
+                yes_ar="أيوه",
+                no_en="No",
+                no_ar="لا",
+            )
         content = PHYSICIAN_FOLLOWUP_AR if arabic else PHYSICIAN_FOLLOWUP_EN
+        return _response(content, reply_actions=reply_actions or None)
     return _response(content)
 
 
@@ -5393,7 +5603,14 @@ def injury_clearance_update_node(
             note=meta.get("note") or None,
             candidates=candidates,
         )
-        return _response(_clearance_ambiguity_message(candidates, arabic=arabic))
+        return _response(
+            _clearance_ambiguity_message(candidates, arabic=arabic),
+            reply_actions=choice_actions(
+                injury_id,
+                [str(candidate.get("name") or candidate.get("id")) for candidate in candidates],
+                offer_kind="clearance_choice",
+            ),
+        )
 
     exercise_id = candidates[0]["id"] if candidates else None
     exercise_name = candidates[0]["name"] if candidates else parsed["exercise_name"]
@@ -5443,14 +5660,27 @@ def exercise_clearance_disambiguation_node(
 
     ledger, store = _graph_context(config)
     query = _get_message_text(state["messages"][-1]) if state.get("messages") else ""
-    arabic = bool(ARABIC_SCRIPT_RE.search(query))
+    latest_assistant = _latest_assistant_text(state.get("messages", []))
+    arabic = bool(ARABIC_SCRIPT_RE.search(query)) or (
+        not ARABIC_SCRIPT_RE.search(query) and bool(ARABIC_SCRIPT_RE.search(latest_assistant))
+    )
     pending_pair = injuries_service.pending_clearance_question(ledger) if ledger is not None else None
     if pending_pair is None or store is None:
         return _response("لم أعد بحاجة لاختيار تمرين." if arabic else "There is no pending exercise choice.")
     injury, pending = pending_pair
     selected = injuries_service.choose_clearance_candidate(pending["candidates"], query)
     if selected is None:
-        return _response(_clearance_ambiguity_message(pending["candidates"], arabic=arabic))
+        return _response(
+            _clearance_ambiguity_message(pending["candidates"], arabic=arabic),
+            reply_actions=choice_actions(
+                str(injury["id"]),
+                [
+                    str(candidate.get("name") or candidate.get("id"))
+                    for candidate in pending["candidates"]
+                ],
+                offer_kind="clearance_choice",
+            ),
+        )
     ledger.clear_pending_exercise_clearance(str(injury["id"]))
     if injury.get("status") == "reported":
         injuries_service.update_injury(
@@ -5508,10 +5738,23 @@ def injury_status_update_node(
                     if ARABIC_SCRIPT_RE.search(query)
                     else "Your physician fully cleared you. Do you confirm that I should mark this injury resolved?"
                 )
-                return _response(content)
+                return _response(
+                    content,
+                    reply_actions=yes_no_actions(
+                        injury_id,
+                        offer_kind="injury_resolution",
+                        yes_en="Yes, mark resolved",
+                        yes_ar="نعم، محلولة",
+                        no_en="No",
+                        no_ar="لا",
+                    ),
+                )
         if mode == "physician_followup_answer" and isinstance(injury_id, str):
             injury = ledger.get_injury_record(injury_id)
             ledger.set_physician_followup_pending(injury_id, False)
+            arabic_reply = _button_reply_language(
+                query, _latest_assistant_text(state.get("messages", [])), state
+            ) == "ar"
             if injury and meta.get("seen") is True:
                 updated = injuries_service.update_injury(
                     store, ledger, injury_id,
@@ -5520,20 +5763,28 @@ def injury_status_update_node(
                     status="physician_seen",
                 ) or injury
                 next_question = _ask_next_clearance_exercise(
-                    ledger, store, updated, arabic=bool(ARABIC_SCRIPT_RE.search(query))
+                    ledger, store, updated, arabic=arabic_reply
                 )
-                content = "سجلت مراجعة الطبيب." if ARABIC_SCRIPT_RE.search(query) else "I recorded that you saw a physician."
+                content = "سجلت مراجعة الطبيب." if arabic_reply else "I recorded that you saw a physician."
                 if next_question:
                     content += "\n\n" + next_question
                 return _response(content)
             content = (
                 "حسنًا، سأبقي الإصابة كما هي."
-                if ARABIC_SCRIPT_RE.search(query) else "Okay, I left the injury as reported."
+                if arabic_reply else "Okay, I left the injury as reported."
             )
             return _response(content)
         if mode == "confirm_resolution" and isinstance(injury_id, str):
             injury = ledger.get_injury_record(injury_id)
-            confirmation = injuries_service.confirmation_reply(query)
+            arabic_reply = _button_reply_language(
+                query, _latest_assistant_text(state.get("messages", [])), state
+            ) == "ar"
+            button_decision, is_button = parse_offer_decision(query, injury_id)
+            confirmation = (
+                (button_decision == "yes")
+                if is_button and button_decision is not None
+                else None if is_button else injuries_service.confirmation_reply(query)
+            )
             if injury and confirmation is True:
                 updated = injuries_service.update_injury(
                     store, ledger, injury_id,
@@ -5543,14 +5794,24 @@ def injury_status_update_node(
                 )
                 ledger.set_resolution_pending(injury_id, False)
                 ledger.clear_pending_exercise_followup(injury_id)
-                content = "سجلت الإصابة كمحلولة." if ARABIC_SCRIPT_RE.search(query) else "I marked the injury as resolved."
+                content = "سجلت الإصابة كمحلولة." if arabic_reply else "I marked the injury as resolved."
                 return _response(content)
             if injury and confirmation is False:
                 ledger.set_resolution_pending(injury_id, False)
-                content = "حسنًا، سأُبقي الإصابة غير محلولة." if ARABIC_SCRIPT_RE.search(query) else "Okay, I left the injury unresolved."
+                content = "حسنًا، سأُبقي الإصابة غير محلولة." if arabic_reply else "Okay, I left the injury unresolved."
                 return _response(content)
-            content = "يرجى التأكيد بنعم أو لا." if ARABIC_SCRIPT_RE.search(query) else "Please confirm yes or no."
-            return _response(content)
+            content = "يرجى التأكيد بنعم أو لا." if arabic_reply else "Please confirm yes or no."
+            return _response(
+                content,
+                reply_actions=yes_no_actions(
+                    injury_id,
+                    offer_kind="injury_resolution",
+                    yes_en="Yes, mark resolved",
+                    yes_ar="نعم، محلولة",
+                    no_en="No",
+                    no_ar="لا",
+                ),
+            )
 
         updated = injuries_service.update_from_chat(
             store,
@@ -5598,7 +5859,18 @@ def injury_status_update_node(
                 )
                 offer = (f"Should I keep these out of your program? {labels}. Reply yes or no." if language == "en" else f"هل أستبعد هذه الحركات من برنامجك؟ {labels}. أجب بنعم أو لا.")
                 offer_id = ledger.set_pending_movement_restriction_offer(suggestions, content + "\n\n" + offer)
-                content += "\n\n" + offer + f"\n<!--movement-offer:{offer_id}-->"
+                content += "\n\n" + offer
+                return _response(
+                    content,
+                    reply_actions=yes_no_actions(
+                        offer_id,
+                        offer_kind="movement_restriction",
+                        yes_en="Yes, keep them out",
+                        yes_ar="نعم، استبعدها",
+                        no_en="No",
+                        no_ar="لا",
+                    ),
+                )
             return _response(content)
     content = (
         "مش لاقي إصابة مسجلة أقدر أحدث حالتها. تقدر تعدّلها من الملف التدريبي."
@@ -5643,12 +5915,15 @@ def banned_movement_node(state: AssistantState, config: dict[str, Any] | None = 
 def telemetry_intercept_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     metadata = state.get("intent_metadata", {})
     content = metadata.get("response_content", "")
-    return {
+    result: dict[str, Any] = {
         "program_updated": bool(metadata.get("program_updated")),
         "movement_restrictions_updated": bool(metadata.get("movement_restrictions_updated")),
         "response_content": content,
         "messages": [AIMessage(content=content)],
     }
+    if metadata.get("reply_actions"):
+        result["reply_actions"] = list(metadata["reply_actions"])
+    return result
 
 
 def _supported_history_query(query: str) -> str:
@@ -6366,18 +6641,26 @@ def _remember_swap_question(
     program = ledger.get_active_program() if ledger is not None else None
     if not question or program is None:
         return
-    ledger.set_pending_swap_question(
+    top_candidates = [
+        {key: str(candidate[key]) for key in ("id", "name", "source_name") if candidate.get(key)}
+        for candidate in candidates[:3]
+    ]
+    offer_id = ledger.set_pending_swap_question(
         {
             **question,
-            "candidates": [
-                {key: str(candidate[key]) for key in ("id", "name", "source_name") if candidate.get(key)}
-                for candidate in candidates[:3]
-            ],
+            "candidates": top_candidates,
             "language": language,
             "program_version": getattr(program, "version", None),
         },
         reply["response_content"],
     )
+    actions = choice_actions(
+        offer_id,
+        [candidate["name"] for candidate in top_candidates if candidate.get("name")],
+        offer_kind="swap_choice",
+    )
+    if actions:
+        reply["reply_actions"] = actions
 
 
 def _near_miss_refusal(store: Any, target: str, exercise_ids: frozenset[str]) -> dict[str, Any]:
@@ -6395,22 +6678,61 @@ def _near_miss_refusal(store: Any, target: str, exercise_ids: frozenset[str]) ->
     return {"program_updated": False, "response_content": content, "messages": [AIMessage(content=content)]}
 
 
+def _slot_alternatives(
+    db: Any,
+    matched_ex: Any,
+    target_muscle: str,
+    body_part: str,
+    equipment_access: str,
+) -> list[dict[str, Any]]:
+    alt_vec = EMBED_MODEL.embed_query(f"{target_muscle} {matched_ex.exercise_name}")
+    slot_candidates = db.search_similar_exercises(alt_vec, limit=6)
+    return [
+        c
+        for c in slot_candidates
+        if str(c["id"]) != str(matched_ex.exercise_id)
+        and equipment_access_allows(equipment_access, c.get("equipment"))
+        and _muscle_compatible(c, target_muscle, body_part)
+    ][:3]
+
+
 def _slot_alternative_lines(
     db: Any,
     matched_ex: Any,
     target_muscle: str,
     body_part: str,
     equipment_access: str,
+    *,
+    candidates: Sequence[dict[str, Any]] | None = None,
 ) -> list[str]:
-    alt_vec = EMBED_MODEL.embed_query(f"{target_muscle} {matched_ex.exercise_name}")
-    slot_candidates = db.search_similar_exercises(alt_vec, limit=6)
+    selected = (
+        list(candidates)
+        if candidates is not None
+        else _slot_alternatives(db, matched_ex, target_muscle, body_part, equipment_access)
+    )
     return [
         f"- **{c['name'].title()}** (`{c.get('target_muscle', '').title()}` | `{c.get('equipment', '')}`)"
-        for c in slot_candidates
-        if str(c["id"]) != str(matched_ex.exercise_id)
-        and equipment_access_allows(equipment_access, c.get("equipment"))
-        and _muscle_compatible(c, target_muscle, body_part)
-    ][:3]
+        for c in selected
+    ]
+
+
+def _swap_alternative_actions(
+    source_name: str, candidates: Sequence[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    options = []
+    for candidate in list(candidates)[:4]:
+        raw_name = str(candidate.get("name") or "").strip()
+        if not raw_name:
+            continue
+        label = raw_name.title() if raw_name.islower() else raw_name
+        options.append((label, label, f"swap {source_name} for {raw_name}"))
+    if not options:
+        return []
+    return choice_actions(
+        chat_change_offer.new_offer_id(),
+        options,
+        offer_kind="swap_alternative",
+    )
 
 
 def _movement_tail(candidate: dict[str, Any]) -> list[str]:
@@ -6993,7 +7315,7 @@ def exercise_substitution_node(state: AssistantState, config: dict[str, Any] | N
                 "program_version": program.version,
                 "language": language,
             }, question)
-            return _response(question)
+            return _response(question, reply_actions=chat_change_offer.offer_actions(offer_id))
         # No program or no player control: fall through to the normal flow,
         # which answers with the coach-controlled refusal.
     if meta.get("arabic_data_validated") is True:
@@ -7222,7 +7544,11 @@ def exercise_substitution_node(state: AssistantState, config: dict[str, Any] | N
             model_lines.append(f"{i}. **{c['description']}**\n   *Cue:* {cue}")
         lines.append(f"\n*To commit a swap, reply:* `swap {matched_ex.exercise_name} for [Choice]`")
         model_lines.append(f"\n*To commit a swap, reply:* `swap {matched_ex.exercise_name} for [Choice]`")
-        return _response_with_model_context("\n".join(lines), "\n".join(model_lines))
+        return _response_with_model_context(
+            "\n".join(lines),
+            "\n".join(model_lines),
+            reply_actions=_swap_alternative_actions(matched_ex.exercise_name, valid_candidates),
+        )
 
     # Layer 1: deterministic catalog name resolution. An explicitly named movement must
     # resolve by name — it never silently falls through to its nearest embedding sibling.
@@ -7294,9 +7620,13 @@ def exercise_substitution_node(state: AssistantState, config: dict[str, Any] | N
     if compatible_name_match is not None:
         replacement = compatible_name_match
     elif name_matches:
-        potential = _slot_alternative_lines(
+        slot_candidates = _slot_alternatives(
             store, matched_ex, target_muscle, body_part,
             equipment_access,
+        )
+        potential = _slot_alternative_lines(
+            store, matched_ex, target_muscle, body_part,
+            equipment_access, candidates=slot_candidates,
         )
         rejected = name_matches[0]
         msg = (
@@ -7304,10 +7634,15 @@ def exercise_substitution_node(state: AssistantState, config: dict[str, Any] | N
             f"`{str(rejected.get('target_muscle') or 'a different muscle').title()}`, not your "
             f"`{target_muscle.title()}` slot.\n\n"
         )
+        actions = []
         if potential:
             msg += "**Compatible alternatives for this slot:**\n" + "\n".join(potential)
             msg += f"\n\n*To select one, reply:* `swap {matched_ex.exercise_name} for [Choice]`"
-        return {"program_updated": False, "response_content": msg, "messages": [AIMessage(content=msg)]}
+            actions = _swap_alternative_actions(matched_ex.exercise_name, slot_candidates)
+        result: dict[str, Any] = {"program_updated": False, "response_content": msg, "messages": [AIMessage(content=msg)]}
+        if actions:
+            result["reply_actions"] = actions
+        return result
     else:
         # Layer 2: semantic resolution for descriptive targets (e.g. "something easier on my elbows").
         # Raw text is embedded first: abbreviation expansion may inject equipment ("lat pulldown"
@@ -7360,19 +7695,28 @@ def exercise_substitution_node(state: AssistantState, config: dict[str, Any] | N
                     replacement = bb_cand
 
     if not replacement:
-        potential = _slot_alternative_lines(
+        slot_candidates = _slot_alternatives(
             store, matched_ex, target_muscle, body_part,
             equipment_access,
+        )
+        potential = _slot_alternative_lines(
+            store, matched_ex, target_muscle, body_part,
+            equipment_access, candidates=slot_candidates,
         )
         msg = (
             f"Could not find a biomechanically suitable match for **'{raw_target or target_desc}'** "
             f"(I couldn't confidently identify it for your `{target_muscle.title()}` slot).\n\n"
             f"Could you provide further illustration or specify the full exercise name?"
         )
+        actions = []
         if potential:
             msg += "\n\n**Did you mean one of these alternatives?**\n" + "\n".join(potential)
             msg += f"\n\n*To select one, reply:* `swap {matched_ex.exercise_name} for [Choice]`"
-        return {"program_updated": False, "response_content": msg, "messages": [AIMessage(content=msg)]}
+            actions = _swap_alternative_actions(matched_ex.exercise_name, slot_candidates)
+        result = {"program_updated": False, "response_content": msg, "messages": [AIMessage(content=msg)]}
+        if actions:
+            result["reply_actions"] = actions
+        return result
 
     substitution = substitute_program_exercise(
         ledger,
@@ -7806,7 +8150,7 @@ def _program_rebuild_preview(
         return _response(failure)
     offer_text = finalize_coach_output(_rebuild_preview_text(program, language))
     active = ledger.get_active_program()
-    ledger.set_pending_program_rebuild(
+    offer_id = ledger.set_pending_program_rebuild(
         {
             "split_preference": split_preference,
             "frequency": frequency,
@@ -7815,7 +8159,20 @@ def _program_rebuild_preview(
         },
         offer_text,
     )
-    return {**_response(offer_text), "rebuild_preview": True}
+    return {
+        **_response(
+            offer_text,
+            reply_actions=yes_no_actions(
+                offer_id,
+                offer_kind="program_rebuild",
+                yes_en="Yes, rebuild it",
+                yes_ar="أيوه، ابنيه",
+                no_en="No",
+                no_ar="لا",
+            ),
+        ),
+        "rebuild_preview": True,
+    }
 
 
 def _pending_program_rebuild_route(
@@ -7824,13 +8181,21 @@ def _pending_program_rebuild_route(
     pending = ledger.get_pending_program_rebuild()
     if pending is None:
         return None
+    button_decision, is_button = parse_offer_decision(query, pending.get("offer_id"))
+    if is_button and button_decision is None:
+        return None
     latest_assistant = next(
         (_get_message_text(item) for item in reversed(messages[:-1]) if isinstance(item, AIMessage)), ""
     )
-    answer = _program_rebuild_answer(query)
+    answer = button_decision if is_button else _program_rebuild_answer(query)
+    matches_turn = (
+        is_button
+        or latest_assistant.strip() == str(pending.get("offer_text") or "").strip()
+        or actions_have_offer_id(_latest_assistant_actions(messages), pending.get("offer_id"))
+    )
     if (
         answer is not None
-        and latest_assistant.strip() == str(pending.get("offer_text") or "").strip()
+        and matches_turn
         and pending.get("program_version") == getattr(program, "version", None)
     ):
         if answer == "yes":
@@ -7927,11 +8292,19 @@ def _pending_nutrition_rebuild_route(
     pending = ledger.get_pending_nutrition_rebuild()
     if pending is None:
         return None
+    button_decision, is_button = parse_offer_decision(query, pending.get("offer_id"))
+    if is_button and button_decision is None:
+        return None
     latest_assistant = next(
         (_get_message_text(item) for item in reversed(messages[:-1]) if isinstance(item, AIMessage)), ""
     )
-    answer = _program_rebuild_answer(query)
-    if answer is not None and latest_assistant.strip() == str(pending.get("offer_text") or "").strip():
+    answer = button_decision if is_button else _program_rebuild_answer(query)
+    matches_turn = (
+        is_button
+        or latest_assistant.strip() == str(pending.get("offer_text") or "").strip()
+        or actions_have_offer_id(_latest_assistant_actions(messages), pending.get("offer_id"))
+    )
+    if answer is not None and matches_turn:
         if answer == "yes":
             return {
                 "intent": "nutrition_rebuild",
@@ -8043,8 +8416,20 @@ def nutrition_rebuild_node(state: AssistantState, config: dict[str, Any] | None 
     if preview["state"] != "ready":
         return _response(_nutrition_rebuild_reply(preview["state"], preview, language))
     offer_text = finalize_coach_output(_nutrition_rebuild_preview_text(preview, language))
-    ledger.set_pending_nutrition_rebuild({"plan_id": preview["plan_id"], "language": language}, offer_text)
-    return _response(offer_text)
+    offer_id = ledger.set_pending_nutrition_rebuild(
+        {"plan_id": preview["plan_id"], "language": language}, offer_text
+    )
+    return _response(
+        offer_text,
+        reply_actions=yes_no_actions(
+            offer_id,
+            offer_kind="nutrition_rebuild",
+            yes_en="Yes, rebuild it",
+            yes_ar="أيوه، ابنيها",
+            no_en="No",
+            no_ar="لا",
+        ),
+    )
 
 
 # Nutrition budget: a cheaper plan with the same macros, computed by code (#978).
@@ -8194,11 +8579,19 @@ def _pending_nutrition_budget_route(
     pending = ledger.get_pending_nutrition_budget()
     if pending is None:
         return None
+    button_decision, is_button = parse_offer_decision(query, pending.get("offer_id"))
+    if is_button and button_decision is None:
+        return None
     latest_assistant = next(
         (_get_message_text(item) for item in reversed(messages[:-1]) if isinstance(item, AIMessage)), ""
     )
-    answer = _program_rebuild_answer(query)
-    if answer is not None and latest_assistant.strip() == str(pending.get("offer_text") or "").strip():
+    answer = button_decision if is_button else _program_rebuild_answer(query)
+    matches_turn = (
+        is_button
+        or latest_assistant.strip() == str(pending.get("offer_text") or "").strip()
+        or actions_have_offer_id(_latest_assistant_actions(messages), pending.get("offer_id"))
+    )
+    if answer is not None and matches_turn:
         if answer == "yes":
             return {
                 "intent": "nutrition_budget",
@@ -8437,11 +8830,21 @@ def nutrition_budget_node(state: AssistantState, config: dict[str, Any] | None =
     if preview["state"] != "ready":
         return _response(_nutrition_budget_state_text(preview["state"], language, preview))
     offer_text = finalize_coach_output(_nutrition_budget_preview_text(preview, language))
-    ledger.set_pending_nutrition_budget(
+    offer_id = ledger.set_pending_nutrition_budget(
         {"plan_id": preview["plan_id"], "language": language, "weekly_budget": preview.get("budget")},
         offer_text,
     )
-    return _response(offer_text)
+    return _response(
+        offer_text,
+        reply_actions=yes_no_actions(
+            offer_id,
+            offer_kind="nutrition_budget",
+            yes_en="Yes, apply it",
+            yes_ar="أيوه، طبّقها",
+            no_en="No",
+            no_ar="لا",
+        ),
+    )
 
 
 def deload_choice_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -8719,9 +9122,10 @@ def _response(
     request_suggestion: dict[str, Any] | None = None,
     program_change: str | None = None,
     movement_restrictions_updated: bool = False,
+    reply_actions: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     cleaned = finalize_coach_output(content)
-    return {
+    payload: dict[str, Any] = {
         "response_content": cleaned,
         "program_updated": program_updated,
         "movement_restrictions_updated": movement_restrictions_updated,
@@ -8729,11 +9133,22 @@ def _response(
         "program_change": program_change,
         "messages": [AIMessage(content=cleaned)],
     }
+    if reply_actions:
+        payload["reply_actions"] = list(reply_actions)
+    return payload
 
 
-def _response_with_model_context(content: str, model_context_content: str) -> dict[str, Any]:
+def _response_with_model_context(
+    content: str,
+    model_context_content: str,
+    *,
+    reply_actions: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """Keep player text clean while retaining a fact-rich internal model context."""
-    return {**_response(content), "model_context_content": model_context_content}
+    return {
+        **_response(content, reply_actions=reply_actions),
+        "model_context_content": model_context_content,
+    }
 
 
 def _finish_limited(message: Any) -> bool:
@@ -9373,18 +9788,23 @@ def generation_node(state: AssistantState, config: dict[str, Any] | None = None)
         if _finish_limited(response):
             content = _trim_to_last_complete_sentence(content)
             content = f"{content}\n\n{OUTPUT_LIMIT_RESPONSE}" if content else OUTPUT_LIMIT_RESPONSE
-        content = _offer_chat_change(state, config, content) or content
+        offered = _offer_chat_change(state, config, content)
+        reply_actions: list[dict[str, Any]] = []
+        if offered is not None:
+            content, reply_actions = offered
         language = _tool_reply_language(state)
         if web_context.results:
             # #976, #1011: cite returned sources, keep only prices shown in the
             # cited snippets, fix Arabic web wording, or replace with the fixed line.
-            content, _replaced = web_search_service.enforce_web_search_reply(
+            content, replaced = web_search_service.enforce_web_search_reply(
                 content,
                 web_context.results,
                 language,
                 kind=web_context.kind,
                 allowed_non_web_prices=set(web_context.mayos_prices),
             )
+            if replaced:
+                reply_actions = []
         else:
             content = web_search_service.normalize_web_reply_wording(content, language)
         result: dict[str, Any] = {
@@ -9394,6 +9814,8 @@ def generation_node(state: AssistantState, config: dict[str, Any] | None = None)
         }
         if proposals:
             result["photo_proposals"] = proposals
+        if reply_actions:
+            result["reply_actions"] = reply_actions
         return result
     except PromptBudgetError as exc:
         return _response(str(exc))
@@ -9443,6 +9865,7 @@ def composite_intent_node(state: AssistantState, config: dict[str, Any] | None =
     program_edit_preview = None
     rebuild_preview = False
     composite_proposals: list[dict[str, Any]] = []
+    composite_reply_actions: list[dict[str, Any]] = []
 
     handler_map = {
         "clinical_intercept": clinical_intercept_node,
@@ -9492,6 +9915,8 @@ def composite_intent_node(state: AssistantState, config: dict[str, Any] | None =
                     ]
                     composite_proposals.append(proposal)
             rebuild_preview = rebuild_preview or bool(res.get("rebuild_preview"))
+            if res.get("reply_actions"):
+                composite_reply_actions = list(res["reply_actions"])
             if request_suggestion is None:
                 request_suggestion = res.get("request_suggestion")
             content = res.get("response_content", "")
@@ -9525,6 +9950,8 @@ def composite_intent_node(state: AssistantState, config: dict[str, Any] | None =
         if ledger is not None:
             active = ledger.get_active_program()
             ledger.update_pending_program_rebuild(combined_response, getattr(active, "version", None))
+    if composite_reply_actions:
+        result["reply_actions"] = composite_reply_actions
     return result
 
 
@@ -9539,6 +9966,9 @@ def _safe_node(handler):
                         result.get("response_content") or "",
                         result.get("program_updated", False),
                         result.get("request_suggestion"),
+                        program_change=result.get("program_change"),
+                        movement_restrictions_updated=bool(result.get("movement_restrictions_updated")),
+                        reply_actions=result.get("reply_actions"),
                     ),
                 }
             return result
@@ -9727,10 +10157,10 @@ def _can_append_physician_followup(
     return not reply.endswith(("?", "؟"))
 
 
-def _player_fact_offer_chunk(
+def _player_fact_offer_turn(
     ledger: Any, query: str, state: AssistantState, content: str, can_append: bool
-) -> str | None:
-    """The fixed save question for a fact the model proposed this turn (#899)."""
+) -> tuple[str, list[dict[str, Any]]] | None:
+    """The fixed save question and reply actions for a fact the model proposed this turn (#899, #1013)."""
     if not callable(getattr(ledger, "get_pending_player_fact", None)):
         return None
     try:
@@ -9739,10 +10169,17 @@ def _player_fact_offer_chunk(
                 ledger.clear_pending_player_fact()
             return None
         language = resolve_reply_language(query, state.get("display_language", "en"))
-        return player_facts.offer_chunk(ledger, query, language, content)
+        return player_facts.offer_turn(ledger, query, language, content)
     except Exception:  # noqa: BLE001 - a failed offer must never fail the delivered reply
         logger.exception("Could not add the Player fact offer")
         return None
+
+
+def _player_fact_offer_chunk(
+    ledger: Any, query: str, state: AssistantState, content: str, can_append: bool
+) -> str | None:
+    offered = _player_fact_offer_turn(ledger, query, state, content, can_append)
+    return offered[0] if offered is not None else None
 
 
 def _mark_physician_followup_asked(ledger: Any, injury_id: str) -> bool:
@@ -9965,11 +10402,13 @@ def stream_assistant_turn(
     finally:
         if routed_context is not None:
             _record_context_retrieval(routed_context, model_fetched_more)
+    reply_actions: list[dict[str, Any]] = []
     if result is not None:
         cleaned = finalize_coach_output(result.get("response_content") or "")
         piece = ("\n\n" if visible else "") + cleaned
         visible.append(piece)
         yield piece
+        reply_actions = list(result.get("reply_actions") or [])
     content = "".join(visible)
     if result is None and routed_context is not None:
         # Player-data figures must come from what the model was given (#902).
@@ -9981,7 +10420,7 @@ def stream_assistant_turn(
         # The model's own answer streamed; a change it names becomes a one-word question (#933).
         offered = _offer_chat_change(state, config, content)
         if offered is not None:
-            content = offered
+            content, reply_actions = offered
             visible[:] = [content]
     if result is None:
         language = _tool_reply_language(state)
@@ -9999,6 +10438,7 @@ def stream_assistant_turn(
             if replaced:
                 content = enforced
                 visible[:] = [content]
+                reply_actions = []
             elif enforced != content:
                 if enforced.startswith(content):
                     suffix = enforced[len(content):]
@@ -10013,8 +10453,11 @@ def stream_assistant_turn(
             if normalized_wording != content:
                 content = normalized_wording
                 visible[:] = [content]
-    if ledger is not None and not state.get("off_topic") and _can_append_physician_followup(
-        intent, content, pending_area_clarification
+    if (
+        ledger is not None
+        and not state.get("off_topic")
+        and not reply_actions
+        and _can_append_physician_followup(intent, content, pending_area_clarification)
     ):
         followup = _pending_physician_followup(ledger, query)
         if followup is not None:
@@ -10029,15 +10472,26 @@ def stream_assistant_turn(
                 visible.append(followup_chunk)
                 content += followup_chunk
                 yield followup_chunk
+                reply_actions = yes_no_actions(
+                    injury_id,
+                    offer_kind="physician_followup",
+                    yes_en="Yes",
+                    yes_ar="أيوه",
+                    no_en="No",
+                    no_ar="لا",
+                )
     if ledger is not None and not state.get("off_topic"):
-        fact_chunk = _player_fact_offer_chunk(
+        fact_offer = _player_fact_offer_turn(
             ledger, query, state, content,
-            _can_append_physician_followup(intent, content, pending_area_clarification),
+            not reply_actions
+            and _can_append_physician_followup(intent, content, pending_area_clarification),
         )
-        if fact_chunk:
+        if fact_offer is not None:
+            fact_chunk, fact_actions = fact_offer
             visible.append(fact_chunk)
             content += fact_chunk
             yield fact_chunk
+            reply_actions = fact_actions
     state.update(
         response_content=content,
         program_updated=bool(result and result.get("program_updated")),
@@ -10052,5 +10506,11 @@ def stream_assistant_turn(
             if result is None
             else list(result.get("photo_proposals") or [])
         ),
+        reply_actions=reply_actions,
     )
-    state["messages"] = original_messages + [AIMessage(content=content)]
+    state["messages"] = original_messages + [
+        AIMessage(
+            content=content,
+            additional_kwargs={"reply_actions": reply_actions} if reply_actions else {},
+        )
+    ]

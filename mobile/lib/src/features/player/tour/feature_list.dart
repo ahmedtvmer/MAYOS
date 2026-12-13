@@ -77,6 +77,19 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     audience: 'lifter',
   ),
   FeatureEntry(
+    id: 'chat_answer_buttons',
+    titleEn: 'Tap to answer the assistant',
+    sentenceEn:
+        'Offers to change or rebuild your Training program or Nutrition plan show Yes and No buttons, and choice questions show one button per option, while typed replies keep working.',
+    titleAr: 'أجب المساعد بضغطة واحدة',
+    sentenceAr:
+        'تظهر أزرار نعم ولا لكل عرض لتعديل أو إعادة بناء برنامجك التدريبي أو خطة التغذية، وزر لكل خيار في أسئلة التوضيح، مع استمرار عمل الإجابات المكتوبة.',
+    target: 'whats_new_edit_program_chat',
+    location: TourRouteLocation(chatPath),
+    release: 16,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'android_push',
     titleEn: 'Reminders and updates even when MAYOS is closed',
     sentenceEn: 'Turn on notifications in Settings: workout reminders, good news and Coach updates reach your phone even when MAYOS is closed, never in your Sleep hours.',

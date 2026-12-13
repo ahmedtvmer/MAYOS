@@ -89,9 +89,13 @@ def test_statement_gets_the_fixed_offer_with_its_marker(fresh_store, query, lang
     ledger = fresh_store.ledger
     offer_id = ledger.set_pending_player_fact("Works night shifts")
 
-    chunk = player_facts.offer_chunk(ledger, query, language, "Train before your shift.")
+    offered = player_facts.offer_turn(ledger, query, language, "Train before your shift.")
 
-    assert chunk == f"\n\n{expected}\n<!--fact-offer:{offer_id}-->"
+    assert offered is not None
+    chunk, actions = offered
+    assert chunk == f"\n\n{expected}"
+    assert "<!--fact-offer:" not in chunk
+    assert [action["answer"] for action in actions] == [f"yes {offer_id}", f"no {offer_id}"]
     assert ledger.get_pending_player_fact()["shown"] is True
 
 
@@ -164,10 +168,13 @@ def test_chat_offer_confirm_and_card(api, monkeypatch):
     monkeypatch.setattr(assistant_graph, "llm", model)
 
     with client.stream("POST", "/chat/messages", headers=headers, json={"content": "I work night shifts"}) as response:
-        first = _done_content(response.read().decode("utf-8"))
+        first_body = response.read().decode("utf-8")
+        first = _done_content(first_body)
     assert first.startswith("Train before your shift and eat your main meal after.")
     assert "Should I remember this about you? “Works night shifts”. Reply yes or no." in first
-    assert "<!--fact-offer:" in first
+    assert "<!--fact-offer:" not in first
+    history = client.get("/chat/history", headers=headers).json()
+    assert [a["offer_kind"] for a in history[-1]["actions"]] == ["player_fact", "player_fact"]
     assert client.get("/chat/facts", headers=headers).json() == []
 
     with client.stream("POST", "/chat/messages", headers=headers, json={"content": "yes"}) as response:

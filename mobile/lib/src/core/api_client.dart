@@ -4089,6 +4089,7 @@ class ApiClient {
                 ? frame['program_edit_preview'] as Map<String, dynamic>
                 : null,
         photoProposals: parseChatPhotoProposals(frame['photo_proposals']),
+        actions: parseChatReplyActions(frame['actions']),
         feedbackContext:
             frame['feedback_context'] is Map<String, dynamic>
                 ? AssistantFeedbackContext.fromJson(
