@@ -4604,28 +4604,57 @@ def _checked_reply_numbers(reply: str, model_messages: Sequence[BaseMessage], st
         return reply
 
 
+@dataclass(frozen=True)
+class _WebSearchTurnContext:
+    results: list[dict[str, Any]]
+    kind: str | None = None
+    mayos_prices: frozenset[float] = frozenset()
+
+
+def _web_search_turn_context(messages: Sequence[Any]) -> _WebSearchTurnContext:
+    """The turn's web_search results, search kind, and any MAYOS prices read (#976, #1011)."""
+    latest_web = None
+    mayos_prices: set[float] = set()
+    for message in messages:
+        if not isinstance(message, ToolMessage):
+            continue
+        tool_name = str(getattr(message, "name", ""))
+        if tool_name == "web_search":
+            latest_web = message
+        if tool_name in ("get_food_price", "web_search"):
+            try:
+                payload = json.loads(str(message.content))
+            except ValueError:
+                continue
+            if isinstance(payload, dict) and isinstance(payload.get("prices"), list):
+                for entry in payload["prices"]:
+                    if isinstance(entry, dict) and isinstance(entry.get("price_egp"), (int, float)):
+                        mayos_prices.add(float(entry["price_egp"]))
+    if latest_web is None:
+        return _WebSearchTurnContext(results=[], mayos_prices=frozenset(mayos_prices))
+    try:
+        payload = json.loads(str(latest_web.content))
+    except ValueError:
+        return _WebSearchTurnContext(results=[], mayos_prices=frozenset(mayos_prices))
+    if not isinstance(payload, dict) or payload.get("status") != "ok":
+        return _WebSearchTurnContext(results=[], mayos_prices=frozenset(mayos_prices))
+    raw_results = payload.get("results")
+    if not isinstance(raw_results, list):
+        return _WebSearchTurnContext(results=[], mayos_prices=frozenset(mayos_prices))
+    results = [result for result in raw_results if isinstance(result, dict) and result.get("url")]
+    kind = str(payload.get("kind")) if payload.get("kind") else None
+    return _WebSearchTurnContext(
+        results=results, kind=kind, mayos_prices=frozenset(mayos_prices)
+    )
+
+
 def _web_results_from_tool_messages(messages: Sequence[Any]) -> list[dict[str, Any]]:
     """The sources the turn's web_search tool returned, for citing (#976).
 
     Reads the latest web_search ToolMessage: only an ``ok`` result counts, so
     a refused, empty or unavailable search leaves the reply untouched.
     """
-    latest = None
-    for message in messages:
-        if isinstance(message, ToolMessage) and str(getattr(message, "name", "")) == "web_search":
-            latest = message
-    if latest is None:
-        return []
-    try:
-        payload = json.loads(str(latest.content))
-    except ValueError:
-        return []
-    if not isinstance(payload, dict) or payload.get("status") != "ok":
-        return []
-    results = payload.get("results")
-    if not isinstance(results, list):
-        return []
-    return [result for result in results if isinstance(result, dict) and result.get("url")]
+    return _web_search_turn_context(messages).results
 
 
 def _offer_chat_change(state: AssistantState, config: dict[str, Any] | None, reply: str) -> str | None:
@@ -9196,7 +9225,7 @@ def _invoke_player_tool_loop(
             response = _invoke_without_reasoning_leak(bound_model, messages)
             tool_calls = list(getattr(response, "tool_calls", ()) or ())
             if not tool_calls:
-                return response, _web_results_from_tool_messages(messages)
+                return response, _web_search_turn_context(messages)
             model_fetched_more = True
             _ensure_tool_call_ids(tool_calls)
             response = response.model_copy(update={"tool_calls": tool_calls})
@@ -9205,7 +9234,7 @@ def _invoke_player_tool_loop(
             )
             tool_messages = cap_tool_results_for_prompt([*messages, response], tool_messages)
             messages.extend([response, *tool_messages])
-        return _invoke_without_reasoning_leak(llm, messages), _web_results_from_tool_messages(messages)
+        return _invoke_without_reasoning_leak(llm, messages), _web_search_turn_context(messages)
     finally:
         _record_context_retrieval(context, model_fetched_more)
 
@@ -9300,7 +9329,7 @@ def generation_node(state: AssistantState, config: dict[str, Any] | None = None)
     try:
         payload = build_prompt_payload(state, config)
         proposals: list[dict[str, Any]] = []
-        response, web_results = _invoke_player_tool_loop(
+        response, web_context = _invoke_player_tool_loop(
             state, config, payload, photo_proposals=proposals
         )
         content = finalize_coach_output(response.content)
@@ -9316,13 +9345,19 @@ def generation_node(state: AssistantState, config: dict[str, Any] | None = None)
             content = _trim_to_last_complete_sentence(content)
             content = f"{content}\n\n{OUTPUT_LIMIT_RESPONSE}" if content else OUTPUT_LIMIT_RESPONSE
         content = _offer_chat_change(state, config, content) or content
-        if web_results:
-            # #976: cite what the web search returned, or replace with the fixed line.
-            language = _tool_reply_language(state)
-            if not web_search_service.reply_cites_any_source(content, web_results):
-                content = web_search_service.unconfirmed_reply_text(language)
-            else:
-                content += web_search_service.sources_footer(web_results, language)
+        language = _tool_reply_language(state)
+        if web_context.results:
+            # #976, #1011: cite returned sources, keep only prices shown in the
+            # cited snippets, fix Arabic web wording, or replace with the fixed line.
+            content, _replaced = web_search_service.enforce_web_search_reply(
+                content,
+                web_context.results,
+                language,
+                kind=web_context.kind,
+                allowed_non_web_prices=set(web_context.mayos_prices),
+            )
+        else:
+            content = web_search_service.normalize_web_reply_wording(content, language)
         result: dict[str, Any] = {
             "response_content": content,
             "program_updated": False,
@@ -9722,7 +9757,7 @@ def stream_assistant_turn(
     visible = []
     stream_output = _PlayerStreamOutput(visible)
     tool_metrics: list[tuple[str, float]] = []
-    web_results: list[dict[str, Any]] = []
+    web_context: _WebSearchTurnContext | None = None
     intent = "coaching_qa"
     router_ms = 0.0
     telemetry_recorded = False
@@ -9847,8 +9882,9 @@ def stream_assistant_turn(
                     llm, model_messages, stream_output
                 )
                 telemetry = final_answer.telemetry
-            # #976: the finished reply must cite what a web search returned.
-            web_results = _web_results_from_tool_messages(model_messages)
+            # #976, #1011: the finished reply must cite returned sources and
+            # quote only price numbers shown in their snippets.
+            web_context = _web_search_turn_context(model_messages)
             _record_telemetry_event(
                 intent,
                 router_ms,
@@ -9918,20 +9954,36 @@ def stream_assistant_turn(
         if offered is not None:
             content = offered
             visible[:] = [content]
-    if result is None and web_results:
-        # #976: a reply that used web results either shows a source link or is
-        # replaced by the fixed line; every kept reply gets the code-built
-        # source chips under it.
+    if result is None:
         language = _tool_reply_language(state)
-        if not web_search_service.reply_cites_any_source(content, web_results):
-            content = web_search_service.unconfirmed_reply_text(language)
-            visible[:] = [content]
+        if web_context is not None and web_context.results:
+            # #976, #1011: a reply that used web results either cites a returned
+            # source with snippet-backed prices (and normalized Arabic wording)
+            # or is replaced by the fixed line; kept replies get source chips.
+            enforced, replaced = web_search_service.enforce_web_search_reply(
+                content,
+                web_context.results,
+                language,
+                kind=web_context.kind,
+                allowed_non_web_prices=set(web_context.mayos_prices),
+            )
+            if replaced:
+                content = enforced
+                visible[:] = [content]
+            elif enforced != content:
+                if enforced.startswith(content):
+                    suffix = enforced[len(content):]
+                    visible.append(suffix)
+                    content = enforced
+                    yield suffix
+                else:
+                    content = enforced
+                    visible[:] = [content]
         else:
-            footer = web_search_service.sources_footer(web_results, language)
-            if footer:
-                visible.append(footer)
-                content += footer
-                yield footer
+            normalized_wording = web_search_service.normalize_web_reply_wording(content, language)
+            if normalized_wording != content:
+                content = normalized_wording
+                visible[:] = [content]
     if ledger is not None and not state.get("off_topic") and _can_append_physician_followup(
         intent, content, pending_area_clarification
     ):

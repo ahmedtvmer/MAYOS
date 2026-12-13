@@ -31,6 +31,7 @@ from service.nutrition import (
     targets_for_day as nutrition_targets_for_day,
 )
 from service.nutrition_assistant_meals import meal_page
+from service.food_budget import lookup_food_price
 from service.food_log import NUTRIENT_KEYS
 from service.food_log_context import nutrient_totals
 from service.player_weight_context import render_player_weight_context
@@ -1227,9 +1228,21 @@ def _read_program_rationale(ledger: Any, args: ProgramRationaleArgs) -> dict[str
 
 PLAYER_FACT_TOOL = "propose_player_fact"
 
+FOOD_PRICE_TOOL = "get_food_price"
+
 WEB_SEARCH_TOOL = "web_search"
 #: One external round trip needs more than a local ledger read (#976).
 WEB_SEARCH_TIMEOUT_SECONDS = 15.0
+
+
+class FoodPriceArgs(BaseModel):
+    """A named food to look up in the Player's prices and the MAYOS list (#1011)."""
+
+    food: str = Field(min_length=1, max_length=120)
+
+
+def _read_food_price(ledger: Any, args: FoodPriceArgs, store: Any = None) -> dict[str, Any]:
+    return lookup_food_price(args.food, ledger=ledger, store=store)
 
 
 class WebSearchArgs(BaseModel):
@@ -1459,17 +1472,36 @@ PLAYER_READ_TOOL_REGISTRY: tuple[PlayerReadTool, ...] = (
         status_ar="بدور في محادثاتك القديمة…",
     ),
     PlayerReadTool(
+        name=FOOD_PRICE_TOOL,
+        description=(
+            "Look up a food's price in EGP: checks the Player's own saved price first, "
+            "then the MAYOS price list, returning the price, unit (kg or unit), source label "
+            "and check date. ALWAYS call this BEFORE web_search for any food price question. "
+            "food: the food name in English or Arabic (e.g. 'chicken gizzards', 'قوانص'). "
+            "Only call web_search for a food price if this returns status not_found."
+        ),
+        args_schema=FoodPriceArgs,
+        reader=lambda ledger, args=None: lookup_food_price(
+            args.food if args else "", ledger=ledger, store=None
+        ),
+        args_reader=_read_food_price,
+        status_en="Checking MAYOS prices…",
+        status_ar="ببص على أسعار MAYOS…",
+    ),
+    PlayerReadTool(
         name="web_search",
         description=(
             "Search the public web for exactly two things: a gym machine that is not in the "
-            "exercise library, or a food price MAYOS does not have. kind is 'machine' or "
-            "'food_price'. query is YOUR OWN short standalone description (machine type, "
-            "movement, brand or label; or the food and unit, Arabic or English, e.g. "
-            "'سعر القوانص كيلو مصر'): never the player's message word for word, and never "
+            "exercise library, or a food price ONLY after get_food_price returned not_found. "
+            "kind is 'machine' or 'food_price'. query is YOUR OWN short standalone description "
+            "(machine type, movement, brand or label; or the food and unit, Arabic or English, "
+            "e.g. 'سعر سمك السلمون كيلو مصر'): never the player's message word for word, and never "
             "their name, photo or any personal detail. Results list title, url, domain, "
-            "snippet and date. Facts from the results are 'from the web' and must keep "
-            "their source links; under 2 different domains write 'one source says'; with "
-            "status refused or no_results say you could not confirm it online."
+            "snippet and date. Facts from the results are 'from the web' in English or «من النت» "
+            "in Arabic (never write 'the web' inside Arabic) and must keep their source links; "
+            "quote only price numbers that appear in the cited result's snippet; under 2 different "
+            "domains write 'one source says' («مصدر واحد بيقول»); with status refused or no_results "
+            "say you could not confirm it online."
         ),
         args_schema=WebSearchArgs,
         reader=_run_web_search,
@@ -1571,6 +1603,8 @@ def build_player_read_tools(ledger: Any, store: Any = None, player_account_id: s
                             ledger, args, recent_window_size=recent_window_size
                         )
                     )
+                if _definition.name == FOOD_PRICE_TOOL:
+                    return _encode_tool_result(_read_food_price(ledger, args, store))
                 if _definition.name == "get_workout_history":
                     return _encode_tool_result(_read_workout_history(ledger, args, store))
                 return _encode_tool_result(_definition.args_reader(ledger, args))

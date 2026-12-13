@@ -11,6 +11,13 @@ def normalize_food_query(text):
 def _food_forms(text):
     words = text.split()
     forms = {text}
+    stripped_words = [
+        word[2:] if word.startswith("ال") and len(word) >= 4 else word
+        for word in words
+    ]
+    stripped = " ".join(stripped_words)
+    if stripped and stripped != text:
+        forms.add(stripped)
     for index, word in enumerate(words):
         if word.endswith("y") and len(word) > 2:
             alternate = word[:-1] + "ie"

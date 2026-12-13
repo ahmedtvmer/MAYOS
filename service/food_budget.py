@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from datetime import date
 from typing import Any
 
+from core.food_search import normalize_food_query
 from core.food_swap import replacement_portion, swap_day
 from core.meal_generator import ROLES, TARGET_KEYS, role_matches
 from core.meal_limits import (
@@ -47,10 +49,14 @@ def resolved_prices(ledger: Any, store: Any, food_ids: list[str]) -> dict[str, d
     wanted = [str(food_id) for food_id in food_ids if food_id]
     if not wanted:
         return {}
-    overrides = {
-        str(override["food_id"]): override
-        for override in ledger.list_food_price_overrides()
-    }
+    overrides = (
+        {
+            str(override["food_id"]): override
+            for override in ledger.list_food_price_overrides()
+        }
+        if ledger is not None
+        else {}
+    )
     mayos = {}
     if store is not None:
         try:
@@ -61,11 +67,12 @@ def resolved_prices(ledger: Any, store: Any, food_ids: list[str]) -> dict[str, d
     for food_id in dict.fromkeys(wanted):
         override = overrides.get(food_id)
         if override is not None:
+            updated_at = str(override.get("updated_at") or "").strip()
             prices[food_id] = {
                 "price_egp": float(override["price_egp"]),
                 "unit": str(override["unit"]),
                 "label": "your price",
-                "checked_on": None,
+                "checked_on": updated_at[:10] if len(updated_at) >= 10 else None,
                 "source": None,
                 "stale": False,
             }
@@ -81,6 +88,92 @@ def resolved_prices(ledger: Any, store: Any, food_ids: list[str]) -> dict[str, d
                 "stale": bool(listed.get("stale")),
             }
     return prices
+
+
+#: Filler words stripped on a fallback lookup when a caller passes a full
+#: phrase like "سعر القوانص كيلو مصر" or "price of chicken gizzards per kg" (#1011).
+_PRICE_QUERY_FILLER_RE = re.compile(
+    r"\b(?:price|prices|cost|costs|of|for|per|the|a|an|in|egp|le|kg|kilo|kilos|"
+    r"kilogram|kilograms|unit|piece|egypt|egyptian|today|current|average|how|much|is|are)\b|"
+    r"(?<!\w)(?:سعر|اسعار|سعرها|سعره|بكام|كام|كم|كيلو|الكيلو|كجم|جرام|جم|مصر|في|ف|"
+    r"اليوم|النهارده|متوسط|الواحده|القطعه|من|علي|عن)(?!\w)",
+    re.IGNORECASE,
+)
+
+
+def _priced_food_matches(
+    candidates: list[dict[str, Any]], ledger: Any, store: Any
+) -> list[dict[str, Any]]:
+    if not candidates:
+        return []
+    prices = resolved_prices(ledger, store, [str(food["id"]) for food in candidates])
+    matched: list[dict[str, Any]] = []
+    for food in candidates:
+        food_id = str(food["id"])
+        price = prices.get(food_id)
+        if price is None:
+            continue
+        is_player = price["label"] == "your price"
+        entry: dict[str, Any] = {
+            "food_id": food_id,
+            "name": food["name"],
+            **({"arabic_name": food["arabic_name"]} if food.get("arabic_name") else {}),
+            "price_egp": price["price_egp"],
+            "unit": price["unit"],
+            **(
+                {"portion_label": food["portion_label"], "portion_grams": food["portion_grams"]}
+                if price["unit"] == "unit" and food.get("portion_label")
+                else {}
+            ),
+            "label": price["label"],
+            "label_ar": "سعرك" if is_player else "قايمة MAYOS",
+            "checked_on": price["checked_on"],
+            "source": "your price" if is_player else price["source"],
+            "stale": bool(price.get("stale")),
+        }
+        matched.append(entry)
+    matched.sort(key=lambda item: 0 if item["label"] == "your price" else 1)
+    return matched
+
+
+def lookup_food_price(
+    query: str, *, ledger: Any, store: Any, limit: int = 5
+) -> dict[str, Any]:
+    """Read-only price lookup for a named food: Player override first, MAYOS list second (#1011)."""
+    cleaned = " ".join((query or "").split()).strip()
+    if store is None or not callable(getattr(store, "search_food_library", None)):
+        return {"status": "unavailable", "prices": []}
+    if not cleaned:
+        return {"status": "not_found", "query": "", "prices": []}
+    candidates = store.search_food_library(cleaned, limit=50)
+    matched = _priced_food_matches(candidates, ledger, store)
+    if not matched:
+        normalized = normalize_food_query(cleaned)
+        stripped = " ".join(_PRICE_QUERY_FILLER_RE.sub(" ", normalized).split())
+        if stripped and stripped != normalized:
+            matched = _priced_food_matches(
+                store.search_food_library(stripped, limit=50), ledger, store
+            )
+    if not matched:
+        return {
+            "status": "not_found",
+            "query": cleaned,
+            "prices": [],
+            "note": (
+                "No saved Player price or MAYOS list price was found for this food. "
+                "You may use web_search with kind='food_price' if web search is available."
+            ),
+        }
+    return {
+        "status": "ok",
+        "query": cleaned,
+        "prices": matched[:limit],
+        "note": (
+            "Answer from these prices directly and do NOT call web_search for them. "
+            "Label each price with its source ('your price' / 'سعرك' or 'MAYOS list' / 'قايمة MAYOS') "
+            "and date (checked_on). If stale is true, mention that the price may be out of date."
+        ),
+    }
 
 
 def food_cost(grams: float, price: dict[str, Any], portion_grams: Any = None) -> float | None:
