@@ -29,12 +29,38 @@ const Set<String> onboardingAnalyticsSteps = <String>{
   'review',
 };
 
+/// Why an onboarding answer was not accepted (#1041).
+const Set<String> onboardingStepErrorKinds = <String>{
+  'validation',
+  'server',
+  'offline',
+};
+
+/// How waiting for the first program ended (#1042).
+const Set<String> programWaitOutcomes = <String>{'ready', 'failed', 'left'};
+
+/// Seconds sent in onboarding timings are capped at an hour.
+const int onboardingSecondsCap = 3600;
+
 abstract interface class AnalyticsClient {
   void setEnabled(bool enabled);
 
   void identify(String accountId, {required String role});
 
   void onboardingStepViewed(String step);
+
+  /// The answer on [step] was accepted after [secondsOnStep] (#1041).
+  void onboardingStepCompleted(String step, {required int secondsOnStep});
+
+  /// An attempt on [step] failed; [errorKind] is one of
+  /// [onboardingStepErrorKinds] (#1041). Never carries the answer.
+  void onboardingStepError(String step, {required String errorKind});
+
+  /// The Player confirmed onboarding and the program build started (#1042).
+  void programWaitStarted();
+
+  /// The program wait ended: [outcome] is one of [programWaitOutcomes].
+  void programWaitEnded({required String outcome, required int waitSeconds});
 
   void workoutStarted();
 
@@ -82,6 +108,18 @@ class NoOpAnalyticsClient implements AnalyticsClient {
 
   @override
   void onboardingStepViewed(String step) {}
+
+  @override
+  void onboardingStepCompleted(String step, {required int secondsOnStep}) {}
+
+  @override
+  void onboardingStepError(String step, {required String errorKind}) {}
+
+  @override
+  void programWaitStarted() {}
+
+  @override
+  void programWaitEnded({required String outcome, required int waitSeconds}) {}
 
   @override
   void workoutStarted() {}
@@ -257,24 +295,55 @@ class PostHogAnalyticsClient implements AnalyticsClient {
   @override
   void onboardingStepViewed(String step) {
     if (!onboardingAnalyticsSteps.contains(step)) return;
+    _captureOnboardingEvent('onboarding_step_viewed', <String, Object>{'step': step});
+  }
+
+  @override
+  void onboardingStepCompleted(String step, {required int secondsOnStep}) {
+    if (!onboardingAnalyticsSteps.contains(step)) return;
+    _captureOnboardingEvent('onboarding_step_completed', <String, Object>{
+      'step': step,
+      'seconds_on_step': secondsOnStep.clamp(0, onboardingSecondsCap),
+    });
+  }
+
+  @override
+  void onboardingStepError(String step, {required String errorKind}) {
+    if (!onboardingAnalyticsSteps.contains(step)) return;
+    if (!onboardingStepErrorKinds.contains(errorKind)) return;
+    _captureOnboardingEvent('onboarding_step_error', <String, Object>{
+      'step': step,
+      'error_kind': errorKind,
+    });
+  }
+
+  @override
+  void programWaitStarted() =>
+      _captureOnboardingEvent('program_wait_started', const <String, Object>{});
+
+  @override
+  void programWaitEnded({required String outcome, required int waitSeconds}) {
+    if (!programWaitOutcomes.contains(outcome)) return;
+    _captureOnboardingEvent('program_wait_ended', <String, Object>{
+      'wait_outcome': outcome,
+      'wait_seconds': waitSeconds.clamp(0, onboardingSecondsCap),
+    });
+  }
+
+  /// Onboarding events need a known role, like the step views (#92).
+  void _captureOnboardingEvent(String event, Map<String, Object> extra) {
     final String? role = _currentRole;
     if (role == null) return;
     final Map<String, Object> properties = <String, Object>{
       ..._commonDimensions,
       'role': role,
-      'step': step,
+      ...extra,
     };
     unawaited(
       _run(
         () => _isWeb
-            ? capturePostHogWeb(
-                'onboarding_step_viewed',
-                properties,
-              )
-            : Posthog().capture(
-                eventName: 'onboarding_step_viewed',
-                properties: properties,
-              ),
+            ? capturePostHogWeb(event, properties)
+            : Posthog().capture(eventName: event, properties: properties),
       ),
     );
   }

@@ -35,6 +35,37 @@ class FakeAnalyticsClient implements AnalyticsClient {
   }
 
   @override
+  void onboardingStepCompleted(String step, {required int secondsOnStep}) {
+    if (!onboardingAnalyticsSteps.contains(step)) return;
+    events.add(<String, Object>{
+      'event': 'onboarding_step_completed',
+      'properties': <String, Object>{'step': step, 'seconds_on_step': secondsOnStep},
+    });
+  }
+
+  @override
+  void onboardingStepError(String step, {required String errorKind}) {
+    if (!onboardingAnalyticsSteps.contains(step)) return;
+    events.add(<String, Object>{
+      'event': 'onboarding_step_error',
+      'properties': <String, Object>{'step': step, 'error_kind': errorKind},
+    });
+  }
+
+  @override
+  void programWaitStarted() => events.add(<String, Object>{
+        'event': 'program_wait_started',
+        'properties': <String, Object>{},
+      });
+
+  @override
+  void programWaitEnded({required String outcome, required int waitSeconds}) =>
+      events.add(<String, Object>{
+        'event': 'program_wait_ended',
+        'properties': <String, Object>{'wait_outcome': outcome, 'wait_seconds': waitSeconds},
+      });
+
+  @override
   void workoutStarted() => _recordWorkoutEvent('workout_started');
 
   @override

@@ -25,6 +25,7 @@ import 'package:mayos_mobile/src/features/player/tour/tour_controller.dart';
 import 'package:mayos_mobile/src/providers.dart';
 
 import 'support/fake_analytics_client.dart';
+import 'support/fake_api_adapter.dart';
 import 'support/fake_mayos_api.dart';
 import 'support/fake_rest_alert_permission_access.dart';
 import 'support/fake_tour_seen_retry_store.dart';
@@ -257,7 +258,199 @@ Future<void> _answerAll(WidgetTester tester,
   }
 }
 
+/// Only the step views, in order (#92); other onboarding events are left out.
+List<Object?> _viewed(FakeAnalyticsClient analytics) => analytics.events
+    .where((Map<String, Object> e) => e['event'] == 'onboarding_step_viewed')
+    .map((Map<String, Object> e) => e['properties'])
+    .toList();
+
+List<Map<String, Object>> _eventsNamed(
+        FakeAnalyticsClient analytics, String name) =>
+    analytics.events
+        .where((Map<String, Object> e) => e['event'] == name)
+        .toList();
+
 void main() {
+  testWidgets('an accepted answer reports its step and whole seconds (#1041)',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = _fake();
+    final FakeAnalyticsClient analytics = FakeAnalyticsClient();
+    await _pumpOnboarding(tester, fake, analytics: analytics);
+
+    await _tapAndFind(
+      tester,
+      find.byKey(const Key('onboarding_disclosure_continue')),
+      find.byKey(const Key('gender_option_female')),
+    );
+    await _tapAndFind(
+      tester,
+      find.byKey(const Key('gender_option_female')),
+      find.byKey(const Key('onboarding_continue')),
+    );
+    await _tapAndFind(
+      tester,
+      find.byKey(const Key('onboarding_continue')),
+      find.byKey(const Key('proportions_option_long_legs')),
+    );
+
+    final List<Map<String, Object>> completed =
+        _eventsNamed(analytics, 'onboarding_step_completed');
+    expect(completed.map((e) => (e['properties']! as Map)['step']),
+        <String>['disclosure', 'gender']);
+    for (final Map<String, Object> event in completed) {
+      final Map properties = event['properties']! as Map;
+      expect(properties.keys.toSet(), <String>{'step', 'seconds_on_step'});
+      expect(properties['seconds_on_step'], isA<int>());
+      expect(properties['seconds_on_step'] as int, greaterThanOrEqualTo(0));
+    }
+    // Only identifiers and a time: never the answer itself.
+    expect(analytics.events.toString(), isNot(contains('female')));
+  });
+
+  testWidgets('a skipped optional question still counts as completed (#1041)',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = _fake(acknowledged: true);
+    final FakeAnalyticsClient analytics = FakeAnalyticsClient();
+    await _pumpOnboarding(tester, fake, analytics: analytics);
+    await _answerAll(tester, skipRepPreference: true);
+    expect(
+      _eventsNamed(analytics, 'onboarding_step_completed')
+          .map((e) => (e['properties']! as Map)['step']),
+      contains('rep_preference'),
+    );
+    expect(_eventsNamed(analytics, 'onboarding_step_error'), isEmpty);
+  });
+
+  testWidgets('a refused answer reports a server error, then completes (#1041)',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = _fake(acknowledged: true)
+      ..intakeAnswers.addAll(
+          <String, Object>{'gender': 'female', 'proportions': 'balanced'});
+    final FakeAnalyticsClient analytics = FakeAnalyticsClient();
+    await _pumpOnboarding(tester, fake, analytics: analytics);
+    fake.intakeRejectField = 'age';
+
+    await _tapAndFind(tester, find.byKey(const Key('age_direct_toggle')),
+        find.byKey(const Key('age_input')));
+    await tester.enterText(find.byKey(const Key('age_input')), '29');
+    await tester.tap(find.byKey(const Key('onboarding_continue')));
+    await _pumpUntilFound(tester, find.text(fake.intakeRejectMessage));
+    expect(
+      _eventsNamed(analytics, 'onboarding_step_error')
+          .map((e) => e['properties']),
+      <Map<String, String>>[
+        <String, String>{'step': 'age', 'error_kind': 'server'},
+      ],
+    );
+    expect(_eventsNamed(analytics, 'onboarding_step_completed'), isEmpty);
+
+    fake.intakeRejectField = null;
+    await _tapAndFind(tester, find.byKey(const Key('onboarding_continue')),
+        find.byKey(const Key('height_cm_input')));
+    expect(
+      _eventsNamed(analytics, 'onboarding_step_completed')
+          .map((e) => (e['properties']! as Map)['step']),
+      <String>['age'],
+    );
+  });
+
+  testWidgets('an offline answer reports an offline error (#1041)',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = _fake(acknowledged: true)
+      ..intakeAnswers.addAll(<String, Object>{
+        'gender': 'female',
+        'proportions': 'balanced',
+        'age': 30,
+        'height_cm': 175.0,
+        'weight_kg': 75.0,
+        'training_age_years': 2.0,
+      });
+    final FakeAnalyticsClient analytics = FakeAnalyticsClient();
+    await _pumpOnboarding(tester, fake, analytics: analytics);
+    fake.failOffline('PUT', '/onboarding/intake/answers/current_goal');
+    await _tapAndFind(tester, find.byKey(const Key('current_goal_example_0')),
+        find.byKey(const Key('onboarding_continue')));
+    await tester.tap(find.byKey(const Key('onboarding_continue')));
+    await _pumpUntilFound(tester, find.text(needsConnectionMessage));
+
+    expect(
+      _eventsNamed(analytics, 'onboarding_step_error')
+          .map((e) => e['properties']),
+      <Map<String, String>>[
+        <String, String>{'step': 'current_goal', 'error_kind': 'offline'},
+      ],
+    );
+    expect(analytics.events.toString(), isNot(contains('glutes')));
+  });
+
+  testWidgets('a failed confirm ends the program wait as failed (#1042)',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = _fake(acknowledged: true)
+      ..intakeAnswers.addAll(_requiredAnswers)
+      ..intakeAnswers['weak_points'] = <Map<String, String>>[];
+    final FakeAnalyticsClient analytics = FakeAnalyticsClient();
+    await _pumpOnboarding(tester, fake, analytics: analytics);
+    fake.failOffline('POST', '/onboarding/intake/confirm');
+
+    await tester.tap(find.byKey(const Key('onboarding_confirm')));
+    await _pumpUntilFound(tester, find.text(needsConnectionMessage));
+
+    expect(_eventsNamed(analytics, 'program_wait_started'), hasLength(1));
+    final List<Map<String, Object>> ended =
+        _eventsNamed(analytics, 'program_wait_ended');
+    expect(ended, hasLength(1));
+    expect((ended.single['properties']! as Map)['wait_outcome'], 'failed');
+    expect((ended.single['properties']! as Map)['wait_seconds'], isA<int>());
+  });
+
+  testWidgets('leaving during the program wait ends it as left (#1042)',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = _fake(acknowledged: true)
+      ..intakeAnswers.addAll(_requiredAnswers)
+      ..intakeAnswers['weak_points'] = <Map<String, String>>[];
+    final FakeAnalyticsClient analytics = FakeAnalyticsClient();
+    await _pumpOnboarding(tester, fake, analytics: analytics);
+    final Completer<void> gate = Completer<void>();
+    fake.adapter.beforeRespond = (FakeRequest request) async {
+      if (request.path == '/onboarding/intake/confirm') await gate.future;
+    };
+
+    await tester.tap(find.byKey(const Key('onboarding_confirm')));
+    await tester.pump();
+    expect(_eventsNamed(analytics, 'program_wait_started'), hasLength(1));
+
+    // The Player goes to another app for more than a minute.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump(const Duration(seconds: 61));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+
+    final List<Map<String, Object>> ended =
+        _eventsNamed(analytics, 'program_wait_ended');
+    expect(ended, hasLength(1));
+    expect((ended.single['properties']! as Map)['wait_outcome'], 'left');
+
+    // The late result does not end the same wait a second time.
+    await tester.pumpWidget(const SizedBox());
+    gate.complete();
+    await tester.pump();
+    expect(_eventsNamed(analytics, 'program_wait_ended'), hasLength(1));
+  });
+
+  testWidgets('no onboarding timing events when analytics is off (#1041)',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = _fake()..analyticsAllowed = false;
+    final FakeAnalyticsClient analytics = FakeAnalyticsClient();
+    await _pumpOnboarding(tester, fake, analytics: analytics);
+    await _tapAndFind(
+      tester,
+      find.byKey(const Key('onboarding_disclosure_continue')),
+      find.byKey(const Key('gender_option_female')),
+    );
+    expect(_eventsNamed(analytics, 'onboarding_step_completed'), isEmpty);
+  });
+
   testWidgets('disclosure and review each emit once when shown',
       (WidgetTester tester) async {
     final FakeMayosApi fake = _fake()
@@ -267,11 +460,11 @@ void main() {
     await _pumpOnboarding(tester, fake, analytics: analytics);
 
     expect(
-      analytics.events.map((event) => event['properties']),
+      _viewed(analytics),
       <Map<String, String>>[<String, String>{'step': 'disclosure'}],
     );
     await tester.pump();
-    expect(analytics.events, hasLength(1));
+    expect(_viewed(analytics), hasLength(1));
 
     await _tapAndFind(
       tester,
@@ -279,14 +472,14 @@ void main() {
       find.byKey(const Key('onboarding_confirm')),
     );
     expect(
-      analytics.events.map((event) => event['properties']),
+      _viewed(analytics),
       <Map<String, String>>[
         <String, String>{'step': 'disclosure'},
         <String, String>{'step': 'review'},
       ],
     );
     await tester.pump();
-    expect(analytics.events, hasLength(2));
+    expect(_viewed(analytics), hasLength(2));
   });
 
   testWidgets('onboarding views capture only the step identifier per display',
@@ -315,7 +508,7 @@ void main() {
       find.byKey(const Key('proportions_option_long_legs')),
     );
     expect(
-      analytics.events.map((event) => event['properties']),
+      _viewed(analytics),
       <Map<String, String>>[
         <String, String>{'step': 'gender'},
         <String, String>{'step': 'proportions'},
@@ -328,7 +521,7 @@ void main() {
       find.byKey(const Key('gender_option_female')),
     );
     expect(
-      analytics.events.map((event) => event['properties']),
+      _viewed(analytics),
       <Map<String, String>>[
         <String, String>{'step': 'gender'},
         <String, String>{'step': 'proportions'},
