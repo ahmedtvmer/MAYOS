@@ -28,6 +28,7 @@ import '../../../core/ui/mayos_progress.dart';
 import '../../../providers.dart';
 import '../../../router.dart';
 import 'coach_code_form.dart';
+import 'intake_picture.dart';
 import 'onboarding_widgets.dart';
 
 /// The focused, full-screen MAYOS onboarding flow (#51).
@@ -773,8 +774,16 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
 
   Widget _stepContent(IntakeField field, String displayLanguage) {
     final Object? value = _valueFor(field);
+    final IntakeField? gender = _fieldByName('gender');
+    final bool female = gender != null && _valueFor(gender) == 'female';
     return OnboardingStepBody(
       children: <Widget>[
+        IntakePicture(
+          fieldName: field.name,
+          female: female,
+          height: MediaQuery.sizeOf(context).height < 700 ? 80 : 100,
+        ),
+        const SizedBox(height: MayosSpacing.sm),
         OnboardingQuestion(
           question: OnboardingCopy(displayLanguage)
               .question(field.name, serverLabel: field.label),

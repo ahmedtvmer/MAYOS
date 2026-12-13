@@ -178,6 +178,9 @@ void _expectDesktopPlayerColumn(WidgetTester tester) {
 }
 
 Future<void> _tapAndFind(WidgetTester tester, Finder tap, Finder next) async {
+  // Steps scroll: the question picture (#1040) can push a choice below the fold.
+  await tester.ensureVisible(tap);
+  await tester.pump();
   await tester.tap(tap);
   await tester.pump(const Duration(milliseconds: 50));
   await _pumpUntilFound(tester, next);
@@ -762,7 +765,9 @@ void main() {
     expect(tester.widget<FilterChip>(find.byKey(
       const Key('onboarding_weak_point_glutes'),
     )).selected, isTrue);
+    await tester.ensureVisible(find.byKey(const Key('onboarding_weak_point_glutes')));
     await tester.tap(find.byKey(const Key('onboarding_weak_point_glutes')));
+    await tester.ensureVisible(find.byKey(const Key('onboarding_weak_point_chest')));
     await tester.tap(find.byKey(const Key('onboarding_weak_point_chest')));
     await tester.pump();
     await tester.tap(find.byKey(const Key('onboarding_continue')));
@@ -776,6 +781,7 @@ void main() {
     final FakeMayosApi fake = _fake(acknowledged: true)
       ..intakeAnswers.addAll(_requiredAnswers);
     await _pumpOnboarding(tester, fake);
+    await tester.ensureVisible(find.byKey(const Key('onboarding_weak_point_glutes')));
     await tester.tap(find.byKey(const Key('onboarding_weak_point_glutes')));
     await tester.pump();
     expect(tester.widget<FilterChip>(find.byKey(
