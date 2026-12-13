@@ -11,7 +11,12 @@ from core.movement_restrictions import validate_movement_restrictions
 from service import plans as plans_service
 from service.analytics import PROPERTY_TYPES, WORKOUT_SYNC_FAILURE_REASONS
 from service.display_language import DisplayLanguage
-from service.intake import IntakeValidationError, normalize_goal_answer, validate_answer
+from service.intake import (
+    IntakeValidationError,
+    normalize_goal_answer,
+    validate_answer,
+    validate_skipped_exercises,
+)
 from service.program_import_constants import (
     MAX_PROGRAM_IMPORT_ROWS,
 )
@@ -1193,6 +1198,8 @@ class ProfileUpdate(BaseModel):
     session_minutes: str | None = None
     stress_level: str | None = None
     sleep_hours: str | None = None
+    #: Exercises the Player asked to skip (#1039).
+    skipped_exercises: list[dict[str, str]] | None = None
     weak_points: list[dict[str, str]] | None = None
     movement_restrictions: list[str] | None = None
 
@@ -1217,6 +1224,13 @@ class ProfileUpdate(BaseModel):
             try:
                 normalized["movement_restrictions"] = validate_movement_restrictions(normalized["movement_restrictions"])
             except ValueError as exc:
+                raise ValueError(str(exc)) from None
+        if normalized.get("skipped_exercises") is not None:
+            try:
+                normalized["skipped_exercises"] = validate_skipped_exercises(
+                    normalized["skipped_exercises"]
+                )
+            except IntakeValidationError as exc:
                 raise ValueError(str(exc)) from None
         if normalized.get("current_goal") is not None:
             try:

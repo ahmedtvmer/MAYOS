@@ -339,6 +339,10 @@ _Arabic_: الوزن المستهدف
 The whole gym visit a Player chose at intake, warm-up and cardio included: 30, 45, 60, or 75 or more. Fat-loss cardio and the day's exercises fit inside it (ADR 129).
 _Arabic_: مدة الحصة
 
+**Exercises to skip**:
+Exercises a Player asked never to get, chosen at intake or in the Training profile. Generation never picks them; the slot takes the next allowed exercise and the Program rationale says so. A preference, separate from Movement restrictions (#1039).
+_Arabic_: تمارين تتجنبها
+
 **Body proportions**:
 A player's self-reported comparison of leg and torso length, recorded as coaching context. No longer asked at intake (ADR 129).
 

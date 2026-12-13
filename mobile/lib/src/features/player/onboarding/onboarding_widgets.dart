@@ -11,6 +11,7 @@ import '../../../core/ui/mayos_card.dart';
 import '../../../core/ui/mayos_choice_card.dart';
 import '../../../core/ui/mayos_scaffold.dart';
 import '../../../core/ui/mayos_text_field.dart';
+import '../exercise_picker_dialog.dart';
 import 'proportion_silhouette.dart';
 
 // ---------------------------------------------------------------------------
@@ -71,6 +72,12 @@ String displayAnswer(IntakeField field, {required OnboardingCopy copy}) {
     case 'date':
       final DateTime? date = DateTime.tryParse(answer.toString());
       return date == null ? answer.toString() : activeCopy.birthdayValue(date);
+    case 'exercises':
+      final List<SkippedExercise> skipped = SkippedExercise.listFrom(answer);
+      if (skipped.isEmpty) return activeCopy.noSkippedExercises;
+      return skipped
+          .map((SkippedExercise item) => item.exerciseName)
+          .join(activeCopy.isArabic ? '، ' : ', ');
     case 'multi':
       if (answer is! List || answer.isEmpty) return activeCopy.notAnswered;
       return answer
@@ -124,6 +131,10 @@ bool isFieldAnswerValid(IntakeField field, Object? value) {
       if (date == null) return false;
       final int age = ageOn(date, DateTime.now());
       return age >= 12 && age <= 100;
+    case 'exercises':
+      return value is List &&
+          value.length <= 20 &&
+          SkippedExercise.listFrom(value).length == value.length;
     case 'multi':
       if (value is! List || value.isEmpty) return false;
       if (!value.every((dynamic item) => field.allowedValues.contains(item))) {
@@ -624,6 +635,100 @@ class InjuryAreasSelector extends StatelessWidget {
             ],
           ),
         ],
+      ],
+    );
+  }
+}
+
+/// Opens the Exercise library search and returns the exercise picked to skip.
+Future<SkippedExercise?> pickSkippedExercise(
+  BuildContext context,
+  List<SkippedExercise> already,
+) async {
+  final (ExerciseCatalogEntry, bool)? picked = await ExercisePickerDialog.show(
+    context,
+    excludeExerciseIds:
+        already.map((SkippedExercise item) => item.exerciseId).toSet(),
+  );
+  if (picked == null) return null;
+  return SkippedExercise(
+      exerciseId: picked.$1.id, exerciseName: picked.$1.name);
+}
+
+/// Exercises to skip (#1039): common ones as chips, any other by search.
+class SkippedExercisesSelector extends StatelessWidget {
+  const SkippedExercisesSelector({
+    super.key,
+    required this.copy,
+    required this.common,
+    required this.value,
+    required this.onChanged,
+    required this.onSearch,
+  });
+
+  final OnboardingCopy copy;
+  final List<SkippedExercise> common;
+  final List<SkippedExercise> value;
+  final ValueChanged<List<SkippedExercise>> onChanged;
+
+  /// Opens the exercise search; returns the exercise picked, if any.
+  final Future<SkippedExercise?> Function() onSearch;
+
+  bool _has(String id) =>
+      value.any((SkippedExercise item) => item.exerciseId == id);
+
+  void _toggle(SkippedExercise exercise, bool selected) {
+    onChanged(<SkippedExercise>[
+      ...value.where(
+          (SkippedExercise item) => item.exerciseId != exercise.exerciseId),
+      if (selected) exercise,
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Set<String> commonIds =
+        common.map((SkippedExercise item) => item.exerciseId).toSet();
+    final List<SkippedExercise> searched = value
+        .where((SkippedExercise item) => !commonIds.contains(item.exerciseId))
+        .toList(growable: false);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Wrap(
+          spacing: MayosSpacing.xs,
+          runSpacing: MayosSpacing.xs,
+          children: <Widget>[
+            for (final SkippedExercise exercise in common)
+              FilterChip(
+                key: Key('skipped_exercise_${exercise.exerciseId}'),
+                label: Text(exercise.exerciseName),
+                selected: _has(exercise.exerciseId),
+                onSelected: (bool selected) => _toggle(exercise, selected),
+              ),
+            for (final SkippedExercise exercise in searched)
+              InputChip(
+                key: Key('skipped_exercise_${exercise.exerciseId}'),
+                label: Text(exercise.exerciseName),
+                selected: true,
+                onDeleted: () => _toggle(exercise, false),
+              ),
+          ],
+        ),
+        const SizedBox(height: MayosSpacing.sm),
+        OutlinedButton.icon(
+          key: const Key('skipped_exercises_search'),
+          icon: const Icon(Icons.search),
+          label: Text(copy.searchExercises),
+          onPressed: value.length >= 20
+              ? null
+              : () async {
+                  final SkippedExercise? picked = await onSearch();
+                  if (picked != null && !_has(picked.exerciseId)) {
+                    _toggle(picked, true);
+                  }
+                },
+        ),
       ],
     );
   }

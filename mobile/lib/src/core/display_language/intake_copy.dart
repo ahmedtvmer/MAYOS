@@ -37,6 +37,8 @@ const Map<String, String> arabicIntakeCopy = <String, String>{
       'مناطق الجسم، مثلًا: الركبة، الظهر. إجابة «لا شيء» مقبولة.',
   'intake.stress_level.option.high.v1': 'مجموعات إضافية أقل حتى تهدأ الأمور.',
   'intake.sleep_hours.option.under_6.v1': 'مجموعات إضافية أقل لتتعافى.',
+  'intake.skipped_exercises.explanation.v1':
+      'برنامجك لن يتضمنها أبدًا؛ يحل محلها تمرين آخر لنفس العضلات.',
   'intake.program_generation_unavailable.v1':
       'يتحكم مدربك المعيّن في برنامجك التدريبي. اطلب من مدربك إجراء التغييرات.',
 };

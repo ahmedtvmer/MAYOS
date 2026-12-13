@@ -24,6 +24,7 @@ INTAKE_CHOICE_PROFILE_KEYS = (
     "stress_level",
     "sleep_hours",
     "injury_areas",
+    "skipped_exercises",
 )
 
 
@@ -57,9 +58,10 @@ def _intake_choice_params(profile_data: dict) -> dict[str, Any]:
     for key in INTAKE_CHOICE_PROFILE_KEYS:
         value = profile_data.get(key)
         params[f"{key}_present"] = int(key in profile_data)
-        if key == "injury_areas":
-            params["injury_areas_json"] = (
-                json.dumps(list(value), separators=(",", ":")) if value is not None else None
+        if key in ("injury_areas", "skipped_exercises"):
+            params[f"{key}_json"] = (
+                json.dumps(list(value), separators=(",", ":"), ensure_ascii=False)
+                if value is not None else None
             )
         elif key == "session_minutes":
             params[key] = int(value) if value is not None else None
@@ -442,6 +444,8 @@ class LedgerProfileMixin:
         profile_row["weak_points"] = (
             json.loads(raw_weak_points) if raw_weak_points is not None else None
         )
+        raw_skipped = profile_row.pop("skipped_exercises_json", None)
+        profile_row["skipped_exercises"] = json.loads(raw_skipped) if raw_skipped else []
         raw_injury_areas = profile_row.pop("injury_areas_json", None)
         profile_row["injury_areas"] = (
             json.loads(raw_injury_areas) if raw_injury_areas is not None else None
@@ -588,13 +592,15 @@ class LedgerProfileMixin:
                 current_goal, long_term_goal, weekly_frequency, training_age_years,
                 equipment_access, injuries_or_limitations, stress_and_sleep, coach_tone,
                 custom_instructions, created_at, updated_at, weak_points_json, movement_restrictions_json,
-                birthday, training_experience, session_minutes, stress_level, sleep_hours, injury_areas_json
+                birthday, training_experience, session_minutes, stress_level, sleep_hours, injury_areas_json,
+                skipped_exercises_json
             ) VALUES (
                 :id, :gender, :proportions, :age, :weight_kg, :target_weight_kg, :height_cm, :rep_preference,
                 :current_goal, :long_term_goal, :weekly_frequency, :training_age_years,
                 :equipment_access, :injuries_or_limitations, :stress_and_sleep, :coach_tone,
                 :custom_instructions, :created_at, :updated_at, :weak_points_json, :movement_restrictions_json,
-                :birthday, :training_experience, :session_minutes, :stress_level, :sleep_hours, :injury_areas_json
+                :birthday, :training_experience, :session_minutes, :stress_level, :sleep_hours, :injury_areas_json,
+                :skipped_exercises_json
             )
             ON CONFLICT(id) DO UPDATE SET
                 gender = excluded.gender, proportions = excluded.proportions, age = excluded.age,
@@ -619,7 +625,9 @@ class LedgerProfileMixin:
                 sleep_hours = CASE WHEN :sleep_hours_present = 1
                     THEN excluded.sleep_hours ELSE user_profile.sleep_hours END,
                 injury_areas_json = CASE WHEN :injury_areas_present = 1
-                    THEN excluded.injury_areas_json ELSE user_profile.injury_areas_json END
+                    THEN excluded.injury_areas_json ELSE user_profile.injury_areas_json END,
+                skipped_exercises_json = CASE WHEN :skipped_exercises_present = 1
+                    THEN excluded.skipped_exercises_json ELSE user_profile.skipped_exercises_json END
         """,
             params,
         )

@@ -190,6 +190,11 @@ class FakeMayosApi {
   String equipmentAccess = equipmentAccessCommercialGym;
   String currentGoal = 'Get stronger';
   String? birthday;
+  List<Map<String, String>> skippedExercises = <Map<String, String>>[];
+  List<Map<String, String>> commonSkippedExercises = <Map<String, String>>[
+    <String, String>{'exercise_id': '1160', 'exercise_name': 'Burpee'},
+    <String, String>{'exercise_id': '1460', 'exercise_name': 'Walking Lunge'},
+  ];
   int? sessionMinutes;
   String injuriesOrLimitations = 'None';
   List<String> movementRestrictions = <String>[];
@@ -4392,6 +4397,7 @@ class FakeMayosApi {
         'current_goal': currentGoal,
         'birthday': birthday,
         'session_minutes': sessionMinutes,
+        'skipped_exercises': skippedExercises,
         'injuries_or_limitations': injuriesOrLimitations,
         'injuries': injuries,
         'weight_kg': weightKg,
@@ -4542,6 +4548,11 @@ class FakeMayosApi {
       'current_goal': request.body['current_goal'],
       'movement_restrictions': restrictions,
       'session_minutes': request.body['session_minutes'],
+      'skipped_exercises': request.body['skipped_exercises'] == null
+          ? null
+          : (request.body['skipped_exercises'] as List<dynamic>)
+              .map((dynamic item) => (item as Map)['exercise_id'])
+              .join(','),
     };
     final Map<String, Object?> before = <String, Object?>{
       'weekly_frequency': weeklyFrequency,
@@ -4553,6 +4564,9 @@ class FakeMayosApi {
       'session_minutes': sessionMinutes == null
           ? null
           : (sessionMinutes! >= 75 ? '75_plus' : '$sessionMinutes'),
+      'skipped_exercises': skippedExercises
+          .map((Map<String, String> item) => item['exercise_id'])
+          .join(','),
     };
     final bool rebuildWarranted = _profileRebuildFields.any(
       (String field) =>
@@ -4584,6 +4598,11 @@ class FakeMayosApi {
       targetWeightKg = target?.toDouble();
     }
     if (goal != null) currentGoal = goal;
+    if (request.body['skipped_exercises'] is List) {
+      skippedExercises = (request.body['skipped_exercises'] as List<dynamic>)
+          .map((dynamic item) => Map<String, String>.from(item as Map))
+          .toList();
+    }
     if (request.body['birthday'] is String) {
       birthday = request.body['birthday'] as String;
     }
@@ -4747,6 +4766,7 @@ class FakeMayosApi {
     'rep_preference',
     'movement_restrictions',
     'session_minutes',
+    'skipped_exercises',
   ];
 
   static const List<Map<String, dynamic>> _intakeSchema =
@@ -4877,6 +4897,14 @@ class FakeMayosApi {
       'allowed_values': <String>['under_6', '6_to_7', '8_plus'],
     },
     <String, dynamic>{
+      'name': 'skipped_exercises',
+      'type': 'exercises',
+      'required': false,
+      'profile_field': 'skipped_exercises',
+      'explanation': 'Your program never includes these; another exercise for '
+          'the same muscles takes their place.',
+    },
+    <String, dynamic>{
       'name': 'weak_points',
       'type': 'weak_points',
       'required': false,
@@ -4954,6 +4982,7 @@ class FakeMayosApi {
       'fields': fields,
       'suggested_weak_points': intakeSuggestedWeakPoints,
       'suggested_movement_restrictions': intakeSuggestedMovementRestrictions,
+      'common_skipped_exercises': commonSkippedExercises,
       'movement_restrictions': intakeMovementRestrictions,
       'profile_rebuild_fields': _profileRebuildFields,
       'progress': <String, dynamic>{
@@ -5019,6 +5048,10 @@ class FakeMayosApi {
       final DateTime? date = value is String ? DateTime.tryParse(value) : null;
       if (date == null) {
         return "Invalid value for 'birthday': Birthday must be a date (YYYY-MM-DD).";
+      }
+    } else if (type == 'exercises') {
+      if (value is! List || value.length > 20) {
+        return "Invalid value for 'skipped_exercises': at most 20 exercises.";
       }
     } else if (type == 'multi') {
       final List<dynamic> allowed =

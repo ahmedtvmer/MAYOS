@@ -410,7 +410,7 @@ def test_intake_contract_lists_fields_and_explanations(api):
     assert names == [
         "gender", "birthday", "height_cm", "weight_kg", "target_weight_kg", "current_goal",
         "training_experience", "weekly_frequency", "session_minutes", "equipment_access",
-        "injury_areas", "stress_level", "sleep_hours", "weak_points",
+        "injury_areas", "stress_level", "sleep_hours", "skipped_exercises", "weak_points",
     ]
     assert not any(field["type"] == "text" for field in view["fields"])
     gender = _field(view, "gender")

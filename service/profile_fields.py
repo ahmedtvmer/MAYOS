@@ -7,4 +7,5 @@ PROFILE_REBUILD_FIELDS = (
     "weekly_frequency",
     "rep_preference",
     "session_minutes",
+    "skipped_exercises",
 )

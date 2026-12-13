@@ -62,7 +62,8 @@ Your training record is stored privately for your account and includes:
 - Your **profile**: your **birthday** (the date you chose; your age is worked
   out from it, and older accounts keep the age they entered), gender, weight,
   height, body proportions, training goal, training experience, weekly
-  frequency, minutes per session, split and rep preferences, injured body areas
+  frequency, minutes per session, exercises you chose to skip, split and rep
+  preferences, injured body areas
   and free-text injuries or limitations, stress and sleep, the assistant's tone
   and any custom instructions or preferred name you wrote, and your **IANA time
   zone**. Your birthday stays in your Training ledger: the assistant sees only

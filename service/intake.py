@@ -116,6 +116,17 @@ SLEEP_OPTION_DESCRIPTIONS: dict[str, str] = {
     choices.SLEEP_UNDER_6: "Fewer extra sets so you can recover.",
 }
 
+SKIPPED_EXERCISES_EXPLANATION = (
+    "Your program never includes these; another exercise for the same muscles takes their place."
+)
+MAX_SKIPPED_EXERCISES = 20
+#: Common dislikes offered as one-tap choices (#1039), found in the Exercise
+#: library by name when the intake is read; a name with no match is left out.
+COMMON_SKIPPED_EXERCISE_NAMES = (
+    "burpee", "walking lunge", "barbell back squat", "barbell deadlift", "chest dip",
+    "pull up", "barbell hip thrust", "treadmill run", "jump squat", "push up",
+)
+
 BIRTHDAY_HINT = "Your birthday, for example 1998-04-23 (year-month-day)."
 
 
@@ -210,6 +221,10 @@ INTAKE_FIELDS: tuple[IntakeField, ...] = (
     IntakeField(
         "sleep_hours", "enum", True, "sleep_hours",
         allowed=choices.SLEEP_CHOICES, option_descriptions=SLEEP_OPTION_DESCRIPTIONS,
+    ),
+    IntakeField(
+        "skipped_exercises", "exercises", False, "skipped_exercises",
+        explanation=SKIPPED_EXERCISES_EXPLANATION,
     ),
     IntakeField("weak_points", "weak_points", False, "weak_points", allowed=WEAK_POINT_MUSCLES),
 )
@@ -393,6 +408,27 @@ def _validate_injury_areas(raw: Any) -> list[str]:
     return [area for area in choices.INJURY_AREA_CHOICES if area in areas]
 
 
+def validate_skipped_exercises(raw: Any) -> list[dict[str, str]]:
+    """Up to 20 {exercise_id, exercise_name} pairs, first mention kept."""
+    if not isinstance(raw, list) or len(raw) > MAX_SKIPPED_EXERCISES:
+        raise IntakeValidationError(
+            f"Invalid value for 'skipped_exercises': at most {MAX_SKIPPED_EXERCISES} exercises."
+        )
+    result: list[dict[str, str]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            raise IntakeValidationError("Invalid value for 'skipped_exercises': each item is an exercise.")
+        exercise_id = str(item.get("exercise_id") or "").strip()
+        name = " ".join(str(item.get("exercise_name") or "").split())
+        if not exercise_id or len(exercise_id) > 64 or not name or len(name) > 120:
+            raise IntakeValidationError(
+                "Invalid value for 'skipped_exercises': each item needs an exercise_id and exercise_name."
+            )
+        if all(existing["exercise_id"] != exercise_id for existing in result):
+            result.append({"exercise_id": exercise_id, "exercise_name": name})
+    return result
+
+
 def validate_answer(field_name: str, raw: Any) -> Any:
     """Validates and normalizes one named answer, raising a field-specific error."""
     spec = FIELD_BY_NAME.get(field_name) or LEGACY_FIELD_BY_NAME.get(field_name)
@@ -407,6 +443,8 @@ def validate_answer(field_name: str, raw: Any) -> Any:
         return _validate_birthday(raw)
     if spec.kind == "multi":
         return _validate_injury_areas(raw)
+    if spec.kind == "exercises":
+        return validate_skipped_exercises(raw)
     if field_name == "session_minutes" and isinstance(raw, (int, float)) and not isinstance(raw, bool):
         raw = choices.session_minutes_choice(raw) or str(raw)
     case_insensitive_enum = False
@@ -524,6 +562,9 @@ def _answers_from_profile(profile: dict[str, Any]) -> dict[str, Any]:
                 continue
         if spec.name == "injury_areas" and value == []:
             value = [choices.INJURY_NONE]
+        if spec.name == "skipped_exercises" and not value:
+            # Never asked of older accounts (#1039); an empty list is no answer.
+            continue
         try:
             answers[spec.name] = validate_answer(spec.name, value)
         except IntakeValidationError:
@@ -615,6 +656,27 @@ def ensure_intake(db: Any, ledger_id: str, ledger: Any | None = None) -> None:
         ledger.save_intake_state(status=STATUS_IN_PROGRESS)
         for name, value in prefilled.items():
             ledger.save_intake_answer(name, value, prefilled=True)
+
+
+def _common_skipped_exercises(db: Any) -> list[dict[str, str]]:
+    """The one-tap skip choices that exist in this Exercise library."""
+    finder = getattr(db, "find_exercises_by_name", None)
+    if not callable(finder):
+        return []
+    found: list[dict[str, str]] = []
+    for name in COMMON_SKIPPED_EXERCISE_NAMES:
+        try:
+            rows = finder(name, limit=1)
+        except Exception:  # noqa: BLE001 - a missing library row hides one chip only
+            rows = []
+        if not rows:
+            continue
+        row = rows[0]
+        exercise_id = str(row.get("id") or row.get("exercise_id") or "")
+        label = str(row.get("display_name") or row.get("name") or "")
+        if exercise_id and label and all(item["exercise_id"] != exercise_id for item in found):
+            found.append({"exercise_id": exercise_id, "exercise_name": label})
+    return found
 
 
 def _current_answers(answers: dict[str, Any]) -> dict[str, Any]:
@@ -712,6 +774,7 @@ def build_view(db: Any, ledger_id: str, ledger: Any | None = None) -> dict[str, 
             choices.injury_areas_text(answers.get("injury_areas", {}).get("value") or [])
         ),
         "movement_restrictions": saved_restrictions,
+        "common_skipped_exercises": _common_skipped_exercises(db),
         "progress": {
             "answered_required": sum(1 for name in REQUIRED_FIELDS if name in answers),
             "required_total": len(REQUIRED_FIELDS),

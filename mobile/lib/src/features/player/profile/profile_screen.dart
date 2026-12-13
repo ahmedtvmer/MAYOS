@@ -30,7 +30,13 @@ import '../tour/tour_controller.dart';
 import '../xp/xp_widgets.dart';
 import '../../../core/ui/mayos_error_text.dart';
 import '../onboarding/onboarding_widgets.dart'
-    show BirthdayField, isFieldAnswerValid, onboardingOptionLabel, optionLabel;
+    show
+        BirthdayField,
+        SkippedExercisesSelector,
+        isFieldAnswerValid,
+        onboardingOptionLabel,
+        optionLabel,
+        pickSkippedExercise;
 import '../../../core/display_language/onboarding_copy.dart';
 
 /// Mirrors the server's `MAX_PAUSE_DAYS` in `service/schedule.py`; the client
@@ -97,6 +103,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
   String? _currentGoal;
   String? _sessionMinutes;
   String? _birthday;
+  List<SkippedExercise> _skipped = const <SkippedExercise>[];
   final TextEditingController _weightController =
       TextEditingController(text: '75');
   final TextEditingController _targetWeightController = TextEditingController();
@@ -263,6 +270,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
             : null;
         _sessionMinutes = sessionMinutesChoice(profile.sessionMinutes);
         _birthday = profile.birthday;
+        _skipped = profile.skippedExercises;
         _injuries = profile.injuries;
         _weightController.text = profile.weightKg.toString();
         _targetWeightController.text = profile.targetWeightKg?.toString() ?? '';
@@ -301,6 +309,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     _tourLoadingDestinations.state = destinations;
   }
 
+  static bool _sameSkipped(List<SkippedExercise> a, List<SkippedExercise> b) =>
+      a.map((SkippedExercise item) => item.exerciseId).toSet().containsAll(
+              b.map((SkippedExercise item) => item.exerciseId)) &&
+      a.length == b.length;
+
   Future<void> _save() async {
     final PlayerProfile? saved = _savedProfile;
     final OnboardingIntake? intake = _intake;
@@ -330,6 +343,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         'session_minutes': _sessionMinutes,
       if (_birthday != null && _birthday != saved.birthday)
         'birthday': _birthday,
+      if (!_sameSkipped(_skipped, saved.skippedExercises))
+        'skipped_exercises': <Map<String, String>>[
+          for (final SkippedExercise item in _skipped) item.toJson(),
+        ],
       if (weightChanged) 'weight_kg': parsedWeight ?? _weightController.text,
       if (targetWeightChanged)
         'target_weight_kg': parsedTargetWeight ?? targetWeightText,
@@ -394,6 +411,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                 equipmentAccess: changedValues['equipment_access'] as String?,
                 sessionMinutes: changedValues['session_minutes'] as String?,
                 birthday: changedValues['birthday'] as String?,
+                skippedExercises: changedValues.containsKey('skipped_exercises')
+                    ? _skipped
+                    : null,
               );
       if (!mounted) return;
       List<Map<String, String>> weakPoints = List<Map<String, String>>.from(
@@ -437,6 +457,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
               equipmentAccess: _equipmentAccess,
               currentGoal: currentGoal,
               birthday: _birthday ?? saved.birthday,
+              skippedExercises: _skipped,
               sessionMinutes: _sessionMinutes == null
                   ? saved.sessionMinutes
                   : int.parse(_sessionMinutes!.replaceAll('_plus', '')),
@@ -1215,6 +1236,25 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
           onChanged: (String date) {
             if (!_saving) setState(() => _birthday = date);
           },
+        ),
+        const SizedBox(height: MayosSpacing.sm),
+        TourTarget(
+          id: 'profile_skipped_exercises',
+          child: Text(
+            OnboardingCopy(ref.read(displayLanguageProvider))
+                .reviewLabel('skipped_exercises'),
+            key: const Key('profile_skipped_exercises_label'),
+          ),
+        ),
+        const SizedBox(height: MayosSpacing.xs),
+        SkippedExercisesSelector(
+          copy: OnboardingCopy(ref.read(displayLanguageProvider)),
+          common: _intake?.commonSkippedExercises ?? const <SkippedExercise>[],
+          value: _skipped,
+          onChanged: (List<SkippedExercise> picked) {
+            if (!_saving) setState(() => _skipped = picked);
+          },
+          onSearch: () => pickSkippedExercise(context, _skipped),
         ),
         const SizedBox(height: MayosSpacing.sm),
         _injuriesSection(copy),

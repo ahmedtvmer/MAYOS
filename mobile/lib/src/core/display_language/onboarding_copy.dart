@@ -58,6 +58,9 @@ class OnboardingCopy {
         'sleep_hours' => isArabic
             ? 'كم ساعة تنام في الليلة؟'
             : 'How many hours do you sleep a night?',
+        'skipped_exercises' => isArabic
+            ? 'هل هناك تمارين تفضّل ألا تؤديها؟'
+            : "Any exercises you'd rather skip?",
         _ => serverLabel ?? (isArabic ? 'السؤال' : 'Question'),
       };
 
@@ -120,6 +123,9 @@ class OnboardingCopy {
       };
 
   String get injuryYes => isArabic ? 'نعم' : 'Yes';
+  String get searchExercises =>
+      isArabic ? 'ابحث عن تمرين' : 'Search exercises';
+  String get noSkippedExercises => isArabic ? 'لا شيء' : 'None';
   String get injuryAreasLead =>
       isArabic ? 'أين؟ اختر كل ما ينطبق.' : 'Where? Pick all that apply.';
   String get pickBirthday =>
@@ -170,6 +176,7 @@ class OnboardingCopy {
         'injury_areas' => isArabic ? 'الإصابات' : 'Injuries',
         'stress_level' => isArabic ? 'التوتر' : 'Stress',
         'sleep_hours' => isArabic ? 'النوم' : 'Sleep',
+        'skipped_exercises' => isArabic ? 'تمارين تتجنبها' : 'Exercises to skip',
         _ => serverLabel ?? (isArabic ? 'السؤال' : 'Question'),
       };
 

@@ -26,6 +26,7 @@ const Set<String> onboardingAnalyticsSteps = <String>{
   'injury_areas',
   'stress_level',
   'sleep_hours',
+  'skipped_exercises',
   'weak_points',
   'review',
 };

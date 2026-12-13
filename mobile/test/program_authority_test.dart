@@ -261,6 +261,27 @@ void main() {
     expect(fake.weeklyFrequency, 3);
   });
 
+  testWidgets('Profile exercises to skip rebuild the program (#1039)',
+      (tester) async {
+    final FakeMayosApi fake = _playerFake();
+    await _pumpApp(tester, fake);
+    await _openProfile(tester);
+
+    await tester.ensureVisible(find.byKey(const Key('skipped_exercise_1160')));
+    await tester.tap(find.byKey(const Key('skipped_exercise_1160')));
+    await tester.pump();
+    await tester.ensureVisible(find.text('Save profile'));
+    await tester.tap(find.text('Save profile'));
+    await _pumpUntilFound(tester, find.text('This rebuilds your program'));
+    await tester.tap(find.byKey(const Key('profile_rebuild_confirm_button')));
+    await _pumpUntilFound(tester, find.text('Program rebuilt.'));
+
+    expect(fake.skippedExercises, <Map<String, String>>[
+      <String, String>{'exercise_id': '1160', 'exercise_name': 'Burpee'},
+    ]);
+    expect(fake.profileRebuildCalls, 1);
+  });
+
   testWidgets('Profile adds a structured injury record', (tester) async {
     final FakeMayosApi fake = _playerFake();
     await _pumpApp(tester, fake);

@@ -302,6 +302,7 @@ const Map<String, Set<String>> _paramKeys = <String, Set<String>>{
   'intake.injury_areas.hint.v1': <String>{},
   'intake.stress_level.option.high.v1': <String>{},
   'intake.sleep_hours.option.under_6.v1': <String>{},
+  'intake.skipped_exercises.explanation.v1': <String>{},
   'coach.ai_unavailable.v1': <String>{},
   'coach.roster_ai_unavailable.v1': <String>{},
   'coach.roster_ai_pro_required.v1': <String>{},

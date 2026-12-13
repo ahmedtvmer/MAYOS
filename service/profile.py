@@ -58,6 +58,7 @@ PROFILE_ANSWER_FIELDS = frozenset(
         "session_minutes",
         "stress_level",
         "sleep_hours",
+        "skipped_exercises",
     }
 )
 

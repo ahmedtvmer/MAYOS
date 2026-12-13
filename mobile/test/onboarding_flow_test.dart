@@ -210,7 +210,7 @@ Future<void> _choose(WidgetTester tester, String key, Finder next) async {
 
 /// Walks every field from the gender step through to the review screen.
 Future<void> _answerAll(WidgetTester tester,
-    {bool skipWeakPoints = false}) async {
+    {bool skipWeakPoints = false, String? skipExerciseId}) async {
   await _choose(tester, 'gender_option_female',
       find.byKey(const Key('birthday_picker')));
   await _pickBirthday(tester);
@@ -237,7 +237,14 @@ Future<void> _answerAll(WidgetTester tester,
   await _choose(tester, 'stress_level_option_moderate',
       find.byKey(const Key('sleep_hours_option_6_to_7')));
   await _choose(tester, 'sleep_hours_option_6_to_7',
-      find.byKey(const Key('onboarding_weak_point_glutes')));
+      find.byKey(const Key('skipped_exercises_search')));
+  if (skipExerciseId == null) {
+    await _tapAndFind(tester, find.byKey(const Key('onboarding_skip')),
+        find.byKey(const Key('onboarding_weak_point_glutes')));
+  } else {
+    await _choose(tester, 'skipped_exercise_$skipExerciseId',
+        find.byKey(const Key('onboarding_weak_point_glutes')));
+  }
   if (skipWeakPoints) {
     await _tapAndFind(tester, find.byKey(const Key('onboarding_skip')),
         find.byKey(const Key('onboarding_confirm')));
@@ -308,7 +315,7 @@ void main() {
     expect(
       _eventsNamed(analytics, 'onboarding_step_completed')
           .map((e) => (e['properties']! as Map)['step']),
-      containsAll(<String>['target_weight_kg', 'weak_points']),
+      containsAll(<String>['target_weight_kg', 'skipped_exercises', 'weak_points']),
     );
     expect(_eventsNamed(analytics, 'onboarding_step_error'), isEmpty);
   });
@@ -689,6 +696,19 @@ void main() {
       <String, String>{'muscle': 'glutes', 'source': 'default'},
     ]);
     expect(find.byKey(const Key('onboarding_confirm')), findsOneWidget);
+  });
+
+  testWidgets('exercises to skip is an optional step with one-tap choices (#1039)',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = _fake(acknowledged: true);
+    await _pumpOnboarding(tester, fake);
+
+    await _answerAll(tester, skipExerciseId: '1160');
+
+    expect(fake.intakeAnswers['skipped_exercises'], <Map<String, String>>[
+      <String, String>{'exercise_id': '1160', 'exercise_name': 'Burpee'},
+    ]);
+    expect(find.text('Burpee'), findsOneWidget);
   });
 
   testWidgets('onboarding offers an optional Movement restriction picker',

@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'skipped_exercises',
+    titleEn: 'Exercises you skip stay out',
+    sentenceEn: 'In Training profile, pick exercises you would rather not do; '
+        'your program uses another exercise for the same muscles instead.',
+    titleAr: 'تمارين مش بتحبها؟ مش هتظهر',
+    sentenceAr: 'من ملفك التدريبي اختار التمارين اللي مش عايز تعملها، '
+        'وبرنامجك هيحط مكانها تمرين تاني لنفس العضلات.',
+    target: 'profile_skipped_exercises',
+    location: TourRouteLocation(profilePath),
+    release: 16,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'intake_choices',
     titleEn: 'Your goal, birthday and session length',
     sentenceEn: 'In Training profile, pick Lose fat, Build muscle or Stay fit and healthy, '

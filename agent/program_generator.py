@@ -318,6 +318,16 @@ class DayGenerationContext:
     recovery_cut: bool
     experience_level: ExperienceLevel
     movement_restrictions: tuple[str, ...] = ()
+    #: Exercises the Player asked to skip (#1039): never picked.
+    skipped_exercise_ids: tuple[str, ...] = ()
+
+
+def skipped_exercise_ids(profile: dict[str, Any]) -> tuple[str, ...]:
+    """The exercise ids on the Player's skip list (#1039)."""
+    return tuple(
+        str(item.get("exercise_id")) for item in profile.get("skipped_exercises") or ()
+        if isinstance(item, dict) and item.get("exercise_id")
+    )
 
 
 @dataclass(frozen=True)
@@ -628,6 +638,7 @@ def _assemble_deterministic_day_with_rationale(
     )
     substitute_options: dict[str, list[dict]] = {}
     skipped_restricted: list[dict[str, str]] = []
+    skipped_by_player = set(context.skipped_exercise_ids)
 
     for slot_key in day.target_slots:
         spec = SLOT_SPECS.get(slot_key)
@@ -637,7 +648,8 @@ def _assemble_deterministic_day_with_rationale(
         candidates, limitation_removed_staples = _fetch_generation_candidates(
             slot_key, context, excluded_ids, ledger=ledger
         )
-        chosen = _pick_candidate(candidates, slot_key, excluded_ids)
+        preferred = _pick_candidate(candidates, slot_key, excluded_ids)
+        chosen = _pick_candidate(candidates, slot_key, excluded_ids | skipped_by_player)
         resolved_slot = slot_key
         candidate_slot = slot_key
         blocked_reasons = restricted_candidate_reasons(
@@ -659,7 +671,7 @@ def _assemble_deterministic_day_with_rationale(
                 if fallback_spec is None:
                     continue
                 fallback_chosen, fallback_candidates = _pick_from_alternate_slot(
-                    fallback_key, context, excluded_ids,
+                    fallback_key, context, excluded_ids | skipped_by_player,
                     limitation_removed_staples, ledger,
                 )
                 if fallback_chosen is not None:
@@ -712,7 +724,13 @@ def _assemble_deterministic_day_with_rationale(
                     cut_from=slot_working_sets(slot_key, spec.archetype, sets_family, double_slots) if apply_cut else None,
                 )
         selected_exercises.append(_build_program_exercise(chosen, prescription, []))
-        selected_rationales.append(exercise_rationale(chosen, prescription, options))
+        reason = exercise_rationale(chosen, prescription, options)
+        if preferred is not None and str(preferred["id"]) in skipped_by_player:
+            # The slot's first pick is on the Player's skip list (#1039).
+            reason["skipped_by_player"] = {
+                "exercise_id": str(preferred["id"]), "exercise": str(preferred["name"]),
+            }
+        selected_rationales.append(reason)
 
     if len(selected_exercises) < MIN_EXERCISES_PER_DAY:
         for slot_key in day.target_slots:
@@ -731,6 +749,7 @@ def _assemble_deterministic_day_with_rationale(
                     option
                     for option in suggestion_candidates
                     if str(option["id"]) not in day_ids
+                    and str(option["id"]) not in skipped_by_player
                 ),
                 None,
             )
@@ -767,7 +786,8 @@ def _assemble_deterministic_day_with_rationale(
         alternatives = []
         for candidate in substitute_options.get(exercise.exercise_id, []):
             candidate_id = str(candidate["id"])
-            if candidate_id == exercise.exercise_id or candidate_id in prescribed_ids:
+            if (candidate_id == exercise.exercise_id or candidate_id in prescribed_ids
+                    or candidate_id in skipped_by_player):
                 continue
             alternatives.append(SuggestedSubstitute(exercise_id=candidate_id, exercise_name=str(candidate["name"])))
             if len(alternatives) == SUGGESTED_SUBSTITUTE_COUNT:
@@ -1052,6 +1072,7 @@ def _apply_focus_muscles(program, focus_muscles, profile, ledger, day_families):
         recovery_cut=False,
         experience_level=experience_level_for_training_age(profile.get("training_age_years", 0.0)),
         movement_restrictions=tuple(profile.get("movement_restrictions", ())),
+        skipped_exercise_ids=skipped_exercise_ids(profile),
     )
     baseline_exercises = {
         day.day_order: tuple(day.exercises)
@@ -1555,6 +1576,7 @@ def _focus_day_choice_reason(code, muscle, exposures, day_order):
 
 
 def _eligible_focus_candidate(focus_policy, slot_key, used_ids, context, ledger):
+    used_ids = set(used_ids) | set(context.skipped_exercise_ids)
     candidates, _ = _fetch_generation_candidates(slot_key, context, used_ids, ledger=ledger)
     excluded_equipment = {
         equipment.casefold() for equipment in focus_policy.get("excluded_equipment", ())
@@ -1628,6 +1650,7 @@ def _generate_program_days(
         recovery_cut=is_poor_recovery_profile(profile),
         experience_level=experience_level_for_training_age(profile.get("training_age_years", 0.0)),
         movement_restrictions=tuple(profile.get("movement_restrictions", ())),
+        skipped_exercise_ids=skipped_exercise_ids(profile),
     )
     days = []
     rationale_days = []

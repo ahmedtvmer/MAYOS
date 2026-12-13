@@ -205,6 +205,7 @@ class SchemaMixin:
                 stress_level TEXT,
                 sleep_hours TEXT,
                 injury_areas_json TEXT,
+                skipped_exercises_json TEXT,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );

@@ -841,6 +841,18 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
         onChanged: (String date) => setState(() => _draft[field.name] = date),
       );
     }
+    if (field.type == 'exercises') {
+      return SkippedExercisesSelector(
+        copy: OnboardingCopy(displayLanguage),
+        common: _intake?.commonSkippedExercises ?? const <SkippedExercise>[],
+        value: SkippedExercise.listFrom(value),
+        onChanged: (List<SkippedExercise> picked) => setState(() =>
+            _draft[field.name] = <Map<String, String>>[
+              for (final SkippedExercise item in picked) item.toJson(),
+            ]),
+        onSearch: () => pickSkippedExercise(context, SkippedExercise.listFrom(value)),
+      );
+    }
     if (field.type == 'multi') {
       return InjuryAreasSelector(
         copy: OnboardingCopy(displayLanguage),
@@ -990,6 +1002,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
             'injury_areas',
             'stress_level',
             'sleep_hours',
+            'skipped_exercises',
           ]),
           onEdit: (IntakeField field) => _editField(field.name),
         ),
