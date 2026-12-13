@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 /// A [SelectionArea] that steps aside while its page is covered by another
 /// page.
@@ -8,27 +9,43 @@ import 'package:flutter/material.dart';
 /// [SelectionArea] is sorted by its on-screen position right after the frame,
 /// and text that was never laid out then throws "RenderBox was not laid out:
 /// RenderParagraph" (Sentry MAYOS-APP-4). The navigator turns a covered page's
-/// tickers off, so selection is switched off exactly while the page is covered
-/// and comes back once the page is on screen again. The child keeps its state
-/// (scroll position included) across the switch.
-class MayosSelectionArea extends StatefulWidget {
+/// tickers off, so while they are off the text registers with a registrar
+/// that keeps nothing, and it rejoins the real one once the page is on screen
+/// again.
+///
+/// The widget tree keeps the same shape in both states, so the child keeps
+/// its state (scroll position included) and nothing is reparented.
+class MayosSelectionArea extends StatelessWidget {
   const MayosSelectionArea({super.key, required this.child});
 
   final Widget child;
 
   @override
-  State<MayosSelectionArea> createState() => _MayosSelectionAreaState();
+  Widget build(BuildContext context) {
+    final bool onScreen = TickerMode.valuesOf(context).enabled;
+    return SelectionArea(
+      child: Builder(
+        builder: (BuildContext inner) => SelectionRegistrarScope(
+          registrar: onScreen
+              ? SelectionContainer.maybeOf(inner) ?? offScreenSelectionRegistrar
+              : offScreenSelectionRegistrar,
+          child: child,
+        ),
+      ),
+    );
+  }
 }
 
-class _MayosSelectionAreaState extends State<MayosSelectionArea> {
-  final GlobalKey _childKey = GlobalKey(debugLabel: 'MayosSelectionArea.child');
+/// Holds no selectables: text added while its page is covered is never sorted.
+@visibleForTesting
+const SelectionRegistrar offScreenSelectionRegistrar = _OffScreenRegistrar();
+
+class _OffScreenRegistrar implements SelectionRegistrar {
+  const _OffScreenRegistrar();
 
   @override
-  Widget build(BuildContext context) {
-    final Widget child = KeyedSubtree(key: _childKey, child: widget.child);
-    if (!TickerMode.valuesOf(context).enabled) {
-      return SelectionContainer.disabled(child: child);
-    }
-    return SelectionArea(child: child);
-  }
+  void add(Selectable selectable) {}
+
+  @override
+  void remove(Selectable selectable) {}
 }

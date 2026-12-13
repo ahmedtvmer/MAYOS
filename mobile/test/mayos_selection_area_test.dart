@@ -9,6 +9,8 @@ void main() {
     final ValueNotifier<List<String>> lines =
         ValueNotifier<List<String>>(<String>['first']);
     final GlobalKey<NavigatorState> navigator = GlobalKey<NavigatorState>();
+    final ScrollController scroll = ScrollController();
+    addTearDown(scroll.dispose);
     await tester.pumpWidget(MaterialApp(
       navigatorKey: navigator,
       home: Scaffold(
@@ -16,30 +18,44 @@ void main() {
           key: const Key('area'),
           child: ValueListenableBuilder<List<String>>(
             valueListenable: lines,
-            builder: (_, List<String> value, __) =>
-                ListView(children: <Widget>[for (final String l in value) Text(l)]),
+            builder: (_, List<String> value, __) => ListView(
+              controller: scroll,
+              children: <Widget>[
+                for (final String l in value) SizedBox(height: 400, child: Text(l)),
+              ],
+            ),
           ),
         ),
       ),
     ));
-    expect(find.byType(SelectionArea), findsOneWidget);
+    // The list sits right under the area; its own scroll container registers
+    // with whatever registrar the area hands it.
+    SelectionRegistrar? registrar() => SelectionContainer.maybeOf(
+        tester.element(find.byType(ListView, skipOffstage: false)));
+
+    expect(registrar(), isNot(offScreenSelectionRegistrar));
+    lines.value = <String>['first', 'second'];
+    await tester.pump();
+    scroll.jumpTo(200);
+    await tester.pump();
 
     navigator.currentState!.push(MaterialPageRoute<void>(
       builder: (_) => const Scaffold(body: Text('cover')),
     ));
     await tester.pumpAndSettle();
+    expect(registrar(), offScreenSelectionRegistrar);
 
     // Streamed text arrives while the page is covered.
     lines.value = <String>['first', 'second', 'third'];
     await tester.pump();
     await tester.pump();
     expect(tester.takeException(), isNull);
-    expect(find.byType(SelectionArea, skipOffstage: false), findsNothing);
 
     navigator.currentState!.pop();
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    expect(find.byType(SelectionArea), findsOneWidget);
-    expect(find.text('third'), findsOneWidget);
+    expect(registrar(), isNot(offScreenSelectionRegistrar));
+    // The list kept its state across the switch.
+    expect(scroll.offset, 200);
   });
 }
