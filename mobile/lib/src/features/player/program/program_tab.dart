@@ -1008,11 +1008,18 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
   /// Saves from inside the edit dialog. A refused edit keeps the dialog open
   /// with the Player's changes and names the refused exercise (#787); only a
   /// changed program or lost authority closes it, because the day must reload.
+  ///
+  /// The dialog sits on the root navigator, so it can outlive this tab: the
+  /// shell recreates its tabs when saved data is confirmed online. A save from
+  /// a disposed tab closes the dialog instead of calling setState on it, which
+  /// threw "Null check operator used on a null value" (Sentry MAYOS-APP-5).
+  /// The new tab has already reloaded the program.
   Future<ProgramDaySaveOutcome> _saveProgramDayEdit(
     ProgramDay day,
     int expectedVersion,
     List<ProgramEditExerciseEntry> exercises,
   ) async {
+    if (!mounted) return const ProgramDaySaveOutcome.close();
     setState(() {
       _editingProgramDay = true;
       _actionError = null;
@@ -1020,16 +1027,18 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
     try {
       final bool saved =
           await _submitProgramDayEdit(day, expectedVersion, exercises);
+      if (!mounted) return const ProgramDaySaveOutcome.close();
       return saved
           ? const ProgramDaySaveOutcome.close()
           : const ProgramDaySaveOutcome.keepEditing();
     } on ApiException catch (error) {
+      // _handleProgramEditFailure reads ref, which throws once disposed.
+      if (!mounted) return const ProgramDaySaveOutcome.close();
       if (error.errorCode == 'program_changed' ||
           error.errorCode == 'coach_controlled') {
         await _handleProgramEditFailure(error);
         return const ProgramDaySaveOutcome.close();
       }
-      if (!mounted) return const ProgramDaySaveOutcome.keepEditing();
       return ProgramDaySaveOutcome.keepEditing(
         _programEditRefusalText(error, exercises),
       );
