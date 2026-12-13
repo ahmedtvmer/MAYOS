@@ -84,6 +84,86 @@
     document.querySelectorAll('[data-alt-' + language + ']').forEach(function (image) {
       image.alt = image.getAttribute('data-alt-' + language);
     });
+    document.querySelectorAll('[data-label-' + language + ']').forEach(function (element) {
+      element.setAttribute('aria-label', element.getAttribute('data-label-' + language));
+    });
+  }
+
+  function userAgent() {
+    return (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+  }
+
+  function isIos() {
+    var agent = userAgent();
+    // iPadOS in desktop mode reports a Mac user agent; touch points give it away.
+    var iPadDesktop = /Macintosh/.test(agent) && navigator.maxTouchPoints > 1;
+    return /\b(iPhone|iPad|iPod)\b/.test(agent) || iPadDesktop;
+  }
+
+  // Social apps' embedded browsers cannot add a page to the home screen
+  // (the app's in_app_browser_detection.dart list, plus Gmail).
+  function isInAppBrowser() {
+    return /tiktok|musical_ly|trill_|bytedancewebview|instagram|whatsapp|line\/|snapchat|gsa\/|twitter|fb_iab|fbav|fban|facebook|\bgmail\b/i.test(userAgent());
+  }
+
+  function markPlatform() {
+    var root = document.documentElement;
+    if (isIos()) {
+      root.dataset.platform = 'ios';
+      // Safari keeps Share in the bottom bar; Chrome, Edge, Firefox and the
+      // other iOS browsers put it next to the address at the top.
+      if (isInAppBrowser()) root.dataset.browser = 'in-app';
+      else if (/CriOS|EdgiOS|FxiOS|OPiOS|OPT\/|DuckDuckGo|Ddg\/|YaBrowser/.test(userAgent())) root.dataset.browser = 'top-bar';
+      else root.dataset.browser = 'safari';
+    } else if (/Android/i.test(userAgent())) {
+      root.dataset.platform = 'android';
+    }
+  }
+
+  function launchedFromHomeScreen() {
+    try {
+      return navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+    } catch (_error) {
+      return false;
+    }
+  }
+
+  function installSheet() {
+    return document.getElementById('install-sheet');
+  }
+
+  function openInstallSheet() {
+    var sheet = installSheet();
+    if (typeof sheet.showModal === 'function') sheet.showModal();
+    else sheet.setAttribute('open', '');
+  }
+
+  function closeInstallSheet() {
+    var sheet = installSheet();
+    if (typeof sheet.close === 'function') sheet.close();
+    else sheet.removeAttribute('open');
+  }
+
+  function copyLink(button) {
+    var url = button.getAttribute('data-copy-url');
+    var copied = function () {
+      button.textContent = button.getAttribute('data-done-' + document.documentElement.lang);
+    };
+    // Without clipboard access, show the address so it can be selected by hand.
+    var showAddress = function () { button.textContent = url; };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(copied, showAddress);
+    } else {
+      showAddress();
+    }
+  }
+
+  function handleInstallClick(event) {
+    if (event.target.closest('[data-ios-install]')) openInstallSheet();
+    else if (event.target.closest('[data-close-install]')) closeInstallSheet();
+    else if (event.target.closest('[data-copy-url]')) copyLink(event.target.closest('[data-copy-url]'));
+    // A tap on the dimmed backdrop lands on the dialog element itself.
+    else if (event.target === installSheet()) closeInstallSheet();
   }
 
   function updateLanguageToggle(language) {
@@ -139,7 +219,14 @@
   }
 
   if (skipSignedIn()) return;
+  // The landing page added to the home screen opens as the app: someone with
+  // no saved session goes straight to sign-up inside it (#1028).
+  if (!document.body.dataset.page && launchedFromHomeScreen()) {
+    location.replace('/app/register');
+    return;
+  }
   captureFirstTouch();
+  markPlatform();
   var language = selectedLanguage();
   setLanguage(language);
   document.getElementById('language-toggle').addEventListener('click', function () {
@@ -149,6 +236,7 @@
   document.addEventListener('click', function (event) {
     var target = event.target.closest('[data-track]');
     if (target) track(target.dataset.track, {});
+    handleInstallClick(event);
   });
   requestAnimationFrame(function () {
     requestAnimationFrame(loadAnalytics);
