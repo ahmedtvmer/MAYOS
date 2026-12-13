@@ -610,5 +610,99 @@ void main() {
       await _pumpChat(tester, fake, store: InMemoryChatCacheStore());
       expect(find.byKey(const Key('chat_photo_proposal_x')), findsNothing);
     });
+
+    testWidgets(
+        'a library food card shows its usual portion, rescales on grams edit, and saves only on confirm (#1010)',
+        (tester) async {
+      final FakeMayosApi fake = _fakePlayer('card-food-library')
+        ..chatPhotoProposals = <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'p-koshari',
+            'kind': 'food',
+            'items': <dynamic>[
+              <String, dynamic>{
+                'name': 'Koshari',
+                'grams': 350,
+                'portion_label': 'plate',
+                'energy_kcal': 539,
+                'protein_g': 17.15,
+                'carbohydrate_g': 97.3,
+                'fat_g': 9.1,
+                'source': 'library',
+                'food_id': 'mayos:koshari',
+                'nutrients_per_100g': <String, dynamic>{
+                  'energy_kcal': 154,
+                  'protein_g': 4.9,
+                  'carbohydrate_g': 27.8,
+                  'fat_g': 2.6,
+                },
+              },
+            ],
+          },
+        ];
+      await sendForCards(tester, fake);
+
+      final String? sourceCaption = tester
+          .widget<Text>(find.byKey(const Key('photo_proposal_food_0_source')))
+          .data;
+      expect(sourceCaption, contains('MAYOS Food library'));
+      expect(sourceCaption, contains('Usual portion: plate'));
+      expect(fake.chatFoodItemRequests, isEmpty);
+
+      await tester.enterText(
+          find.byKey(const Key('photo_proposal_food_0_grams')), '200');
+      await tester.pump();
+
+      await tapVisible(tester, const Key('photo_proposal_meal_dinner'));
+      await tapVisible(tester, const Key('photo_proposal_save'));
+      await _pumpUntilFound(tester, find.byKey(const Key('photo_proposal_saved')));
+
+      expect(fake.chatFoodItemRequests, hasLength(1));
+      final Map<String, dynamic> body = fake.chatFoodItemRequests.single;
+      expect(body['meal_label'], 'dinner');
+      expect(body['items'], <dynamic>[
+        <String, dynamic>{
+          'name': 'Koshari',
+          'energy_kcal': 308.0,
+          'protein_g': 9.8,
+          'carbohydrate_g': 55.6,
+          'fat_g': 5.2,
+        },
+      ]);
+    });
+
+    testWidgets(
+        'an estimate food card is labelled as an estimate and saves nothing on decline (#1010)',
+        (tester) async {
+      final FakeMayosApi fake = _fakePlayer('card-food-estimate')
+        ..chatPhotoProposals = <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'p-est',
+            'kind': 'food',
+            'items': <dynamic>[
+              <String, dynamic>{
+                'name': 'Dragon fruit smoothie',
+                'grams': 250,
+                'energy_kcal': 210,
+                'protein_g': 4,
+                'carbohydrate_g': 45,
+                'fat_g': 2,
+                'source': 'estimate',
+              },
+            ],
+          },
+        ];
+      await sendForCards(tester, fake);
+
+      final String? sourceCaption = tester
+          .widget<Text>(find.byKey(const Key('photo_proposal_food_0_source')))
+          .data;
+      expect(sourceCaption, 'Estimate');
+      expect(fake.chatFoodItemRequests, isEmpty);
+
+      await tapVisible(tester, const Key('photo_proposal_decline'));
+      expect(find.byKey(const Key('photo_proposal_declined')), findsOneWidget);
+      expect(fake.chatFoodItemRequests, isEmpty);
+    });
   });
 }

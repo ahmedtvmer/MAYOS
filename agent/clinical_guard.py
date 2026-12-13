@@ -230,7 +230,7 @@ _FRANCO_TECH_TOKENS = frozenset({
     "b2b", "b2c", "c2b", "c2c", "e2e", "h2o", "m2m", "p2p", "r2d2", "x2x",
 })
 _FRANCO_UNIT_SUFFIX = re.compile(
-    r"^[2356789](?:kgs?|lbs?|km|mi|mins?|secs?|hrs?|am|pm|x|rm|reps?|sets?|days?|wks?|"
+    r"^[2356789](?:kgs?|lbs?|gs?|gms?|grams?|ml|l|kcal|cals?|km|mi|mins?|secs?|hrs?|am|pm|x|rm|reps?|sets?|days?|wks?|"
     r"st|nd|rd|th|rpe|rir|k|m|s|h|d|w)$",
     re.IGNORECASE,
 )
