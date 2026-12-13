@@ -27,10 +27,11 @@ New Players answer the intake once, and every answer should change something the
 
 ## The questions
 
-Order (16 steps): gender, age, height, weight, target weight (optional), current goal, training experience, days per week, minutes per session, equipment, injury, stress, sleep, exercises to skip (optional), reps preference (optional), weak points (optional).
+Order (15 steps): gender, birthday, height, weight, target weight (optional), current goal, training experience, days per week, minutes per session, equipment, injury, stress, sleep, exercises to skip (optional), weak points (optional).
 
 | Question | Answers | What it changes |
 |---|---|---|
+| Birthday | Date picker | Age is computed from it. Drives the birthday greeting push (#1044). |
 | Current goal | Lose fat / Build muscle / Stay fit and healthy | Lose fat: cardio added and a calorie deficit. Build muscle: surplus. Stay fit: maintenance. Each choice shows its effect as a subtitle. |
 | Training experience | Under 2 years / 2 to 5 years / 5 years or more | Maps straight to beginner, intermediate and advanced (`experience_level_for_training_age`). |
 | Minutes per session | 30 / 45 / 60 / 75 or more | Total time in the gym, **including warm-up and cardio**. The day's exercises and sets fit inside it. |
@@ -39,7 +40,7 @@ Order (16 steps): gender, age, height, weight, target weight (optional), current
 | Sleep | Under 6 hours / 6 to 7 hours / 8 hours or more | Under 6 hours counts as poor recovery too. |
 | Exercises to skip | Optional multi-select: search plus 10 common ones | These exercises are never picked. The slot takes the next allowed candidate. |
 
-Removed: proportions, long-term goal. Existing values stay stored for old accounts, and nothing reads them for new ones.
+Removed: proportions, long-term goal, reps preference. Reps preference confused Players; it stays Balanced by default and changes in chat with buttons (#1045). Existing values stay stored for old accounts, and nothing reads them for new ones.
 
 Fat-loss cardio shrinks to fit short sessions: 30 minutes → 10 minutes of cardio, 45 → 15, 60 or more → today's 25. When minutes is unset (older accounts), behaviour is the same as today.
 
@@ -83,7 +84,11 @@ When the doctor said stop completely:
 - Style A: solid figures, light grey on a dark circle, MAYOS red accents. One picture per question.
 - Every figure exists as a male and a female version and follows the gender answer. The gender question itself shows both.
 - Motion is done in Flutter: the picture rises in, the session ring draws itself (red is lifting, amber is warm-up and cardio), and body-map areas pulse when picked. No motion under reduced motion.
-- 31 SVGs from our own poseable figure drawn in code, matching the injury-pair style (Thomas, 2026-12-13). Generation was tried and dropped: the figures drifted in style between pictures.
+- 29 SVGs from our own poseable figure drawn in code, matching the injury-pair style (Thomas, 2026-12-13). Generation was tried and dropped: the figures drifted in style between pictures.
+
+## Buttons for closed questions
+
+Every assistant question with a closed answer list shows its answers as buttons (#1045). The intake has no free text, and neither do these chat questions.
 
 ## Approaches considered
 
@@ -97,6 +102,8 @@ When the doctor said stop completely:
 2. #1038 Injury follow-up and training pause. After #1037.
 3. #1039 Exercises to skip. After #1037.
 4. #1040 Question pictures, style A, gender-matched. After #1037.
+5. #1044 Birthday greeting push. After #1037.
+6. #1045 Buttons for every closed chat question; reps preference in chat.
 
 ## Left to the builder
 
