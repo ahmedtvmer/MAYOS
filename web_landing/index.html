@@ -161,7 +161,7 @@
     .install-sheet[open]{animation:fade-in .2s ease-out}
     @keyframes fade-in{from{opacity:0}}
     .install-body{position:relative;padding:24px 20px 18px}
-    .install-sheet h2{margin:0 0 6px;padding-inline-end:40px;font-size:21px;line-height:1.35}
+    .install-sheet h2{margin:0 0 6px;padding-inline-end:52px;font-size:21px;line-height:1.35}
     .install-sheet p{margin:0;color:var(--secondary);font-size:14px;line-height:1.6}
     .install-steps{margin:16px 0 0;padding:0;list-style:none;counter-reset:step}
     .install-steps li{display:flex;align-items:center;gap:12px;padding:10px 0;border-block-start:1px solid var(--line);counter-increment:step;font-size:15px;line-height:1.5}
@@ -184,10 +184,11 @@
     .install-in-app p.install-fallback{margin-block-start:8px;color:var(--muted);font-size:12px;text-align:center}
     /* The arrow points at the browser's Share button: bottom in Safari, top elsewhere. */
     .install-arrow{position:fixed;inset-inline:0;margin-inline:auto;width:32px;height:32px;color:#0A84FF;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
-    html[data-browser="safari"] .install-arrow-down{display:block;bottom:12px;animation:nudge-down 1.2s ease-in-out infinite}
+    /* Safari: ☰ sits at the left end of the bottom address bar, about a fifth of the width in on every iPhone. */
+    html[data-browser="safari"] .install-arrow-down{display:block;bottom:calc(8px + env(safe-area-inset-bottom,0px));left:calc(20vw - 16px);right:auto;margin:0;animation:nudge-down 1.2s ease-in-out infinite}
     html[data-browser="top-bar"] .install-arrow-up,html[data-browser="in-app"] .install-arrow-up{display:block;top:12px;left:auto;right:20px;margin:0;animation:nudge-up 1.2s ease-in-out infinite}
     /* Chrome on iPhone keeps Share at the top left. */
-    html[data-browser="top-bar"] .install-arrow-up{left:20px;right:auto}
+    html[data-browser="top-bar"] .install-arrow-up{left:calc(14px + env(safe-area-inset-left,0px));right:auto}
     @keyframes nudge-down{50%{transform:translateY(8px)}}
     @keyframes nudge-up{50%{transform:translateY(-8px)}}
     .trademark{width:100%;margin:0;font-size:12px}
@@ -332,7 +333,8 @@
         <p data-copy="install_why" data-en="On iPhone, signing in from the browser does not carry into the installed app, so start in the app." data-ar="على الآيفون لا ينتقل تسجيل الدخول من المتصفح إلى التطبيق المثبّت، لذلك ابدأ من التطبيق مباشرة.">على الآيفون لا ينتقل تسجيل الدخول من المتصفح إلى التطبيق المثبّت، لذلك ابدأ من التطبيق مباشرة.</p>
         <p class="install-desktop" data-copy="install_desktop" data-en="On your iPhone, open mayos.online in Safari or Chrome, then:" data-ar="على الآيفون، افتح mayos.online في Safari أو Chrome، ثم:">على الآيفون، افتح mayos.online في Safari أو Chrome، ثم:</p>
         <ol class="install-steps">
-          <li class="step-bottom"><span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9H6.5A1.5 1.5 0 0 0 5 10.5v9A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 17.5 9H16M12 15V3m-3.5 3.5L12 3l3.5 3.5"/></svg></span><span><b data-copy="install_share_bottom" data-en="Tap Share in the bottom bar" data-ar="اضغط زر المشاركة في الأسفل">اضغط زر المشاركة في الأسفل</b><small data-copy="install_share_bottom_hint" data-en="Or ⋯ then Share on newer iOS" data-ar="أو ⋯ ثم «مشاركة» في الإصدارات الأحدث">أو ⋯ ثم «مشاركة» في الإصدارات الأحدث</small></span></li>
+          <li class="step-bottom"><span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg></span><span><b data-copy="install_safari_menu" data-en="Tap ☰ inside the address bar at the bottom" data-ar="اضغط ☰ داخل شريط العنوان في الأسفل">اضغط ☰ داخل شريط العنوان في الأسفل</b><small data-copy="install_safari_menu_hint" data-en="On older iOS, Share is right in the bottom bar: skip this step" data-ar="في الإصدارات الأقدم يظهر زر المشاركة مباشرة في الشريط السفلي، فتخطَّ هذه الخطوة">في الإصدارات الأقدم يظهر زر المشاركة مباشرة في الشريط السفلي، فتخطَّ هذه الخطوة</small></span></li>
+          <li class="step-bottom"><span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9H6.5A1.5 1.5 0 0 0 5 10.5v9A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 17.5 9H16M12 15V3m-3.5 3.5L12 3l3.5 3.5"/></svg></span><span><b data-copy="install_safari_share" data-en="Tap Share" data-ar="اضغط «مشاركة»">اضغط «مشاركة»</b></span></li>
           <li class="step-top"><span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9H6.5A1.5 1.5 0 0 0 5 10.5v9A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 17.5 9H16M12 15V3m-3.5 3.5L12 3l3.5 3.5"/></svg></span><span><b data-copy="install_share_top" data-en="Tap Share next to the address at the top" data-ar="اضغط زر المشاركة بجانب العنوان في الأعلى">اضغط زر المشاركة بجانب العنوان في الأعلى</b></span></li>
           <li><span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M12 8.5v7M8.5 12h7"/></svg></span><span><b data-copy="install_add" data-en="Choose Add to Home Screen" data-ar="اختر «إضافة إلى الشاشة الرئيسية»">اختر «إضافة إلى الشاشة الرئيسية»</b><small data-copy="install_add_hint" data-en="If you do not see it, scroll the menu down" data-ar="إذا لم تظهر، مرّر القائمة لأسفل">إذا لم تظهر، مرّر القائمة لأسفل</small></span></li>
           <li><span class="step-icon"><svg viewBox="56 136 400 240" aria-hidden="true"><polyline points="144,176 256,330 368,176" fill="none" stroke="#B3001B" stroke-width="34"/><rect x="108" y="138" width="72" height="236" rx="36" fill="#B3001B" stroke="none"/><rect x="332" y="138" width="72" height="236" rx="36" fill="#B3001B" stroke="none"/></svg></span><span><b data-copy="install_open" data-en="Open MAYOS from your home screen and create your account" data-ar="افتح ميوس من شاشتك الرئيسية وأنشئ حسابك">افتح ميوس من شاشتك الرئيسية وأنشئ حسابك</b></span></li>

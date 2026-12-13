@@ -16,11 +16,13 @@ class SignupInstallCopy {
   String get why => _ar
       ? 'على الآيفون لا ينتقل تسجيل الدخول من المتصفح إلى التطبيق المثبّت، لذلك ابدأ من التطبيق مباشرة.'
       : 'On iPhone, signing in from the browser does not carry into the installed app, so start in the app.';
-  String get shareBottom =>
-      _ar ? 'اضغط زر المشاركة في الأسفل' : 'Tap Share in the bottom bar';
-  String get shareBottomHint => _ar
-      ? 'أو ⋯ ثم «مشاركة» في الإصدارات الأحدث'
-      : 'Or ⋯ then Share on newer iOS';
+  String get safariMenu => _ar
+      ? 'اضغط ☰ داخل شريط العنوان في الأسفل'
+      : 'Tap ☰ inside the address bar at the bottom';
+  String get safariMenuHint => _ar
+      ? 'في الإصدارات الأقدم يظهر زر المشاركة مباشرة في الشريط السفلي، فتخطَّ هذه الخطوة'
+      : 'On older iOS, Share is right in the bottom bar: skip this step';
+  String get safariShare => _ar ? 'اضغط «مشاركة»' : 'Tap Share';
   String get shareTop => _ar
       ? 'اضغط زر المشاركة بجانب العنوان في الأعلى'
       : 'Tap Share next to the address at the top';

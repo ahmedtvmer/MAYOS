@@ -71,9 +71,11 @@ class _SignupInstallGuideViewState
     );
     final List<Widget> steps = switch (widget.guide) {
       SignupInstallGuide.safari => <Widget>[
-          _Step(copy.step(1), Icons.ios_share, copy.shareBottom, hint: copy.shareBottomHint),
-          _Step(copy.step(2), Icons.add_box_outlined, copy.addToHomeScreen),
-          _Step(copy.step(3), Icons.touch_app_outlined, copy.openAndSignUp),
+          _Step(copy.step(1), Icons.menu, copy.safariMenu,
+              hint: copy.safariMenuHint),
+          _Step(copy.step(2), Icons.ios_share, copy.safariShare),
+          _Step(copy.step(3), Icons.add_box_outlined, copy.addToHomeScreen),
+          _Step(copy.step(4), Icons.touch_app_outlined, copy.openAndSignUp),
         ],
       SignupInstallGuide.topBar => <Widget>[
           _Step(copy.step(1), Icons.ios_share, copy.shareTop),
