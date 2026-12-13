@@ -128,11 +128,37 @@
     }
   }
 
+  // Install funnel (#1043): opaque PostHog anonymous ids only.
+  var handoffIdPattern = /^[A-Za-z0-9-]{8,64}$/;
+
+  // The home-screen app saved from this page has its own storage. Putting
+  // this visit's anonymous id in the address before Add to Home Screen lets
+  // the installed app continue as the same person in PostHog.
+  function tagInstallLink() {
+    try {
+      var posthog = window.posthog;
+      if (!analyticsReady || !posthog || typeof posthog.get_distinct_id !== 'function') return;
+      var id = posthog.get_distinct_id();
+      if (!handoffIdPattern.test(id)) return;
+      var url = new URL(location.href);
+      url.searchParams.set('ph', id);
+      history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+    } catch (_error) { /* The funnel simply does not join. */ }
+  }
+
+  function signUpLocation() {
+    var id = null;
+    try { id = new URLSearchParams(location.search).get('ph'); } catch (_error) { /* none */ }
+    return '/app/register' + (id && handoffIdPattern.test(id) ? '?ph=' + encodeURIComponent(id) : '');
+  }
+
   function installSheet() {
     return document.getElementById('install-sheet');
   }
 
   function openInstallSheet() {
+    var root = document.documentElement;
+    if (root.dataset.platform === 'ios' && root.dataset.browser !== 'in-app') tagInstallLink();
     var sheet = installSheet();
     if (typeof sheet.showModal === 'function') sheet.showModal();
     else sheet.setAttribute('open', '');
@@ -222,7 +248,7 @@
   // The landing page added to the home screen opens as the app: someone with
   // no saved session goes straight to sign-up inside it (#1028).
   if (!document.body.dataset.page && launchedFromHomeScreen()) {
-    location.replace('/app/register');
+    location.replace(signUpLocation());
     return;
   }
   captureFirstTouch();

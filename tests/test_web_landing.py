@@ -608,3 +608,22 @@ def test_home_screen_launch_keeps_the_terms_page(tmp_path):
     output = _assembled(tmp_path)
     result = _run_landing_js(output, {"page": "terms", "userAgent": IPHONE_SAFARI, "standalone": True})
     assert result["replaced"] is None
+
+
+def test_home_screen_launch_carries_the_posthog_handoff_id_to_sign_up(tmp_path):
+    # #1043: the id the guide put in the saved address reaches the app.
+    output = _assembled(tmp_path)
+    handoff = "0193b9c4-7c1a-7d2e-9f00-1a2b3c4d5e6f"
+    result = _run_landing_js(output, {
+        "search": f"?ph={handoff}", "userAgent": IPHONE_SAFARI, "standalone": True,
+    })
+    assert result["replaced"] == f"/app/register?ph={handoff}"
+
+
+@pytest.mark.parametrize("value", ["short", "has space", "<script>", "a" * 65, ""])
+def test_home_screen_launch_drops_an_invalid_handoff_id(tmp_path, value):
+    output = _assembled(tmp_path)
+    result = _run_landing_js(output, {
+        "search": f"?ph={value}", "userAgent": IPHONE_SAFARI, "standalone": True,
+    })
+    assert result["replaced"] == "/app/register"

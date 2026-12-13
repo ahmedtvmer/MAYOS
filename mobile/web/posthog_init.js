@@ -2,6 +2,35 @@
   var posthog = window.posthog || [];
   var initPromise;
 
+  // Install funnel (#1043): an iPhone home-screen app has its own storage, so
+  // the landing page passes its anonymous PostHog id as ?ph= in the saved
+  // address. Take it out of the address before the app reads the URL, and
+  // keep it for this visit only; it starts PostHog as the same person.
+  var handoffKey = 'mayos.posthog_handoff';
+  var handoffPattern = /^[A-Za-z0-9-]{8,64}$/;
+  (function takeHandoffId() {
+    try {
+      var url = new URL(window.location.href);
+      var id = url.searchParams.get('ph');
+      if (id === null) return;
+      url.searchParams.delete('ph');
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+      if (handoffPattern.test(id)) window.sessionStorage.setItem(handoffKey, id);
+    } catch (_error) {
+      // Best effort: without storage or history the funnel just does not join.
+    }
+  })();
+
+  function takeStoredHandoffId() {
+    try {
+      var id = window.sessionStorage.getItem(handoffKey);
+      window.sessionStorage.removeItem(handoffKey);
+      return id && handoffPattern.test(id) ? id : null;
+    } catch (_error) {
+      return null;
+    }
+  }
+
   if (!posthog.__SV) {
     window.posthog = posthog;
     posthog._i = [];
@@ -51,7 +80,7 @@
       window.mayosPosthogFailed = function () {
         reject(new Error('PostHog web SDK failed to load.'));
       };
-      posthog.init(clientKey, {
+      var options = {
         api_host: 'https://eu.i.posthog.com',
         autocapture: false,
         capture_pageview: false,
@@ -71,7 +100,10 @@
           instance.register('$geoip_disable', true);
           window.mayosPosthogLoaded();
         },
-      });
+      };
+      var handoffId = takeStoredHandoffId();
+      if (handoffId) options.bootstrap = { distinctID: handoffId };
+      posthog.init(clientKey, options);
     });
     return initPromise;
   };
