@@ -400,3 +400,50 @@ def test_model_swap_command_with_several_targets_becomes_choice_buttons(plank_va
     assert state["program_updated"] is True
     assert all("Front Plank (Weighted)" in names for names in _crunch_days(after))
     assert text
+
+
+# --- Belila (#1053): three dishes, sugar logged on its own ----------------------------
+
+
+def _recipe_rows(dish_id):
+    with (ROOT / "data" / "food_recipes.csv").open(encoding="utf-8", newline="") as handle:
+        return [row for row in csv.DictReader(handle) if row["id"] == dish_id]
+
+
+def test_belila_sada_is_170_kcal_per_100g_from_usda_wheat():
+    (wheat,) = _recipe_rows("belila_sada")
+    # USDA 168890 hard red winter wheat: 327 kcal/100 g dry.
+    assert wheat["ingredient_fdc_id"] == "168890"
+    kcal_per_100g = 327 * float(wheat["grams"]) / float(wheat["cooked_yield_g"])
+    assert kcal_per_100g == pytest.approx(170, abs=1)
+
+
+@pytest.mark.parametrize(("dish_id", "milk_id"), [
+    ("belila_full_fat_milk", "2705385"),
+    ("belila_skim_milk", "171269"),
+])
+def test_belila_with_milk_has_no_sugar(dish_id, milk_id):
+    rows = _recipe_rows(dish_id)
+    assert [row["ingredient_fdc_id"] for row in rows] == ["168890", milk_id]
+    assert "169655" not in {row["ingredient_fdc_id"] for row in rows}
+
+
+@pytest.mark.parametrize(("query", "dish"), [
+    ("بليلة", "mayos:belila_sada"),
+    ("belila", "mayos:belila_sada"),
+    ("بليلة باللبن", "mayos:belila_full_fat_milk"),
+    ("بليلة بلبن خالي الدسم", "mayos:belila_skim_milk"),
+])
+def test_belila_is_found_by_its_names(fresh_store, query, dish):
+    found = [food["id"] for food in fresh_store.search_food_library(query)]
+
+    assert found[:1] == [dish]
+
+
+def test_skim_milk_is_fluid_skim_milk_not_cream_substitute():
+    with (ROOT / "data" / "food_curation.csv").open(encoding="utf-8", newline="") as handle:
+        rows = {row["id"]: row for row in csv.DictReader(handle)}
+
+    # 171263 is USDA "Cream substitute, powdered" (529 kcal/100 g); 171269 is fluid skim milk.
+    assert "171263" not in rows
+    assert rows["171269"]["display_name"] == "Skim milk"
