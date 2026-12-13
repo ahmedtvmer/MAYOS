@@ -812,7 +812,8 @@ def test_player_model_input_excludes_identifying_fields(api, monkeypatch):
     # The code-built Player card carries profile facts (ADR 123); raw field dumps do not.
     assert "How should I cue my bench?" in rendered
     assert "[TRAINEE CONTEXT]" not in rendered
-    assert 'current goal "Hypertrophy"' in rendered
+    # #1037: "Hypertrophy" is saved as the Build muscle choice and read in words.
+    assert "current goal build muscle (calorie surplus)" in rendered
     assert "weekly_frequency" not in rendered
     assert "Prefer short answers." in rendered  # intended: user-authored instructions
     # Identifying account fields never do.
