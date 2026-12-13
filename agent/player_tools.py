@@ -219,15 +219,19 @@ _PROFILE_SECTION_FIELDS = {
     "Goals": ("current_goal", "long_term_goal"),
     "Training setup": (
         "weekly_frequency", "equipment_access", "rep_preference", "training_age_years",
+        "training_experience", "session_minutes",
     ),
-    "Limitations": ("injuries_or_limitations", "movement_restrictions"),
+    "Limitations": ("injuries_or_limitations", "injury_areas", "movement_restrictions"),
     "Focus": ("weak_points",),
-    "Recovery": ("stress_and_sleep",),
+    "Recovery": ("stress_and_sleep", "stress_level", "sleep_hours"),
 }
 _PROFILE_SECTION_DESCRIPTIONS = {
     "Body": "Gender, age, height, weight and target weight.",
     "Goals": "Current and long-term goals.",
-    "Training setup": "Weekly frequency, equipment access, rep preference and training age.",
+    "Training setup": (
+        "Weekly frequency, equipment access, rep preference, training age or experience"
+        " and minutes per session."
+    ),
     "Limitations": "Injury text, injury records with Exercise clearances and confirmed Movement restrictions.",
     "Focus": "Weak points.",
     "Recovery": "Stress and sleep.",
@@ -264,6 +268,11 @@ def _player_profile(ledger: Any) -> dict[str, Any]:
 def _profile_field_value(
     key: str, profile: dict[str, Any], answers: dict[str, Any], completed: bool,
 ) -> Any:
+    if key == "age" and profile.get("birthday"):
+        # Age comes from the birthday, never a saved answer that goes stale (#1037).
+        return _not_set(profile.get("age"))
+    if key == "session_minutes" and profile.get("session_minutes") is not None:
+        return profile["session_minutes"]
     if key in answers:
         answer = answers[key]
         stored_value = answer.get("value")

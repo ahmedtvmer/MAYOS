@@ -16,8 +16,9 @@ guesswork, defines them:
   ``agent.program_blueprints.DEFAULT_SPLIT_BY_FREQUENCY`` (via
   ``agent.program_rules.get_default_split``); glute priority is an opt-in for
   any player.
-* Relative leg/torso proportion is coaching context only (ADR 011) and is never
-  read by program generation; it changes neither split nor volume.
+* Every question is a closed choice (#1037). ``core.intake_choices`` says what
+  each choice does; the profile keeps the legacy free-text columns in step so
+  older readers see the same values.
 """
 
 from __future__ import annotations
@@ -52,6 +53,7 @@ from core.weak_points import WEAK_POINT_MUSCLES, validate_weak_points
 from core.weak_point_suggestions import suggest_weak_points_for_goals
 from core.movement_restriction_suggestions import suggest_movement_restrictions
 from core.movement_restrictions import validate_movement_restrictions
+from core import intake_choices as choices
 
 STATUS_IN_PROGRESS = "in_progress"
 STATUS_CONFIRMING = "confirming"
@@ -73,29 +75,48 @@ SPECIALIZATION_EXPLANATION = (
     f"{SPECIALIZATION_FREQUENCY_DESCRIPTION}"
 )
 
-PROPORTIONS_EXPLANATION = (
-    "Relative leg and torso length is coaching context only. It does not change "
-    "exercise selection, program structure, or training volume."
-)
-
 SPECIALIZATION_OPTION_DESCRIPTIONS: dict[str, str] = {
     "male": f"Default split by frequency: {SPECIALIZATION_FREQUENCY_DESCRIPTION}",
     "female": f"Default split by frequency: {SPECIALIZATION_FREQUENCY_DESCRIPTION}",
 }
 
-#: Captions for the relative proportion choices. Coaching context only (ADR 011).
-PROPORTIONS_OPTION_DESCRIPTIONS: dict[str, str] = {
-    "long_legs": "Longer legs, shorter torso",
-    "balanced": "Proportional upper and lower body",
-    "long_torso": "Longer torso, shorter legs",
+#: What each goal choice does to the Program and Nutrition.
+GOAL_OPTION_DESCRIPTIONS: dict[str, str] = {
+    choices.GOAL_LOSE_FAT: "Cardio on training days and a calorie deficit.",
+    choices.GOAL_BUILD_MUSCLE: "A small calorie surplus to build muscle.",
+    choices.GOAL_STAY_FIT: "Maintenance calories to keep what you have.",
 }
 
-#: Rep-preference effect, derived from ``agent.program_rules.REP_WINDOWS``.
-REP_PREFERENCE_OPTION_DESCRIPTIONS: dict[str, str] = {
-    "low": "Lower rep targets: compounds 5-8, isolation 8-12.",
-    "balanced": "Default rep targets: compounds 6-10, isolation 10-15.",
-    "high": "Higher rep targets: compounds 8-12, isolation 12-20.",
+EXPERIENCE_OPTION_DESCRIPTIONS: dict[str, str] = {
+    choices.EXPERIENCE_UNDER_2: "Beginner program: simpler progressions.",
+    choices.EXPERIENCE_2_TO_5: "Intermediate program.",
+    choices.EXPERIENCE_5_PLUS: "Advanced program: more volume on your weak points.",
 }
+
+SESSION_MINUTES_EXPLANATION = (
+    "Your whole time in the gym, including warm-up and cardio. "
+    "Each day's exercises and sets fit inside it."
+)
+SESSION_MINUTES_OPTION_DESCRIPTIONS: dict[str, str] = {
+    "30": "Fat-loss cardio: 10 minutes.",
+    "45": "Fat-loss cardio: 15 minutes.",
+    "60": "Fat-loss cardio: 25 minutes.",
+    "75_plus": "Your full program, with 25 minutes of fat-loss cardio.",
+}
+
+INJURY_AREAS_EXPLANATION = (
+    "Pick every area that hurts or has an injury. The assistant asks you about it next."
+)
+INJURY_AREAS_HINT = "Body areas, for example: knee, back. 'None' is a valid answer."
+
+STRESS_OPTION_DESCRIPTIONS: dict[str, str] = {
+    "high": "Fewer extra sets until things calm down.",
+}
+SLEEP_OPTION_DESCRIPTIONS: dict[str, str] = {
+    choices.SLEEP_UNDER_6: "Fewer extra sets so you can recover.",
+}
+
+BIRTHDAY_HINT = "Your birthday, for example 1998-04-23 (year-month-day)."
 
 
 class IntakeError(Exception):
@@ -123,7 +144,7 @@ class IntakeField:
     """One named onboarding decision and its domain contract."""
 
     name: str
-    kind: str  # "enum" | "int" | "float" | "text"
+    kind: str  # "enum" | "int" | "float" | "text" | "date" | "multi" | "weak_points"
     required: bool
     profile_key: str
     allowed: tuple[str, ...] = ()
@@ -137,20 +158,14 @@ class IntakeField:
     option_descriptions: dict[str, str] = field(default_factory=dict)
 
 
-#: Ordered list of fields the visual flow collects. Values and ranges reuse the
-#: existing onboarding graph / profile schemas exactly; nothing is invented.
+#: Ordered list of fields the visual flow collects (#1037: every one a choice).
 INTAKE_FIELDS: tuple[IntakeField, ...] = (
     IntakeField(
         "gender", "enum", True, "gender",
         allowed=("male", "female"), explanation=SPECIALIZATION_EXPLANATION,
         option_descriptions=SPECIALIZATION_OPTION_DESCRIPTIONS,
     ),
-    IntakeField(
-        "proportions", "enum", True, "proportions",
-        allowed=("long_legs", "balanced", "long_torso"), explanation=PROPORTIONS_EXPLANATION,
-        option_descriptions=PROPORTIONS_OPTION_DESCRIPTIONS,
-    ),
-    IntakeField("age", "int", True, "age", minimum=12, maximum=100),
+    IntakeField("birthday", "date", True, "birthday", hint=BIRTHDAY_HINT),
     IntakeField("height_cm", "float", True, "height_cm", minimum=100, maximum=250),
     IntakeField(
         "weight_kg", "float", True, "weight_kg",
@@ -160,18 +175,20 @@ INTAKE_FIELDS: tuple[IntakeField, ...] = (
         "target_weight_kg", "float", False, "target_weight_kg",
         minimum=MIN_WEIGHT_KG, maximum=MAX_WEIGHT_KG,
     ),
-    IntakeField("training_age_years", "float", True, "training_age_years", minimum=0, maximum=70),
     IntakeField(
-        "current_goal", "text", True, "current_goal",
-        hint="What are you training for right now?",
-        examples=("build glutes and legs", "get stronger", "lose fat"),
+        "current_goal", "enum", True, "current_goal",
+        allowed=choices.GOAL_CHOICES, option_descriptions=GOAL_OPTION_DESCRIPTIONS,
     ),
     IntakeField(
-        "long_term_goal", "text", True, "long_term_goal",
-        hint="What do you want to achieve over the longer term?",
-        examples=("stronger and more muscular", "stay healthy and pain-free"),
+        "training_experience", "enum", True, "training_experience",
+        allowed=choices.EXPERIENCE_CHOICES, option_descriptions=EXPERIENCE_OPTION_DESCRIPTIONS,
     ),
     IntakeField("weekly_frequency", "int", True, "weekly_frequency", minimum=1, maximum=5),
+    IntakeField(
+        "session_minutes", "enum", True, "session_minutes",
+        allowed=choices.SESSION_MINUTES_CHOICES, explanation=SESSION_MINUTES_EXPLANATION,
+        option_descriptions=SESSION_MINUTES_OPTION_DESCRIPTIONS,
+    ),
     IntakeField(
         "equipment_access", "enum", True, "equipment_access",
         allowed=EQUIPMENT_ACCESS_VALUES,
@@ -182,30 +199,36 @@ INTAKE_FIELDS: tuple[IntakeField, ...] = (
         },
     ),
     IntakeField(
-        "injuries_or_limitations", "text", True, "injuries_or_limitations",
-        hint="List any injuries or limitations. 'None' is a valid answer.",
-        examples=("None", "left knee pain on deep squats"),
+        "injury_areas", "multi", True, "injury_areas",
+        allowed=(choices.INJURY_NONE, *choices.INJURY_AREA_CHOICES),
+        explanation=INJURY_AREAS_EXPLANATION, hint=INJURY_AREAS_HINT,
     ),
     IntakeField(
-        "stress_and_sleep", "text", True, "stress_and_sleep",
-        hint="How are your stress and sleep?",
-        examples=("moderate stress, 7 hours sleep", "low stress, 8 hours sleep"),
+        "stress_level", "enum", True, "stress_level",
+        allowed=choices.STRESS_CHOICES, option_descriptions=STRESS_OPTION_DESCRIPTIONS,
     ),
-    IntakeField("rep_preference", "enum", False, "rep_preference", allowed=("low", "balanced", "high"),
-                option_descriptions=REP_PREFERENCE_OPTION_DESCRIPTIONS),
+    IntakeField(
+        "sleep_hours", "enum", True, "sleep_hours",
+        allowed=choices.SLEEP_CHOICES, option_descriptions=SLEEP_OPTION_DESCRIPTIONS,
+    ),
     IntakeField("weak_points", "weak_points", False, "weak_points", allowed=WEAK_POINT_MUSCLES),
 )
 
+#: Profile fields the intake no longer asks, still validated when the Profile,
+#: the chat or an older app build edits them (#1037).
+LEGACY_FIELDS: tuple[IntakeField, ...] = (
+    IntakeField("age", "int", False, "age", minimum=12, maximum=100),
+    IntakeField("training_age_years", "float", False, "training_age_years", minimum=0, maximum=70),
+    IntakeField("long_term_goal", "text", False, "long_term_goal"),
+    IntakeField("injuries_or_limitations", "text", False, "injuries_or_limitations"),
+    IntakeField("stress_and_sleep", "text", False, "stress_and_sleep"),
+    IntakeField("rep_preference", "enum", False, "rep_preference", allowed=("low", "balanced", "high")),
+    IntakeField("proportions", "enum", False, "proportions",
+                allowed=("long_legs", "balanced", "long_torso")),
+)
+LEGACY_FIELD_BY_NAME: dict[str, IntakeField] = {field.name: field for field in LEGACY_FIELDS}
 FIELD_BY_NAME: dict[str, IntakeField] = {field.name: field for field in INTAKE_FIELDS}
 REQUIRED_FIELDS: tuple[str, ...] = tuple(field.name for field in INTAKE_FIELDS if field.required)
-
-#: Legacy three-step values that are unambiguous. ``balanced`` proportions is
-#: the graph's fallback when the player never compared, so it is asked again
-#: rather than treated as an answer. Likewise only an explicit low/high rep
-#: preference is prefilled (the graph's ``balanced`` is an unstated default).
-_LEGACY_UNAMBIGUOUS_PROPORTIONS = frozenset({"long_legs", "long_torso"})
-_LEGACY_UNAMBIGUOUS_REP_PREFERENCES = frozenset({"low", "high"})
-
 
 def _range_message(spec: IntakeField) -> str:
     if spec.minimum is not None and spec.maximum is not None:
@@ -322,9 +345,57 @@ def _validate_text(spec: IntakeField, raw: Any) -> str:
     return value
 
 
+def _validate_birthday(raw: Any) -> str:
+    try:
+        birthday = choices.parse_birthday(raw)
+    except ValueError as exc:
+        raise IntakeValidationError(f"Invalid value for 'birthday': {exc}") from None
+    age = choices.age_on(birthday, datetime.now(UTC).date())
+    if not choices.MIN_AGE <= age <= choices.MAX_AGE:
+        raise IntakeValidationError(
+            f"Invalid value for 'birthday': age must be between {choices.MIN_AGE} and {choices.MAX_AGE}."
+        )
+    return birthday.isoformat()
+
+
+_INJURY_AREA_WORDS = {
+    **{area: area for area in choices.INJURY_AREA_CHOICES},
+    "lower back": "back", "lower_back": "back", "wrist": "wrist_or_elbow",
+    "elbow": "wrist_or_elbow", "wrist or elbow": "wrist_or_elbow",
+    "no": choices.INJURY_NONE, "none": choices.INJURY_NONE, "nothing": choices.INJURY_NONE,
+}
+
+
+def _validate_injury_areas(raw: Any) -> list[str]:
+    """A list of areas, or ['none']. Older app builds type them as text."""
+    if isinstance(raw, str):
+        raw = [part for part in re.split(r"[,;\n]", raw) if part.strip()]
+    if not isinstance(raw, list) or not raw:
+        raise IntakeValidationError(
+            "Invalid value for 'injury_areas': choose 'none' or at least one body area."
+        )
+    areas: list[str] = []
+    for item in raw:
+        word = _INJURY_AREA_WORDS.get(str(item).strip().casefold()) if isinstance(item, str) else None
+        if word is None:
+            raise IntakeValidationError(
+                "Invalid value for 'injury_areas': must be 'none' or among "
+                + ", ".join(choices.INJURY_AREA_CHOICES) + "."
+            )
+        if word not in areas:
+            areas.append(word)
+    if choices.INJURY_NONE in areas:
+        if len(areas) > 1:
+            raise IntakeValidationError(
+                "Invalid value for 'injury_areas': 'none' cannot be combined with body areas."
+            )
+        return [choices.INJURY_NONE]
+    return [area for area in choices.INJURY_AREA_CHOICES if area in areas]
+
+
 def validate_answer(field_name: str, raw: Any) -> Any:
     """Validates and normalizes one named answer, raising a field-specific error."""
-    spec = FIELD_BY_NAME.get(field_name)
+    spec = FIELD_BY_NAME.get(field_name) or LEGACY_FIELD_BY_NAME.get(field_name)
     if spec is None:
         raise IntakeValidationError(f"Unknown onboarding field '{field_name}'.")
     if field_name == "weak_points":
@@ -332,6 +403,12 @@ def validate_answer(field_name: str, raw: Any) -> Any:
             return validate_weak_points(raw)
         except ValueError as exc:
             raise IntakeValidationError(str(exc)) from None
+    if spec.kind == "date":
+        return _validate_birthday(raw)
+    if spec.kind == "multi":
+        return _validate_injury_areas(raw)
+    if field_name == "session_minutes" and isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        raw = choices.session_minutes_choice(raw) or str(raw)
     case_insensitive_enum = False
     if field_name == "equipment_access":
         if not isinstance(raw, str):
@@ -347,13 +424,65 @@ def validate_answer(field_name: str, raw: Any) -> Any:
     return _validate_text(spec, raw)
 
 
+#: Words that name a goal choice in a short chat or Profile phrase (#1037).
+_BUILD_MUSCLE_WORDS = re.compile(
+    r"build(?:ing)?\s+muscle|muscle|bigger|hypertroph|bulk|gain|mass|size|"
+    r"عضل|ضخام|تضخيم|اتضخم|اكبر|أكبر|حجم|تخين|زياده\s+الوزن"
+)
+_STAY_FIT_WORDS = re.compile(
+    r"stay\s+fit|fit(?:ness)?|healthy|health|maintain|maintenance|keep\s+(?:my\s+)?shape|"
+    r"لياق|صح[هة]|حافظ|محافظ|فورم"
+)
+_GOAL_CHOICE_WORDS = {
+    **{choice: choice for choice in choices.GOAL_CHOICES},
+    **{label.casefold(): choice for choice, label in choices.GOAL_LABELS.items()},
+    "lose fat": choices.GOAL_LOSE_FAT, "build muscle": choices.GOAL_BUILD_MUSCLE,
+    "stay fit": choices.GOAL_STAY_FIT, "خسارة دهون": choices.GOAL_LOSE_FAT,
+    "خسارة الدهون": choices.GOAL_LOSE_FAT, "بناء عضل": choices.GOAL_BUILD_MUSCLE,
+    "بناء العضلات": choices.GOAL_BUILD_MUSCLE, "لياقة وصحة": choices.GOAL_STAY_FIT,
+}
+
+
+def goal_choice_from_text(text: Any) -> str | None:
+    """The goal choice a short phrase names, or None when it names none.
+
+    Fat loss uses the same keyword reader as the Program (``classify_goal``);
+    a phrase that could mean two goals is None, so the caller asks.
+    """
+    if not isinstance(text, str):
+        return None
+    phrase = " ".join(text.strip().casefold().split())
+    if phrase in _GOAL_CHOICE_WORDS:
+        return _GOAL_CHOICE_WORDS[phrase]
+    from agent.program_blueprints import classify_goal
+
+    direction = classify_goal(phrase)
+    found = set()
+    if direction == "lose":
+        found.add(choices.GOAL_LOSE_FAT)
+    if direction == "gain" or _BUILD_MUSCLE_WORDS.search(phrase):
+        found.add(choices.GOAL_BUILD_MUSCLE)
+    if _STAY_FIT_WORDS.search(phrase):
+        found.add(choices.GOAL_STAY_FIT)
+    return found.pop() if len(found) == 1 else None
+
+
+def normalize_goal_answer(raw: Any) -> str:
+    """A goal edit: the choice it names, else the legacy free text (older app builds)."""
+    choice = goal_choice_from_text(raw)
+    if choice is not None:
+        return choice
+    return _validate_text(
+        IntakeField("current_goal", "text", True, "current_goal"), raw
+    )
+
+
 def legacy_prefill(legacy_state: dict[str, Any] | None) -> dict[str, Any]:
     """Maps unambiguous values from an incomplete legacy three-step intake.
 
     Deterministic and LLM-free. Only values the legacy graph validated into
-    ``profile_data`` are eligible; ambiguous fallbacks (``balanced`` proportions,
-    an unstated ``balanced`` rep preference) are intentionally omitted so the new
-    flow asks again rather than guessing.
+    ``profile_data`` are eligible, and only for questions the intake still asks
+    in the same form (#1037); everything else is asked again.
     """
     if not legacy_state:
         return {}
@@ -361,30 +490,69 @@ def legacy_prefill(legacy_state: dict[str, Any] | None) -> dict[str, Any]:
     if not isinstance(data, dict):
         return {}
     prefilled: dict[str, Any] = {}
-    for name in (
-        "gender",
-        "age",
-        "height_cm",
-        "weight_kg",
-        "training_age_years",
-        "current_goal",
-        "long_term_goal",
-        "weekly_frequency",
-        "equipment_access",
-        "injuries_or_limitations",
-        "stress_and_sleep",
-    ):
+    for name in ("gender", "height_cm", "weight_kg", "weekly_frequency", "equipment_access"):
         if data.get(name) is None:
             continue
         try:
             prefilled[name] = validate_answer(name, data[name])
         except IntakeValidationError:
             continue
-    if data.get("proportions") in _LEGACY_UNAMBIGUOUS_PROPORTIONS:
-        prefilled["proportions"] = data["proportions"]
-    if data.get("rep_preference") in _LEGACY_UNAMBIGUOUS_REP_PREFERENCES:
-        prefilled["rep_preference"] = data["rep_preference"]
+    experience = choices.experience_for_training_age(data.get("training_age_years"))
+    if data.get("training_age_years") is not None and experience is not None:
+        prefilled["training_experience"] = experience
     return prefilled
+
+
+def _answers_from_profile(profile: dict[str, Any]) -> dict[str, Any]:
+    """The intake answers a saved profile already gives, in intake form."""
+    answers: dict[str, Any] = {}
+    for spec in INTAKE_FIELDS:
+        value = profile.get(spec.profile_key)
+        if spec.name == "training_experience" and value is None:
+            value = choices.experience_for_training_age(profile.get("training_age_years"))
+        if value is None:
+            continue
+        if spec.name == "session_minutes":
+            value = choices.session_minutes_choice(value)
+            if value is None:
+                continue
+        if spec.name == "injury_areas" and value == []:
+            value = [choices.INJURY_NONE]
+        try:
+            answers[spec.name] = validate_answer(spec.name, value)
+        except IntakeValidationError:
+            # A legacy free-text value (or an out-of-range one) is not an
+            # answer to the choice question; the profile keeps it as it is.
+            continue
+    return answers
+
+
+def profile_values_from_answers(answers: dict[str, Any]) -> dict[str, Any]:
+    """Profile columns written from the intake answers, legacy columns in step (#1037)."""
+    profile: dict[str, Any] = {}
+    for name, value in answers.items():
+        spec = FIELD_BY_NAME.get(name)
+        if spec is not None:
+            profile[spec.profile_key] = value
+    if "session_minutes" in profile:
+        profile["session_minutes"] = choices.session_minutes_value(profile["session_minutes"])
+    if "training_experience" in profile:
+        profile["training_age_years"] = choices.training_age_for_experience(
+            profile["training_experience"]
+        )
+    if "birthday" in profile:
+        profile["age"] = choices.age_on(
+            choices.parse_birthday(profile["birthday"]), datetime.now(UTC).date()
+        )
+    if "stress_level" in profile or "sleep_hours" in profile:
+        profile["stress_and_sleep"] = choices.stress_and_sleep_text(
+            profile.get("stress_level"), profile.get("sleep_hours")
+        )
+    if "injury_areas" in profile:
+        areas = [area for area in profile["injury_areas"] if area != choices.INJURY_NONE]
+        profile["injury_areas"] = areas
+        profile["injuries_or_limitations"] = choices.injury_areas_text(areas)
+    return profile
 
 
 def _initialize_confirmed_from_profile(ledger: Any, profile: dict[str, Any], active: Any) -> None:
@@ -396,10 +564,8 @@ def _initialize_confirmed_from_profile(ledger: Any, profile: dict[str, Any], act
         program_name=active.program_name,
         weekly_frequency=active.weekly_frequency,
     )
-    for spec in INTAKE_FIELDS:
-        if spec.profile_key not in profile or profile[spec.profile_key] is None:
-            continue
-        ledger.save_intake_answer(spec.name, profile[spec.profile_key], prefilled=False)
+    for name, value in _answers_from_profile(profile).items():
+        ledger.save_intake_answer(name, value, prefilled=False)
 
 
 def _initialize_in_progress_from_profile(ledger: Any, profile: dict[str, Any]) -> None:
@@ -411,10 +577,8 @@ def _initialize_in_progress_from_profile(ledger: Any, profile: dict[str, Any]) -
     because the profile was saved only after that flow's disclosure step.
     """
     ledger.save_intake_state(status=STATUS_IN_PROGRESS, disclosure_acknowledged=1)
-    for spec in INTAKE_FIELDS:
-        if spec.profile_key not in profile or profile[spec.profile_key] is None:
-            continue
-        ledger.save_intake_answer(spec.name, profile[spec.profile_key], prefilled=True)
+    for name, value in _answers_from_profile(profile).items():
+        ledger.save_intake_answer(name, value, prefilled=True)
 
 
 def ensure_intake(db: Any, ledger_id: str, ledger: Any | None = None) -> None:
@@ -447,12 +611,31 @@ def ensure_intake(db: Any, ledger_id: str, ledger: Any | None = None) -> None:
             ledger.save_intake_answer(name, value, prefilled=True)
 
 
+def _current_answers(answers: dict[str, Any]) -> dict[str, Any]:
+    """Saved answers to questions the intake still asks.
+
+    An intake started before #1037 may hold answers to removed questions
+    (proportions, age, free-text goal...); they are dropped, and a saved answer
+    that no longer fits its question is asked again.
+    """
+    current: dict[str, Any] = {}
+    for name, entry in answers.items():
+        if name not in FIELD_BY_NAME:
+            continue
+        try:
+            validate_answer(name, entry["value"])
+        except IntakeValidationError:
+            continue
+        current[name] = entry
+    return current
+
+
 def build_view(db: Any, ledger_id: str, ledger: Any | None = None) -> dict[str, Any]:
     """The full intake contract: schema, saved answers, prefill markers, progress."""
     with ledger_scope(db, ledger, ledger_id) as ledger:
         ensure_intake(db, ledger_id, ledger=ledger)
         state = ledger.get_intake_state() or {}
-        answers = ledger.load_intake_answers()
+        answers = _current_answers(ledger.load_intake_answers())
         saved_restrictions = validate_movement_restrictions(
             (ledger.get_player_profile() or {}).get("movement_restrictions") or []
         )
@@ -517,11 +700,10 @@ def build_view(db: Any, ledger_id: str, ledger: Any | None = None) -> dict[str, 
         "disclosure_acknowledged": bool(state.get("disclosure_acknowledged")),
         "fields": fields,
         "suggested_weak_points": suggest_weak_points_for_goals(
-            answers.get("current_goal", {}).get("value", ""),
-            answers.get("long_term_goal", {}).get("value", ""),
+            answers.get("current_goal", {}).get("value", ""), "",
         ),
         "suggested_movement_restrictions": suggest_movement_restrictions(
-            answers.get("injuries_or_limitations", {}).get("value", "")
+            choices.injury_areas_text(answers.get("injury_areas", {}).get("value") or [])
         ),
         "movement_restrictions": saved_restrictions,
         "progress": {
@@ -569,6 +751,8 @@ def save_answer(
             raise IntakeDisclosureRequired(
                 "Acknowledge the onboarding privacy notice before saving answers."
             )
+        if field_name not in FIELD_BY_NAME:
+            raise IntakeValidationError(f"Unknown onboarding field '{field_name}'.")
         value = validate_answer(field_name, raw)
         if field_name == "weak_points" and any(
             point.get("source") == "default" for point in value
@@ -578,13 +762,31 @@ def save_answer(
             )
         with ledger.ledger_transaction():
             ledger.save_intake_answer(field_name, value, prefilled=False)
-            if field_name == "injuries_or_limitations":
-                injuries_service.import_legacy_injury_text(
-                    db,
-                    ledger,
-                    injuries_service.LegacyInjuryImport(player_account_id, value, client),
-                )
     return build_view(db, ledger_id, ledger=ledger)
+
+
+INTAKE_INJURY_SOURCE_PREFIX = "intake-area:"
+
+
+def _record_intake_injuries(
+    db: Any,
+    ledger: Any,
+    areas: list[str],
+    player_account_id: str | None,
+    client: analytics.ClientContext,
+) -> None:
+    """One injury record per chosen area; the assistant follows each up (#1038)."""
+    for area in areas:
+        injuries_service.create_injury(
+            db,
+            ledger,
+            player_account_id=player_account_id,
+            body_area=choices.INJURY_AREA_BODY_AREAS[area],
+            description=f"{choices.INJURY_AREA_LABELS[area]} (chosen at sign-up)",
+            source_event_key=INTAKE_INJURY_SOURCE_PREFIX + area,
+            client=client,
+        )
+    ledger.sync_legacy_injuries_projection()
 
 
 def _confirmation_result(state: dict[str, Any]) -> dict[str, Any]:
@@ -629,7 +831,7 @@ def confirm_intake(
                 "Acknowledge the onboarding privacy notice before creating your program."
             )
 
-        answers = ledger.load_intake_answers()
+        answers = _current_answers(ledger.load_intake_answers())
         missing = [name for name in REQUIRED_FIELDS if name not in answers]
         if missing:
             raise IntakeValidationError(
@@ -649,7 +851,9 @@ def confirm_intake(
                 return _confirmation_result(state)
             raise IntakeConfirmInProgress("A program is already being generated for this intake.")
 
-        profile = {FIELD_BY_NAME[name].profile_key: answers[name]["value"] for name in answers}
+        profile = profile_values_from_answers(
+            {name: entry["value"] for name, entry in answers.items()}
+        )
         if normalized_restrictions is not None:
             profile["movement_restrictions"] = normalized_restrictions
         try:
@@ -657,14 +861,8 @@ def confirm_intake(
                 ledger.upsert_player_profile_with_weight_history(
                     profile, player_local_date(ledger, ledger_id, confirmed_instant).isoformat()
                 )
-                injuries_service.import_legacy_injury_text(
-                    db,
-                    ledger,
-                    injuries_service.LegacyInjuryImport(
-                        player_account_id,
-                        profile.get("injuries_or_limitations"),
-                        client,
-                    ),
+                _record_intake_injuries(
+                    db, ledger, profile.get("injury_areas") or [], player_account_id, client
                 )
             if player_account_id:
                 evaluate_for_player(db, player_account_id, ledger=ledger)

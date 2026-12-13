@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from typing import Any
 
+from agent.program_blueprints import is_fat_loss_goal
 from agent.program_generator import (
     PROGRAM_DESIGN_VERSION,
     ProgramGenerationRequest,
@@ -52,8 +53,33 @@ PROFILE_ANSWER_FIELDS = frozenset(
         "injuries_or_limitations",
         "stress_and_sleep",
         "weak_points",
+        "birthday",
+        "training_experience",
+        "session_minutes",
+        "stress_level",
+        "sleep_hours",
     }
 )
+
+#: Intake choices a Profile edit can change; each keeps its legacy column in step (#1037).
+CHOICE_EDIT_FIELDS = frozenset(
+    {"birthday", "training_experience", "session_minutes", "stress_level", "sleep_hours"}
+)
+
+
+def _with_choice_columns(payload: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The profile payload with derived columns, plus the intake answers to save."""
+    from service.intake import profile_values_from_answers
+
+    answers = {key: payload[key] for key in PROFILE_ANSWER_FIELDS & payload.keys()}
+    chosen = {key: payload[key] for key in CHOICE_EDIT_FIELDS & payload.keys()}
+    if not chosen:
+        return payload, answers
+    derived = profile_values_from_answers(chosen)
+    if "stress_and_sleep" in derived:
+        # One of the two recovery choices may be edited alone: keep the other.
+        derived.pop("stress_and_sleep")
+    return {**payload, **derived}, answers
 
 
 class ProfileRevisionConflict(ValueError):
@@ -126,6 +152,14 @@ def update_profile(
             payload = {**payload, "injuries_or_limitations": payload["injuries_or_limitations"].strip()}
         if "movement_restrictions" in payload:
             payload = {**payload, "movement_restrictions": validate_movement_restrictions(payload["movement_restrictions"])}
+        payload, intake_answers = _with_choice_columns(payload)
+        if "stress_level" in payload or "sleep_hours" in payload:
+            from core.intake_choices import stress_and_sleep_text
+
+            payload = {**payload, "stress_and_sleep": stress_and_sleep_text(
+                payload.get("stress_level", profile.get("stress_level")),
+                payload.get("sleep_hours", profile.get("sleep_hours")),
+            )}
         defaults = {
             "injuries_or_limitations": "None",
             "equipment_access": profile.get("equipment_access"),
@@ -138,6 +172,11 @@ def update_profile(
             != normalize_profile_value(key, profile.get(key, defaults.get(key)))
             for key in PROFILE_REBUILD_FIELDS
         )
+        if "current_goal" in payload and is_fat_loss_goal(
+            payload["current_goal"], profile.get("long_term_goal")
+        ) != is_fat_loss_goal(profile.get("current_goal"), profile.get("long_term_goal")):
+            # The goal adds or removes fat-loss cardio, so the Program is rebuilt (#1037).
+            rebuild_requested = True
         weak_points_changed = (
             "weak_points" in payload
             and normalize_profile_value("weak_points", payload["weak_points"])
@@ -169,8 +208,8 @@ def update_profile(
                     )
                 else:
                     ledger.upsert_player_profile(updated)
-                for field in PROFILE_ANSWER_FIELDS & payload.keys():
-                    ledger.save_intake_answer(field, payload[field], prefilled=False)
+                for field, value in intake_answers.items():
+                    ledger.save_intake_answer(field, value, prefilled=False)
                 if "injuries_or_limitations" in payload:
                     injuries_service.import_legacy_injury_text(
                         db,

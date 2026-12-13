@@ -26,17 +26,17 @@ Future<ApiClient> _client(FakeMayosApi fake) async {
 
 const Map<String, Object> _answers = <String, Object>{
   'gender': 'female',
-  'proportions': 'long_legs',
-  'age': 29,
+  'birthday': '1996-05-14',
   'height_cm': 168.0,
   'weight_kg': 64.5,
-  'training_age_years': 3.0,
-  'current_goal': 'build glutes and legs',
-  'long_term_goal': 'stronger and more muscular',
+  'current_goal': 'build_muscle',
+  'training_experience': '2_to_5',
   'weekly_frequency': 4,
+  'session_minutes': '60',
   'equipment_access': 'Commercial gym',
-  'injuries_or_limitations': 'None',
-  'stress_and_sleep': 'moderate stress, 7 hours sleep',
+  'injury_areas': <String>['none'],
+  'stress_level': 'moderate',
+  'sleep_hours': '6_to_7',
 };
 
 void main() {
@@ -86,19 +86,23 @@ void main() {
       'intake.gender.option.female.v1',
     );
     expect(
-      initial.field('proportions')!.optionDescriptions['balanced']!.text,
-      isNotEmpty,
+      initial.field('current_goal')!.optionDescriptions['lose_fat']!.text,
+      contains('deficit'),
     );
     expect(initial.progress.requiredTotal, 12);
     expect(initial.progress.nextUnanswered, 'gender');
+    // #1037: every question is a choice; none is free text.
     expect(
-      initial.field('injuries_or_limitations')!.hint!.text,
-      contains('None'),
+      initial.fields.where((IntakeField field) => field.type == 'text'),
+      isEmpty,
     );
-    expect(initial.field('current_goal')!.examples, isNotEmpty);
+    expect(initial.field('proportions'), isNull);
+    expect(initial.field('injury_areas')!.type, 'multi');
+    expect(initial.field('birthday')!.type, 'date');
     expect(
-      initial.field('current_goal')!.examples.first.metadata!.messageCode,
-      'intake.current_goal.example.1.v1',
+      initial.field('current_goal')!
+          .optionDescriptions['lose_fat']!.metadata!.messageCode,
+      'intake.current_goal.option.lose_fat.v1',
     );
 
     // Answers are refused until the onboarding privacy notice is acknowledged.
@@ -116,7 +120,8 @@ void main() {
       view = await client.saveIntakeAnswer(entry.key, entry.value);
     }
     expect(view.progress.isComplete, isTrue);
-    expect(view.field('proportions')!.answer, 'long_legs');
+    expect(view.field('current_goal')!.answer, 'build_muscle');
+    expect(view.field('injury_areas')!.answer, <String>['none']);
 
     final IntakeConfirmation confirmed = await client.confirmIntake();
     expect(confirmed.status, 'confirmed');
@@ -149,7 +154,7 @@ void main() {
       ),
     );
     await expectLater(
-      client.saveIntakeAnswer('age', 5),
+      client.saveIntakeAnswer('injury_areas', <String>['none', 'knee']),
       throwsA(
         isA<ApiException>()
             .having((ApiException e) => e.statusCode, 'statusCode', 400),

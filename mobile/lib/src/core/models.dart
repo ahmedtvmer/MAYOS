@@ -2311,6 +2311,8 @@ class PlayerProfile {
     this.weeklyFrequency = 4,
     this.equipmentAccess = equipmentAccessCommercialGym,
     this.currentGoal = '',
+    this.birthday,
+    this.sessionMinutes,
     this.injuriesOrLimitations = 'None',
     this.weightKg = 75,
     this.targetWeightKg,
@@ -2334,6 +2336,8 @@ class PlayerProfile {
         equipmentAccess:
             json['equipment_access'] as String? ?? equipmentAccessCommercialGym,
         currentGoal: json['current_goal'] as String? ?? '',
+        birthday: json['birthday'] as String?,
+        sessionMinutes: (json['session_minutes'] as num?)?.toInt(),
         injuriesOrLimitations:
             json['injuries_or_limitations'] as String? ?? 'None',
         weightKg: (json['weight_kg'] as num?)?.toDouble() ?? 75,
@@ -2357,6 +2361,12 @@ class PlayerProfile {
   final int weeklyFrequency;
   final String equipmentAccess;
   final String currentGoal;
+
+  /// YYYY-MM-DD, or null for an older account that has not added it (#1037).
+  final String? birthday;
+
+  /// Minutes per session, or null when never answered (#1037).
+  final int? sessionMinutes;
   final String injuriesOrLimitations;
   final double weightKg;
   final double? targetWeightKg;
@@ -2376,6 +2386,8 @@ class PlayerProfile {
         weeklyFrequency: weeklyFrequency,
         equipmentAccess: equipmentAccess,
         currentGoal: currentGoal,
+        birthday: birthday,
+        sessionMinutes: sessionMinutes,
         injuriesOrLimitations: injuriesOrLimitations,
         weightKg: weightKg ?? this.weightKg,
         targetWeightKg: targetWeightKg ?? this.targetWeightKg,

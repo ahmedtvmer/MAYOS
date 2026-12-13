@@ -20,7 +20,7 @@ from utils.equipment_access import (
 logger = MayosLogger().get_logger(__name__)
 
 # Current target schema version for all user ledgers
-CURRENT_LEDGER_SCHEMA_VERSION: int = 72
+CURRENT_LEDGER_SCHEMA_VERSION: int = 73
 
 MEAL_SETUP_DDL: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS meal_setup ("
@@ -1637,6 +1637,30 @@ def _migrate_v71_to_v72(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+#: Intake choice columns (#1037). Older accounts keep NULL: their free-text
+#: answers stay the source, and no new question is asked of them.
+INTAKE_CHOICE_COLUMNS = (
+    ("birthday", "TEXT"),
+    ("training_experience", "TEXT"),
+    ("session_minutes", "INTEGER"),
+    ("stress_level", "TEXT"),
+    ("sleep_hours", "TEXT"),
+    ("injury_areas_json", "TEXT"),
+)
+
+
+def _migrate_v72_to_v73(conn: sqlite3.Connection) -> None:
+    """Adds the intake choice answers to the Training profile (#1037)."""
+    if not conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='user_profile'"
+    ).fetchone():
+        return
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(user_profile)")}
+    for name, kind in INTAKE_CHOICE_COLUMNS:
+        if name not in columns:
+            conn.execute(f"ALTER TABLE user_profile ADD COLUMN {name} {kind}")
+
+
 def get_ledger_schema_version(conn: sqlite3.Connection) -> int:
     """Reads the current user_version PRAGMA from the SQLite connection."""
     cursor = conn.cursor()
@@ -1805,6 +1829,7 @@ MIGRATION_REGISTRY: dict[int, MigrationCallable] = {
     69: _migrate_v69_to_v70,
     70: _migrate_v70_to_v71,
     71: _migrate_v71_to_v72,
+    72: _migrate_v72_to_v73,
 }
 
 

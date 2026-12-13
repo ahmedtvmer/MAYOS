@@ -24,6 +24,12 @@ from agent.player_tools import (
     _read_profile,
     _read_workout_history,
 )
+from core.intake_choices import (
+    EXPERIENCE_LABELS,
+    GOAL_BUILD_MUSCLE,
+    GOAL_LOSE_FAT,
+    GOAL_STAY_FIT,
+)
 from service.food_log import NUTRIENT_KEYS
 from service.food_log_context import nutrient_totals
 from service.weight_history import player_local_date
@@ -48,12 +54,23 @@ MAX_MEMORY_ITEMS = 50
 _WHO_FIELDS = (
     ("age", "age"),
     ("gender", "sex"),
+    ("training_experience", "training experience"),
     ("training_age_years", "training age (years)"),
     ("current_goal", "current goal"),
     ("long_term_goal", "long-term goal"),
     ("equipment_access", "equipment"),
     ("weekly_frequency", "training days per week"),
+    ("session_minutes", "minutes per session (warm-up and cardio included)"),
 )
+#: Readable words for the intake choices (#1037); the card never shows wire values.
+_CHOICE_WORDS = {
+    "training_experience": EXPERIENCE_LABELS,
+    "current_goal": {
+        GOAL_LOSE_FAT: "lose fat (cardio, calorie deficit)",
+        GOAL_BUILD_MUSCLE: "build muscle (calorie surplus)",
+        GOAL_STAY_FIT: "stay fit and healthy (maintenance)",
+    },
+}
 _FREE_TEXT_FIELDS = {"current_goal", "long_term_goal", "equipment_access"}
 
 
@@ -104,6 +121,17 @@ def _who(ledger: Any) -> str:
     for key, label in _WHO_FIELDS:
         value = fields.get(key)
         if not _is_set(value):
+            continue
+        if key == "training_age_years" and _is_set(fields.get("training_experience")):
+            continue
+        if key == "long_term_goal" and str(fields.get("current_goal")) in _CHOICE_WORDS["current_goal"]:
+            # The intake no longer asks it; a chosen goal is the whole goal.
+            continue
+        if isinstance(value, str) and value in _CHOICE_WORDS.get(key, {}):
+            parts.append(f"{label} {_CHOICE_WORDS[key][value]}")
+            continue
+        if key == "session_minutes" and isinstance(value, int) and value >= 75:
+            parts.append(f"{label} 75 or more")
             continue
         if isinstance(value, float) and value.is_integer():
             value = int(value)

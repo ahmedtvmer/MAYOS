@@ -8,6 +8,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from agent.program_blueprints import classify_goal
+from core.intake_choices import GOAL_LABELS, goal_direction
 from core.nutrition_targets import (ACTIVITY_FACTORS, NutritionCalculationInput, NutritionTargets,
                                     calculate_fiber_water_targets, calculate_targets)
 from core.cardio_calories import estimate_cardio_calories
@@ -55,13 +56,18 @@ def _message(state: str, language: str) -> str:
 
 def resolve_goal(current_goal: str | None, long_term_goal: str | None,
                  weight_kg: float, target_weight_kg: float | None) -> tuple[str, dict[str, Any]]:
-    classified = classify_goal(current_goal, long_term_goal)
+    direction = goal_direction(current_goal)
+    classified = direction if direction is not None else classify_goal(current_goal, long_term_goal)
     target_goal = None
     if target_weight_kg is not None:
         difference = target_weight_kg - weight_kg
         target_goal = "lose" if difference < -1 else "gain" if difference > 1 else "maintain"
     if target_goal is not None and (classified is None or target_goal != classified):
         return target_goal, {"code": "target_weight", "target_weight_kg": target_weight_kg}
+    if direction is not None:
+        # A chosen goal (#1037): the app shows the choice in the Player's language.
+        return direction, {"code": "current_goal", "goal_text": GOAL_LABELS[current_goal.strip()],
+                           "goal_choice": current_goal.strip()}
     if classified is not None:
         goal_text = current_goal if classify_goal(current_goal) else long_term_goal
         return classified, {"code": "current_goal", "goal_text": goal_text}

@@ -656,17 +656,17 @@ def test_structured_intake_confirmation_does_not_call_hosted_model(api, monkeypa
     headers = _authed(_register(client, "private-intake")["access_token"])
     answers = {
         "gender": "male",
-        "proportions": "balanced",
-        "age": 30,
+        "birthday": "1996-05-14",
         "height_cm": 180.0,
         "weight_kg": 80.0,
-        "training_age_years": 2.0,
-        "current_goal": "PRIVATE_INTAKE_GOAL_6b21 build muscle",
-        "long_term_goal": "Stay strong and healthy",
+        "current_goal": "build_muscle",
+        "training_experience": "2_to_5",
         "weekly_frequency": 4,
+        "session_minutes": "60",
         "equipment_access": "commercial gym",
-        "injuries_or_limitations": "PRIVATE_INTAKE_NOTE_8c34 none",
-        "stress_and_sleep": "Low stress, 8 hours sleep",
+        "injury_areas": ["knee"],
+        "stress_level": "low",
+        "sleep_hours": "8_plus",
     }
 
     assert client.post("/onboarding/intake/disclosure", headers=headers).status_code == 200
@@ -3840,30 +3840,18 @@ def test_profile_injury_text_import_survives_later_chat_injury_write(api, monkey
         assert "Left knee pain" in ledger.get_player_profile()["injuries_or_limitations"]
 
 
-def test_onboarding_injury_answers_import_records_but_none_does_not(api):
+def test_onboarding_injury_areas_record_nothing_before_confirmation(api):
+    # #1037: the areas become injury records only when the Player confirms the
+    # intake, so a changed answer never leaves a stray record behind.
     client, _db = api
-    text_headers = _authed(_register(client, "onboarding-injury-import")["access_token"])
-    assert client.post("/onboarding/intake/disclosure", headers=text_headers).status_code == 200
-    saved = client.put(
-        "/onboarding/intake/answers/injuries_or_limitations",
-        headers=text_headers,
-        json={"value": "Shoulder pain on presses"},
-    )
-    assert saved.status_code == 200, saved.text
-    imported = client.get("/profile/injuries", headers=text_headers)
-    assert imported.status_code == 200
-    assert len(imported.json()) == 1
-    assert imported.json()[0]["body_area"] == "shoulder"
-
-    none_headers = _authed(_register(client, "onboarding-no-injury")["access_token"])
-    assert client.post("/onboarding/intake/disclosure", headers=none_headers).status_code == 200
-    saved_none = client.put(
-        "/onboarding/intake/answers/injuries_or_limitations",
-        headers=none_headers,
-        json={"value": "None"},
-    )
-    assert saved_none.status_code == 200, saved_none.text
-    assert client.get("/profile/injuries", headers=none_headers).json() == []
+    headers = _authed(_register(client, "onboarding-injury-import")["access_token"])
+    assert client.post("/onboarding/intake/disclosure", headers=headers).status_code == 200
+    for value in (["shoulder"], ["none"]):
+        saved = client.put(
+            "/onboarding/intake/answers/injury_areas", headers=headers, json={"value": value}
+        )
+        assert saved.status_code == 200, saved.text
+        assert client.get("/profile/injuries", headers=headers).json() == []
 
 
 def test_pending_injury_ordinary_area_chat_does_not_attach_area(api, monkeypatch):

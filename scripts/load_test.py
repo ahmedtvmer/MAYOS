@@ -20,11 +20,18 @@ if TYPE_CHECKING:
     import httpx
 
 INTAKE = {
-    "gender": "female", "proportions": "balanced", "age": 29,
-    "height_cm": 168.0, "weight_kg": 64.5, "training_age_years": 3.0,
-    "current_goal": "build strength", "long_term_goal": "stay healthy",
-    "weekly_frequency": 4, "equipment_access": "commercial gym",
-    "injuries_or_limitations": "None", "stress_and_sleep": "moderate stress",
+    "gender": "female",
+    "birthday": "1996-05-14",
+    "height_cm": 168.0,
+    "weight_kg": 64.5,
+    "current_goal": "build_muscle",
+    "training_experience": "2_to_5",
+    "weekly_frequency": 4,
+    "session_minutes": "60",
+    "equipment_access": "commercial gym",
+    "injury_areas": ["none"],
+    "stress_level": "moderate",
+    "sleep_hours": "6_to_7",
 }
 
 

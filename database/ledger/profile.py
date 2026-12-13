@@ -14,6 +14,17 @@ from utils.equipment_access import map_equipment_access
 from agent.prompts import DEFAULT_ASSISTANT_STYLE
 from utils.preferred_name import validate_preferred_name
 from core.movement_restrictions import validate_movement_restrictions
+from core.intake_choices import age_on, parse_birthday
+
+#: Intake choice columns (#1037). A write that leaves one out keeps the saved value.
+INTAKE_CHOICE_PROFILE_KEYS = (
+    "birthday",
+    "training_experience",
+    "session_minutes",
+    "stress_level",
+    "sleep_hours",
+    "injury_areas",
+)
 
 
 PLAYER_PROFILE_STORAGE_DEFAULTS = {
@@ -38,6 +49,25 @@ INJURY_RECORD_COLUMNS = (
     "physician_followup_asked_at, physician_followup_pending, resolution_pending, "
     "pending_exercise_id, pending_exercise_name, exercise_followup_asked_count"
 )
+
+
+def _intake_choice_params(profile_data: dict) -> dict[str, Any]:
+    """Bind values plus a present flag per intake choice column (#1037)."""
+    params: dict[str, Any] = {}
+    for key in INTAKE_CHOICE_PROFILE_KEYS:
+        value = profile_data.get(key)
+        params[f"{key}_present"] = int(key in profile_data)
+        if key == "injury_areas":
+            params["injury_areas_json"] = (
+                json.dumps(list(value), separators=(",", ":")) if value is not None else None
+            )
+        elif key == "session_minutes":
+            params[key] = int(value) if value is not None else None
+        elif key == "birthday":
+            params[key] = parse_birthday(value).isoformat() if value else None
+        else:
+            params[key] = str(value) if value is not None else None
+    return params
 
 
 class LedgerProfileMixin:
@@ -412,6 +442,18 @@ class LedgerProfileMixin:
         profile_row["weak_points"] = (
             json.loads(raw_weak_points) if raw_weak_points is not None else None
         )
+        raw_injury_areas = profile_row.pop("injury_areas_json", None)
+        profile_row["injury_areas"] = (
+            json.loads(raw_injury_areas) if raw_injury_areas is not None else None
+        )
+        if profile_row.get("birthday"):
+            # Age shown and used everywhere comes from the birthday (#1037).
+            try:
+                profile_row["age"] = age_on(
+                    parse_birthday(profile_row["birthday"]), datetime.now(UTC).date()
+                )
+            except ValueError:
+                pass
         return profile_row
 
     def get_assistant_memory(self) -> dict[str, str]:
@@ -535,6 +577,7 @@ class LedgerProfileMixin:
             "weak_points_json": weak_points_json,
             "weak_points_present": int("weak_points" in profile_data),
             "movement_restrictions_json": json.dumps(restrictions, separators=(",", ":")),
+            **_intake_choice_params(profile_data),
             "created_at": now,
             "updated_at": now,
         }
@@ -544,12 +587,14 @@ class LedgerProfileMixin:
                 id, gender, proportions, age, weight_kg, target_weight_kg, height_cm, rep_preference,
                 current_goal, long_term_goal, weekly_frequency, training_age_years,
                 equipment_access, injuries_or_limitations, stress_and_sleep, coach_tone,
-                custom_instructions, created_at, updated_at, weak_points_json, movement_restrictions_json
+                custom_instructions, created_at, updated_at, weak_points_json, movement_restrictions_json,
+                birthday, training_experience, session_minutes, stress_level, sleep_hours, injury_areas_json
             ) VALUES (
                 :id, :gender, :proportions, :age, :weight_kg, :target_weight_kg, :height_cm, :rep_preference,
                 :current_goal, :long_term_goal, :weekly_frequency, :training_age_years,
                 :equipment_access, :injuries_or_limitations, :stress_and_sleep, :coach_tone,
-                :custom_instructions, :created_at, :updated_at, :weak_points_json, :movement_restrictions_json
+                :custom_instructions, :created_at, :updated_at, :weak_points_json, :movement_restrictions_json,
+                :birthday, :training_experience, :session_minutes, :stress_level, :sleep_hours, :injury_areas_json
             )
             ON CONFLICT(id) DO UPDATE SET
                 gender = excluded.gender, proportions = excluded.proportions, age = excluded.age,
@@ -563,7 +608,18 @@ class LedgerProfileMixin:
                 injuries_or_limitations = excluded.injuries_or_limitations, stress_and_sleep = excluded.stress_and_sleep,
                 updated_at = excluded.updated_at,
                 weak_points_json = CASE WHEN :weak_points_json IS NOT NULL OR :weak_points_present = 1 THEN excluded.weak_points_json ELSE user_profile.weak_points_json END,
-                movement_restrictions_json = excluded.movement_restrictions_json
+                movement_restrictions_json = excluded.movement_restrictions_json,
+                birthday = CASE WHEN :birthday_present = 1 THEN excluded.birthday ELSE user_profile.birthday END,
+                training_experience = CASE WHEN :training_experience_present = 1
+                    THEN excluded.training_experience ELSE user_profile.training_experience END,
+                session_minutes = CASE WHEN :session_minutes_present = 1
+                    THEN excluded.session_minutes ELSE user_profile.session_minutes END,
+                stress_level = CASE WHEN :stress_level_present = 1
+                    THEN excluded.stress_level ELSE user_profile.stress_level END,
+                sleep_hours = CASE WHEN :sleep_hours_present = 1
+                    THEN excluded.sleep_hours ELSE user_profile.sleep_hours END,
+                injury_areas_json = CASE WHEN :injury_areas_present = 1
+                    THEN excluded.injury_areas_json ELSE user_profile.injury_areas_json END
         """,
             params,
         )

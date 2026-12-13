@@ -29,7 +29,7 @@
   {
     "id": "onboard_s2_01",
     "answers": {"current_goal": "build bigger arms and chest", "long_term_goal": "dense physique without joint pain", "weekly_frequency": 4, "training_age_years": "3.5", "rep_preference": "Balanced"},
-    "normalized": {"current_goal": "build bigger arms and chest", "long_term_goal": "dense physique without joint pain", "weekly_frequency": 4, "training_age_years": 3.5, "rep_preference": "balanced"}
+    "normalized": {"current_goal": "build_muscle", "long_term_goal": "dense physique without joint pain", "weekly_frequency": 4, "training_age_years": 3.5, "rep_preference": "balanced"}
   },
   {
     "id": "onboard_s2_02",

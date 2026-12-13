@@ -68,6 +68,15 @@ String displayAnswer(IntakeField field, {required OnboardingCopy copy}) {
     case 'enum':
       final String value = answer.toString();
       return onboardingOptionLabel(field, value, copy: activeCopy);
+    case 'date':
+      final DateTime? date = DateTime.tryParse(answer.toString());
+      return date == null ? answer.toString() : activeCopy.birthdayValue(date);
+    case 'multi':
+      if (answer is! List || answer.isEmpty) return activeCopy.notAnswered;
+      return answer
+          .map((dynamic value) =>
+              onboardingOptionLabel(field, '$value', copy: activeCopy))
+          .join(activeCopy.isArabic ? '، ' : ', ');
     case 'int':
     case 'float':
       final num? value = answer is num ? answer : num.tryParse('$answer');
@@ -110,6 +119,17 @@ bool isFieldAnswerValid(IntakeField field, Object? value) {
               <String>['named', 'default'].contains(item['source']));
     case 'enum':
       return value is String && field.allowedValues.contains(value);
+    case 'date':
+      final DateTime? date = value is String ? DateTime.tryParse(value) : null;
+      if (date == null) return false;
+      final int age = ageOn(date, DateTime.now());
+      return age >= 12 && age <= 100;
+    case 'multi':
+      if (value is! List || value.isEmpty) return false;
+      if (!value.every((dynamic item) => field.allowedValues.contains(item))) {
+        return false;
+      }
+      return !value.contains('none') || value.length == 1;
     case 'int':
     case 'float':
       final num? number = value is num ? value : num.tryParse('$value');
@@ -135,6 +155,19 @@ bool isFieldAnswerValid(IntakeField field, Object? value) {
           (field.maximumLength == null || length <= field.maximumLength!);
   }
 }
+
+/// Whole years from [birthday] to [today].
+int ageOn(DateTime birthday, DateTime today) {
+  final bool beforeBirthday = today.month < birthday.month ||
+      (today.month == birthday.month && today.day < birthday.day);
+  return today.year - birthday.year - (beforeBirthday ? 1 : 0);
+}
+
+/// An ISO date (YYYY-MM-DD) for the intake API.
+String isoDate(DateTime date) =>
+    '${date.year.toString().padLeft(4, '0')}-'
+    '${date.month.toString().padLeft(2, '0')}-'
+    '${date.day.toString().padLeft(2, '0')}';
 
 // ---------------------------------------------------------------------------
 // Screen chrome
@@ -475,6 +508,122 @@ class OnboardingChoiceList extends StatelessWidget {
                     ),
             ),
           ),
+      ],
+    );
+  }
+}
+
+/// The birthday: a button that opens the date picker, then the chosen date.
+class BirthdayField extends StatelessWidget {
+  const BirthdayField({
+    super.key,
+    required this.copy,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final OnboardingCopy copy;
+
+  /// The chosen date as YYYY-MM-DD, or null.
+  final String? value;
+  final ValueChanged<String> onChanged;
+
+  Future<void> _pick(BuildContext context) async {
+    final DateTime now = DateTime.now();
+    final DateTime initial = DateTime.tryParse(value ?? '') ??
+        DateTime(now.year - 25, now.month, now.day);
+    final DateTime? picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(now.year - 100, now.month, now.day),
+      lastDate: DateTime(now.year - 12, now.month, now.day),
+      initialEntryMode: DatePickerEntryMode.calendarOnly,
+      initialDatePickerMode: DatePickerMode.year,
+    );
+    if (picked != null) onChanged(isoDate(picked));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final DateTime? date = DateTime.tryParse(value ?? '');
+    return MayosChoiceCard(
+      key: const Key('birthday_picker'),
+      title: date == null ? copy.pickBirthday : copy.birthdayValue(date),
+      subtitle: date == null ? null : copy.changeBirthday,
+      selected: date != null,
+      onTap: () => _pick(context),
+      leading: const Icon(Icons.cake_outlined),
+    );
+  }
+}
+
+/// Injuries: No, or Yes and then every body area that hurts.
+///
+/// The answer is `['none']` for No, the chosen areas for Yes, and an empty
+/// list while Yes has no area yet (which cannot continue).
+class InjuryAreasSelector extends StatelessWidget {
+  const InjuryAreasSelector({
+    super.key,
+    required this.copy,
+    required this.field,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final OnboardingCopy copy;
+  final IntakeField field;
+  final List<String>? value;
+  final ValueChanged<List<String>> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final List<String> chosen = value ?? const <String>[];
+    final bool saidNo = chosen.contains('none');
+    final bool saidYes = value != null && !saidNo;
+    final List<String> areas = field.allowedValues
+        .where((String area) => area != 'none')
+        .toList(growable: false);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.only(bottom: MayosSpacing.sm),
+          child: MayosChoiceCard(
+            key: const Key('injury_areas_option_none'),
+            title: onboardingOptionLabel(field, 'none', copy: copy),
+            selected: saidNo,
+            onTap: () => onChanged(<String>['none']),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: MayosSpacing.sm),
+          child: MayosChoiceCard(
+            key: const Key('injury_areas_option_yes'),
+            title: copy.injuryYes,
+            selected: saidYes,
+            onTap: () => onChanged(saidYes ? chosen : <String>[]),
+          ),
+        ),
+        if (saidYes) ...<Widget>[
+          Text(copy.injuryAreasLead),
+          const SizedBox(height: MayosSpacing.xs),
+          Wrap(
+            spacing: MayosSpacing.xs,
+            runSpacing: MayosSpacing.xs,
+            children: <Widget>[
+              for (final String area in areas)
+                FilterChip(
+                  key: Key('injury_areas_area_$area'),
+                  label: Text(onboardingOptionLabel(field, area, copy: copy)),
+                  selected: chosen.contains(area),
+                  onSelected: (bool selected) => onChanged(<String>[
+                    for (final String item in areas)
+                      if (item == area ? selected : chosen.contains(item)) item,
+                  ]),
+                ),
+            ],
+          ),
+        ],
       ],
     );
   }

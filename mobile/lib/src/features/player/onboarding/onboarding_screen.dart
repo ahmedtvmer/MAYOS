@@ -330,10 +330,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
 
   Object? _startingValue(IntakeField field) {
     final num? start = switch (field.name) {
-      'age' => 30,
       'height_cm' => 175,
       'weight_kg' => 75,
-      'training_age_years' => 2,
       'weekly_frequency' => 4,
       _ => null,
     };
@@ -836,14 +834,25 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
         ]),
       ]);
     }
+    if (field.type == 'date') {
+      return BirthdayField(
+        copy: OnboardingCopy(displayLanguage),
+        value: value is String ? value : null,
+        onChanged: (String date) => setState(() => _draft[field.name] = date),
+      );
+    }
+    if (field.type == 'multi') {
+      return InjuryAreasSelector(
+        copy: OnboardingCopy(displayLanguage),
+        field: field,
+        value: value is List
+            ? value.map((dynamic item) => '$item').toList(growable: false)
+            : null,
+        onChanged: (List<String> areas) =>
+            setState(() => _draft[field.name] = areas),
+      );
+    }
     switch (field.name) {
-      case 'proportions':
-        return ProportionSelector(
-          field: field,
-          selected: value is String ? value : null,
-          onSelected: (String selected) =>
-              setState(() => _draft[field.name] = selected),
-        );
       case 'weekly_frequency':
         return FrequencySelector(
           fieldName: field.name,
@@ -956,11 +965,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
           title: displayCopyOf(context).aboutYou,
           fields: _reviewFields(const <String>[
             'gender',
-            'proportions',
-            'age',
+            'birthday',
             'height_cm',
             'weight_kg',
-            'training_age_years',
+            'target_weight_kg',
+            'training_experience',
           ]),
           onEdit: (IntakeField field) => _editField(field.name),
         ),
@@ -968,10 +977,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
           title: displayCopyOf(context).training,
           fields: _reviewFields(const <String>[
             'current_goal',
-            'long_term_goal',
             'weekly_frequency',
+            'session_minutes',
             'equipment_access',
-            'rep_preference',
             'weak_points',
           ]),
           onEdit: (IntakeField field) => _editField(field.name),
@@ -979,8 +987,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
         ReviewSection(
           title: displayCopyOf(context).healthAndRecovery,
           fields: _reviewFields(const <String>[
-            'injuries_or_limitations',
-            'stress_and_sleep',
+            'injury_areas',
+            'stress_level',
+            'sleep_hours',
           ]),
           onEdit: (IntakeField field) => _editField(field.name),
         ),

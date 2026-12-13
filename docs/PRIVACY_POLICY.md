@@ -59,10 +59,14 @@ https from the address of this page.
 
 Your training record is stored privately for your account and includes:
 
-- Your **profile**: age, gender, weight, height, body proportions, training
-  goals, weekly frequency, split and rep preferences, free-text injuries or
-  limitations, the assistant's tone and any custom instructions or preferred
-  name you wrote, and your **IANA time zone**.
+- Your **profile**: your **birthday** (the date you chose; your age is worked
+  out from it, and older accounts keep the age they entered), gender, weight,
+  height, body proportions, training goal, training experience, weekly
+  frequency, minutes per session, split and rep preferences, injured body areas
+  and free-text injuries or limitations, stress and sleep, the assistant's tone
+  and any custom instructions or preferred name you wrote, and your **IANA time
+  zone**. Your birthday stays in your Training ledger: the assistant sees only
+  your age, and the birthday is never sent to analytics or error reports.
 - **Onboarding answers** you give while setting up.
 - Your **Nutrition setup and targets**: confirmed sex, Daily activity, Nutrition
   goal and pace, calorie, Macro, fiber and water targets, saved target versions
@@ -284,8 +288,8 @@ configured, the following is sent to it:
 - **Assistant chat**: your message, the last 10 chat messages (excluding
   session pointers), your preferred name if set, your Assistant style and
   custom instructions, and a short **Player card** that MAYOS builds from your
-  Player ledger on every turn: your preferred name, age, sex, training age,
-  goals, equipment and training days; how you talk in chat; your active
+  Player ledger on every turn: your preferred name, age, sex, training age or
+  experience, goal, equipment, training days and minutes per session; how you talk in chat; your active
   injuries, Exercise clearances and Movement restrictions; your active program's
   split and next day name, the date and day name of your last session, the
   exercises you logged in the last 28 days, any training pause or deload; today's

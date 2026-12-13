@@ -3093,8 +3093,12 @@ class ApiClient {
     double? weightKg,
     double? targetWeightKg,
     bool updateTargetWeight = false,
+    String? birthday,
+    String? sessionMinutes,
   }) async {
     final Map<String, dynamic> body = <String, dynamic>{
+      if (birthday != null) 'birthday': birthday,
+      if (sessionMinutes != null) 'session_minutes': sessionMinutes,
       if (weakPoints != null) 'weak_points': weakPoints,
       if (movementRestrictions != null) 'movement_restrictions': movementRestrictions,
       if (weeklyFrequency != null) 'weekly_frequency': weeklyFrequency,

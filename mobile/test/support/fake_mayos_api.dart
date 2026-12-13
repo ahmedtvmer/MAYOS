@@ -189,6 +189,8 @@ class FakeMayosApi {
   int weeklyFrequency = 4;
   String equipmentAccess = equipmentAccessCommercialGym;
   String currentGoal = 'Get stronger';
+  String? birthday;
+  int? sessionMinutes;
   String injuriesOrLimitations = 'None';
   List<String> movementRestrictions = <String>[];
   List<String> profileSuggestedMovementRestrictions = <String>[];
@@ -4388,6 +4390,8 @@ class FakeMayosApi {
         'weekly_frequency': weeklyFrequency,
         'equipment_access': equipmentAccess,
         'current_goal': currentGoal,
+        'birthday': birthday,
+        'session_minutes': sessionMinutes,
         'injuries_or_limitations': injuriesOrLimitations,
         'injuries': injuries,
         'weight_kg': weightKg,
@@ -4537,6 +4541,7 @@ class FakeMayosApi {
       'injuries_or_limitations': injuries,
       'current_goal': request.body['current_goal'],
       'movement_restrictions': restrictions,
+      'session_minutes': request.body['session_minutes'],
     };
     final Map<String, Object?> before = <String, Object?>{
       'weekly_frequency': weeklyFrequency,
@@ -4545,6 +4550,9 @@ class FakeMayosApi {
       'injuries_or_limitations': injuriesOrLimitations,
       'current_goal': currentGoal,
       'movement_restrictions': movementRestrictions,
+      'session_minutes': sessionMinutes == null
+          ? null
+          : (sessionMinutes! >= 75 ? '75_plus' : '$sessionMinutes'),
     };
     final bool rebuildWarranted = _profileRebuildFields.any(
       (String field) =>
@@ -4576,6 +4584,13 @@ class FakeMayosApi {
       targetWeightKg = target?.toDouble();
     }
     if (goal != null) currentGoal = goal;
+    if (request.body['birthday'] is String) {
+      birthday = request.body['birthday'] as String;
+    }
+    final String? minutes = request.body['session_minutes'] as String?;
+    if (minutes != null) {
+      sessionMinutes = int.parse(minutes.replaceAll('_plus', ''));
+    }
     if (weight != null) weightKg = weight.toDouble();
 
     if (rebuildWarranted && (coachControlsProgram || profileBlocked)) {
@@ -4731,6 +4746,7 @@ class FakeMayosApi {
     'weekly_frequency',
     'rep_preference',
     'movement_restrictions',
+    'session_minutes',
   ];
 
   static const List<Map<String, dynamic>> _intakeSchema =
@@ -4752,26 +4768,11 @@ class FakeMayosApi {
       },
     },
     <String, dynamic>{
-      'name': 'proportions',
-      'type': 'enum',
+      'name': 'birthday',
+      'type': 'date',
       'required': true,
-      'profile_field': 'proportions',
-      'allowed_values': <String>['long_legs', 'balanced', 'long_torso'],
-      'explanation':
-          'Relative leg and torso length is coaching context only and does not change the program.',
-      'option_descriptions': <String, String>{
-        'long_legs': 'Longer legs, shorter torso',
-        'balanced': 'Proportional upper and lower body',
-        'long_torso': 'Longer torso, shorter legs',
-      },
-    },
-    <String, dynamic>{
-      'name': 'age',
-      'type': 'int',
-      'required': true,
-      'profile_field': 'age',
-      'minimum': 12,
-      'maximum': 100
+      'profile_field': 'birthday',
+      'hint': 'Your birthday, for example 1998-04-23 (year-month-day).',
     },
     <String, dynamic>{
       'name': 'height_cm',
@@ -4798,31 +4799,23 @@ class FakeMayosApi {
       'maximum': 250
     },
     <String, dynamic>{
-      'name': 'training_age_years',
-      'type': 'float',
-      'required': true,
-      'profile_field': 'training_age_years',
-      'minimum': 0,
-      'maximum': 70
-    },
-    <String, dynamic>{
       'name': 'current_goal',
-      'type': 'text',
+      'type': 'enum',
       'required': true,
       'profile_field': 'current_goal',
-      'hint': 'What are you training for right now?',
-      'examples': <String>['build glutes and legs', 'get stronger', 'lose fat'],
+      'allowed_values': <String>['lose_fat', 'build_muscle', 'stay_fit'],
+      'option_descriptions': <String, String>{
+        'lose_fat': 'Cardio on training days and a calorie deficit.',
+        'build_muscle': 'A small calorie surplus to build muscle.',
+        'stay_fit': 'Maintenance calories to keep what you have.',
+      },
     },
     <String, dynamic>{
-      'name': 'long_term_goal',
-      'type': 'text',
+      'name': 'training_experience',
+      'type': 'enum',
       'required': true,
-      'profile_field': 'long_term_goal',
-      'hint': 'What do you want to achieve over the longer term?',
-      'examples': <String>[
-        'stronger and more muscular',
-        'stay healthy and pain-free'
-      ],
+      'profile_field': 'training_experience',
+      'allowed_values': <String>['under_2', '2_to_5', '5_plus'],
     },
     <String, dynamic>{
       'name': 'weekly_frequency',
@@ -4831,6 +4824,16 @@ class FakeMayosApi {
       'profile_field': 'weekly_frequency',
       'minimum': 1,
       'maximum': 5
+    },
+    <String, dynamic>{
+      'name': 'session_minutes',
+      'type': 'enum',
+      'required': true,
+      'profile_field': 'session_minutes',
+      'allowed_values': <String>['30', '45', '60', '75_plus'],
+      'explanation':
+          'Your whole time in the gym, including warm-up and cardio. '
+              "Each day's exercises and sets fit inside it.",
     },
     <String, dynamic>{
       'name': 'equipment_access',
@@ -4851,35 +4854,27 @@ class FakeMayosApi {
       },
     },
     <String, dynamic>{
-      'name': 'injuries_or_limitations',
-      'type': 'text',
+      'name': 'injury_areas',
+      'type': 'multi',
       'required': true,
-      'profile_field': 'injuries_or_limitations',
-      'hint': "List any injuries or limitations. 'None' is a valid answer.",
-      'examples': <String>['None', 'left knee pain on deep squats'],
-    },
-    <String, dynamic>{
-      'name': 'stress_and_sleep',
-      'type': 'text',
-      'required': true,
-      'profile_field': 'stress_and_sleep',
-      'hint': 'How are your stress and sleep?',
-      'examples': <String>[
-        'moderate stress, 7 hours sleep',
-        'low stress, 8 hours sleep'
+      'profile_field': 'injury_areas',
+      'allowed_values': <String>[
+        'none', 'back', 'knee', 'shoulder', 'hip', 'wrist_or_elbow', 'neck', 'other',
       ],
     },
     <String, dynamic>{
-      'name': 'rep_preference',
+      'name': 'stress_level',
       'type': 'enum',
-      'required': false,
-      'profile_field': 'rep_preference',
-      'allowed_values': <String>['low', 'balanced', 'high'],
-      'option_descriptions': <String, String>{
-        'low': 'Lower rep targets: compounds 5-8, isolation 8-12.',
-        'balanced': 'Default rep targets: compounds 6-10, isolation 10-15.',
-        'high': 'Higher rep targets: compounds 8-12, isolation 12-20.',
-      }
+      'required': true,
+      'profile_field': 'stress_level',
+      'allowed_values': <String>['low', 'moderate', 'high'],
+    },
+    <String, dynamic>{
+      'name': 'sleep_hours',
+      'type': 'enum',
+      'required': true,
+      'profile_field': 'sleep_hours',
+      'allowed_values': <String>['under_6', '6_to_7', '8_plus'],
     },
     <String, dynamic>{
       'name': 'weak_points',
@@ -5020,6 +5015,20 @@ class FakeMayosApi {
       if ((min != null && parsed < min) || (max != null && parsed > max)) {
         return "Invalid value for '$field': out of range.";
       }
+    } else if (type == 'date') {
+      final DateTime? date = value is String ? DateTime.tryParse(value) : null;
+      if (date == null) {
+        return "Invalid value for 'birthday': Birthday must be a date (YYYY-MM-DD).";
+      }
+    } else if (type == 'multi') {
+      final List<dynamic> allowed =
+          (spec['allowed_values'] as List<dynamic>?) ?? const <dynamic>[];
+      if (value is! List ||
+          value.isEmpty ||
+          value.any((dynamic item) => !allowed.contains(item)) ||
+          (value.contains('none') && value.length > 1)) {
+        return "Invalid value for 'injury_areas': choose 'none' or at least one body area.";
+      }
     } else if (type == 'weak_points') {
       final List<dynamic> allowed =
           (spec['allowed_values'] as List<dynamic>?) ?? const <dynamic>[];
@@ -5148,9 +5157,7 @@ class FakeMayosApi {
       if (error != null) {
         return FakeResponse(400, <String, dynamic>{'detail': error});
       }
-      final bool lowercased = field == 'gender' ||
-          field == 'proportions' ||
-          field == 'rep_preference';
+      final bool lowercased = field == 'gender';
       intakeAnswers[field] =
           value is String && lowercased ? value.toLowerCase() : value;
       return FakeResponse(200, _intakeView());

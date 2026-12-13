@@ -1187,6 +1187,12 @@ class ProfileUpdate(BaseModel):
     weight_kg: float | None = None
     target_weight_kg: float | None = None
     preferred_name: str | None = None
+    #: Intake choices (#1037), editable in Profile.
+    birthday: str | None = None
+    training_experience: str | None = None
+    session_minutes: str | None = None
+    stress_level: str | None = None
+    sleep_hours: str | None = None
     weak_points: list[dict[str, str]] | None = None
     movement_restrictions: list[str] | None = None
 
@@ -1212,14 +1218,27 @@ class ProfileUpdate(BaseModel):
                 normalized["movement_restrictions"] = validate_movement_restrictions(normalized["movement_restrictions"])
             except ValueError as exc:
                 raise ValueError(str(exc)) from None
+        if normalized.get("current_goal") is not None:
+            try:
+                normalized["current_goal"] = normalize_goal_answer(normalized["current_goal"])
+            except IntakeValidationError as exc:
+                raise ValueError(str(exc)) from None
+        if isinstance(normalized.get("session_minutes"), int) and not isinstance(
+            normalized.get("session_minutes"), bool
+        ):
+            normalized["session_minutes"] = str(normalized["session_minutes"])
         for field_name in (
-            "current_goal",
             "equipment_access",
             "injuries_or_limitations",
             "weight_kg",
             "target_weight_kg",
             "weekly_frequency",
             "rep_preference",
+            "birthday",
+            "training_experience",
+            "session_minutes",
+            "stress_level",
+            "sleep_hours",
         ):
             if field_name in normalized and normalized[field_name] is not None:
                 try:

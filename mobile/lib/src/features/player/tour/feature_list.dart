@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 15;
+const int currentFeatureRelease = 16;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -63,6 +63,19 @@ List<String> validateFeatureEntries(
 }
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
+  FeatureEntry(
+    id: 'intake_choices',
+    titleEn: 'Your goal, birthday and session length',
+    sentenceEn: 'In Training profile, pick Lose fat, Build muscle or Stay fit and healthy, '
+        'add your birthday, and set how long each gym visit is, warm-up and cardio included.',
+    titleAr: 'هدفك وعيد ميلادك ومدة التمرين',
+    sentenceAr: 'من ملفك التدريبي اختار خسارة دهون أو بناء عضل أو لياقة وصحة، '
+        'وضيف عيد ميلادك، وحدد مدة زيارتك للجيم ومعاها الإحماء والكارديو.',
+    target: 'profile_goal_choices',
+    location: TourRouteLocation(profilePath),
+    release: 16,
+    audience: 'lifter',
+  ),
   FeatureEntry(
     id: 'android_push',
     titleEn: 'Reminders and updates even when MAYOS is closed',

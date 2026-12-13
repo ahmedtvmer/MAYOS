@@ -30,7 +30,8 @@ import '../tour/tour_controller.dart';
 import '../xp/xp_widgets.dart';
 import '../../../core/ui/mayos_error_text.dart';
 import '../onboarding/onboarding_widgets.dart'
-    show isFieldAnswerValid, optionLabel;
+    show BirthdayField, isFieldAnswerValid, onboardingOptionLabel, optionLabel;
+import '../../../core/display_language/onboarding_copy.dart';
 
 /// Mirrors the server's `MAX_PAUSE_DAYS` in `service/schedule.py`; the client
 /// check is only a courtesy, the service stays authoritative.
@@ -47,13 +48,24 @@ const AppFailureMessage _profileContractFailure = AppFailureMessage(
 );
 
 const Map<String, String> _profileFieldTypes = <String, String>{
-  'current_goal': 'text',
+  'current_goal': 'enum',
   'weight_kg': 'float',
   'target_weight_kg': 'float',
   'weekly_frequency': 'int',
   'equipment_access': 'enum',
-  'rep_preference': 'enum',
+  'session_minutes': 'enum',
+  'birthday': 'date',
 };
+
+/// Rep preference left the intake (#1037); the Profile keeps its three values.
+const List<String> _repPreferenceOptions = <String>['low', 'balanced', 'high'];
+
+/// The session-minutes choice a saved number of minutes falls in.
+String? sessionMinutesChoice(int? minutes) {
+  if (minutes == null) return null;
+  if (minutes >= 75) return '75_plus';
+  return const <int>[30, 45, 60].contains(minutes) ? '$minutes' : null;
+}
 
 /// Player Training profile editor. The intake contract supplies the facts the
 /// service considers for a rebuild and the service remains authoritative. When
@@ -81,7 +93,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
   int _weeklyFrequency = 4;
   String _repPreference = 'balanced';
   String _equipmentAccess = equipmentAccessCommercialGym;
-  final TextEditingController _currentGoalController = TextEditingController();
+  /// The goal choice, or null while a legacy free-text goal is kept (#1037).
+  String? _currentGoal;
+  String? _sessionMinutes;
+  String? _birthday;
   final TextEditingController _weightController =
       TextEditingController(text: '75');
   final TextEditingController _targetWeightController = TextEditingController();
@@ -153,7 +168,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       _tourLoadingDestinations.state = destinations;
     });
     _timezone.dispose();
-    _currentGoalController.dispose();
     _weightController.dispose();
     _targetWeightController.dispose();
     super.dispose();
@@ -226,8 +240,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       _validateProfileIntake(intake, profile.weeklyFrequency);
       final List<String> equipmentOptions =
           intake.field('equipment_access')!.allowedValues;
-      final List<String> repOptions =
-          intake.field('rep_preference')!.allowedValues;
+      const List<String> repOptions = _repPreferenceOptions;
+      final List<String> goalOptions =
+          intake.field('current_goal')!.allowedValues;
       final String timezone = schedule.current != null
           ? schedule.current!.timezone
           : await ref.read(deviceTimezoneProvider);
@@ -243,7 +258,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         _equipmentAccess = equipmentOptions.contains(profile.equipmentAccess)
             ? profile.equipmentAccess
             : equipmentOptions.first;
-        _currentGoalController.text = profile.currentGoal;
+        _currentGoal = goalOptions.contains(profile.currentGoal)
+            ? profile.currentGoal
+            : null;
+        _sessionMinutes = sessionMinutesChoice(profile.sessionMinutes);
+        _birthday = profile.birthday;
         _injuries = profile.injuries;
         _weightController.text = profile.weightKg.toString();
         _targetWeightController.text = profile.targetWeightKg?.toString() ?? '';
@@ -290,7 +309,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     final bool weightChanged = parsedWeight == null
         ? _weightController.text.trim() != saved.weightKg.toString()
         : parsedWeight != saved.weightKg;
-    final String currentGoal = _currentGoalController.text.trim();
+    final String currentGoal = _currentGoal ?? saved.currentGoal;
     final String targetWeightText = _targetWeightController.text.trim();
     final double? parsedTargetWeight = targetWeightText.isEmpty
         ? null
@@ -306,6 +325,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       if (_equipmentAccess != saved.equipmentAccess)
         'equipment_access': _equipmentAccess,
       if (currentGoal != saved.currentGoal) 'current_goal': currentGoal,
+      if (_sessionMinutes != null &&
+          _sessionMinutes != sessionMinutesChoice(saved.sessionMinutes))
+        'session_minutes': _sessionMinutes,
+      if (_birthday != null && _birthday != saved.birthday)
+        'birthday': _birthday,
       if (weightChanged) 'weight_kg': parsedWeight ?? _weightController.text,
       if (targetWeightChanged)
         'target_weight_kg': parsedTargetWeight ?? targetWeightText,
@@ -313,6 +337,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     for (final MapEntry<String, Object?> entry in changedValues.entries) {
       final String contractName = entry.key;
       final IntakeField? field = intake.field(contractName);
+      if (contractName == 'rep_preference' && field == null) {
+        // Not an intake question any more; the service validates it.
+        continue;
+      }
       if (field == null || !isFieldAnswerValid(field, entry.value)) {
         setState(() {
           _notice = _validationMessage(field);
@@ -364,6 +392,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                 targetWeightKg: parsedTargetWeight,
                 updateTargetWeight: changedValues.containsKey('target_weight_kg'),
                 equipmentAccess: changedValues['equipment_access'] as String?,
+                sessionMinutes: changedValues['session_minutes'] as String?,
+                birthday: changedValues['birthday'] as String?,
               );
       if (!mounted) return;
       List<Map<String, String>> weakPoints = List<Map<String, String>>.from(
@@ -406,6 +436,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
               repPreference: _repPreference,
               equipmentAccess: _equipmentAccess,
               currentGoal: currentGoal,
+              birthday: _birthday ?? saved.birthday,
+              sessionMinutes: _sessionMinutes == null
+                  ? saved.sessionMinutes
+                  : int.parse(_sessionMinutes!.replaceAll('_plus', '')),
               weightKg: parsedWeight ?? saved.weightKg,
               targetWeightKg: targetWeightChanged
                   ? parsedTargetWeight
@@ -1116,12 +1150,71 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
           ),
         ),
         const SizedBox(height: MayosSpacing.md),
-        MayosTextField(
-          fieldKey: const Key('current_goal_field'),
-          controller: _currentGoalController,
-          label: copy.currentGoal,
-          enabled: !_saving,
-          textCapitalization: TextCapitalization.sentences,
+        TourTarget(
+          id: 'profile_goal_choices',
+          child: DropdownButtonFormField<String>(
+          key: const Key('current_goal_field'),
+          initialValue: _currentGoal,
+          isExpanded: true,
+          hint: (_savedProfile?.currentGoal ?? '').isEmpty
+              ? null
+              : Text(_savedProfile!.currentGoal,
+                  overflow: TextOverflow.ellipsis),
+          decoration: InputDecoration(
+            labelText: copy.currentGoal,
+            border: const OutlineInputBorder(),
+          ),
+          items: <DropdownMenuItem<String>>[
+            for (final String goal
+                in _intake!.field('current_goal')!.allowedValues)
+              DropdownMenuItem<String>(
+                value: goal,
+                child: Text(
+                  onboardingOptionLabel(_intake!.field('current_goal')!, goal,
+                      copy: OnboardingCopy(ref.read(displayLanguageProvider))),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+          onChanged: _saving
+              ? null
+              : (String? value) => setState(() => _currentGoal = value),
+          ),
+        ),
+        const SizedBox(height: MayosSpacing.sm),
+        DropdownButtonFormField<String>(
+          key: const Key('session_minutes_field'),
+          initialValue: _sessionMinutes,
+          isExpanded: true,
+          decoration: InputDecoration(
+            labelText: OnboardingCopy(ref.read(displayLanguageProvider))
+                .reviewLabel('session_minutes'),
+            border: const OutlineInputBorder(),
+          ),
+          items: <DropdownMenuItem<String>>[
+            for (final String minutes
+                in _intake!.field('session_minutes')!.allowedValues)
+              DropdownMenuItem<String>(
+                value: minutes,
+                child: Text(
+                  onboardingOptionLabel(
+                      _intake!.field('session_minutes')!, minutes,
+                      copy: OnboardingCopy(ref.read(displayLanguageProvider))),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+          onChanged: _saving
+              ? null
+              : (String? value) => setState(() => _sessionMinutes = value),
+        ),
+        const SizedBox(height: MayosSpacing.sm),
+        BirthdayField(
+          copy: OnboardingCopy(ref.read(displayLanguageProvider)),
+          value: _birthday,
+          onChanged: (String date) {
+            if (!_saving) setState(() => _birthday = date);
+          },
         ),
         const SizedBox(height: MayosSpacing.sm),
         _injuriesSection(copy),
@@ -1185,8 +1278,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
             border: OutlineInputBorder(),
           ),
           items: <DropdownMenuItem<String>>[
-            for (final String preference
-                in _intake!.field('rep_preference')!.allowedValues)
+            for (final String preference in _repPreferenceOptions)
               DropdownMenuItem<String>(
                   value: preference,
                   child: Text(copy.repPreferenceValue(preference),

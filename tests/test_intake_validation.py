@@ -1,38 +1,48 @@
-"""Deterministic form-intake outcomes for the retired onboarding cases."""
+"""Deterministic form-intake outcomes for the retired onboarding cases.
+
+The retired cases answer legacy profile fields; a free-text goal is read as the
+goal choice it names, or kept as text when it names none (#1037).
+"""
 
 import json
 from pathlib import Path
 
 import pytest
 
-from service.intake import IntakeValidationError, validate_answer
+from service.intake import IntakeValidationError, normalize_goal_answer, validate_answer
 
 FORM_CASES_PATH = Path(__file__).parent / "fixtures" / "form_intake_cases.json"
 FORM_CASES = json.loads(FORM_CASES_PATH.read_text(encoding="utf-8"))
 FORM_ANSWERS = {
     "gender": "female",
-    "proportions": "long_legs",
-    "age": 29,
+    "birthday": "1996-05-14",
     "height_cm": 168.0,
     "weight_kg": 64.5,
-    "training_age_years": 3.0,
-    "current_goal": "build glutes and legs",
-    "long_term_goal": "stronger and more muscular",
+    "current_goal": "build_muscle",
+    "training_experience": "2_to_5",
     "weekly_frequency": 4,
+    "session_minutes": "60",
     "equipment_access": "commercial gym",
-    "injuries_or_limitations": "None",
-    "stress_and_sleep": "moderate stress, 7 hours sleep",
+    "injury_areas": ["none"],
+    "stress_level": "moderate",
+    "sleep_hours": "6_to_7",
 }
+
+
+def _validate(name, value):
+    if name == "current_goal":
+        return normalize_goal_answer(value)
+    return validate_answer(name, value)
 
 
 @pytest.mark.parametrize("case", FORM_CASES, ids=lambda case: case["id"])
 def test_converted_onboarding_cases_use_deterministic_form_validation(case):
-    normalized = {name: validate_answer(name, value) for name, value in case.get("answers", {}).items()}
+    normalized = {name: _validate(name, value) for name, value in case.get("answers", {}).items()}
 
     assert normalized == case.get("normalized", {}), case["id"]
     for name, value in case.get("invalid_answers", {}).items():
         with pytest.raises(IntakeValidationError, match=case["errors"][name]):
-            validate_answer(name, value)
+            _validate(name, value)
     assert all(name not in normalized for name in case.get("optional_fields_absent", []))
 
 

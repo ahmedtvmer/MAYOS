@@ -490,7 +490,7 @@ void main() {
       fake.intakeDisclosureAcknowledged = true;
       fake.intakeAnswers.addAll(<String, Object>{
         'gender': 'female',
-        'proportions': 'long_legs',
+        'birthday': '1996-05-14',
       });
       final InMemoryTokenStore tokens = InMemoryTokenStore();
       await tokens.save('token-alice');
@@ -505,7 +505,7 @@ void main() {
           ),
         ),
       );
-      await _pumpUntilFound(tester, find.byKey(const Key('age_increment')));
+      await _pumpUntilFound(tester, find.byKey(const Key('height_cm_increment')));
       expect(tester.takeException(), isNull);
     });
 

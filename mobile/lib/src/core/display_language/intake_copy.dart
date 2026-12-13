@@ -37,6 +37,32 @@ const Map<String, String> arabicIntakeCopy = <String, String>{
       'أهداف التكرارات الافتراضية: التمارين المركبة 6-10، وتمارين العزل 10-15.',
   'intake.rep_preference.option.high.v1':
       'أهداف تكرارات أعلى: التمارين المركبة 8-12، وتمارين العزل 12-20.',
+  // #1037: every intake question is a choice.
+  'intake.birthday.hint.v1': 'تاريخ ميلادك، مثلًا 1998-04-23 (السنة-الشهر-اليوم).',
+  'intake.current_goal.option.lose_fat.v1':
+      'كارديو في أيام التمرين وعجز في السعرات.',
+  'intake.current_goal.option.build_muscle.v1':
+      'زيادة بسيطة في السعرات لبناء العضل.',
+  'intake.current_goal.option.stay_fit.v1':
+      'سعرات ثابتة للحفاظ على ما وصلت إليه.',
+  'intake.training_experience.option.under_2.v1':
+      'برنامج للمبتدئين: تدرّج أبسط.',
+  'intake.training_experience.option.2_to_5.v1': 'برنامج للمستوى المتوسط.',
+  'intake.training_experience.option.5_plus.v1':
+      'برنامج متقدم: حجم تمرين أكبر لنقاط ضعفك.',
+  'intake.session_minutes.explanation.v1':
+      'وقتك كله في الجيم، ومعه الإحماء والكارديو. تمارين كل يوم ومجموعاته تتسع داخله.',
+  'intake.session_minutes.option.30.v1': 'كارديو خسارة الدهون: 10 دقائق.',
+  'intake.session_minutes.option.45.v1': 'كارديو خسارة الدهون: 15 دقيقة.',
+  'intake.session_minutes.option.60.v1': 'كارديو خسارة الدهون: 25 دقيقة.',
+  'intake.session_minutes.option.75_plus.v1':
+      'برنامجك كاملًا، مع 25 دقيقة كارديو لخسارة الدهون.',
+  'intake.injury_areas.explanation.v1':
+      'اختر كل منطقة فيها ألم أو إصابة. المساعد سيسألك عنها بعد ذلك.',
+  'intake.injury_areas.hint.v1':
+      'مناطق الجسم، مثلًا: الركبة، الظهر. إجابة «لا شيء» مقبولة.',
+  'intake.stress_level.option.high.v1': 'مجموعات إضافية أقل حتى تهدأ الأمور.',
+  'intake.sleep_hours.option.under_6.v1': 'مجموعات إضافية أقل لتتعافى.',
   'intake.program_generation_unavailable.v1':
       'يتحكم مدربك المعيّن في برنامجك التدريبي. اطلب من مدربك إجراء التغييرات.',
 };

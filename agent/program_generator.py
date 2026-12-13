@@ -31,12 +31,14 @@ from agent.program_blueprints import (
     experience_level_for_training_age,
     is_escalated_isolation,
     is_poor_recovery,
+    is_poor_recovery_profile,
     rest_seconds_for_exercise_class,
     resolve_sets_family,
     slot_working_sets,
     target_rpe_for_experience,
     warmup_sets_for_load_class,
 )
+from agent.program_session_time import fit_days_to_session
 from agent.program_rules import (
     NO_LIMITATIONS,
     SLOT_CANDIDATE_SIGNATURE,
@@ -1623,7 +1625,7 @@ def _generate_program_days(
         equipment_access=map_equipment_access(profile.get("equipment_access", COMMERCIAL_GYM)),
         limitations=profile.get("injuries_or_limitations", NO_LIMITATIONS),
         rep_preference=request.rep_preference_override or profile.get("rep_preference", "balanced"),
-        recovery_cut=is_poor_recovery(profile.get("stress_and_sleep")),
+        recovery_cut=is_poor_recovery_profile(profile),
         experience_level=experience_level_for_training_age(profile.get("training_age_years", 0.0)),
         movement_restrictions=tuple(profile.get("movement_restrictions", ())),
     )
@@ -1658,4 +1660,5 @@ def _generate_program_days(
     if cardio_adjustments:
         for day_rationale in rationale_days:
             day_rationale["cardio_restriction"] = cardio_adjustments
+    fit_days_to_session(days, rationale_days, profile.get("session_minutes"))
     return days, rationale_days
