@@ -370,7 +370,8 @@ def test_inferred_goal_change_asks_then_saves_on_confirmation(
     confirmed = client.post("/chat/messages", headers=headers, json={"content": yes})
     assert confirmed.status_code == 200, confirmed.text
     assert offer_fragment in _done_content(confirmed.text)
-    assert client.get("/profile", headers=headers).json()["current_goal"] == goal_text
+    # #1037: a goal naming muscles to grow is the Build muscle choice.
+    assert client.get("/profile", headers=headers).json()["current_goal"] == "build_muscle"
 
     saved = client.post("/chat/messages", headers=headers, json={"content": "أيوه"})
     assert "حفظت" in _done_content(saved.text)
@@ -469,7 +470,7 @@ def test_explicit_goal_statements_write_directly(
     response = client.post("/chat/messages", headers=headers, json={"content": goal_request})
     assert response.status_code == 200, response.text
     assert offer_fragment in _done_content(response.text)
-    assert client.get("/profile", headers=headers).json()["current_goal"] == goal_text
+    assert client.get("/profile", headers=headers).json()["current_goal"] == "build_muscle"
     assert client.get("/profile", headers=headers).json().get("weak_points") is None
 
 
@@ -584,7 +585,7 @@ def test_new_goal_supersedes_pending_goal_offer(api, monkeypatch):
     reply = client.post("/chat/messages", headers=headers,
                         json={"content": "Change my goal to maintain chest and back"})
     assert "chest" in _done_content(reply.text).lower()
-    assert client.get("/profile", headers=headers).json()["current_goal"] == "maintain chest and back"
+    assert client.get("/profile", headers=headers).json()["current_goal"] == "stay_fit"
     assert client.get("/profile", headers=headers).json().get("weak_points") is None
 
 

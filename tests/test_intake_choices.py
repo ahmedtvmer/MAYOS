@@ -46,7 +46,7 @@ def test_each_goal_choice_sets_cardio_and_the_nutrition_direction(choice, fat_lo
 
 def test_goal_choice_adds_fat_loss_cardio_only_for_lose_fat():
     for choice, expected in (("lose_fat", 25), ("build_muscle", None), ("stay_fit", None)):
-        days = [ProgramDaySchema(day_name="Upper", day_order=1, exercises=[])]
+        days = [ProgramDaySchema(day_name="Upper", day_order=1, exercises=[_exercise(0)])]
         apply_program_cardio(days, [_plan()], {"current_goal": choice}, None)
         minutes = days[0].cardio.minutes if days[0].cardio is not None else None
         assert minutes == expected, choice
@@ -77,7 +77,9 @@ def test_legacy_text_goals_keep_the_keyword_path():
         ("لياقة", "stay_fit"),
         ("خسارة دهون", "lose_fat"),
         ("lose fat and build muscle", None),
-        ("pure lat width", None),
+        ("pure lat width", "build_muscle"),
+        ("maintain chest and back", "stay_fit"),
+        ("grow as fast as possible", None),
         ("", None),
     ],
 )
@@ -141,7 +143,7 @@ def _day(count: int = 7) -> ProgramDaySchema:
 
 @pytest.mark.parametrize(("minutes", "cardio"), [(30, 10), (45, 15), (60, 25), (75, 25), (None, 25)])
 def test_fat_loss_cardio_shrinks_to_fit_the_session(minutes, cardio):
-    days = [ProgramDaySchema(day_name="Upper", day_order=1, exercises=[])]
+    days = [ProgramDaySchema(day_name="Upper", day_order=1, exercises=[_exercise(0)])]
     apply_program_cardio(days, [_plan()], {"current_goal": "lose_fat", "session_minutes": minutes}, None)
     assert days[0].cardio.minutes == cardio
 

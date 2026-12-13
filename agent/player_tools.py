@@ -225,6 +225,9 @@ _PROFILE_SECTION_FIELDS = {
     "Focus": ("weak_points",),
     "Recovery": ("stress_and_sleep", "stress_level", "sleep_hours"),
 }
+_INTAKE_CHOICE_KEYS = frozenset(
+    {"training_experience", "session_minutes", "injury_areas", "stress_level", "sleep_hours"}
+)
 _PROFILE_SECTION_DESCRIPTIONS = {
     "Body": "Gender, age, height, weight and target weight.",
     "Goals": "Current and long-term goals.",
@@ -294,6 +297,12 @@ def _read_profile(ledger: Any, args: ProfileArgs) -> dict[str, Any]:
     profile_fields = {
         key: _profile_field_value(key, profile, answers, completed)
         for section in args.sections for key in _PROFILE_SECTION_FIELDS[section]
+    }
+    # Older accounts never answered the intake choices (#1037): leave them out
+    # rather than list them as "not set".
+    profile_fields = {
+        key: value for key, value in profile_fields.items()
+        if not (key in _INTAKE_CHOICE_KEYS and value == "not set")
     }
     return {
         "status": "ok", "profile": profile_fields,

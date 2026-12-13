@@ -11,7 +11,7 @@ from core.movement_restrictions import validate_movement_restrictions
 from service import plans as plans_service
 from service.analytics import PROPERTY_TYPES, WORKOUT_SYNC_FAILURE_REASONS
 from service.display_language import DisplayLanguage
-from service.intake import IntakeValidationError, validate_answer
+from service.intake import IntakeValidationError, normalize_goal_answer, validate_answer
 from service.program_import_constants import (
     MAX_PROGRAM_IMPORT_ROWS,
 )

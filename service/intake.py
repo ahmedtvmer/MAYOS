@@ -464,6 +464,12 @@ def goal_choice_from_text(text: Any) -> str | None:
         found.add(choices.GOAL_BUILD_MUSCLE)
     if _STAY_FIT_WORDS.search(phrase):
         found.add(choices.GOAL_STAY_FIT)
+    if not found:
+        from core.weak_point_suggestions import suggest_weak_points
+
+        # "grow my glutes", «عايز صدر أكبر»: naming muscles to grow is Build muscle.
+        if suggest_weak_points(phrase):
+            found.add(choices.GOAL_BUILD_MUSCLE)
     return found.pop() if len(found) == 1 else None
 
 
