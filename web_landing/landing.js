@@ -128,27 +128,23 @@
     }
   }
 
-  // Install funnel (#1043): opaque PostHog anonymous ids only.
+  // #1043: the home-screen app has its own storage, so the visit's opaque
+  // PostHog id rides in the address it is saved from.
   var handoffIdPattern = /^[A-Za-z0-9-]{8,64}$/;
 
-  // The home-screen app saved from this page has its own storage. Putting
-  // this visit's anonymous id in the address before Add to Home Screen lets
-  // the installed app continue as the same person in PostHog.
   function tagInstallLink() {
     try {
-      var posthog = window.posthog;
-      if (!analyticsReady || !posthog || typeof posthog.get_distinct_id !== 'function') return;
-      var id = posthog.get_distinct_id();
-      if (!handoffIdPattern.test(id)) return;
+      var ph = window.posthog;
+      var id = analyticsReady && ph && ph.get_distinct_id && ph.get_distinct_id();
+      if (typeof id !== 'string' || !handoffIdPattern.test(id)) return;
       var url = new URL(location.href);
       url.searchParams.set('ph', id);
       history.replaceState(history.state, '', url.pathname + url.search + url.hash);
-    } catch (_error) { /* The funnel simply does not join. */ }
+    } catch (_e) { /* the funnel just does not join */ }
   }
 
   function signUpLocation() {
-    var id = null;
-    try { id = new URLSearchParams(location.search).get('ph'); } catch (_error) { /* none */ }
+    var id = new URLSearchParams(location.search).get('ph');
     return '/app/register' + (id && handoffIdPattern.test(id) ? '?ph=' + encodeURIComponent(id) : '');
   }
 
