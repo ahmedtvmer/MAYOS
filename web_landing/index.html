@@ -171,8 +171,8 @@
     .install-steps small{display:block;color:var(--muted);font-size:13px}
     .step-icon{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:11px;background:var(--line);color:#0A84FF;font:700 18px/1 Inter,sans-serif}
     .step-icon svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-    .install-close{position:absolute;top:8px;inset-inline-end:8px;display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:10px;background:transparent;color:var(--secondary);font-size:24px;line-height:1;cursor:pointer}
-    .install-close:hover{color:var(--text)}
+    .install-close{position:absolute;top:8px;inset-inline-end:8px;display:grid;place-items:center;width:44px;height:44px;border:1.5px solid #fff;border-radius:12px;background:transparent;color:#fff;font-size:24px;line-height:1;cursor:pointer}
+    .install-close:hover{background:rgba(255,255,255,.1)}
     .install-desktop,.install-steps .step-top,.install-in-app,.install-arrow{display:none}
     html:not([data-platform="ios"]) .install-desktop{display:block;margin-block-start:10px}
     html[data-browser="top-bar"] .install-steps .step-top{display:flex}
@@ -186,6 +186,8 @@
     .install-arrow{position:fixed;inset-inline:0;margin-inline:auto;width:32px;height:32px;color:#0A84FF;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
     html[data-browser="safari"] .install-arrow-down{display:block;bottom:12px;animation:nudge-down 1.2s ease-in-out infinite}
     html[data-browser="top-bar"] .install-arrow-up,html[data-browser="in-app"] .install-arrow-up{display:block;top:12px;left:auto;right:20px;margin:0;animation:nudge-up 1.2s ease-in-out infinite}
+    /* Chrome on iPhone keeps Share at the top left. */
+    html[data-browser="top-bar"] .install-arrow-up{left:20px;right:auto}
     @keyframes nudge-down{50%{transform:translateY(8px)}}
     @keyframes nudge-up{50%{transform:translateY(-8px)}}
     .trademark{width:100%;margin:0;font-size:12px}
