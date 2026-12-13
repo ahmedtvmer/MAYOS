@@ -143,7 +143,9 @@ def test_a_swap_target_named_without_its_prefix_is_still_offered(program_store, 
     state = {**_turn(""), "messages": [HumanMessage(content="any tips for my legs on leg day?")]}
     "".join(stream_assistant_turn(state, ledger=program_store.ledger, store=program_store))
 
-    assert chat_change_offer.MARKER_RE.search(state["response_content"])
+    # #1013: the offer is a pair of reply buttons, not a hidden marker.
+    assert not chat_change_offer.MARKER_RE.search(state["response_content"])
+    assert [action["offer_kind"] for action in state["reply_actions"]] == ["chat_change", "chat_change"]
     assert 'send "swap' not in state["response_content"]
 
 
