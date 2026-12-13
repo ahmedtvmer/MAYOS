@@ -304,6 +304,10 @@ PROPERTY_TYPES: dict[str, PropertyType] = {
     "is_player": _boolean(),
     "is_coach": _boolean(),
     "step": _onboarding_step(),
+    "seconds_on_step": _bounded_int(3600),
+    "error_kind": _enum(frozenset({"validation", "server", "offline"})),
+    "wait_outcome": _enum(frozenset({"ready", "failed", "left"})),
+    "wait_seconds": _bounded_int(3600),
     "coached": _boolean(),
     "active_roster_size": _bounded_int(200),
     "analytics_opted_out": _boolean(),
@@ -412,6 +416,27 @@ EVENT_CATALOGUE: dict[str, EventContract] = {
     "onboarding_step_viewed": EventContract(
         "client",
         {**_COMMON_PROPERTIES, "step": PROPERTY_TYPES["step"]},
+    ),
+    "onboarding_step_completed": EventContract(
+        "client",
+        {
+            **_COMMON_PROPERTIES,
+            "step": PROPERTY_TYPES["step"],
+            "seconds_on_step": PROPERTY_TYPES["seconds_on_step"],
+        },
+    ),
+    "onboarding_step_error": EventContract(
+        "client",
+        {**_COMMON_PROPERTIES, "step": PROPERTY_TYPES["step"], "error_kind": PROPERTY_TYPES["error_kind"]},
+    ),
+    "program_wait_started": EventContract("client", dict(_COMMON_PROPERTIES)),
+    "program_wait_ended": EventContract(
+        "client",
+        {
+            **_COMMON_PROPERTIES,
+            "wait_outcome": PROPERTY_TYPES["wait_outcome"],
+            "wait_seconds": PROPERTY_TYPES["wait_seconds"],
+        },
     ),
     "coach_capability_granted": EventContract("server", dict(_COMMON_PROPERTIES)),
     "coach_capability_disabled": EventContract("server", dict(_COMMON_PROPERTIES)),

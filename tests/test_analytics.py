@@ -1759,6 +1759,35 @@ def test_posthog_person_deletion_uses_synchronous_private_api(monkeypatch, caplo
         assert "private-key" not in caplog.text
 
 
+def test_onboarding_timing_and_wait_events_are_client_events_without_answers():
+    completed = analytics.EVENT_CATALOGUE["onboarding_step_completed"]
+    error = analytics.EVENT_CATALOGUE["onboarding_step_error"]
+    started = analytics.EVENT_CATALOGUE["program_wait_started"]
+    ended = analytics.EVENT_CATALOGUE["program_wait_ended"]
+    common = {"role", "platform", "app_version", "env"}
+    assert {c.origin for c in (completed, error, started, ended)} == {"client"}
+    assert set(completed.properties) == common | {"step", "seconds_on_step"}
+    assert set(error.properties) == common | {"step", "error_kind"}
+    assert set(started.properties) == common
+    assert set(ended.properties) == common | {"wait_outcome", "wait_seconds"}
+
+    types = analytics.PROPERTY_TYPES
+    assert types["seconds_on_step"].validate(0)
+    assert types["seconds_on_step"].validate(3600)
+    assert not types["seconds_on_step"].validate(3601)
+    assert not types["seconds_on_step"].validate(-1)
+    for kind in ("validation", "server", "offline"):
+        assert types["error_kind"].validate(kind)
+    assert not types["error_kind"].validate("29 years")
+    for outcome in ("ready", "failed", "left"):
+        assert types["wait_outcome"].validate(outcome)
+    assert not types["wait_outcome"].validate("applied")
+    # The existing outcome property keeps its own values.
+    assert not types["outcome"].validate("left")
+    assert types["wait_seconds"].validate(42)
+    assert not types["wait_seconds"].validate(3601)
+
+
 def test_onboarding_step_viewed_is_a_client_event_with_allowlisted_identifiers():
     contract = analytics.EVENT_CATALOGUE["onboarding_step_viewed"]
     assert contract.origin == "client"

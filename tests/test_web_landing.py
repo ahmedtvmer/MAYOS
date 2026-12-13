@@ -81,7 +81,10 @@ def test_assembled_page_has_working_destinations(tmp_path):
     instagram_links = [link for link in parser.links if link.get("data-contact") == "instagram"]
 
     assert by_id["login"]["href"] == "/app/login"
-    assert by_id["start-free"]["href"] == "/app/register"
+    assert "start-free" not in by_id
+    assert not any(link.get("href") == "/app/register" for link in parser.links)
+    assert by_id["play-store"]["href"] == "https://play.google.com/store/apps/details?id=com.mayos.mayos_mobile"
+    assert by_id["play-store"]["rel"] == "noopener"
     assert by_id["coach-contact-en"]["href"] == "mailto:founders@mayos.online?subject=MAYOS%20coach%20request"
     assert by_id["coach-contact-ar"]["href"] == (
         "mailto:founders@mayos.online?subject=%D8%B7%D9%84%D8%A8%20"
@@ -114,8 +117,9 @@ def test_assembled_page_has_expected_copy_in_both_languages(tmp_path):
         "nav_lifters": "For lifters", "nav_coaches": "For coaches",
         "login": "Log in", "language_toggle": "العربية", "eyebrow": "AI-built training programs",
         "hero_title_1": "Your training.", "hero_title_2": "Engineered.",
-        "hero_line": "MAYOS uses AI to build your training program around your goal, schedule and equipment. Log every set and watch your strength grow. Free to start on the web.",
-        "start_free": "Start free",
+        "hero_line": "MAYOS uses AI to build your training program around your goal, schedule and equipment. Log every set and watch your strength grow. Free on Android and iPhone.",
+        "ios_badge_small": "Install on", "ios_badge": "iPhone",
+        "ios_install": "Install MAYOS on iPhone", "ios_install_note": "Free · No App Store · Under a minute",
         "benefit_1_title": "AI-built plans", "benefit_1": "Sets, reps and rest planned for your goal.",
         "benefit_2_title": "Log every set", "benefit_2": "Weight, reps and reps in reserve, as you train.",
         "benefit_3_title": "See your progress", "benefit_3": "Estimated 1RM, weekly volume and records.",
@@ -123,13 +127,27 @@ def test_assembled_page_has_expected_copy_in_both_languages(tmp_path):
         "audience_line": "Train on your own, or coach your players, with the same tools.",
         "lifters_label": "For lifters", "lifters_title": "A plan built around you.",
         "lifter_1": "An AI-built program for your goal and equipment", "lifter_2": "Log every set, rep and RIR",
-        "lifter_3": "Track your estimated 1RM over time", "lifter_4": "Offline logging in the Android app",
-        "lifters_cta": "Build your free program",
+        "lifter_3": "Track your estimated 1RM over time", "lifter_4": "Offline logging in the app",
         "coaches_label": "For coaches", "coaches_title": "Your players, in one place.",
         "coach_1": "Manage your players in one roster", "coach_2": "Write and assign programs",
         "coach_3": "Alerts when a player misses sessions", "coach_4": "An AI assistant that drafts programs with you",
         "coach_action": "Request coach access", "coach_instagram": "or message us on Instagram",
-        "cta_title": "Start your progress today.", "cta_line": "Free to start on the web. Built for lifters and coaches.",
+        "cta_title": "Start your progress today.", "cta_line": "Free on Android and iPhone. Built for lifters and coaches.",
+        "install_title": "Install MAYOS first, then create your account",
+        "install_why": "On iPhone, signing in from the browser does not carry into the installed app, so start in the app.",
+        "install_desktop": "On your iPhone, open mayos.online in Safari or Chrome, then:",
+        "install_safari_menu": "Tap ☰ inside the address bar at the bottom",
+        "install_safari_menu_hint": "On older iOS, Share is right in the bottom bar: skip this step",
+        "install_safari_share": "Tap Share",
+        "install_share_top": "Tap Share next to the address at the top",
+        "install_add": "Choose Add to Home Screen",
+        "install_add_hint": "If you do not see it, scroll the menu down",
+        "install_open": "Open MAYOS from your home screen and create your account",
+        "in_app_title": "Open MAYOS in Safari to install it",
+        "in_app_why": "You are inside another app's browser, which cannot add MAYOS to your home screen.",
+        "in_app_step_1": "Tap ⋯ at the top of the screen", "in_app_step_2": "Choose Open in external browser",
+        "in_app_step_3": "Tap Install MAYOS and follow the steps", "copy_link": "Copy link",
+        "in_app_fallback": "If you cannot find it, copy the link and paste it in Safari or Chrome.",
         "contact_heading": "Contact", "privacy": "Privacy policy",
         "deletion": "Delete account", "terms": "Terms of Service",
     }
@@ -142,8 +160,9 @@ def test_assembled_page_has_expected_copy_in_both_languages(tmp_path):
         "nav_lifters": "للاعبين", "nav_coaches": "للمدربين",
         "login": "تسجيل الدخول", "language_toggle": "English", "eyebrow": "برامج تمرين بالذكاء الاصطناعي",
         "hero_title_1": "تمرينك.", "hero_title_2": "مدروس.",
-        "hero_line": "يبني ميوس برنامج تمرينك بالذكاء الاصطناعي حسب هدفك ووقتك والأدوات المتاحة لك. سجّل كل مجموعة وتابع قوتك وهي تزيد. ابدأ مجانًا على الويب.",
-        "start_free": "ابدأ مجانًا",
+        "hero_line": "يبني ميوس برنامج تمرينك بالذكاء الاصطناعي حسب هدفك ووقتك والأدوات المتاحة لك. سجّل كل مجموعة وتابع قوتك وهي تزيد. مجاني على أندرويد والآيفون.",
+        "ios_badge_small": "ثبّته على", "ios_badge": "الآيفون",
+        "ios_install": "ثبّت ميوس على الآيفون", "ios_install_note": "مجاني · بدون App Store · أقل من دقيقة",
         "benefit_1_title": "خطط بالذكاء الاصطناعي", "benefit_1": "المجموعات والتكرارات والراحة حسب هدفك.",
         "benefit_2_title": "سجّل كل مجموعة", "benefit_2": "الوزن والتكرارات والتكرارات المتبقية أثناء التمرين.",
         "benefit_3_title": "تابع تقدّمك", "benefit_3": "الحد الأقصى التقديري والحجم الأسبوعي والأرقام القياسية.",
@@ -151,13 +170,27 @@ def test_assembled_page_has_expected_copy_in_both_languages(tmp_path):
         "audience_line": "تمرّن بنفسك، أو درّب لاعبيك، بالأدوات نفسها.",
         "lifters_label": "للاعبين", "lifters_title": "برنامج مبني عليك.",
         "lifter_1": "برنامج بالذكاء الاصطناعي لهدفك وأدواتك", "lifter_2": "سجّل كل مجموعة وتكرار والتكرارات المتبقية",
-        "lifter_3": "تابع الحد الأقصى التقديري مع الوقت", "lifter_4": "تسجيل بدون إنترنت في تطبيق أندرويد",
-        "lifters_cta": "ابنِ برنامجك المجاني",
+        "lifter_3": "تابع الحد الأقصى التقديري مع الوقت", "lifter_4": "تسجيل بدون إنترنت في التطبيق",
         "coaches_label": "للمدربين", "coaches_title": "لاعبوك في مكان واحد.",
         "coach_1": "أدِر لاعبيك في قائمة واحدة", "coach_2": "اكتب البرامج وخصّصها للاعبيك",
         "coach_3": "تنبيهات عندما يفوّت اللاعب جلساته", "coach_4": "مساعد ذكي يكتب مسودات البرامج معك",
         "coach_action": "اطلب حساب مدرب", "coach_instagram": "أو راسلنا على إنستغرام",
-        "cta_title": "ابدأ تقدّمك اليوم.", "cta_line": "مجاني للبدء على الويب. مصمّم للاعبين والمدربين.",
+        "cta_title": "ابدأ تقدّمك اليوم.", "cta_line": "مجاني على أندرويد والآيفون. مصمّم للاعبين والمدربين.",
+        "install_title": "ثبّت ميوس أولًا، ثم أنشئ حسابك",
+        "install_why": "على الآيفون لا ينتقل تسجيل الدخول من المتصفح إلى التطبيق المثبّت، لذلك ابدأ من التطبيق مباشرة.",
+        "install_desktop": "على الآيفون، افتح mayos.online في Safari أو Chrome، ثم:",
+        "install_safari_menu": "اضغط ☰ داخل شريط العنوان في الأسفل",
+        "install_safari_menu_hint": "في الإصدارات الأقدم يظهر زر المشاركة مباشرة في الشريط السفلي، فتخطَّ هذه الخطوة",
+        "install_safari_share": "اضغط «مشاركة»",
+        "install_share_top": "اضغط زر المشاركة بجانب العنوان في الأعلى",
+        "install_add": "اختر «إضافة إلى الشاشة الرئيسية»",
+        "install_add_hint": "إذا لم تظهر، مرّر القائمة لأسفل",
+        "install_open": "افتح ميوس من شاشتك الرئيسية وأنشئ حسابك",
+        "in_app_title": "افتح ميوس في Safari لتثبيته",
+        "in_app_why": "أنت الآن داخل متصفح تطبيق آخر، وهو لا يستطيع إضافة ميوس إلى شاشتك الرئيسية.",
+        "in_app_step_1": "اضغط ⋯ أعلى الشاشة", "in_app_step_2": "اختر «فتح في المتصفح الخارجي»",
+        "in_app_step_3": "اضغط «ثبّت ميوس» واتبع الخطوات", "copy_link": "انسخ الرابط",
+        "in_app_fallback": "إذا لم تجد الخيار، انسخ الرابط والصقه في Safari أو Chrome.",
         "contact_heading": "تواصل معنا", "privacy": "سياسة الخصوصية",
         "deletion": "حذف الحساب", "terms": "شروط الاستخدام",
     }
@@ -165,13 +198,30 @@ def test_assembled_page_has_expected_copy_in_both_languages(tmp_path):
     assert arabic == expected_arabic
 
 
-def test_assembled_page_tracks_the_three_conversion_events_without_store_badges(tmp_path):
+def test_page_offers_google_play_and_iphone_install_instead_of_web_signup(tmp_path):
     output = _assembled(tmp_path)
     html, parser = _parse(output)
 
-    assert set(parser.tracks) == {"landing_start_free", "landing_login", "landing_coach_contact"}
-    assert "data-store-badge" not in html
-    assert not any(resource.endswith((".svg", ".png")) for resource in parser.resources)
+    assert set(parser.tracks) == {
+        "landing_login", "landing_coach_contact", "landing_play_store", "landing_ios_install",
+    }
+    # Both Play badges (hero and bottom call-to-action) carry both languages' official images.
+    badges = [r for r in parser.resources if r.startswith("/google-play-badge-")]
+    assert sorted(badges) == ["/google-play-badge-ar.webp"] * 2 + ["/google-play-badge-en.webp"] * 2
+    for badge in set(badges):
+        assert (output / badge.lstrip("/")).is_file()
+    # Lazy, so only the badge for the page's language is ever fetched.
+    assert set(badges) <= parser.lazy
+    assert "Google Play and the Google Play logo are trademarks of Google LLC." in html
+    # The iPhone install opens the guide; it is a button, never a link to a store.
+    assert html.count("data-ios-install") == 4
+    assert '<dialog id="install-sheet"' in html
+    assert 'data-copy-url="https://mayos.online/"' in html
+    # Add to Home Screen from this page works, with the app icon.
+    assert '<meta name="apple-mobile-web-app-capable" content="yes">' in html
+    # iOS reads the icon from the site root without a link tag.
+    assert (output / "apple-touch-icon.png").is_file()
+    assert "PWA" not in html
 
 
 def test_page_shows_real_app_screens_with_localized_alt_text(tmp_path):
@@ -231,14 +281,20 @@ def _run_landing_js(output, scenario):
           createElement: () => ({})
         };
         Object.defineProperty(globalThis, 'navigator', {
-          value: {languages: ['en'], language: 'en'}, configurable: true
+          value: {languages: ['en'], language: 'en', userAgent: scenario.userAgent || '',
+                  maxTouchPoints: scenario.maxTouchPoints || 0, standalone: scenario.standalone === true},
+          configurable: true
         });
         global.matchMedia = () => ({matches: false});
         global.requestAnimationFrame = () => {};
         global.window = {MAYOS_LANDING: {}};
         (0, eval)(fs.readFileSync(configPath, 'utf8'));
         (0, eval)(fs.readFileSync(landingPath, 'utf8'));
-        process.stdout.write(JSON.stringify({storage, replaced: scenario.replaced || null}));
+        process.stdout.write(JSON.stringify({
+          storage, replaced: scenario.replaced || null,
+          platform: document.documentElement.dataset.platform || null,
+          browser: document.documentElement.dataset.browser || null
+        }));
     """)
     result = subprocess.run(
         [node, "-e", harness, str(output / "landing.js"), str(output / "landing-config.js")],
@@ -486,3 +542,88 @@ def test_terms_page_is_complete_in_both_languages_with_resolved_links(tmp_path):
     by_id = {link.get("id"): link for link in parser.links if link.get("id")}
     assert by_id["privacy-link"]["href"] == "https://api.mayos.online/privacy"
     assert by_id["deletion-link"]["href"] == "/account-deletion"
+
+
+IPHONE_SAFARI = (
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1"
+)
+IPHONE_CHROME = (
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1"
+)
+IPHONE_INSTAGRAM = (
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) Mobile/15E148 Instagram 357.0.0.25.101 (iPhone15,2; iOS 18_1; en_US)"
+)
+IPAD_DESKTOP = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) Version/18.1 Safari/605.1.15"
+)
+ANDROID_CHROME = (
+    "Mozilla/5.0 (Linux; Android 14; SM-A346E) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+)
+DESKTOP_CHROME = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+
+
+@pytest.mark.parametrize(("user_agent", "touch_points", "platform", "browser"), [
+    (IPHONE_SAFARI, 5, "ios", "safari"),
+    (IPHONE_CHROME, 5, "ios", "top-bar"),
+    (IPHONE_INSTAGRAM, 5, "ios", "in-app"),
+    (IPAD_DESKTOP, 5, "ios", "safari"),
+    (IPAD_DESKTOP, 0, None, None),
+    (ANDROID_CHROME, 5, "android", None),
+    (DESKTOP_CHROME, 0, None, None),
+])
+def test_page_marks_platform_and_browser_for_the_install_guide(
+    tmp_path, user_agent, touch_points, platform, browser,
+):
+    output = _assembled(tmp_path)
+    result = _run_landing_js(output, {"userAgent": user_agent, "maxTouchPoints": touch_points})
+    assert result["platform"] == platform
+    assert result["browser"] == browser
+    assert result["replaced"] is None
+
+
+def test_home_screen_launch_without_a_session_opens_sign_up(tmp_path):
+    output = _assembled(tmp_path)
+    result = _run_landing_js(output, {"userAgent": IPHONE_SAFARI, "standalone": True})
+    assert result["replaced"] == "/app/register"
+
+
+def test_home_screen_launch_with_a_session_opens_the_app(tmp_path):
+    output = _assembled(tmp_path)
+    result = _run_landing_js(output, {
+        "userAgent": IPHONE_SAFARI, "standalone": True,
+        "storage": {"FlutterSecureStorage.mayos.access_token": "token"},
+    })
+    assert result["replaced"] == "/app/"
+
+
+def test_home_screen_launch_keeps_the_terms_page(tmp_path):
+    output = _assembled(tmp_path)
+    result = _run_landing_js(output, {"page": "terms", "userAgent": IPHONE_SAFARI, "standalone": True})
+    assert result["replaced"] is None
+
+
+def test_home_screen_launch_carries_the_posthog_handoff_id_to_sign_up(tmp_path):
+    # #1043: the id the guide put in the saved address reaches the app.
+    output = _assembled(tmp_path)
+    handoff = "0193b9c4-7c1a-7d2e-9f00-1a2b3c4d5e6f"
+    result = _run_landing_js(output, {
+        "search": f"?ph={handoff}", "userAgent": IPHONE_SAFARI, "standalone": True,
+    })
+    assert result["replaced"] == f"/app/register?ph={handoff}"
+
+
+@pytest.mark.parametrize("value", ["short", "has space", "<script>", "a" * 65, ""])
+def test_home_screen_launch_drops_an_invalid_handoff_id(tmp_path, value):
+    output = _assembled(tmp_path)
+    result = _run_landing_js(output, {
+        "search": f"?ph={value}", "userAgent": IPHONE_SAFARI, "standalone": True,
+    })
+    assert result["replaced"] == "/app/register"

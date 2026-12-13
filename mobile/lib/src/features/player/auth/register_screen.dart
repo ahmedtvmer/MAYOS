@@ -9,6 +9,7 @@ import '../../../core/connectivity_message.dart';
 import '../../../core/display_language/catalog.dart';
 import '../../../core/display_language/controller.dart';
 import '../../../core/privacy_policy.dart';
+import '../../../core/signup_install_guide.dart';
 import '../../../core/theme/mayos_spacing.dart';
 import '../../../core/ui/mayos_button.dart';
 import '../../../core/ui/mayos_text_field.dart';
@@ -18,6 +19,7 @@ import 'auth_widgets.dart';
 import 'google_sign_in_action.dart';
 import 'apple_sign_in_section.dart';
 import 'google_sign_in_button.dart';
+import 'signup_install_guide_view.dart';
 
 class RegisterScreen extends ConsumerStatefulWidget {
   const RegisterScreen({super.key});
@@ -97,6 +99,13 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
 
   @override
   Widget build(BuildContext context) {
+    // On an iPhone or iPad browser the account is made inside the installed
+    // web app, so the guide replaces the form there (#1029).
+    final SignupInstallGuide? installGuide =
+        ref.watch(signupInstallGuideProvider);
+    if (installGuide != null) {
+      return SignupInstallGuideView(guide: installGuide);
+    }
     final MayosCopy copy = MayosCopy(ref.watch(displayLanguageProvider));
     return AuthScaffold(
       title: copy.createAccount,

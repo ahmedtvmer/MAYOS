@@ -10,6 +10,12 @@
   <meta property="og:type" content="website">
   <meta property="og:image" content="/hero.webp">
   <meta name="theme-color" content="#0D0D0E">
+  <!-- Add to Home Screen from this page opens the installed app straight to sign-up (#1028).
+       iOS takes the icon from /apple-touch-icon.png at the site root by itself. -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="MAYOS">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <link rel="preload" as="image" href="/screen-logger.webp" fetchpriority="high">
   <link rel="preload" as="font" href="/IBMPlexSansArabic-Regular.woff2" type="font/woff2" crossorigin>
   <style>
@@ -125,6 +131,68 @@
     .footer-link:hover{color:var(--text)}
     .copyright{width:100%;margin:4px 0 0}
 
+    /* Get the app: Android sees Google Play, iPhone sees the install button, desktop sees both badges. */
+    .get-app{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+    .store-badge{display:inline-flex;align-items:center;height:54px;border-radius:10px;text-decoration:none;transition:transform .15s,border-color .15s}
+    .store-badge:hover{transform:translateY(-1px)}
+    .store-badge img{height:54px;width:auto}
+    .play-badge-ar{display:none}
+    html[lang="ar"] .play-badge-en{display:none}
+    html[lang="ar"] .play-badge-ar{display:block}
+    .ios-badge{gap:10px;padding-inline:12px 16px;border:1px solid #A6A6A6;background:#000;color:#fff;cursor:pointer;text-align:start}
+    .ios-badge:hover{border-color:#fff}
+    .ios-badge svg,.ios-install svg{flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+    .ios-badge svg{width:28px;height:28px}
+    .ios-badge span{display:flex;flex-direction:column;line-height:1.1}
+    .ios-badge small{font-size:11px;letter-spacing:.02em;color:#D8D8DC}
+    .ios-badge b{font-size:19px;font-weight:600}
+    .ios-install{gap:10px;min-height:56px;border:0;cursor:pointer;font-size:17px}
+    .ios-install svg{width:22px;height:22px}
+    .ios-install,.ios-install-note{display:none}
+    .ios-install-note{width:100%;margin:0;color:var(--muted);font-size:13px}
+    html[data-platform="android"] .ios-badge{display:none}
+    html[data-platform="ios"] .play-store,html[data-platform="ios"] .ios-badge{display:none}
+    html[data-platform="ios"] .ios-install{display:inline-flex}
+    html[data-platform="ios"] .ios-install-note{display:block}
+
+    /* Install guide: one sheet, its steps picked by the browser (data-browser on <html>). */
+    .install-sheet{width:min(100% - 24px,440px);max-height:calc(100% - 140px);padding:0;border:1px solid var(--line);border-radius:22px;background:var(--surface);color:var(--text);overflow:auto}
+    .install-sheet::backdrop{background:rgba(0,0,0,.7)}
+    .install-sheet[open]{animation:fade-in .2s ease-out}
+    @keyframes fade-in{from{opacity:0}}
+    .install-body{position:relative;padding:24px 20px 18px}
+    .install-sheet h2{margin:0 0 6px;padding-inline-end:52px;font-size:21px;line-height:1.35}
+    .install-sheet p{margin:0;color:var(--secondary);font-size:14px;line-height:1.6}
+    .install-steps{margin:16px 0 0;padding:0;list-style:none;counter-reset:step}
+    .install-steps li{display:flex;align-items:center;gap:12px;padding:10px 0;border-block-start:1px solid var(--line);counter-increment:step;font-size:15px;line-height:1.5}
+    .install-steps b{font-weight:600}
+    .install-steps b:before{content:counter(step) " · "}
+    html[lang="ar"] .install-steps b:before{content:counter(step,arabic-indic) " · "}
+    .install-steps small{display:block;color:var(--muted);font-size:13px}
+    .step-icon{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:11px;background:var(--line);color:#0A84FF;font:700 18px/1 Inter,sans-serif}
+    .step-icon svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+    .install-close{position:absolute;top:8px;inset-inline-end:8px;display:grid;place-items:center;width:44px;height:44px;border:1.5px solid #fff;border-radius:12px;background:transparent;color:#fff;font-size:24px;line-height:1;cursor:pointer}
+    .install-close:hover{background:rgba(255,255,255,.1)}
+    .install-desktop,.install-steps .step-top,.install-in-app,.install-arrow{display:none}
+    html:not([data-platform="ios"]) .install-desktop{display:block;margin-block-start:10px}
+    html[data-browser="top-bar"] .install-steps .step-top{display:flex}
+    html[data-browser="top-bar"] .step-bottom{display:none}
+    html[data-browser="in-app"] .install-in-app{display:block}
+    html[data-browser="in-app"] .install-browser{display:none}
+    .copy-link{width:100%;margin-block-start:14px;border:1px solid var(--line);background:transparent;color:var(--text);cursor:pointer;overflow-wrap:anywhere}
+    .copy-link:hover{border-color:var(--line-hot)}
+    .install-in-app p.install-fallback{margin-block-start:8px;color:var(--muted);font-size:12px;text-align:center}
+    /* The arrow points at the browser's Share button: bottom in Safari, top elsewhere. */
+    .install-arrow{position:fixed;inset-inline:0;margin-inline:auto;width:32px;height:32px;color:#0A84FF;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+    /* Safari: ☰ sits at the left end of the bottom address bar, about a quarter of the width in on every iPhone. */
+    html[data-browser="safari"] .install-arrow-down{display:block;bottom:calc(8px + env(safe-area-inset-bottom,0px));left:calc(25vw - 16px);right:auto;margin:0;animation:nudge-down 1.2s ease-in-out infinite}
+    html[data-browser="top-bar"] .install-arrow-up,html[data-browser="in-app"] .install-arrow-up{display:block;top:12px;left:auto;right:20px;margin:0;animation:nudge-up 1.2s ease-in-out infinite}
+    /* Chrome on iPhone keeps Share at the top left. */
+    html[data-browser="top-bar"] .install-arrow-up{left:calc(14px + env(safe-area-inset-left,0px));right:auto}
+    @keyframes nudge-down{50%{transform:translateY(8px)}}
+    @keyframes nudge-up{50%{transform:translateY(-8px)}}
+    .trademark{width:100%;margin:0;font-size:12px}
+
     #coach-contact-en{display:none}
     html[lang="en"] #coach-contact-en{display:inline-flex}
     html[lang="en"] #coach-contact-ar{display:none}
@@ -154,6 +222,7 @@
       .phone img{border-radius:29px}
       .card{padding:24px;border-radius:22px}
       .cta-box{padding:28px 24px}
+      .ios-install{width:100%}
     }
     @media(max-width:420px){
       :root{--gutter:16px}
@@ -188,8 +257,8 @@
         <div class="hero-copy">
           <p class="eyebrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7z"/></svg><span data-copy="eyebrow" data-en="AI-built training programs" data-ar="برامج تمرين بالذكاء الاصطناعي">برامج تمرين بالذكاء الاصطناعي</span></p>
           <h1 id="hero-title" class="display"><span data-copy="hero_title_1" data-en="Your training." data-ar="تمرينك.">تمرينك.</span><span class="accent" data-copy="hero_title_2" data-en="Engineered." data-ar="مدروس.">مدروس.</span></h1>
-          <p class="lead" data-copy="hero_line" data-en="MAYOS uses AI to build your training program around your goal, schedule and equipment. Log every set and watch your strength grow. Free to start on the web." data-ar="يبني ميوس برنامج تمرينك بالذكاء الاصطناعي حسب هدفك ووقتك والأدوات المتاحة لك. سجّل كل مجموعة وتابع قوتك وهي تزيد. ابدأ مجانًا على الويب.">يبني ميوس برنامج تمرينك بالذكاء الاصطناعي حسب هدفك ووقتك والأدوات المتاحة لك. سجّل كل مجموعة وتابع قوتك وهي تزيد. ابدأ مجانًا على الويب.</p>
-          <a id="start-free" class="btn btn-primary" href="/app/register" data-track="landing_start_free" data-copy="start_free" data-en="Start free" data-ar="ابدأ مجانًا">ابدأ مجانًا</a>
+          <p class="lead" data-copy="hero_line" data-en="MAYOS uses AI to build your training program around your goal, schedule and equipment. Log every set and watch your strength grow. Free on Android and iPhone." data-ar="يبني ميوس برنامج تمرينك بالذكاء الاصطناعي حسب هدفك ووقتك والأدوات المتاحة لك. سجّل كل مجموعة وتابع قوتك وهي تزيد. مجاني على أندرويد والآيفون.">يبني ميوس برنامج تمرينك بالذكاء الاصطناعي حسب هدفك ووقتك والأدوات المتاحة لك. سجّل كل مجموعة وتابع قوتك وهي تزيد. مجاني على أندرويد والآيفون.</p>
+          <div class="get-app"><a id="play-store" class="store-badge play-store" href="https://play.google.com/store/apps/details?id=com.mayos.mayos_mobile" target="_blank" rel="noopener" data-track="landing_play_store"><img class="play-badge-en" src="/google-play-badge-en.webp" width="564" height="168" loading="lazy" decoding="async" alt="Get it on Google Play"><img class="play-badge-ar" src="/google-play-badge-ar.webp" width="564" height="168" loading="lazy" decoding="async" alt="احصل عليه من Google Play"></a><button class="store-badge ios-badge" type="button" data-ios-install data-track="landing_ios_install"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10.5 18.5h3M12 6v6m-2.5-3.5L12 6l2.5 2.5"/></svg><span><small data-copy="ios_badge_small" data-en="Install on" data-ar="ثبّته على">ثبّته على</small><b data-copy="ios_badge" data-en="iPhone" data-ar="الآيفون">الآيفون</b></span></button><button id="ios-install" class="btn btn-primary ios-install" type="button" data-ios-install data-track="landing_ios_install"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 6v7m-3-3l3 3 3-3M10.5 18.5h3"/></svg><span data-copy="ios_install" data-en="Install MAYOS on iPhone" data-ar="ثبّت ميوس على الآيفون">ثبّت ميوس على الآيفون</span></button><p class="ios-install-note" data-copy="ios_install_note" data-en="Free · No App Store · Under a minute" data-ar="مجاني · بدون App Store · أقل من دقيقة">مجاني · بدون App Store · أقل من دقيقة</p></div>
           <ul class="benefits">
             <li><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7z"/></svg></span><div><h2 data-copy="benefit_1_title" data-en="AI-built plans" data-ar="خطط بالذكاء الاصطناعي">خطط بالذكاء الاصطناعي</h2><p data-copy="benefit_1" data-en="Sets, reps and rest planned for your goal." data-ar="المجموعات والتكرارات والراحة حسب هدفك.">المجموعات والتكرارات والراحة حسب هدفك.</p></div></li>
             <li><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19V13m5 6V9m5 10V5m5 14v-8"/></svg></span><div><h2 data-copy="benefit_2_title" data-en="Log every set" data-ar="سجّل كل مجموعة">سجّل كل مجموعة</h2><p data-copy="benefit_2" data-en="Weight, reps and reps in reserve, as you train." data-ar="الوزن والتكرارات والتكرارات المتبقية أثناء التمرين.">الوزن والتكرارات والتكرارات المتبقية أثناء التمرين.</p></div></li>
@@ -219,9 +288,8 @@
               <li data-copy="lifter_1" data-en="An AI-built program for your goal and equipment" data-ar="برنامج بالذكاء الاصطناعي لهدفك وأدواتك"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>برنامج بالذكاء الاصطناعي لهدفك وأدواتك</li>
               <li data-copy="lifter_2" data-en="Log every set, rep and RIR" data-ar="سجّل كل مجموعة وتكرار والتكرارات المتبقية"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>سجّل كل مجموعة وتكرار والتكرارات المتبقية</li>
               <li data-copy="lifter_3" data-en="Track your estimated 1RM over time" data-ar="تابع الحد الأقصى التقديري مع الوقت"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>تابع الحد الأقصى التقديري مع الوقت</li>
-              <li data-copy="lifter_4" data-en="Offline logging in the Android app" data-ar="تسجيل بدون إنترنت في تطبيق أندرويد"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>تسجيل بدون إنترنت في تطبيق أندرويد</li>
+              <li data-copy="lifter_4" data-en="Offline logging in the app" data-ar="تسجيل بدون إنترنت في التطبيق"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>تسجيل بدون إنترنت في التطبيق</li>
             </ul>
-            <a class="btn btn-primary btn-small" href="/app/register" data-track="landing_start_free" data-copy="lifters_cta" data-en="Build your free program" data-ar="ابنِ برنامجك المجاني">ابنِ برنامجك المجاني</a>
           </div>
           <div class="card-media duo">
             <figure class="phone"><img src="/screen-program.webp" width="600" height="888" loading="lazy" decoding="async" data-alt-en="MAYOS program screen showing Day 1 exercises" data-alt-ar="شاشة البرنامج في ميوس مع تمارين اليوم الأول" alt="شاشة البرنامج في ميوس مع تمارين اليوم الأول"></figure>
@@ -250,12 +318,43 @@
       <div class="shell cta-box">
         <div>
           <h2 id="cta-title" class="display" data-copy="cta_title" data-en="Start your progress today." data-ar="ابدأ تقدّمك اليوم.">ابدأ تقدّمك اليوم.</h2>
-          <p data-copy="cta_line" data-en="Free to start on the web. Built for lifters and coaches." data-ar="مجاني للبدء على الويب. مصمّم للاعبين والمدربين.">مجاني للبدء على الويب. مصمّم للاعبين والمدربين.</p>
+          <p data-copy="cta_line" data-en="Free on Android and iPhone. Built for lifters and coaches." data-ar="مجاني على أندرويد والآيفون. مصمّم للاعبين والمدربين.">مجاني على أندرويد والآيفون. مصمّم للاعبين والمدربين.</p>
         </div>
-        <a class="btn btn-primary" href="/app/register" data-track="landing_start_free" data-copy="start_free" data-en="Start free" data-ar="ابدأ مجانًا">ابدأ مجانًا</a>
+        <div class="get-app"><a class="store-badge play-store" href="https://play.google.com/store/apps/details?id=com.mayos.mayos_mobile" target="_blank" rel="noopener" data-track="landing_play_store"><img class="play-badge-en" src="/google-play-badge-en.webp" width="564" height="168" loading="lazy" decoding="async" alt="Get it on Google Play"><img class="play-badge-ar" src="/google-play-badge-ar.webp" width="564" height="168" loading="lazy" decoding="async" alt="احصل عليه من Google Play"></a><button class="store-badge ios-badge" type="button" data-ios-install data-track="landing_ios_install"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10.5 18.5h3M12 6v6m-2.5-3.5L12 6l2.5 2.5"/></svg><span><small data-copy="ios_badge_small" data-en="Install on" data-ar="ثبّته على">ثبّته على</small><b data-copy="ios_badge" data-en="iPhone" data-ar="الآيفون">الآيفون</b></span></button><button class="btn btn-primary ios-install" type="button" data-ios-install data-track="landing_ios_install"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 6v7m-3-3l3 3 3-3M10.5 18.5h3"/></svg><span data-copy="ios_install" data-en="Install MAYOS on iPhone" data-ar="ثبّت ميوس على الآيفون">ثبّت ميوس على الآيفون</span></button><p class="ios-install-note" data-copy="ios_install_note" data-en="Free · No App Store · Under a minute" data-ar="مجاني · بدون App Store · أقل من دقيقة">مجاني · بدون App Store · أقل من دقيقة</p></div>
       </div>
     </section>
   </main>
+
+  <dialog id="install-sheet" class="install-sheet" aria-labelledby="install-title">
+    <div class="install-body">
+      <button class="install-close" type="button" data-close-install aria-label="إغلاق" data-label-en="Close" data-label-ar="إغلاق">×</button>
+      <div class="install-browser">
+        <h2 id="install-title" class="display" data-copy="install_title" data-en="Install MAYOS first, then create your account" data-ar="ثبّت ميوس أولًا، ثم أنشئ حسابك">ثبّت ميوس أولًا، ثم أنشئ حسابك</h2>
+        <p data-copy="install_why" data-en="On iPhone, signing in from the browser does not carry into the installed app, so start in the app." data-ar="على الآيفون لا ينتقل تسجيل الدخول من المتصفح إلى التطبيق المثبّت، لذلك ابدأ من التطبيق مباشرة.">على الآيفون لا ينتقل تسجيل الدخول من المتصفح إلى التطبيق المثبّت، لذلك ابدأ من التطبيق مباشرة.</p>
+        <p class="install-desktop" data-copy="install_desktop" data-en="On your iPhone, open mayos.online in Safari or Chrome, then:" data-ar="على الآيفون، افتح mayos.online في Safari أو Chrome، ثم:">على الآيفون، افتح mayos.online في Safari أو Chrome، ثم:</p>
+        <ol class="install-steps">
+          <li class="step-bottom"><span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg></span><span><b data-copy="install_safari_menu" data-en="Tap ☰ inside the address bar at the bottom" data-ar="اضغط ☰ داخل شريط العنوان في الأسفل">اضغط ☰ داخل شريط العنوان في الأسفل</b><small data-copy="install_safari_menu_hint" data-en="On older iOS, Share is right in the bottom bar: skip this step" data-ar="في الإصدارات الأقدم يظهر زر المشاركة مباشرة في الشريط السفلي، فتخطَّ هذه الخطوة">في الإصدارات الأقدم يظهر زر المشاركة مباشرة في الشريط السفلي، فتخطَّ هذه الخطوة</small></span></li>
+          <li class="step-bottom"><span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9H6.5A1.5 1.5 0 0 0 5 10.5v9A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 17.5 9H16M12 15V3m-3.5 3.5L12 3l3.5 3.5"/></svg></span><span><b data-copy="install_safari_share" data-en="Tap Share" data-ar="اضغط «مشاركة»">اضغط «مشاركة»</b></span></li>
+          <li class="step-top"><span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9H6.5A1.5 1.5 0 0 0 5 10.5v9A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 17.5 9H16M12 15V3m-3.5 3.5L12 3l3.5 3.5"/></svg></span><span><b data-copy="install_share_top" data-en="Tap Share next to the address at the top" data-ar="اضغط زر المشاركة بجانب العنوان في الأعلى">اضغط زر المشاركة بجانب العنوان في الأعلى</b></span></li>
+          <li><span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M12 8.5v7M8.5 12h7"/></svg></span><span><b data-copy="install_add" data-en="Choose Add to Home Screen" data-ar="اختر «إضافة إلى الشاشة الرئيسية»">اختر «إضافة إلى الشاشة الرئيسية»</b><small data-copy="install_add_hint" data-en="If you do not see it, scroll the menu down" data-ar="إذا لم تظهر، مرّر القائمة لأسفل">إذا لم تظهر، مرّر القائمة لأسفل</small></span></li>
+          <li><span class="step-icon"><svg viewBox="56 136 400 240" aria-hidden="true"><polyline points="144,176 256,330 368,176" fill="none" stroke="#B3001B" stroke-width="34"/><rect x="108" y="138" width="72" height="236" rx="36" fill="#B3001B" stroke="none"/><rect x="332" y="138" width="72" height="236" rx="36" fill="#B3001B" stroke="none"/></svg></span><span><b data-copy="install_open" data-en="Open MAYOS from your home screen and create your account" data-ar="افتح ميوس من شاشتك الرئيسية وأنشئ حسابك">افتح ميوس من شاشتك الرئيسية وأنشئ حسابك</b></span></li>
+        </ol>
+      </div>
+      <div class="install-in-app">
+        <h2 class="display" data-copy="in_app_title" data-en="Open MAYOS in Safari to install it" data-ar="افتح ميوس في Safari لتثبيته">افتح ميوس في Safari لتثبيته</h2>
+        <p data-copy="in_app_why" data-en="You are inside another app's browser, which cannot add MAYOS to your home screen." data-ar="أنت الآن داخل متصفح تطبيق آخر، وهو لا يستطيع إضافة ميوس إلى شاشتك الرئيسية.">أنت الآن داخل متصفح تطبيق آخر، وهو لا يستطيع إضافة ميوس إلى شاشتك الرئيسية.</p>
+        <ol class="install-steps">
+          <li><span class="step-icon" aria-hidden="true">⋯</span><span><b data-copy="in_app_step_1" data-en="Tap ⋯ at the top of the screen" data-ar="اضغط ⋯ أعلى الشاشة">اضغط ⋯ أعلى الشاشة</b></span></li>
+          <li><span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg></span><span><b data-copy="in_app_step_2" data-en="Choose Open in external browser" data-ar="اختر «فتح في المتصفح الخارجي»">اختر «فتح في المتصفح الخارجي»</b></span></li>
+          <li><span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M12 8.5v7M8.5 12h7"/></svg></span><span><b data-copy="in_app_step_3" data-en="Tap Install MAYOS and follow the steps" data-ar="اضغط «ثبّت ميوس» واتبع الخطوات">اضغط «ثبّت ميوس» واتبع الخطوات</b></span></li>
+        </ol>
+        <button id="copy-link" class="btn btn-small copy-link" type="button" data-copy-url="https://mayos.online/" data-copy="copy_link" data-en="Copy link" data-ar="انسخ الرابط" data-done-en="Link copied" data-done-ar="تم نسخ الرابط">انسخ الرابط</button>
+        <p class="install-fallback" data-copy="in_app_fallback" data-en="If you cannot find it, copy the link and paste it in Safari or Chrome." data-ar="إذا لم تجد الخيار، انسخ الرابط والصقه في Safari أو Chrome.">إذا لم تجد الخيار، انسخ الرابط والصقه في Safari أو Chrome.</p>
+      </div>
+    </div>
+    <svg class="install-arrow install-arrow-down" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15m-6-6l6 6 6-6"/></svg>
+    <svg class="install-arrow install-arrow-up" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5m-6 6l6-6 6 6"/></svg>
+  </dialog>
 
   <footer class="footer">
     <div class="shell">
@@ -271,6 +370,7 @@
         <a id="deletion-link" class="footer-link" href="/account-deletion" data-copy="deletion" data-en="Delete account" data-ar="حذف الحساب">حذف الحساب</a>
         <a id="terms-link" class="footer-link" href="/terms" data-copy="terms" data-en="Terms of Service" data-ar="شروط الاستخدام">شروط الاستخدام</a>
       </div>
+      <p class="trademark">Google Play and the Google Play logo are trademarks of Google LLC.</p>
       <p class="copyright">© <span id="year">2026</span> MAYOS · ميوس</p>
     </div>
   </footer>
