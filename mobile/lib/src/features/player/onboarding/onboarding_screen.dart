@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/analytics_client.dart';
 import '../../../core/api_client.dart';
 import '../../../core/refetch_on_reconnect.dart';
 import '../../../core/app_failure.dart';
@@ -65,7 +68,7 @@ class _CoachInviteRedeemDialog extends StatelessWidget {
 enum _OnboardingPhase { loading, error, disclosure, answering }
 
 class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
-    with RefetchOnReconnect<OnboardingScreen> {
+    with RefetchOnReconnect<OnboardingScreen>, WidgetsBindingObserver {
   @override
   Future<void> refreshAfterReconnect() async {
     if (_phase == _OnboardingPhase.error) await _load();
@@ -96,22 +99,97 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
 
   List<IntakeField> get _fields => _intake?.fields ?? const <IntakeField>[];
 
+  // When the current step opened, for its time-on-step (#1041).
+  String? _timedStep;
+  DateTime? _timedStepShownAt;
+
+  // When the program wait started, while it lasts (#1042).
+  DateTime? _programWaitStartedAt;
+  Timer? _programWaitLeaveTimer;
+  // Captured at the start, so ending the wait from dispose reads no provider.
+  AnalyticsClient? _programWaitAnalytics;
+
+  /// A Player away this long during the program wait counts as having left.
+  static const Duration _programWaitLeaveAfter = Duration(seconds: 60);
+
+  bool get _analyticsAllowed =>
+      ref.read(authControllerProvider).session?.account.analyticsAllowed !=
+      false;
+
   void _reportStepViewed(String? step) {
     if (step == null) return;
-    final Account? account =
-        ref.read(authControllerProvider).session?.account;
-    if (account?.analyticsAllowed == false) return;
+    _timedStep = step;
+    _timedStepShownAt = DateTime.now();
+    if (!_analyticsAllowed) return;
     ref.read(analyticsClientProvider).onboardingStepViewed(step);
+  }
+
+  /// The answer on [step] was accepted; reports the time since it opened.
+  void _reportStepCompleted(String step) {
+    final DateTime? shownAt = _timedStep == step ? _timedStepShownAt : null;
+    if (shownAt == null || !_analyticsAllowed) return;
+    ref.read(analyticsClientProvider).onboardingStepCompleted(
+          step,
+          secondsOnStep: DateTime.now().difference(shownAt).inSeconds,
+        );
+  }
+
+  void _reportStepError(String step, String errorKind) {
+    if (!_analyticsAllowed) return;
+    ref.read(analyticsClientProvider).onboardingStepError(step, errorKind: errorKind);
+  }
+
+  static String _errorKind(ApiException error) =>
+      isNetworkFailure(error) ? 'offline' : 'server';
+
+  void _startProgramWait() {
+    if (_programWaitStartedAt != null) return;
+    _programWaitStartedAt = DateTime.now();
+    _programWaitAnalytics =
+        _analyticsAllowed ? ref.read(analyticsClientProvider) : null;
+    _programWaitAnalytics?.programWaitStarted();
+  }
+
+  /// Ends the program wait once; later outcomes for the same wait are ignored.
+  void _endProgramWait(String outcome) {
+    final DateTime? startedAt = _programWaitStartedAt;
+    if (startedAt == null) return;
+    _programWaitStartedAt = null;
+    _programWaitLeaveTimer?.cancel();
+    _programWaitLeaveTimer = null;
+    final AnalyticsClient? analytics = _programWaitAnalytics;
+    _programWaitAnalytics = null;
+    analytics?.programWaitEnded(
+      outcome: outcome,
+      waitSeconds: DateTime.now().difference(startedAt).inSeconds,
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_programWaitStartedAt == null) return;
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _programWaitLeaveTimer ??=
+          Timer(_programWaitLeaveAfter, () => _endProgramWait('left'));
+    } else if (state == AppLifecycleState.resumed) {
+      _programWaitLeaveTimer?.cancel();
+      _programWaitLeaveTimer = null;
+    }
   }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     Future<void>.microtask(_load);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    // Leaving the screen before the program arrives ends the wait as left.
+    _endProgramWait('left');
     for (final TextEditingController controller in _controllers.values) {
       controller.dispose();
     }
@@ -351,6 +429,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
       if (!mounted) {
         return;
       }
+      _reportStepCompleted('disclosure');
       setState(() {
         _intake = intake;
         _movementRestrictions
@@ -368,6 +447,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
       if (!mounted) {
         return;
       }
+      _reportStepError('disclosure', _errorKind(error));
       setState(() {
         _disclosureSaving = false;
         _disclosureError = mutationFailureMessage(error);
@@ -377,11 +457,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
 
   Future<void> _continueStep(IntakeField field, {bool skip = false}) async {
     if (skip) {
+      _reportStepCompleted(field.name);
       _advance(field);
       return;
     }
     final Object? value = _valueFor(field);
     if (!isFieldAnswerValid(field, value)) {
+      _reportStepError(field.name, 'validation');
       setState(() => _stepError = _localValidationMessage(field, value));
       return;
     }
@@ -400,6 +482,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
         _intake = intake;
         _saving = false;
       });
+      _reportStepCompleted(field.name);
       _advance(field);
     } on ApiException catch (error) {
       if (!mounted) {
@@ -415,6 +498,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
         return;
       }
       // Offline/network: keep the answer on screen so it can be retried.
+      _reportStepError(field.name, _errorKind(error));
       setState(() {
         _saving = false;
         _stepFailure = mutationFailureMessage(error);
@@ -429,10 +513,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
       _confirmFailure = null;
       _confirmProgramBeingGenerated = false;
     });
+    _startProgramWait();
     try {
       final IntakeConfirmation confirmation = await _api.confirmIntake(
         movementRestrictions: _movementRestrictions.toList(),
       );
+      _endProgramWait('ready');
       if (!mounted) {
         return;
       }
@@ -446,6 +532,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
         return;
       }
       if (error.statusCode == 403) {
+        _endProgramWait('failed');
         setState(() {
           _submitting = false;
           _phase = _OnboardingPhase.disclosure;
@@ -453,6 +540,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
         _reportStepViewed('disclosure');
         return;
       }
+      // Still being built: the wait goes on until a later confirm settles it.
       if (error.statusCode == 409 && error.errorCode == 'confirm_in_progress') {
         setState(() {
           _submitting = false;
@@ -460,6 +548,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
         });
         return;
       }
+      _endProgramWait('failed');
       setState(() {
         _submitting = false;
         _confirmFailure = mutationFailureMessage(error);
