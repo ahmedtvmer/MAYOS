@@ -44,7 +44,9 @@ def test_a_named_swap_becomes_a_one_word_question_and_yes_applies_it(program_sto
     assert "Got it. I'll swap Kneeling Crunch for Plank in your program. Shall I do it?" in offer
     assert 'send "swap' not in offer  # no command for the Player to paste
     assert "Plank keeps your abs working" in offer  # the model's own answer stays
-    assert chat_change_offer.MARKER_RE.search(offer)
+    assert not chat_change_offer.MARKER_RE.search(offer)
+    assert len(state["reply_actions"]) == 2
+    assert state["reply_actions"][0]["offer_kind"] == "chat_change"
     assert program_store.ledger.get_active_program().version == before.version
 
     state, _ = _run(program_store, [HumanMessage(content=question), AIMessage(content=offer),
@@ -61,7 +63,8 @@ def test_a_named_swap_becomes_a_one_word_question_and_yes_applies_it(program_sto
 def test_the_button_answer_carries_the_offer_id(program_store, monkeypatch):
     before, question, state = _offered(program_store, monkeypatch)
     offer = state["response_content"]
-    offer_id = chat_change_offer.MARKER_RE.search(offer).group(1)
+    offer_id = state["reply_actions"][0]["offer_id"]
+    assert state["reply_actions"][0]["answer"] == f"yes {offer_id}"
 
     state, _ = _run(program_store, [HumanMessage(content=question), AIMessage(content=offer),
                                     HumanMessage(content=f"yes {offer_id}")])

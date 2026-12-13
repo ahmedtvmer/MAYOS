@@ -560,6 +560,8 @@ class FakeMayosApi {
   Map<String, dynamic>? chatProgramEditPreview;
   // Confirm-before-save cards on the next done frame (#901 §3).
   List<Map<String, dynamic>> chatPhotoProposals = <Map<String, dynamic>>[];
+  // Structured reply actions on the next done frame & stored assistant turn (#1013).
+  List<Map<String, dynamic>> chatActions = <Map<String, dynamic>>[];
   final List<Map<String, dynamic>> chatFoodItemRequests = <Map<String, dynamic>>[];
   bool chatFoodItemsFails = false;
   // Confirmed body composition tests, oldest first (#901).
@@ -2822,11 +2824,15 @@ class FakeMayosApi {
     final String photoProposalsJson = chatPhotoProposals.isEmpty
         ? ''
         : ', "photo_proposals": ${jsonEncode(chatPhotoProposals)}';
+    final String actionsJson = chatActions.isEmpty
+        ? ''
+        : ', "actions": ${jsonEncode(chatActions)}';
     chatHistory.add(<String, dynamic>{
       'id': 'chat-${++_chatSeq}',
       'role': 'assistant',
       'content': reply,
       'created_at': '2026-09-26T12:00:01Z',
+      if (chatActions.isNotEmpty) 'actions': List<Map<String, dynamic>>.from(chatActions),
     });
     final String feedbackJson = chatFeedbackContext == null
         ? ''
@@ -2839,7 +2845,7 @@ class FakeMayosApi {
       'data: {"done": true, "response_content": ${jsonEncode(reply)}, '
           '"program_updated": ${chatProgramUpdated ? 'true' : 'false'}, '
           '"nutrition_updated": ${chatNutritionUpdated ? 'true' : 'false'}, '
-          '"outcome": "completed"$suggestionJson$allowanceJson$programEditJson$photoProposalsJson$feedbackJson}\n\n',
+          '"outcome": "completed"$suggestionJson$allowanceJson$programEditJson$photoProposalsJson$actionsJson$feedbackJson}\n\n',
     ]);
   }
 

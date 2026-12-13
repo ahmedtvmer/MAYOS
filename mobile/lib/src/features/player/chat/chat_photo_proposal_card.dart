@@ -69,6 +69,48 @@ class _Field {
   }
 }
 
+class _FoodRow {
+  _FoodRow(Map<String, dynamic> item, int index)
+      : name = _Field('name', item['name'], testKey: 'food_${index}_name'),
+        grams = _Field('grams', item['grams'], testKey: 'food_${index}_grams'),
+        kcal = _Field('energy_kcal', item['energy_kcal'], testKey: 'food_${index}_energy_kcal'),
+        protein = _Field('protein_g', item['protein_g'], testKey: 'food_${index}_protein_g'),
+        carbs = _Field('carbohydrate_g', item['carbohydrate_g'], testKey: 'food_${index}_carbohydrate_g'),
+        fat = _Field('fat_g', item['fat_g'], testKey: 'food_${index}_fat_g'),
+        source = item['source'] is String ? item['source'] as String : 'estimate',
+        portionLabel = item['portion_label'] is String && (item['portion_label'] as String).trim().isNotEmpty
+            ? (item['portion_label'] as String).trim()
+            : null,
+        nutrientsPer100g = _per100g(item['nutrients_per_100g']);
+
+  static Map<String, double>? _per100g(dynamic value) {
+    if (value is! Map<String, dynamic>) return null;
+    final Map<String, double> parsed = <String, double>{};
+    for (final String key in <String>['energy_kcal', 'protein_g', 'carbohydrate_g', 'fat_g']) {
+      final dynamic raw = value[key];
+      if (raw is num && raw.isFinite && raw >= 0) {
+        parsed[key] = raw.toDouble();
+      }
+    }
+    return parsed.containsKey('energy_kcal') ? parsed : null;
+  }
+
+  final _Field name;
+  final _Field grams;
+  final _Field kcal;
+  final _Field protein;
+  final _Field carbs;
+  final _Field fat;
+  final String source;
+  final String? portionLabel;
+  final Map<String, double>? nutrientsPer100g;
+
+  bool get isMayosData => source == 'library' || source == 'personal';
+
+  List<_Field> get allFields => <_Field>[name, grams, kcal, protein, carbs, fat];
+  List<_Field> get macroFields => <_Field>[protein, carbs, fat];
+}
+
 class _ExerciseRow {
   _ExerciseRow(Map<String, dynamic> exercise, int index)
       : readName = exercise['read_name']?.toString() ?? '',
@@ -106,7 +148,7 @@ class _ChatPhotoProposalCardState extends ConsumerState<ChatPhotoProposalCard> {
   String? _error;
   late String _mealLabel;
   late String _machine;
-  final List<List<_Field>> _foods = <List<_Field>>[];
+  final List<_FoodRow> _foods = <_FoodRow>[];
   final List<_ExerciseRow> _exercises = <_ExerciseRow>[];
   final Map<String, _Field> _fields = <String, _Field>{};
 
@@ -124,12 +166,9 @@ class _ChatPhotoProposalCardState extends ConsumerState<ChatPhotoProposalCard> {
     switch (_kind) {
       case 'food':
         for (final dynamic item in (p['items'] as List<dynamic>? ?? <dynamic>[])) {
-          if (item is! Map<String, dynamic>) continue;
-          final int row = _foods.length;
-          _foods.add(<_Field>[
-            for (final String key in <String>['name', 'energy_kcal', 'protein_g', 'carbohydrate_g', 'fat_g'])
-              _Field(key, item[key], testKey: 'food_${row}_$key'),
-          ]);
+          if (item is Map<String, dynamic>) {
+            _foods.add(_FoodRow(item, _foods.length));
+          }
         }
       case 'sets':
         for (final dynamic exercise in (p['exercises'] as List<dynamic>? ?? <dynamic>[])) {
@@ -157,8 +196,8 @@ class _ChatPhotoProposalCardState extends ConsumerState<ChatPhotoProposalCard> {
 
   @override
   void dispose() {
-    for (final List<_Field> row in _foods) {
-      for (final _Field field in row) {
+    for (final _FoodRow row in _foods) {
+      for (final _Field field in row.allFields) {
         field.controller.dispose();
       }
     }
@@ -186,6 +225,7 @@ class _ChatPhotoProposalCardState extends ConsumerState<ChatPhotoProposalCard> {
 
   String _label(String key) => switch (key) {
         'name' => _ar ? 'الأكلة' : 'Food',
+        'grams' => _ar ? 'جرام' : 'Grams',
         'energy_kcal' => 'kcal',
         'protein_g' => _ar ? 'بروتين g' : 'Protein g',
         'carbohydrate_g' => _ar ? 'كارب g' : 'Carbs g',
@@ -226,12 +266,19 @@ class _ChatPhotoProposalCardState extends ConsumerState<ChatPhotoProposalCard> {
         _ => _ar ? 'تاني' : 'Other',
       };
 
-  Widget _cell(_Field field, {bool text = false, double width = 84}) => SizedBox(
+  Widget _cell(
+    _Field field, {
+    bool text = false,
+    double width = 84,
+    ValueChanged<String>? onChanged,
+  }) =>
+      SizedBox(
         width: width,
         child: TextField(
           key: Key('photo_proposal_${field.testKey}'),
           controller: field.controller,
           enabled: !_busy && widget.outcome == null,
+          onChanged: onChanged,
           keyboardType: text
               ? TextInputType.text
               : const TextInputType.numberWithOptions(decimal: true),
@@ -241,6 +288,36 @@ class _ChatPhotoProposalCardState extends ConsumerState<ChatPhotoProposalCard> {
           decoration: InputDecoration(labelText: _label(field.key), isDense: true),
         ),
       );
+
+  void _onGramsChanged(_FoodRow row) {
+    final Map<String, double>? per100 = row.nutrientsPer100g;
+    if (per100 == null) return;
+    final double? grams = row.grams.number;
+    if (grams == null || grams <= 0 || grams > 5000) return;
+    void scale(_Field field, String key) {
+      final double? base = per100[key];
+      if (base == null) return;
+      final double value = double.parse((base * grams / 100.0).toStringAsFixed(2));
+      field.controller.text = _Field._format(value);
+    }
+
+    scale(row.kcal, 'energy_kcal');
+    scale(row.protein, 'protein_g');
+    scale(row.carbs, 'carbohydrate_g');
+    scale(row.fat, 'fat_g');
+  }
+
+  String _foodSourceCaption(_FoodRow row) {
+    final String base = switch (row.source) {
+      'library' => _ar ? 'مكتبة أطعمة MAYOS' : 'MAYOS Food library',
+      'personal' => _ar ? 'طعام خاص' : 'Personal food',
+      _ => _ar ? 'تقدير' : 'Estimate',
+    };
+    if (row.portionLabel == null) return base;
+    return _ar
+        ? '$base · الحصة المعتادة: ${row.portionLabel}'
+        : '$base · Usual portion: ${row.portionLabel}';
+  }
 
   // ---------------------------------------------------------------------------
   // Saving
@@ -278,13 +355,17 @@ class _ChatPhotoProposalCardState extends ConsumerState<ChatPhotoProposalCard> {
 
   Future<String?> _saveFood() async {
     final List<Map<String, dynamic>> items = <Map<String, dynamic>>[];
-    for (final List<_Field> row in _foods) {
-      final String name = row[0].text;
-      final double? kcal = row[1].number;
-      if (name.isEmpty && row.skip(1).every((_Field field) => field.text.isEmpty)) continue;
+    for (final _FoodRow row in _foods) {
+      final String name = row.name.text;
+      final double? kcal = row.kcal.number;
+      if (row.allFields.every((_Field field) => field.text.isEmpty)) continue;
+      if (row.grams.text.isNotEmpty) {
+        final double? grams = row.grams.number;
+        if (grams == null || grams <= 0 || grams > 5000) return _invalid();
+      }
       if (name.isEmpty || kcal == null || kcal < 0) return _invalid();
       final Map<String, dynamic> item = <String, dynamic>{'name': name, 'energy_kcal': kcal};
-      for (final _Field macro in row.skip(2)) {
+      for (final _Field macro in row.macroFields) {
         if (macro.text.isEmpty) continue;
         final double? grams = macro.number;
         if (grams == null || grams < 0) return _invalid();
@@ -418,6 +499,7 @@ class _ChatPhotoProposalCardState extends ConsumerState<ChatPhotoProposalCard> {
     final bool open = !_busy && widget.outcome == null;
     switch (_kind) {
       case 'food':
+        final bool hasEstimate = _foods.any((_FoodRow row) => !row.isMayosData);
         return <Widget>[
           Wrap(spacing: MayosSpacing.xs, children: <Widget>[
             for (final String label in _mealLabels)
@@ -428,19 +510,39 @@ class _ChatPhotoProposalCardState extends ConsumerState<ChatPhotoProposalCard> {
                 onSelected: open ? (_) => setState(() => _mealLabel = label) : null,
               ),
           ]),
-          for (final List<_Field> row in _foods)
+          for (int i = 0; i < _foods.length; i++) ...<Widget>[
             Padding(
               padding: const EdgeInsets.only(top: MayosSpacing.xs),
+              child: Text(
+                _foodSourceCaption(_foods[i]),
+                key: Key('photo_proposal_food_${i}_source'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: MayosSpacing.xxs),
               child: Wrap(spacing: MayosSpacing.xs, runSpacing: MayosSpacing.xs, children: <Widget>[
-                _cell(row[0], text: true, width: 180),
-                for (final _Field field in row.skip(1)) _cell(field, width: 72),
+                _cell(_foods[i].name, text: true, width: 180),
+                _cell(_foods[i].grams, width: 72, onChanged: (_) => _onGramsChanged(_foods[i])),
+                _cell(_foods[i].kcal, width: 72),
+                _cell(_foods[i].protein, width: 72),
+                _cell(_foods[i].carbs, width: 72),
+                _cell(_foods[i].fat, width: 72),
               ]),
             ),
+          ],
           Padding(
             padding: const EdgeInsets.only(top: MayosSpacing.xs),
-            child: Text(_ar
-                ? 'دي تقديرات من الصورة؛ عدّلها لو محتاجة.'
-                : 'These are estimates from the photo; edit them if needed.'),
+            child: Text(
+              hasEstimate
+                  ? (_ar
+                      ? 'القيم التقديرية موضحة أعلاه؛ عدّلها إذا لزم.'
+                      : 'Estimated values are marked above; edit them if needed.')
+                  : (_ar
+                      ? 'القيم من بيانات MAYOS؛ عدّل الجرامات أو القيم إذا لزم.'
+                      : 'Values are from MAYOS data; edit grams or values if needed.'),
+              key: const Key('photo_proposal_food_note'),
+            ),
           ),
         ];
       case 'sets':

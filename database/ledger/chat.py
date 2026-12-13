@@ -13,6 +13,7 @@ from database.ledger.assistant_feedback import (
 )
 
 from agent.chat_markers import is_session_pointer_text
+from agent.reply_actions import sanitize_reply_actions
 
 MAX_PLAYER_FACTS = 50
 MAX_PLAYER_FACT_CHARS = 200
@@ -146,7 +147,7 @@ class LedgerChatMixin:
 
     def set_pending_goal_weak_point_suggestion(
         self, muscles: list[str], kind: str, offer_text: str
-    ) -> None:
+    ) -> str:
         now = datetime.now(UTC).isoformat()
         offer_id = str(uuid.uuid4())
         self.conn.execute(
@@ -158,24 +159,27 @@ class LedgerChatMixin:
             (json.dumps(muscles), offer_id, kind, offer_text, now),
         )
         self._commit_ledger()
+        return offer_id
 
-    def set_pending_swap_question(self, question: dict[str, Any], question_text: str) -> None:
+    def set_pending_swap_question(self, question: dict[str, Any], question_text: str) -> str:
         """Chat asked which exercise a swap means (#858). One pending question
         at a time: any newer chat question replaces it."""
+        offer_id = str(uuid.uuid4())
         self.conn.execute(
             "INSERT INTO assistant_goal_weak_point_pending "
             "(id, muscles_json, offer_id, kind, offer_text, created_at) VALUES (1, ?, ?, 'swap_question', ?, ?) "
             "ON CONFLICT(id) DO UPDATE SET muscles_json = excluded.muscles_json, "
             "offer_id = excluded.offer_id, kind = excluded.kind, offer_text = excluded.offer_text, "
             "created_at = excluded.created_at",
-            (json.dumps(question, ensure_ascii=False), str(uuid.uuid4()), question_text,
+            (json.dumps(question, ensure_ascii=False), offer_id, question_text,
              datetime.now(UTC).isoformat()),
         )
         self._commit_ledger()
+        return offer_id
 
     def get_pending_swap_question(self) -> dict[str, Any] | None:
         row = self.conn.execute(
-            "SELECT muscles_json, offer_text, created_at FROM assistant_goal_weak_point_pending "
+            "SELECT muscles_json, offer_id, offer_text, created_at FROM assistant_goal_weak_point_pending "
             "WHERE id = 1 AND kind = 'swap_question'"
         ).fetchone()
         if row is None:
@@ -189,7 +193,7 @@ class LedgerChatMixin:
         if (datetime.now(UTC) - created).total_seconds() > 1800 or not isinstance(question, dict):
             self.clear_pending_swap_question()
             return None
-        return {**question, "question_text": row["offer_text"]}
+        return {**question, "offer_id": row["offer_id"], "question_text": row["offer_text"]}
 
     def clear_pending_swap_question(self) -> None:
         self.conn.execute(
@@ -197,23 +201,32 @@ class LedgerChatMixin:
         )
         self._commit_ledger()
 
-    def _set_pending_rebuild(self, kind: str, rebuild: dict[str, Any], offer_text: str) -> None:
+    def _set_pending_rebuild(
+        self,
+        kind: str,
+        rebuild: dict[str, Any],
+        offer_text: str,
+        *,
+        offer_id: str | None = None,
+    ) -> str:
         """Chat showed a rebuild and waits for yes or no (#867, #861).
         One pending question at a time: any newer chat question replaces it."""
+        resolved_id = str(offer_id or "").strip() or str(uuid.uuid4())
         self.conn.execute(
             "INSERT INTO assistant_goal_weak_point_pending "
             "(id, muscles_json, offer_id, kind, offer_text, created_at) VALUES (1, ?, ?, ?, ?, ?) "
             "ON CONFLICT(id) DO UPDATE SET muscles_json = excluded.muscles_json, "
             "offer_id = excluded.offer_id, kind = excluded.kind, offer_text = excluded.offer_text, "
             "created_at = excluded.created_at",
-            (json.dumps(rebuild, ensure_ascii=False), str(uuid.uuid4()), kind, offer_text,
+            (json.dumps(rebuild, ensure_ascii=False), resolved_id, kind, offer_text,
              datetime.now(UTC).isoformat()),
         )
         self._commit_ledger()
+        return resolved_id
 
     def _get_pending_rebuild(self, kind: str) -> dict[str, Any] | None:
         row = self.conn.execute(
-            "SELECT muscles_json, offer_text, created_at FROM assistant_goal_weak_point_pending "
+            "SELECT muscles_json, offer_id, offer_text, created_at FROM assistant_goal_weak_point_pending "
             "WHERE id = 1 AND kind = ?",
             (kind,),
         ).fetchone()
@@ -228,7 +241,7 @@ class LedgerChatMixin:
         if (datetime.now(UTC) - created).total_seconds() > 1800 or not isinstance(rebuild, dict):
             self._clear_pending_rebuild(kind)
             return None
-        return {**rebuild, "offer_text": row["offer_text"]}
+        return {**rebuild, "offer_id": row["offer_id"], "offer_text": row["offer_text"]}
 
     def _clear_pending_rebuild(self, kind: str) -> None:
         self.conn.execute(
@@ -236,8 +249,8 @@ class LedgerChatMixin:
         )
         self._commit_ledger()
 
-    def set_pending_program_rebuild(self, rebuild: dict[str, Any], offer_text: str) -> None:
-        self._set_pending_rebuild("program_rebuild", rebuild, offer_text)
+    def set_pending_program_rebuild(self, rebuild: dict[str, Any], offer_text: str) -> str:
+        return self._set_pending_rebuild("program_rebuild", rebuild, offer_text)
 
     def get_pending_program_rebuild(self) -> dict[str, Any] | None:
         return self._get_pending_rebuild("program_rebuild")
@@ -262,9 +275,9 @@ class LedgerChatMixin:
     def clear_pending_program_rebuild(self) -> None:
         self._clear_pending_rebuild("program_rebuild")
 
-    def set_pending_nutrition_rebuild(self, rebuild: dict[str, Any], offer_text: str) -> None:
+    def set_pending_nutrition_rebuild(self, rebuild: dict[str, Any], offer_text: str) -> str:
         """Chat showed a Nutrition plan rebuild and waits for yes or no (#861)."""
-        self._set_pending_rebuild("nutrition_rebuild", rebuild, offer_text)
+        return self._set_pending_rebuild("nutrition_rebuild", rebuild, offer_text)
 
     def get_pending_nutrition_rebuild(self) -> dict[str, Any] | None:
         return self._get_pending_rebuild("nutrition_rebuild")
@@ -272,9 +285,9 @@ class LedgerChatMixin:
     def clear_pending_nutrition_rebuild(self) -> None:
         self._clear_pending_rebuild("nutrition_rebuild")
 
-    def set_pending_nutrition_budget(self, budget: dict[str, Any], offer_text: str) -> None:
+    def set_pending_nutrition_budget(self, budget: dict[str, Any], offer_text: str) -> str:
         """Chat showed the cheaper-plan offer and waits for yes or no (#978)."""
-        self._set_pending_rebuild("nutrition_budget", budget, offer_text)
+        return self._set_pending_rebuild("nutrition_budget", budget, offer_text)
 
     def get_pending_nutrition_budget(self) -> dict[str, Any] | None:
         return self._get_pending_rebuild("nutrition_budget")
@@ -282,9 +295,11 @@ class LedgerChatMixin:
     def clear_pending_nutrition_budget(self) -> None:
         self._clear_pending_rebuild("nutrition_budget")
 
-    def set_pending_chat_change(self, change: dict[str, Any], offer_text: str) -> None:
+    def set_pending_chat_change(self, change: dict[str, Any], offer_text: str) -> str:
         """Chat offered a Program change and waits for a one-word yes or no (#933)."""
-        self._set_pending_rebuild("chat_change", change, offer_text)
+        return self._set_pending_rebuild(
+            "chat_change", change, offer_text, offer_id=change.get("offer_id")
+        )
 
     def get_pending_chat_change(self) -> dict[str, Any] | None:
         return self._get_pending_rebuild("chat_change")
@@ -578,14 +593,20 @@ class LedgerChatMixin:
         *,
         feedback_metadata: dict[str, Any] | None = None,
         photo_count: int = 0,
+        actions: list[dict[str, Any]] | None = None,
     ) -> str:
         msg_id = str(uuid.uuid4())
         created_at = datetime.now(UTC).isoformat()
+        actions_json = (
+            json.dumps(sanitize_reply_actions(actions), ensure_ascii=False)
+            if role == "assistant" and actions is not None
+            else None
+        )
         with self.ledger_transaction():
             self.conn.execute(
                 "INSERT INTO chat_history "
                 "(id, role, content, created_at, reply_language, assistant_route, assistant_model, "
-                "assistant_prompt_version, photo_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "assistant_prompt_version, photo_count, actions_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     msg_id, role, content, created_at,
                     (feedback_metadata or {}).get("language"),
@@ -593,6 +614,7 @@ class LedgerChatMixin:
                     (feedback_metadata or {}).get("model"),
                     (feedback_metadata or {}).get("prompt_version"),
                     max(int(photo_count or 0), 0),
+                    actions_json,
                 ),
             )
             search_text = _chat_search_text(role, content)
@@ -609,13 +631,13 @@ class LedgerChatMixin:
         if limit:
             cursor.execute(
                 "SELECT id, role, content, created_at, reply_language, assistant_route, assistant_model, "
-                "assistant_prompt_version, photo_count FROM chat_history ORDER BY created_at DESC LIMIT ?",
+                "assistant_prompt_version, photo_count, actions_json FROM chat_history ORDER BY created_at DESC LIMIT ?",
                 (limit,),
             )
             return [dict(r) for r in reversed(cursor.fetchall())]
         cursor.execute(
             "SELECT id, role, content, created_at, reply_language, assistant_route, assistant_model, "
-            "assistant_prompt_version, photo_count FROM chat_history ORDER BY created_at ASC"
+            "assistant_prompt_version, photo_count, actions_json FROM chat_history ORDER BY created_at ASC"
         )
         return [dict(r) for r in cursor.fetchall()]
 

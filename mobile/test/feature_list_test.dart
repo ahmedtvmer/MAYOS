@@ -181,6 +181,53 @@ void main() {
     expect(entry.audience, 'lifter');
   });
 
+  test('Log food from chat is bilingual at release 16', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'chat_food_log',
+    );
+    expect(entry.release, 16);
+    expect(currentFeatureRelease, greaterThanOrEqualTo(16));
+    expect(entry.titleEn, 'Log food from chat');
+    expect(entry.titleAr, isNotEmpty);
+    expect(entry.sentenceEn, contains('Food log'));
+    expect(entry.sentenceEn, contains('Food library'));
+    expect(entry.sentenceAr, contains('سجل الطعام'));
+    expect(entry.sentenceAr, contains('مكتبة الأطعمة'));
+    expect(entry.target, 'whats_new_edit_program_chat');
+    expect(entry.location, const TourRouteLocation(chatPath));
+    expect(entry.audience, 'lifter');
+  });
+
+  test('Chat answer buttons entry is bilingual in release 16', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'chat_answer_buttons',
+    );
+    expect(entry.release, 16);
+    expect(currentFeatureRelease, greaterThanOrEqualTo(16));
+    expect(entry.titleEn, isNotEmpty);
+    expect(entry.titleAr, isNotEmpty);
+    expect(entry.sentenceEn, isNotEmpty);
+    expect(entry.sentenceAr, isNotEmpty);
+    expect(entry.target, 'whats_new_edit_program_chat');
+    expect(entry.location, const TourRouteLocation(chatPath));
+    expect(entry.audience, 'lifter');
+  });
+
+  test('assistant hype and Egyptian gym wording is discoverable in release 16', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'assistant_hype',
+    );
+    expect(entry.release, 16);
+    expect(currentFeatureRelease, greaterThanOrEqualTo(16));
+    expect(entry.titleEn, isNotEmpty);
+    expect(entry.sentenceEn, isNotEmpty);
+    expect(entry.titleAr, isNotEmpty);
+    expect(entry.sentenceAr, isNotEmpty);
+    expect(entry.target, 'whats_new_edit_program_chat');
+    expect(entry.location, const TourRouteLocation(chatPath));
+    expect(entry.audience, 'lifter');
+  });
+
   test('Feature list copy, targets, and Tour stop ids are valid', () {
     final Set<String> targetIds = _registeredTargetIds();
     final Set<String> ids = featureList.map((FeatureEntry entry) => entry.id).toSet();

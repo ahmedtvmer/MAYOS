@@ -450,6 +450,14 @@ def choose_clearance_candidate(candidates: list[dict[str, Any]], reply: str) -> 
         if 0 <= index < len(candidates):
             return candidates[index]
     normalized = _normalize_exercise_name(reply)
+    exact = [
+        item
+        for item in candidates
+        if (name := _normalize_exercise_name(str(item.get("name", ""))))
+        and name == normalized
+    ]
+    if len(exact) == 1:
+        return exact[0]
     hits = [
         item
         for item in candidates

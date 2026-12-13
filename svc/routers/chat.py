@@ -20,6 +20,7 @@ from langchain_core.messages import HumanMessage
 
 from agent.assistant_graph import stream_assistant_turn
 from agent.prompts import DEFAULT_ASSISTANT_STYLE
+from agent.reply_actions import sanitize_reply_actions
 from core.reply_language import resolve_reply_language
 from service import analytics, image_safety, programs as programs_service
 from service import chat as chat_service
@@ -393,6 +394,11 @@ def _run_turn(
                             if disconnected.is_set():
                                 break
                 reply = state.get("response_content")
+                reply_actions = (
+                    []
+                    if refuse_images
+                    else sanitize_reply_actions(state.get("reply_actions"))
+                )
                 if state.get("off_topic") or refuse_images:
                     # Off-topic, paused and refused-photo turns never use the
                     # allowance (#950, #901).
@@ -430,7 +436,7 @@ def _run_turn(
                     except Exception:
                         metadata = None
                     feedback_message_id = chat_service.persist_assistant_message(
-                        ledger, reply, metadata=metadata
+                        ledger, reply, metadata=metadata, actions=reply_actions
                     )
                     try:
                         redact_terms = report_context_redact_terms(db, account_id, ledger)
@@ -475,6 +481,9 @@ def _run_turn(
             # Confirm-before-save cards from this turn's photos (#901 §3); the
             # app saves their values only when the Player confirms.
             done_payload["photo_proposals"] = state["photo_proposals"]
+        if reply_actions:
+            # Structured code-made reply actions (#1013); never emitted by the model.
+            done_payload["actions"] = reply_actions
         # Feedback context rides the done frame so the client can vote or report
         # without another round trip. A signing failure never breaks the turn.
         context = (

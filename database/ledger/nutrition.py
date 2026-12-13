@@ -77,6 +77,27 @@ class LedgerNutritionMixin:
         )
         self._commit_ledger()
 
+    def food_names_by_ids(self, food_ids):
+        """Catalog English/Arabic names by Food id, for service-layer lookups (#1012).
+
+        Empty for an unseeded catalog (no foods table yet), not an error;
+        unknown ids are simply absent from the result.
+        """
+        ids = [str(food_id) for food_id in food_ids]
+        if not ids or not self.conn.execute(
+            "SELECT 1 FROM catalog.sqlite_master WHERE type='table' AND name='foods'"
+        ).fetchone():
+            return {}
+        placeholders = ",".join("?" for _ in ids)
+        rows = self.conn.execute(
+            f"SELECT id, name, arabic_name FROM catalog.foods WHERE id IN ({placeholders})",
+            ids,
+        ).fetchall()
+        return {
+            str(row[0]): {"name": str(row[1]), "arabic_name": str(row[2]) if row[2] else None}
+            for row in rows
+        }
+
     def get_nutrition_meal_generation_cache(self, key: NutritionMealGenerationCacheKey):
         row = self.conn.execute(
             "SELECT payload_json FROM nutrition_meal_generation_cache "

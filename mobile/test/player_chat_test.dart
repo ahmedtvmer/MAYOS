@@ -712,35 +712,78 @@ void main() {
 
   testWidgets('movement restriction offer has explicit confirmation actions',
       (tester) async {
+    const String offerId = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
     final FakeMayosApi fake = _fakePlayer('alice')
       ..chatReplyChunks = <String>[
         'Should I keep these out of your program? Knee flexion, Hip adduction. Reply yes or no.',
+      ]
+      ..chatActions = <Map<String, dynamic>>[
+        <String, dynamic>{
+          'kind': 'reply',
+          'label_en': 'Yes, keep them out',
+          'label_ar': 'نعم، استبعدها',
+          'answer': 'yes $offerId',
+          'offer_id': offerId,
+          'offer_kind': 'movement_restriction',
+          'style': 'primary',
+        },
+        <String, dynamic>{
+          'kind': 'reply',
+          'label_en': 'No',
+          'label_ar': 'لا',
+          'answer': 'no $offerId',
+          'offer_id': offerId,
+          'offer_kind': 'movement_restriction',
+          'style': 'secondary',
+        },
       ];
     await _pumpChat(tester, fake, store: InMemoryChatCacheStore(), scopeKey: UniqueKey());
     await _acceptDisclosure(tester);
     await tester.enterText(find.byKey(const Key('chat_composer')), 'I tore my ACL');
     await tester.tap(find.byKey(const Key('chat_send')));
-    await _pumpUntilFound(tester, find.byKey(const Key('chat_confirm_movement_restrictions')));
-    expect(find.byKey(const Key('chat_decline_movement_restrictions')), findsOneWidget);
+    await _pumpUntilFound(tester, find.byKey(const Key('chat_action_${offerId}_0')));
+    expect(find.byKey(const Key('chat_action_${offerId}_1')), findsOneWidget);
     expect(find.text('Yes, keep them out'), findsOneWidget);
   });
 
-  testWidgets('Player fact offer sends yes with its offer id (#899)',
+  testWidgets('Player fact offer sends yes with its offer id (#899, #1013)',
       (tester) async {
     const String offerId = '0b5a6c1e-2f3d-4e5f-8a9b-0c1d2e3f4a5b';
     final FakeMayosApi fake = _fakePlayer('alice')
       ..chatReplyChunks = <String>[
-        'Train before your shift.\n\nShould I remember this about you? “Works night shifts”. Reply yes or no.\n<!--fact-offer:$offerId-->',
+        'Train before your shift.\n\nShould I remember this about you? “Works night shifts”. Reply yes or no.',
+      ]
+      ..chatActions = <Map<String, dynamic>>[
+        <String, dynamic>{
+          'kind': 'reply',
+          'label_en': 'Yes, remember it',
+          'label_ar': 'أيوه، افتكرها',
+          'answer': 'yes $offerId',
+          'offer_id': offerId,
+          'offer_kind': 'player_fact',
+          'style': 'primary',
+        },
+        <String, dynamic>{
+          'kind': 'reply',
+          'label_en': 'No',
+          'label_ar': 'لأ',
+          'answer': 'no $offerId',
+          'offer_id': offerId,
+          'offer_kind': 'player_fact',
+          'style': 'secondary',
+        },
       ];
     await _pumpChat(tester, fake, store: InMemoryChatCacheStore(), scopeKey: UniqueKey());
     await _acceptDisclosure(tester);
     await tester.enterText(find.byKey(const Key('chat_composer')), 'I work night shifts');
     await tester.tap(find.byKey(const Key('chat_send')));
-    await _pumpUntilFound(tester, find.byKey(const Key('chat_confirm_player_fact')));
-    expect(find.byKey(const Key('chat_decline_player_fact')), findsOneWidget);
+    await _pumpUntilFound(tester, find.byKey(const Key('chat_action_${offerId}_0')));
+    expect(find.byKey(const Key('chat_action_${offerId}_1')), findsOneWidget);
     expect(find.text('Yes, remember it'), findsOneWidget);
-    fake.chatReplyChunks = <String>['Saved: “Works night shifts”. You can edit or delete it in Settings.'];
-    await tester.tap(find.byKey(const Key('chat_confirm_player_fact')));
+    fake
+      ..chatReplyChunks = <String>['Saved: “Works night shifts”. You can edit or delete it in Settings.']
+      ..chatActions = <Map<String, dynamic>>[];
+    await tester.tap(find.byKey(const Key('chat_action_${offerId}_0')));
     await _pumpUntilFound(tester, find.textContaining('You can edit or delete it in Settings.'));
     expect(
       fake.chatHistory.any((Map<String, dynamic> row) => row['content'] == 'yes $offerId'),
@@ -748,23 +791,45 @@ void main() {
     );
   });
 
-  testWidgets('Program change offer answers with one tap and closes after it (#933)',
+  testWidgets('Program change offer answers with one tap and closes after it (#933, #1013)',
       (tester) async {
     const String offerId = '1c6b7d2f-3a4e-4f60-9b0c-1d2e3f4a5b6c';
     final FakeMayosApi fake = _fakePlayer('alice')
       ..chatReplyChunks = <String>[
-        "Got it. I'll swap Kneeling Crunch for Plank in your program. Shall I do it?\n<!--change-offer:$offerId-->",
+        "Got it. I'll swap Kneeling Crunch for Plank in your program. Shall I do it?",
+      ]
+      ..chatActions = <Map<String, dynamic>>[
+        <String, dynamic>{
+          'kind': 'reply',
+          'label_en': 'Yes, do it',
+          'label_ar': 'آه، نفّذ',
+          'answer': 'yes $offerId',
+          'offer_id': offerId,
+          'offer_kind': 'chat_change',
+          'style': 'primary',
+        },
+        <String, dynamic>{
+          'kind': 'reply',
+          'label_en': 'No',
+          'label_ar': 'لأ',
+          'answer': 'no $offerId',
+          'offer_id': offerId,
+          'offer_kind': 'chat_change',
+          'style': 'secondary',
+        },
       ];
     await _pumpChat(tester, fake, store: InMemoryChatCacheStore(), scopeKey: UniqueKey());
     await _acceptDisclosure(tester);
     await tester.enterText(find.byKey(const Key('chat_composer')), 'any tips for my abs?');
     await tester.tap(find.byKey(const Key('chat_send')));
-    await _pumpUntilFound(tester, find.byKey(const Key('chat_confirm_change')));
+    await _pumpUntilFound(tester, find.byKey(const Key('chat_action_${offerId}_0')));
     expect(find.text('Yes, do it'), findsOneWidget);
-    expect(find.byKey(const Key('chat_decline_change')), findsOneWidget);
+    expect(find.byKey(const Key('chat_action_${offerId}_1')), findsOneWidget);
 
-    fake.chatReplyChunks = <String>['Swapped Kneeling Crunch for Plank on Leg Day.'];
-    await tester.tap(find.byKey(const Key('chat_confirm_change')));
+    fake
+      ..chatReplyChunks = <String>['Swapped Kneeling Crunch for Plank on Leg Day.']
+      ..chatActions = <Map<String, dynamic>>[];
+    await tester.tap(find.byKey(const Key('chat_action_${offerId}_0')));
     await _pumpUntilFound(tester, find.textContaining('Swapped Kneeling Crunch for Plank'));
 
     expect(
@@ -773,7 +838,7 @@ void main() {
     );
     // The offer is no longer the latest message, so its buttons are off.
     final FilledButton yes =
-        tester.widget<FilledButton>(find.byKey(const Key('chat_confirm_change')));
+        tester.widget<FilledButton>(find.byKey(const Key('chat_action_${offerId}_0')));
     expect(yes.onPressed, isNull);
   });
 

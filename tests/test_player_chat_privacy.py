@@ -974,6 +974,8 @@ def test_tool_bound_chat_fetches_profile_and_program_only_after_parallel_calls(
         "get_assistant_preferences",
         "propose_player_fact",
         "search_chat_history",
+        "get_food_price",
+        "propose_food_log",
     ]
     first_payload = "\n".join(
         str(getattr(message, "content", message)) for message in model.calls[0]["messages"]
@@ -1295,6 +1297,8 @@ def test_turn_without_tool_call_sends_no_profile_telemetry_or_program_data(api, 
         "get_assistant_preferences",
         "propose_player_fact",
         "search_chat_history",
+        "get_food_price",
+        "propose_food_log",
     )
     # Without a tool call only the Player card's facts reach the model (ADR 123): the goal,
     # but not body weight or the program name, which a Coach can write.
@@ -1865,13 +1869,13 @@ def test_tool_result_keeps_followup_payload_under_the_prompt_ceiling(api, monkey
         # #524 trims the first four replies to 600 chars. The five recent
         # replies keep the whole initial prompt (~30.8 KB with the ~9.8 KB
         # system prompt) under the payload ceiling with ~1.5 KB of headroom
-        # for prompt growth (re-tuned for #1000; measured on the server),
-        # while the ~2.7 KB Limitations result still overflows the follow-up
+        # for prompt growth (re-tuned for #1000, then for the #1010-#1019 batch),
+        # while the ~4.5 KB Limitations result still overflows the follow-up
         # budget by ~1.2 KB and is truncated by cap_tool_results_for_prompt.
         for _ in range(5):
-            ledger.add_chat_message("assistant", "Earlier answer. " + "x" * 3_700)
+            ledger.add_chat_message("assistant", "Earlier answer. " + "x" * 2_800)
         ledger.upsert_player_profile(
-            {"injuries_or_limitations": "PLAYER_LIMITATION " + "knee pain " * 260}
+            {"injuries_or_limitations": "PLAYER_LIMITATION " + "knee pain " * 450}
         )
     model = ScriptedChatModel(
         [
