@@ -265,7 +265,7 @@ def assemble(flutter_build: Path, landing: Path, output: Path) -> None:
         "apiBaseUrl": os.environ.get("MAYOS_API_BASE_URL", "https://api.mayos.online"),
         "posthogKey": os.environ.get("POSTHOG_CLIENT_KEY", ""),
         "businessEmail": "founders@mayos.online",
-        "instagramHandle": "mayosapp",
+        "instagramHandle": "mayos.app",
         "tiktokHandle": "mayosapp",
     }
     # Substitute build-time values in every landing HTML document, so each
