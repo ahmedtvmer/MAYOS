@@ -98,7 +98,7 @@ def test_loose_hit_on_unreviewed_food_uses_the_estimate(api):
 
     proposal = photo_proposals.normalize_food(
         photo_proposals.ProposeFoodLogArgs(items=[
-            {"name": "toaster", "grams": 30, "calories": 80, "protein_g": 3, "carbs_g": 15, "fat_g": 1},
+            {"name": "pastries", "grams": 30, "calories": 80, "protein_g": 3, "carbs_g": 15, "fat_g": 1},
         ]),
         store=db,
     )
@@ -366,6 +366,8 @@ def test_typed_yes_without_a_recent_card_save_goes_to_the_model(api):
             ledger.insert_food_log_entry({
                 **_saved_entry("Koshari", 500.0, datetime.now(UTC).isoformat()),
                 "id": "library-koshari", "kind": "library_food", "food_id": "mayos:koshari",
+                "grams": 500.0, "unit": "grams", "quantity": 500.0,
+                "nutrients_per_100g": {"energy_kcal": 100.0},
             })
         assert photo_proposals.just_saved_food_reply(ledger, "yes", "en") is None
 
