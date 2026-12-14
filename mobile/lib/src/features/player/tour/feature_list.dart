@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'notification_language',
+    titleEn: 'Notifications in Egyptian Arabic',
+    sentenceEn:
+        'Reminders and updates now speak Egyptian Arabic; switch them to English in Settings under Notification language, whatever language the app uses.',
+    titleAr: 'الإشعارات بالمصري',
+    sentenceAr:
+        'التذكيرات والأخبار بقت بالمصري، ولو عايزها إنجليزي غيّرها من الإعدادات في لغة الإشعارات، مهما كانت لغة التطبيق.',
+    target: 'push_notifications',
+    location: TourRouteLocation(settingsPath),
+    release: 16,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'chat_food_log',
     titleEn: 'Log food from chat',
     sentenceEn:

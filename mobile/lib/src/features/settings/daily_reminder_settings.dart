@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
-/// Water and supplement reminder settings, shared by the web and Android
-/// reminder cards (#975). Saving goes through the card's own preference save.
+/// Notification language, water and supplement reminder settings, shared by
+/// the web and Android reminder cards (#975, #1052). Saving goes through the
+/// card's own preference save.
 class DailyReminderSettings extends StatelessWidget {
   const DailyReminderSettings({
     super.key,
@@ -30,10 +31,43 @@ class DailyReminderSettings extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final int water = (prefs['water_interval_minutes'] as num?)?.toInt() ?? 0;
+    // Notifications speak Egyptian Arabic unless the Player picks English,
+    // whatever the app's language (#1052).
+    final String language =
+        prefs['notification_language'] == 'en' ? 'en' : 'ar';
     return Column(
       key: const Key('daily_reminder_settings'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
+        ListTile(
+          key: const Key('notification_language'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(_copy('Notification language', 'لغة الإشعارات')),
+          subtitle: Text(_copy(
+            'Separate from the app language',
+            'منفصلة عن لغة التطبيق',
+          )),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Wrap(
+            spacing: 8,
+            children: <Widget>[
+              for (final (String code, String label) in <(String, String)>[
+                ('ar', 'العربي'),
+                ('en', 'English'),
+              ])
+                ChoiceChip(
+                  key: Key('notification_language_$code'),
+                  label: Text(label),
+                  selected: language == code,
+                  onSelected: busy || language == code
+                      ? null
+                      : (_) => onSave('notification_language', code),
+                ),
+            ],
+          ),
+        ),
         SwitchListTile(
           key: const Key('water_reminders_switch'),
           contentPadding: EdgeInsets.zero,
