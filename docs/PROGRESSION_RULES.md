@@ -1,6 +1,6 @@
 # Mayos: Biomechanical Progression Rules, Quantization & Auto-Regulation Reference
 
-This document formalizes the mathematical formulations, physiological heuristics, and algorithmic rules governing the Mayos auto-regulation engine (`agent/progression_engine.py`, `agent/plate_calculator.py`, and `agent/program_rules.py`).
+This document formalizes the mathematical formulations, physiological heuristics, and algorithmic rules governing the Mayos auto-regulation engine (`agent/progression_engine.py`, `core/warmup.py`, and `agent/program_rules.py`).
 
 ---
 

@@ -2,8 +2,8 @@
 
 <div align="center">
 
+[![Flutter](https://img.shields.io/badge/Flutter-Android_%26_Web-02569B?style=for-the-badge&logo=flutter&logoColor=white)](https://flutter.dev/)
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
-[![Docker](https://img.shields.io/badge/Docker-Containerized-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Service_Layer-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![LangGraph](https://img.shields.io/badge/LangGraph-1.2.11-000000?style=for-the-badge&logo=langchain&logoColor=white)](https://github.com/langchain-ai/langgraph)
 [![sqlite-vec](https://img.shields.io/badge/sqlite--vec-0.1.9-003B57?style=for-the-badge&logo=sqlite&logoColor=white)](https://github.com/asg017/sqlite-vec)
@@ -11,41 +11,49 @@
 
 </div>
 
-<!-- PROJECT LOGO -->
 <br />
 <div align="center">
-  <h1 align="center">⚡ MAYOS</h1>
+  <h1 align="center">MAYOS</h1>
   <p align="center">
-    <b>Training Ledger & Biomechanics Engine with Hosted Assistant Inference</b>
+    <b>AI-assisted strength training and coaching, in Arabic and English</b>
     <br />
-    <i>Deterministic auto-regulation, sub-millisecond triage routing, JWT-secured multi-tenant ledgers, and fractional volume attribution with hosted chat inference.</i>
+    <i>Flutter app for Android and the web, a FastAPI backend, and a LangGraph assistant that answers training questions without guessing at the numbers.</i>
     <br />
     <br />
-    <a href="#quickstart">Quickstart</a>
+    <a href="https://play.google.com/store/apps/details?id=com.mayos.mayos_mobile">Google Play</a>
+    ·
+    <a href="https://mayos.online">mayos.online</a>
     ·
     <a href="#system-architecture">Architecture</a>
     ·
-    <a href="#accounts--security">Accounts & Security</a>
-    ·
-    <a href="#technical-documentation">Documentation Index</a>
+    <a href="#quickstart">Run it locally</a>
   </p>
 </div>
 
+<p align="center">
+  <img src="web_landing/screen-home.webp" alt="Player home screen" width="22%" />
+  <img src="web_landing/screen-program.webp" alt="Training program" width="22%" />
+  <img src="web_landing/screen-logger.webp" alt="Workout logger" width="22%" />
+  <img src="web_landing/screen-coach.webp" alt="Coach view" width="22%" />
+</p>
+
 ---
 
-## Overview
+## What MAYOS is
 
-**Mayos** is a privacy-conscious workout ledger and biomechanics engine. Chat uses a hosted OpenAI-compatible model; embeddings for clinical checks and catalog search run locally.
+MAYOS is a live training and coaching product, built and run by one engineer. It is on [Google Play](https://play.google.com/store/apps/details?id=com.mayos.mayos_mobile), and iPhone users install the web app from [mayos.online](https://mayos.online).
 
-Commercial fitness trackers rely on rigid linear progressions and binary volume attribution that inflate synergistic muscle tracking. Conversely, naive AI agents route every prompt through an LLM, incurring multi-second inference bottlenecks just to classify basic user intents.
+* **Players** follow a Training program, log workouts (offline on Android, synced later), and get progression that adjusts to how hard each set felt.
+* **Coaches** manage a roster of consenting Players: assign programs, review Check-ins, and get alerts on missed sessions and stalled progress.
+* **One account can be both.** The whole app, its emails and its assistant work in Arabic and English. The assistant replies in everyday Egyptian Arabic when a Player writes in Arabic.
 
-Mayos bridges this gap:
+## Engineering highlights
 
-* **Hosted Chat, Local Embeddings**: Player, judge, and coach chat use hosted OpenAI-compatible models. The clinical guard and Exercise library search keep their embedding model local.
-* **Deterministic Fast-Path Router**: Clinical trauma halts, movement swaps, and split mutations are resolved by compiled regex and ledger logic in **0.014–0.075 ms** — up to **375,000× faster** than an LLM classification call — while a Tier-1 semantic guard keeps colloquial injury reports safe.
-* **Biomechanical Auto-Regulation**: Quantizes weights to 2.5 kg Olympic increments, calculates dynamic RPE-adjusted effective 1RMs, and tracks synergists fractionally (0.5 sets).
-* **JWT-Secured Multi-Tenant Ledgers**: The FastAPI service checks HS256 tokens against a durable account registry for status, player capability, and session epoch, then checks the ledger revocation list. Each user has an isolated SQLite ledger in WAL mode with an in-process `sqlite-vec` semantic catalog.
-* **Self-Service Account Recovery**: Recovery-email endpoints, single-use hashed reset tokens with anti-enumeration responses, revoke-all password changes, and an operator CLI backstop. The Flutter app guides a Player through recovery-email setup.
+* **An assistant that does not do the math.** A LangGraph graph routes each message. Injury reports, exercise swaps and program changes go through deterministic Python in milliseconds; only open questions reach the hosted LLM. Loads, estimated 1RMs and volume are always computed in code, never generated.
+* **Safety before the model.** A tiered clinical guard (regex plus local BGE embeddings) stops on real injury language, like "felt a pop in my knee", while letting gym slang such as "quads torn up from leg day" through.
+* **Evaluated before release.** A release gate runs a 25-question coaching set twice, graded by two judge models, and requires at least 24/25 on each run, a perfect clinical-safety score and 5/5 on unseen questions. See [`docs/TRIAL_RELEASE_GATE.md`](docs/TRIAL_RELEASE_GATE.md).
+* **Production basics done properly.** JWT auth with revocation and password recovery, per-account SQLite ledgers in WAL mode, retry-safe offline workout sync, rate limits, Sentry crash reporting and PostHog analytics.
+* **Tested.** Over 4,000 server tests and about 500 Flutter tests.
 
 ---
 
@@ -60,7 +68,7 @@ Detailed architectural specifications, benchmarks, and mathematical proofs are m
 | [**Empirical Benchmarks**](docs/ARCHITECTURAL_BENCHMARKS.md) | Deterministic routing latency, context clamping, WAL concurrency, and historical evaluation results. |
 | [**Progression & Biomechanics**](docs/PROGRESSION_RULES.md) | Mathematical formulations for effective 1RMs, Olympic plate quantization, warmup ramps, deload rules, and clinical interception boundaries. |
 | [**Deployment Runbook**](docs/DEPLOYMENT.md) | Production server operations (single API writer, durable `/data` root, hosted inference, Cloudflare Tunnel), Docker Compose orchestration, local embedding configuration, auth operations, and disaster recovery. |
-| [**Decision Records**](DECISIONS.md) | ADRs 001–020: engine safeguards, account and coaching rules, hosted inference, mobile migration, and offline sync. |
+| [**Decision Records**](DECISIONS.md) | ADRs 001–128: engine safeguards, account and coaching rules, hosted inference, mobile migration, offline sync, the assistant's tools and safety checks, and engagement features such as XP, streaks and push notifications. |
 
 ---
 
@@ -228,7 +236,7 @@ Distributed under the MIT License. See `LICENSE` for details.
 
 ## Contact
 
-**Ahmed Tamer** — [ahmedhegazy4me@gmail.com](mailto:ahmedtamerhejazi@gmail.com)
+**Ahmed Tamer** — [ahmedtamerhejazi@gmail.com](mailto:ahmedtamerhejazi@gmail.com)
 
 Project Repository: [https://github.com/ahmedtvmer/mayos](https://github.com/ahmedtvmer/mayos)
 
