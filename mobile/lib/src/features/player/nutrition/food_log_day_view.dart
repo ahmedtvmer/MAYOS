@@ -187,7 +187,7 @@ class _FoodLogDayViewState extends ConsumerState<FoodLogDayView>
       builder: (BuildContext context) => AlertDialog(
         title: Text(copy.deleteTitle),
         content: Text(entry.kind == 'quick_add'
-            ? copy.quickAdd
+            ? entry.quickAddName ?? copy.quickAdd
             : entry.food.displayName(copy.isArabic)),
         actions: <Widget>[
           TextButton(
@@ -217,6 +217,10 @@ class _FoodLogDayViewState extends ConsumerState<FoodLogDayView>
 
   @override
   Widget build(BuildContext context) {
+    // Food saved from a chat card (#1053): reload the day while this tab stays alive.
+    ref.listen<int>(playerNutritionRevisionProvider, (int? _, int __) {
+      if (!_deleting) _load(background: true);
+    });
     final FoodLogCopy copy = FoodLogCopy(ref.watch(displayLanguageProvider));
     final FoodLogDay? day = _day;
     return Column(
@@ -407,7 +411,7 @@ class _FoodLogDayViewState extends ConsumerState<FoodLogDayView>
         leading: Text(entry.loggedTime,
             style: Theme.of(context).textTheme.bodySmall),
         title: Text(entry.kind == 'quick_add'
-            ? copy.quickAdd
+            ? entry.quickAddName ?? copy.quickAdd
             : entry.food.displayName(copy.isArabic)),
         subtitle: Text(entry.kind == 'quick_add'
             ? _quickMacros(entry, copy)

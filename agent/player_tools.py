@@ -574,7 +574,11 @@ def _read_player_cardio(ledger: Any, args: CardioArgs) -> dict[str, Any]:
 
 def _food_log_entry(entry: dict[str, Any]) -> dict[str, Any]:
     quick_add = entry["kind"] == "quick_add"
-    name = "Quick add" if quick_add else entry["name"]
+    # #1053: food saved from chat is a Quick add that keeps its name.
+    saved_name = str(entry.get("name") or "").strip()
+    name = saved_name if quick_add and saved_name not in ("", "quick_add", "Quick add") else (
+        "Quick add" if quick_add else entry["name"]
+    )
     arabic_name = None if quick_add else entry.get("arabic_name")
     return {
         "name": name[:200],

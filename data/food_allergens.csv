@@ -103,7 +103,7 @@ mayos:rice_vermicelli,wheat_gluten;milk,true
 2706322,fish;wheat_gluten,true
 2705385,milk,true
 2705387,milk,true
-171263,milk,true
+171269,milk,true
 170886,milk,true
 2259793,milk,true
 170887,milk,true
@@ -245,3 +245,6 @@ mayos:shakshuka,eggs,true
 mayos:kebda_iskandarani,,true
 mayos:halawa,sesame,true
 mayos:labneh,milk,true
+mayos:belila_sada,wheat_gluten,true
+mayos:belila_full_fat_milk,wheat_gluten;milk,true
+mayos:belila_skim_milk,wheat_gluten;milk,true

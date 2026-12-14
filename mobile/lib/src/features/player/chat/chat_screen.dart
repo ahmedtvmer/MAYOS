@@ -244,6 +244,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   // What the Player did with each photo card this session (#901 §3).
   final Map<String, ChatPhotoProposalOutcome> _photoProposalOutcomes =
       <String, ChatPhotoProposalOutcome>{};
+
+  /// Open food cards a typed short "yes" can save (#1053), newest last.
+  final Map<String, Future<bool> Function()> _foodCardQuickSaves =
+      <String, Future<bool> Function()>{};
   final Set<String> _revealedReported = <String>{};
   late StateController<bool> _playerChatStreaming;
 
@@ -407,6 +411,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     final List<ChatPhoto> photos = List<ChatPhoto>.of(_pendingPhotos);
     _controller.clear();
     _retryAddsBubble = true;
+    // «تمام سجله» / "i confirm" under an unedited food card saves it, like Save (#1053);
+    // the reply then confirms what was saved.
+    if (photos.isEmpty && isFoodCardConfirmation(content)) {
+      final Iterable<String> open = _foodCardQuickSaves.keys
+          .where((String id) => _photoProposalOutcomes[id] == null);
+      if (open.isNotEmpty) await _foodCardQuickSaves[open.last]!();
+    }
     await _sendContent(content, photos: photos);
   }
 
@@ -1106,6 +1117,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
             outcome: _photoProposalOutcomes[proposal['id']],
             onResolved: (ChatPhotoProposalOutcome outcome) => _setStateIfMounted(
                 () => _photoProposalOutcomes[proposal['id'] as String] = outcome),
+            onQuickSave: (Future<bool> Function()? save) {
+              final String id = proposal['id'] as String;
+              _foodCardQuickSaves.remove(id);
+              if (save != null) _foodCardQuickSaves[id] = save;
+            },
           ),
         if (message.feedback != null || message.feedbackContext != null)
           TourTarget(
