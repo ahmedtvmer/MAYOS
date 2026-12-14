@@ -16,7 +16,7 @@ from service import daily_reminders
 from service import fcm_push
 from service import kind_push
 from service.progress_pushes import EVENTS as PROGRESS_EVENTS
-from service.push_messages import EVENT_COPY, ROUTES
+from service.push_messages import EVENT_COPY, EVENT_TITLE, ROUTES
 from service.schedule import timezone_for_versions
 from service.attendance import is_expected_day
 from service.training_status import TrainingStatusFacts, compute_training_status
@@ -66,11 +66,13 @@ def configured_channels():
 
 def queue_event(conn, account_id, event, key, now=None):
     """Called with the catalog lock/transaction held; contains no training details."""
-    account = conn.execute("SELECT display_language FROM accounts WHERE account_id=? AND status='active'",
+    account = conn.execute("SELECT 1 FROM accounts WHERE account_id=? AND status='active'",
                            (account_id,)).fetchone()
     if account is None:
         return False
-    language = account[0] or "en"
+    stored = conn.execute("SELECT notification_language FROM push_preferences WHERE account_id=?",
+                          (account_id,)).fetchone()
+    language = storage.notification_language({"notification_language": stored[0] if stored else None})
     if event == SELF_COACH_SLIP:
         # Slips stay on Home's card; only the kind nudges push (#983).
         return False
@@ -79,7 +81,8 @@ def queue_event(conn, account_id, event, key, now=None):
     if titled is not None:
         title, body = titled[1 if language.startswith("ar") else 0]
     else:
-        title, body = "MAYOS", EVENT_COPY[copy_key][1 if language.startswith("ar") else 0]
+        index = 1 if language == "ar" else 0
+        title, body = EVENT_TITLE[copy_key][index], EVENT_COPY[copy_key][index]
     if event in ("coach_alert", "program_request", "food_swap_request"):
         category = "alerts"
     elif event in PROGRESS_EVENTS:
@@ -175,7 +178,7 @@ def schedule_reminder(db, account, now):
     key = f"workout-reminder:{today.isoformat()}"
     # The day and its session, in the lifter's voice (#983).
     title, body = kind_push.workout_reminder(
-        account.get("display_language") or "en", kind_push.voice_of(prefs), day=today,
+        storage.notification_language(prefs), kind_push.voice_of(prefs), day=today,
         session_name=context.get("session_name"), streak=context.get("streak", 0))
     with db.catalog_transaction(immediate=True):
         payload = dict(title=title, body=body, url=ROUTES["workout_reminder"], tag=key)
@@ -203,7 +206,7 @@ def schedule_daily_reminders(db, account, now):
         today = now.astimezone(zone).date()
         facts = daily_reminders.ledger_facts(ledger, account, today, 1)
     due = [reminder for reminder in daily_reminders.plan(
-        facts, prefs, zone, account.get("display_language") or "en", today,
+        facts, prefs, zone, storage.notification_language(prefs), today,
         now - DAILY_REMINDER_WINDOW, 1, group=True) if reminder["at"] <= now]
     queued = 0
     with db.catalog_transaction(immediate=True):

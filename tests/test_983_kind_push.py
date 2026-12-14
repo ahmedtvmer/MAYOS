@@ -110,7 +110,8 @@ def test_slips_never_push_but_good_news_has_its_title(fresh_store):
                             (account_id,)).fetchall()
     assert len(rows) == 1
     payload = json.loads(rows[0][0])
-    assert (payload["title"], payload["body"], rows[0][1]) == ("New PR 🏆", "Go see it 💪", "record_synced")
+    # Notifications default to Egyptian Arabic (#1052).
+    assert (payload["title"], payload["body"], rows[0][1]) == ("PR جديد 🏆", "ادخل شوفه 💪", "record_synced")
 
 
 # --- Nudges in the sweep ------------------------------------------------------------
@@ -249,7 +250,8 @@ def test_strict_starts_a_trial_asks_after_two_weeks_and_returns_to_gentle_unansw
     prefs = client.post("/push/voice", headers=headers, json={"voice": "strict"}).json()
     assert prefs["voice"] == "strict" and prefs["voice_trial_started"]
     started = datetime.fromisoformat(prefs["voice_trial_started"])
-    storage.update_preferences(db, account["account_id"], quiet_start="00:00", quiet_end="00:00")
+    storage.update_preferences(db, account["account_id"], quiet_start="00:00", quiet_end="00:00",
+                               notification_language="en")
     prefs = storage.preferences(db, account["account_id"])
     assert not nudges.strict_trial(db, account, prefs, started + timedelta(days=13))
     assert nudges.strict_trial(db, account, prefs, started + timedelta(days=14))

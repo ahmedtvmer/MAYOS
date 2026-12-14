@@ -4,17 +4,17 @@ import random
 
 # Stable ids make the rolling exclusion window survive restarts and language changes.
 MESSAGES = {
-    "start": ("A little movement can brighten your day. Start at your own pace.", "القليل من الحركة قد يجعل يومك أجمل. ابدأ بالوتيرة المناسبة لك."),
-    "space": ("Your training time is a little space for you. Enjoy it.", "وقت تدريبك مساحة صغيرة لك. استمتع بها."),
-    "small": ("Small steps count. See how you feel after your warm-up.", "الخطوات الصغيرة مهمة. جرّب الإحماء وراقب شعورك."),
-    "steady": ("One comfortable set at a time. You've got room to grow.", "مجموعة مريحة في كل مرة. لديك مساحة للتقدم."),
-    "care": ("Make room for movement and take care of yourself today.", "امنح نفسك بعض الحركة واعتنِ بنفسك اليوم."),
-    "enjoy": ("A fresh chance to enjoy moving. Choose a pace that feels good.", "فرصة جديدة للاستمتاع بالحركة. اختر وتيرة مريحة لك."),
-    "ready": ("Your next session is ready whenever you are.", "حصتك التدريبية التالية جاهزة عندما تكون مستعدًا."),
-    "breathe": ("Take a breath, warm up gently, and see where today takes you.", "خذ نفسًا وابدأ بإحماء هادئ، ثم استكشف ما يناسبك اليوم."),
-    "session": ("Your session is ready for you today. Start gently and enjoy it.", "\u062d\u0635\u062a\u0643 \u0627\u0644\u062a\u062f\u0631\u064a\u0628\u064a\u0629 \u062c\u0627\u0647\u0632\u0629 \u0627\u0644\u064a\u0648\u0645. \u0627\u0628\u062f\u0623 \u0628\u0647\u062f\u0648\u0621 \u0648\u0627\u0633\u062a\u0645\u062a\u0639 \u0628\u0627\u0644\u062a\u062f\u0631\u064a\u0628."),
-    "streak": ("You've built a {streak}-week streak. Enjoy another step at your own pace.", "حققت {streak} من أسابيع الالتزام المتتالية. استمتع بخطوة أخرى بالوتيرة المناسبة لك."),
-    "return": ("Welcome back. An easy start is a great way to return to movement.", "أهلًا بعودتك. البداية الهادئة طريقة رائعة للعودة إلى الحركة."),
+    "start": ("A little movement can brighten your day. Start at your own pace.", "شوية حركة بتفرق في يومك. ابدأ على راحتك."),
+    "space": ("Your training time is a little space for you. Enjoy it.", "وقت التمرين ده بتاعك انت. استمتع بيه."),
+    "small": ("Small steps count. See how you feel after your warm-up.", "الخطوات الصغيرة بتفرق. ابدأ بالإحماء وشوف هتحس بإيه."),
+    "steady": ("One comfortable set at a time. You've got room to grow.", "ست مريح ورا التاني. لسه قدامك مساحة تتقدم."),
+    "care": ("Make room for movement and take care of yourself today.", "اتحرك شوية وخلّي بالك من نفسك النهارده."),
+    "enjoy": ("A fresh chance to enjoy moving. Choose a pace that feels good.", "فرصة جديدة تستمتع بالحركة. اختار السرعة اللي تريحك."),
+    "ready": ("Your next session is ready whenever you are.", "التمرين الجاي جاهز وقت ما تكون جاهز."),
+    "breathe": ("Take a breath, warm up gently, and see where today takes you.", "خد نفس، وسخّن بالراحة، وشوف النهارده هيوديك لفين."),
+    "session": ("Your session is ready for you today. Start gently and enjoy it.", "تمرينك جاهز النهارده. ابدأ بالراحة واستمتع بيه."),
+    "streak": ("You've built a {streak}-week streak. Enjoy another step at your own pace.", "عملت ستريك {streak} أسابيع. خطوة كمان على راحتك."),
+    "return": ("Welcome back. An easy start is a great way to return to movement.", "نورت تاني. البداية الهادية أحلى رجوع للحركة."),
 }
 
 
@@ -31,22 +31,40 @@ def choose_reminder(language, recent_ids, *, session_ready=False, streak=0, retu
     return key, body
 
 
+# Plan updates and Coach pushes: a real title and a body, in Egyptian Arabic or
+# English (#1052). Good news takes its title and body from kind_push.EVENT_TITLES.
+EVENT_TITLE = {
+    "coach_alert": ("New Player alert", "تنبيه جديد من لاعب"),
+    "program_request": ("Program request", "طلب على البرنامج"),
+    "food_swap_request": ("Food swap request", "طلب تبديل أكل"),
+    "program_published": ("Your program is ready", "برنامجك جاهز"),
+    "nutrition_published": ("Your Nutrition plan is ready", "خطة الأكل جاهزة"),
+    "swap_reply": ("Your coach replied", "الكوتش رد عليك"),
+    "checkpoint_review_ready": ("Checkpoint review", "مراجعة المحطة جاهزة"),
+    "rank_reached": ("You reached a new rank", "وصلت لرانك جديد"),
+    "program_ending": ("Last week of your plan", "آخر أسبوع في الخطة"),
+    "pace_proposal": ("New Nutrition targets", "أهداف أكل جديدة"),
+    "week_complete": ("Full week", "أسبوع كامل"),
+    "record_synced": ("New PR 🏆", "PR جديد 🏆"),
+    "back_after_break": ("Welcome back", "نورت تاني"),
+    "slip_recovered": ("Back on track", "رجعت على السكة"),
+}
+
 EVENT_COPY = {
-    "coach_alert": ("A Player has a new alert. Open your alerts to review it.", "لدى أحد اللاعبين تنبيه جديد. افتح التنبيهات لمراجعته."),
-    "program_request": ("A Player sent a program request.", "أرسل أحد اللاعبين طلبًا بخصوص البرنامج التدريبي."),
-    "food_swap_request": ("A Player sent a Food swap request.", "أرسل أحد اللاعبين طلب تبديل طعام."),
-    "program_published": ("Your coach published your Training program.", "نشر مدربك برنامجك التدريبي."),
-    "nutrition_published": ("Your coach published your Nutrition plan.", "نشر مدربك خطة تغذيتك."),
-    "swap_reply": ("Your coach replied to your request.", "رد مدربك على طلبك."),
-    "self_coach_slip": ("We need to talk. Open MAYOS.", "محتاجين نتكلم.. افتح MAYOS."),
-    "checkpoint_review_ready": ("Your checkpoint review is ready.", "مراجعة محطة التقدم جاهزة."),
-    "rank_reached": ("You reached a new rank. Nice work.", "وصلت إلى رتبة جديدة. عمل رائع."),
-    "program_ending": ("You've reached the last week of your training plan. Time to plan your next block.", "وصلت إلى الأسبوع الأخير من خطة تدريبك. حان وقت التخطيط للمرحلة التالية."),
-    "pace_proposal": ("New Nutrition targets are ready for you to review.", "أهداف تغذية جديدة جاهزة لمراجعتك."),
-    "week_complete": ("Full week, every planned day. That's how it's done.", "أسبوع كامل من غير ولا يوم فاضي. كده الشغل!"),
-    "record_synced": ("New personal best. Go see it.", "رقم شخصي جديد.. ادخل شوفه 💪"),
-    "back_after_break": ("Welcome back. The first one after a break is the hardest.", "نورت تاني! أول تمرين بعد البريك هو أصعبهم."),
-    "slip_recovered": ("Back on track. Keep it rolling.", "رجعت على السكة.. كمّل كده."),
+    "coach_alert": ("A Player has a new alert. Open your alerts to review it.", "في لاعب عنده تنبيه جديد. افتح التنبيهات وبص عليه."),
+    "program_request": ("A Player sent a program request.", "لاعب بعتلك طلب بخصوص البرنامج."),
+    "food_swap_request": ("A Player sent a Food swap request.", "لاعب بعتلك طلب يبدّل أكلة."),
+    "program_published": ("Your coach published your Training program.", "الكوتش نزّل برنامج التمرين بتاعك. ادخل شوفه."),
+    "nutrition_published": ("Your coach published your Nutrition plan.", "الكوتش نزّل خطة الأكل بتاعتك. ادخل شوفها."),
+    "swap_reply": ("Your coach replied to your request.", "الكوتش رد على طلبك."),
+    "checkpoint_review_ready": ("Your checkpoint review is ready.", "مراجعة محطة التقدم بتاعتك جاهزة. ادخل شوفها."),
+    "rank_reached": ("You reached a new rank. Nice work.", "شغل حلو. شوف اللي جاي."),
+    "program_ending": ("You've reached the last week of your training plan. Time to plan your next block.", "دخلت آخر أسبوع في خطة التمرين. يلا نخطط للمرحلة الجاية."),
+    "pace_proposal": ("New Nutrition targets are ready for you to review.", "في أهداف أكل جديدة مستنياك تراجعها."),
+    "week_complete": ("Full week, every planned day. That's how it's done.", "كل الأيام اللي كانت في خطتك. كده الشغل!"),
+    "record_synced": ("New PR. Go see it.", "ادخل شوفه 💪"),
+    "back_after_break": ("Welcome back. The first one after a break is the hardest.", "أول تمرينة بعد البريك هي الأصعب."),
+    "slip_recovered": ("Back on track. Keep it rolling.", "كمّل كده."),
 }
 
 ROUTES = {

@@ -346,10 +346,12 @@ def test_the_daily_reminder_names_the_day_once_a_day_in_the_lifters_voice(push_s
     from service import kind_push
 
     db, account = push_store
-    db.set_account_display_language(account["account_id"], language)
+    # The app's language is the other one: notifications follow their own (#1052).
+    db.set_account_display_language(account["account_id"], "en" if language == "ar" else "ar")
     account = db.get_account(account["account_id"])
     storage.save_preferences(db, account["account_id"], {**storage.DEFAULTS, "workout_reminders": True,
-                                                       "reminder_time": "09:17"})
+                                                       "reminder_time": "09:17",
+                                                       "notification_language": language})
     with db.open_ledger(account["ledger_id"]) as ledger:
         ledger.append_training_schedule(account["ledger_id"], list(range(1, 8)), "Africa/Cairo",
                                         "2026-11-01", "2026-11-01T00:00:00+00:00")

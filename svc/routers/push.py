@@ -41,6 +41,9 @@ class PushPreferences(BaseModel):
     nudges_quiet: StrictBool | None = None
     nudges_quiet_seen: StrictBool | None = None
     voice_returned: StrictBool | None = None
+    # Notifications in Egyptian Arabic or English, apart from the app's
+    # language (#1052). Omitted keeps the stored value.
+    notification_language: Literal["ar", "en"] | None = None
     # Apps send back the whole map GET /push returned, so these are accepted
     # and ignored: the voice changes only through POST /push/voice.
     voice: str | None = Field(default=None, max_length=20)
@@ -131,7 +134,8 @@ async def local_reminders(request: Request, account: Account, db: Store):
 async def preferences(request: Request, body: PushPreferences, account: Account, db: Store):
     values = body.model_dump()
     stored = await asyncio.to_thread(storage.preferences, db, account.account_id)
-    for key in ("slip_alerts", "progress_updates", "nudges_quiet", "nudges_quiet_seen", "voice_returned"):
+    for key in ("slip_alerts", "progress_updates", "nudges_quiet", "nudges_quiet_seen", "voice_returned",
+                "notification_language"):
         if values[key] is None:
             values[key] = stored[key]
     for key in ("voice", "voice_trial_started", "voice_trial_asked"):
