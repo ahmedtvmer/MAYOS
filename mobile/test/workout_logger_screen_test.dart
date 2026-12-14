@@ -1670,7 +1670,7 @@ void main() {
   }
 
   Future<void> backFromDetail(WidgetTester tester) async {
-    Navigator.of(tester.element(find.text('Overview'))).pop();
+    Navigator.of(tester.element(find.text('Overview').first)).pop();
     for (int i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
@@ -1692,9 +1692,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.byKey(const ValueKey<String>('logger.key.2')), findsOneWidget);
 
-    await tester.ensureVisible(find.text('Incline Press'));
+    await tester.ensureVisible(find.text('Incline Press').first);
     await tester.pump(const Duration(milliseconds: 100));
-    await tester.tap(find.text('Incline Press'));
+    await tester.tap(find.text('Incline Press').first);
     await _pumpUntilFound(tester, find.text('Overview'));
     await backFromDetail(tester);
 
@@ -1724,7 +1724,7 @@ void main() {
         find.byKey(const ValueKey<String>('logger.warmup.1.0.kg')), '5');
     await tester.pump();
 
-    await tester.tap(find.text('Band Pull-Apart'));
+    await tester.tap(find.text('Band Pull-Apart').first);
     await _pumpUntilFound(tester, find.text('Overview'));
     await backFromDetail(tester);
 
