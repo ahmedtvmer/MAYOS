@@ -83,9 +83,25 @@ def next_rank_after(rank: Rank) -> Rank | None:
     return RANKS[index + 1] if index + 1 < len(RANKS) else None
 
 
-def rank_progress(xp_total: int) -> dict[str, Any]:
-    """The rank fields shared by the status read and the commit response."""
+SPECIAL_RANK_ID = "special"
+
+
+def rank_progress(xp_total: int, special: dict[str, str] | None = None) -> dict[str, Any]:
+    """The rank fields shared by the status read and the commit response.
+
+    A special rank (``database.special_ranks``) replaces the XP rank and has
+    no next rank, so the app shows it like the top rank: no progress bar.
+    """
     total = max(0, int(xp_total))
+    if special:
+        return {
+            "xp_total": total,
+            "rank": {"id": SPECIAL_RANK_ID, "name_en": special["name_en"],
+                     "name_ar": special["name_ar"], "threshold": 0},
+            "next_rank": None,
+            "xp_into_rank": 0,
+            "xp_for_next_rank": None,
+        }
     current = rank_for(total)
     upcoming = next_rank_after(current)
     return {
@@ -279,7 +295,9 @@ AWARD_RULES: tuple[str, ...] = (
 )
 
 
-def commit_xp_summary(ledger: Any, session_id: str, xp_before: int) -> dict[str, Any]:
+def commit_xp_summary(
+    ledger: Any, session_id: str, xp_before: int, special: dict[str, str] | None = None
+) -> dict[str, Any]:
     """The commit response's XP block: this session's breakdown and any rank-up.
 
     Every rule is listed, a rule the session did not meet with 0 XP, so the
@@ -297,6 +315,8 @@ def commit_xp_summary(ledger: Any, session_id: str, xp_before: int) -> dict[str,
         "breakdown": [
             {"kind": kind, "xp": int(awards.get(kind, 0))} for kind in AWARD_RULES
         ] + ([{"kind": "comeback", "xp": int(awards["comeback"])}] if "comeback" in awards else []),
-        "rank_up": after_rank.as_dict() if after_rank.threshold > before_rank.threshold else None,
-        **rank_progress(total),
+        # A special rank never ranks up: no rank-up card and no rank push.
+        "rank_up": after_rank.as_dict()
+        if after_rank.threshold > before_rank.threshold and not special else None,
+        **rank_progress(total, special),
     }
