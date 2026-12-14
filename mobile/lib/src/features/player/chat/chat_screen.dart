@@ -256,7 +256,26 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   void initState() {
     super.initState();
     _playerChatStreaming = ref.read(playerChatStreamingProvider.notifier);
+    _takePrefill(ref.read(chatComposerPrefillProvider));
     _init();
+  }
+
+  /// Puts a waiting question in the composer (#1048): editable, unsent, and
+  /// never over text the Player already typed.
+  void _takePrefill(String? question) {
+    if (question == null || question.isEmpty) return;
+    if (_controller.text.trim().isEmpty) {
+      _controller.value = TextEditingValue(
+        text: question,
+        selection: TextSelection.collapsed(offset: question.length),
+      );
+    }
+    Future<void>.microtask(() {
+      if (!mounted) return;
+      final StateController<String?> prefill =
+          ref.read(chatComposerPrefillProvider.notifier);
+      if (prefill.state == question) prefill.state = null;
+    });
   }
 
   @override
@@ -710,6 +729,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   @override
   Widget build(BuildContext context) {
     ref.watch(authControllerProvider);
+    // The chat can already be open when a question is handed to it.
+    ref.listen<String?>(chatComposerPrefillProvider,
+        (String? _, String? question) => _takePrefill(question));
     final MayosCopy copy = MayosCopy(ref.watch(displayLanguageProvider));
     return MayosScaffold(
       title: copy.assistant,

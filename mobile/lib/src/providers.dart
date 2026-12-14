@@ -50,6 +50,12 @@ import 'features/player/workout/active_workout_controller.dart';
 import 'features/player/workout/draft_sync_service.dart';
 import 'features/player/workout/web_workout_committer.dart';
 
+/// A question waiting to be typed into the chat composer, set by a screen
+/// that opens the chat for the Player (#1048). The chat takes it once, only
+/// into an empty composer, and never sends it.
+final StateProvider<String?> chatComposerPrefillProvider =
+    StateProvider<String?>((ref) => null);
+
 /// True while the Player assistant is receiving a streamed reply.
 final StateProvider<bool> playerChatStreamingProvider =
     StateProvider<bool>((ref) => false);

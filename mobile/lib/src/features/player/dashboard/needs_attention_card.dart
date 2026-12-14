@@ -126,9 +126,39 @@ class _NeedsAttentionCardState extends ConsumerState<NeedsAttentionCard> {
         await _dismiss(kind);
         if (context.mounted) unawaited(context.push(settingsPath));
       default:
+        if (kind == 'regression') {
+          // Ask the coach (#1048): a ready question in the composer, and the
+          // card is gone when the Player comes back to Home. A failed dismiss
+          // still opens the chat; the card may return on the next load.
+          final Map<String, dynamic>? alert = _alertOf(kind);
+          ref.read(chatComposerPrefillProvider.notifier).state =
+              regressionQuestion(alert ?? const <String, dynamic>{},
+                  arabic: displayCopyOf(context).isArabic);
+          unawaited(_dismiss(kind));
+        }
         context.go(chatPath);
     }
   }
+
+  Map<String, dynamic>? _alertOf(String kind) {
+    for (final Map<String, dynamic> alert in _alerts) {
+      if (alert['kind'] == kind) return alert;
+    }
+    return null;
+  }
+}
+
+/// The question Ask the coach types for a "felt heavier today" card (#1048).
+String regressionQuestion(Map<String, dynamic> alert, {required bool arabic}) {
+  final Object? details = alert['details'];
+  final Object? name = details is Map ? details['exercise_name'] : null;
+  final String? lift =
+      name is String && name.trim().isNotEmpty ? name.trim() : null;
+  if (arabic) {
+    return '${lift ?? 'التمرين'} كان تقيل النهارده. أغيّر حاجة في التمرين الجاي؟';
+  }
+  return 'My ${lift ?? 'lift'} felt heavier today. '
+      'Should I change anything for my next session?';
 }
 
 class _AlertRow extends StatelessWidget {
