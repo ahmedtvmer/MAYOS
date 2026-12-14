@@ -2452,6 +2452,49 @@ void main() {
     expect(fake.dismissedSelfAlerts, <String>['missed_days']);
   });
 
+  for (final (String language, String ask, String question) in <(String, String, String)>[
+    ('en', 'Ask the coach',
+        'My Bench Press felt heavier today. Should I change anything for my next session?'),
+    ('ar', 'اسأل الكوتش', 'Bench Press كان تقيل النهارده. أغيّر حاجة في التمرين الجاي؟'),
+  ]) {
+    testWidgets('Ask the coach on a heavier lift types a ready question and clears the card ($language) (#1048)',
+        (tester) async {
+      final FakeMayosApi fake = _signedInFake()
+        ..selfAlerts = <Map<String, dynamic>>[
+          <String, dynamic>{
+            'kind': 'regression',
+            'details': <String, dynamic>{'exercise_name': 'Bench Press', 'drop_percent': 7.5},
+          },
+          <String, dynamic>{'kind': 'stall', 'details': <String, dynamic>{'exercise_name': 'Squat'}},
+        ];
+      await _pumpHome(tester, fake, languageCode: language);
+      await _pumpUntilFound(tester, find.byKey(NeedsAttentionCard.cardKey));
+      await tester.ensureVisible(find.text(ask));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.text(ask));
+      await _pumpUntilFound(tester, find.byKey(const Key('chat_composer')));
+      await tester.pump(const Duration(milliseconds: 100));
+
+      TextField composer() => tester.widget<TextField>(find.byKey(const Key('chat_composer')));
+      expect(composer().controller!.text, question);
+      expect(fake.chatHistory, isEmpty, reason: 'nothing is sent until the Player taps send');
+      expect(fake.dismissedSelfAlerts, <String>['regression']);
+
+      // A question handed to an open chat never replaces the Player's words.
+      await tester.enterText(find.byKey(const Key('chat_composer')), 'my own words');
+      final ProviderContainer container = ProviderScope.containerOf(
+          tester.element(find.byKey(const Key('chat_composer'))));
+      container.read(chatComposerPrefillProvider.notifier).state = question;
+      await tester.pump();
+      expect(composer().controller!.text, 'my own words');
+
+      GoRouter.of(tester.element(find.byKey(const Key('chat_composer')))).go(homePath);
+      await _pumpUntilFound(tester, find.byKey(NeedsAttentionCard.cardKey));
+      expect(find.byKey(const ValueKey<String>('needs_attention.regression')), findsNothing);
+      expect(find.byKey(const ValueKey<String>('needs_attention.stall')), findsOneWidget);
+    });
+  }
+
   testWidgets('Needs attention speaks Arabic and hides with nothing to show (#741)', (tester) async {
     final FakeMayosApi fake = _signedInFake()
       ..selfAlerts = <Map<String, dynamic>>[
