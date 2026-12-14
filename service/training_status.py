@@ -301,4 +301,7 @@ def _status_for_ledger(
         ledger, imported_workouts, local_today, active_program=program
     )
     status = compute_training_status(facts)
-    return replace(status, xp=xp_service.rank_progress(ledger.xp_total()))
+    from database import special_ranks
+
+    special = special_ranks.get(db, account_id)
+    return replace(status, xp=xp_service.rank_progress(ledger.xp_total(), special))

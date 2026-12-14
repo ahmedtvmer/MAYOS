@@ -15,6 +15,10 @@ XpCopy xpCopyOf(BuildContext context) =>
 
 PlayerRank _rankOf(TrainingStatus status) => status.rank ?? playerRankLadder.first;
 
+/// A special rank set for one player replaces the XP rank: no next rank, no
+/// progress bar and no ladder; XP still counts underneath.
+bool isSpecialRank(PlayerRank rank) => rank.id == 'special';
+
 /// Fraction of the way from the current rank to the next (1 at the top rank).
 double rankFraction({required int into, required int? span}) {
   if (span == null || span <= 0) return 1;
@@ -100,9 +104,12 @@ class XpStatusStrip extends StatelessWidget {
     final PlayerRank rank = _rankOf(status);
     final PlayerRank? next = status.nextRank;
     final bool rookie = status.xpTotal == 0 && status.mayosWorkouts == 0;
+    final bool special = isSpecialRank(rank);
     final String progress = rookie
         ? copy.firstWorkoutHint
-        : next == null
+        : special
+            ? copy.xp(status.xpTotal)
+            : next == null
             ? copy.topRankReached
             : copy.progressToNext(
                 status.xpIntoRank, status.xpForNextRank ?? 0, next.name(isArabic));
@@ -130,7 +137,7 @@ class XpStatusStrip extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      if (!rookie) ...<Widget>[
+                      if (!rookie && !special) ...<Widget>[
                         _ProgressBar(
                           fraction: rankFraction(
                               into: status.xpIntoRank, span: status.xpForNextRank),
@@ -275,25 +282,28 @@ class RankSheetBody extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: MayosSpacing.md),
-        _ProgressBar(
-          fraction: rankFraction(into: status.xpIntoRank, span: status.xpForNextRank),
-          height: 8,
-        ),
-        const SizedBox(height: 6),
-        Text(
-          next == null ? copy.topRankReached : copy.moreToNext(remaining, next.name(isArabic)),
-          style: type.bodySecondary.copyWith(color: c.textSecondary),
-        ),
-        const SizedBox(height: MayosSpacing.lg),
-        Text(copy.allRanks, style: type.captionStrong.copyWith(color: c.textSecondary)),
-        const SizedBox(height: MayosSpacing.xs),
-        for (final PlayerRank step in playerRankLadder)
-          _LadderRow(
-            rank: step,
-            current: step.id == rank.id,
-            reached: step.threshold <= rank.threshold,
+        // A special rank stands alone: no bar, no next rank, no ladder.
+        if (!isSpecialRank(rank)) ...<Widget>[
+          const SizedBox(height: MayosSpacing.md),
+          _ProgressBar(
+            fraction: rankFraction(into: status.xpIntoRank, span: status.xpForNextRank),
+            height: 8,
           ),
+          const SizedBox(height: 6),
+          Text(
+            next == null ? copy.topRankReached : copy.moreToNext(remaining, next.name(isArabic)),
+            style: type.bodySecondary.copyWith(color: c.textSecondary),
+          ),
+          const SizedBox(height: MayosSpacing.lg),
+          Text(copy.allRanks, style: type.captionStrong.copyWith(color: c.textSecondary)),
+          const SizedBox(height: MayosSpacing.xs),
+          for (final PlayerRank step in playerRankLadder)
+            _LadderRow(
+              rank: step,
+              current: step.id == rank.id,
+              reached: step.threshold <= rank.threshold,
+            ),
+        ],
         const SizedBox(height: MayosSpacing.lg),
         Text(copy.howYouEarn, style: type.captionStrong.copyWith(color: c.textSecondary)),
         const SizedBox(height: MayosSpacing.xs),
@@ -443,13 +453,17 @@ class RankProfileCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: MayosSpacing.md),
-              _ProgressBar(
-                fraction: rankFraction(into: status.xpIntoRank, span: status.xpForNextRank),
-                height: 8,
-              ),
-              const SizedBox(height: 6),
+              if (!isSpecialRank(rank)) ...<Widget>[
+                _ProgressBar(
+                  fraction: rankFraction(into: status.xpIntoRank, span: status.xpForNextRank),
+                  height: 8,
+                ),
+                const SizedBox(height: 6),
+              ],
               Text(
-                next == null
+                isSpecialRank(rank)
+                    ? copy.xp(status.xpTotal)
+                    : next == null
                     ? copy.topRankReached
                     : '${copy.xp(status.xpTotal)} · ${copy.toNext(remaining, next.name(isArabic))}',
                 style: type.bodySecondary.copyWith(color: c.textSecondary),
@@ -561,11 +575,13 @@ class WorkoutXpCard extends StatelessWidget {
                     style: type.caption.copyWith(color: c.textSecondary)),
             ],
           ),
-          const SizedBox(height: 6),
-          _ProgressBar(
-            fraction: rankFraction(into: xp.xpIntoRank, span: xp.xpForNextRank),
-            height: 8,
-          ),
+          if (!isSpecialRank(xp.rank)) ...<Widget>[
+            const SizedBox(height: 6),
+            _ProgressBar(
+              fraction: rankFraction(into: xp.xpIntoRank, span: xp.xpForNextRank),
+              height: 8,
+            ),
+          ],
           if (showEffortNote || effortAboveRange) ...<Widget>[
             const SizedBox(height: MayosSpacing.sm),
             Text(copy.effortAboveRangeNote,
