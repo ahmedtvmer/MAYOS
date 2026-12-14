@@ -250,6 +250,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       <String, Future<bool> Function()>{};
   final Set<String> _revealedReported = <String>{};
   late StateController<bool> _playerChatStreaming;
+  // The chat opens at the latest message and follows new ones while the
+  // Player is at the bottom; scrolling up to read stops the following (#1049).
+  final ScrollController _scroll = ScrollController();
+  bool _followLatest = true;
+  // Never jump while a finger is on the list: it would cancel the drag.
+  bool _dragging = false;
 
   String? get _accountId =>
       ref.read(authControllerProvider).session?.account.accountId;
@@ -292,6 +298,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     }));
     unawaited(_subscription?.cancel());
     _controller.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -441,6 +448,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         'local-assistant-${DateTime.now().microsecondsSinceEpoch}';
     final bool addUserBubble = _retryAddsBubble;
     final List<ChatPhoto> sentPhotos = List<ChatPhoto>.of(photos);
+    _followLatest = true;
     _setStateIfMounted(() {
       _sending = true;
       _sendError = null;
@@ -857,10 +865,21 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         ),
     ];
     final bool empty = _messages.isEmpty && _streamingText == null;
+    _scheduleFollowLatest();
     // Any chat text can be selected and copied, Player and assistant alike (#935).
     return MayosSelectionArea(
       key: const Key('chat_selection_area'),
+      child: NotificationListener<ScrollMetricsNotification>(
+      // Content grew without a rebuild (an image or markdown settling).
+      onNotification: (ScrollMetricsNotification n) {
+        if (n.depth == 0) _scheduleFollowLatest();
+        return false;
+      },
+      child: NotificationListener<ScrollNotification>(
+      onNotification: _trackReadingPosition,
       child: CustomScrollView(
+      key: const Key('chat_scroll'),
+      controller: _scroll,
       slivers: <Widget>[
         if (banners.isNotEmpty)
           SliverToBoxAdapter(
@@ -888,7 +907,41 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           ),
       ],
       ),
+      ),
+      ),
     );
+  }
+
+  /// A drag by the Player decides whether new messages are followed: up to
+  /// read stops it, back to the bottom turns it on again (#1049).
+  bool _trackReadingPosition(ScrollNotification n) {
+    if (n.depth != 0) return false;
+    if (n is ScrollStartNotification && n.dragDetails != null) {
+      _dragging = true;
+    } else if (n is ScrollUpdateNotification && n.dragDetails != null) {
+      _followLatest = n.metrics.extentAfter < _bottomSlack;
+    } else if (n is ScrollEndNotification) {
+      _dragging = false;
+      _followLatest = n.metrics.extentAfter < _bottomSlack;
+    }
+    return false;
+  }
+
+  static const double _bottomSlack = 48;
+
+  void _scheduleFollowLatest() {
+    if (!_followLatest) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_followLatest || _dragging || !_scroll.hasClients) {
+        return;
+      }
+      final ScrollPosition position = _scroll.position;
+      if (position.pixels < position.maxScrollExtent) {
+        _scroll.jumpTo(position.maxScrollExtent);
+      }
+    });
+    // A size change alone schedules no frame; ask for one so the jump lands.
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   Widget _emptyState() {
