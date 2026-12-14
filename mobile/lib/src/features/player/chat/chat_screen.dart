@@ -940,6 +940,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         _scroll.jumpTo(position.maxScrollExtent);
       }
     });
+    // A size change alone schedules no frame; ask for one so the jump lands.
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   Widget _emptyState() {
