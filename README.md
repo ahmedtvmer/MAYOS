@@ -68,7 +68,7 @@ Detailed architectural specifications, benchmarks, and mathematical proofs are m
 | [**Empirical Benchmarks**](docs/ARCHITECTURAL_BENCHMARKS.md) | Deterministic routing latency, context clamping, WAL concurrency, and historical evaluation results. |
 | [**Progression & Biomechanics**](docs/PROGRESSION_RULES.md) | Mathematical formulations for effective 1RMs, Olympic plate quantization, warmup ramps, deload rules, and clinical interception boundaries. |
 | [**Deployment Runbook**](docs/DEPLOYMENT.md) | Production server operations (single API writer, durable `/data` root, hosted inference, Cloudflare Tunnel), Docker Compose orchestration, local embedding configuration, auth operations, and disaster recovery. |
-| [**Decision Records**](DECISIONS.md) | ADRs 001–020: engine safeguards, account and coaching rules, hosted inference, mobile migration, and offline sync. |
+| [**Decision Records**](DECISIONS.md) | ADRs 001–128: engine safeguards, account and coaching rules, hosted inference, mobile migration, offline sync, the assistant's tools and safety checks, and engagement features such as XP, streaks and push notifications. |
 
 ---
 
