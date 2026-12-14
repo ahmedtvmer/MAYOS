@@ -881,7 +881,8 @@ def _stored_prescription(row):
 
 def _profile_fingerprint(profile):
     inputs = ("weekly_frequency", "equipment_access", "injuries_or_limitations", "rep_preference",
-        "training_age_years", "weak_points", "stress_and_sleep", "gender")
+        "training_age_years", "weak_points", "stress_and_sleep", "gender",
+        "session_minutes", "stress_level", "sleep_hours")
     payload = json.dumps({key: profile.get(key) for key in inputs}, sort_keys=True,
         separators=(",", ":"), default=str)
     return hashlib.sha256(payload.encode()).hexdigest()

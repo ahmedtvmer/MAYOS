@@ -12,6 +12,7 @@ from agent.program_blueprints import (
     FAT_LOSS_CARDIO_NOTE,
     is_fat_loss_goal,
 )
+from core.intake_choices import fat_loss_cardio_minutes
 from utils.equipment_access import BODYWEIGHT_ONLY, map_equipment_access
 
 CardioType = Literal["none", "steady", "intervals", "custom"]
@@ -123,6 +124,8 @@ def apply_program_cardio(
                 {"restriction": restriction, "reason": "incline_modality_removed"}
                 for restriction in sorted(restrictions)
             ]
+        # Cardio fits a short session: 30 min -> 10, 45 -> 15, else 25 (#1037).
+        cardio = {**cardio, "minutes": fat_loss_cardio_minutes(profile.get("session_minutes"))}
         for day in program_days:
             day.cardio = CardioPrescriptionSchema.model_validate(cardio)
     if options is not None:

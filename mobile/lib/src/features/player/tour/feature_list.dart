@@ -77,6 +77,45 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     audience: 'lifter',
   ),
   FeatureEntry(
+    id: 'birthday_push',
+    titleEn: 'A happy birthday from MAYOS',
+    sentenceEn: 'Add your birthday in Training profile and MAYOS sends you one warm message on the day, '
+        'in the voice you picked for notifications.',
+    titleAr: 'كل سنة وانت طيب من MAYOS',
+    sentenceAr: 'ضيف عيد ميلادك في ملفك التدريبي وMAYOS هيبعتلك رسالة حلوة واحدة في اليوم ده، '
+        'بنفس الأسلوب اللي اخترته للإشعارات.',
+    target: 'push_notifications',
+    location: TourRouteLocation(settingsPath),
+    release: 17,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'skipped_exercises',
+    titleEn: 'Exercises you skip stay out',
+    sentenceEn: 'In Training profile, pick exercises you would rather not do; '
+        'your program uses another exercise for the same muscles instead.',
+    titleAr: 'تمارين مش بتحبها؟ مش هتظهر',
+    sentenceAr: 'من ملفك التدريبي اختار التمارين اللي مش عايز تعملها، '
+        'وبرنامجك هيحط مكانها تمرين تاني لنفس العضلات.',
+    target: 'profile_skipped_exercises',
+    location: TourRouteLocation(profilePath),
+    release: 17,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'intake_choices',
+    titleEn: 'Your goal, birthday and session length',
+    sentenceEn: 'In Training profile, pick Lose fat, Build muscle or Stay fit and healthy, '
+        'add your birthday, and set how long each gym visit is, warm-up and cardio included.',
+    titleAr: 'هدفك وعيد ميلادك ومدة التمرين',
+    sentenceAr: 'من ملفك التدريبي اختار خسارة دهون أو بناء عضل أو لياقة وصحة، '
+        'وضيف عيد ميلادك، وحدد مدة زيارتك للجيم ومعاها الإحماء والكارديو.',
+    target: 'profile_goal_choices',
+    location: TourRouteLocation(profilePath),
+    release: 17,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'chat_food_log',
     titleEn: 'Log food from chat',
     sentenceEn:

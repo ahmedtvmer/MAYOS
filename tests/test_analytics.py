@@ -315,17 +315,17 @@ def _fill_required_intake(client: TestClient, headers: dict[str, str]) -> None:
     assert disclosure.status_code == 200, disclosure.text
     answers = {
         "gender": "female",
-        "proportions": "balanced",
-        "age": 29,
+        "birthday": "1996-05-14",
         "height_cm": 168.0,
         "weight_kg": 64.5,
-        "training_age_years": 3.0,
-        "current_goal": "build strength",
-        "long_term_goal": "stay healthy",
+        "current_goal": "build_muscle",
+        "training_experience": "2_to_5",
         "weekly_frequency": 4,
+        "session_minutes": "60",
         "equipment_access": "commercial gym",
-        "injuries_or_limitations": "None",
-        "stress_and_sleep": "moderate stress",
+        "injury_areas": ["none"],
+        "stress_level": "moderate",
+        "sleep_hours": "6_to_7",
     }
     for field, value in answers.items():
         response = client.put(

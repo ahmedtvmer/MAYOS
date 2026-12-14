@@ -3093,8 +3093,17 @@ class ApiClient {
     double? weightKg,
     double? targetWeightKg,
     bool updateTargetWeight = false,
+    String? birthday,
+    String? sessionMinutes,
+    List<SkippedExercise>? skippedExercises,
   }) async {
     final Map<String, dynamic> body = <String, dynamic>{
+      if (skippedExercises != null)
+        'skipped_exercises': <Map<String, String>>[
+          for (final SkippedExercise item in skippedExercises) item.toJson(),
+        ],
+      if (birthday != null) 'birthday': birthday,
+      if (sessionMinutes != null) 'session_minutes': sessionMinutes,
       if (weakPoints != null) 'weak_points': weakPoints,
       if (movementRestrictions != null) 'movement_restrictions': movementRestrictions,
       if (weeklyFrequency != null) 'weekly_frequency': weeklyFrequency,

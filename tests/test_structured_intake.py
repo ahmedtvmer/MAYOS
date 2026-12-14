@@ -30,17 +30,17 @@ TEST_JWT_SECRET = "test-secret-key-0123456789abcdef"
 #: One valid, complete set of answers reused by the confirmation tests.
 VALID_ANSWERS: dict[str, Any] = {
     "gender": "female",
-    "proportions": "long_legs",
-    "age": 29,
+    "birthday": "1996-05-14",
     "height_cm": 168.0,
     "weight_kg": 64.5,
-    "training_age_years": 3.0,
-    "current_goal": "build glutes and legs",
-    "long_term_goal": "stronger and more muscular",
+    "current_goal": "build_muscle",
+    "training_experience": "2_to_5",
     "weekly_frequency": 4,
+    "session_minutes": "60",
     "equipment_access": "commercial gym",
-    "injuries_or_limitations": "None",
-    "stress_and_sleep": "moderate stress, 7 hours sleep",
+    "injury_areas": ["none"],
+    "stress_level": "moderate",
+    "sleep_hours": "6_to_7",
 }
 
 
@@ -113,7 +113,7 @@ def _register(client: TestClient, username: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {resp.json()['access_token']}"}
 
 
-@pytest.mark.parametrize("answer, expected_status", [(30, 200), ("invalid-age", 400)])
+@pytest.mark.parametrize("answer, expected_status", [("1996-05-14", 200), ("invalid-birthday", 400)])
 def test_answer_save_mounts_once_off_event_loop_and_closes_on_success_or_error(api, monkeypatch, answer, expected_status):
     client, db, _ = api
     headers = _register(client, "single-mount-intake")
@@ -129,14 +129,14 @@ def test_answer_save_mounts_once_off_event_loop_and_closes_on_success_or_error(a
         return ledger
 
     monkeypatch.setattr(db, "open_ledger", open_in_worker)
-    response = client.put("/onboarding/intake/answers/age", headers=headers, json={"value": answer})
+    response = client.put("/onboarding/intake/answers/birthday", headers=headers, json={"value": answer})
     assert response.status_code == expected_status, response.text
     assert len(opened) == 1
     with pytest.raises(RuntimeError, match="closed"):
         _ = opened[0].conn
     with real_open("single-mount-intake") as ledger:
         saved = ledger.load_intake_answers()
-        assert saved.get("age", {}).get("value") == (30 if expected_status == 200 else None)
+        assert saved.get("birthday", {}).get("value") == ("1996-05-14" if expected_status == 200 else None)
 
 
 @pytest.mark.parametrize("denial", ["revoked", "stale_epoch", "deleted", "not_player"])
@@ -167,14 +167,14 @@ def test_shared_intake_ledger_keeps_authentication_gates(api, monkeypatch, denia
         return ledger
 
     monkeypatch.setattr(db, "open_ledger", track_open)
-    response = client.put("/onboarding/intake/answers/age", headers=headers, json={"value": 30})
+    response = client.put("/onboarding/intake/answers/birthday", headers=headers, json={"value": "1996-05-14"})
     assert response.status_code == 401, response.text
     assert len(opened) == (1 if denial == "revoked" else 0)
     for ledger in opened:
         with pytest.raises(RuntimeError, match="closed"):
             _ = ledger.conn
     with sqlite3.connect(db.ledgers_dir / "gated-intake.db") as connection:
-        assert connection.execute("SELECT COUNT(*) FROM intake_answers WHERE field = 'age'").fetchone()[0] == 0
+        assert connection.execute("SELECT COUNT(*) FROM intake_answers WHERE field = 'birthday'").fetchone()[0] == 0
 
 
 def test_repeated_onboarding_start_needs_no_ledger_write(api):
@@ -255,28 +255,38 @@ def test_weak_points_are_optional_intake_answers_and_can_be_cleared(api):
     assert field["answered"] is True and field["answer"] == []
 
 
-def test_intake_exposes_deterministic_goal_weak_point_suggestions(api):
+def test_intake_goal_choice_names_no_weak_point_and_removed_questions_are_refused(api):
     client, _, _ = api
     headers = _register(client, "goal_suggestion")
     client.post("/onboarding/intake/disclosure", headers=headers)
-    client.put("/onboarding/intake/answers/current_goal", headers=headers,
-               json={"value": "grow my glutes and arms"})
-    view = client.put("/onboarding/intake/answers/long_term_goal", headers=headers,
-                      json={"value": "عايز صدر أكبر"})
+    view = client.put("/onboarding/intake/answers/current_goal", headers=headers,
+                      json={"value": "build_muscle"})
     assert view.status_code == 200, view.text
-    assert view.json()["suggested_weak_points"] == ["glutes", "biceps", "triceps", "chest"]
+    assert view.json()["suggested_weak_points"] == []
+    # #1037: free-text goals and the removed questions are no longer intake answers.
+    for field, value in (
+        ("current_goal", "grow my glutes and arms"),
+        ("long_term_goal", "stronger"),
+        ("proportions", "long_legs"),
+        ("rep_preference", "high"),
+        ("age", 30),
+        ("stress_and_sleep", "fine"),
+        ("injuries_or_limitations", "None"),
+    ):
+        rejected = client.put(f"/onboarding/intake/answers/{field}", headers=headers,
+                              json={"value": value})
+        assert rejected.status_code == 400, (field, rejected.text)
 
 
 def test_intake_returns_movement_suggestions_and_rejects_unknown_confirmation_before_claim(api):
     client, _, _ = api
     headers = _register(client, "movement_intake_suggestions")
     _ack(client, headers)
-    client.put("/onboarding/intake/answers/injuries_or_limitations", headers=headers,
-               json={"value": "FAI syndrome and torn ACL"})
+    client.put("/onboarding/intake/answers/injury_areas", headers=headers,
+               json={"value": ["knee"]})
     view = client.get("/onboarding/intake", headers=headers)
-    assert view.json()["suggested_movement_restrictions"] == [
-        "Knee flexion", "Loaded knee extension", "Deep hip flexion"
-    ]
+    # An area alone suggests nothing: the movements come from the follow-up (#1038).
+    assert view.json()["suggested_movement_restrictions"] == []
     invalid = client.post("/onboarding/intake/confirm", headers=headers,
                           json={"movement_restrictions": ["unknown"]})
     assert invalid.status_code == 422
@@ -396,7 +406,13 @@ def test_intake_contract_lists_fields_and_explanations(api):
     assert view["status"] == "in_progress"
     assert view["disclosure_acknowledged"] is False
     names = [field["name"] for field in view["fields"]]
-    assert names[0] == "gender" and "proportions" in names and "weekly_frequency" in names
+    # #1037: every question is a choice, in the agreed order.
+    assert names == [
+        "gender", "birthday", "height_cm", "weight_kg", "target_weight_kg", "current_goal",
+        "training_experience", "weekly_frequency", "session_minutes", "equipment_access",
+        "injury_areas", "stress_level", "sleep_hours", "skipped_exercises", "weak_points",
+    ]
+    assert not any(field["type"] == "text" for field in view["fields"])
     gender = _field(view, "gender")
     assert gender["allowed_values"] == ["male", "female"]
     assert gender["required"] is True
@@ -409,32 +425,27 @@ def test_intake_contract_lists_fields_and_explanations(api):
     assert all(gender["option_descriptions"].values())
     assert gender["option_descriptions"]["male"] == gender["option_descriptions"]["female"]
     assert "glute priority" in gender["option_descriptions"]["female"].casefold()
-    proportions = _field(view, "proportions")
-    assert proportions["allowed_values"] == [
-        "long_legs",
-        "balanced",
-        "long_torso",
+    goal = _field(view, "current_goal")
+    assert goal["type"] == "enum"
+    assert goal["allowed_values"] == ["lose_fat", "build_muscle", "stay_fit"]
+    assert "cardio" in goal["option_descriptions"]["lose_fat"].casefold()
+    assert "deficit" in goal["option_descriptions"]["lose_fat"].casefold()
+    assert "surplus" in goal["option_descriptions"]["build_muscle"].casefold()
+    assert "maintenance" in goal["option_descriptions"]["stay_fit"].casefold()
+    assert _field(view, "training_experience")["allowed_values"] == ["under_2", "2_to_5", "5_plus"]
+    minutes = _field(view, "session_minutes")
+    assert minutes["allowed_values"] == ["30", "45", "60", "75_plus"]
+    assert "warm-up and cardio" in minutes["explanation"]
+    assert _field(view, "stress_level")["allowed_values"] == ["low", "moderate", "high"]
+    assert _field(view, "sleep_hours")["allowed_values"] == ["under_6", "6_to_7", "8_plus"]
+    injuries = _field(view, "injury_areas")
+    assert injuries["type"] == "multi"
+    assert injuries["allowed_values"] == [
+        "none", "back", "knee", "shoulder", "hip", "wrist_or_elbow", "neck", "other",
     ]
-    assert set(proportions["option_descriptions"]) == {
-        "long_legs",
-        "balanced",
-        "long_torso",
-    }
-    assert all(proportions["option_descriptions"].values())
-    assert set(_field(view, "rep_preference")["option_descriptions"]) == {
-        "low",
-        "balanced",
-        "high",
-    }
-    assert _field(view, "age")["option_descriptions"] == {}
-    assert _field(view, "rep_preference")["required"] is False
+    assert _field(view, "birthday")["type"] == "date"
     assert view["progress"]["required_total"] == 12
     assert view["progress"]["next_unanswered"] == "gender"
-    # Free-text fields carry a hint/examples; "None" is documented as valid.
-    injuries = _field(view, "injuries_or_limitations")
-    assert injuries["hint"] and "None" in injuries["hint"]
-    assert injuries["examples"]
-    assert _field(view, "current_goal")["hint"]
     assert _field(view, "gender")["hint"] is None
 
     # Server-owned copy carries the shared stable-message shape alongside its
@@ -451,14 +462,9 @@ def test_intake_contract_lists_fields_and_explanations(api):
         "message_params": {},
         "message_fallback": gender["option_descriptions"]["female"],
     }
-    goal = _field(view, "current_goal")
-    assert goal["hint_message"]["message_code"] == "intake.current_goal.hint.v1"
-    assert [message["message_code"] for message in goal["example_messages"]] == [
-        "intake.current_goal.example.1.v1",
-        "intake.current_goal.example.2.v1",
-        "intake.current_goal.example.3.v1",
-    ]
-    assert all(message["message_params"] == {} for message in goal["example_messages"])
+    goal_option = goal["option_description_messages"]["lose_fat"]
+    assert goal_option["message_code"] == "intake.current_goal.option.lose_fat.v1"
+    assert goal_option["message_params"] == {}
 
 
 def _intake_copy_contract(view: dict[str, Any]) -> list[dict[str, Any]]:
@@ -504,7 +510,7 @@ def test_intake_copy_contract_survives_disclosure_answers_resume_and_confirm(
     assert _intake_copy_contract(acknowledged) == original_copy
 
     answers = dict(VALID_ANSWERS)
-    answers["current_goal"] = "Build strength for climbing"
+    answers["current_goal"] = "stay_fit"
     for field, value in answers.items():
         response = _answer(client, headers, field, value)
         assert response.status_code == 200, response.text
@@ -513,15 +519,13 @@ def test_intake_copy_contract_survives_disclosure_answers_resume_and_confirm(
 
     resumed = client.get("/onboarding/intake", headers=headers).json()
     assert _intake_copy_contract(resumed) == original_copy
-    assert _field(resumed, "current_goal")["answer"] == "Build strength for climbing"
+    assert _field(resumed, "current_goal")["answer"] == "stay_fit"
 
     _spy_generation_from_profile(None, monkeypatch)
     confirmed = client.post("/onboarding/intake/confirm", headers=headers)
     assert confirmed.status_code == 200, confirmed.text
     assert _intake_copy_contract({"fields": confirmed.json()["fields"]}) == original_copy
-    assert _field({"fields": confirmed.json()["fields"]}, "current_goal")["answer"] == (
-        "Build strength for climbing"
-    )
+    assert _field({"fields": confirmed.json()["fields"]}, "current_goal")["answer"] == "stay_fit"
 
 
 def test_display_language_does_not_change_intake_facts_or_program(api, monkeypatch):
@@ -549,16 +553,20 @@ def test_display_language_does_not_change_intake_facts_or_program(api, monkeypat
                 key: profile[key]
                 for key in (
                     "gender",
-                    "proportions",
+                    "birthday",
                     "age",
                     "height_cm",
                     "weight_kg",
+                    "training_experience",
                     "training_age_years",
                     "current_goal",
-                    "long_term_goal",
                     "weekly_frequency",
+                    "session_minutes",
                     "equipment_access",
+                    "injury_areas",
                     "injuries_or_limitations",
+                    "stress_level",
+                    "sleep_hours",
                     "stress_and_sleep",
                 )
             },
@@ -577,18 +585,22 @@ def test_display_language_does_not_change_intake_facts_or_program(api, monkeypat
     [
         ("gender", "other"),
         ("gender", 7),
-        ("proportions", "wide"),
-        ("age", 5),
-        ("age", "abc"),
+        ("birthday", "2020-01-01"),
+        ("birthday", "abc"),
+        ("birthday", "1900-01-01"),
         ("height_cm", 400),
         ("weight_kg", 0),
-        ("training_age_years", 99),
+        ("training_experience", "10_years"),
         ("weekly_frequency", 9),
         ("weekly_frequency", 2.5),
-        ("rep_preference", "medium"),
+        ("session_minutes", "90"),
+        ("current_goal", "get stronger"),
         ("current_goal", ""),
-        ("current_goal", "a"),
-        ("injuries_or_limitations", "x"),
+        ("injury_areas", []),
+        ("injury_areas", ["none", "knee"]),
+        ("injury_areas", ["toe"]),
+        ("stress_level", "extreme"),
+        ("sleep_hours", "10"),
     ],
 )
 def test_validation_rejects_bad_answers_per_field(api, field, value):
@@ -637,17 +649,17 @@ def test_answers_persist_and_resume_with_progress(api):
     headers = _register(client, "alice")
     _ack(client, headers)
     assert _answer(client, headers, "gender", "female").status_code == 200
-    saved = _answer(client, headers, "age", "31").json()
+    saved = _answer(client, headers, "birthday", "1995-03-02").json()
 
-    assert _field(saved, "age")["answer"] == 31
-    assert _field(saved, "age")["updated_at"]
+    assert _field(saved, "birthday")["answer"] == "1995-03-02"
+    assert _field(saved, "birthday")["updated_at"]
     assert saved["progress"]["answered_required"] == 2
-    assert saved["progress"]["next_unanswered"] == "proportions"
+    assert saved["progress"]["next_unanswered"] == "height_cm"
 
     # A fresh read (as after a restart) returns the same saved answers.
     resumed = client.get("/onboarding/intake", headers=headers).json()
     assert _field(resumed, "gender")["answer"] == "female"
-    assert _field(resumed, "age")["answer"] == 31
+    assert _field(resumed, "birthday")["answer"] == "1995-03-02"
 
 
 def test_editing_an_earlier_answer_keeps_the_others(api):
@@ -655,13 +667,13 @@ def test_editing_an_earlier_answer_keeps_the_others(api):
     headers = _register(client, "alice")
     _ack(client, headers)
     _answer(client, headers, "gender", "male")
-    _answer(client, headers, "age", 40)
-    _answer(client, headers, "proportions", "balanced")
+    _answer(client, headers, "birthday", "1986-01-20")
+    _answer(client, headers, "current_goal", "lose_fat")
 
     updated = _answer(client, headers, "gender", "female").json()
     assert _field(updated, "gender")["answer"] == "female"
-    assert _field(updated, "age")["answer"] == 40
-    assert _field(updated, "proportions")["answer"] == "balanced"
+    assert _field(updated, "birthday")["answer"] == "1986-01-20"
+    assert _field(updated, "current_goal")["answer"] == "lose_fat"
 
 
 def test_answer_is_idempotent(api):
@@ -705,7 +717,8 @@ def test_confirm_requires_every_required_answer(api):
 
     resp = client.post("/onboarding/intake/confirm", headers=headers)
     assert resp.status_code == 400
-    assert "proportions" in resp.json()["detail"]
+    assert "birthday" in resp.json()["detail"]
+    assert "proportions" not in resp.json()["detail"]
 
 
 def test_confirm_writes_profile_and_creates_program_once(api, monkeypatch):
@@ -728,7 +741,17 @@ def test_confirm_writes_profile_and_creates_program_once(api, monkeypatch):
     profile = db.ledger.get_player_profile()
     assert profile["gender"] == "female"
     assert profile["weekly_frequency"] == 4
-    assert profile["proportions"] == "long_legs"
+    # #1037: the choices are stored, and the legacy columns are written from them.
+    assert profile["birthday"] == "1996-05-14"
+    assert profile["current_goal"] == "build_muscle"
+    assert profile["training_experience"] == "2_to_5"
+    assert profile["training_age_years"] == 3.0
+    assert profile["session_minutes"] == 60
+    assert profile["stress_level"] == "moderate"
+    assert profile["sleep_hours"] == "6_to_7"
+    assert profile["stress_and_sleep"] == "Moderate stress, 6 to 7 hours sleep"
+    assert profile["injury_areas"] == []
+    assert profile["injuries_or_limitations"] == "None"
     assert db.ledger.get_active_program() is not None
 
     # Re-confirming replays the stored result and never generates again.
@@ -786,37 +809,52 @@ def test_non_confirmed_confirmation_response_keeps_intake_copy_contract(
     assert _intake_copy_contract(response.json()) == _intake_copy_contract(original)
 
 
-@pytest.mark.parametrize(
-    ("replacement", "expected_descriptions"),
-    [
-        ("Left knee pain", []),
-        ("New shoulder pain", ["New shoulder pain"]),
-    ],
-)
-def test_intake_confirmation_handles_deleted_legacy_injury_by_text(
-    api, monkeypatch, replacement, expected_descriptions
+def test_injury_areas_become_injury_records_once_and_a_deleted_one_stays_deleted(
+    api, monkeypatch
 ):
     client, db, _ = api
-    headers = _register(client, "legacy-intake-player")
+    headers = _register(client, "intake-injury-player")
     _spy_generation(db, monkeypatch)
     _ack(client, headers)
     answers = dict(VALID_ANSWERS)
-    answers["injuries_or_limitations"] = "Left knee pain"
+    answers["injury_areas"] = ["knee", "back"]
     _fill(client, headers, answers)
-    injury = client.get("/profile/injuries", headers=headers).json()[0]
-    deleted = client.delete(f"/profile/injuries/{injury['id']}", headers=headers)
-    assert deleted.status_code == 204
-    if replacement != "Left knee pain":
-        db.switch_user("legacy-intake-player")
-        db.ledger.save_intake_answer(
-            "injuries_or_limitations", replacement, prefilled=False
-        )
+    # Nothing is recorded before the Player confirms.
+    assert client.get("/profile/injuries", headers=headers).json() == []
 
     confirmed = client.post("/onboarding/intake/confirm", headers=headers)
-
     assert confirmed.status_code == 200, confirmed.text
+
     injuries = client.get("/profile/injuries", headers=headers).json()
-    assert [item["description"] for item in injuries] == expected_descriptions
+    assert sorted(item["body_area"] for item in injuries) == ["knee", "lower_back"]
+    profile = client.get("/profile", headers=headers).json()
+    assert profile["injury_areas"] == ["back", "knee"]
+    assert "Knee" in profile["injuries_or_limitations"]
+    assert "Back" in profile["injuries_or_limitations"]
+
+    knee = next(item for item in injuries if item["body_area"] == "knee")
+    assert client.delete(f"/profile/injuries/{knee['id']}", headers=headers).status_code == 204
+    db.switch_user("intake-injury-player")
+    from service import intake as intake_service
+
+    intake_service._record_intake_injuries(db, db.ledger, ["back", "knee"], None, None)
+    remaining = client.get("/profile/injuries", headers=headers).json()
+    assert [item["body_area"] for item in remaining] == ["lower_back"]
+
+
+def test_older_app_builds_can_type_birthday_and_injury_areas(api):
+    client, _, _ = api
+    headers = _register(client, "old-build-player")
+    _ack(client, headers)
+    # An app build from before #1037 shows these two as text fields.
+    birthday = _answer(client, headers, "birthday", "14/05/1996")
+    assert birthday.status_code == 200, birthday.text
+    assert _field(birthday.json(), "birthday")["answer"] == "1996-05-14"
+    typed = _answer(client, headers, "injury_areas", "Knee, lower back")
+    assert typed.status_code == 200, typed.text
+    assert _field(typed.json(), "injury_areas")["answer"] == ["back", "knee"]
+    none = _answer(client, headers, "injury_areas", "None")
+    assert _field(none.json(), "injury_areas")["answer"] == ["none"]
 
 
 def test_editing_before_confirm_flows_into_profile_and_program(api, monkeypatch):
@@ -979,28 +1017,12 @@ def test_legacy_prefill_maps_unambiguous_values_and_asks_again(api):
     assert view["status"] == "in_progress"
     assert _field(view, "gender")["prefilled"] is True
     assert _field(view, "gender")["answer"] == "female"
-    assert _field(view, "age")["answer"] == 30
-    # Ambiguous legacy defaults are left unanswered, never guessed.
-    assert _field(view, "proportions")["answered"] is False
-    assert _field(view, "rep_preference")["answered"] is False
-    assert view["progress"]["next_unanswered"] == "proportions"
-
-
-def test_legacy_prefill_keeps_explicit_proportions(api):
-    client, db, _ = api
-    headers = _register(client, "legacy")
-    db.switch_user("legacy")
-    db.ledger.save_onboarding_state(
-        {
-            "intake_step": 1,
-            "is_complete": False,
-            "profile_data": {"proportions": "long_torso", "gender": "male"},
-            "messages": [],
-        }
-    )
-    view = client.get("/onboarding/intake", headers=headers).json()
-    assert _field(view, "proportions")["prefilled"] is True
-    assert _field(view, "proportions")["answer"] == "long_torso"
+    assert _field(view, "training_experience")["answer"] == "2_to_5"
+    assert _field(view, "weekly_frequency")["answer"] == 3
+    # Free-text answers are not choices: those questions are asked again (#1037).
+    for name in ("birthday", "current_goal", "injury_areas", "stress_level", "sleep_hours"):
+        assert _field(view, name)["answered"] is False, name
+    assert view["progress"]["next_unanswered"] == "birthday"
 
 
 def test_completed_account_is_confirmed_and_unaffected(api, monkeypatch):
@@ -1033,6 +1055,11 @@ def test_completed_account_is_confirmed_and_unaffected(api, monkeypatch):
     assert view["disclosure_acknowledged"] is True
     assert _field(view, "gender")["answer"] == "male"
     assert _field(view, "weekly_frequency")["answer"] == 4
+    # #1037: an older account is never asked the new questions; its text stays.
+    profile = client.get("/profile", headers=headers).json()
+    assert profile["current_goal"] == "hypertrophy"
+    assert profile["age"] == 35
+    assert profile["birthday"] is None and profile["session_minutes"] is None
 
     # Already confirmed: no edits, and confirming never regenerates.
     assert _answer(client, headers, "gender", "female").status_code == 409
@@ -1070,6 +1097,15 @@ def test_profile_without_program_resumes_in_progress_then_confirms(api, monkeypa
     assert _field(view, "gender")["answer"] == "male"
     assert _field(view, "gender")["prefilled"] is True
     assert _field(view, "weekly_frequency")["answer"] == 4
+    assert _field(view, "training_experience")["answer"] == "5_plus"
+    # A free-text goal is not a choice, so the unfinished intake asks it (#1037).
+    assert _field(view, "current_goal")["answered"] is False
+    missing = {
+        name: VALID_ANSWERS[name]
+        for name in ("birthday", "current_goal", "session_minutes", "injury_areas",
+                     "stress_level", "sleep_hours")
+    }
+    _fill(client, headers, missing)
 
     # Confirming generates the missing first program from the prefilled answers.
     confirmed = client.post("/onboarding/intake/confirm", headers=headers)
