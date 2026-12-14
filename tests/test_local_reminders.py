@@ -101,14 +101,32 @@ def test_turned_off_reminders_plan_nothing(push_store):  # noqa: F811
     assert _plan(db, account)["reminders"] == []
 
 
-def test_arabic_players_get_arabic_reminder_copy(push_store):  # noqa: F811
+def _arabic(text):
+    return any("؀" <= char <= "ۿ" for char in text)
+
+
+def test_reminders_are_arabic_by_default_whatever_the_app_language(push_store):  # noqa: F811
+    """Notification language defaults to Egyptian Arabic (#1052)."""
     db, account = push_store
     _prefs(db, account)
     _schedule(db, account)
 
+    plan = local_reminders.reminder_plan(db, {**account, "display_language": "en"}, NOW)
+
+    assert plan["reminders"]
+    assert all(_arabic(item["body"]) for item in plan["reminders"])
+
+
+def test_english_notification_language_switches_the_next_plan(push_store):  # noqa: F811
+    db, account = push_store
+    _prefs(db, account)
+    _schedule(db, account)
+    storage.update_preferences(db, account["account_id"], notification_language="en")
+
     plan = local_reminders.reminder_plan(db, {**account, "display_language": "ar"}, NOW)
 
-    assert all(any("؀" <= char <= "ۿ" for char in item["body"]) for item in plan["reminders"])
+    assert plan["reminders"]
+    assert not any(_arabic(item["title"] + item["body"]) for item in plan["reminders"])
 
 
 def test_local_reminders_endpoint_is_account_scoped(fresh_store, monkeypatch):

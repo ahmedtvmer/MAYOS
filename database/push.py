@@ -30,7 +30,8 @@ def ensure_schema(conn):
             voice_trial_asked TEXT,
             nudges_quiet INTEGER NOT NULL DEFAULT 0,
             nudges_quiet_seen INTEGER NOT NULL DEFAULT 0,
-            voice_returned INTEGER NOT NULL DEFAULT 0
+            voice_returned INTEGER NOT NULL DEFAULT 0,
+            notification_language TEXT NOT NULL DEFAULT 'ar'
         );
         CREATE TABLE IF NOT EXISTS push_subscriptions (
             subscription_id TEXT PRIMARY KEY,
@@ -94,7 +95,10 @@ def ensure_schema(conn):
     for column, ddl in (("voice", "TEXT NOT NULL DEFAULT 'gentle'"), ("voice_trial_started", "TEXT"),
                         ("voice_trial_asked", "TEXT"), ("nudges_quiet", "INTEGER NOT NULL DEFAULT 0"),
                         ("nudges_quiet_seen", "INTEGER NOT NULL DEFAULT 0"),
-                        ("voice_returned", "INTEGER NOT NULL DEFAULT 0")):
+                        ("voice_returned", "INTEGER NOT NULL DEFAULT 0"),
+                        # Notifications speak Egyptian Arabic unless the account
+                        # picks English (#1052); existing rows get 'ar'.
+                        ("notification_language", "TEXT NOT NULL DEFAULT 'ar'")):
         if column not in columns:
             conn.execute(f"ALTER TABLE push_preferences ADD COLUMN {column} {ddl}")
 
@@ -111,7 +115,15 @@ DEFAULTS = dict(workout_reminders=False, alerts=True, coach_updates=True,
                 water_interval_minutes=0, supplement_reminders=True,
                 slip_alerts=True, progress_updates=True,
                 voice="gentle", voice_trial_started=None, voice_trial_asked=None,
-                nudges_quiet=False, nudges_quiet_seen=False, voice_returned=False)
+                nudges_quiet=False, nudges_quiet_seen=False, voice_returned=False,
+                notification_language="ar")
+NOTIFICATION_LANGUAGES = ("ar", "en")
+
+
+def notification_language(prefs):
+    """The language every push and phone reminder uses (#1052), never the app's."""
+    language = prefs.get("notification_language")
+    return language if language in NOTIFICATION_LANGUAGES else "ar"
 BOOLEAN_PREFERENCES = ("workout_reminders", "alerts", "coach_updates", "supplement_reminders",
                        "slip_alerts", "progress_updates", "nudges_quiet", "nudges_quiet_seen",
                        "voice_returned")

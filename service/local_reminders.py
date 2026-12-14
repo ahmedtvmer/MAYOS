@@ -52,7 +52,7 @@ GROUPED_FROM_BUILD = 13
 def reminder_plan(db: Any, account: dict[str, Any], now: datetime, days: int = PLAN_DAYS,
                   *, build: int | None = None) -> dict[str, Any]:
     prefs = storage.preferences(db, account["account_id"])
-    language = account.get("display_language") or "en"
+    language = storage.notification_language(prefs)
     with db.open_ledger(account["ledger_id"]) as ledger:
         versions = ledger.list_training_schedules(account["ledger_id"])
         timezone = timezone_for_versions(versions, prefs["timezone"])
