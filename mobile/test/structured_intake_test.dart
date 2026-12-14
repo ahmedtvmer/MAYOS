@@ -58,7 +58,7 @@ void main() {
     expect(confirmation.programMessage!.resolve('en'), fallback);
     expect(
       confirmation.programMessage!.resolve('ar'),
-      'يتحكم مدربك المعيّن في برنامجك التدريبي. اطلب من مدربك إجراء التغييرات.',
+      'الكوتش بتاعك هو اللي بيتحكم في برنامجك. اطلب منه التغيير.',
     );
   });
 

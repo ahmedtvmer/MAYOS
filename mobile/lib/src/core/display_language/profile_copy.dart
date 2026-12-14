@@ -250,9 +250,9 @@ class ProfileCopy {
         _ => englishFallback,
       };
   String equipmentValue(String value) => switch (value) {
-        'Commercial gym' => isArabic ? 'صالة رياضية تجارية' : value,
-        'Home gym' => isArabic ? 'معدات منزلية' : value,
-        'Bodyweight only' => isArabic ? 'وزن الجسم فقط' : value,
+        'Commercial gym' => isArabic ? 'جيم' : value,
+        'Home gym' => isArabic ? 'أدوات في البيت' : value,
+        'Bodyweight only' => isArabic ? 'وزن الجسم بس' : value,
         _ => value,
       };
 

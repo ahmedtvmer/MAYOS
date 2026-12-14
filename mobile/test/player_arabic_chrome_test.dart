@@ -37,10 +37,10 @@ void main() {
       'Server choice',
     );
     expect(arabic.option('equipment_access', 'Commercial gym'),
-        'صالة رياضية تجارية');
-    expect(arabic.option('equipment_access', 'Home gym'), 'معدات منزلية');
+        'جيم');
+    expect(arabic.option('equipment_access', 'Home gym'), 'أدوات في البيت');
     expect(
-        arabic.option('equipment_access', 'Bodyweight only'), 'وزن الجسم فقط');
+        arabic.option('equipment_access', 'Bodyweight only'), 'وزن الجسم بس');
     expect(
       arabic.reviewLabel('future_field_42', serverLabel: 'Server label'),
       'Server label',

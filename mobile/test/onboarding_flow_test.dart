@@ -523,22 +523,22 @@ void main() {
     expect(Directionality.of(tester.element(find.text('قبل أن نبدأ'))),
         TextDirection.rtl);
     await tester.tap(find.byKey(const Key('onboarding_disclosure_continue')));
-    await _pumpUntilFound(tester, find.text('أي تخصص تريد أن يوجّه تدريبك؟'));
-    expect(find.text('أي تخصص تريد أن يوجّه تدريبك؟'), findsOneWidget);
+    await _pumpUntilFound(tester, find.text('عايز تمرينك يركّز على إيه؟'));
+    expect(find.text('عايز تمرينك يركّز على إيه؟'), findsOneWidget);
     expect(
       find.text(
-        'اختيار التخصص مطلوب. وهو يحدد تقسيمة التدريب الافتراضية التي سنبنيها لك: '
-        'تركز التقسيمات المخصصة للاعبات على عضلات الألوية والجزء السفلي من الجسم، '
-        'أما التقسيمات المخصصة للاعبين فتتبع تقسيمتنا المتوازنة المعتادة. ويحدد '
-        'عدد أيام تدريبك أسبوعيًا شكل التقسيمة بالتفصيل.',
+        'لازم تختار. ده بيحدد تقسيمة التمرين اللي هنبنيها لك: '
+        'تقسيمات البنات بتركّز على الجلوتس والجزء السفلي، '
+        'وتقسيمات الشباب ماشية على تقسيمتنا المتوازنة. '
+        'وعدد أيام تمرينك في الأسبوع بيحدد شكل التقسيمة بالتفصيل.',
       ),
       findsOneWidget,
     );
     expect(find.text('أنثى'), findsOneWidget);
     expect(
       find.text(
-        'تُخصص التقسيمات بحسب عدد الأيام: Glute-specialised Full Body عند '
-        '1-3 أيام، وLower-body (glute bias) وUpper body + core عند 4-5 أيام.',
+        'التقسيمة على حسب عدد الأيام: Glute-specialised Full Body لـ '
+        '1-3 أيام، وLower-body (glute bias) وUpper body + core لـ 4-5 أيام.',
       ),
       findsOneWidget,
     );
@@ -874,9 +874,9 @@ void main() {
     await tester.tap(find.byKey(const Key('current_goal_option_stay_fit')));
     await tester.pump();
 
-    expect(find.text('ما هدفك الأساسي الآن؟'), findsOneWidget);
-    expect(find.text('خسارة الدهون'), findsOneWidget);
-    expect(find.text('سعرات ثابتة للحفاظ على ما وصلت إليه.'), findsOneWidget);
+    expect(find.text('هدفك إيه دلوقتي؟'), findsOneWidget);
+    expect(find.text('خسارة دهون'), findsOneWidget);
+    expect(find.text('سعرات ثابتة عشان تحافظ على اللي وصلتله.'), findsOneWidget);
     expect(
       tester
           .widget<MayosChoiceCard>(
@@ -994,7 +994,7 @@ void main() {
 
       expect(
         find.text(languageCode == 'ar'
-            ? 'ما هدفك الأساسي الآن؟'
+            ? 'هدفك إيه دلوقتي؟'
             : questionFor('current_goal')),
         findsOneWidget,
       );
@@ -1074,7 +1074,7 @@ void main() {
       find.text('يتطلب هذا اتصالًا بالإنترنت. لم يتغير شيء.'),
       findsOneWidget,
     );
-    expect(find.text('خسارة الدهون'), findsWidgets);
+    expect(find.text('خسارة دهون'), findsWidgets);
     expect(fake.intakeAnswers.containsKey('current_goal'), isFalse);
   });
 
@@ -1139,15 +1139,13 @@ void main() {
         await _pumpUntilFound(
           tester,
           find.text(
-            'يتحكم مدربك المعيّن في برنامجك التدريبي. '
-            'اطلب من مدربك إجراء التغييرات.',
+            'الكوتش بتاعك هو اللي بيتحكم في برنامجك. اطلب منه التغيير.',
           ),
         );
         await tester.pumpAndSettle();
         expect(
           find.text(
-            'يتحكم مدربك المعيّن في برنامجك التدريبي. '
-            'اطلب من مدربك إجراء التغييرات.',
+            'الكوتش بتاعك هو اللي بيتحكم في برنامجك. اطلب منه التغيير.',
           ),
           findsOneWidget,
         );
