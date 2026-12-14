@@ -471,10 +471,14 @@ void main() {
     await tester.tap(find.byKey(const Key('chat_send')));
     await tester.pump(const Duration(milliseconds: 50));
     await tester.pump();
+    // The chat's own list: the first Scrollable under it (reply markdown can
+    // hold scrollables of its own).
     final ScrollPosition position = tester
-        .state<ScrollableState>(find.descendant(
-            of: find.byKey(const Key('chat_scroll')),
-            matching: find.byType(Scrollable)))
+        .state<ScrollableState>(find
+            .descendant(
+                of: find.byKey(const Key('chat_scroll')),
+                matching: find.byType(Scrollable))
+            .first)
         .position;
     // Sending follows the conversation to its end.
     expect(position.pixels, closeTo(position.maxScrollExtent, 1));
