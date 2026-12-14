@@ -464,13 +464,6 @@ void main() {
     _addLongHistory(fake);
     await _pumpChat(tester, fake,
         store: InMemoryChatCacheStore(), scopeKey: UniqueKey());
-    await _acceptDisclosure(tester);
-
-    await tester.enterText(
-        find.byKey(const Key('chat_composer')), 'Cue my bench?');
-    await tester.tap(find.byKey(const Key('chat_send')));
-    await tester.pump(const Duration(milliseconds: 50));
-    await tester.pump();
     // The chat's own list: the first Scrollable under it (reply markdown can
     // hold scrollables of its own).
     final ScrollPosition position = tester
@@ -480,6 +473,17 @@ void main() {
                 matching: find.byType(Scrollable))
             .first)
         .position;
+    // The chat opens at the latest message, so the disclosure at the top of
+    // the history is scrolled to before it is accepted.
+    position.jumpTo(0);
+    await tester.pump();
+    await _acceptDisclosure(tester);
+
+    await tester.enterText(
+        find.byKey(const Key('chat_composer')), 'Cue my bench?');
+    await tester.tap(find.byKey(const Key('chat_send')));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump();
     // Sending follows the conversation to its end.
     expect(position.pixels, closeTo(position.maxScrollExtent, 1));
 
