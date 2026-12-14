@@ -272,8 +272,11 @@ def get_training_status(
     """
     if imported_workouts is None:
         imported_workouts = imported_workout_count(db, account_id)
+    from database import special_ranks
+
+    special = special_ranks.get(db, account_id)
     with ledger_scope(db, ledger, ledger_id) as open_ledger:
-        return _status_for_ledger(open_ledger, ledger_id, imported_workouts, active_program)
+        return _status_for_ledger(open_ledger, ledger_id, imported_workouts, active_program, special)
 
 
 def _status_for_ledger(
@@ -281,6 +284,7 @@ def _status_for_ledger(
     ledger_id: str,
     imported_workouts: int,
     active_program: Any | None = None,
+    special: dict[str, str] | None = None,
 ) -> TrainingStatus:
     versions = ledger.list_training_schedules(ledger_id)
     performed_dates = ledger.list_performed_dates()
@@ -301,7 +305,4 @@ def _status_for_ledger(
         ledger, imported_workouts, local_today, active_program=program
     )
     status = compute_training_status(facts)
-    from database import special_ranks
-
-    special = special_ranks.get(db, account_id)
     return replace(status, xp=xp_service.rank_progress(ledger.xp_total(), special))
