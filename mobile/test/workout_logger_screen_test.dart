@@ -1670,7 +1670,7 @@ void main() {
   }
 
   Future<void> backFromDetail(WidgetTester tester) async {
-    Navigator.of(tester.element(find.text('Overview').first)).pop();
+    await tester.tap(find.byTooltip('Back').last);
     for (int i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
@@ -1686,25 +1686,26 @@ void main() {
     await tester.enterText(
         find.byKey(const ValueKey<String>('logger.warmup.1.0.kg')), '5');
     await tester.pump();
-    await tester.ensureVisible(_cell(1, 0, 'reps'));
+    await tester.ensureVisible(_cell(0, 1, 'reps'));
     await tester.pump(const Duration(milliseconds: 100));
-    await tester.tap(_cell(1, 0, 'reps'));
+    await tester.tap(_cell(0, 1, 'reps'));
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.byKey(const ValueKey<String>('logger.key.2')), findsOneWidget);
 
-    await tester.ensureVisible(find.text('Incline Press').first);
+    await tester.ensureVisible(find.text('Bench Press').first);
     await tester.pump(const Duration(milliseconds: 100));
-    await tester.tap(find.text('Incline Press').first);
-    await _pumpUntilFound(tester, find.text('Overview'));
+    await tester.tap(find.text('Bench Press').first);
+    await _pumpUntilFound(tester, find.text('Technique'));
+    expect(find.text('Technique'), findsOneWidget);
     await backFromDetail(tester);
 
-    expect(find.text('Overview'), findsNothing);
+    expect(find.text('Technique'), findsNothing);
     expect(tester.testTextInput.isVisible, isFalse);
     expect(find.byKey(const ValueKey<String>('logger.key.2')), findsOneWidget);
-    expect(cellSelected(tester, _cell(1, 0, 'reps')), isTrue);
+    expect(cellSelected(tester, _cell(0, 1, 'reps')), isTrue);
     expect(find.byKey(const ValueKey<String>('logger.key.2')).hitTestable(),
         findsOneWidget);
-    expect(_cell(1, 0, 'reps').hitTestable(), findsOneWidget);
+    expect(_cell(0, 1, 'reps').hitTestable(), findsOneWidget);
 
     // The warm-up field still opens the keyboard when tapped directly.
     await tester.ensureVisible(
