@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 16;
+const int currentFeatureRelease = 17;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -73,7 +73,7 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
         'التذكيرات والأخبار بقت بالمصري، ولو عايزها إنجليزي غيّرها من الإعدادات في لغة الإشعارات، مهما كانت لغة التطبيق.',
     target: 'push_notifications',
     location: TourRouteLocation(settingsPath),
-    release: 16,
+    release: 17,
     audience: 'lifter',
   ),
   FeatureEntry(
