@@ -484,6 +484,7 @@ void main() {
     await tester.tap(find.byKey(const Key('chat_send')));
     await tester.pump(const Duration(milliseconds: 50));
     await tester.pump();
+    await tester.pump();
     // Sending follows the conversation to its end.
     expect(position.pixels, closeTo(position.maxScrollExtent, 1));
 
