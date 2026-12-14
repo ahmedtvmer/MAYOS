@@ -22,6 +22,7 @@ import '../../../core/theme/mayos_typography.dart';
 import '../../../core/ui/mayos_button.dart';
 import '../../../core/ui/mayos_card.dart';
 import '../../../core/ui/mayos_markdown.dart';
+import '../../../core/ui/mayos_selection_area.dart';
 import '../../../core/ui/mayos_scaffold.dart';
 import '../../../core/ui/mayos_text_field.dart';
 import '../../../core/ui/assistant_feedback.dart';
@@ -835,7 +836,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     ];
     final bool empty = _messages.isEmpty && _streamingText == null;
     // Any chat text can be selected and copied, Player and assistant alike (#935).
-    return SelectionArea(
+    return MayosSelectionArea(
       key: const Key('chat_selection_area'),
       child: CustomScrollView(
       slivers: <Widget>[

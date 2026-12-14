@@ -14,6 +14,7 @@ import '../../core/theme/mayos_spacing.dart';
 import '../../core/theme/mayos_theme.dart';
 import '../../core/theme/mayos_typography.dart';
 import '../../core/ui/mayos_markdown.dart';
+import '../../core/ui/mayos_selection_area.dart';
 import '../../core/ui/mayos_card.dart';
 import '../../core/ui/mayos_scaffold.dart';
 import '../../core/ui/mayos_text_field.dart';
@@ -406,7 +407,7 @@ class _CoachAssistantScreenState extends ConsumerState<CoachAssistantScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        SelectionArea(
+        MayosSelectionArea(
           child: MayosMarkdown(
             source: turn.content,
             bodyStyle: MayosTypography.of(context).bodySecondary,
@@ -448,7 +449,7 @@ class _CoachAssistantScreenState extends ConsumerState<CoachAssistantScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        SelectionArea(
+        MayosSelectionArea(
           child: MayosMarkdown(
             key: const Key('coach_assistant_live_draft'),
             source: _draftAnswer,
