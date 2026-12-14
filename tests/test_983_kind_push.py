@@ -124,8 +124,10 @@ def lifter(fresh_store):
     with fresh_store.open_ledger(account["ledger_id"]) as ledger:
         ledger.append_training_schedule(account["ledger_id"], ALL_DAYS, "Africa/Cairo", "2026-11-01",
                                         "2026-11-01T00:00:00+00:00")
+    # English copy here; the Arabic default is covered in test_1052 (#1052).
     storage.save_preferences(fresh_store, account_id, {**storage.DEFAULTS, "timezone": "Africa/Cairo",
-                                                       "reminder_time": "08:00"})
+                                                       "reminder_time": "08:00",
+                                                       "notification_language": "en"})
     return fresh_store, fresh_store.get_account(account_id)
 
 
