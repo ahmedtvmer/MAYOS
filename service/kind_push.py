@@ -186,7 +186,7 @@ def strict_trial_question(language: str) -> dict[str, Any]:
 EVENT_TITLES = {
     "record_synced": (("New PR 🏆", "Go see it 💪"), ("PR جديد 🏆", "ادخل شوفه 💪")),
     "week_complete": (("Full week", "Every planned day. That's how it's done."),
-                      ("أسبوع كامل", "كل الأيام اللي خططت لها. كده الشغل!")),
+                      ("أسبوع كامل", "كل الأيام اللي كانت في خطتك. كده الشغل!")),
     "rank_reached": (("You reached a new rank", "Nice work. See what's next."),
                      ("وصلت لرانك جديد", "شغل حلو. شوف اللي جاي.")),
     "back_after_break": (("Welcome back", f"+{COMEBACK_XP} comeback XP. The first one back is the hardest."),
