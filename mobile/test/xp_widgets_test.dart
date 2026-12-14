@@ -148,6 +148,51 @@ void main() {
     expect(find.text('120 XP · 120 to Committed'), findsOneWidget);
   });
 
+  group('special rank for one player', () {
+    TrainingStatus special() {
+      final TrainingStatus base = _status(xpTotal: 700, rankId: 'dedicated');
+      return TrainingStatus(
+        weeklyStreak: base.weeklyStreak,
+        weekStart: base.weekStart,
+        weekDone: base.weekDone,
+        weekTarget: base.weekTarget,
+        mayosWorkouts: base.mayosWorkouts,
+        nextCheckpoint: base.nextCheckpoint,
+        workoutsToNext: base.workoutsToNext,
+        longestStreak: base.longestStreak,
+        thisWeekDone: base.thisWeekDone,
+        weekPaused: base.weekPaused,
+        xpTotal: 700,
+        rank: const PlayerRank(id: 'special', nameEn: 'Larper', nameAr: 'لاربر', threshold: 0),
+        nextRank: null,
+        xpIntoRank: 0,
+        xpForNextRank: null,
+      );
+    }
+
+    testWidgets('replaces the rank with no bar, no ladder and no top-rank line',
+        (WidgetTester tester) async {
+      await _pump(tester, XpStatusStrip(status: special(), onTap: () {}));
+      expect(find.text('Larper'), findsOneWidget);
+      expect(find.text('700 XP'), findsOneWidget);
+      expect(find.text('You reached the top rank.'), findsNothing);
+
+      await _pump(tester, RankSheetBody(status: special()));
+      expect(find.text('Larper'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('xp.ladder.rookie')), findsNothing);
+      expect(find.text('You reached the top rank.'), findsNothing);
+
+      await _pump(tester, RankProfileCard(status: special(), onTap: () {}));
+      expect(find.text('Larper'), findsOneWidget);
+      expect(find.text('700 XP'), findsOneWidget);
+    });
+
+    testWidgets('reads in Arabic', (WidgetTester tester) async {
+      await _pump(tester, RankSheetBody(status: special()), language: 'ar');
+      expect(find.text('لاربر'), findsOneWidget);
+    });
+  });
+
   group('saved workout XP card', () {
     WorkoutXp xp({required int effort, bool counted = true}) => WorkoutXp.tryParse(
           <String, dynamic>{

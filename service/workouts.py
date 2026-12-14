@@ -27,6 +27,7 @@ from agent.progression_engine import (
 )
 from core.effort import min_rir_label, rir_from_rpe
 from core.cardio_calories import estimate_cardio_calories
+from database import special_ranks
 from database.exercise_resolution import resolve_exercise_display_row
 from core.deload_choices import DELOAD_CHOICE_APPLY, DELOAD_CHOICE_UNDO
 from core.warmup import calculate_warmup_sets
@@ -1225,6 +1226,8 @@ def commit_session(
         display_language = checkpoint_reviews_service.resolve_display_language(
             db, account_id
         )
+        # Read before the ledger write lock; a special rank never ranks up.
+        special_rank = special_ranks.get(db, account_id)
         # Warm the cache before BEGIN; resolve again under the write lock.
         ledger.get_active_program_view()
         xp_today = local_today(db, ledger_id, ledger=ledger)
@@ -1265,7 +1268,8 @@ def commit_session(
             _record_checkpoint_review_for_commit(
                 ledger, body, imported_workouts, now_iso
             )
-            body["xp"] = xp_service.commit_xp_summary(ledger, session_id, xp_before)
+            body["xp"] = xp_service.commit_xp_summary(
+                    ledger, session_id, xp_before, special_rank)
             progress_pushes.after_commit(
                 ledger, body, now_iso, captured_offline=bool(sync and sync.captured_offline)
             )
@@ -1344,6 +1348,8 @@ def commit_logged_session(
         display_language = checkpoint_reviews_service.resolve_display_language(
             db, account_id
         )
+        # Read before the ledger write lock; a special rank never ranks up.
+        special_rank = special_ranks.get(db, account_id)
         # Warm outside the write transaction so a cache miss can be stored.
         ledger.get_active_program_view()
         xp_today = local_today(db, ledger_id, ledger=ledger)
@@ -1399,7 +1405,8 @@ def commit_logged_session(
                 _record_checkpoint_review_for_commit(
                     ledger, body, imported_workouts, now_iso
                 )
-                body["xp"] = xp_service.commit_xp_summary(ledger, session_id, xp_before)
+                body["xp"] = xp_service.commit_xp_summary(
+                    ledger, session_id, xp_before, special_rank)
                 progress_pushes.after_commit(
                     ledger, body, now_iso, captured_offline=sync.captured_offline
                 )

@@ -1059,6 +1059,9 @@ class SchemaMixin:
             from database.push import ensure_schema as ensure_push_schema
 
             ensure_push_schema(self.catalog_conn)
+            from database.special_ranks import ensure_schema as ensure_special_rank_schema
+
+            ensure_special_rank_schema(self.catalog_conn)
             self._commit_catalog()
             self._account_schema_ready = True
 
