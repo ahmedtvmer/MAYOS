@@ -2481,7 +2481,9 @@ void main() {
       expect(fake.dismissedSelfAlerts, <String>['regression']);
 
       // A question handed to an open chat never replaces the Player's words.
-      await tester.enterText(find.byKey(const Key('chat_composer')), 'my own words');
+      // The composer stays locked until the disclosure is accepted, so the
+      // Player's draft is put in place directly.
+      composer().controller!.text = 'my own words';
       final ProviderContainer container = ProviderScope.containerOf(
           tester.element(find.byKey(const Key('chat_composer'))));
       container.read(chatComposerPrefillProvider.notifier).state = question;
