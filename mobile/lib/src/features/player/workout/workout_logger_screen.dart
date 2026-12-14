@@ -967,6 +967,33 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen>
     _changeFocusAndReveal(nextLoggerCellFocus(workout, focus));
   }
 
+  /// Opens a screen over the logger and comes back to where the Player was
+  /// (#1050): the keypad returns on the cell it was on, scrolled into view.
+  /// Text-field focus is dropped before leaving, so the route cannot hand
+  /// the keyboard back to a warm-up field the Player did not tap.
+  Future<T?> _overLogger<T>(Future<T?> Function() open) async {
+    final LoggerCellFocus? keep = _focus;
+    FocusManager.instance.primaryFocus?.unfocus();
+    final T? result = await open();
+    if (!mounted || keep == null) {
+      return result;
+    }
+    final ActiveWorkout? workout = _workout;
+    final bool stillThere = workout != null &&
+        keep.exerciseIndex < workout.exercises.length &&
+        keep.setIndex < workout.exercises[keep.exerciseIndex].sets.length;
+    if (!stillThere) {
+      return result;
+    }
+    if (_focus == keep) {
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => _revealFocusedRow(keep));
+    } else {
+      _changeFocusAndReveal(keep);
+    }
+    return result;
+  }
+
   void _onKeypadHide() {
     setState(() => _changeFocus(null));
   }
@@ -1923,7 +1950,8 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen>
             DeloadBanner(
               key: const ValueKey<String>('logger.deload'),
               decision: workout.deload!,
-              onOpenAssistant: () => context.push(chatPath),
+              onOpenAssistant: () =>
+                  unawaited(_overLogger(() => context.push<void>(chatPath))),
             ),
           ],
           const SizedBox(height: MayosSpacing.md),
@@ -1947,10 +1975,10 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen>
                 onOpenDetail: workout.warmupMovements[i].exerciseId == null ||
                         workout.warmupMovements[i].exerciseId!.isEmpty
                     ? null
-                    : () => unawaited(openLoggerExerciseDetail(
+                    : () => unawaited(_overLogger(() => openLoggerExerciseDetail(
                           context,
                           exerciseId: workout.warmupMovements[i].exerciseId!,
-                        )),
+                        ))),
               ),
             MayosSectionHeader(
               key: const ValueKey<String>('logger.exercises.section'),
@@ -2134,12 +2162,13 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen>
     String exerciseId,
     int? dayOrder,
   ) async {
-    final ExerciseDetailResult? result = await openLoggerExerciseDetail(
-      context,
-      exerciseId: exerciseId,
-      dayOrder: dayOrder,
-      offerSwap: true,
-    );
+    final ExerciseDetailResult? result =
+        await _overLogger(() => openLoggerExerciseDetail(
+              context,
+              exerciseId: exerciseId,
+              dayOrder: dayOrder,
+              offerSwap: true,
+            ));
     if (result == ExerciseDetailResult.swap && mounted) {
       await _onReplaceExercise(exerciseIndex);
     }
