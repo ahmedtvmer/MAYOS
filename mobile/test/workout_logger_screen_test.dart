@@ -1662,6 +1662,77 @@ void main() {
     expect(find.text('Sets × reps'), findsNothing);
   });
 
+  bool cellSelected(WidgetTester tester, Finder cell) {
+    final Material surface = tester.widget<Material>(
+        find.ancestor(of: cell, matching: find.byType(Material)).first);
+    return (surface.shape! as RoundedRectangleBorder).side.color !=
+        Colors.transparent;
+  }
+
+  Future<void> backFromDetail(WidgetTester tester) async {
+    await tester.tap(find.byTooltip('Back').last);
+    for (int i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  testWidgets(
+      'back from an exercise screen reopens the keypad on the last set, '
+      'not the warm-up field (#1050)', (WidgetTester tester) async {
+    await _openLogger(tester, day: _warmupDay);
+
+    // A warm-up weight typed earlier leaves its text field in the focus
+    // history: the case that brought the keyboard back on Back.
+    await tester.enterText(
+        find.byKey(const ValueKey<String>('logger.warmup.1.0.kg')), '5');
+    await tester.pump();
+    await tester.ensureVisible(_cell(0, 1, 'reps'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(_cell(0, 1, 'reps'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(const ValueKey<String>('logger.key.2')), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Bench Press').first);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.text('Bench Press').first);
+    await _pumpUntilFound(tester, find.text('Technique'));
+    expect(find.text('Technique'), findsOneWidget);
+    await backFromDetail(tester);
+
+    expect(find.text('Technique'), findsNothing);
+    expect(tester.testTextInput.isVisible, isFalse);
+    expect(find.byKey(const ValueKey<String>('logger.key.2')), findsOneWidget);
+    expect(cellSelected(tester, _cell(0, 1, 'reps')), isTrue);
+    expect(find.byKey(const ValueKey<String>('logger.key.2')).hitTestable(),
+        findsOneWidget);
+    expect(_cell(0, 1, 'reps').hitTestable(), findsOneWidget);
+
+    // The warm-up field still opens the keyboard when tapped directly.
+    await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('logger.warmup.1.0.kg')));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(
+        find.byKey(const ValueKey<String>('logger.warmup.1.0.kg')));
+    await tester.pump();
+    expect(tester.testTextInput.isVisible, isTrue);
+  });
+
+  testWidgets(
+      'back from an exercise screen with no set selected opens nothing (#1050)',
+      (WidgetTester tester) async {
+    await _openLogger(tester, day: _warmupDay);
+    await tester.enterText(
+        find.byKey(const ValueKey<String>('logger.warmup.1.0.kg')), '5');
+    await tester.pump();
+
+    await tester.tap(find.text('Band Pull-Apart').first);
+    await _pumpUntilFound(tester, find.text('Overview'));
+    await backFromDetail(tester);
+
+    expect(tester.testTextInput.isVisible, isFalse);
+    expect(find.byKey(const ValueKey<String>('logger.key.2')), findsNothing);
+  });
+
   testWidgets('warm-up weight cells label body weight and band zero loads',
       (WidgetTester tester) async {
     final InMemoryActiveWorkoutStore store =
