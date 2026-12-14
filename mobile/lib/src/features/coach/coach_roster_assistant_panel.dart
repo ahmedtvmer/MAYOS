@@ -14,6 +14,7 @@ import '../../core/theme/mayos_spacing.dart';
 import '../../core/theme/mayos_theme.dart';
 import '../../core/theme/mayos_typography.dart';
 import '../../core/ui/mayos_markdown.dart';
+import '../../core/ui/mayos_selection_area.dart';
 import '../../core/ui/mayos_phone_tap_target.dart';
 import '../../core/ui/mayos_text_field.dart';
 import '../../providers.dart';
@@ -347,7 +348,7 @@ class _CoachRosterAssistantPanelState
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          SelectionArea(
+          MayosSelectionArea(
             child: MayosMarkdown(
               source: _displayAnswer(exchange, assignmentsById),
               bodyStyle: MayosTypography.of(context).bodySecondary,
