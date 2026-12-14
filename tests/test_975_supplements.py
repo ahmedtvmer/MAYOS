@@ -142,7 +142,7 @@ def _set_prefs(db, account, **values):
 def test_android_plan_carries_water_and_supplements_under_daily(push_store, monkeypatch):  # noqa: F811
     db, account = push_store
     monkeypatch.setattr(nutrition, "targets_for_day", lambda ledger, day: {"water_ml": 3000})
-    _set_prefs(db, account, water_interval_minutes=180)
+    _set_prefs(db, account, water_interval_minutes=180, notification_language="en")
     with db.open_ledger(account["ledger_id"]) as ledger:
         from service import supplements
         supplements.create(ledger, OMEGA)
@@ -181,3 +181,12 @@ def test_the_assistant_sees_recorded_supplements_but_no_advice(push_store):  # n
         "name": "Omega-3", "amount": 2.0, "unit": "capsule", "times": ["09:00", "21:00"], "cue": None,
         "days": "every_day", "taken_today": 0, "doses_per_day": 2}]
     assert "Never suggest" in projection["supplements_note"]
+
+
+@pytest.mark.parametrize(("target", "body"), [
+    (12, "كوباية ماية دلوقتي. هدف النهارده: 12 كوباية."),
+    (8, "كوباية ماية دلوقتي. هدف النهارده: 8 كوبايات."),
+])
+def test_arabic_water_reminder_counts_glasses_correctly(target, body):
+    from service import daily_reminders
+    assert daily_reminders._water_copy("ar", target) == ("وقت الماية", body)
