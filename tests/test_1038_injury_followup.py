@@ -91,6 +91,13 @@ def api(tmp_path: Path, monkeypatch):
 
     monkeypatch.setattr("service.programs.generate_program_pipeline", fake_generation)
     monkeypatch.setattr("agent.program_generator.generate_program_pipeline", fake_generation)
+
+    def fake_rebuild_draft(_request, *, ledger, profile=None):
+        # The keep-out confirm rebuilds through the profile draft path.
+        generated["n"] += 1
+        return _program(frequency=ledger.get_player_profile()["weekly_frequency"]), "markdown"
+
+    monkeypatch.setattr("service.profile.generate_program_draft_pipeline", fake_rebuild_draft)
     app = create_app()
     app.dependency_overrides[get_db] = lambda: db
     try:
