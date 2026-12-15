@@ -133,24 +133,37 @@ REGION_FILL: dict[str, tuple[str, ...]] = {
 
 
 #: Small extras a full-body day may trade for its missing push, pull or lower
-#: slot, so the day keeps its set count (Thomas's 18-set full-body day).
-_TRADEABLE_EXTRAS = ("calf", "adductors", "forearm_reverse", "forearm_wrist", "shrug", "rear_delts")
+#: slot, so the day keeps its set count (Thomas's 18-set full-body day), most
+#: tradeable first. Each counts with the slots that train the same muscle; a
+#: trade must leave that muscle two exposures in the week.
+_TRADEABLE_EXTRAS: dict[str, frozenset[str]] = {
+    "shrug": frozenset({"shrug", "horizontal_row", "upper_back_pull"}),
+    "rear_delts": frozenset({"rear_delts", "side_delts", "shoulder_press"}),
+    "forearm_wrist": frozenset({"forearm_wrist", "forearm_reverse"}),
+    "forearm_reverse": frozenset({"forearm_wrist", "forearm_reverse"}),
+    "calf": frozenset({"calf"}),
+    "adductors": frozenset({"adductors"}),
+}
 
 
 def with_region_slots(slots: list[str], other_days: list[list[str]]) -> list[str]:
     """The day's slots with its missing push, pull or lower added.
 
-    Each added slot takes the place of the day's last small extra whose muscle
-    the week trains on another day; with none, it is added on top.
+    Each added slot takes the place of a small extra whose muscle keeps two
+    exposures in the week after the trade; with none, it is added on top.
     """
     result = list(slots)
-    elsewhere = [slot for other in other_days for slot in other]
+    others = [slot for day in other_days for slot in day]
     for fill in missing_region_slots(result):
-        trade = next(
-            (index for index in range(len(result) - 1, -1, -1)
-             if result[index] in _TRADEABLE_EXTRAS and elsewhere.count(result[index]) >= 1),
-            None,
-        )
+        trade = None
+        for extra, muscle in _TRADEABLE_EXTRAS.items():
+            if extra not in result:
+                continue
+            index = result.index(extra)
+            after = [*others, *result[:index], fill, *result[index + 1:]]
+            if sum(1 for slot in after if slot in muscle) >= 2:
+                trade = index
+                break
         if trade is None:
             result.append(fill)
         else:
