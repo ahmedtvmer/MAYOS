@@ -30,6 +30,7 @@ import '../workout/workout_share_card.dart';
 import '../workout/active_workout_prompt.dart';
 import 'home_planning.dart';
 import 'needs_attention_card.dart';
+import 'training_paused_card.dart';
 import '../../shared/install_prompt.dart';
 import '../../settings/push_settings_card.dart';
 import '../exercise/exercise_detail_screen.dart';
@@ -649,6 +650,8 @@ class _HomeBody extends StatelessWidget {
           // Self-coach slip alerts at the top of Home (#741); empty while a
           // Coach is assigned.
           const NeedsAttentionCard(),
+          // Training paused on doctor's orders (#1038); nothing while training is on.
+          const TrainingPausedCard(),
           // Reminders: shown only while they are available, off and not
           // dismissed (the card decides).
           PushSettingsCard(compact: true, hasTrained: latest != null),

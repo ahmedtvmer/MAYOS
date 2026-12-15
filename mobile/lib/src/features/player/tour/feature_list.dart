@@ -116,6 +116,21 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     audience: 'lifter',
   ),
   FeatureEntry(
+    id: 'injury_followup',
+    titleEn: 'Injury questions in chat',
+    sentenceEn: 'If you pick an injury at sign-up, the assistant asks a few questions with buttons '
+        'and keeps the movements that hurt out of your program. If your doctor says stop, '
+        'training pauses until you tap "My doctor cleared me".',
+    titleAr: 'أسئلة الإصابة في الشات',
+    sentenceAr: 'لو اخترت إصابة في التسجيل، المساعد هيسألك كام سؤال بزراير '
+        'ويشيل الحركات اللي بتوجعك من برنامجك. ولو الدكتور قالك توقف، '
+        'التمرين بيقف لحد ما تدوس "الدكتور سمحلي".',
+    target: 'assistant',
+    location: TourShellTabLocation(tabIndex: 0),
+    release: 18,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'chat_food_log',
     titleEn: 'Log food from chat',
     sentenceEn:

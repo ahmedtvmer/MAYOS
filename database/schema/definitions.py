@@ -32,6 +32,7 @@ from database.ledger.nutrition import (
 )
 from database.ledger.assistant_feedback import ASSISTANT_FEEDBACK_DDL, PREFERRED_NAME_HISTORY_DDL
 from database.ledger.self_alerts import SELF_ALERTS_DDL
+from database.ledger.injury_followup import INJURY_FOLLOWUP_DDL
 from database.ledger.xp import XP_DDL
 from database.ledger.push import PUSH_INTENTS_DDL
 from database.migration_manager import DELOAD_CHOICES_DDL
@@ -481,6 +482,7 @@ class SchemaMixin:
                 *BODY_COMPOSITION_DDL,
                 *FOOD_PRICE_OVERRIDES_DDL,
                 *SELF_ALERTS_DDL,
+                *INJURY_FOLLOWUP_DDL,
             )
         ))
         ensure_revision_schema(

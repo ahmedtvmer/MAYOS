@@ -2561,6 +2561,8 @@ class IntakeOut(BaseModel):
 
 class IntakeConfirmIn(BaseModel):
     movement_restrictions: list[str] = []
+    #: The app's display language; the injury follow-up in chat uses it (#1038).
+    language: Literal["en", "ar"] | None = None
 
     @field_validator("movement_restrictions")
     @classmethod
@@ -2577,6 +2579,15 @@ class IntakeConfirmOut(BaseModel):
     program_message: str | None = None
     program_message_metadata: StructuredMessageOut | None = None
     fields: list[IntakeFieldOut] = []
+    #: True when chat holds the first injury follow-up question: the app opens chat (#1038).
+    injury_followup: bool = False
+
+
+class TrainingPauseStatusOut(BaseModel):
+    """`GET /injury-followup/status`: training paused on doctor's orders (#1038)."""
+
+    training_paused: bool = False
+    area: str | None = None
 
 
 class HealthOut(BaseModel):

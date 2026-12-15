@@ -14,9 +14,11 @@ from service.weight_history import player_local_date
 from service.weight_history import WeightTrendQuery
 from service.programs import player_controls_program
 from service import schedule as schedule_service
+from service import injury_followup as injury_followup_service
 from svc.dependencies import account_id_of, get_db, get_ledger, get_verified_player
 from svc.llm import register_ai_analytics_background_tasks
 from svc.schemas import (
+    TrainingPauseStatusOut,
     PersonaUpdate,
     ProfileUpdate,
     TrainingPauseCreateOut,
@@ -423,3 +425,28 @@ async def create_pause(
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from None
 
     return TrainingPauseCreateOut(**await asyncio.to_thread(_run))
+
+
+@router.get("/injury-followup/status", response_model=TrainingPauseStatusOut)
+async def injury_followup_status(
+    player: Annotated[Any, Depends(get_verified_player)],
+    ledger: Annotated[Any, Depends(get_ledger)],
+):
+    """Whether training is paused on doctor's orders (#1038): Home and Settings show it."""
+    return TrainingPauseStatusOut(**await asyncio.to_thread(injury_followup_service.status, ledger))
+
+
+@router.post("/injury-followup/resume", response_model=TrainingPauseStatusOut)
+async def injury_followup_resume(
+    player: Annotated[Any, Depends(get_verified_player)],
+    ledger: Annotated[Any, Depends(get_ledger)],
+    db: Annotated[Any, Depends(get_db)],
+    language: Annotated[str | None, Query(pattern="^(en|ar)$")] = None,
+):
+    """"My doctor cleared me": ends the pause and posts the movements question to chat (#1038)."""
+
+    def _run():
+        injury_followup_service.resume_from_button(db, ledger, language=language)
+        return injury_followup_service.status(ledger)
+
+    return TrainingPauseStatusOut(**await asyncio.to_thread(_run))

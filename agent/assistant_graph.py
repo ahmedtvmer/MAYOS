@@ -5131,6 +5131,35 @@ def _without_sentence(reply: str, start: int, end: int) -> str:
     return re.sub(r"\n{3,}", "\n\n", kept).rstrip(" :،,")
 
 
+def _injury_followup_turn(
+    state: AssistantState, ledger: Any, store: Any, query: str
+) -> dict[str, Any] | None:
+    """The sign-up injury follow-up answers its own buttons and words first (#1038)."""
+    from service import injury_followup
+
+    try:
+        reply = injury_followup.handle_turn(
+            store,
+            ledger,
+            query,
+            player_account_id=state.get("player_account_id"),
+            language=state.get("display_language"),
+        )
+    except Exception:  # noqa: BLE001 - a failed follow-up step must not fail the chat turn
+        logger.exception("Injury follow-up turn failed; the turn goes on as usual")
+        return None
+    if reply is None:
+        return None
+    metadata: dict[str, Any] = {
+        "response_content": reply["content"],
+        "program_updated": bool(reply.get("program_updated")),
+        "movement_restrictions_updated": bool(reply.get("movement_restrictions_updated")),
+    }
+    if reply.get("reply_actions"):
+        metadata["reply_actions"] = reply["reply_actions"]
+    return {"intent": "telemetry_intercept", "intent_metadata": metadata, "active_intents": []}
+
+
 def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     if state.get("pipeline_error"):
         return {"intent": "telemetry_intercept", "intent_metadata": {"response_content": state["pipeline_error"]}}
@@ -5151,6 +5180,11 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
     routing_context = _SwapRoutingContext(
         _store, active_program, allow_catalog_swap_exemption
     )
+    if ledger is not None:
+        followup_turn = _injury_followup_turn(state, ledger, _store, query)
+        if followup_turn is not None:
+            return followup_turn
+
     pending = None
     if ledger is not None:
         from service import injuries as injuries_service

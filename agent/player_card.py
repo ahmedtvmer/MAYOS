@@ -176,6 +176,14 @@ def _safety(ledger: Any) -> str:
         lines.append(line)
     if restrictions:
         lines.append("- movement restrictions: " + ", ".join(restrictions))
+    from service import injury_followup
+
+    paused = injury_followup.paused_area(ledger)
+    if paused is not None:
+        lines.append(
+            "- training paused on doctor's orders (" + paused.replace("_", " ") + "): "
+            "do not suggest workouts; when cleared, the Player taps \"My doctor cleared me\""
+        )
     if not lines:
         return "Safety: no active injuries, movement restrictions or exercise clearances saved."
     return "Safety:\n" + "\n".join(lines)

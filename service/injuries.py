@@ -492,10 +492,14 @@ def matching_program_exercise(ledger: Any, store: Any, injury: dict[str, Any]) -
 
 
 def pending_physician_followup(ledger: Any, query: str) -> dict[str, Any] | None:
+    from service import injury_followup
+
     records = ledger.list_injury_records()
     for injury in records:
         if injury.get("status") != "reported":
             continue
+        if injury_followup.owns_injury(ledger, injury.get("id")):
+            continue  # a sign-up injury: the injury follow-up asks its own questions (#1038)
         asked = injury.get("physician_followup_asked_at")
         advice_for_area = bool(
             injury.get("body_area")

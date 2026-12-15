@@ -2231,6 +2231,7 @@ class IntakeConfirmation {
     this.programName,
     this.weeklyFrequency,
     this.programMessage,
+    this.injuryFollowup = false,
   });
 
   factory IntakeConfirmation.fromJson(Map<String, dynamic> json) =>
@@ -2242,6 +2243,7 @@ class IntakeConfirmation {
           json['program_message'],
           json['program_message_metadata'],
         ),
+        injuryFollowup: json['injury_followup'] == true,
       );
 
   final String status;
@@ -2249,7 +2251,24 @@ class IntakeConfirmation {
   final int? weeklyFrequency;
   final LocalizedText? programMessage;
 
+  /// Chat holds the first injury follow-up question: the app opens chat (#1038).
+  final bool injuryFollowup;
+
   bool get hasProgram => programName != null && weeklyFrequency != null;
+}
+
+/// `GET /profile/injury-followup/status`: training paused on doctor's orders (#1038).
+class TrainingPauseStatus {
+  const TrainingPauseStatus({required this.trainingPaused, this.area});
+
+  factory TrainingPauseStatus.fromJson(Map<String, dynamic> json) =>
+      TrainingPauseStatus(
+        trainingPaused: json['training_paused'] == true,
+        area: json['area'] as String?,
+      );
+
+  final bool trainingPaused;
+  final String? area;
 }
 
 /// `GET /profile`: the player's stored training profile. Only the fields the

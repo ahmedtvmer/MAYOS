@@ -516,6 +516,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
     try {
       final IntakeConfirmation confirmation = await _api.confirmIntake(
         movementRestrictions: _movementRestrictions.toList(),
+        language: ref.read(displayLanguageProvider),
       );
       _endProgramWait('ready');
       if (!mounted) {
@@ -525,6 +526,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
         programMessage: confirmation.programMessage?.resolve(
           ref.read(displayLanguageProvider),
         ),
+        openChat: confirmation.injuryFollowup,
       );
     } on ApiException catch (error) {
       if (!mounted) {
@@ -574,7 +576,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
         ),
       );
 
-  void _finishToHome({String? programMessage}) {
+  void _finishToHome({String? programMessage, bool openChat = false}) {
     final bool showRestAlertPrompt =
         ref.read(restAlertPermissionAccessProvider).isSupported;
     if (!showRestAlertPrompt &&
@@ -587,7 +589,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
     ref.read(authControllerProvider.notifier).markOnboarded();
     if (mounted) {
       context.go(
-        showRestAlertPrompt ? restAlertPermissionPath : homePath,
+        showRestAlertPrompt
+            ? (openChat ? '$restAlertPermissionPath?next=chat' : restAlertPermissionPath)
+            : (openChat ? chatPath : homePath),
         extra: showRestAlertPrompt ? programMessage : null,
       );
     }

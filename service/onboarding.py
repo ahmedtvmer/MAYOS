@@ -64,8 +64,23 @@ def record_onboarding_completion(
     return OnboardingCompletionAnalytics(duration_seconds, prefilled_fields_count, first_completion)
 
 
-def _record_welcome_message_once(ledger: Any, message: str) -> None:
-    welcome_message = f"Welcome! {message}"
+def _welcome_text(program: Any, language: str | None) -> str:
+    """The first chat message: plain words and the app's current screen names."""
+    name = program.program_name
+    days = int(program.weekly_frequency)
+    if language == "ar":
+        days_text = "يومين" if days == 2 else f"{days} أيام"
+        return (
+            f"أهلاً بيك! برنامجك جاهز: **{name}** ({days_text} في الأسبوع). "
+            "هتلاقيه في البرنامج التدريبي، واسألني أي حاجة هنا."
+        )
+    return (
+        f"Welcome! Your program is ready: **{name}** ({days} days a week). "
+        "Find it under Program, and ask me anything here."
+    )
+
+
+def _record_welcome_message_once(ledger: Any, welcome_message: str) -> None:
     if any(
         chat_message["role"] == "assistant" and chat_message["content"] == welcome_message
         for chat_message in ledger.get_chat_history()
@@ -78,6 +93,7 @@ def _resolve_onboarding_program(
     db: Any,
     ledger: Any,
     player_account_id: str | None,
+    language: str | None = None,
 ) -> tuple[Any, str, bool]:
     from agent.program_generator import generate_program_pipeline
     from service.programs import COACH_CONTROLLED_ERROR, ensure_active_program, player_controls_program
@@ -94,14 +110,10 @@ def _resolve_onboarding_program(
     if program is None and player_controls_program(db, ledger, player_account_id):
         program = generate_program_pipeline(ledger=ledger)[0]
 
-    program_message = (
-        COACH_CONTROLLED_ERROR
-        if program is None
-        else f"I have calibrated your active routine: **{program.program_name}** "
-        f"({program.weekly_frequency} days/week). Inspect your split in **Program & Dashboard**, "
-        "log your work in **Active Workout Logger**, or query me here."
+    program_message = COACH_CONTROLLED_ERROR if program is None else _welcome_text(program, language)
+    _record_welcome_message_once(
+        ledger, f"Welcome! {program_message}" if program is None else program_message
     )
-    _record_welcome_message_once(ledger, program_message)
     return program, program_message, not had_program and program is not None
 
 
@@ -110,12 +122,13 @@ def complete_onboarding(
     ledger_id: str,
     player_account_id: str | None = None,
     ledger: Any | None = None,
+    language: str | None = None,
 ) -> dict[str, Any]:
     from service._base import ledger_scope
 
     with ledger_scope(db, ledger, ledger_id) as ledger:
         program, program_message, program_generated = _resolve_onboarding_program(
-            db, ledger, player_account_id
+            db, ledger, player_account_id, language
         )
         if program is None:
             return {

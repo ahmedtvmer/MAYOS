@@ -23,6 +23,7 @@ guesswork, defines them:
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 from dataclasses import dataclass, field
@@ -32,6 +33,7 @@ from typing import Any
 from service import onboarding as onboarding_service
 from service import analytics
 from service import injuries as injuries_service
+from service import injury_followup
 from service.program_analytics import ProgramAnalyticsActor, capture_program_generated
 from service._base import ledger_scope
 from service.messages import (
@@ -54,6 +56,8 @@ from core.weak_point_suggestions import suggest_weak_points_for_goals
 from core.movement_restriction_suggestions import suggest_movement_restrictions
 from core.movement_restrictions import validate_movement_restrictions
 from core import intake_choices as choices
+
+logger = logging.getLogger(__name__)
 
 STATUS_IN_PROGRESS = "in_progress"
 STATUS_CONFIRMING = "confirming"
@@ -843,10 +847,12 @@ def _record_intake_injuries(
     areas: list[str],
     player_account_id: str | None,
     client: analytics.ClientContext,
+    language: str = "ar",
 ) -> None:
     """One injury record per chosen area; the assistant follows each up (#1038)."""
+    followups: list[tuple[str, str | None]] = []
     for area in areas:
-        injuries_service.create_injury(
+        record = injuries_service.create_injury(
             db,
             ledger,
             player_account_id=player_account_id,
@@ -855,7 +861,18 @@ def _record_intake_injuries(
             source_event_key=INTAKE_INJURY_SOURCE_PREFIX + area,
             client=client,
         )
+        followups.append((area, str(record["id"]) if record and record.get("id") else None))
     ledger.sync_legacy_injuries_projection()
+    injury_followup.start(ledger, followups, language)
+
+
+def _open_injury_followup(ledger: Any) -> bool:
+    """Posts the first injury follow-up question after the welcome; never fails the sign-up."""
+    try:
+        return injury_followup.open_first_question(ledger)
+    except Exception:  # noqa: BLE001
+        logger.exception("Could not open the injury follow-up")
+        return False
 
 
 def _confirmation_result(state: dict[str, Any]) -> dict[str, Any]:
@@ -877,6 +894,7 @@ def confirm_intake(
     *,
     client: analytics.ClientContext = analytics.UNKNOWN_CLIENT,
     movement_restrictions: list[str] | None = None,
+    language: str | None = None,
 ) -> dict[str, Any]:
     """Writes the confirmed profile and creates the first program, exactly once.
 
@@ -931,7 +949,8 @@ def confirm_intake(
                     profile, player_local_date(ledger, ledger_id, confirmed_instant).isoformat()
                 )
                 _record_intake_injuries(
-                    db, ledger, profile.get("injury_areas") or [], player_account_id, client
+                    db, ledger, profile.get("injury_areas") or [], player_account_id, client,
+                    language="en" if language == "en" else "ar",
                 )
             if player_account_id:
                 evaluate_for_player(db, player_account_id, ledger=ledger)
@@ -940,6 +959,7 @@ def confirm_intake(
                 ledger_id,
                 player_account_id=player_account_id,
                 ledger=ledger,
+                language=language,
             )
         except BaseException:
             ledger.release_intake_confirmation(datetime.now(UTC).isoformat())
@@ -947,6 +967,7 @@ def confirm_intake(
 
         program = result.get("program")
         ledger.clear_onboarding_state()
+        injury_followup_open = _open_injury_followup(ledger)
 
         if program is None:
             ledger.save_intake_state(
@@ -962,6 +983,7 @@ def confirm_intake(
                 "program_message_metadata": _program_message_metadata(
                     result.get("program_message")
                 ),
+                "injury_followup": injury_followup_open,
             }
 
         ledger.save_intake_state(
@@ -984,4 +1006,5 @@ def confirm_intake(
             "program_name": program.program_name,
             "weekly_frequency": program.weekly_frequency,
             "program_message": None,
+            "injury_followup": injury_followup_open,
         }

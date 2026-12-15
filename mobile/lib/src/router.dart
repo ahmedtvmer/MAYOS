@@ -474,6 +474,7 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((ref) {
         builder: (BuildContext context, GoRouterState state) =>
             RestAlertPermissionScreen(
           programMessage: state.extra as String?,
+          openChat: state.uri.queryParameters['next'] == 'chat',
         ),
       ),
       GoRoute(
