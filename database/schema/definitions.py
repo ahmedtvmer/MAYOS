@@ -199,6 +199,13 @@ class SchemaMixin:
                 custom_instructions TEXT DEFAULT '',
                 weak_points_json TEXT,
                 movement_restrictions_json TEXT NOT NULL DEFAULT '[]',
+                birthday TEXT,
+                training_experience TEXT,
+                session_minutes INTEGER,
+                stress_level TEXT,
+                sleep_hours TEXT,
+                injury_areas_json TEXT,
+                skipped_exercises_json TEXT,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );

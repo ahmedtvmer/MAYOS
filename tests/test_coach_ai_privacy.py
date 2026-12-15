@@ -512,7 +512,8 @@ def test_prompt_carries_only_necessary_telemetry_and_deterministic_figures(api, 
     assert "not cleared for knee injury" in rendered
     assert "resolved_count: 1" in rendered
     assert "IDENTIFY_RESOLVED_INJURY_11ab" not in rendered
-    assert "current_goal: Hypertrophy" in rendered
+    # "Hypertrophy" is saved as the build_muscle goal choice (#1037).
+    assert "current_goal: Build muscle" in rendered
     assert "experience_level: intermediate" in rendered
     assert "equipment_access: Home gym" in rendered
     assert "bodyweight_trend (last 8 weeks)" in rendered

@@ -733,7 +733,9 @@ def test_profile_rebuild_persistence_failure_rolls_back_and_can_retry(shipped_li
         ("injuries_or_limitations", "Left knee pain", True),
         ("weekly_frequency", 3, True),
         ("rep_preference", "high", True),
-        ("current_goal", "Lose fat", False),
+        # A goal change rebuilds only when it adds or removes fat-loss cardio (#1037).
+        ("current_goal", "Lose fat", True),
+        ("current_goal", "Build muscle", False),
         ("weight_kg", 71, False),
     ],
 )
@@ -758,7 +760,9 @@ def test_profile_edit_rebuild_triggers(api, monkeypatch, field, value, rebuilds)
     assert response.status_code == 200, response.text
     assert response.json()["program_rebuilt"] is rebuilds
     assert calls["n"] == int(rebuilds)
-    assert response.json()["profile"][field] == value
+    # Goal labels are stored as their choice id (#1037).
+    stored = {"Lose fat": "lose_fat", "Build muscle": "build_muscle"}.get(value, value)
+    assert response.json()["profile"][field] == stored
 
 
 def test_profile_refuses_proportions_and_onboarding_only_fields(api):
@@ -780,14 +784,14 @@ def test_intake_exposes_profile_contract_and_rebuild_fields(api):
     body = response.json()
     assert body["profile_rebuild_fields"] == [
         "injuries_or_limitations", "movement_restrictions", "equipment_access",
-        "weekly_frequency", "rep_preference"
+        "weekly_frequency", "rep_preference", "session_minutes", "skipped_exercises"
     ]
     fields = {field["name"]: field for field in body["fields"]}
     assert (fields["weight_kg"]["minimum"], fields["weight_kg"]["maximum"]) == (30, 250)
     assert (fields["equipment_access"]["allowed_values"] == [
         "Commercial gym", "Home gym", "Bodyweight only"
     ])
-    assert (fields["current_goal"]["minimum_length"], fields["current_goal"]["maximum_length"]) == (2, 500)
+    assert fields["current_goal"]["allowed_values"] == ["lose_fat", "build_muscle", "stay_fit"]
 
 
 def test_profile_edit_uses_intake_catalog_validation(api):

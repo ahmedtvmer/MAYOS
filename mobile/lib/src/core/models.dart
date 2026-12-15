@@ -2125,6 +2125,30 @@ class IntakeProgram {
   bool get hasProgram => programName != null && weeklyFrequency != null;
 }
 
+/// An exercise the Player asked never to get in a program (#1039).
+class SkippedExercise {
+  const SkippedExercise({required this.exerciseId, required this.exerciseName});
+
+  final String exerciseId;
+  final String exerciseName;
+
+  Map<String, String> toJson() =>
+      <String, String>{'exercise_id': exerciseId, 'exercise_name': exerciseName};
+
+  static List<SkippedExercise> listFrom(Object? raw) => raw is List
+      ? <SkippedExercise>[
+          for (final dynamic item in raw)
+            if (item is Map &&
+                item['exercise_id'] is String &&
+                item['exercise_name'] is String)
+              SkippedExercise(
+                exerciseId: item['exercise_id'] as String,
+                exerciseName: item['exercise_name'] as String,
+              ),
+        ]
+      : const <SkippedExercise>[];
+}
+
 /// `GET /onboarding/intake`: the contract, saved answers, progress, and status.
 class OnboardingIntake {
   const OnboardingIntake({
@@ -2136,6 +2160,7 @@ class OnboardingIntake {
     this.suggestedWeakPoints = const <String>[],
     this.movementRestrictions = const <String>[],
     this.suggestedMovementRestrictions = const <String>[],
+    this.commonSkippedExercises = const <SkippedExercise>[],
     this.program,
   });
 
@@ -2164,6 +2189,8 @@ class OnboardingIntake {
           .map((dynamic item) => item.toString()).toList(growable: false),
       suggestedMovementRestrictions: (json['suggested_movement_restrictions'] as List<dynamic>? ?? const <dynamic>[])
           .map((dynamic item) => item.toString()).toList(growable: false),
+      commonSkippedExercises: SkippedExercise.listFrom(
+          json['common_skipped_exercises']),
       progress: IntakeProgress.fromJson(
           json['progress'] as Map<String, dynamic>? ?? const {}),
       program: json['program'] == null
@@ -2179,6 +2206,9 @@ class OnboardingIntake {
   final List<String> suggestedWeakPoints;
   final List<String> movementRestrictions;
   final List<String> suggestedMovementRestrictions;
+
+  /// One-tap choices for the exercises-to-skip step (#1039).
+  final List<SkippedExercise> commonSkippedExercises;
   final IntakeProgress progress;
   final IntakeProgram? program;
 
@@ -2311,6 +2341,9 @@ class PlayerProfile {
     this.weeklyFrequency = 4,
     this.equipmentAccess = equipmentAccessCommercialGym,
     this.currentGoal = '',
+    this.birthday,
+    this.sessionMinutes,
+    this.skippedExercises = const <SkippedExercise>[],
     this.injuriesOrLimitations = 'None',
     this.weightKg = 75,
     this.targetWeightKg,
@@ -2334,6 +2367,9 @@ class PlayerProfile {
         equipmentAccess:
             json['equipment_access'] as String? ?? equipmentAccessCommercialGym,
         currentGoal: json['current_goal'] as String? ?? '',
+        birthday: json['birthday'] as String?,
+        sessionMinutes: (json['session_minutes'] as num?)?.toInt(),
+        skippedExercises: SkippedExercise.listFrom(json['skipped_exercises']),
         injuriesOrLimitations:
             json['injuries_or_limitations'] as String? ?? 'None',
         weightKg: (json['weight_kg'] as num?)?.toDouble() ?? 75,
@@ -2357,6 +2393,15 @@ class PlayerProfile {
   final int weeklyFrequency;
   final String equipmentAccess;
   final String currentGoal;
+
+  /// YYYY-MM-DD, or null for an older account that has not added it (#1037).
+  final String? birthday;
+
+  /// Minutes per session, or null when never answered (#1037).
+  final int? sessionMinutes;
+
+  /// Exercises the Player asked to skip (#1039).
+  final List<SkippedExercise> skippedExercises;
   final String injuriesOrLimitations;
   final double weightKg;
   final double? targetWeightKg;
@@ -2376,6 +2421,9 @@ class PlayerProfile {
         weeklyFrequency: weeklyFrequency,
         equipmentAccess: equipmentAccess,
         currentGoal: currentGoal,
+        birthday: birthday,
+        sessionMinutes: sessionMinutes,
+        skippedExercises: skippedExercises,
         injuriesOrLimitations: injuriesOrLimitations,
         weightKg: weightKg ?? this.weightKg,
         targetWeightKg: targetWeightKg ?? this.targetWeightKg,

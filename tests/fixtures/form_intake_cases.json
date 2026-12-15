@@ -29,12 +29,12 @@
   {
     "id": "onboard_s2_01",
     "answers": {"current_goal": "build bigger arms and chest", "long_term_goal": "dense physique without joint pain", "weekly_frequency": 4, "training_age_years": "3.5", "rep_preference": "Balanced"},
-    "normalized": {"current_goal": "build bigger arms and chest", "long_term_goal": "dense physique without joint pain", "weekly_frequency": 4, "training_age_years": 3.5, "rep_preference": "balanced"}
+    "normalized": {"current_goal": "build_muscle", "long_term_goal": "dense physique without joint pain", "weekly_frequency": 4, "training_age_years": 3.5, "rep_preference": "balanced"}
   },
   {
     "id": "onboard_s2_02",
     "answers": {"current_goal": "pure lat width", "long_term_goal": "add 5kg of stage lean tissue", "weekly_frequency": "5", "training_age_years": 6, "rep_preference": "low"},
-    "normalized": {"current_goal": "pure lat width", "long_term_goal": "add 5kg of stage lean tissue", "weekly_frequency": 5, "training_age_years": 6.0, "rep_preference": "low"}
+    "normalized": {"current_goal": "build_muscle", "long_term_goal": "add 5kg of stage lean tissue", "weekly_frequency": 5, "training_age_years": 6.0, "rep_preference": "low"}
   },
   {
     "id": "onboard_s2_03",
@@ -97,7 +97,7 @@
   {
     "id": "gen_onboard_03",
     "answers": {"current_goal": "build a wider back taper and forearms", "long_term_goal": "hit a 200kg squat safely without injury", "weekly_frequency": 3, "training_age_years": 4.5},
-    "normalized": {"current_goal": "build a wider back taper and forearms", "long_term_goal": "hit a 200kg squat safely without injury", "weekly_frequency": 3, "training_age_years": 4.5},
+    "normalized": {"current_goal": "build_muscle", "long_term_goal": "hit a 200kg squat safely without injury", "weekly_frequency": 3, "training_age_years": 4.5},
     "optional_fields_absent": ["rep_preference"]
   },
   {

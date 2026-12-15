@@ -23,17 +23,17 @@ Future<void> _seedSignedIn(
 
 const Map<String, Object> _intakeAnswers = <String, Object>{
   'gender': 'male',
-  'proportions': 'balanced',
-  'age': 30,
-  'height_cm': 180.0,
-  'weight_kg': 80.0,
-  'training_age_years': 2.0,
-  'current_goal': 'Build muscle',
-  'long_term_goal': 'Stay strong',
+  'birthday': '1996-05-14',
+  'height_cm': 168.0,
+  'weight_kg': 64.5,
+  'current_goal': 'build_muscle',
+  'training_experience': '2_to_5',
   'weekly_frequency': 4,
+  'session_minutes': '60',
   'equipment_access': 'Commercial gym',
-  'injuries_or_limitations': 'None',
-  'stress_and_sleep': 'Low stress, 8 hours sleep',
+  'injury_areas': <String>['none'],
+  'stress_level': 'moderate',
+  'sleep_hours': '6_to_7',
 };
 
 Future<IntakeConfirmation> _confirmIntake(ApiClient api) async {

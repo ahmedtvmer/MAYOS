@@ -20,7 +20,7 @@ from utils.equipment_access import (
 logger = MayosLogger().get_logger(__name__)
 
 # Current target schema version for all user ledgers
-CURRENT_LEDGER_SCHEMA_VERSION: int = 73
+CURRENT_LEDGER_SCHEMA_VERSION: int = 75
 
 MEAL_SETUP_DDL: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS meal_setup ("
@@ -1655,6 +1655,42 @@ def _migrate_v72_to_v73(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE chat_history ADD COLUMN actions_json TEXT")
 
 
+#: Intake choice columns (#1037). Older accounts keep NULL: their free-text
+#: answers stay the source, and no new question is asked of them.
+INTAKE_CHOICE_COLUMNS = (
+    ("birthday", "TEXT"),
+    ("training_experience", "TEXT"),
+    ("session_minutes", "INTEGER"),
+    ("stress_level", "TEXT"),
+    ("sleep_hours", "TEXT"),
+    ("injury_areas_json", "TEXT"),
+)
+
+
+def _migrate_v73_to_v74(conn: sqlite3.Connection) -> None:
+    """Adds the intake choice answers to the Training profile (#1037)."""
+    if not conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='user_profile'"
+    ).fetchone():
+        return
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(user_profile)")}
+    for name, kind in INTAKE_CHOICE_COLUMNS:
+        if name not in columns:
+            conn.execute(f"ALTER TABLE user_profile ADD COLUMN {name} {kind}")
+
+
+
+def _migrate_v74_to_v75(conn: sqlite3.Connection) -> None:
+    """Adds the Player's exercises to skip to the Training profile (#1039). Starts empty."""
+    if not conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='user_profile'"
+    ).fetchone():
+        return
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(user_profile)")}
+    if "skipped_exercises_json" not in columns:
+        conn.execute("ALTER TABLE user_profile ADD COLUMN skipped_exercises_json TEXT")
+
+
 def get_ledger_schema_version(conn: sqlite3.Connection) -> int:
     """Reads the current user_version PRAGMA from the SQLite connection."""
     cursor = conn.cursor()
@@ -1824,6 +1860,8 @@ MIGRATION_REGISTRY: dict[int, MigrationCallable] = {
     70: _migrate_v70_to_v71,
     71: _migrate_v71_to_v72,
     72: _migrate_v72_to_v73,
+    73: _migrate_v73_to_v74,
+    74: _migrate_v74_to_v75,
 }
 
 

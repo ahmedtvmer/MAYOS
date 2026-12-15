@@ -32,17 +32,25 @@ import 'support/fake_tour_seen_retry_store.dart';
 
 const Map<String, Object> _requiredAnswers = <String, Object>{
   'gender': 'female',
-  'proportions': 'long_legs',
-  'age': 29,
+  'birthday': '1996-05-14',
   'height_cm': 168.0,
   'weight_kg': 64.5,
-  'training_age_years': 3.0,
-  'current_goal': 'build glutes and legs',
-  'long_term_goal': 'stronger and more muscular',
+  'current_goal': 'build_muscle',
+  'training_experience': '2_to_5',
   'weekly_frequency': 4,
+  'session_minutes': '60',
   'equipment_access': 'Commercial gym',
-  'injuries_or_limitations': 'None',
-  'stress_and_sleep': 'moderate stress, 7 hours sleep',
+  'injury_areas': <String>['none'],
+  'stress_level': 'moderate',
+  'sleep_hours': '6_to_7',
+};
+
+/// Answers up to the goal question: the first choice after the body steps.
+const Map<String, Object> _throughWeight = <String, Object>{
+  'gender': 'female',
+  'birthday': '1996-05-14',
+  'height_cm': 168.0,
+  'weight_kg': 64.5,
 };
 
 FakeMayosApi _fake({bool acknowledged = false}) {
@@ -170,6 +178,9 @@ void _expectDesktopPlayerColumn(WidgetTester tester) {
 }
 
 Future<void> _tapAndFind(WidgetTester tester, Finder tap, Finder next) async {
+  // Steps scroll: the question picture (#1040) can push a choice below the fold.
+  await tester.ensureVisible(tap);
+  await tester.pump();
   await tester.tap(tap);
   await tester.pump(const Duration(milliseconds: 50));
   await _pumpUntilFound(tester, next);
@@ -185,21 +196,27 @@ bool _continueEnabled(WidgetTester tester) {
   return button.onPressed != null;
 }
 
+/// Opens the birthday picker and accepts its starting date (25 years ago).
+Future<void> _pickBirthday(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('birthday_picker')));
+  await tester.pump(const Duration(milliseconds: 300));
+  await tester.tap(find.text('OK'));
+  await tester.pump(const Duration(milliseconds: 300));
+}
+
+/// Taps one choice card, then Continue, and waits for [next].
+Future<void> _choose(WidgetTester tester, String key, Finder next) async {
+  await _tapAndFind(tester, find.byKey(Key(key)),
+      find.byKey(const Key('onboarding_continue')));
+  await _tapAndFind(tester, find.byKey(const Key('onboarding_continue')), next);
+}
+
 /// Walks every field from the gender step through to the review screen.
 Future<void> _answerAll(WidgetTester tester,
-    {bool skipRepPreference = false}) async {
-  await _tapAndFind(tester, find.byKey(const Key('gender_option_female')),
-      find.byKey(const Key('onboarding_continue')));
-  await _tapAndFind(tester, find.byKey(const Key('onboarding_continue')),
-      find.byKey(const Key('proportions_option_long_legs')));
-  await _tapAndFind(
-      tester,
-      find.byKey(const Key('proportions_option_long_legs')),
-      find.byKey(const Key('onboarding_continue')));
-  await _tapAndFind(tester, find.byKey(const Key('onboarding_continue')),
-      find.byKey(const Key('age_increment')));
-  await _tapAndFind(tester, find.byKey(const Key('age_increment')),
-      find.byKey(const Key('onboarding_continue')));
+    {bool skipWeakPoints = false, String? skipExerciseId}) async {
+  await _choose(tester, 'gender_option_female',
+      find.byKey(const Key('birthday_picker')));
+  await _pickBirthday(tester);
   await _tapAndFind(tester, find.byKey(const Key('onboarding_continue')),
       find.byKey(const Key('height_cm_increment')));
   await _tapAndFind(tester, find.byKey(const Key('onboarding_continue')),
@@ -207,49 +224,34 @@ Future<void> _answerAll(WidgetTester tester,
   await _tapAndFind(tester, find.byKey(const Key('onboarding_continue')),
       find.byKey(const Key('target_weight_kg_direct_toggle')));
   await _tapAndFind(tester, find.byKey(const Key('onboarding_skip')),
-      find.byKey(const Key('training_age_years_increment')));
-  await _tapAndFind(tester, find.byKey(const Key('onboarding_continue')),
-      find.byKey(const Key('current_goal_input')));
-  await _tapAndFind(tester, find.byKey(const Key('current_goal_example_0')),
-      find.byKey(const Key('onboarding_continue')));
-  await _tapAndFind(tester, find.byKey(const Key('onboarding_continue')),
-      find.byKey(const Key('long_term_goal_input')));
-  await _tapAndFind(tester, find.byKey(const Key('long_term_goal_example_0')),
-      find.byKey(const Key('onboarding_continue')));
-  await _tapAndFind(tester, find.byKey(const Key('onboarding_continue')),
+      find.byKey(const Key('current_goal_option_build_muscle')));
+  await _choose(tester, 'current_goal_option_build_muscle',
+      find.byKey(const Key('training_experience_option_2_to_5')));
+  await _choose(tester, 'training_experience_option_2_to_5',
       find.byKey(const Key('weekly_frequency_option_4')));
-  await _tapAndFind(tester, find.byKey(const Key('weekly_frequency_option_4')),
-      find.byKey(const Key('onboarding_continue')));
-  await _tapAndFind(tester, find.byKey(const Key('onboarding_continue')),
+  await _choose(tester, 'weekly_frequency_option_4',
+      find.byKey(const Key('session_minutes_option_60')));
+  await _choose(tester, 'session_minutes_option_60',
       find.byKey(const Key('equipment_access_option_Commercial gym')));
-  await _tapAndFind(
-      tester,
-      find.byKey(const Key('equipment_access_option_Commercial gym')),
-      find.byKey(const Key('onboarding_continue')));
-  await _tapAndFind(tester, find.byKey(const Key('onboarding_continue')),
-      find.byKey(const Key('injuries_or_limitations_input')));
-  await _tapAndFind(
-      tester,
-      find.byKey(const Key('injuries_or_limitations_example_0')),
-      find.byKey(const Key('onboarding_continue')));
-  await _tapAndFind(tester, find.byKey(const Key('onboarding_continue')),
-      find.byKey(const Key('stress_and_sleep_input')));
-  await _tapAndFind(tester, find.byKey(const Key('stress_and_sleep_example_0')),
-      find.byKey(const Key('onboarding_continue')));
-  await _tapAndFind(tester, find.byKey(const Key('onboarding_continue')),
-      find.byKey(const Key('rep_preference_option_balanced')));
-  if (skipRepPreference) {
+  await _choose(tester, 'equipment_access_option_Commercial gym',
+      find.byKey(const Key('injury_areas_option_none')));
+  await _choose(tester, 'injury_areas_option_none',
+      find.byKey(const Key('stress_level_option_moderate')));
+  await _choose(tester, 'stress_level_option_moderate',
+      find.byKey(const Key('sleep_hours_option_6_to_7')));
+  await _choose(tester, 'sleep_hours_option_6_to_7',
+      find.byKey(const Key('skipped_exercises_search')));
+  if (skipExerciseId == null) {
     await _tapAndFind(tester, find.byKey(const Key('onboarding_skip')),
         find.byKey(const Key('onboarding_weak_point_glutes')));
+  } else {
+    await _choose(tester, 'skipped_exercise_$skipExerciseId',
+        find.byKey(const Key('onboarding_weak_point_glutes')));
+  }
+  if (skipWeakPoints) {
     await _tapAndFind(tester, find.byKey(const Key('onboarding_skip')),
         find.byKey(const Key('onboarding_confirm')));
   } else {
-    await _tapAndFind(
-        tester,
-        find.byKey(const Key('rep_preference_option_balanced')),
-        find.byKey(const Key('onboarding_continue')));
-    await _tapAndFind(tester, find.byKey(const Key('onboarding_continue')),
-        find.byKey(const Key('onboarding_weak_point_glutes')));
     expect(tester.widget<FilterChip>(find.byKey(
       const Key('onboarding_weak_point_glutes'),
     )).selected, isTrue);
@@ -290,7 +292,7 @@ void main() {
     await _tapAndFind(
       tester,
       find.byKey(const Key('onboarding_continue')),
-      find.byKey(const Key('proportions_option_long_legs')),
+      find.byKey(const Key('birthday_picker')),
     );
 
     final List<Map<String, Object>> completed =
@@ -312,11 +314,11 @@ void main() {
     final FakeMayosApi fake = _fake(acknowledged: true);
     final FakeAnalyticsClient analytics = FakeAnalyticsClient();
     await _pumpOnboarding(tester, fake, analytics: analytics);
-    await _answerAll(tester, skipRepPreference: true);
+    await _answerAll(tester, skipWeakPoints: true);
     expect(
       _eventsNamed(analytics, 'onboarding_step_completed')
           .map((e) => (e['properties']! as Map)['step']),
-      contains('rep_preference'),
+      containsAll(<String>['target_weight_kg', 'skipped_exercises', 'weak_points']),
     );
     expect(_eventsNamed(analytics, 'onboarding_step_error'), isEmpty);
   });
@@ -325,50 +327,44 @@ void main() {
       (WidgetTester tester) async {
     final FakeMayosApi fake = _fake(acknowledged: true)
       ..intakeAnswers.addAll(
-          <String, Object>{'gender': 'female', 'proportions': 'balanced'});
+          <String, Object>{'gender': 'female', 'birthday': '1996-05-14'});
     final FakeAnalyticsClient analytics = FakeAnalyticsClient();
     await _pumpOnboarding(tester, fake, analytics: analytics);
-    fake.intakeRejectField = 'age';
+    fake.intakeRejectField = 'height_cm';
 
-    await _tapAndFind(tester, find.byKey(const Key('age_direct_toggle')),
-        find.byKey(const Key('age_input')));
-    await tester.enterText(find.byKey(const Key('age_input')), '29');
+    await _tapAndFind(tester, find.byKey(const Key('height_cm_direct_toggle')),
+        find.byKey(const Key('height_cm_input')));
+    await tester.enterText(find.byKey(const Key('height_cm_input')), '170');
     await tester.tap(find.byKey(const Key('onboarding_continue')));
     await _pumpUntilFound(tester, find.text(fake.intakeRejectMessage));
     expect(
       _eventsNamed(analytics, 'onboarding_step_error')
           .map((e) => e['properties']),
       <Map<String, String>>[
-        <String, String>{'step': 'age', 'error_kind': 'server'},
+        <String, String>{'step': 'height_cm', 'error_kind': 'server'},
       ],
     );
     expect(_eventsNamed(analytics, 'onboarding_step_completed'), isEmpty);
 
     fake.intakeRejectField = null;
     await _tapAndFind(tester, find.byKey(const Key('onboarding_continue')),
-        find.byKey(const Key('height_cm_input')));
+        find.byKey(const Key('weight_kg_increment')));
     expect(
       _eventsNamed(analytics, 'onboarding_step_completed')
           .map((e) => (e['properties']! as Map)['step']),
-      <String>['age'],
+      <String>['height_cm'],
     );
   });
 
   testWidgets('an offline answer reports an offline error (#1041)',
       (WidgetTester tester) async {
     final FakeMayosApi fake = _fake(acknowledged: true)
-      ..intakeAnswers.addAll(<String, Object>{
-        'gender': 'female',
-        'proportions': 'balanced',
-        'age': 30,
-        'height_cm': 175.0,
-        'weight_kg': 75.0,
-        'training_age_years': 2.0,
-      });
+      ..intakeAnswers.addAll(_throughWeight);
     final FakeAnalyticsClient analytics = FakeAnalyticsClient();
     await _pumpOnboarding(tester, fake, analytics: analytics);
     fake.failOffline('PUT', '/onboarding/intake/answers/current_goal');
-    await _tapAndFind(tester, find.byKey(const Key('current_goal_example_0')),
+    await _tapAndFind(tester,
+        find.byKey(const Key('current_goal_option_lose_fat')),
         find.byKey(const Key('onboarding_continue')));
     await tester.tap(find.byKey(const Key('onboarding_continue')));
     await _pumpUntilFound(tester, find.text(needsConnectionMessage));
@@ -380,7 +376,7 @@ void main() {
         <String, String>{'step': 'current_goal', 'error_kind': 'offline'},
       ],
     );
-    expect(analytics.events.toString(), isNot(contains('glutes')));
+    expect(analytics.events.toString(), isNot(contains('lose_fat')));
   });
 
   testWidgets('a failed confirm ends the program wait as failed (#1042)',
@@ -492,13 +488,13 @@ void main() {
     await _tapAndFind(
       tester,
       find.byKey(const Key('onboarding_continue')),
-      find.byKey(const Key('proportions_option_long_legs')),
+      find.byKey(const Key('birthday_picker')),
     );
     expect(
       _viewed(analytics),
       <Map<String, String>>[
         <String, String>{'step': 'gender'},
-        <String, String>{'step': 'proportions'},
+        <String, String>{'step': 'birthday'},
       ],
     );
 
@@ -511,7 +507,7 @@ void main() {
       _viewed(analytics),
       <Map<String, String>>[
         <String, String>{'step': 'gender'},
-        <String, String>{'step': 'proportions'},
+        <String, String>{'step': 'birthday'},
         <String, String>{'step': 'gender'},
       ],
     );
@@ -527,22 +523,22 @@ void main() {
     expect(Directionality.of(tester.element(find.text('قبل أن نبدأ'))),
         TextDirection.rtl);
     await tester.tap(find.byKey(const Key('onboarding_disclosure_continue')));
-    await _pumpUntilFound(tester, find.text('أي تخصص تريد أن يوجّه تدريبك؟'));
-    expect(find.text('أي تخصص تريد أن يوجّه تدريبك؟'), findsOneWidget);
+    await _pumpUntilFound(tester, find.text('عايز تمرينك يركّز على إيه؟'));
+    expect(find.text('عايز تمرينك يركّز على إيه؟'), findsOneWidget);
     expect(
       find.text(
-        'اختيار التخصص مطلوب. وهو يحدد تقسيمة التدريب الافتراضية التي سنبنيها لك: '
-        'تركز التقسيمات المخصصة للاعبات على عضلات الألوية والجزء السفلي من الجسم، '
-        'أما التقسيمات المخصصة للاعبين فتتبع تقسيمتنا المتوازنة المعتادة. ويحدد '
-        'عدد أيام تدريبك أسبوعيًا شكل التقسيمة بالتفصيل.',
+        'لازم تختار. ده بيحدد تقسيمة التمرين اللي هنبنيها لك: '
+        'تقسيمات البنات بتركّز على الجلوتس والجزء السفلي، '
+        'وتقسيمات الشباب ماشية على تقسيمتنا المتوازنة. '
+        'وعدد أيام تمرينك في الأسبوع بيحدد شكل التقسيمة بالتفصيل.',
       ),
       findsOneWidget,
     );
     expect(find.text('أنثى'), findsOneWidget);
     expect(
       find.text(
-        'تُخصص التقسيمات بحسب عدد الأيام: Glute-specialised Full Body عند '
-        '1-3 أيام، وLower-body (glute bias) وUpper body + core عند 4-5 أيام.',
+        'التقسيمة على حسب عدد الأيام: Glute-specialised Full Body لـ '
+        '1-3 أيام، وLower-body (glute bias) وUpper body + core لـ 4-5 أيام.',
       ),
       findsOneWidget,
     );
@@ -594,7 +590,7 @@ void main() {
     await tester.pump();
     expect(_continueEnabled(tester), isTrue);
     await _tapAndFind(tester, find.byKey(const Key('onboarding_continue')),
-        find.byKey(const Key('training_age_years_increment')));
+        find.byKey(const Key('current_goal_option_build_muscle')));
 
     expect(fake.intakeAnswers['target_weight_kg'], 68.5);
     expect(fake.intakeAnswers['weight_kg'], 64.5);
@@ -682,16 +678,40 @@ void main() {
     await _answerAll(tester);
 
     expect(fake.intakeAnswers['gender'], 'female');
-    expect(fake.intakeAnswers['proportions'], 'long_legs');
-    expect(fake.intakeAnswers['age'], 31);
-    expect(fake.intakeAnswers['current_goal'], 'build glutes and legs');
+    final DateTime now = DateTime.now();
+    expect(fake.intakeAnswers['birthday'],
+        isoDate(DateTime(now.year - 25, now.month, now.day)));
+    expect(fake.intakeAnswers['current_goal'], 'build_muscle');
+    expect(fake.intakeAnswers['training_experience'], '2_to_5');
     expect(fake.intakeAnswers['weekly_frequency'], 4);
-    expect(fake.intakeAnswers['injuries_or_limitations'], 'None');
-    expect(fake.intakeAnswers['rep_preference'], 'balanced');
+    expect(fake.intakeAnswers['session_minutes'], '60');
+    expect(fake.intakeAnswers['injury_areas'], <String>['none']);
+    expect(fake.intakeAnswers['stress_level'], 'moderate');
+    expect(fake.intakeAnswers['sleep_hours'], '6_to_7');
+    // #1037: no free-text step and none of the removed questions remain.
+    for (final String removed in <String>[
+      'proportions', 'age', 'long_term_goal', 'rep_preference',
+      'injuries_or_limitations', 'stress_and_sleep', 'training_age_years',
+    ]) {
+      expect(fake.intakeAnswers.containsKey(removed), isFalse, reason: removed);
+    }
     expect(fake.intakeAnswers['weak_points'], <Map<String, String>>[
       <String, String>{'muscle': 'glutes', 'source': 'default'},
     ]);
     expect(find.byKey(const Key('onboarding_confirm')), findsOneWidget);
+  });
+
+  testWidgets('exercises to skip is an optional step with one-tap choices (#1039)',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = _fake(acknowledged: true);
+    await _pumpOnboarding(tester, fake);
+
+    await _answerAll(tester, skipExerciseId: '1160');
+
+    expect(fake.intakeAnswers['skipped_exercises'], <Map<String, String>>[
+      <String, String>{'exercise_id': '1160', 'exercise_name': 'Burpee'},
+    ]);
+    expect(find.text('Burpee'), findsOneWidget);
   });
 
   testWidgets('onboarding offers an optional Movement restriction picker',
@@ -745,7 +765,9 @@ void main() {
     expect(tester.widget<FilterChip>(find.byKey(
       const Key('onboarding_weak_point_glutes'),
     )).selected, isTrue);
+    await tester.ensureVisible(find.byKey(const Key('onboarding_weak_point_glutes')));
     await tester.tap(find.byKey(const Key('onboarding_weak_point_glutes')));
+    await tester.ensureVisible(find.byKey(const Key('onboarding_weak_point_chest')));
     await tester.tap(find.byKey(const Key('onboarding_weak_point_chest')));
     await tester.pump();
     await tester.tap(find.byKey(const Key('onboarding_continue')));
@@ -759,6 +781,7 @@ void main() {
     final FakeMayosApi fake = _fake(acknowledged: true)
       ..intakeAnswers.addAll(_requiredAnswers);
     await _pumpOnboarding(tester, fake);
+    await tester.ensureVisible(find.byKey(const Key('onboarding_weak_point_glutes')));
     await tester.tap(find.byKey(const Key('onboarding_weak_point_glutes')));
     await tester.pump();
     expect(tester.widget<FilterChip>(find.byKey(
@@ -819,49 +842,50 @@ void main() {
       findsOneWidget,
     );
 
-    await _tapAndFind(tester, find.byKey(const Key('gender_option_female')),
-        find.byKey(const Key('onboarding_continue')));
-    await _tapAndFind(tester, find.byKey(const Key('onboarding_continue')),
-        find.byKey(const Key('proportions_option_long_legs')));
-    expect(find.text('Proportional upper and lower body'), findsOneWidget);
+  });
+
+  testWidgets('goal choices show what each one does', (WidgetTester tester) async {
+    final FakeMayosApi fake = _fake(acknowledged: true)
+      ..intakeAnswers.addAll(_throughWeight);
+    await _pumpOnboarding(tester, fake);
+    expect(find.text('Cardio on training days and a calorie deficit.'),
+        findsOneWidget);
+    expect(find.text('Lose fat'), findsOneWidget);
+    expect(find.text('Build muscle'), findsOneWidget);
+    expect(find.text('Stay fit and healthy'), findsOneWidget);
   });
 
   testWidgets('switching language keeps the draft and saved answers intact',
       (WidgetTester tester) async {
     final FakeMayosApi fake = _fake(acknowledged: true)
-      ..intakeAnswers.addAll(<String, Object>{
-        'gender': 'female',
-        'proportions': 'balanced',
-        'age': 30,
-        'height_cm': 175.0,
-        'weight_kg': 75.0,
-        'training_age_years': 2.0,
-      });
+      ..intakeAnswers.addAll(_throughWeight);
     await _pumpOnboarding(tester, fake);
 
     expect(find.text(questionFor('current_goal')), findsOneWidget);
-    expect(find.text('What are you training for right now?'), findsOneWidget);
-    expect(find.text('build glutes and legs'), findsOneWidget);
-    await tester.enterText(
-      find.byKey(const Key('current_goal_input')),
-      'Build strength for climbing',
-    );
+    await tester.tap(find.byKey(const Key('current_goal_option_stay_fit')));
+    await tester.pump();
 
     final BuildContext context =
         tester.element(find.byType(OnboardingScaffold));
     final ProviderContainer container = ProviderScope.containerOf(context);
     await container.read(displayLanguageProvider.notifier).choose('ar');
+    // The app rebuilds from its root on a language change; here the next
+    // tap rebuilds the step, and the chosen answer must survive it.
+    await tester.tap(find.byKey(const Key('current_goal_option_stay_fit')));
     await tester.pump();
 
-    expect(find.text('ما هدفك الأساسي الآن؟'), findsOneWidget);
-    expect(find.text('ما الذي تتمرن من أجله الآن؟'), findsOneWidget);
-    expect(find.text('بناء عضلات الألوية والساقين'), findsOneWidget);
-    final TextField field = tester.widget<TextField>(
-      find.byKey(const Key('current_goal_input')),
+    expect(find.text('هدفك إيه دلوقتي؟'), findsOneWidget);
+    expect(find.text('خسارة دهون'), findsOneWidget);
+    expect(find.text('سعرات ثابتة عشان تحافظ على اللي وصلتله.'), findsOneWidget);
+    expect(
+      tester
+          .widget<MayosChoiceCard>(
+              find.byKey(const Key('current_goal_option_stay_fit')))
+          .selected,
+      isTrue,
     );
-    expect(field.controller!.text, 'Build strength for climbing');
     expect(fake.intakeAnswers['gender'], 'female');
-    expect(fake.intakeAnswers['proportions'], 'balanced');
+    expect(fake.intakeAnswers['birthday'], '1996-05-14');
   });
 
   testWidgets('unknown intake copy metadata keeps its English fallback',
@@ -887,13 +911,13 @@ void main() {
       (WidgetTester tester) async {
     final FakeMayosApi fake = _fake(acknowledged: true)
       ..intakeAnswers.addAll(
-          <String, Object>{'gender': 'female', 'proportions': 'balanced'});
+          <String, Object>{'gender': 'female', 'birthday': '1996-05-14'});
     await _pumpOnboarding(tester, fake, languageCode: 'ar');
-    fake.intakeRejectField = 'age';
+    fake.intakeRejectField = 'height_cm';
 
-    await _tapAndFind(tester, find.byKey(const Key('age_direct_toggle')),
-        find.byKey(const Key('age_input')));
-    await tester.enterText(find.byKey(const Key('age_input')), '29');
+    await _tapAndFind(tester, find.byKey(const Key('height_cm_direct_toggle')),
+        find.byKey(const Key('height_cm_input')));
+    await tester.enterText(find.byKey(const Key('height_cm_input')), '170');
     await tester.tap(find.byKey(const Key('onboarding_continue')));
     await _pumpUntilFound(
       tester,
@@ -902,14 +926,14 @@ void main() {
 
     expect(find.text('تعذر تنفيذ الطلب. راجع البيانات وحاول مجددًا.'),
         findsOneWidget);
-    expect(fake.intakeAnswers.containsKey('age'), isFalse);
+    expect(fake.intakeAnswers.containsKey('height_cm'), isFalse);
   });
 
   testWidgets('an optional field can be skipped', (WidgetTester tester) async {
     final FakeMayosApi fake = _fake(acknowledged: true);
     await _pumpOnboarding(tester, fake);
-    await _answerAll(tester, skipRepPreference: true);
-    expect(fake.intakeAnswers.containsKey('rep_preference'), isFalse);
+    await _answerAll(tester, skipWeakPoints: true);
+    expect(fake.intakeAnswers.containsKey('target_weight_kg'), isFalse);
     expect(fake.intakeAnswers.containsKey('weak_points'), isFalse);
     expect(find.byKey(const Key('onboarding_confirm')), findsOneWidget);
   });
@@ -919,28 +943,28 @@ void main() {
       (WidgetTester tester) async {
     final FakeMayosApi fake = _fake(acknowledged: true)
       ..intakeAnswers.addAll(
-          <String, Object>{'gender': 'female', 'proportions': 'balanced'});
+          <String, Object>{'gender': 'female', 'birthday': '1996-05-14'});
     await _pumpOnboarding(tester, fake);
 
-    // Resume lands on the first unanswered required field: age.
-    expect(find.text(questionFor('age')), findsOneWidget);
+    // Resume lands on the first unanswered required field: height.
+    expect(find.text(questionFor('height_cm')), findsOneWidget);
     expect(_continueEnabled(tester), isTrue);
 
-    await _tapAndFind(tester, find.byKey(const Key('age_direct_toggle')),
-        find.byKey(const Key('age_input')));
-    await tester.enterText(find.byKey(const Key('age_input')), '5');
+    await _tapAndFind(tester, find.byKey(const Key('height_cm_direct_toggle')),
+        find.byKey(const Key('height_cm_input')));
+    await tester.enterText(find.byKey(const Key('height_cm_input')), '50');
     await tester.pump();
     expect(_continueEnabled(tester), isFalse);
 
     // A value the server refuses shows its message and keeps the step.
-    fake.intakeRejectField = 'age';
-    await tester.enterText(find.byKey(const Key('age_input')), '29');
+    fake.intakeRejectField = 'height_cm';
+    await tester.enterText(find.byKey(const Key('height_cm_input')), '170');
     await tester.pump();
     expect(_continueEnabled(tester), isTrue);
     await tester.tap(find.byKey(const Key('onboarding_continue')));
     await _pumpUntilFound(tester, find.text(fake.intakeRejectMessage));
     expect(find.text(fake.intakeRejectMessage), findsOneWidget);
-    expect(fake.intakeAnswers.containsKey('age'), isFalse);
+    expect(fake.intakeAnswers.containsKey('height_cm'), isFalse);
   });
 
   testWidgets('Back keeps saved answers', (WidgetTester tester) async {
@@ -950,7 +974,7 @@ void main() {
     await _tapAndFind(tester, find.byKey(const Key('gender_option_female')),
         find.byKey(const Key('onboarding_continue')));
     await _tapAndFind(tester, find.byKey(const Key('onboarding_continue')),
-        find.byKey(const Key('proportions_option_long_legs')));
+        find.byKey(const Key('birthday_picker')));
     expect(fake.intakeAnswers['gender'], 'female');
 
     await _tapAndFind(tester, find.byKey(const Key('onboarding_back')),
@@ -965,23 +989,20 @@ void main() {
     testWidgets('resume opens at the first unanswered field ($languageCode)',
         (WidgetTester tester) async {
       final FakeMayosApi fake = _fake(acknowledged: true)
-        ..intakeAnswers.addAll(<String, Object>{
-          'gender': 'female',
-          'proportions': 'balanced',
-        });
+        ..intakeAnswers.addAll(_throughWeight);
       await _pumpOnboarding(tester, fake, languageCode: languageCode);
 
       expect(
-        find.text(languageCode == 'ar' ? 'كم عمرك؟' : questionFor('age')),
+        find.text(languageCode == 'ar'
+            ? 'هدفك إيه دلوقتي؟'
+            : questionFor('current_goal')),
         findsOneWidget,
       );
       await _tapAndFind(tester, find.byKey(const Key('onboarding_back')),
-          find.byKey(const Key('proportions_option_balanced')));
-      expect(
-        tester.getSemantics(
-            find.byKey(const Key('proportions_option_balanced'))),
-        isSemantics(isSelected: true, isButton: true),
-      );
+          find.byKey(const Key('target_weight_kg_direct_toggle')));
+      await _tapAndFind(tester, find.byKey(const Key('onboarding_back')),
+          find.byKey(const Key('weight_kg_increment')));
+      expect(fake.intakeAnswers['weight_kg'], 64.5);
     });
   }
 
@@ -1008,46 +1029,39 @@ void main() {
   testWidgets('an offline failure keeps the answer on the step',
       (WidgetTester tester) async {
     final FakeMayosApi fake = _fake(acknowledged: true)
-      ..intakeAnswers.addAll(<String, Object>{
-        'gender': 'female',
-        'proportions': 'balanced',
-        'age': 30,
-        'height_cm': 175.0,
-        'weight_kg': 75.0,
-        'training_age_years': 2.0,
-      });
+      ..intakeAnswers.addAll(_throughWeight);
     await _pumpOnboarding(tester, fake);
 
-    expect(find.byKey(const Key('current_goal_input')), findsOneWidget);
+    expect(find.byKey(const Key('current_goal_option_lose_fat')), findsOneWidget);
     fake.failOffline('PUT', '/onboarding/intake/answers/current_goal');
-    await _tapAndFind(tester, find.byKey(const Key('current_goal_example_0')),
+    await _tapAndFind(tester,
+        find.byKey(const Key('current_goal_option_lose_fat')),
         find.byKey(const Key('onboarding_continue')));
     await tester.tap(find.byKey(const Key('onboarding_continue')));
     await _pumpUntilFound(tester, find.text(needsConnectionMessage));
 
     expect(find.text(needsConnectionMessage), findsOneWidget);
-    expect(find.text('build glutes and legs'), findsWidgets);
+    expect(
+      tester
+          .widget<MayosChoiceCard>(
+              find.byKey(const Key('current_goal_option_lose_fat')))
+          .selected,
+      isTrue,
+    );
     expect(fake.intakeAnswers.containsKey('current_goal'), isFalse);
   });
 
   testWidgets('Arabic onboarding translates the shared connection failure',
       (WidgetTester tester) async {
     final FakeMayosApi fake = _fake(acknowledged: true)
-      ..intakeAnswers.addAll(<String, Object>{
-        'gender': 'female',
-        'proportions': 'balanced',
-        'age': 30,
-        'height_cm': 175.0,
-        'weight_kg': 75.0,
-        'training_age_years': 2.0,
-      });
+      ..intakeAnswers.addAll(_throughWeight);
     await _pumpOnboarding(tester, fake, languageCode: 'ar');
 
-    expect(find.byKey(const Key('current_goal_input')), findsOneWidget);
+    expect(find.byKey(const Key('current_goal_option_lose_fat')), findsOneWidget);
     fake.failOffline('PUT', '/onboarding/intake/answers/current_goal');
     await _tapAndFind(
       tester,
-      find.byKey(const Key('current_goal_example_0')),
+      find.byKey(const Key('current_goal_option_lose_fat')),
       find.byKey(const Key('onboarding_continue')),
     );
     await tester.tap(find.byKey(const Key('onboarding_continue')));
@@ -1060,7 +1074,7 @@ void main() {
       find.text('يتطلب هذا اتصالًا بالإنترنت. لم يتغير شيء.'),
       findsOneWidget,
     );
-    expect(find.text('بناء عضلات الألوية والساقين'), findsWidgets);
+    expect(find.text('خسارة دهون'), findsWidgets);
     expect(fake.intakeAnswers.containsKey('current_goal'), isFalse);
   });
 
@@ -1125,15 +1139,13 @@ void main() {
         await _pumpUntilFound(
           tester,
           find.text(
-            'يتحكم مدربك المعيّن في برنامجك التدريبي. '
-            'اطلب من مدربك إجراء التغييرات.',
+            'الكوتش بتاعك هو اللي بيتحكم في برنامجك. اطلب منه التغيير.',
           ),
         );
         await tester.pumpAndSettle();
         expect(
           find.text(
-            'يتحكم مدربك المعيّن في برنامجك التدريبي. '
-            'اطلب من مدربك إجراء التغييرات.',
+            'الكوتش بتاعك هو اللي بيتحكم في برنامجك. اطلب منه التغيير.',
           ),
           findsOneWidget,
         );
@@ -1158,22 +1170,30 @@ void main() {
     Size(412, 915),
   ]) {
     testWidgets(
-        'proportions and a numeric step do not overflow at '
+        'the injury step does not overflow at '
         '${size.width.toInt()}x${size.height.toInt()} with 2.0x text',
         (WidgetTester tester) async {
       final FakeMayosApi fake = _fake(acknowledged: true)
-        ..intakeAnswers['gender'] = 'female';
+        ..intakeAnswers.addAll(<String, Object>{
+          ..._requiredAnswers,
+        }..remove('injury_areas'));
       await _pumpOnboarding(tester, fake, size: size, textScale: 2.0);
 
-      expect(find.text(questionFor('proportions')), findsOneWidget);
+      expect(find.text(questionFor('injury_areas')), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await tester
-          .ensureVisible(find.byKey(const Key('proportions_option_balanced')));
-      await tester.tap(find.byKey(const Key('proportions_option_balanced')));
+          .ensureVisible(find.byKey(const Key('injury_areas_option_yes')));
+      await tester.tap(find.byKey(const Key('injury_areas_option_yes')));
       await tester.pump();
+      await tester
+          .ensureVisible(find.byKey(const Key('injury_areas_area_knee')));
+      await tester.tap(find.byKey(const Key('injury_areas_area_knee')));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
       await tester.tap(find.byKey(const Key('onboarding_continue')));
-      await _pumpUntilFound(tester, find.text(questionFor('age')));
+      await _pumpUntilFound(tester, find.text(questionFor('stress_level')));
+      expect(fake.intakeAnswers['injury_areas'], <String>['knee']);
       expect(tester.takeException(), isNull);
     });
   }

@@ -370,7 +370,8 @@ def test_inferred_goal_change_asks_then_saves_on_confirmation(
     confirmed = client.post("/chat/messages", headers=headers, json={"content": yes})
     assert confirmed.status_code == 200, confirmed.text
     assert offer_fragment in _done_content(confirmed.text)
-    assert client.get("/profile", headers=headers).json()["current_goal"] == goal_text
+    # #1037: a goal naming muscles to grow is the Build muscle choice.
+    assert client.get("/profile", headers=headers).json()["current_goal"] == "build_muscle"
 
     saved = client.post("/chat/messages", headers=headers, json={"content": "أيوه"})
     assert "حفظت" in _done_content(saved.text)
@@ -469,7 +470,7 @@ def test_explicit_goal_statements_write_directly(
     response = client.post("/chat/messages", headers=headers, json={"content": goal_request})
     assert response.status_code == 200, response.text
     assert offer_fragment in _done_content(response.text)
-    assert client.get("/profile", headers=headers).json()["current_goal"] == goal_text
+    assert client.get("/profile", headers=headers).json()["current_goal"] == "build_muscle"
     assert client.get("/profile", headers=headers).json().get("weak_points") is None
 
 
@@ -584,7 +585,7 @@ def test_new_goal_supersedes_pending_goal_offer(api, monkeypatch):
     reply = client.post("/chat/messages", headers=headers,
                         json={"content": "Change my goal to maintain chest and back"})
     assert "chest" in _done_content(reply.text).lower()
-    assert client.get("/profile", headers=headers).json()["current_goal"] == "maintain chest and back"
+    assert client.get("/profile", headers=headers).json()["current_goal"] == "stay_fit"
     assert client.get("/profile", headers=headers).json().get("weak_points") is None
 
 
@@ -656,17 +657,17 @@ def test_structured_intake_confirmation_does_not_call_hosted_model(api, monkeypa
     headers = _authed(_register(client, "private-intake")["access_token"])
     answers = {
         "gender": "male",
-        "proportions": "balanced",
-        "age": 30,
+        "birthday": "1996-05-14",
         "height_cm": 180.0,
         "weight_kg": 80.0,
-        "training_age_years": 2.0,
-        "current_goal": "PRIVATE_INTAKE_GOAL_6b21 build muscle",
-        "long_term_goal": "Stay strong and healthy",
+        "current_goal": "build_muscle",
+        "training_experience": "2_to_5",
         "weekly_frequency": 4,
+        "session_minutes": "60",
         "equipment_access": "commercial gym",
-        "injuries_or_limitations": "PRIVATE_INTAKE_NOTE_8c34 none",
-        "stress_and_sleep": "Low stress, 8 hours sleep",
+        "injury_areas": ["knee"],
+        "stress_level": "low",
+        "sleep_hours": "8_plus",
     }
 
     assert client.post("/onboarding/intake/disclosure", headers=headers).status_code == 200
@@ -811,7 +812,8 @@ def test_player_model_input_excludes_identifying_fields(api, monkeypatch):
     # The code-built Player card carries profile facts (ADR 123); raw field dumps do not.
     assert "How should I cue my bench?" in rendered
     assert "[TRAINEE CONTEXT]" not in rendered
-    assert 'current goal "Hypertrophy"' in rendered
+    # #1037: "Hypertrophy" is saved as the Build muscle choice and read in words.
+    assert "current goal build muscle (calorie surplus)" in rendered
     assert "weekly_frequency" not in rendered
     assert "Prefer short answers." in rendered  # intended: user-authored instructions
     # Identifying account fields never do.
@@ -3844,30 +3846,18 @@ def test_profile_injury_text_import_survives_later_chat_injury_write(api, monkey
         assert "Left knee pain" in ledger.get_player_profile()["injuries_or_limitations"]
 
 
-def test_onboarding_injury_answers_import_records_but_none_does_not(api):
+def test_onboarding_injury_areas_record_nothing_before_confirmation(api):
+    # #1037: the areas become injury records only when the Player confirms the
+    # intake, so a changed answer never leaves a stray record behind.
     client, _db = api
-    text_headers = _authed(_register(client, "onboarding-injury-import")["access_token"])
-    assert client.post("/onboarding/intake/disclosure", headers=text_headers).status_code == 200
-    saved = client.put(
-        "/onboarding/intake/answers/injuries_or_limitations",
-        headers=text_headers,
-        json={"value": "Shoulder pain on presses"},
-    )
-    assert saved.status_code == 200, saved.text
-    imported = client.get("/profile/injuries", headers=text_headers)
-    assert imported.status_code == 200
-    assert len(imported.json()) == 1
-    assert imported.json()[0]["body_area"] == "shoulder"
-
-    none_headers = _authed(_register(client, "onboarding-no-injury")["access_token"])
-    assert client.post("/onboarding/intake/disclosure", headers=none_headers).status_code == 200
-    saved_none = client.put(
-        "/onboarding/intake/answers/injuries_or_limitations",
-        headers=none_headers,
-        json={"value": "None"},
-    )
-    assert saved_none.status_code == 200, saved_none.text
-    assert client.get("/profile/injuries", headers=none_headers).json() == []
+    headers = _authed(_register(client, "onboarding-injury-import")["access_token"])
+    assert client.post("/onboarding/intake/disclosure", headers=headers).status_code == 200
+    for value in (["shoulder"], ["none"]):
+        saved = client.put(
+            "/onboarding/intake/answers/injury_areas", headers=headers, json={"value": value}
+        )
+        assert saved.status_code == 200, saved.text
+        assert client.get("/profile/injuries", headers=headers).json() == []
 
 
 def test_pending_injury_ordinary_area_chat_does_not_attach_area(api, monkeypatch):

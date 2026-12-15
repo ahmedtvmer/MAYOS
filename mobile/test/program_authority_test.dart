@@ -90,6 +90,15 @@ Future<void> _changeTrainingDays(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 300));
 }
 
+/// Picks a goal choice in the Training profile (#1037: no free-text goal).
+Future<void> _pickGoal(WidgetTester tester, String label) async {
+  await tester.ensureVisible(find.byKey(const Key('current_goal_field')));
+  await tester.tap(find.byKey(const Key('current_goal_field')));
+  await tester.pump(const Duration(milliseconds: 300));
+  await tester.tap(find.text(label).last);
+  await tester.pump(const Duration(milliseconds: 300));
+}
+
 Future<void> _openProfile(WidgetTester tester) async {
   await _openSettings(tester);
   await tester.tap(find.text('Training profile'));
@@ -170,6 +179,7 @@ void main() {
     await _pumpApp(tester, fake);
 
     await _changeTrainingDays(tester);
+    await tester.ensureVisible(find.text('Save profile'));
     await tester.tap(find.text('Save profile'));
     expect(find.text('This rebuilds your program'), findsNothing);
     expect(fake.profileUpdateBodies, isEmpty);
@@ -187,7 +197,7 @@ void main() {
       ..profileSuggestedWeakPoints = <String>['glutes'];
     await _pumpApp(tester, fake);
     await _changeTrainingDays(tester);
-    await tester.enterText(find.byKey(const Key('current_goal_field')), 'Grow my glutes');
+    await _pickGoal(tester, 'Build muscle');
     await tester.ensureVisible(find.text('Save profile'));
     await tester.tap(find.text('Save profile'));
     await _pumpUntilFound(tester, find.text('This rebuilds your program'));
@@ -222,7 +232,7 @@ void main() {
       ..profileSuggestedWeakPoints = <String>['glutes'];
     await _pumpApp(tester, fake);
     await _changeTrainingDays(tester);
-    await tester.enterText(find.byKey(const Key('current_goal_field')), 'Grow my glutes');
+    await _pickGoal(tester, 'Build muscle');
     await tester.ensureVisible(find.text('Save profile'));
     await tester.tap(find.text('Save profile'));
     await _pumpUntilFound(tester, find.text('This rebuilds your program'));
@@ -240,6 +250,7 @@ void main() {
     await _pumpApp(tester, fake);
 
     await _changeTrainingDays(tester);
+    await tester.ensureVisible(find.text('Save profile'));
     await tester.tap(find.text('Save profile'));
     await _pumpUntilFound(tester, find.text('This rebuilds your program'));
     await tester.tap(find.byKey(const Key('profile_rebuild_confirm_button')));
@@ -248,6 +259,27 @@ void main() {
     expect(find.text('Program rebuilt.'), findsOneWidget);
     expect(find.text(_coachMessage), findsNothing);
     expect(fake.weeklyFrequency, 3);
+  });
+
+  testWidgets('Profile exercises to skip rebuild the program (#1039)',
+      (tester) async {
+    final FakeMayosApi fake = _playerFake();
+    await _pumpApp(tester, fake);
+    await _openProfile(tester);
+
+    await tester.ensureVisible(find.byKey(const Key('skipped_exercise_1160')));
+    await tester.tap(find.byKey(const Key('skipped_exercise_1160')));
+    await tester.pump();
+    await tester.ensureVisible(find.text('Save profile'));
+    await tester.tap(find.text('Save profile'));
+    await _pumpUntilFound(tester, find.text('This rebuilds your program'));
+    await tester.tap(find.byKey(const Key('profile_rebuild_confirm_button')));
+    await _pumpUntilFound(tester, find.text('Program rebuilt.'));
+
+    expect(fake.skippedExercises, <Map<String, String>>[
+      <String, String>{'exercise_id': '1160', 'exercise_name': 'Burpee'},
+    ]);
+    expect(fake.profileRebuildCalls, 1);
   });
 
   testWidgets('Profile adds a structured injury record', (tester) async {
@@ -623,7 +655,7 @@ void main() {
   testWidgets('Training profile pre-fills editable values and saves goal/weight without rebuild',
       (tester) async {
     final FakeMayosApi fake = _playerFake();
-    fake.currentGoal = 'Build muscle';
+    fake.currentGoal = 'build_muscle';
     fake.injuries.add(<String, dynamic>{
       'id': 'legacy-injury',
       'body_area': 'shoulder',
@@ -642,14 +674,13 @@ void main() {
     expect(find.text('Right shoulder limitation'), findsOneWidget);
     expect(find.text('82.5'), findsOneWidget);
 
-    await tester.enterText(
-        find.byKey(const Key('current_goal_field')), 'Get stronger');
+    await _pickGoal(tester, 'Stay fit and healthy');
     await tester.enterText(find.byKey(const Key('weight_kg_field')), '83');
     await tester.ensureVisible(find.text('Save profile'));
     await tester.tap(find.text('Save profile'));
     await _pumpUntilFound(tester, find.text('Profile saved.'));
 
-    expect(fake.currentGoal, 'Get stronger');
+    expect(fake.currentGoal, 'stay_fit');
     expect(fake.weightKg, 83);
     expect(fake.profileRebuildCalls, 0);
     expect(find.text('This rebuilds your program'), findsNothing);
@@ -723,8 +754,8 @@ void main() {
       <(String, String, Map<String, dynamic>?)>[
     ('missing goal', 'current_goal', null),
     ('missing equipment', 'equipment_access', null),
-    ('missing reps', 'rep_preference', null),
-    ('unsupported goal', 'current_goal', <String, dynamic>{'type': 'enum'}),
+    ('missing minutes', 'session_minutes', null),
+    ('unsupported goal', 'current_goal', <String, dynamic>{'type': 'text'}),
     ('unsupported weight', 'weight_kg', <String, dynamic>{'type': 'text'}),
     (
       'unsupported frequency',
@@ -736,17 +767,17 @@ void main() {
       'equipment_access',
       <String, dynamic>{'allowed_values': <String>[]}
     ),
-    ('unsupported reps', 'rep_preference', <String, dynamic>{'type': 'text'}),
+    ('unsupported minutes', 'session_minutes', <String, dynamic>{'type': 'text'}),
     (
-      'empty rep choices',
-      'rep_preference',
+      'empty goal choices',
+      'current_goal',
       <String, dynamic>{'allowed_values': <String>[]}
     ),
     (
-      'duplicate rep choices',
-      'rep_preference',
+      'duplicate minutes choices',
+      'session_minutes',
       <String, dynamic>{
-        'allowed_values': <String>['balanced', 'balanced']
+        'allowed_values': <String>['30', '30']
       }
     ),
     (
@@ -773,7 +804,8 @@ void main() {
     ),
     ('malformed field type', 'weight_kg', <String, dynamic>{'type': 42}),
     ('non-string equipment choice', 'equipment_access', <String, dynamic>{'allowed_values': <Object>[42]}),
-    ('null rep choice', 'rep_preference', <String, dynamic>{'allowed_values': <Object?>[null]}),
+    ('null goal choice', 'current_goal', <String, dynamic>{'allowed_values': <Object?>[null]}),
+    ('unsupported birthday', 'birthday', <String, dynamic>{'type': 'int'}),
   ];
   for (final (String description, String field, Map<String, dynamic>? override)
       in invalidContracts) {
@@ -806,13 +838,12 @@ void main() {
     await _openProfile(tester);
 
     expect(find.text('82.55'), findsOneWidget);
-    await tester.enterText(
-        find.byKey(const Key('current_goal_field')), 'Build muscle');
+    await _pickGoal(tester, 'Build muscle');
     await tester.ensureVisible(find.text('Save profile'));
     await tester.tap(find.text('Save profile'));
     await _pumpUntilFound(tester, find.text('Profile saved.'));
 
-    expect(fake.currentGoal, 'Build muscle');
+    expect(fake.currentGoal, 'build_muscle');
     expect(fake.weightKg, 82.55);
     expect(fake.profileUpdateBodies.single.containsKey('weight_kg'), isFalse);
   });
@@ -821,8 +852,7 @@ void main() {
     final FakeMayosApi fake = _playerFake();
     await _pumpApp(tester, fake);
     await _openProfile(tester);
-    await tester.enterText(
-        find.byKey(const Key('current_goal_field')), 'Prepare for a marathon');
+    await _pickGoal(tester, 'Lose fat');
     fake.failOffline('PUT', '/profile');
     await tester.ensureVisible(find.text('Save profile'));
     await tester.tap(find.text('Save profile'));
@@ -838,6 +868,7 @@ void main() {
     final FakeMayosApi fake = _playerFake();
     await _pumpApp(tester, fake);
     await _changeTrainingDays(tester);
+    await tester.ensureVisible(find.text('Save profile'));
     await tester.tap(find.text('Save profile'));
     await _pumpUntilFound(tester, find.text('This rebuilds your program'));
     await tester.tap(find.byKey(const Key('profile_rebuild_confirm_button')));
@@ -1042,17 +1073,17 @@ void main() {
     fake.intakeDisclosureAcknowledged = true;
     fake.intakeAnswers.addAll(<String, Object>{
       'gender': 'female',
-      'proportions': 'long_legs',
-      'age': 29,
+      'birthday': '1996-05-14',
       'height_cm': 168.0,
       'weight_kg': 64.5,
-      'training_age_years': 3.0,
-      'current_goal': 'build glutes and legs',
-      'long_term_goal': 'stronger and more muscular',
+      'current_goal': 'build_muscle',
+      'training_experience': '2_to_5',
       'weekly_frequency': 4,
+      'session_minutes': '60',
       'equipment_access': 'Commercial gym',
-      'injuries_or_limitations': 'None',
-      'stress_and_sleep': 'moderate stress, 7 hours sleep',
+      'injury_areas': <String>['none'],
+      'stress_level': 'moderate',
+      'sleep_hours': '6_to_7',
     });
     final InMemoryTokenStore tokens = InMemoryTokenStore();
     await tokens.save('token-alice');

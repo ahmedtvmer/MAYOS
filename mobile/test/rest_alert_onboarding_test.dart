@@ -20,17 +20,17 @@ import 'support/fake_rest_alert_permission_access.dart';
 
 const Map<String, Object> _answers = <String, Object>{
   'gender': 'female',
-  'proportions': 'long_legs',
-  'age': 29,
+  'birthday': '1996-05-14',
   'height_cm': 168.0,
   'weight_kg': 64.5,
-  'training_age_years': 3.0,
-  'current_goal': 'build glutes and legs',
-  'long_term_goal': 'stronger and more muscular',
+  'current_goal': 'build_muscle',
+  'training_experience': '2_to_5',
   'weekly_frequency': 4,
+  'session_minutes': '60',
   'equipment_access': 'Commercial gym',
-  'injuries_or_limitations': 'None',
-  'stress_and_sleep': 'moderate stress, 7 hours sleep',
+  'injury_areas': <String>['none'],
+  'stress_level': 'moderate',
+  'sleep_hours': '6_to_7',
   // This flow starts from a completed intake, including the optional #490
   // Weak points step, so it can focus on the post-onboarding alert prompt.
   'weak_points': <Map<String, String>>[],

@@ -96,6 +96,48 @@ def _session(name: str | None, language: str) -> str:
     return "التمرين" if _lang(language) == "ar" else "Training"
 
 
+# --- Birthday (#1044): good news, never counted as a nudge -------------------------
+
+BIRTHDAY = "birthday"
+ROUTE_BIRTHDAY = "/home"
+
+
+def birthday(language: str, voice: str, *, female: bool = False) -> dict[str, Any]:
+    """One warm message on the lifter's birthday, in their voice; no workout ask."""
+    if _lang(language) == "ar":
+        you = "انتي طيبة" if female else "انت طيب"
+        champ = "يا وحشة" if female else "يا وحش"
+        title, body = {
+            GENTLE: (f"كل سنة و{you} 🎂", "سنة حلوة ليك جوه الجيم وبرّه." if not female
+                     else "سنة حلوة ليكي جوه الجيم وبرّه."),
+            BUDDY: (f"كل سنة و{you} {champ} 🎉🎂", "سنة كمان أقوى. استمتع بيومك 💪" if not female
+                    else "سنة كمان أقوى. استمتعي بيومك 💪"),
+            STRICT: (f"كل سنة و{you}. 🎂", "استمتع بالنهارده. السنة الجاية بتاعتك." if not female
+                     else "استمتعي بالنهارده. السنة الجاية بتاعتك."),
+        }[voice if voice in VOICES else GENTLE]
+    else:
+        title, body = {
+            GENTLE: ("Happy birthday 🎂", "Wishing you a great year, in and out of the gym."),
+            BUDDY: ("Happy birthday! 🎉🎂", "Another year stronger. Enjoy your day, legend 💪"),
+            STRICT: ("Happy birthday. 🎂", "Enjoy today. The year ahead is yours."),
+        }[voice if voice in VOICES else GENTLE]
+    return {"title": title, "body": body, "url": ROUTE_BIRTHDAY}
+
+
+def is_birthday(birthday_iso: str | None, today: date) -> bool:
+    """True on the birthday's month and day; Feb 29 counts on Feb 28 in other years."""
+    if not birthday_iso:
+        return False
+    try:
+        born = date.fromisoformat(str(birthday_iso)[:10])
+    except ValueError:
+        return False
+    if (born.month, born.day) == (today.month, today.day):
+        return True
+    leap = today.year % 4 == 0 and (today.year % 100 != 0 or today.year % 400 == 0)
+    return (born.month, born.day) == (2, 29) and not leap and (today.month, today.day) == (2, 28)
+
+
 # --- Workout reminder (turned on by the lifter) ---------------------------------
 
 

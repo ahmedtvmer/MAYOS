@@ -25,10 +25,12 @@ from agent.program_rationale import (
     DAY_ORDER_PPL_X_CHEST_BACK_ARMS, DAY_ORDER_PPL_X_UL_SPACES_LEG_DAYS,
     DAY_ORDER_UPPER_LOWER_ALTERNATING,
 )
-from typing import Literal
+from collections.abc import Mapping
+from typing import Any, Literal
 
 from database.exercise_library.vocabulary import PRIMARY_ACTIONS, PRIMARY_MUSCLES
 from utils.equipment_access import BODYWEIGHT_ONLY, HOME_GYM
+from core.intake_choices import goal_direction, has_recovery_choice, is_poor_recovery_choice
 
 Archetype = Literal["heavy_compound", "medium_compound", "isolation"]
 ExperienceLevel = Literal["beginner", "intermediate", "advanced"]
@@ -1842,7 +1844,15 @@ FAT_LOSS_CARDIO_BODYWEIGHT_NOTE = {
 def classify_goal(
     current_goal: str | None, long_term_goal: str | None = None
 ) -> Literal["lose", "gain"] | None:
-    """Classify a player's stated goal as lose, gain or neither."""
+    """Classify a player's stated goal as lose, gain or neither.
+
+    A goal chosen in the intake (#1037) decides alone: the long-term goal is
+    legacy text and never overrides it. Older free-text goals keep the keyword
+    path.
+    """
+    direction = goal_direction(current_goal)
+    if direction is not None:
+        return None if direction == "maintain" else direction
     for goal in (current_goal, long_term_goal):
         if not goal:
             continue
@@ -1859,6 +1869,8 @@ def classify_goal(
 
 def is_fat_loss_goal(current_goal: str | None, long_term_goal: str | None = None) -> bool:
     """True when the player's stated goal is fat loss (checks both goal fields)."""
+    if goal_direction(current_goal) is not None:
+        return goal_direction(current_goal) == "lose"
     return classify_goal(current_goal) == "lose" or classify_goal(long_term_goal) == "lose"
 
 
@@ -1884,6 +1896,13 @@ POOR_RECOVERY_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         r"\b(?:4|5|6|four|five|six)\s*(?:-|to)?\s*hours\b",
     )
 )
+
+
+def is_poor_recovery_profile(profile: Mapping[str, Any]) -> bool:
+    """Poor recovery from the stress and sleep choices, else the legacy text (#1037)."""
+    if has_recovery_choice(dict(profile)):
+        return is_poor_recovery_choice(profile.get("stress_level"), profile.get("sleep_hours"))
+    return is_poor_recovery(profile.get("stress_and_sleep"))
 
 
 def is_poor_recovery(stress_and_sleep: str | None) -> bool:
