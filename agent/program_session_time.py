@@ -12,7 +12,12 @@ Short sessions (60 minutes or less) first make room (Thomas, 2026-12-15:
 "each take 2 sets would not affect the time much but they are essential"):
 rests are capped and only the day's first lifts keep a ramp warm-up set.
 The trim then never drops the week's last exercise for an essential muscle
-(quads, hamstrings, glutes, chest, back, shoulders, triceps, biceps, core). No limit applies when the Player chose
+(quads, hamstrings, glutes, chest, back, shoulders, triceps, biceps, core).
+
+A full-body day keeps its shape (Thomas, 2026-12-15): at least one push, one
+pull and one lower exercise. Extras go first; then a day keeps one arm or core
+exercise, rotating triceps, biceps and core across the week's full-body days;
+then the region with the most exercises gives one up. No limit applies when the Player chose
 "75 or more" or never answered (older accounts).
 """
 
@@ -98,6 +103,115 @@ def _make_room(day: ProgramDaySchema, limit: int) -> bool:
     return changed
 
 
+#: Full-body regions: a full-body day keeps at least one of each.
+_REGIONS: dict[str, frozenset[str]] = {
+    "push": frozenset({"flat_press", "incline_press", "chest_fly", "shoulder_press"}),
+    "pull": frozenset({"vertical_pull", "horizontal_row", "upper_back_pull", "pullover"}),
+    "lower": frozenset({
+        "quad_compound", "quad_lunge", "quad_iso", "ham_curl", "ham_hinge",
+        "glute_thrust", "glute_iso",
+    }),
+}
+#: The slot a full-body day gets when it has none from a region (short sessions only).
+REGION_FILL: dict[str, tuple[str, ...]] = {
+    "push": ("flat_press", "incline_press", "shoulder_press"),
+    "pull": ("horizontal_row", "vertical_pull"),
+    "lower": ("quad_compound", "ham_hinge", "glute_thrust"),
+}
+
+
+def missing_region_slots(slots: list[str]) -> list[str]:
+    """Slots that give a full-body day its missing push, pull or lower exercise."""
+    added: list[str] = []
+    for region, region_slots in _REGIONS.items():
+        if any(slot in region_slots for slot in slots):
+            continue
+        fill = next((slot for slot in REGION_FILL[region] if slot not in slots), None)
+        if fill is not None:
+            added.append(fill)
+    return added
+
+
+#: The rotating arm or core slot, in the order full-body days take them.
+_ACCESSORY_ROTATION = ("triceps", "biceps", "core")
+_ACCESSORY_GROUPS = frozenset(_ACCESSORY_ROTATION)
+
+
+def _region_of(exercise: Any) -> str | None:
+    slot = getattr(exercise, "slot_key", None)
+    return next((name for name, slots in _REGIONS.items() if slot in slots), None)
+
+
+def accessory_plan(days: list[ProgramDaySchema], full_body: list[bool]) -> dict[str, int]:
+    """Which full-body day keeps each arm/core group: triceps, biceps, core in turn.
+
+    A group goes to its turn's day when that day has it, else to the next
+    full-body day that has it.
+    """
+    indexes = [index for index, flag in enumerate(full_body) if flag and index < len(days)]
+    plan: dict[str, int] = {}
+    for turn, group in enumerate(_ACCESSORY_ROTATION):
+        if not indexes:
+            break
+        ordered = indexes[turn % len(indexes):] + indexes[:turn % len(indexes)]
+        holder = next(
+            (index for index in ordered
+             if index not in plan.values()
+             and any(_group_of(exercise) == group for exercise in days[index].exercises)),
+            None,
+        )
+        if holder is not None:
+            plan[group] = holder
+    return plan
+
+
+def _full_body_drop_index(
+    day: ProgramDaySchema, week: dict[str, int], day_index: int, plan: dict[str, int]
+) -> int | None:
+    """The next exercise a full-body day gives up, keeping push, pull and lower."""
+    exercises = day.exercises
+
+    def week_last(index: int) -> bool:
+        group = _group_of(exercises[index])
+        if group in plan:
+            return plan[group] == day_index  # its planned day keeps it; others may drop it
+        return group is not None and week.get(group, 0) <= 1
+
+    def latest_least_important(indexes: list[int]) -> int | None:
+        allowed = [index for index in indexes if not week_last(index)]
+        if not allowed:
+            return None
+        return max(allowed, key=lambda index: (_drop_rank(exercises[index]), index))
+
+    # 1. Extras: no region and no arm/core group (calves, adductors, shrugs, forearms, delts).
+    extras = [
+        index for index, exercise in enumerate(exercises)
+        if _region_of(exercise) is None and _group_of(exercise) not in _ACCESSORY_GROUPS
+    ]
+    if (choice := latest_least_important(extras)) is not None:
+        return choice
+    # 2. More than one arm/core exercise: keep this day's turn in the rotation.
+    accessories = [
+        index for index, exercise in enumerate(exercises) if _group_of(exercise) in _ACCESSORY_GROUPS
+    ]
+    if len(accessories) > 1:
+        if (choice := latest_least_important(accessories)) is not None:
+            return choice
+    # 3. The region with the most exercises gives one up; each region keeps one.
+    by_region: dict[str, list[int]] = {}
+    for index, exercise in enumerate(exercises):
+        if (region := _region_of(exercise)) is not None:
+            by_region.setdefault(region, []).append(index)
+    for region in sorted(by_region, key=lambda name: len(by_region[name]), reverse=True):
+        indexes = by_region[region]
+        if len(indexes) < 2:
+            break
+        if (choice := latest_least_important(indexes)) is not None:
+            return choice
+    # 4. The last arm/core exercise, when the week has it elsewhere.
+    return latest_least_important(accessories)
+
+
 def _week_counts(days: list[ProgramDaySchema]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for day in days:
@@ -172,16 +286,24 @@ def fit_days_to_session(
     days: list[ProgramDaySchema],
     rationale_days: list[dict[str, Any]],
     session_minutes: Any,
+    full_body: list[bool] | None = None,
 ) -> None:
     """Drops the least important exercises from each over-long day, in place."""
     limit = session_limit(session_minutes)
     if limit is None:
         return
+    full_body = full_body or []
+    plan = accessory_plan(days, full_body)
     for index, day in enumerate(days):
         dropped: list[str] = []
+        is_full_body = index < len(full_body) and full_body[index]
         roomier = estimate_day_minutes(day) > limit and _make_room(day, limit)
         while len(day.exercises) > MIN_EXERCISES_PER_DAY and estimate_day_minutes(day) > limit:
-            position = _least_important_index(day, _week_counts(days))
+            position = (
+                _full_body_drop_index(day, _week_counts(days), index, plan)
+                if is_full_body
+                else _least_important_index(day, _week_counts(days))
+            )
             if position is None:
                 break  # only the week's last essential exercises are left
             dropped.append(day.exercises.pop(position).exercise_id)

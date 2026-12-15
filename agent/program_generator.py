@@ -39,7 +39,7 @@ from agent.program_blueprints import (
     target_rpe_for_experience,
     warmup_sets_for_load_class,
 )
-from agent.program_session_time import fit_days_to_session
+from agent.program_session_time import fit_days_to_session, missing_region_slots, session_limit
 from agent.program_rules import (
     NO_LIMITATIONS,
     SLOT_CANDIDATE_SIGNATURE,
@@ -1683,7 +1683,14 @@ def _generate_program_days(
     )
     days = []
     rationale_days = []
+    short_session = session_limit(profile.get("session_minutes")) is not None
     for day in split_plan.days:
+        family = getattr(day, "family", None) or getattr(day, "warmup_family", None)
+        if short_session and family == "full":
+            # A short full-body day keeps push, pull and lower (Thomas, 2026-12-15).
+            added = missing_region_slots(list(day.target_slots))
+            if added:
+                day = day.model_copy(update={"target_slots": [*day.target_slots, *added]})
         if (
             context.equipment_access == BODYWEIGHT_ONLY
             and day.day_name.casefold() == "pull"
@@ -1712,5 +1719,11 @@ def _generate_program_days(
     if cardio_adjustments:
         for day_rationale in rationale_days:
             day_rationale["cardio_restriction"] = cardio_adjustments
-    fit_days_to_session(days, rationale_days, profile.get("session_minutes"))
+    fit_days_to_session(
+        days, rationale_days, profile.get("session_minutes"),
+        full_body=[
+            (getattr(day, "family", None) or getattr(day, "warmup_family", None)) == "full"
+            for day in split_plan.days
+        ],
+    )
     return days, rationale_days
