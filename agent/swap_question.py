@@ -18,6 +18,7 @@ from core.arabic import normalize_arabic_text
 
 # An answer to "which one?" is short; a longer message is a new request.
 MAX_ANSWER_WORDS = 6
+_ARABIC_SCRIPT_RE = re.compile(r"[\u0600-\u06ff]")
 
 _ORDINALS = {
     0: {"1", "1st", "first", "awel", "awal", "awwel", "الاول", "اول", "الاولي", "اولاني", "الاولاني", "اولى"},
@@ -79,7 +80,22 @@ def _arabic_word(word: str) -> str | None:
         stem = word[len(prefix):]
         if word.startswith(prefix) and len(stem) >= 2 and stem in _ARABIC_EXERCISE_WORDS:
             return _ARABIC_EXERCISE_WORDS[stem]
-    return None
+    return _arabic_typo_word(word)
+
+
+def _arabic_typo_word(word: str) -> str | None:
+    """One wrong letter in a known exercise word of 4+ letters («بلانم» -> plank, #1053).
+
+    Only a single, unambiguous same-length word counts; anything else stays unknown.
+    """
+    if len(word) < 4 or not _ARABIC_SCRIPT_RE.search(word):
+        return None
+    hits = {
+        english
+        for known, english in _ARABIC_EXERCISE_WORDS.items()
+        if len(known) == len(word) and sum(a != b for a, b in zip(known, word)) == 1
+    }
+    return hits.pop() if len(hits) == 1 else None
 
 
 def _answer_words(answer: str) -> tuple[list[str], list[str]]:
@@ -100,6 +116,21 @@ def _answer_words(answer: str) -> tuple[list[str], list[str]]:
             word = _arabic_word(word) or _LATIN_ABBREVIATIONS.get(word, word)
             (negated if negating else words).append(word)
     return words, negated
+
+
+def free_target_text(answer: str) -> str | None:
+    """The target an answer to "swap X for what?" names, in English words (#1053).
+
+    «بلانك» -> "plank". None when the message is too long to be an answer,
+    negates something, or keeps an Arabic word that is not an exercise word
+    (a new question, not a target).
+    """
+    if len(_words(answer)) > MAX_ANSWER_WORDS:
+        return None
+    words, negated = _answer_words(answer)
+    if negated or not words or any(_ARABIC_SCRIPT_RE.search(word) for word in words):
+        return None
+    return " ".join(words)
 
 
 def _stem(word: str) -> str:

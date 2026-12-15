@@ -19,6 +19,44 @@ import 'support/fake_mayos_api.dart';
 import 'support/scroll_to_control.dart';
 
 void main() {
+  testWidgets('food saved from chat shows its name and appears without reopening (#1053)',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final FakeMayosApi fake = _fake();
+    await tester.pumpWidget(_app(fake));
+    await tester.pumpAndSettle();
+    expect(find.text('Boiled egg'), findsNothing);
+
+    // The chat card saved a named Quick add while this tab stayed alive.
+    fake.foodLogEntries.putIfAbsent(fake.foodLogToday, () => <Map<String, dynamic>>[]).add(<String, dynamic>{
+      'id': 'chat-egg', 'food_id': null, 'kind': 'quick_add', 'name': 'Boiled egg',
+      'quantity': null, 'grams': null, 'unit': null, 'nutrients_per_100g': null,
+      'entry_date': fake.foodLogToday, 'meal_label': 'dinner', 'logged_time': '21:14',
+      'nutrients': <String, dynamic>{'energy_kcal': 143, 'protein_g': 12.4, 'carbohydrate_g': 1, 'fat_g': 10},
+    });
+    ProviderScope.containerOf(tester.element(find.byType(NutritionTab)))
+        .read(playerNutritionRevisionProvider.notifier)
+        .state++;
+    await tester.pumpAndSettle();
+
+    await tester.dragUntilVisible(find.text('Boiled egg'), find.byType(ListView), const Offset(0, -200));
+    expect(find.text('Boiled egg'), findsOneWidget);
+    expect(find.text('21:14'), findsOneWidget);
+  });
+
+  test('a typed Quick add keeps the Quick add label; a chat save keeps its name (#1053)', () {
+    FoodLogEntry entry(String name) => FoodLogEntry.fromJson(<String, dynamic>{
+          'id': name, 'kind': 'quick_add', 'name': name, 'meal_label': 'lunch', 'logged_time': '12:00',
+          'nutrients': <String, dynamic>{'energy_kcal': 100},
+        });
+    expect(entry('quick_add').quickAddName, isNull);
+    expect(entry('Quick add').quickAddName, isNull);
+    expect(entry('ستيك').quickAddName, 'ستيك');
+  });
+
   for (final String language in <String>['en', 'ar']) {
     for (final Brightness brightness in Brightness.values) {
       testWidgets('$language Quick add keeps optional Macros blank in $brightness', (WidgetTester tester) async {

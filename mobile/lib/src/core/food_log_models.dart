@@ -127,6 +127,14 @@ class FoodLogEntry {
         },
       );
 
+  /// The name a Quick add shows: a food saved from chat keeps its own name
+  /// (#1053); a typed Quick add has none and shows "Quick add".
+  String? get quickAddName {
+    if (kind != 'quick_add') return null;
+    final String name = food.name.trim();
+    return name.isEmpty || name == 'quick_add' || name == 'Quick add' ? null : name;
+  }
+
   final String id;
   final FoodLibraryItem food;
   final FoodNutrients nutrients;

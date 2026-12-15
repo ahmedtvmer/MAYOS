@@ -98,7 +98,7 @@ def workout_nudge(db: Any, account: dict[str, Any], prefs: dict[str, Any], now: 
     """2 hours after the usual training time on a planned day with no workout yet."""
     if not prefs["slip_alerts"]:
         return False
-    language = account.get("display_language") or "en"
+    language = storage.notification_language(prefs)
     with db.open_ledger(account["ledger_id"]) as ledger:
         versions = ledger.list_training_schedules(account["ledger_id"])
         zone = ZoneInfo(timezone_for_versions(versions, prefs["timezone"]))
@@ -128,7 +128,7 @@ def food_nudge(db: Any, account: dict[str, Any], prefs: dict[str, Any], now: dat
     """Evening, 2 hours before Sleep hours, when the Food log is in use but today is empty."""
     if not prefs["slip_alerts"] or prefs["quiet_start"] == prefs["quiet_end"]:
         return False
-    language = account.get("display_language") or "en"
+    language = storage.notification_language(prefs)
     with db.open_ledger(account["ledger_id"]) as ledger:
         zone = ZoneInfo(timezone_for_versions(ledger.list_training_schedules(account["ledger_id"]),
                                               prefs["timezone"]))
@@ -203,7 +203,7 @@ def strict_trial(db: Any, account: dict[str, Any], prefs: dict[str, Any], now: d
     local = now.astimezone(ZoneInfo(prefs["timezone"]))
     if in_sleep(local, prefs):
         return False
-    message = kind_push.strict_trial_question(account.get("display_language") or "en")
+    message = kind_push.strict_trial_question(storage.notification_language(prefs))
     queued = _queue(db, account, f"strict-trial:{started}", "voice", message, now, kind_push.STRICT_TRIAL)
     storage.update_preferences(db, account["account_id"], voice_trial_asked=now.isoformat())
     return queued
@@ -219,7 +219,7 @@ def shield_pushes(db: Any, account: dict[str, Any], prefs: dict[str, Any], now: 
     if not prefs["progress_updates"]:
         return 0
     status = get_training_status(db, account["ledger_id"], account["account_id"])
-    language = account.get("display_language") or "en"
+    language = storage.notification_language(prefs)
     lang_index = 1 if language.startswith("ar") else 0
     queued = 0
     if status.shield_earned_week:

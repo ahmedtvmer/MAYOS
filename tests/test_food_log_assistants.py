@@ -218,14 +218,15 @@ def test_player_reads_own_day_and_personal_names_without_writing(assigned_food_p
     assert result["totals"] == api_day["totals"] == {
         "energy_kcal": 1000, "protein_g": 50, "carbohydrate_g": 20, "fat_g": 10,
     }
+    # #1053: a Quick add saved from chat shows its own name to its owner.
     assert sorted(entry["name"] for entry in result["entries"]) == sorted([
-        LIBRARY_NAME, PERSONAL_NAME, "Quick add",
+        LIBRARY_NAME, PERSONAL_NAME, QUICK_INTERNAL_NAME,
     ])
     assert result["entry_count"] == 3
     assert result["next_offset"] is None
     assert result["entries"][0]["time"] == "12:30"
     assert PERSONAL_NAME in payload
-    for secret in (QUICK_INTERNAL_NAME, "OTHER_PLAYER_FOOD", "FUTURE_FOOD", "TOO_OLD_FOOD",
+    for secret in ("OTHER_PLAYER_FOOD", "FUTURE_FOOD", "TOO_OLD_FOOD",
                    "PRIVATE_FOOD_ID_478"):
         assert secret not in payload
     assert len(payload.encode("utf-8")) <= MAX_TOOL_RESULT_BYTES

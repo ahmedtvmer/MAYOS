@@ -1,6 +1,6 @@
 id,display_name,arabic_name,aliases_en,aliases_ar,hidden,staple_roles,portion_label,portion_grams,reviewed,min_grams,max_grams
 2707152,"Whole egg, raw",بيض كامل ني,,بيض,,,,,true,,
-2707154,Boiled egg,بيض مسلوق,,بيض مسلوق,,breakfast_protein|main_protein,large egg,50,true,,
+2707154,Boiled egg,بيض مسلوق,egg|eggs|whole egg|whole eggs,بيض مسلوق|بيض|بيضة|بيضه,,breakfast_protein|main_protein,large egg,50,true,,
 173424,Hard-boiled egg,بيض مسلوق,,بيض,,,large egg,50,false,,
 172183,Raw egg white,بياض بيض نيء,,,,,,,false,,
 172186,Poached egg,بيض مسلوق بدون قشر,,,,,,,false,,
@@ -50,7 +50,7 @@ id,display_name,arabic_name,aliases_en,aliases_ar,hidden,staple_roles,portion_la
 2707616,Pita bread,خبز,pita bread,عيش,,,,,false,,
 172688,Whole-wheat bread,خبز قمح كامل,,عيش قمح كامل,,carb,,,true,,
 335240,Whole-wheat bread,خبز قمح كامل,,عيش قمح كامل,,,,,false,,
-2707598,White bread,خبز أبيض,,عيش أبيض,,carb,,,true,,
+2707598,White bread,خبز أبيض,toast|toast bread|sliced bread,عيش أبيض|توست|عيش توست,,carb,,,true,,
 2707709,Whole-wheat bread,خبز قمح كامل,,عيش قمح كامل,,carb,,,true,,
 168013,Multigrain bread,خبز متعدد الحبوب,,عيش حبوب كاملة,,carb,,,true,,
 172690,Homemade whole-wheat bread,خبز قمح كامل منزلي,,عيش قمح كامل,,carb,,,true,,
@@ -104,7 +104,7 @@ id,display_name,arabic_name,aliases_en,aliases_ar,hidden,staple_roles,portion_la
 2706322,Fried tilapia,بلطي مقلي,,سمك بلطي,,main_protein,,,true,,
 2705385,Whole milk,حليب كامل الدسم,,لبن,,breakfast_protein,,,true,,
 2705387,Low-fat milk,حليب قليل الدسم,,لبن,,breakfast_protein,,,true,,
-171263,Skim milk,حليب خالي الدسم,,لبن خالي الدسم,,breakfast_protein,,,true,,
+171269,Skim milk,حليب خالي الدسم,,لبن خالي الدسم,,breakfast_protein,,,true,,
 170886,Low-fat plain yogurt,زبادي سادة قليل الدسم,,زبادي,,breakfast_protein,,,true,,
 2259793,Whole-milk plain yogurt,زبادي سادة كامل الدسم,,زبادي,,breakfast_protein,,,true,,
 170887,Skim-milk plain yogurt,زبادي سادة خالي الدسم,,زبادي,,breakfast_protein,,,true,,
@@ -271,3 +271,6 @@ mayos:shakshuka,Shakshuka,شكشوكة,shakshouka|eggs with tomato,شكشوكة|
 mayos:kebda_iskandarani,Alexandrian liver,كبدة إسكندراني,alexandrian liver|kebda,كبدة إسكندراني|كبدة اسكندراني|كبدة,,,plate,150,true,,
 mayos:halawa,Halawa,حلاوة طحينية,halva|halvah|tahini halva,حلاوة|حلاوة طحينية|حلاوه,,breakfast_vegetable_fat|snack_vegetable_fat,tablespoon,20,true,20,60
 mayos:labneh,Labneh,لبنة,labne|labna|strained yogurt,لبنة|لبنه,,breakfast_vegetable_fat,tablespoon,20,true,40,100
+mayos:belila_sada,Belila sada,بليلة سادة,belila|balila|beleela|belila sada|plain belila,بليلة|بليله|بليلة سادة|بليله ساده,,,bowl,200,true,,
+mayos:belila_full_fat_milk,Belila with full-fat milk,بليلة بلبن كامل الدسم,belila with milk|balila with milk|belila bel laban,بليلة باللبن|بليلة بلبن|بليله باللبن|بليلة بلبن كامل الدسم,,,bowl,300,true,,
+mayos:belila_skim_milk,Belila with skim milk,بليلة بلبن خالي الدسم,belila with skim milk|belila with zero fat milk|belila light,بليلة بلبن خالي الدسم|بليلة بلبن سكيم|بليلة بلبن لايت|بليلة باللبن الخالي الدسم,,,bowl,300,true,,

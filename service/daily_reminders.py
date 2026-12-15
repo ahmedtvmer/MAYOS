@@ -81,7 +81,9 @@ def _amount(value: float) -> str:
 
 def _water_copy(language: str, target_glasses: int | None) -> tuple[str, str]:
     if language == "ar":
-        return "وقت الماية", (f"كوباية ماية دلوقتي. هدف النهارده: {target_glasses} كوبايات."
+        # Arabic counts: 3-10 take the plural, 1-2 and 11+ the singular.
+        glasses = "كوبايات" if target_glasses and 3 <= target_glasses <= 10 else "كوباية"
+        return "وقت الماية", (f"كوباية ماية دلوقتي. هدف النهارده: {target_glasses} {glasses}."
                              if target_glasses else "كوباية ماية دلوقتي.")
     return "Time for water", (f"A glass of water now. Today's target: {target_glasses} glasses."
                               if target_glasses else "A glass of water now.")

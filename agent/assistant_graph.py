@@ -105,7 +105,7 @@ from agent.player_tools import (
     run_player_tool_calls,
 )
 from agent.context_router import RoutedContext, is_add_food_to_plan_question, route_player_context
-from agent.photo_proposals import build_photo_proposal_tools
+from agent.photo_proposals import build_photo_proposal_tools, just_saved_food_reply
 from agent.reply_actions import (
     OFFER_DECISION_RE,
     actions_have_offer_id,
@@ -113,7 +113,7 @@ from agent.reply_actions import (
     parse_offer_decision,
     yes_no_actions,
 )
-from agent.swap_question import match_swap_answer
+from agent.swap_question import free_target_text, match_swap_answer
 from agent.telemetry_reconciler import (
     clean_movement_stem,
     extract_ledger_exercise_name,
@@ -1409,6 +1409,12 @@ def _is_franco_food_log_request(query: str) -> bool:
     if _RE_FOOD_GRAMS.search(text) and _RE_FRANCO_FOOD_LOG_GRAMS_VERB.search(text):
         return True
     return bool(_RE_FRANCO_FOOD_LOG_COMMAND.match(text))
+
+
+#: Meal and food words: a "last … I logged" question with one is about food (#1053).
+_RE_ARABIC_MEAL_WORD = re.compile(
+    r"(?<![\u0621-\u064a])(?:وجبه|وجبات|اكل|اكلت|اكله|فطار|فطاري|غدا|غدايا|عشا|عشايا|سناك)(?![\u0621-\u064a])"
+)
 
 
 def _is_food_log_request(query: str) -> bool:
@@ -3552,6 +3558,9 @@ def _classify_arabic_intent(
         normalized = RE_ARABIC_DIACRITICS.sub("", query)
         if RE_ARABIC_TRAIN_REST_QUESTION.search(normalized):
             return {"intent": "coaching_qa", "intent_metadata": {}}
+        if _RE_ARABIC_MEAL_WORD.search(normalize_arabic_text(normalized)):
+            # «نفس اخر وجبة سجلتها» is about food, not a workout (#1053).
+            return {"intent": "coaching_qa", "intent_metadata": {"food_log_request": True}}
         if _is_weekly_program_volume_question(query) or _is_present_sets_count_question(query):
             return {"intent": "coaching_qa", "intent_metadata": {}}
         return _classify_arabic_history(classification, program, store, query)
@@ -3576,7 +3585,10 @@ def arabic_swap_clarification_node(
         # #900: the source is settled; the swap still needs its target.
         source = str(metadata.get("source_exercise") or "").strip()
         message = f"تمام. تبدّل «{source}» بإيه؟"
-        return _response(message)
+        reply = _response(message)
+        # #1053: the next message names the target and resumes this swap.
+        _remember_swap_question(config, metadata.get("swap_question"), [], "ar", reply)
+        return reply
     response = {
         "program_change": ARABIC_PROGRAM_CHANGE_CLARIFICATION_RESPONSE,
         "program_reference": ARABIC_ACTION_CLARIFICATION_RESPONSE,
@@ -4620,6 +4632,18 @@ def _pending_swap_question_route(
             )
         )
     )
+    if current and not candidates and question.get("side") == "target":
+        # #1053: "swap X for what?" has no list; the answer is the target's name.
+        target_text = free_target_text(query)
+        ledger.clear_pending_swap_question()
+        if not target_text:
+            return None
+        return _resumed_source_swap(
+            {"route": "arabic", "target_text": target_text, "target_day": question.get("target_day")},
+            str(question.get("source_exercise") or ""),
+            store,
+            program,
+        )
     matches = match_swap_answer(query, candidates) if current else []
     if not matches:
         ledger.clear_pending_swap_question()
@@ -4658,6 +4682,9 @@ def router_node(state: AssistantState, config: dict[str, Any] | None = None) -> 
     confirmed = _confirmed_chat_change(state, config)
     if confirmed is not None:
         return confirmed
+    saved_food = _food_card_saved_reply(state, config)
+    if saved_food is not None:
+        return {"intent": "telemetry_intercept", "intent_metadata": {"response_content": saved_food}}
     offered = _chat_own_program_offer(state, config)
     if offered is not None:
         offered_text, offered_actions = offered
@@ -4666,6 +4693,22 @@ def router_node(state: AssistantState, config: dict[str, Any] | None = None) -> 
             meta["reply_actions"] = offered_actions
         return {"intent": "telemetry_intercept", "intent_metadata": meta}
     return _apply_program_authority_gate(_route_player_turn(state, config), state, config)
+
+
+def _food_card_saved_reply(state: AssistantState, config: dict[str, Any] | None) -> str | None:
+    """A typed "yes" the app turned into a food card Save (#1053): confirm in code.
+
+    An open swap question still takes the answer first.
+    """
+    ledger, _store = _graph_context(config)
+    messages = list(state.get("messages", []))
+    if ledger is None or not messages:
+        return None
+    getter = getattr(ledger, "get_pending_swap_question", None)
+    if callable(getter) and getter() is not None:
+        return None
+    query = _get_message_text(messages[-1])
+    return just_saved_food_reply(ledger, query, _tool_reply_language(state))
 
 
 def _off_topic_paused_reply(state: AssistantState, config: dict[str, Any] | None) -> str | None:
@@ -4887,6 +4930,31 @@ def _web_results_from_tool_messages(messages: Sequence[Any]) -> list[dict[str, A
     return _web_search_turn_context(messages).results
 
 
+def _chat_change_target_choice(
+    config: dict[str, Any] | None, store: Any, ledger: Any, program: Any,
+    account_id: Any, source: str, target: str, language: DisplayLanguage,
+) -> tuple[str, list[dict[str, Any]]] | None:
+    """#1053: the model's swap names a target with several library matches
+    («بدل Crunch بـ Plank» when only plank variants exist): ask which one with
+    choice buttons, which resume the swap (#858), instead of a command to type."""
+    if not programs_service.player_controls_program(store, ledger, account_id):
+        return None
+    metadata = _validated_arabic_swap(
+        program,
+        store,
+        ArabicIntentClassification(
+            intent="exercise_substitution", source_exercise=source, target_exercise=target
+        ),
+    )
+    candidates = (metadata or {}).get("clarification_candidates") or []
+    if not 2 <= len(candidates) <= 3 or not metadata.get("swap_question"):
+        return None
+    reply = _name_clarification_reply(candidates, language)
+    _remember_swap_question(config, metadata["swap_question"], candidates, language, reply)
+    actions = reply.get("reply_actions") or []
+    return (str(reply["response_content"]), actions) if actions else None
+
+
 def _offer_chat_change(
     state: AssistantState, config: dict[str, Any] | None, reply: str
 ) -> tuple[str, list[dict[str, Any]]] | None:
@@ -4915,8 +4983,17 @@ def _offer_chat_change(
             if parts is None:
                 continue
             source, target = (part.strip() for part in parts)
-            if not _swap_source_is_on_program(source, context) or _resolved_catalog_target(target, context) is None:
+            if not _swap_source_is_on_program(source, context):
                 continue
+            if _resolved_catalog_target(target, context) is None:
+                choice = _chat_change_target_choice(
+                    config, store, ledger, program, account_id, source, target, language
+                )
+                if choice is None:
+                    continue
+                question, actions = choice
+                kept = _without_sentence(reply, match.start(), match.end())
+                return (f"{kept}\n\n{question}" if kept else question), actions
             if not programs_service.player_controls_program(store, ledger, account_id):
                 return None
             offer_id = chat_change_offer.new_offer_id()

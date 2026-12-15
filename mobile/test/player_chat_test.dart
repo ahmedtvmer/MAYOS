@@ -181,6 +181,26 @@ Future<void> _acceptDisclosure(WidgetTester tester) async {
 TextField _composer(WidgetTester tester) =>
     tester.widget<TextField>(find.byKey(const Key('chat_composer')));
 
+/// Forty question-and-reply pairs: far taller than the chat on screen.
+void _addLongHistory(FakeMayosApi fake) {
+  for (int i = 0; i < 40; i++) {
+    final String minute = i.toString().padLeft(2, '0');
+    fake.chatHistory
+      ..add(<String, dynamic>{
+        'id': 'long-q-$i',
+        'role': 'user',
+        'content': 'Long history question $i',
+        'created_at': '2026-10-02T10:$minute:00Z',
+      })
+      ..add(<String, dynamic>{
+        'id': 'long-a-$i',
+        'role': 'assistant',
+        'content': 'Long history reply $i',
+        'created_at': '2026-10-02T10:$minute:30Z',
+      });
+  }
+}
+
 Finder _chatMarkdown(String source) => find.byWidgetPredicate(
       (Widget widget) => widget is MayosMarkdown && widget.source == source,
     );
@@ -418,6 +438,67 @@ void main() {
       Directionality.of(tester.element(find.byTooltip('مسح سجل المحادثة'))),
       TextDirection.rtl,
     );
+  });
+
+  for (final String language in <String>['en', 'ar']) {
+    testWidgets('a long chat opens at its latest message ($language) (#1049)',
+        (tester) async {
+      final FakeMayosApi fake = _fakePlayer('alice');
+      _addLongHistory(fake);
+      await _pumpChat(tester, fake,
+          store: InMemoryChatCacheStore(), languageCode: language);
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final Rect view = tester.getRect(find.byKey(const Key('chat_scroll')));
+      final Finder last = _chatMarkdown('Long history reply 39');
+      expect(last, findsOneWidget);
+      expect(tester.getRect(last).bottom, lessThanOrEqualTo(view.bottom + 1));
+      expect(tester.getRect(last).top, greaterThanOrEqualTo(view.top));
+      expect(_chatMarkdown('Long history reply 0'), findsNothing);
+    });
+  }
+
+  testWidgets('scrolling up during a streamed reply keeps the reading spot (#1049)',
+      (tester) async {
+    final FakeMayosApi fake = _fakePlayer('alice');
+    _addLongHistory(fake);
+    await _pumpChat(tester, fake,
+        store: InMemoryChatCacheStore(), scopeKey: UniqueKey());
+    // The chat's own list: the first Scrollable under it (reply markdown can
+    // hold scrollables of its own).
+    final ScrollPosition position = tester
+        .state<ScrollableState>(find
+            .descendant(
+                of: find.byKey(const Key('chat_scroll')),
+                matching: find.byType(Scrollable))
+            .first)
+        .position;
+    // The chat opens at the latest message, so the disclosure at the top of
+    // the history is scrolled to before it is accepted.
+    position.jumpTo(0);
+    await tester.pump();
+    await _acceptDisclosure(tester);
+
+    await tester.enterText(
+        find.byKey(const Key('chat_composer')), 'Cue my bench?');
+    await tester.tap(find.byKey(const Key('chat_send')));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump();
+    await tester.pump();
+    // Sending follows the conversation to its end.
+    expect(position.pixels, closeTo(position.maxScrollExtent, 1));
+
+    await tester.drag(
+        find.byKey(const Key('chat_scroll')), const Offset(0, 400));
+    await tester.pumpAndSettle(const Duration(milliseconds: 50));
+    final double reading = position.pixels;
+    expect(reading, lessThan(position.maxScrollExtent - 100));
+
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pump();
+    expect(position.pixels, closeTo(reading, 1));
   });
 
   testWidgets('chat displays the transient tool status then clears it at reply start',

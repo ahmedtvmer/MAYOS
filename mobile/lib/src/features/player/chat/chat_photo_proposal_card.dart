@@ -13,6 +13,27 @@ import '../exercise_picker_dialog.dart';
 /// What the Player did with one photo card (#901 §3).
 enum ChatPhotoProposalOutcome { saved, declined }
 
+final RegExp _cardConfirmationWord = RegExp(
+  r'^(?:yes|yeah|yep|yup|ok|okay|sure|confirm|confirmed|i|save|it|log|done|please|pls|'
+  r'aywa|aiwa|ah|tamam|tmam|mashy|mashi|sagelo|sagel|'
+  r'ايوه|ايوة|أيوه|أيوة|اه|آه|تمام|ماشي|اكيد|أكيد|اوكي|أوكي|سجل|سجله|سجلها|احفظ|احفظه|احفظها|اكد|أكد|موافق)$',
+);
+
+/// A short "yes" to an open food card («تمام سجله», "i confirm", #1053): the
+/// app saves the card as shown, as if the Player tapped Save.
+bool isFoodCardConfirmation(String text) {
+  final List<String> words = text
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^\p{L}\p{N}\s]', unicode: true), ' ')
+      .split(RegExp(r'\s+'))
+      .where((String word) => word.isNotEmpty)
+      .toList();
+  return words.isNotEmpty &&
+      words.length <= 4 &&
+      words.every(_cardConfirmationWord.hasMatch) &&
+      !words.every((String word) => const <String>{'i', 'it', 'please', 'pls'}.contains(word));
+}
+
 /// A confirm-before-save card from a chat photo (#901 §3).
 ///
 /// The values are what the assistant read; the Player edits them, then saves
@@ -26,6 +47,7 @@ class ChatPhotoProposalCard extends ConsumerStatefulWidget {
     required this.arabic,
     required this.outcome,
     required this.onResolved,
+    this.onQuickSave,
     this.now,
   });
 
@@ -33,6 +55,10 @@ class ChatPhotoProposalCard extends ConsumerStatefulWidget {
   final bool arabic;
   final ChatPhotoProposalOutcome? outcome;
   final void Function(ChatPhotoProposalOutcome outcome) onResolved;
+
+  /// Hands the chat a way to save an unedited food card when the Player types
+  /// a short "yes" (#1053); called with null when the card goes away.
+  final ValueChanged<Future<bool> Function()?>? onQuickSave;
 
   /// The clock for the default meal and test date; tests pin it.
   final DateTime Function()? now;
@@ -47,9 +73,14 @@ class _Field {
   _Field(this.key, Object? value, {required this.testKey})
       : controller = TextEditingController(
           text: value == null ? '' : _format(value),
-        );
+        ) {
+    initial = controller.text.trim();
+  }
 
   final String key;
+
+  /// The value the card first showed; a typed "yes" saves only an unedited card.
+  late final String initial;
 
   /// A stable widget key suffix, so tests can find this cell.
   final String testKey;
@@ -192,10 +223,26 @@ class _ChatPhotoProposalCardState extends ConsumerState<ChatPhotoProposalCard> {
           _fields[key] = _Field(key, p[key], testKey: key);
         }
     }
+    _initialFoodRows = _foods.length;
+    if (_kind == 'food') widget.onQuickSave?.call(_quickSave);
+  }
+
+  int _initialFoodRows = 0;
+
+  bool get _foodEdited =>
+      _foods.length != _initialFoodRows ||
+      _foods.any((_FoodRow row) => row.allFields.any((_Field field) => field.text != field.initial));
+
+  /// Saves the card as shown; false when it was edited, is busy or is already resolved.
+  Future<bool> _quickSave() async {
+    if (!mounted || widget.outcome != null || _busy || _foodEdited) return false;
+    await _save();
+    return mounted && _error == null;
   }
 
   @override
   void dispose() {
+    if (_kind == 'food') widget.onQuickSave?.call(null);
     for (final _FoodRow row in _foods) {
       for (final _Field field in row.allFields) {
         field.controller.dispose();

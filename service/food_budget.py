@@ -171,7 +171,9 @@ def lookup_food_price(
         "note": (
             "Answer from these prices directly and do NOT call web_search for them. "
             "Label each price with its source ('your price' / 'سعرك' or 'MAYOS list' / 'قايمة MAYOS') "
-            "and date (checked_on). If stale is true, mention that the price may be out of date."
+            "and date (checked_on). If stale is true, mention that the price may be out of date. "
+            "If the Player's word fits several of these foods (e.g. beef and chicken liver), "
+            "give each one's price instead of picking one."
         ),
     }
 

@@ -38,8 +38,9 @@ void main() {
       expect(find.text(arabic ? 'كشري' : 'Koshari'), findsOneWidget);
       expect(find.text(arabic ? 'وصفة' : 'Recipe'), findsOneWidget);
       expect(find.text(arabic ? 'طعام خاص' : 'Personal food'), findsOneWidget);
-      expect(find.text(arabic ? 'إضافة سريعة' : 'Quick add'), findsNWidgets(2));
-      expect(find.text('Stored Quick add name'), findsNothing);
+      // #1053: a Quick add saved from chat keeps its name; the tag still says Quick add.
+      expect(find.text(arabic ? 'إضافة سريعة' : 'Quick add'), findsOneWidget);
+      expect(find.text('Stored Quick add name'), findsOneWidget);
       expect(find.text('100 ${arabic ? 'جرام' : 'g'}'), findsOneWidget);
       expect(find.text('2 piece'), findsOneWidget);
       expect(find.text(arabic ? 'بعيد عن الهدف · محسوب من السجل' : 'Off · Computed from log'), findsOneWidget);
