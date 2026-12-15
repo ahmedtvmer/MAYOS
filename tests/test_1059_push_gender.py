@@ -10,7 +10,7 @@ from tests.test_web_push import NOW, _queue, push_store  # noqa: F401
 
 def _every_arabic_push() -> str:
     texts = list(kind_push.all_copy())
-    texts += [title for title, _ in web_push.EVENT_TITLE.values()]
+    texts += [titles[1] for titles in web_push.EVENT_TITLE.values()]
     texts += [copy[1] for copy in web_push.EVENT_COPY.values()]
     texts += list(daily_reminders.ACTIONS["ar"].values())
     return "\n".join(texts)
