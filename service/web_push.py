@@ -15,6 +15,7 @@ from database import push as storage
 from service import daily_reminders
 from service import fcm_push
 from service import kind_push
+from service import push_gender
 from service.progress_pushes import EVENTS as PROGRESS_EVENTS
 from service.push_messages import EVENT_COPY, EVENT_TITLE, ROUTES
 from service.schedule import timezone_for_versions
@@ -345,6 +346,8 @@ def _deliver_one(db, row, now, sender):
         if prefs is None:
             return 0
         payload = json.loads(row["payload_json"])
+        if _female_arabic(db, row, payload):
+            payload = push_gender.for_player(payload, True)
         payload["ttl"] = _delivery_ttl(now, prefs)
         sender(dict(endpoint=row["endpoint"], keys=json.loads(row["keys_json"])), payload)
     except Exception as error:
@@ -354,6 +357,18 @@ def _deliver_one(db, row, now, sender):
         _delivery_failed(db, claim, now, getattr(getattr(error, "response", None), "status_code", None))
         return 0
     return int(_finish(db, claim, "sent", now))
+
+
+def _female_arabic(db, row, payload):
+    """An Arabic push to a Player whose sign-up gender is female (#1059)."""
+    text = f"{payload.get('title', '')}{payload.get('body', '')}"
+    if not any("\u0600" <= char <= "\u06ff" for char in text):
+        return False
+    account = db.get_account(row["account_id"])
+    if not account or not account.get("ledger_id"):
+        return False
+    with db.open_ledger(account["ledger_id"]) as ledger:
+        return push_gender.is_female(ledger)
 
 
 def _delivery_ttl(now, prefs):
