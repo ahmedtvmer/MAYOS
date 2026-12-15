@@ -1715,7 +1715,11 @@ def build_split_days(split_type: str, frequency: int, gender: str = "male") -> l
     pool = _pool_for(split_type, gender)
     if not pool:
         return None
-    return list(pool[:frequency])
+    days = list(pool[:frequency])
+    if frequency == 1 and "abs" not in days[0].slots:
+        # The one weekly day carries core too (Thomas, 2026-12-15).
+        days[0] = replace(days[0], slots=(*days[0].slots, "abs"))
+    return days
 
 
 DEFAULT_SPLIT_BY_FREQUENCY: dict[str, dict[int, str]] = {

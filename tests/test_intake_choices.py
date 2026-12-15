@@ -249,7 +249,7 @@ def test_thirty_minutes_keeps_every_essential_muscle_in_the_week():
     ]
     for day in days:
         day.cardio = CardioPrescriptionSchema(machine="treadmill", minutes=10)
-    fit_days_to_session(days, [], 30)
+    fit_days_to_session(days, [], 30, full_body=[True, True, True])
     week = {exercise.slot_key for day in days for exercise in day.exercises}
     for group, slots in ESSENTIAL_GROUPS.items():
         assert week & slots, group
@@ -257,3 +257,63 @@ def test_thirty_minutes_keeps_every_essential_muscle_in_the_week():
         assert all(exercise.rest_seconds <= 90 for exercise in day.exercises)
         assert sum(1 for exercise in day.exercises if exercise.warmup_sets) <= 1
         assert len(day.exercises) >= 3
+
+
+def test_every_full_body_day_gets_push_pull_and_lower():
+    from agent.program_session_time import missing_region_slots
+
+    assert missing_region_slots(["flat_press", "shrug", "biceps_alt", "glute_thrust"]) == ["horizontal_row"]
+    assert missing_region_slots(["vertical_pull", "ham_hinge", "abs"]) == ["flat_press"]
+    assert missing_region_slots(["flat_press", "vertical_pull", "quad_iso"]) == []
+
+
+def test_a_week_without_an_essential_muscle_gets_one_on_its_lightest_day():
+    from agent.program_session_time import missing_essential_slots
+
+    week = [
+        ["incline_press", "horizontal_row", "side_delts", "biceps_preacher", "triceps_pushdown",
+         "ham_curl", "quad_iso"],
+        ["quad_compound", "ham_curl", "horizontal_row", "flat_press", "shoulder_press", "abs"],
+    ]
+    # No glute work and the RDL is absent: a hip thrust goes to the day with fewer lower slots.
+    assert missing_essential_slots(week) == {0: ["glute_thrust"]}
+    # An RDL counts for glutes.
+    assert missing_essential_slots([[*week[0], "ham_hinge"], week[1]]) == {}
+
+
+def test_one_day_program_carries_core():
+    from agent.program_blueprints import build_split_days
+
+    for gender in ("male", "female"):
+        assert "abs" in build_split_days("full_body", 1, gender)[0].slots
+
+
+def test_full_body_arm_and_core_turns_rotate_across_the_week():
+    from agent.program_session_time import accessory_plan
+
+    days = [
+        _slot_day(1, ["incline_press", "vertical_pull", "quad_iso", "biceps_preacher", "triceps_pushdown"]),
+        _slot_day(2, ["flat_press", "horizontal_row", "glute_thrust", "biceps_alt", "triceps_overhead"]),
+        _slot_day(3, ["flat_press", "horizontal_row", "ham_hinge", "abs"]),
+    ]
+    assert accessory_plan(days, [True, True, True]) == {"triceps": 0, "biceps": 1, "core": 2}
+
+
+def test_thirty_minute_full_body_days_keep_their_shape():
+    from agent.program_session_time import _REGIONS
+
+    days = [
+        _slot_day(1, ["incline_press", "vertical_pull", "shoulder_press", "biceps_preacher",
+                      "triceps_pushdown", "quad_iso", "ham_curl", "adductors", "calf"]),
+        _slot_day(2, ["flat_press", "shrug", "side_delts", "biceps_alt", "triceps_overhead",
+                      "forearm_reverse", "glute_thrust", "calf", "abs", "horizontal_row"]),
+        _slot_day(3, ["vertical_pull", "horizontal_row", "rear_delts", "forearm_wrist",
+                      "quad_iso", "ham_hinge", "glute_iso", "adductors", "abs", "flat_press"]),
+    ]
+    for day in days:
+        day.cardio = CardioPrescriptionSchema(machine="treadmill", minutes=10)
+    fit_days_to_session(days, [], 30, full_body=[True, True, True])
+    for day in days:
+        slots = {exercise.slot_key for exercise in day.exercises}
+        for region, region_slots in _REGIONS.items():
+            assert slots & region_slots, (day.day_name, region, slots)

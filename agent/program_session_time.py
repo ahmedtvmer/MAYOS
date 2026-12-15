@@ -59,7 +59,8 @@ _MAIN_LIFT_RANK = 0
 ESSENTIAL_GROUPS: dict[str, frozenset[str]] = {
     "quads": frozenset({"quad_compound", "quad_lunge", "quad_iso"}),
     "hamstrings": frozenset({"ham_curl", "ham_hinge"}),
-    "glutes": frozenset({"glute_thrust", "glute_iso"}),
+    # A Romanian deadlift counts for glutes too (Thomas, 2026-12-15).
+    "glutes": frozenset({"glute_thrust", "glute_iso", "ham_hinge"}),
     "chest": frozenset({"flat_press", "incline_press", "chest_fly"}),
     "back": frozenset({"vertical_pull", "horizontal_row", "upper_back_pull", "pullover"}),
     "shoulders": frozenset({"shoulder_press", "side_delts"}),
@@ -74,9 +75,20 @@ _SHORT_SESSION_RULES: dict[int, tuple[int, int, int]] = {
 }
 
 
-def _group_of(exercise: Any) -> str | None:
+def _groups_of(exercise: Any) -> tuple[str, ...]:
+    """Every essential muscle the exercise counts for (an RDL: hamstrings and glutes)."""
     slot = getattr(exercise, "slot_key", None)
-    return next((name for name, slots in ESSENTIAL_GROUPS.items() if slot in slots), None)
+    return tuple(name for name, slots in ESSENTIAL_GROUPS.items() if slot in slots)
+
+
+def _group_of(exercise: Any) -> str | None:
+    groups = _groups_of(exercise)
+    return groups[0] if groups else None
+
+
+def _week_last(exercise: Any, week: dict[str, int]) -> bool:
+    """True when dropping it leaves the week without one of its essential muscles."""
+    return any(week.get(group, 0) <= 1 for group in _groups_of(exercise))
 
 
 def _make_room(day: ProgramDaySchema, limit: int) -> bool:
@@ -112,7 +124,7 @@ _REGIONS: dict[str, frozenset[str]] = {
         "glute_thrust", "glute_iso",
     }),
 }
-#: The slot a full-body day gets when it has none from a region (short sessions only).
+#: The slot a full-body day gets when it has none from a region.
 REGION_FILL: dict[str, tuple[str, ...]] = {
     "push": ("flat_press", "incline_press", "shoulder_press"),
     "pull": ("horizontal_row", "vertical_pull"),
@@ -129,6 +141,42 @@ def missing_region_slots(slots: list[str]) -> list[str]:
         fill = next((slot for slot in REGION_FILL[region] if slot not in slots), None)
         if fill is not None:
             added.append(fill)
+    return added
+
+
+#: The slot added when the week's templates have no exercise for an essential muscle.
+ESSENTIAL_FILL: dict[str, str] = {
+    "quads": "quad_compound", "hamstrings": "ham_curl", "glutes": "glute_thrust",
+    "chest": "flat_press", "back": "horizontal_row", "shoulders": "shoulder_press",
+    "triceps": "triceps_pushdown", "biceps": "biceps_preacher", "core": "abs",
+}
+_LOWER_GROUPS = frozenset({"quads", "hamstrings", "glutes"})
+
+
+def missing_essential_slots(week_slots: list[list[str]]) -> dict[int, list[str]]:
+    """Per day index, the slots that give the week each missing essential muscle.
+
+    A lower-body muscle goes to the day with the fewest lower slots, any other
+    to the day with the fewest slots; the earlier day wins a tie.
+    """
+    added: dict[int, list[str]] = {}
+    if not week_slots:
+        return added
+    present = {slot for slots in week_slots for slot in slots}
+    for group, slots in ESSENTIAL_GROUPS.items():
+        if present & slots:
+            continue
+        fill = ESSENTIAL_FILL[group]
+
+        def load(index: int) -> int:
+            day = [*week_slots[index], *added.get(index, [])]
+            if group in _LOWER_GROUPS:
+                return sum(1 for slot in day if slot in _REGIONS["lower"])
+            return len(day)
+
+        target = min(range(len(week_slots)), key=lambda index: (load(index), index))
+        added.setdefault(target, []).append(fill)
+        present.add(fill)
     return added
 
 
@@ -175,7 +223,7 @@ def _full_body_drop_index(
         group = _group_of(exercises[index])
         if group in plan:
             return plan[group] == day_index  # its planned day keeps it; others may drop it
-        return group is not None and week.get(group, 0) <= 1
+        return _week_last(exercises[index], week)
 
     def latest_least_important(indexes: list[int]) -> int | None:
         allowed = [index for index in indexes if not week_last(index)]
@@ -216,8 +264,7 @@ def _week_counts(days: list[ProgramDaySchema]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for day in days:
         for exercise in day.exercises:
-            group = _group_of(exercise)
-            if group is not None:
+            for group in _groups_of(exercise):
                 counts[group] = counts.get(group, 0) + 1
     return counts
 
@@ -238,7 +285,7 @@ def _least_important_index(day: ProgramDaySchema, week: dict[str, int] | None = 
     week = week or {}
     droppable = [
         index for index, exercise in enumerate(day.exercises)
-        if (group := _group_of(exercise)) is None or week.get(group, 0) > 1
+        if not _week_last(exercise, week)
     ]
     if not droppable:
         return None
