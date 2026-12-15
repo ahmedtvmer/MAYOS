@@ -331,3 +331,13 @@ def test_a_missing_region_trades_a_small_extra_so_the_day_keeps_its_size():
     assert "horizontal_row" in shaped and "shrug" not in shaped and "calf" in shaped
     # Nothing to trade: the slot is added on top.
     assert with_region_slots(["flat_press", "quad_iso"], []) == ["flat_press", "quad_iso", "horizontal_row"]
+
+
+def test_lead_region_puts_the_days_lead_compounds_first_after_the_opener():
+    from agent.program_session_time import with_lead_region
+
+    slots = ["calf", "incline_press", "vertical_pull", "quad_compound", "ham_curl"]
+    assert with_lead_region(slots, 0)[:2] == ["calf", "incline_press"]
+    assert with_lead_region(slots, 1)[:2] == ["calf", "vertical_pull"]
+    assert with_lead_region(slots, 2)[:2] == ["calf", "quad_compound"]
+    assert sorted(with_lead_region(slots, 2)) == sorted(slots)

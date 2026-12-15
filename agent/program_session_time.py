@@ -170,6 +170,35 @@ def with_region_slots(slots: list[str], other_days: list[list[str]]) -> list[str
     return result
 
 
+#: The region a full-body day opens with, by its place in the week, so the
+#: week's days start with push, pull and legs in turn (Thomas, 2026-12-15).
+LEAD_ROTATION = ("push", "pull", "lower")
+_COMPOUND_ARCHETYPES = {"heavy_compound": 0, "medium_compound": 1}
+
+
+def with_lead_region(slots: list[str], position: int) -> list[str]:
+    """The day's slots with its lead region's compounds ahead of every other compound.
+
+    The first compound becomes the day's main lift, so day 1 opens with push,
+    day 2 with pull and day 3 with legs. A small-muscle opener before the
+    first compound keeps its place.
+    """
+    from agent.program_blueprints import SLOT_SPECS
+
+    def rank(slot: str) -> int | None:
+        spec = SLOT_SPECS.get(slot)
+        return _COMPOUND_ARCHETYPES.get(spec.archetype) if spec else None
+
+    lead = _REGIONS[LEAD_ROTATION[position % len(LEAD_ROTATION)]]
+    compounds = [slot for slot in slots if rank(slot) is not None]
+    leaders = sorted((slot for slot in compounds if slot in lead), key=lambda slot: rank(slot))
+    if not leaders or not compounds:
+        return list(slots)
+    first = slots.index(compounds[0])
+    rest = [slot for slot in slots[first:] if slot not in leaders]
+    return [*slots[:first], *leaders, *rest]
+
+
 def missing_region_slots(slots: list[str]) -> list[str]:
     """Slots that give a full-body day its missing push, pull or lower exercise."""
     added: list[str] = []

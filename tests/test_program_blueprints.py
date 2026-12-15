@@ -320,15 +320,17 @@ def test_weekly_muscle_coverage_guarantees(gender, frequency, preference):
     assert len(arm_slots & slots) >= 2, f"Biceps direct work missing: {sorted(slots)}"
     assert len(triceps_slots & slots) >= 2, f"Triceps direct work missing: {sorted(slots)}"
     assert {"forearm_wrist", "forearm_reverse"} & slots, "Forearm work missing"
-    assert "shrug" in slots, "Shrug (Kelso nearest-match) work missing"
     slots_by_day = {
         day.day_name: {exercise.slot_key for exercise in day.exercises}
         for day in program.days
     }
     if frequency == 3:
-        assert "shrug" in slots_by_day["Full Body #2"]
+        # Rows on two days carry the traps; no shrug (Thomas, 2026-12-15).
+        assert "horizontal_row" in slots_by_day["Full Body #2"]
         assert {"vertical_pull", "horizontal_row"} <= slots_by_day["Full Body #3"]
-    elif frequency == 4:
+        return
+    assert "shrug" in slots, "Shrug (Kelso nearest-match) work missing"
+    if frequency == 4:
         assert "horizontal_row" in slots_by_day["Upper 1"]
         assert "shrug" in slots_by_day["Upper 2"]
     else:
@@ -1234,3 +1236,16 @@ def test_mobility_limitations_leave_program_unchanged():
 )
 def test_ppl_x_ul_requests_are_not_taken_as_upper_lower(request_text):
     assert match_split_keyword(request_text.lower()) == "ppl_x_ul"
+
+
+@pytest.mark.parametrize("gender", ["male", "female"])
+def test_three_day_full_body_days_open_with_push_pull_then_legs(gender):
+    """Each day keeps push, pull and lower, and the main lift rotates (Thomas, 2026-12-15)."""
+    from agent.program_session_time import _REGIONS
+
+    program = _generate(gender, 3)
+    for day, lead in zip(program.days, ("push", "pull", "lower"), strict=True):
+        slots = [exercise.slot_key for exercise in day.exercises]
+        assert all(any(slot in _REGIONS[region] for slot in slots) for region in _REGIONS), (day.day_name, slots)
+        assert sum(exercise.working_sets for exercise in day.exercises) == 18, day.day_name
+        assert slots[0] in _REGIONS[lead], (day.day_name, slots)

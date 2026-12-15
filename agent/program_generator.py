@@ -39,7 +39,12 @@ from agent.program_blueprints import (
     target_rpe_for_experience,
     warmup_sets_for_load_class,
 )
-from agent.program_session_time import fit_days_to_session, missing_essential_slots, with_region_slots
+from agent.program_session_time import (
+    fit_days_to_session,
+    missing_essential_slots,
+    with_lead_region,
+    with_region_slots,
+)
 from agent.program_rules import (
     NO_LIMITATIONS,
     SLOT_CANDIDATE_SIGNATURE,
@@ -1694,6 +1699,8 @@ def _generate_program_days(
         if family == "full":
             # Every full-body day has push, pull and lower (Thomas, 2026-12-15).
             shaped = with_region_slots(list(day.target_slots), week_slots[:position] + week_slots[position + 1:])
+            # Days open with push, pull and legs in turn, not chest every day.
+            shaped = with_lead_region(shaped, position)
             if shaped != list(day.target_slots):
                 day = day.model_copy(update={"target_slots": shaped})
         if (

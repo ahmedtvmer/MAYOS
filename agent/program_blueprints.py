@@ -1391,19 +1391,20 @@ _COACH_PATTERN_EVENTS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 _COACH_PATTERN_THREE_DAY_SLOTS: tuple[tuple[str, ...], ...] = (
+    # 18 sets a day, and every day has push, pull and lower (Thomas,
+    # 2026-12-15). Rows on days 2 and 3 carry the traps (no shrug); the RDL
+    # counts for glutes, so day 3's glute isolation became a chest fly.
     (
         "incline_press", "vertical_pull", "shoulder_press", "biceps_preacher",
         "triceps_pushdown", "quad_compound", "ham_curl", "adductors", "calf",
     ),
-    # Keep the added third-day pull and row without exceeding 18 sets/day:
-    # trade the earlier row exposure for a shrug, preserving two trap days.
     (
-        "flat_press", "shrug", "side_delts", "biceps_alt",
+        "flat_press", "horizontal_row", "side_delts", "biceps_alt",
         "triceps_overhead", "forearm_reverse", "glute_thrust", "calf", "abs",
     ),
     (
-        "vertical_pull", "horizontal_row", "rear_delts",
-        "forearm_wrist", "quad_iso", "ham_hinge", "glute_iso", "adductors", "abs",
+        "vertical_pull", "horizontal_row", "rear_delts", "chest_fly",
+        "forearm_wrist", "quad_iso", "ham_hinge", "adductors", "abs",
     ),
 )
 

@@ -222,7 +222,7 @@ def _remove_rebalanced_coach_slots(snapshot, days):
     if days == 3:
         removed_by_day = {
             "Full Body #2": {"horizontal_row", "shrug"},
-            "Full Body #3": {"chest_fly", "shrug"},
+            "Full Body #3": {"chest_fly", "shrug", "glute_iso"},
         }
     elif split_type == "PPL × UL":
         removed_by_day = {
@@ -938,6 +938,9 @@ def test_generated_programs_pass_the_coach_pattern_rubric(
     for muscle, slots in MUSCLE_GROUPS.items():
         if equipment == "Bodyweight only" and muscle == "shoulders":
             slots = {"shoulder_press"}
+        if days == 3 and muscle == "glutes":
+            # The 3-day week's RDL is its second glute exposure (Thomas, 2026-12-15).
+            slots = slots | {"ham_hinge"}
         exercises_by_day = [
             [exercise for exercise in day.exercises if exercise.slot_key in slots]
             for day in program.days
