@@ -211,7 +211,12 @@ def test_short_sessions_drop_small_extras_before_main_lifts():
     day = ProgramDaySchema(day_name="Upper", day_order=1, exercises=[
         _exercise(index).model_copy(update={"slot_key": slot}) for index, slot in enumerate(slots)
     ])
-    fit_days_to_session([day], [], 30)
+    # Arms and core also come on another day of the week, so Upper may lose them.
+    arms = ProgramDaySchema(day_name="Arms", day_order=2, exercises=[
+        _exercise(20 + index).model_copy(update={"slot_key": slot})
+        for index, slot in enumerate(["biceps_alt", "triceps_overhead", "abs"])
+    ])
+    fit_days_to_session([day, arms], [], 30)
     kept = [item.slot_key for item in day.exercises]
     assert {"flat_press", "vertical_pull", "horizontal_row"} <= set(kept)
     assert "forearm_reverse" not in kept and "abs" not in kept
