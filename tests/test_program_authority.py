@@ -760,7 +760,9 @@ def test_profile_edit_rebuild_triggers(api, monkeypatch, field, value, rebuilds)
     assert response.status_code == 200, response.text
     assert response.json()["program_rebuilt"] is rebuilds
     assert calls["n"] == int(rebuilds)
-    assert response.json()["profile"][field] == value
+    # Goal labels are stored as their choice id (#1037).
+    stored = {"Lose fat": "lose_fat", "Build muscle": "build_muscle"}.get(value, value)
+    assert response.json()["profile"][field] == stored
 
 
 def test_profile_refuses_proportions_and_onboarding_only_fields(api):
@@ -789,7 +791,7 @@ def test_intake_exposes_profile_contract_and_rebuild_fields(api):
     assert (fields["equipment_access"]["allowed_values"] == [
         "Commercial gym", "Home gym", "Bodyweight only"
     ])
-    assert (fields["current_goal"]["minimum_length"], fields["current_goal"]["maximum_length"]) == (2, 500)
+    assert fields["current_goal"]["allowed_values"] == ["lose_fat", "build_muscle", "stay_fit"]
 
 
 def test_profile_edit_uses_intake_catalog_validation(api):
