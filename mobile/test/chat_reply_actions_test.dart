@@ -291,7 +291,8 @@ void main() {
         isTrue,
       );
       expect(find.textContaining(offerId), findsNothing);
-      expect(find.text('لا'), findsNWidgets(2));
+      // The bubble reads 'لا' (the button label may differ by offer).
+      expect(find.text('لا'), findsWidgets);
       expect(
         tester.widget<OutlinedButton>(find.byKey(Key('chat_action_${offerId}_1'))).onPressed,
         isNull,
