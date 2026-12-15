@@ -138,7 +138,6 @@ REGION_FILL: dict[str, tuple[str, ...]] = {
 #: trade must leave that muscle two exposures in the week.
 _TRADEABLE_EXTRAS: dict[str, frozenset[str]] = {
     "shrug": frozenset({"shrug", "horizontal_row", "upper_back_pull"}),
-    "rear_delts": frozenset({"rear_delts", "side_delts", "shoulder_press"}),
     "forearm_wrist": frozenset({"forearm_wrist", "forearm_reverse"}),
     "forearm_reverse": frozenset({"forearm_wrist", "forearm_reverse"}),
     "calf": frozenset({"calf"}),
