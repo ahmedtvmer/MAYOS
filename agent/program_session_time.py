@@ -132,6 +132,32 @@ REGION_FILL: dict[str, tuple[str, ...]] = {
 }
 
 
+#: Small extras a full-body day may trade for its missing push, pull or lower
+#: slot, so the day keeps its set count (Thomas's 18-set full-body day).
+_TRADEABLE_EXTRAS = ("calf", "adductors", "forearm_reverse", "forearm_wrist", "shrug", "rear_delts")
+
+
+def with_region_slots(slots: list[str], other_days: list[list[str]]) -> list[str]:
+    """The day's slots with its missing push, pull or lower added.
+
+    Each added slot takes the place of the day's last small extra whose muscle
+    the week trains on another day; with none, it is added on top.
+    """
+    result = list(slots)
+    elsewhere = [slot for other in other_days for slot in other]
+    for fill in missing_region_slots(result):
+        trade = next(
+            (index for index in range(len(result) - 1, -1, -1)
+             if result[index] in _TRADEABLE_EXTRAS and elsewhere.count(result[index]) >= 1),
+            None,
+        )
+        if trade is None:
+            result.append(fill)
+        else:
+            result[trade] = fill
+    return result
+
+
 def missing_region_slots(slots: list[str]) -> list[str]:
     """Slots that give a full-body day its missing push, pull or lower exercise."""
     added: list[str] = []

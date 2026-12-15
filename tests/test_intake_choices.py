@@ -317,3 +317,16 @@ def test_thirty_minute_full_body_days_keep_their_shape():
         slots = {exercise.slot_key for exercise in day.exercises}
         for region, region_slots in _REGIONS.items():
             assert slots & region_slots, (day.day_name, region, slots)
+
+
+def test_a_missing_region_trades_a_small_extra_so_the_day_keeps_its_size():
+    from agent.program_session_time import with_region_slots
+
+    day = ["flat_press", "shrug", "side_delts", "biceps_alt", "triceps_overhead",
+           "forearm_reverse", "glute_thrust", "calf", "abs"]
+    other_days = [["calf", "quad_compound"], ["forearm_wrist", "vertical_pull"]]
+    shaped = with_region_slots(day, other_days)
+    assert len(shaped) == len(day)
+    assert "horizontal_row" in shaped and "calf" not in shaped
+    # Nothing to trade: the slot is added on top.
+    assert with_region_slots(["flat_press", "quad_iso"], []) == ["flat_press", "quad_iso", "horizontal_row"]

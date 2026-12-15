@@ -528,12 +528,14 @@ def test_generated_staples_do_not_use_known_wrong_name_matches(monkeypatch):
     monkeypatch.setattr(program_generator, "resolve_split", lambda **_kwargs: focused_plan)
     focused = _generate("male", 3, "Full Body", equipment_access=COMMERCIAL_GYM)
     prescribed = {exercise.slot_key: exercise.exercise_id for exercise in focused.days[0].exercises}
-    assert prescribed == {
+    expected = {
         "biceps_preacher": "592",
         "forearm_wrist": "1412",
         "quad_compound": "743",
         "vertical_pull": "150",
     }
+    # The one-day week also gets its missing essential muscles (#1038); the four match cases hold.
+    assert {slot: prescribed.get(slot) for slot in expected} == expected
     assert all(
         substitute.exercise_id not in wrong_ids
         for exercise in focused.days[0].exercises

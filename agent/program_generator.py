@@ -39,7 +39,7 @@ from agent.program_blueprints import (
     target_rpe_for_experience,
     warmup_sets_for_load_class,
 )
-from agent.program_session_time import fit_days_to_session, missing_essential_slots, missing_region_slots
+from agent.program_session_time import fit_days_to_session, missing_essential_slots, with_region_slots
 from agent.program_rules import (
     NO_LIMITATIONS,
     SLOT_CANDIDATE_SIGNATURE,
@@ -1685,16 +1685,17 @@ def _generate_program_days(
     rationale_days = []
     # The week trains every essential muscle (Thomas, 2026-12-15): a template
     # week without one gets a slot for it on its lightest day.
-    essential_fill = missing_essential_slots([list(day.target_slots) for day in split_plan.days])
+    week_slots = [list(day.target_slots) for day in split_plan.days]
+    essential_fill = missing_essential_slots(week_slots)
     for position, day in enumerate(split_plan.days):
         if essential_fill.get(position):
             day = day.model_copy(update={"target_slots": [*day.target_slots, *essential_fill[position]]})
         family = getattr(day, "family", None) or getattr(day, "warmup_family", None)
         if family == "full":
             # Every full-body day has push, pull and lower (Thomas, 2026-12-15).
-            added = missing_region_slots(list(day.target_slots))
-            if added:
-                day = day.model_copy(update={"target_slots": [*day.target_slots, *added]})
+            shaped = with_region_slots(list(day.target_slots), week_slots[:position] + week_slots[position + 1:])
+            if shaped != list(day.target_slots):
+                day = day.model_copy(update={"target_slots": shaped})
         if (
             context.equipment_access == BODYWEIGHT_ONLY
             and day.day_name.casefold() == "pull"
