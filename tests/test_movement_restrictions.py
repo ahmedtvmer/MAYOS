@@ -481,6 +481,9 @@ def test_restricted_lower_day_keeps_quad_and_hamstring_work(fresh_store, minutes
         slots = {exercise.slot_key for exercise in day.exercises}
         assert slots & QUAD_SLOTS, (day.day_name, slots)
         assert slots & HAMSTRING_SLOTS, (day.day_name, slots)
+        # A substitute is dosed as its own slot, like the same exercise on the other day.
+        quad_sets = {exercise.target_sets for exercise in day.exercises if exercise.slot_key == "quad_iso"}
+        assert not quad_sets or min(quad_sets) >= 2, (day.day_name, quad_sets)
         for exercise in day.exercises:
             assert not is_movement_restricted(
                 _curation_for(fresh_store, exercise.exercise_id), exercise.slot_key, restrictions

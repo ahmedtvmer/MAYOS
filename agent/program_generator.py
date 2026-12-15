@@ -654,6 +654,9 @@ def _assemble_deterministic_day_with_rationale(
         chosen = _pick_candidate(candidates, slot_key, excluded_ids | skipped_by_player)
         resolved_slot = slot_key
         candidate_slot = slot_key
+        # The slot whose sets the exercise gets: a restriction substitute is
+        # dosed as its own slot (a leg extension, not a squat).
+        sets_slot = slot_key
         blocked_reasons = restricted_candidate_reasons(
             slot_key, context.equipment_access, context.limitations,
             context.movement_restrictions, ledger=ledger,
@@ -700,6 +703,7 @@ def _assemble_deterministic_day_with_rationale(
                     chosen, resolved_slot, spec = substitute_chosen, substitute_key, substitute_spec
                     candidates = substitute_candidates
                     candidate_slot = substitute_key
+                    sets_slot = substitute_key
                     used_slots.add(substitute_key)
                     skipped_restricted.extend(
                         {"slot": slot_key, "restriction": reason} for reason in blocked_reasons
@@ -719,7 +723,7 @@ def _assemble_deterministic_day_with_rationale(
         apply_cut = (
             context.recovery_cut
             and cuts_used < max_recovery_cuts
-            and is_escalated_isolation(slot_key, sets_family)
+            and is_escalated_isolation(sets_slot, sets_family)
         )
         if apply_cut:
             cuts_used += 1
@@ -728,7 +732,7 @@ def _assemble_deterministic_day_with_rationale(
                     movement_slot=resolved_slot,
                     spec=spec,
                     working_sets=slot_working_sets(
-                        slot_key, spec.archetype, sets_family, double_slots, recovery_cut=apply_cut
+                        sets_slot, spec.archetype, sets_family, double_slots, recovery_cut=apply_cut
                     ),
                     rep_preference=context.rep_preference,
                     experience_level=context.experience_level,
@@ -746,7 +750,7 @@ def _assemble_deterministic_day_with_rationale(
                     sets_code=SETS_RECOVERY_CUT if apply_cut else SETS_COACH_DOSE,
                     day_slots=tuple(day.target_slots),
                     experience_level=context.experience_level,
-                    cut_from=slot_working_sets(slot_key, spec.archetype, sets_family, double_slots) if apply_cut else None,
+                    cut_from=slot_working_sets(sets_slot, spec.archetype, sets_family, double_slots) if apply_cut else None,
                 )
         selected_exercises.append(_build_program_exercise(chosen, prescription, []))
         reason = exercise_rationale(chosen, prescription, options)
