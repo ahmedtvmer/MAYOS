@@ -722,6 +722,19 @@ SLOT_FALLBACKS: dict[str, dict[str | None, tuple[str, ...]]] = {
     "quad_iso": {BODYWEIGHT_ONLY: ("quad_lunge", "quad_compound")},
 }
 
+#: Same-muscle slots tried when a Movement restriction empties a slot, so the
+#: muscle keeps its work (#1038): a blocked squat becomes a leg extension, a
+#: blocked leg curl a hinge. Only slots not already on the day are used, and a
+#: substitute the restrictions also block is skipped.
+RESTRICTED_SLOT_SUBSTITUTES: dict[str, tuple[str, ...]] = {
+    "quad_compound": ("quad_iso",),
+    "quad_lunge": ("quad_iso",),
+    "quad_iso": ("quad_compound",),
+    "ham_curl": ("ham_hinge",),
+    "ham_hinge": ("ham_curl",),
+}
+
+
 def resolve_sets_family(day_family: str, explicit: str | None = None) -> str:
     """Resolves the working-set profile for a session (explicit value wins)."""
     return explicit or SETS_FAMILY_BY_DAY_FAMILY.get(day_family, "standard")

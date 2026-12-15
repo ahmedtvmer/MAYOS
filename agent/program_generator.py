@@ -18,6 +18,7 @@ from agent.program_blueprints import (
     RETIRED_GLUTE_PRIORITY_SPLIT_REQUESTS,
     MAX_COACH_PATTERN_RECOVERY_CUTS_PER_DAY,
     MAX_RECOVERY_CUTS_PER_DAY,
+    RESTRICTED_SLOT_SUBSTITUTES,
     SLOT_FALLBACKS,
     SLOT_STAPLES,
     SLOT_SPECS,
@@ -639,6 +640,7 @@ def _assemble_deterministic_day_with_rationale(
     substitute_options: dict[str, list[dict]] = {}
     skipped_restricted: list[dict[str, str]] = []
     skipped_by_player = set(context.skipped_exercise_ids)
+    used_slots: set[str] = set(day.target_slots)
 
     for slot_key in day.target_slots:
         spec = SLOT_SPECS.get(slot_key)
@@ -679,6 +681,29 @@ def _assemble_deterministic_day_with_rationale(
                     chosen, resolved_slot, spec = fallback_chosen, fallback_key, fallback_spec
                     candidates = fallback_candidates
                     candidate_slot = fallback_key
+                    break
+        if chosen is None and blocked_reasons:
+            # A Movement restriction emptied the slot: keep the muscle's work
+            # with a same-muscle slot the day does not already have (#1038).
+            for substitute_key in RESTRICTED_SLOT_SUBSTITUTES.get(slot_key, ()):
+                substitute_spec = SLOT_SPECS.get(substitute_key)
+                if substitute_spec is None or substitute_key in used_slots:
+                    continue
+                substitute_chosen, substitute_candidates = _pick_from_alternate_slot(
+                    substitute_key, context, excluded_ids | skipped_by_player,
+                    limitation_removed_staples, ledger,
+                )
+                if substitute_chosen is not None:
+                    logger.info(
+                        f"Substituted '{substitute_key}' for restricted slot '{slot_key}' (day '{day.day_name}')."
+                    )
+                    chosen, resolved_slot, spec = substitute_chosen, substitute_key, substitute_spec
+                    candidates = substitute_candidates
+                    candidate_slot = substitute_key
+                    used_slots.add(substitute_key)
+                    skipped_restricted.extend(
+                        {"slot": slot_key, "restriction": reason} for reason in blocked_reasons
+                    )
                     break
         if chosen is None:
             skipped_restricted.extend(

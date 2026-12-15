@@ -201,3 +201,19 @@ def test_stored_birthday_drives_the_profile_age(fresh_store):
         # A later write that leaves the choice columns out keeps them.
         ledger.upsert_player_profile({"gender": "male", "weight_kg": 80.0})
         assert ledger.get_player_profile()["birthday"] == f"{today.year - 41}-01-01"
+
+
+def test_short_sessions_drop_small_extras_before_main_lifts():
+    """A coach-style Upper day opens with a forearm curl; at 30 minutes the row
+    must stay and the forearm curl go (staging, 2026-12-15)."""
+    slots = ["forearm_reverse", "flat_press", "vertical_pull", "horizontal_row",
+             "biceps_preacher", "triceps_pushdown", "abs"]
+    day = ProgramDaySchema(day_name="Upper", day_order=1, exercises=[
+        _exercise(index).model_copy(update={"slot_key": slot}) for index, slot in enumerate(slots)
+    ])
+    fit_days_to_session([day], [], 30)
+    kept = [item.slot_key for item in day.exercises]
+    assert {"flat_press", "vertical_pull", "horizontal_row"} <= set(kept)
+    assert "forearm_reverse" not in kept and "abs" not in kept
+    # What stays keeps its order.
+    assert kept == [slot for slot in slots if slot in kept]
