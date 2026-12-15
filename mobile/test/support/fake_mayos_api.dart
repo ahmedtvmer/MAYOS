@@ -125,6 +125,14 @@ class FakeMayosApi {
 
   /// Open self-coach slip alerts served at GET /self-alerts (#741).
   List<Map<String, dynamic>> selfAlerts = <Map<String, dynamic>>[];
+
+  /// Training paused on doctor's orders (#1038), served at
+  /// /profile/injury-followup/status; resume clears it.
+  bool trainingPaused = false;
+  int trainingResumes = 0;
+
+  /// The intake confirm says chat holds the first injury question (#1038).
+  bool intakeInjuryFollowup = false;
   final List<String> dismissedSelfAlerts = <String>[];
 
   /// Push preferences served at /push; null keeps /push unknown (404), so
@@ -1305,6 +1313,16 @@ class FakeMayosApi {
         return _foodLog(request);
       case '/self-alerts':
         return FakeResponse(200, <String, dynamic>{'alerts': selfAlerts});
+      case '/profile/injury-followup/status':
+        return FakeResponse(200, <String, dynamic>{
+          'training_paused': trainingPaused,
+          'area': trainingPaused ? 'knee' : null,
+        });
+      case '/profile/injury-followup/resume':
+        trainingResumes += 1;
+        trainingPaused = false;
+        return const FakeResponse(
+            200, <String, dynamic>{'training_paused': false, 'area': null});
       case '/push':
         final Map<String, dynamic>? prefs = pushPreferences;
         if (prefs == null) return const FakeResponse(404, <String, dynamic>{'detail': 'Not found.'});
@@ -5162,6 +5180,7 @@ class FakeMayosApi {
         'status': 'confirmed',
         ...intakeProgram!,
         'fields': _intakeView()['fields'],
+        'injury_followup': intakeInjuryFollowup,
       });
     }
     if (path.startsWith('/onboarding/intake/answers/') &&

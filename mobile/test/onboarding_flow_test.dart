@@ -1164,6 +1164,58 @@ void main() {
     });
   }
 
+  for (final String languageCode in <String>['en', 'ar']) {
+    testWidgets('a sign-up injury opens chat after confirm and sends the language ($languageCode) (#1038)',
+        (WidgetTester tester) async {
+      final FakeMayosApi fake = _fake(acknowledged: true)
+        ..displayLanguage = languageCode
+        ..intakeInjuryFollowup = true
+        ..recoveryEmail = 'alice@example.com'
+        ..intakeAnswers.addAll(_requiredAnswers)
+        ..intakeAnswers['weak_points'] = <Map<String, String>>[];
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final InMemoryTokenStore tokens = await _signedInTokens();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: <Override>[
+            tokenStoreProvider.overrideWithValue(tokens),
+            appModeStoreProvider.overrideWithValue(InMemoryAppModeStore()),
+            themeModeStoreProvider.overrideWithValue(InMemoryThemeModeStore()),
+            draftStoreProvider.overrideWithValue(InMemoryDraftStore()),
+            workoutCacheStoreProvider
+                .overrideWithValue(InMemoryWorkoutCacheStore()),
+            activeWorkoutStoreProvider
+                .overrideWithValue(InMemoryActiveWorkoutStore()),
+            chatCacheStoreProvider.overrideWithValue(InMemoryChatCacheStore()),
+            restAlertPermissionAccessProvider.overrideWithValue(
+              FakeRestAlertPermissionAccess(),
+            ),
+            restAlertPermissionPromptStoreProvider.overrideWithValue(
+              InMemoryRestAlertPermissionPromptStore(),
+            ),
+            tourSeenRetryStoreProvider.overrideWithValue(FakeTourSeenRetryStore()),
+            _apiOverride(fake),
+          ],
+          child: const MayosApp(),
+        ),
+      );
+
+      await _pumpUntilFound(tester, find.byKey(const Key('onboarding_confirm')));
+      await tester.tap(find.byKey(const Key('onboarding_confirm')));
+      await _pumpUntilFound(
+        tester,
+        find.byKey(const Key('rest_alert_permission_not_now')),
+      );
+      await tester.tap(find.byKey(const Key('rest_alert_permission_not_now')));
+      await _pumpUntilFound(tester, find.byKey(const Key('chat_composer')));
+      expect(fake.lastIntakeConfirmData?['language'], languageCode);
+    });
+  }
+
   for (final Size size in const <Size>[
     Size(360, 640),
     Size(393, 852),
