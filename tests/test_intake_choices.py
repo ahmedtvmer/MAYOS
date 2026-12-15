@@ -217,3 +217,38 @@ def test_short_sessions_drop_small_extras_before_main_lifts():
     assert "forearm_reverse" not in kept and "abs" not in kept
     # What stays keeps its order.
     assert kept == [slot for slot in slots if slot in kept]
+
+
+def _slot_day(order: int, slots: list[str]) -> ProgramDaySchema:
+    return ProgramDaySchema(day_name=f"Full Body #{order}", day_order=order, exercises=[
+        _exercise(order * 100 + index).model_copy(update={
+            "slot_key": slot, "target_sets": 2, "rest_seconds": 240, "warmup_sets": 2,
+        })
+        for index, slot in enumerate(slots)
+    ])
+
+
+def test_thirty_minutes_keeps_every_essential_muscle_in_the_week():
+    """Staging, 2026-12-15: a 30-minute 3-day full body (10 of it cardio) lost
+    quads, triceps and core. Rests shrink first, and the week's last exercise
+    for an essential muscle is never dropped."""
+    from agent.program_session_time import ESSENTIAL_GROUPS
+
+    days = [
+        _slot_day(1, ["incline_press", "vertical_pull", "shoulder_press", "biceps_preacher",
+                      "triceps_pushdown", "quad_iso", "ham_curl", "adductors", "calf"]),
+        _slot_day(2, ["flat_press", "shrug", "side_delts", "biceps_alt", "triceps_overhead",
+                      "forearm_reverse", "glute_thrust", "calf", "abs"]),
+        _slot_day(3, ["vertical_pull", "horizontal_row", "rear_delts", "forearm_wrist",
+                      "quad_iso", "ham_hinge", "glute_iso", "adductors", "abs"]),
+    ]
+    for day in days:
+        day.cardio = CardioPrescriptionSchema(machine="treadmill", minutes=10)
+    fit_days_to_session(days, [], 30)
+    week = {exercise.slot_key for day in days for exercise in day.exercises}
+    for group, slots in ESSENTIAL_GROUPS.items():
+        assert week & slots, group
+    for day in days:
+        assert all(exercise.rest_seconds <= 90 for exercise in day.exercises)
+        assert sum(1 for exercise in day.exercises if exercise.warmup_sets) <= 1
+        assert len(day.exercises) >= 3
