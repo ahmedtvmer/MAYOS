@@ -11,6 +11,7 @@ import 'package:mayos_mobile/src/core/display_language/controller.dart';
 import 'package:mayos_mobile/src/core/theme/theme_mode_store.dart';
 import 'package:mayos_mobile/src/core/token_store.dart';
 import 'package:mayos_mobile/src/core/workout_storage.dart';
+import 'package:mayos_mobile/src/features/player/chat/chat_screen.dart' show chatUserBubbleText;
 import 'package:mayos_mobile/src/providers.dart';
 
 import 'support/fake_mayos_api.dart';
@@ -130,6 +131,21 @@ List<Map<String, dynamic>> _yesNoOffer({
     ];
 
 void main() {
+  group('a tapped Yes/No shows its label (#1060)', () {
+    test('dashed and 32-character offer ids', () {
+      expect(chatUserBubbleText('yes 34708693df05439e84bb32155b49228a', arabic: false), 'Yes');
+      expect(chatUserBubbleText('no 11111111-1111-4111-8111-111111111111', arabic: false), 'No');
+      expect(chatUserBubbleText('yes 34708693df05439e84bb32155b49228a', arabic: true), 'أيوه');
+      expect(chatUserBubbleText('NO 34708693df05439e84bb32155b49228a', arabic: true), 'لا');
+    });
+
+    test('ordinary messages are unchanged', () {
+      for (final String text in <String>['yes', 'yes please', 'no thanks 2 sets', 'yes 1234']) {
+        expect(chatUserBubbleText(text, arabic: false), text);
+      }
+    });
+  });
+
   test('parseChatReplyActions keeps valid reply actions and ignores unknown kinds', () {
     final List<ChatReplyAction> parsed = parseChatReplyActions(<dynamic>[
       <String, dynamic>{
@@ -241,6 +257,8 @@ void main() {
         enFake.chatHistory.any((Map<String, dynamic> row) => row['content'] == 'yes $offerId'),
         isTrue,
       );
+      // The Player's bubble shows the label, never the hidden offer id (#1060).
+      expect(find.textContaining(offerId), findsNothing);
       expect(
         tester.widget<FilledButton>(find.byKey(Key('chat_action_${offerId}_0'))).onPressed,
         isNull,
@@ -272,6 +290,9 @@ void main() {
         arFake.chatHistory.any((Map<String, dynamic> row) => row['content'] == 'no $offerId'),
         isTrue,
       );
+      expect(find.textContaining(offerId), findsNothing);
+      // The bubble reads 'لا' (the button label may differ by offer).
+      expect(find.text('لا'), findsWidgets);
       expect(
         tester.widget<OutlinedButton>(find.byKey(Key('chat_action_${offerId}_1'))).onPressed,
         isNull,

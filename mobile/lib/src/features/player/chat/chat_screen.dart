@@ -47,6 +47,22 @@ MayosCopy _chatCopy(BuildContext context) => MayosCopy(
       ProviderScope.containerOf(context).read(displayLanguageProvider),
     );
 
+
+/// A tapped Yes/No button sends `yes <offer-id>` so the server can match the
+/// offer; the Player's bubble shows the button's label instead (#1060).
+final RegExp _offerDecisionText = RegExp(
+  r'^\s*(yes|no)\s+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32})\s*$',
+  caseSensitive: false,
+);
+
+String chatUserBubbleText(String content, {required bool arabic}) {
+  final RegExpMatch? match = _offerDecisionText.firstMatch(content);
+  if (match == null) return content;
+  final bool yes = match.group(1)!.toLowerCase() == 'yes';
+  if (arabic) return yes ? 'أيوه' : 'لا';
+  return yes ? 'Yes' : 'No';
+}
+
 class ChatScreen extends ConsumerStatefulWidget {
   const ChatScreen({super.key});
 
@@ -1009,11 +1025,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     final MayosCopy copy = _chatCopy(context);
     final MayosThemeExtension c = MayosTheme.of(context);
     final List<ChatPhoto>? photos = message.photos;
+    final String shown =
+        chatUserBubbleText(message.content, arabic: copy.isArabic);
     final List<Widget> rows = <Widget>[
-      if (message.content.isNotEmpty)
+      if (shown.isNotEmpty)
         FirstStrongDirection(
-          text: message.content,
-          child: Text(message.content),
+          text: shown,
+          child: Text(shown),
         ),
       if (photos != null && photos.isNotEmpty)
         Wrap(
