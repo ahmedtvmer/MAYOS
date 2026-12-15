@@ -29,6 +29,8 @@ from core.intake_choices import (
     GOAL_BUILD_MUSCLE,
     GOAL_LOSE_FAT,
     GOAL_STAY_FIT,
+    SLEEP_LABELS,
+    STRESS_LABELS,
 )
 from service.food_log import NUTRIENT_KEYS
 from service.food_log_context import nutrient_totals
@@ -62,10 +64,14 @@ _WHO_FIELDS = (
     ("equipment_access", "equipment"),
     ("weekly_frequency", "training days per week"),
     ("session_minutes", "minutes per session (warm-up and cardio included)"),
+    ("stress_level", "stress"),
+    ("sleep_hours", "sleep"),
 )
 #: Readable words for the intake choices (#1037); the card never shows wire values.
 _CHOICE_WORDS = {
     "training_experience": EXPERIENCE_LABELS,
+    "stress_level": STRESS_LABELS,
+    "sleep_hours": SLEEP_LABELS,
     "current_goal": {
         GOAL_LOSE_FAT: "lose fat (cardio, calorie deficit)",
         GOAL_BUILD_MUSCLE: "build muscle (calorie surplus)",
@@ -113,7 +119,7 @@ def _safe_block(name: str, builder: Callable[[], Any], fallback: Any) -> Any:
 
 
 def _who(ledger: Any) -> str:
-    profile = _read_profile(ledger, ProfileArgs(sections=["Body", "Goals", "Training setup"]))
+    profile = _read_profile(ledger, ProfileArgs(sections=["Body", "Goals", "Training setup", "Recovery"]))
     fields = profile.get("profile") or {}
     parts = []
     name = valid_preferred_name((ledger.get_assistant_memory() or {}).get("preferred_name"))
@@ -139,7 +145,10 @@ def _who(ledger: Any) -> str:
         parts.append(f"{label} {quote(value) if key in _FREE_TEXT_FIELDS else value}")
     if not parts:
         return "Who: no profile details saved yet."
-    return "Who: " + "; ".join(parts) + "."
+    # The sign-up answers are settled: the Player changes them in Training
+    # profile, so the model never interviews them again (#1037, staging 12-15).
+    return ("Who: " + "; ".join(parts) + ". These are the Player's sign-up answers: never ask"
+            " for any of them again; if the Player wants to change one, point to Training profile.")
 
 
 def _clearance_text(clearance: dict[str, Any]) -> str:

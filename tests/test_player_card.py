@@ -274,9 +274,15 @@ def test_intake_choices_read_as_words_on_the_card(fresh_store):
         "age": 30, "gender": "male", "training_age_years": 1.0, "training_experience": "under_2",
         "current_goal": "lose_fat", "long_term_goal": "progressive overload",
         "equipment_access": "Commercial gym", "weekly_frequency": 3, "session_minutes": 45,
+        "stress_level": "high", "sleep_hours": "under_6",
     })
 
     who = build_player_card(ledger, fresh_store, today=TODAY).who
+
+    # Staging 12-15: the model asked for experience again; the card carries
+    # every sign-up answer and says never to ask for them.
+    assert "stress high stress" in who and "sleep under 6 hours sleep" in who
+    assert "never ask for any of them again" in who
 
     assert "current goal lose fat (cardio, calorie deficit)" in who
     assert "training experience under 2 years" in who
