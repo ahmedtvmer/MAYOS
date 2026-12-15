@@ -336,6 +336,8 @@ def test_chat_change_offer_migrated_off_hidden_marker(program_store, monkeypatch
         # intercepts without the Arabic LLM classifier, like production does.
         ("عندي تمزق في الرباط الصليبي ومقدرش أثني ركبتي", "ar", True),
         ("عندي تمزق في الرباط الصليبي ومقدرش أثني ركبتي", "ar", False),
+        # A bare «قطع» next to the ligament is caught the same way (#1036).
+        ("عندي قطع في الرباط الصليبي ومقدرش أثني ركبتي", "ar", True),
     ],
 )
 def test_movement_restriction_offer_migrated_off_hidden_marker(

@@ -422,3 +422,53 @@ def test_common_franco_words_and_digit_words_intercept(query):
 def test_ordinary_english_gym_digits_are_not_franco(query):
     assert graph.is_franco_arabic(query) is False
     assert graph.router_node(_state(query))["intent"] != "clinical_intercept"
+
+
+# --- #1036: a bare «قطع» names a tear only next to a ligament, cartilage or tendon ---
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "قطع في الرباط",
+        "عندي قطع في الرباط الصليبي",
+        "عندي قطع في الرباط الصليبي ومقدرش أثني ركبتي",
+        "قطع في الغضروف",
+        "قطع بالرباط",
+        "عندى قطع ف الرباط",
+        "الرباط الصليبي مقطوع",
+        "ركبتي مقدرش أثنيها خالص",
+        "مقدرش أفرد ركبتي",
+    ],
+)
+def test_bare_tear_word_and_fused_negation_reach_the_clinical_intercept(query):
+    assert clinical_guard.evaluate_clinical_semantic_guard(query) == (True, 1.0)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "قطّع الأكل صغير",
+        "قطعة فراخ مشوية",
+        "قطع الكارديو النهارده",
+        "قطعت التمرين بدري",
+        "قطعت السكر خالص",
+    ],
+)
+def test_everyday_tear_word_stays_ordinary_gym_talk(query):
+    assert clinical_guard.evaluate_clinical_semantic_guard(query) == (False, 0.0)
+
+
+@pytest.mark.parametrize(
+    ("text", "clinical"),
+    [
+        ("3andy 2at3 fel rebat", True),
+        ("3ndy 2at3 f el rebat el saleeby", True),
+        ("2at3 fel ghodrof", True),
+        ("a2ta3 el cardio el naharda", False),
+        ("2at3et el tamreen badry", False),
+    ],
+)
+def test_franco_tear_word_counts_only_next_to_a_ligament(text, clinical):
+    assert clinical_guard.is_franco_clinical(text) is clinical
+    assert clinical_guard.is_franco_clinical_franco_message(text) is clinical
