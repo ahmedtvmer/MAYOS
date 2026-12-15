@@ -281,7 +281,7 @@ def test_intake_choices_read_as_words_on_the_card(fresh_store):
 
     # Staging 12-15: the model asked for experience again; the card carries
     # every sign-up answer and says never to ask for them.
-    assert "stress high stress" in who and "sleep under 6 hours sleep" in who
+    assert "stress high" in who and "sleep a night under 6 hours" in who
     assert "never ask for any of them again" in who
 
     assert "current goal lose fat (cardio, calorie deficit)" in who

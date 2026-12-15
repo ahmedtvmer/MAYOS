@@ -29,8 +29,6 @@ from core.intake_choices import (
     GOAL_BUILD_MUSCLE,
     GOAL_LOSE_FAT,
     GOAL_STAY_FIT,
-    SLEEP_LABELS,
-    STRESS_LABELS,
 )
 from service.food_log import NUTRIENT_KEYS
 from service.food_log_context import nutrient_totals
@@ -65,13 +63,13 @@ _WHO_FIELDS = (
     ("weekly_frequency", "training days per week"),
     ("session_minutes", "minutes per session (warm-up and cardio included)"),
     ("stress_level", "stress"),
-    ("sleep_hours", "sleep"),
+    ("sleep_hours", "sleep a night"),
 )
 #: Readable words for the intake choices (#1037); the card never shows wire values.
 _CHOICE_WORDS = {
     "training_experience": EXPERIENCE_LABELS,
-    "stress_level": STRESS_LABELS,
-    "sleep_hours": SLEEP_LABELS,
+    "stress_level": {"low": "low", "moderate": "moderate", "high": "high"},
+    "sleep_hours": {"under_6": "under 6 hours", "6_to_7": "6 to 7 hours", "8_plus": "8 hours or more"},
     "current_goal": {
         GOAL_LOSE_FAT: "lose fat (cardio, calorie deficit)",
         GOAL_BUILD_MUSCLE: "build muscle (calorie surplus)",
