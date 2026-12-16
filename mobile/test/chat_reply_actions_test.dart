@@ -157,12 +157,12 @@ void main() {
         'offer_kind': 'nutrition_budget',
         'style': 'primary',
       },
-      // Extensibility for #1014: an older client safely ignores unknown kinds.
+      // An unknown future kind is ignored (#1014 made open_exercise a known kind).
       <String, dynamic>{
-        'kind': 'open_exercise',
-        'label_en': 'Open Bench Press',
-        'label_ar': 'افتح Bench Press',
-        'exercise_id': 'ex-1',
+        'kind': 'open_workout_share',
+        'label_en': 'Share',
+        'label_ar': 'شارك',
+        'workout_id': 'w-1',
       },
       <String, dynamic>{
         'kind': 'reply',
