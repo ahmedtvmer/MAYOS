@@ -280,7 +280,9 @@ void main() {
     await _scrollTalkPage(tester, find.text('I train in the mornings'));
     await tester.tap(find.byTooltip('Edit preference'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'I train before breakfast');
+    await tester.enterText(
+        find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)),
+        'I train before breakfast');
     await tester.tap(find.text('Save preference'));
     await _pumpUntilFound(
       tester,
@@ -356,6 +358,7 @@ void main() {
     await _scrollTalkPage(
         tester, find.text('Egyptian Arabic · Street-casual (يسطا، يا باشا)'));
     await tester.ensureVisible(find.byKey(const Key('player-tone-change')));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('player-tone-change')));
     await tester.pumpAndSettle();
@@ -367,6 +370,8 @@ void main() {
     await _pumpUntilFound(tester, find.text('Egyptian Arabic · Formal'));
     expect(fake.playerTone, <String, dynamic>{'dialect': 'egyptian', 'register': 'formal'});
 
+    await tester.ensureVisible(find.byKey(const Key('player-tone-clear')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('player-tone-clear')));
     await _pumpUntilFound(tester, find.text('Not learned yet.'));
     expect(fake.playerTone, <String, dynamic>{'dialect': null, 'register': null});
@@ -394,7 +399,9 @@ void main() {
     await _scrollTalkPage(tester, find.text('I train in the mornings'));
     await tester.tap(find.byTooltip('Edit preference'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'I train before breakfast');
+    await tester.enterText(
+        find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)),
+        'I train before breakfast');
 
     final Completer<void> completeRequest = Completer<void>();
     fake.adapter.beforeRespond = (request) async {
