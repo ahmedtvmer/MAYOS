@@ -517,8 +517,10 @@ Notifications are optional and you choose each kind in Settings: workout,
 water and supplement reminders, nudges when a workout doesn't happen or the
 Food log stays empty (at most 3 a week), good news, and Coach updates.
 
-- **What a notification says** is written for the lock screen: it never shows
-  a weight, a body number or a health detail.
+- **What a notification says** is written for the lock screen. It may show a
+  lift PR you set (the weight and reps, e.g. "Bench Press 80 kg × 5") to
+  challenge you to beat it. It never shows your body weight, body composition
+  or a health detail.
 - **Android**: MAYOS registers your phone with Google's Firebase Cloud
   Messaging, which delivers pushes. Google receives a device token and each
   notification's title, body and buttons, only to deliver it. Workout, water
@@ -617,6 +619,9 @@ policy. When we change what the service collects or how it is used — for
 example by enabling product analytics or adding a new AI feature — we will
 update this page and bump the version before the change takes effect.
 
+- **1.24 (2026-12-16)**: Notifications may show a lift PR you set (weight and
+  reps) to challenge you to beat it; body weight, body composition and health
+  details still never appear.
 - **1.22 (2026-12-08)**: added the Notifications section: Android pushes go
   through Google's Firebase Cloud Messaging, with lock-screen-safe text, and
   kind nudges are limited to 3 a week.

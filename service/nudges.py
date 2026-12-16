@@ -39,8 +39,8 @@ def in_sleep(local: datetime, prefs: dict[str, Any]) -> bool:
     return start <= clock < end if start < end else clock >= start or clock < end
 
 
-def session_names(ledger: Any, program: Any) -> list[str]:
-    """The program's day names starting with the next session, in order."""
+def ordered_session_days(ledger: Any, program: Any) -> list[dict[str, Any]]:
+    """The program's day dicts starting with the next session, in order."""
     if program is None:
         return []
     from agent.program_weeks import normalize_program_weeks
@@ -56,10 +56,83 @@ def session_names(ledger: Any, program: Any) -> list[str]:
     days = sorted(week.get("days") or [], key=lambda day: int(day.get("day_order") or 0))
     if not days:
         return []
-    names = [str(day.get("day_name") or day.get("name") or "") for day in days]
     start = next((index for index, day in enumerate(days)
                   if int(day.get("day_order") or 0) == position.next_day_order), 0)
-    return names[start:] + names[:start]
+    return days[start:] + days[:start]
+
+
+def session_names(ledger: Any, program: Any) -> list[str]:
+    """The program's day names starting with the next session, in order."""
+    return [str(day.get("day_name") or day.get("name") or "")
+            for day in ordered_session_days(ledger, program)]
+
+
+# --- PR challenge (#1022) -----------------------------------------------------------
+
+# How far back "the previous planned day" is looked for.
+OFF_LATELY_LOOKBACK_DAYS = 14
+
+
+def off_lately(versions: Any, pauses: Any, performed: set[str], today: date) -> bool:
+    """Today and the planned day before it both have no workout (2 in a row).
+
+    Pauses and moved days are not planned days, so they never count.
+    """
+    if today.isoformat() in performed:
+        return False
+    for back in range(1, OFF_LATELY_LOOKBACK_DAYS + 1):
+        day = today - timedelta(days=back)
+        if is_expected_day(versions, pauses, day):
+            return day.isoformat() not in performed
+    return False
+
+
+def lift_prs(db: Any, ledger: Any) -> list[dict[str, Any]]:
+    """Weight PRs, newest first, one per lift: ``{exercise_id, lift, kg, reps}``."""
+    from service.dashboard import recent_personal_records
+
+    seen: set[str] = set()
+    prs: list[dict[str, Any]] = []
+    for row in recent_personal_records(db, ledger.ledger_id, limit=200, ledger=ledger):
+        exercise_id = str(row.get("exercise_id") or "")
+        if row.get("record_type") != "max_weight" or not exercise_id or exercise_id in seen:
+            continue
+        try:
+            kg, reps = float(row["value"]), int(row["reps"])
+        except (TypeError, ValueError, KeyError):
+            continue
+        if kg <= 0 or reps <= 0:
+            continue
+        seen.add(exercise_id)
+        prs.append({"exercise_id": exercise_id, "lift": str(row.get("name") or "").strip() or exercise_id,
+                    "kg": kg, "reps": reps})
+    return prs
+
+
+def day_exercise_ids(day: dict[str, Any] | None) -> set[str]:
+    return {str(exercise.get("exercise_id")) for exercise in (day or {}).get("exercises") or []
+            if exercise.get("exercise_id")}
+
+
+def choose_pr(prs: list[dict[str, Any]], session_ids: set[str]) -> tuple[dict[str, Any], bool] | None:
+    """A PR on a lift in the next session; else the most recent PR; else None."""
+    for pr in prs:
+        if pr["exercise_id"] in session_ids:
+            return pr, True
+    return (prs[0], False) if prs else None
+
+
+def first_planned_day_of_week(versions: Any, pauses: Any, day: date) -> bool:
+    """No planned day comes before ``day`` in its Monday-to-Sunday week."""
+    monday = day - timedelta(days=day.weekday())
+    return not any(is_expected_day(versions, pauses, monday + timedelta(days=offset))
+                   for offset in range((day - monday).days))
+
+
+def reminder_pr(prs: list[dict[str, Any]], session_day_dict: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The PR for a reminder: a lift in that day's session, or None."""
+    chosen = choose_pr(prs, day_exercise_ids(session_day_dict))
+    return chosen[0] if chosen and chosen[1] else None
 
 
 def usual_training_minute(ledger: Any, zone: ZoneInfo, prefs: dict[str, Any]) -> int:
@@ -107,16 +180,24 @@ def workout_nudge(db: Any, account: dict[str, Any], prefs: dict[str, Any], now: 
         pauses = ledger.list_training_pauses(account["ledger_id"])
         if not is_expected_day(versions, pauses, today):
             return False
-        if today.isoformat() in {str(day)[:10] for day in ledger.list_performed_dates()}:
+        performed = {str(day)[:10] for day in ledger.list_performed_dates()}
+        if today.isoformat() in performed:
             return False
         due = datetime.combine(today, time(), tzinfo=zone) + timedelta(
             minutes=usual_training_minute(ledger, zone, prefs)) + kind_push.NUDGE_AFTER_TRAINING
         if not due <= local < due + timedelta(hours=1) or in_sleep(local, prefs):
             return False
-        names = session_names(ledger, ledger.get_active_program_view())
+        days = ordered_session_days(ledger, ledger.get_active_program_view())
+        names = [str(day.get("day_name") or day.get("name") or "") for day in days]
+        # Off lately (2 planned days in a row): point at a PR to beat (#1022).
+        chosen = (choose_pr(lift_prs(db, ledger), day_exercise_ids(days[0] if days else None))
+                  if off_lately(versions, pauses, performed, today) else None)
     if not kind_push.nudge_allowed(_events(db, account["account_id"], now), now, quiet=prefs["nudges_quiet"]):
         return False
-    message = kind_push.workout_nudge(language, kind_push.voice_of(prefs), names[0] if names else None)
+    voice = kind_push.voice_of(prefs)
+    session = names[0] if names else None
+    message = (kind_push.pr_nudge(language, voice, chosen[0], session, in_session=chosen[1])
+               if chosen else kind_push.workout_nudge(language, voice, session))
     return _queue(db, account, f"nudge-workout:{today.isoformat()}", "nudges", message, now,
                   kind_push.NUDGE_WORKOUT)
 
