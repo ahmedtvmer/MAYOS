@@ -116,8 +116,56 @@ class SettingsCopy {
       ? 'تنبيهات انتهاء الصلاحية واللاعبين الذين يحتاجون إلى متابعة'
       : 'Expiry and attention alerts';
   String get playerNotificationsSubtitle => isArabic
-      ? 'تحديثات المدرب وسجلات التواصل'
-      : 'Coach updates and Check-ins';
+      ? 'التذكيرات وتحديثات المدرب وسجلات التواصل'
+      : 'Reminders, Coach updates and Check-ins';
+  String get assistantTalk => isArabic
+      ? 'طريقة كلام المساعد معاك'
+      : 'How the assistant talks to you';
+  String get assistantTalkSubtitle => isArabic
+      ? 'الأسلوب واللغة والحاجات اللي طلبت يفتكرها'
+      : 'Style, language and what you asked it to remember';
+  String get reminderVoicePointer => isArabic
+      ? 'أسلوب التذكيرات موجود في الإشعارات.'
+      : 'The reminder voice is in Notifications.';
+  String get openNotifications => isArabic ? 'افتح الإشعارات' : 'Open Notifications';
+  String get notificationSettingsTitle => isArabic
+      ? 'التذكيرات والإشعارات'
+      : 'Reminders and notifications';
+  String get notificationSettingsChange => isArabic ? 'تغيير' : 'Change';
+  String get notificationSettingsDone => isArabic ? 'تم' : 'Done';
+  String get notificationSettingsGeneric => isArabic
+      ? 'تذكيرات التمرين والأسلوب وساعات النوم'
+      : 'Workout reminders, voice and Sleep hours';
+  String notificationSettingsSummary({
+    required bool on,
+    required String voice,
+    String? sleepStart,
+    String? sleepEnd,
+  }) {
+    final String state = on
+        ? (isArabic ? 'شغّالة' : 'On')
+        : (isArabic ? 'مقفولة' : 'Off');
+    final String voiceName = switch (voice) {
+      'buddy' => isArabic ? 'صاحبك' : 'Buddy',
+      'strict' => isArabic ? 'حازم' : 'Strict',
+      _ => isArabic ? 'هادي' : 'Gentle',
+    };
+    final String sleep = sleepStart == null || sleepEnd == null
+        ? ''
+        : isArabic
+            ? ' · النوم \u2066$sleepStart–$sleepEnd\u2069'
+            : ' · Sleep $sleepStart–$sleepEnd';
+    return '$state · $voiceName$sleep';
+  }
+  String showAll(int count) => isArabic ? 'عرض الكل ($count)' : 'Show all ($count)';
+  String get showLess => isArabic ? 'عرض أقل' : 'Show less';
+  String get programChanges => isArabic ? 'تغييرات البرنامج' : 'Program changes';
+  String get groupThisDevice => isArabic ? 'على الجهاز ده' : 'On this device';
+  String get groupReminderVoice => isArabic ? 'أسلوب التذكيرات' : 'Reminder voice';
+  String get groupTraining => isArabic ? 'التمرين' : 'Training';
+  String get groupFoodWater => isArabic ? 'الأكل والماية' : 'Food and water';
+  String get groupCoachUpdates => isArabic ? 'تحديثات المدرب' : 'Coach updates';
+  String get groupSleepHours => isArabic ? 'ساعات النوم' : 'Sleep hours';
   String get recoveryEmail => isArabic ? 'البريد الإلكتروني للاسترداد' : 'Recovery email';
   String get recoveryEmailVerified => isArabic ? 'تم التحقق' : 'Verified';
   String get recoveryEmailNotVerified => isArabic ? 'لم يتم التحقق' : 'Not verified';

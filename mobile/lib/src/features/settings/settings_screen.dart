@@ -214,16 +214,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                     MayosSettingsTile(
                       key: const Key('personalization_entry'),
                       icon: Icons.forum_outlined,
-                      title: ui.assistantStyle,
+                      title: ui.assistantTalk,
+                      subtitle: ui.assistantTalkSubtitle,
                       onTap: () => context.push(personalizationPath),
-                    ),
-                    Divider(height: 1, color: c.border),
-                    MayosSettingsTile(
-                      key: const Key('assistant_preferences_entry'),
-                      icon: Icons.bookmark_outline,
-                      title: ui.assistantPreferences,
-                      subtitle: ui.assistantPreferencesLead,
-                      onTap: () => context.push(assistantPreferencesPath),
                     ),
                     Divider(height: 1, color: c.border),
                     TourTarget(
@@ -297,7 +290,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             ),
             const SizedBox(height: MayosSpacing.xl),
           ],
-          const TourTarget(id: 'push_notifications', child: PushSettingsCard()),
+          // Players set reminders in Notifications (#1023); Coach mode keeps them here.
+          if (coachMode)
+            const TourTarget(id: 'push_notifications', child: PushSettingsCard()),
           // Training paused on doctor's orders (#1038); nothing while training is on.
           const TrainingPausedCard(settingsRow: true),
           MayosSectionHeader(title: ui.account),

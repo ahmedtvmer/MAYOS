@@ -47,7 +47,7 @@ import 'features/player/shell/player_shell.dart';
 import 'features/player/workout/logger_top_bar.dart';
 import 'features/player/workout/workout_drafts_screen.dart';
 import 'features/player/workout/workout_logger_screen.dart';
-import 'features/settings/personalization_screen.dart';
+import 'features/settings/assistant_talk_screen.dart';
 import 'features/settings/assistant_preferences_screen.dart';
 import 'features/settings/player_notifications_screen.dart';
 import 'features/settings/recovery_email_settings_screen.dart';
@@ -512,8 +512,8 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((ref) {
               state,
               _localizedPlayerPage(
                 title: (String languageCode) =>
-                    SettingsCopy(languageCode).personalization,
-                body: const PersonalizationScreen(),
+                    SettingsCopy(languageCode).assistantTalk,
+                body: const AssistantTalkScreen(),
               ),
             ),
       ),
@@ -524,8 +524,8 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((ref) {
               state,
               _localizedPlayerPage(
                 title: (String languageCode) =>
-                    SettingsCopy(languageCode).assistantPreferences,
-                body: const AssistantPreferencesScreen(),
+                    SettingsCopy(languageCode).assistantTalk,
+                body: const AssistantTalkScreen(),
               ),
             ),
       ),
