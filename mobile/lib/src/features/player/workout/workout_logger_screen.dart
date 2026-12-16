@@ -570,20 +570,27 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen>
       });
       return;
     }
-    _timezone = await ref.read(deviceTimezoneOrNullProvider);
-    final _LoggerProgramLoad programLoad = await _loadLoggerProgram(accountId);
-    final bool fromCache = programLoad.fromCache;
-
+    // Everything read from ref is taken before the first wait: the Player can
+    // leave the logger while it loads, and ref can't be used after that
+    // (Sentry MAYOS-APP-6).
     final ActiveWorkoutController controller = ref.read(
       activeWorkoutControllerProvider.notifier,
     );
+    final WorkoutCacheStore cache = ref.read(workoutCacheStoreProvider);
+    final AnalyticsClient analytics = ref.read(analyticsClientProvider);
+    _timezone = await ref.read(deviceTimezoneOrNullProvider);
+    if (!mounted) return;
+    final _LoggerProgramLoad programLoad = await _loadLoggerProgram(accountId);
+    if (!mounted) return;
+    final bool fromCache = programLoad.fromCache;
+
     // Waits for the device restore for this account, so a workout that is
     // still loading is never mistaken for a missing one.
     await controller.syncAccount(accountId);
+    if (!mounted) return;
     if (controller.workout == null) {
       // Reached without an Active workout (deep link): start one from the
       // cached program day, the way Home/Program do.
-      final WorkoutCacheStore cache = ref.read(workoutCacheStoreProvider);
       final TrainingProgram? program = await cache.readProgram(accountId);
       ProgramDay? day;
       for (final ProgramDay candidate
@@ -610,7 +617,7 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen>
         short: widget.short,
       );
       if (outcome == StartWorkoutOutcome.started) {
-        ref.read(analyticsClientProvider).workoutStarted();
+        analytics.workoutStarted();
       }
     }
     final ActiveWorkout? workout = controller.workout;
