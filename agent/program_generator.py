@@ -1501,7 +1501,14 @@ def _focus_target_day_for_extra(program, plan, slot_key, opened_days):
 
 
 def _focus_days_under_cap(program):
-    return [day for day in program.days if sum(
+    """Days with fewer than 2 Focus extras and room under the per-day exercise limit.
+
+    A 1-day week already holds every essential muscle and its core slot, so a
+    Focus extra must never push it past what a saved day may hold.
+    """
+    from agent.program_prescription import MAX_EXERCISES_PER_DAY
+
+    return [day for day in program.days if len(day.exercises) < MAX_EXERCISES_PER_DAY and sum(
         item["rationale"]["selection"]["code"] == SELECTION_FOCUS_MUSCLE_EXTRA
         for item in program.program_rationale["days"][day.day_order - 1]["exercises"]
     ) < 2]
