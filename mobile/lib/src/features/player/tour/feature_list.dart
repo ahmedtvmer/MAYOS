@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'pr_challenge_push',
+    titleEn: 'Your PRs in your reminders',
+    sentenceEn:
+        'After a couple of days off, the nudge names a PR of yours that is waiting to be beaten, and once a week the workout reminder shows the PR on a lift in that day\'s session.',
+    titleAr: 'الـ PR بتاعك في التذكيرات',
+    sentenceAr:
+        'بعد كام يوم راحة، التنبيه بيفكرك بـ PR بتاعك مستنيك تكسره، ومرة في الأسبوع تذكير التمرين بيوريك الـ PR في تمرين من جلسة اليوم.',
+    target: 'push_notifications',
+    location: TourRouteLocation(settingsPath),
+    release: 18,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'notification_language',
     titleEn: 'Notifications in Egyptian Arabic',
     sentenceEn:
