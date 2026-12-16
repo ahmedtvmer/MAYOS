@@ -138,3 +138,88 @@ def test_health_conditions_table_round_trip(fresh_store):
     assert [row["condition"] for row in ledger.list_health_conditions()] == ["anemia"]
     assert ledger.delete_health_condition("anemia")
     assert ledger.list_health_conditions(saved_only=False) == []
+
+
+# --- Part 3: the Nutrition plan follows saved conditions ------------------------------
+
+from core.health_food_rules import condition_reasons, iron_rich  # noqa: E402
+from core.meal_setup import restriction_reasons  # noqa: E402
+from service import nutrition  # noqa: E402
+
+
+class _Saved:
+    def __init__(self, *rows):
+        self.rows = [dict(row) for row in rows]
+
+    def list_health_conditions(self, *, saved_only=True):
+        return self.rows
+
+
+def test_kidney_or_liver_caps_protein_at_1_g_per_kg_and_moves_the_rest_to_carbs():
+    targets = {"calories": 2400, "protein_g": 160, "carbs_g": 250, "fat_g": 70}
+    nutrition._apply_health_protein_cap(_Saved({"condition": "kidney"}), targets, 80.0)
+    assert (targets["protein_g"], targets["carbs_g"]) == (80, 330)
+
+
+def test_the_doctors_number_wins():
+    targets = {"calories": 2400, "protein_g": 160, "carbs_g": 250, "fat_g": 70}
+    nutrition._apply_health_protein_cap(
+        _Saved({"condition": "liver", "doctor_protein_g": 60}), targets, 80.0)
+    assert targets["protein_g"] == 60 and targets["carbs_g"] == 350
+
+
+def test_no_kidney_or_liver_leaves_protein():
+    targets = {"protein_g": 160, "carbs_g": 250}
+    nutrition._apply_health_protein_cap(_Saved({"condition": "diabetes"}), targets, 80.0)
+    assert targets["protein_g"] == 160
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_the_plan_note_shows_for_a_nutrition_condition(language):
+    assert nutrition.health_note(_Saved({"condition": "anemia"}), language)
+    assert nutrition.health_note(_Saved({"condition": "asthma"}), language) is None
+    assert nutrition.health_note(_Saved(), language) is None
+
+
+FOOD = {"id": "x", "category": "", "name": "", "allergens": [], "allergens_reviewed": False}
+
+
+@pytest.mark.parametrize(("condition", "name", "category"), [
+    ("blood_pressure", "Pickled cucumber", ""),
+    ("blood_pressure", "جبنة مطبوخة", ""),
+    ("blood_pressure", "Beef sausage", "sausages and luncheon meats"),
+    ("blood_pressure", "Indomie noodles", ""),
+    ("diabetes", "Cola soft drink", ""),
+    ("diabetes", "مربى فراولة", ""),
+    ("diabetes", "Honey", ""),
+    ("anemia", "Black tea", ""),
+    ("anemia", "قهوة", ""),
+])
+def test_condition_filters_remove_foods(condition, name, category):
+    food = {**FOOD, "name": name, "category": category}
+    assert condition_reasons(food, [condition]) == [f"health:{condition}"]
+    restrictions = {"allergies": [], "vegetarian": False, "dislikes": [], "health_conditions": [condition]}
+    assert f"health:{condition}" in restriction_reasons(food, restrictions)
+
+
+@pytest.mark.parametrize("name", ["Chicken breast", "Brown rice", "Sugar snap peas", "Lentils"])
+def test_ordinary_foods_stay(name):
+    food = {**FOOD, "name": name}
+    assert condition_reasons(food, ["blood_pressure", "diabetes", "anemia"]) == []
+
+
+def test_old_meal_setups_without_conditions_still_work():
+    restrictions = {"allergies": [], "vegetarian": False, "dislikes": []}
+    assert restriction_reasons({**FOOD, "name": "Honey"}, restrictions) == []
+
+
+def test_iron_rich_foods_are_recognized():
+    assert iron_rich({**FOOD, "name": "Beef liver"}) and iron_rich({**FOOD, "name": "عدس"})
+    assert not iron_rich({**FOOD, "name": "Rice"})
+
+
+def test_saved_conditions_join_the_meal_setup(fresh_store):
+    ledger = fresh_store.ledger
+    ledger.upsert_health_condition("diabetes", status="saved")
+    ledger.upsert_health_condition("asthma", status="offered")
+    assert ledger.get_meal_setup()["restrictions"]["health_conditions"] == ["diabetes"]

@@ -32,7 +32,10 @@ class NutritionPlanState {
     this.adherenceDays = const <Map<String, dynamic>>[],
     this.latestWeight, this.targetWeight, this.coachSeesAdherence = false,
     this.pendingGoal, this.author, this.authority = 'player', this.paceProposal,
-    this.cardioBurnedKcal = 0, this.cardioAdjustmentKcal = 0});
+    this.cardioBurnedKcal = 0, this.cardioAdjustmentKcal = 0, this.healthNote});
+
+  /// The plan's fixed note when a saved health condition shapes it (#1061).
+  final String? healthNote;
 
   factory NutritionPlanState.fromJson(Map<String, dynamic> json) {
     final Object? rawTargets = json['targets'];
@@ -46,6 +49,7 @@ class NutritionPlanState {
       dailyActivity: json['daily_activity'] as String?,
       targets: rawTargets is Map<String, dynamic> ? rawTargets : null,
       message: json['message'] as String?,
+      healthNote: json['health_note'] as String?,
       screening: rawScreening is Map<String, dynamic> ? rawScreening : null,
       sex: json['sex'] as String?,
       todayAdherence: json['today_adherence'] as String?,

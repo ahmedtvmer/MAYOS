@@ -2866,12 +2866,14 @@ class ApiClient {
   }
 
   Future<NutritionPlanState> setupNutrition({required String sex,
-    required bool sexConfirmed, required String dailyActivity, required Map<String, bool> screening}) async {
+    required bool sexConfirmed, required String dailyActivity, required Map<String, bool> screening,
+    List<String> conditions = const <String>[]}) async {
     final response = await _send(() => _dio.post<dynamic>('/nutrition/setup', data: {
       'sex': sex,
       'sex_confirmed': sexConfirmed,
       'daily_activity': dailyActivity,
-      'screening': screening,
+      // Picked conditions get the cautious plan (#1061).
+      'screening': <String, dynamic>{...screening, 'conditions': conditions},
     }));
     return _parseBody(response.data, NutritionPlanState.fromJson,
         'The service returned invalid Nutrition data.');

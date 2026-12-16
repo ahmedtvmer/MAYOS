@@ -385,6 +385,11 @@ def _save_setup(ledger: Any, body: dict[str, Any], today: date) -> dict[str, Any
     sex = body["sex"]
     activity = body["daily_activity"]
     answers = {key: bool(body["screening"][key]) for key in SCREENING_KEYS}
+    # Picked conditions get the cautious plan, saved like a chat condition (#1061).
+    for condition in body["screening"].get("conditions") or []:
+        if condition in HEALTH_NUTRITION_CONDITIONS:
+            ledger.upsert_health_condition(condition, status="saved", offer_id=None, step=None,
+                                           language=body.get("language", "en"))
     if any(answers.values()):
         ledger.save_nutrition_setup(NutritionSetup(
             sex=sex, daily_activity=activity, screening=answers, plan=None,
@@ -454,6 +459,9 @@ def read(
                 nutrition_state["pending_goal"] = resolved
                 nutrition_state["pending_goal_reason"] = reason
     nutrition_state.update(_adherence_state(ledger, today))
+    note = health_note(ledger, language)
+    if note and nutrition_state.get("state") == "ready":
+        nutrition_state["health_note"] = note
     if nutrition_state.get("meals") and not meals_still_allowed(ledger, nutrition_state["meals"]):
         nutrition_state["meals"] = []
     if nutrition_state.get("state") == "ready":
@@ -762,6 +770,63 @@ def dismiss_goal_offer(ledger: Any, today: date) -> dict[str, Any]:
     return read(ledger, today=today)
 
 
+HEALTH_NUTRITION_CONDITIONS = ("blood_pressure", "diabetes", "kidney", "liver", "anemia")
+#: Kidney or liver: protein no higher than general guidance unless the doctor gave a limit (#1061).
+GENERAL_PROTEIN_G_PER_KG = 1.0
+HEALTH_NOTE = (
+    "Your plan follows your doctor's limits. Check it with your doctor or a dietitian.",
+    "خطتك ماشية على حدود دكتورك. راجعها مع دكتورك أو أخصائي تغذية.",
+)
+
+
+def _saved_conditions(ledger: Any) -> list[dict[str, Any]]:
+    reader = getattr(ledger, "list_health_conditions", None)
+    return list(reader()) if callable(reader) else []
+
+
+def health_protein_cap(ledger: Any, weight_kg: float) -> int | None:
+    """The daily protein ceiling for kidney or liver conditions, or None."""
+    rows = [row for row in _saved_conditions(ledger) if row["condition"] in ("kidney", "liver")]
+    if not rows:
+        return None
+    doctor = [int(row["doctor_protein_g"]) for row in rows if row.get("doctor_protein_g")]
+    return min(doctor) if doctor else round(weight_kg * GENERAL_PROTEIN_G_PER_KG)
+
+
+def _apply_health_protein_cap(ledger: Any, targets: dict[str, Any], weight_kg: float) -> None:
+    """Moves protein above the cap into carbs, keeping calories (4 kcal each)."""
+    cap = health_protein_cap(ledger, weight_kg)
+    if cap is None or int(targets.get("protein_g") or 0) <= cap:
+        return
+    moved = int(targets["protein_g"]) - cap
+    targets["protein_g"] = cap
+    targets["carbs_g"] = int(targets.get("carbs_g") or 0) + moved
+
+
+def health_note(ledger: Any, language: str) -> str | None:
+    """The plan's one fixed note when a saved condition shapes it."""
+    if not any(row["condition"] in HEALTH_NUTRITION_CONDITIONS for row in _saved_conditions(ledger)):
+        return None
+    return HEALTH_NOTE[1] if str(language or "").startswith("ar") else HEALTH_NOTE[0]
+
+
+def reapply_health_rules(ledger: Any, today: date) -> bool:
+    """A newly saved condition rebuilds the Player's own plan at the same goal and pace."""
+    active = ledger.get_active_nutrition_plan()
+    if active is None or active["authority_assignment_id"]:
+        return False
+    result = preview(ledger, active["goal"], active["intensity"] or "moderate", today)
+    if result["state"] != "ready":
+        return False
+    profile = ledger.get_nutrition_profile()
+    plan = NutritionPlanVersion(active["goal"], {"code": "health_condition"}, active["intensity"],
+                                active["daily_activity"], result["targets"],
+                                goal_source_snapshot=_goal_source(profile))
+    with ledger.ledger_transaction():
+        ledger.save_nutrition_plan(plan)
+    return True
+
+
 def _calculate_for(ledger: Any, profile: dict[str, Any], sex: str, activity: str,
                    goal: str, intensity: str) -> dict[str, Any]:
     targets = calculate_targets(NutritionCalculationInput(
@@ -770,6 +835,7 @@ def _calculate_for(ledger: Any, profile: dict[str, Any], sex: str, activity: str
         training_days=ledger.get_nutrition_training_days(profile.get("weekly_frequency") or 0),
         goal=goal, intensity=intensity))
     result = _target_json(targets)
+    _apply_health_protein_cap(ledger, result, float(profile["weight_kg"]))
     result.update(calculate_fiber_water_targets(result["calories"], float(profile["weight_kg"])))
     result["fiber_g_source"] = "default"
     result["water_ml_source"] = "default"

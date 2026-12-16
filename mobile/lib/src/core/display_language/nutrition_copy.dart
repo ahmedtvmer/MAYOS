@@ -20,6 +20,14 @@ class NutritionCopy {
       };
   String get healthCheck => isArabic ? 'فحص صحي قصير' : 'A short health check';
   String get pregnancy => isArabic ? 'هل أنتِ حامل أو مرضعة؟' : 'Are you pregnant or breastfeeding?';
+  String conditionName(String key) => switch (key) {
+        'blood_pressure' => isArabic ? 'الضغط' : 'Blood pressure',
+        'diabetes' => isArabic ? 'السكر' : 'Diabetes',
+        'kidney' => isArabic ? 'الكلى' : 'Kidney',
+        'liver' => isArabic ? 'الكبد' : 'Liver',
+        'anemia' => isArabic ? 'أنيميا / نقص حديد' : 'Anemia / low iron',
+        _ => isArabic ? 'حالة تانية' : 'Other condition',
+      };
   String get condition => isArabic ? 'هل لديك حالة صحية تؤثر في الغذاء؟' : 'Do you have a medical condition that affects diet?';
   String get eatingDisorder => isArabic ? 'هل عانيت من اضطراب في الأكل؟' : 'Do you have a current or past eating disorder?';
   String get showTargets => isArabic ? 'عرض الأهداف الغذائية' : 'Show my targets';

@@ -1301,8 +1301,11 @@ class WeightEntryIn(BaseModel):
 
 class NutritionScreeningIn(BaseModel):
     pregnant_or_breastfeeding: bool
+    # True only for a condition outside the pick list (#1061): that still blocks targets.
     medical_condition: bool
     eating_disorder: bool
+    # Conditions the cautious plan follows (#1061); saved like a chat condition.
+    conditions: list[Literal["blood_pressure", "diabetes", "kidney", "liver", "anemia"]] = []
 
 
 class NutritionSetupIn(BaseModel):

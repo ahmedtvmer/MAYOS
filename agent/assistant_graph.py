@@ -5178,6 +5178,14 @@ def _health_condition_turn(
         return None
     if reply is None:
         return None
+    if reply.get("nutrition_changed"):
+        try:
+            # The Nutrition plan follows the saved condition right away (#1061).
+            from datetime import date as _today_date
+
+            nutrition_service.reapply_health_rules(ledger, _today_date.today())
+        except Exception:  # noqa: BLE001
+            logger.exception("Nutrition plan could not follow the saved condition")
     metadata: dict[str, Any] = {"response_content": reply["content"]}
     if reply.get("reply_actions"):
         metadata["reply_actions"] = reply["reply_actions"]

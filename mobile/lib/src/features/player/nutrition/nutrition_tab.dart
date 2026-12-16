@@ -45,6 +45,8 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
   String _activity = 'mostly_sitting';
   bool _pregnancy = false;
   bool _condition = false;
+  /// Conditions picked under the medical question (#1061); 'other' still blocks targets.
+  final Set<String> _conditions = <String>{};
   bool _eatingDisorder = false;
   bool _loading = true;
   bool _saving = false;
@@ -130,9 +132,13 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
         dailyActivity: _activity,
         screening: <String, bool>{
           'pregnant_or_breastfeeding': _pregnancy,
-          'medical_condition': _condition,
+          'medical_condition': _condition &&
+              (_conditions.isEmpty || _conditions.contains('other')),
           'eating_disorder': _eatingDisorder,
         },
+        conditions: _condition
+            ? _conditions.where((String c) => c != 'other').toList()
+            : const <String>[],
       );
       if (mounted)
         setState(() {
@@ -396,6 +402,30 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
                     : (bool? selected) =>
                         setState(() => _condition = selected ?? false),
                 title: Text(copy.condition)),
+            if (_condition)
+              Padding(
+                key: const Key('nutrition_condition_choices'),
+                padding: const EdgeInsets.only(bottom: MayosSpacing.sm),
+                child: Wrap(
+                  spacing: MayosSpacing.xs,
+                  runSpacing: MayosSpacing.xs,
+                  children: <Widget>[
+                    for (final String key in <String>[
+                      'blood_pressure', 'diabetes', 'kidney', 'liver', 'anemia', 'other',
+                    ])
+                      FilterChip(
+                        key: Key('nutrition_condition_$key'),
+                        label: Text(copy.conditionName(key)),
+                        selected: _conditions.contains(key),
+                        onSelected: _saving
+                            ? null
+                            : (bool on) => setState(() => on
+                                ? _conditions.add(key)
+                                : _conditions.remove(key)),
+                      ),
+                  ],
+                ),
+              ),
             CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
                 value: _eatingDisorder,
@@ -448,6 +478,13 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
         checkInBuilder: (FoodLogDay day, VoidCallback refreshFoodLog) => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
+                if (_plan!.healthNote != null)
+                  Padding(
+                    key: const Key('nutrition_health_note'),
+                    padding: const EdgeInsets.only(bottom: MayosSpacing.sm),
+                    child: Text(_plan!.healthNote!,
+                        style: Theme.of(context).textTheme.bodySmall),
+                  ),
                 NutritionCheckInCard(
                     day: day,
                     plan: _plan!,
