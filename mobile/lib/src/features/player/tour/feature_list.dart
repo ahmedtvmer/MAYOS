@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'chat_choice_buttons',
+    titleEn: 'Tap to answer, change your reps in chat',
+    sentenceEn:
+        'When the assistant asks a question with set answers, tap a button instead of typing; ask "change my reps" to pick Low, Balanced or High reps and your program updates.',
+    titleAr: 'رد بضغطة، وغيّر عدّاتك من الشات',
+    sentenceAr:
+        'لما المساعد يسألك سؤال إجاباته محددة، دوس على زرار بدل ما تكتب؛ وقول «غيّر عدّاتي» واختار عدّات قليلة أو متوازن أو كتير وبرنامجك يتعدّل.',
+    target: 'whats_new_edit_program_chat',
+    location: TourRouteLocation(chatPath),
+    release: 18,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'notification_language',
     titleEn: 'Notifications in Egyptian Arabic',
     sentenceEn:
