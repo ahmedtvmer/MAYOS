@@ -20,9 +20,13 @@ class AssistantTalkScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final SettingsCopy copy = SettingsCopy(ref.watch(displayLanguageProvider));
-    return ListView(
+    // One scrolling column, not a lazy list: the three parts stay built, so
+    // an edit dialog or a loading part never drops another part's state.
+    return SingleChildScrollView(
       key: surfaceKey,
       padding: MayosSpacing.screen,
+      child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         const PersonalizationScreen(embedded: true),
         const SizedBox(height: MayosSpacing.lg),
@@ -40,6 +44,7 @@ class AssistantTalkScreen extends ConsumerWidget {
           ),
         ),
       ],
+      ),
     );
   }
 }

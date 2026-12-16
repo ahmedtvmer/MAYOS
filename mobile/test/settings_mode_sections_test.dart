@@ -278,6 +278,8 @@ void main() {
     await _expectVisible(tester, 'How the assistant talks to you');
     await tester.tap(find.text('How the assistant talks to you').first);
     await _scrollTalkPage(tester, find.text('I train in the mornings'));
+    await tester.ensureVisible(find.byTooltip('Edit preference'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Edit preference'));
     await tester.pumpAndSettle();
     await tester.enterText(
@@ -296,12 +298,16 @@ void main() {
     expect(
         fake.assistantPreferences.single['text'], 'I train before breakfast');
     fake.assistantPreferenceWriteFailuresRemaining = 1;
+    await tester.ensureVisible(find.byTooltip('Delete preference'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Delete preference'));
     await _pumpUntilFound(
       tester,
       find.text(MayosCopy('en').serviceUnavailable),
     );
     expect(fake.assistantPreferences, hasLength(1));
+    await tester.ensureVisible(find.byTooltip('Delete preference'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Delete preference'));
     await _pumpUntilFound(tester, find.text('No saved preferences.'));
     expect(fake.assistantPreferences, isEmpty);
@@ -397,6 +403,8 @@ void main() {
     await _expectVisible(tester, 'How the assistant talks to you');
     await tester.tap(find.text('How the assistant talks to you').first);
     await _scrollTalkPage(tester, find.text('I train in the mornings'));
+    await tester.ensureVisible(find.byTooltip('Edit preference'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Edit preference'));
     await tester.pumpAndSettle();
     await tester.enterText(
@@ -445,9 +453,9 @@ void main() {
       displayLanguage: 'ar',
       fakeApi: fake,
     );
-    await _expectVisible(tester, 'تفضيلات المساعد');
-    await tester.tap(find.text('تفضيلات المساعد').first);
-    await _pumpUntilFound(tester, find.text('بتمرن الصبح'));
+    await _expectVisible(tester, 'طريقة كلام المساعد معاك');
+    await tester.tap(find.text('طريقة كلام المساعد معاك').first);
+    await _scrollTalkPage(tester, find.text('بتمرن الصبح'));
     expect(find.byTooltip('تعديل التفضيل'), findsOneWidget);
     expect(find.byTooltip('حذف التفضيل'), findsOneWidget);
     fake.assistantPreferenceWriteFailuresRemaining = 1;
@@ -475,7 +483,7 @@ void main() {
         'Lifter plan',
         'My coach',
         'Personalization',
-        'Assistant style',
+        'How the assistant talks to you',
         'Assistant',
       ]) {
         expect(find.text(label), findsNothing);
@@ -506,7 +514,7 @@ void main() {
         'Lifter plan',
         'My coach',
         'Personalization',
-        'Assistant style',
+        'How the assistant talks to you',
         'Assistant',
         'Notifications',
         'Account',
@@ -559,7 +567,7 @@ void main() {
       'Lifter plan',
       'My coach',
       'Personalization',
-      'Assistant style',
+      'How the assistant talks to you',
       'Assistant',
     ]) {
       await _expectVisible(tester, label);
@@ -673,7 +681,7 @@ void main() {
       fakeApi: fake,
     );
 
-    await _expectVisible(tester, 'تحديثات المدرب وسجلات التواصل');
+    await _expectVisible(tester, 'التذكيرات وتحديثات المدرب وسجلات التواصل');
     final Finder entry = find.byKey(const Key('player_notifications_entry'));
     await tester.ensureVisible(entry);
     await tester.tap(entry);
@@ -721,7 +729,7 @@ void main() {
       'خطة اللاعب',
       'مدربي',
       'التخصيص',
-      'أسلوب المساعد',
+      'طريقة كلام المساعد معاك',
       'المساعد',
       'الحساب',
     ]) {
@@ -867,6 +875,13 @@ void main() {
     expect(find.text('Show all (4)'), findsWidgets);
     await tester.tap(showAll);
     await tester.pump();
+    await tester.scrollUntilVisible(find.text('Coach note 1'), 200,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const Key('player_notifications_surface')),
+              matching: find.byType(Scrollable),
+            )
+            .first);
     expect(find.text('Coach note 1'), findsOneWidget);
 
     // The program change sits in its own list, not among notices.
