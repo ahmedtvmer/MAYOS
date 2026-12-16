@@ -336,6 +336,9 @@ def build_player_chat_prompt(
     if (state.get("turn_images") or {}).get("images"):
         # Photos ride only this turn: their rules join the system prompt (#901).
         sections.append(IMAGE_RULES.strip())
+        # Earlier physique notes, so a new rating compares honestly (#1025).
+        if state.get("physique_notes_section"):
+            sections.append(str(state["physique_notes_section"]))
     system = SystemMessage(content="\n\n".join([*sections, *([card] if card else [])]))
     budget = prompt_budget()
     for start in range(max(len(tail), 1)):

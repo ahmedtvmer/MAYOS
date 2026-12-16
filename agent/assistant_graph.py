@@ -106,6 +106,7 @@ from agent.player_tools import (
 )
 from agent.context_router import RoutedContext, is_add_food_to_plan_question, route_player_context
 from agent.photo_proposals import build_photo_proposal_tools, just_saved_food_reply
+from agent import physique_notes
 from agent.reply_actions import (
     OFFER_DECISION_RE,
     actions_have_offer_id,
@@ -5160,6 +5161,37 @@ def _injury_followup_turn(
     return {"intent": "telemetry_intercept", "intent_metadata": metadata, "active_intents": []}
 
 
+def _health_condition_turn(
+    state: AssistantState, ledger: Any, store: Any, query: str
+) -> dict[str, Any] | None:
+    """A medical condition told in chat is answered in code (#1061)."""
+    from service import health_conditions
+
+    try:
+        reply = health_conditions.handle_turn(
+            store, ledger, query,
+            language=resolve_reply_language(query, state.get("display_language", "en")),
+            player_account_id=state.get("player_account_id"),
+        )
+    except Exception:  # noqa: BLE001 - a failed condition step must not fail the chat turn
+        logger.exception("Health condition turn failed; the turn goes on as usual")
+        return None
+    if reply is None:
+        return None
+    if reply.get("nutrition_changed"):
+        try:
+            # The Nutrition plan follows the saved condition right away (#1061).
+            from datetime import date as _today_date
+
+            nutrition_service.reapply_health_rules(ledger, _today_date.today())
+        except Exception:  # noqa: BLE001
+            logger.exception("Nutrition plan could not follow the saved condition")
+    metadata: dict[str, Any] = {"response_content": reply["content"]}
+    if reply.get("reply_actions"):
+        metadata["reply_actions"] = reply["reply_actions"]
+    return {"intent": "telemetry_intercept", "intent_metadata": metadata, "active_intents": []}
+
+
 def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     if state.get("pipeline_error"):
         return {"intent": "telemetry_intercept", "intent_metadata": {"response_content": state["pipeline_error"]}}
@@ -5184,6 +5216,9 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         followup_turn = _injury_followup_turn(state, ledger, _store, query)
         if followup_turn is not None:
             return followup_turn
+        condition_turn = _health_condition_turn(state, ledger, _store, query)
+        if condition_turn is not None:
+            return condition_turn
 
     pending = None
     if ledger is not None:
@@ -9243,7 +9278,20 @@ def _with_player_card(state: Dict[str, Any], config: dict[str, Any] | None) -> D
         **state,
         "player_card": card.render(),
         "player_tone": _saved_player_tone(ledger),
+        **_physique_notes_state(state, ledger),
     }
+
+
+def _physique_notes_state(state: Dict[str, Any], ledger: Any) -> dict[str, Any]:
+    """Earlier physique notes for a photo turn's prompt (#1025); nothing otherwise."""
+    if not _photo_turn(state):
+        return {}
+    try:
+        section = physique_notes.notes_section(ledger.list_physique_notes())
+    except Exception:
+        logger.exception("Physique notes could not be read")
+        return {}
+    return {"physique_notes_section": section} if section else {}
 
 
 def _saved_player_tone(ledger: Any) -> dict[str, Any]:
@@ -9844,8 +9892,11 @@ def _invoke_player_tool_loop(
         language=language,
         include_photo_only=_photo_turn(state),
     )
-    tools = [*tools, *proposal_tools]
-    definitions = {**definitions, **proposal_definitions}
+    note_tools, note_definitions = (
+        physique_notes.build_physique_note_tool(ledger, []) if _photo_turn(state) else ([], {})
+    )
+    tools = [*tools, *proposal_tools, *note_tools]
+    definitions = {**definitions, **proposal_definitions, **note_definitions}
     bound_model = llm.bind_tools(tools)
     context = RoutedContext(list(payload))
     if (state.get("intent") or "coaching_qa") == "coaching_qa":
@@ -10487,8 +10538,12 @@ def stream_assistant_turn(
                 language=_tool_reply_language(state),
                 include_photo_only=_photo_turn(state),
             )
-            tools = [*tools, *proposal_tools]
-            definitions = {**definitions, **proposal_definitions}
+            # A physique photo's rating is kept as a short text note (#1025).
+            note_tools, note_definitions = (
+                physique_notes.build_physique_note_tool(ledger, []) if _photo_turn(state) else ([], {})
+            )
+            tools = [*tools, *proposal_tools, *note_tools]
+            definitions = {**definitions, **proposal_definitions, **note_definitions}
             bound_model = llm.bind_tools(tools)
             routed_context = RoutedContext(list(payload))
             if intent == "coaching_qa":

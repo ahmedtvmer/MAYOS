@@ -160,11 +160,20 @@ def _prepare_reminder(db, account, prefs, now):
         facts = TrainingStatusFacts(versions=versions, pauses=pauses, performed_dates=performed,
                                     weekly_frequency=int(program.weekly_frequency) if program else 0,
                                     local_today=today, mayos_workouts=len(performed))
-        from service.nudges import session_names
+        from service.nudges import (
+            first_planned_day_of_week,
+            lift_prs,
+            ordered_session_days,
+            reminder_pr,
+        )
 
-        names = session_names(ledger, program)
+        days = ordered_session_days(ledger, program)
+        names = [str(day.get("day_name") or day.get("name") or "") for day in days]
         context = _reminder_context(program, facts, performed)
         context["session_name"] = names[0] if names else None
+        # Once a week, on the week's first planned day, a PR lift in today's session (#1022).
+        if days and first_planned_day_of_week(versions, pauses, today):
+            context["pr"] = reminder_pr(lift_prs(db, ledger), days[0])
         return today, context
 
 
@@ -178,9 +187,14 @@ def schedule_reminder(db, account, now):
     today, context = prepared
     key = f"workout-reminder:{today.isoformat()}"
     # The day and its session, in the lifter's voice (#983).
-    title, body = kind_push.workout_reminder(
-        storage.notification_language(prefs), kind_push.voice_of(prefs), day=today,
-        session_name=context.get("session_name"), streak=context.get("streak", 0))
+    language, voice = storage.notification_language(prefs), kind_push.voice_of(prefs)
+    if context.get("pr"):
+        title, body = kind_push.pr_reminder(language, voice, session_name=context.get("session_name"),
+                                            pr=context["pr"])
+    else:
+        title, body = kind_push.workout_reminder(
+            language, voice, day=today,
+            session_name=context.get("session_name"), streak=context.get("streak", 0))
     with db.catalog_transaction(immediate=True):
         payload = dict(title=title, body=body, url=ROUTES["workout_reminder"], tag=key)
         return storage.enqueue(db.catalog_conn, account["account_id"], key, "workout_reminders", payload,

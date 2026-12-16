@@ -53,6 +53,7 @@ from svc.rate_limit import CHAT_LIMIT, FEEDBACK_LIMIT, limiter
 from svc.schemas import (
     AssistantPreferenceOut,
     AssistantPreferenceUpdateIn,
+    PhysiqueNoteOut,
     PlayerFactOut,
     PlayerFactUpdateIn,
     PlayerToneIn,
@@ -237,6 +238,24 @@ async def delete_player_fact(
     deleted = await asyncio.to_thread(ledger.delete_player_fact, fact_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Player fact not found.")
+
+
+@router.get("/physique-notes", response_model=list[PhysiqueNoteOut])
+async def read_physique_notes(
+    ledger: Annotated[Any, Depends(get_ledger)],
+):
+    """Notes from the last 5 physique photo ratings, newest first (#1025)."""
+    return await asyncio.to_thread(ledger.list_physique_notes)
+
+
+@router.delete("/physique-notes/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_physique_note(
+    note_id: str,
+    ledger: Annotated[Any, Depends(get_ledger)],
+):
+    deleted = await asyncio.to_thread(ledger.delete_physique_note, note_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Physique note not found.")
 
 
 @router.get("/tone", response_model=PlayerToneOut)

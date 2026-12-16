@@ -755,4 +755,35 @@ void main() {
       expect(find.text(hiddenPlan), findsNothing);
     });
   }
+
+  testWidgets('Physique photo notes show under facts and can be deleted (#1025)',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = FakeMayosApi()
+      ..issuedToken = 'token-alice'
+      ..currentUsername = 'alice'
+      ..physiqueNotes.add(<String, dynamic>{
+        'id': 'note-one',
+        'created_at': '2026-12-01T10:00:00+00:00',
+        'body_parts': 'arms',
+        'good': 'fuller biceps',
+        'next_focus': 'side delts',
+        'rating': '7/10',
+        'body_fat_range': null,
+      });
+    await _pumpApp(
+      tester,
+      mode: AppMode.player,
+      size: const Size(390, 844),
+      fakeApi: fake,
+    );
+    await _expectVisible(tester, 'What I know about you');
+    await tester.tap(find.text('What I know about you').first);
+    await _pumpUntilFound(tester, find.text('Physique photo notes'));
+    expect(find.textContaining('fuller biceps'), findsOneWidget);
+    expect(find.textContaining('Next focus: side delts'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('physique_note_delete_note-one')));
+    await _pumpUntilFound(tester, find.text('No notes yet.'));
+    expect(fake.physiqueNotes, isEmpty);
+  });
 }
+

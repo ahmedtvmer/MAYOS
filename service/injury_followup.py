@@ -319,6 +319,11 @@ def start(ledger: Any, areas: list[tuple[str, str | None]], language: str) -> No
         ledger.start_injury_followups(areas, _lang(language))
 
 
+def current_question(ledger: Any, language: str) -> tuple[str, list[dict[str, Any]]] | None:
+    """The open area's question with fresh buttons, for a chat reply (#1061)."""
+    return _next_question(ledger, _lang(language))
+
+
 def open_first_question(ledger: Any) -> bool:
     """Posts the first fixed question to chat right after the first program is built."""
     record = _open_record(ledger)

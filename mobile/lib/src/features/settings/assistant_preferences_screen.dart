@@ -9,6 +9,7 @@ import '../../core/display_language/copy_context.dart';
 import '../../core/display_language/controller.dart';
 import '../../core/display_language/settings_copy.dart';
 import '../../providers.dart';
+import 'physique_notes_section.dart';
 
 /// Lists what the assistant remembers: Assistant preferences, or with [facts]
 /// the Player facts confirmed in chat (#899). Both can be edited and deleted.
@@ -168,6 +169,8 @@ class _AssistantPreferencesScreenState
           const SizedBox(height: 12),
           for (final Map<String, dynamic> preference in preferences)
             _preferenceTile(preference),
+          // Physique photo notes live with the facts (#1025).
+          if (_facts) const PhysiqueNotesSection(),
         ],
       );
 

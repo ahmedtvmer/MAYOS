@@ -64,6 +64,45 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'health_conditions_chat',
+    titleEn: 'Tell the assistant about a health condition',
+    sentenceEn:
+        'Say "I have a herniated disc" and it asks a few questions to fit your program; say "I have diabetes" and it gives a safety tip and asks before saving it, so your plan and your Coach take it into account.',
+    titleAr: 'قول للمساعد على حالتك الصحية',
+    sentenceAr:
+        'قول «عندي ديسك» وهيسألك كام سؤال عشان برنامجك يناسبك؛ وقول «عندي سكر» وهيديك نصيحة أمان ويسألك قبل ما يحفظها، عشان خطتك ومدربك ياخدوها في الاعتبار.',
+    target: 'whats_new_edit_program_chat',
+    location: TourRouteLocation(chatPath),
+    release: 18,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'physique_notes',
+    titleEn: 'Your physique check-ins compare',
+    sentenceEn:
+        'When you send a physique photo, the assistant keeps a short written note of its rating, so the next photo is compared with your last ones; see or delete the notes in What I know about you.',
+    titleAr: 'صور جسمك بتتقارن ببعض',
+    sentenceAr:
+        'لما تبعت صورة لجسمك، المساعد بيحتفظ بملاحظة مكتوبة صغيرة عن تقييمه، عشان الصورة الجاية تتقارن باللي قبلها؛ وتقدر تشوف الملاحظات أو تمسحها في ما أعرفه عنك.',
+    target: 'player_facts',
+    location: TourRouteLocation(settingsPath),
+    release: 18,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'pr_challenge_push',
+    titleEn: 'Your PRs in your reminders',
+    sentenceEn:
+        'After a couple of days off, the nudge names a PR of yours that is waiting to be beaten, and once a week the workout reminder shows the PR on a lift in that day\'s session.',
+    titleAr: 'الـ PR بتاعك في التذكيرات',
+    sentenceAr:
+        'بعد كام يوم راحة، التنبيه بيفكرك بـ PR بتاعك مستنيك تكسره، ومرة في الأسبوع تذكير التمرين بيوريك الـ PR في تمرين من جلسة اليوم.',
+    target: 'push_notifications',
+    location: TourRouteLocation(settingsPath),
+    release: 18,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'notification_language',
     titleEn: 'Notifications in Egyptian Arabic',
     sentenceEn:

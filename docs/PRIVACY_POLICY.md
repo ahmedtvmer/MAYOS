@@ -68,6 +68,14 @@ Your training record is stored privately for your account and includes:
   and any custom instructions or preferred name you wrote, and your **IANA time
   zone**. Your birthday stays in your Training ledger: the assistant sees only
   your age, and the birthday is never sent to analytics or error reports.
+- **Health conditions you choose to save in chat** (high blood pressure,
+  diabetes, a kidney or liver condition, anemia, a heart condition or asthma),
+  and a daily protein limit if your doctor gave you one. MAYOS asks before
+  saving each one; if you say no, nothing is kept. A saved condition is health
+  data: it is shown to the assistant and to your Coach so your training and
+  Nutrition plan take it into account, it is never sent to analytics or error
+  reports, and it is deleted with your account. A joint or spine condition you
+  mention is saved as an injury on that body area, like any other injury.
 - **Onboarding answers** you give while setting up.
 - Your **Nutrition setup and targets**: confirmed sex, Daily activity, Nutrition
   goal and pace, calorie, Macro, fiber and water targets, saved target versions
@@ -365,6 +373,13 @@ can be health data. This is how they are handled:
   shows what it read on a card. You can edit it, save it, or say no. Saved
   values go to your Food log, your workout or your body composition tests like
   values you enter yourself.
+- **Physique photo notes.** When the assistant rates a physique or progress
+  photo, it keeps a short written note of what it said: the body parts, what
+  looked good, the next focus, its rough rating, and a body-fat range only if
+  you asked for one. The photo itself is never kept. Only your last 5 notes are
+  kept, so the next rating can compare with them. You can see and delete them
+  under "What I know about you"; they are never in analytics or error reports,
+  and deleting your account deletes them.
 
 **Free text you type can contain identifying information, and it may be sent to
 the model exactly as you wrote it when you use a model-supported feature.** Chat
@@ -517,8 +532,10 @@ Notifications are optional and you choose each kind in Settings: workout,
 water and supplement reminders, nudges when a workout doesn't happen or the
 Food log stays empty (at most 3 a week), good news, and Coach updates.
 
-- **What a notification says** is written for the lock screen: it never shows
-  a weight, a body number or a health detail.
+- **What a notification says** is written for the lock screen. It may show a
+  lift PR you set (the weight and reps, e.g. "Bench Press 80 kg × 5") to
+  challenge you to beat it. It never shows your body weight, body composition
+  or a health detail.
 - **Android**: MAYOS registers your phone with Google's Firebase Cloud
   Messaging, which delivers pushes. Google receives a device token and each
   notification's title, body and buttons, only to deliver it. Workout, water
@@ -617,6 +634,13 @@ policy. When we change what the service collects or how it is used — for
 example by enabling product analytics or adding a new AI feature — we will
 update this page and bump the version before the change takes effect.
 
+- **1.24 (2026-12-16)**: Notifications may show a lift PR you set (weight and
+  reps) to challenge you to beat it; body weight, body composition and health
+  details still never appear.
+  Physique photo ratings keep a short written note (last 5, deletable); the
+  photo is still never kept.
+  Health conditions you tell the assistant about are saved only after you
+  agree, and shape your Nutrition plan.
 - **1.22 (2026-12-08)**: added the Notifications section: Android pushes go
   through Google's Firebase Cloud Messaging, with lock-screen-safe text, and
   kind nudges are limited to 3 a week.

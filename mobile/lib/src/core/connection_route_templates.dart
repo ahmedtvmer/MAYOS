@@ -168,6 +168,8 @@ const Set<String> _templates = <String>{
   '/auth/apple',
   '/chat/facts',
   '/chat/facts/{id}',
+  '/chat/physique-notes',
+  '/chat/physique-notes/{id}',
   '/chat/feedback/report',
   '/chat/feedback/vote',
   '/chat/tone',

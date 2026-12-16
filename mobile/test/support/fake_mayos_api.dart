@@ -556,6 +556,7 @@ class FakeMayosApi {
       <Map<String, dynamic>>[];
   int assistantPreferenceWriteFailuresRemaining = 0;
   final List<Map<String, dynamic>> playerFacts = <Map<String, dynamic>>[];
+  final List<Map<String, dynamic>> physiqueNotes = <Map<String, dynamic>>[];
   Map<String, dynamic> playerTone = <String, dynamic>{'dialect': null, 'register': null};
   int _chatSeq = 0;
   // When true, chat reads/sends fail as a dropped connection (offline).
@@ -878,6 +879,22 @@ class FakeMayosApi {
     }
     if (path.startsWith('/chat/preferences')) {
       return _assistantPreferences(request);
+    }
+    if (path.startsWith('/chat/physique-notes')) {
+      if (!_authorized(request)) {
+        return const FakeResponse(401, <String, dynamic>{'detail': 'Unauthorized'});
+      }
+      if (request.method == 'GET') {
+        return FakeResponse(200, List<Map<String, dynamic>>.from(physiqueNotes));
+      }
+      if (request.method == 'DELETE') {
+        final String id = Uri.decodeComponent(path.split('/').last);
+        final int before = physiqueNotes.length;
+        physiqueNotes.removeWhere((Map<String, dynamic> note) => note['id'] == id);
+        return physiqueNotes.length < before
+            ? const FakeResponse(204, null)
+            : const FakeResponse(404, <String, dynamic>{'detail': 'Physique note not found.'});
+      }
     }
     if (path.startsWith('/chat/facts')) {
       return _playerFacts(request);

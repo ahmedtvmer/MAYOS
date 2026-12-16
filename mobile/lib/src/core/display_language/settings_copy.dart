@@ -36,6 +36,16 @@ class SettingsCopy {
   String get editPlayerFact => isArabic ? 'تعديل المعلومة' : 'Edit fact';
   String get deletePlayerFact => isArabic ? 'حذف المعلومة' : 'Delete fact';
   String get savePlayerFact => isArabic ? 'حفظ المعلومة' : 'Save fact';
+  String get physiqueNotes =>
+      isArabic ? 'ملاحظات صور الجسم' : 'Physique photo notes';
+  String get physiqueNotesLead => isArabic
+      ? 'ملاحظات مكتوبة من آخر 5 تقييمات لصور جسمك، عشان المساعد يقارن المرة الجاية. الصور نفسها مش بتتحفظ.'
+      : 'Written notes from your last 5 physique photo ratings, so the assistant can compare next time. The photos are never kept.';
+  String get noPhysiqueNotes =>
+      isArabic ? 'مفيش ملاحظات لسه.' : 'No notes yet.';
+  String get deletePhysiqueNote => isArabic ? 'حذف الملاحظة' : 'Delete note';
+  String physiqueNoteFocus(String focus) =>
+      isArabic ? 'الخطوة الجاية: $focus' : 'Next focus: $focus';
   String get noPlayerFacts =>
       isArabic ? 'لا توجد معلومات محفوظة.' : 'No saved facts.';
   String get playerFactsLoadFailed =>
