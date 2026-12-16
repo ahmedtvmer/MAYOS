@@ -90,7 +90,12 @@ class AppUpdateAvailableController extends StateNotifier<AppVersionPolicy?> {
       state = null;
       return;
     }
-    final int? dismissed = await _store.dismissedBuild();
+    int? dismissed;
+    try {
+      dismissed = await _store.dismissedBuild();
+    } on Object {
+      // Unreadable storage: show the banner rather than hide it for good.
+    }
     if (!mounted) return;
     state = dismissed != null && dismissed >= policy.latestBuild ? null : policy;
   }
@@ -98,6 +103,11 @@ class AppUpdateAvailableController extends StateNotifier<AppVersionPolicy?> {
   Future<void> dismiss() async {
     final AppVersionPolicy? policy = state;
     state = null;
-    if (policy != null) await _store.dismiss(policy.latestBuild);
+    if (policy == null) return;
+    try {
+      await _store.dismiss(policy.latestBuild);
+    } on Object {
+      // Hidden for this run; it may show again after a restart.
+    }
   }
 }

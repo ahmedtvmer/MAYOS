@@ -98,6 +98,7 @@ Widget authApp(
       displayLanguageStoreProvider
           .overrideWithValue(InMemoryDisplayLanguageStore()),
       chatCacheStoreProvider.overrideWithValue(InMemoryChatCacheStore()),
+      updateBannerStoreProvider.overrideWithValue(InMemoryUpdateBannerStore()),
       savedPlayerDataStoreProvider.overrideWith((ref) {
         final SavedPlayerDataStore store = savedPlayerDataSecure != null
             ? SavedPlayerDataStore(secure: savedPlayerDataSecure)
