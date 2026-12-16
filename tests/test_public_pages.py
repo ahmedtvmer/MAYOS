@@ -176,11 +176,13 @@ def test_legacy_public_html_redirect_is_disabled_without_mapping(api, monkeypatc
 def test_app_version_policy_is_public_and_uses_configured_values(api, monkeypatch):
     client, _db = api
     monkeypatch.delenv("MIN_ANDROID_BUILD", raising=False)
+    monkeypatch.delenv("ANDROID_RELEASED_BUILDS", raising=False)
     monkeypatch.delenv("ANDROID_STORE_URL", raising=False)
     defaults = client.get("/app/version-policy")
     assert defaults.status_code == 200
     assert defaults.json() == {
         "min_build": 0,
+        "latest_build": 0,
         "store_url": "https://play.google.com/store/apps/details?id=com.mayos.mayos_mobile",
     }
     monkeypatch.setenv("MIN_ANDROID_BUILD", "321")
@@ -191,8 +193,50 @@ def test_app_version_policy_is_public_and_uses_configured_values(api, monkeypatc
     assert response.status_code == 200
     assert response.json() == {
         "min_build": 321,
+        "latest_build": 0,
         "store_url": "https://play.example.test/mayos",
     }
+
+
+@pytest.mark.parametrize(
+    ("released", "expected_min", "expected_latest"),
+    [
+        ("3,4,5,7,8,9,11", 8, 11),
+        ("11, 9 ,12", 9, 12),
+        ("9,11", 0, 11),
+        ("12", 0, 12),
+        ("", 0, 0),
+        ("9,x,11", 0, 0),
+        ("9,-11", 0, 0),
+    ],
+    ids=("seven", "unsorted-spaces", "two", "one", "empty", "malformed", "negative"),
+)
+def test_released_builds_set_latest_and_force_three_releases_behind(
+    api, monkeypatch, released, expected_min, expected_latest
+):
+    """The latest release drives the banner; 3+ releases behind is forced (#1020)."""
+    client, _db = api
+    monkeypatch.delenv("MIN_ANDROID_BUILD", raising=False)
+    monkeypatch.setenv("ANDROID_RELEASED_BUILDS", released)
+    body = client.get("/app/version-policy").json()
+    assert (body["min_build"], body["latest_build"]) == (expected_min, expected_latest)
+
+
+def test_manual_minimum_overrides_the_released_list(api, monkeypatch):
+    client, _db = api
+    monkeypatch.setenv("ANDROID_RELEASED_BUILDS", "3,4,5,7,8,9,11")
+    monkeypatch.setenv("MIN_ANDROID_BUILD", "5")
+    assert client.get("/app/version-policy").json()["min_build"] == 5
+    monkeypatch.setenv("MIN_ANDROID_BUILD", "0")
+    assert client.get("/app/version-policy").json()["min_build"] == 8
+
+
+def test_build_three_releases_behind_gets_upgrade_required(api, monkeypatch):
+    client, _db = api
+    monkeypatch.delenv("MIN_ANDROID_BUILD", raising=False)
+    monkeypatch.setenv("ANDROID_RELEASED_BUILDS", "7,8,9,11")
+    assert client.get("/auth/me", headers={"X-MAYOS-Build": "7"}).status_code == 426
+    assert client.get("/auth/me", headers={"X-MAYOS-Build": "8"}).status_code == 401
 
 
 def test_register_is_exempt_from_android_build_policy(api, monkeypatch):

@@ -130,7 +130,8 @@ export JWT_SECRET="$(python -c 'import secrets; print(secrets.token_hex(32))')"
 | `ANDROID_APP_PACKAGE` | `com.mayos.mayos_mobile` | App Link `assetlinks.json` package |
 | `ANDROID_APP_SHA256_CERT_FINGERPRINTS` | unset (⇒ 404) | App Link signing-cert SHA-256 fingerprints (case/colons optional; normalised) |
 | `MAYOS_CLIENT_IP_HEADER` | unset | Single trusted caller-IP header; set to `cf-connecting-ip` behind Cloudflare Tunnel |
-| `MIN_ANDROID_BUILD` | `0` | Minimum Android `versionCode` accepted by the API; `0` disables forced updates |
+| `MIN_ANDROID_BUILD` | `0` | Manual override of the minimum Android `versionCode`; `0` or unset uses `ANDROID_RELEASED_BUILDS` |
+| `ANDROID_RELEASED_BUILDS` | empty | Comma list of Android builds live on Play for everyone, e.g. `3,4,5,7,8,9,11,12,13`; drives the update banner and the forced update (#1020) |
 | `ANDROID_STORE_URL` | `https://play.google.com/store/apps/details?id=com.mayos.mayos_mobile` | Play Store link returned by `/app/version-policy` and HTTP 426 responses |
 | `RESET_TOKEN_TTL_MINUTES` | `30` | Reset-link lifetime (clamped 5–120) |
 | `EMAIL_VERIFICATION_CODE_TTL_MINUTES` | `10` | Recovery-email code lifetime (clamped 5–60) |
@@ -263,6 +264,24 @@ socket address is used. (The Fly-only `FLY_APP_NAME` fallback to
 `Fly-Client-IP` was removed with Fly in #574.) Rate-limit keys
 and owner login lockouts group IPv6 addresses by their `/64` network; IPv4
 addresses remain per-address. Admin audit entries retain the full caller IP.
+
+### Android update banner and forced update (#1020)
+
+`ANDROID_RELEASED_BUILDS` lists the Android `versionCode`s that are live on
+Google Play for everyone. `/app/version-policy` returns its last entry as
+`latest_build`: builds older than that show an "update available" banner on Home.
+Builds three or more releases behind are forced to update: `min_build` is the
+entry two places before the latest, so with `…,9,11,12,13` the minimum is 11.
+Releases are counted, not version codes, because codes skip (10 was never released).
+
+**Owner step after each Play release:** once Play shows the new build as fully
+published (not uploaded, in review or mid-rollout), append its code to
+`ANDROID_RELEASED_BUILDS` in `/opt/mayos/.env` and restart the API. Adding it
+earlier tells Players to update to a build they cannot download yet.
+Remove `MIN_ANDROID_BUILD` (or set it to `0`) to use the computed minimum; a
+positive value still wins as a manual override. An empty or malformed list
+turns the banner and the computed force off. The PWA updates itself and never
+shows the banner.
 
 ### Android minimum-build policy (#371)
 

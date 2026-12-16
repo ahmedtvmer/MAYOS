@@ -160,6 +160,21 @@ final StateNotifierProvider<AppUpdateRequiredController, AppVersionPolicy?>
   (ref) => AppUpdateRequiredController(
     api: ref.read(apiClientProvider),
     androidBuildNumber: () => ref.read(androidBuildNumberProvider),
+    onPolicy: (AppVersionPolicy policy) =>
+        ref.read(appUpdateAvailableProvider.notifier).consider(policy),
+  ),
+);
+
+final Provider<UpdateBannerStore> updateBannerStoreProvider =
+    Provider<UpdateBannerStore>((ref) => SecureUpdateBannerStore());
+
+/// The Home "update available" banner (#1020); null hides it.
+final StateNotifierProvider<AppUpdateAvailableController, AppVersionPolicy?>
+    appUpdateAvailableProvider =
+    StateNotifierProvider<AppUpdateAvailableController, AppVersionPolicy?>(
+  (ref) => AppUpdateAvailableController(
+    androidBuildNumber: () => ref.read(androidBuildNumberProvider),
+    store: ref.read(updateBannerStoreProvider),
   ),
 );
 
