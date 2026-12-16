@@ -87,7 +87,7 @@ void main() {
           }),
           displayLanguageStoreProvider.overrideWithValue(
               InMemoryDisplayLanguageStore()..value = language),
-          systemDisplayLanguageProvider.overrideWithValue('en'),
+          systemDisplayLanguageProvider.overrideWithValue(language),
         ],
       );
       addTearDown(container.dispose);
@@ -134,12 +134,14 @@ void main() {
         androidBuildNumberProvider.overrideWithValue(12),
       ],
     ));
-    for (int i = 0; i < 20 && fake.appVersionPolicyRequests == 0; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    await tester.pump(const Duration(milliseconds: 100));
     container = ProviderScope.containerOf(
         tester.element(find.byType(Navigator).first));
+    for (int i = 0;
+        i < 50 && container.read(appUpdateAvailableProvider) == null;
+        i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(fake.appVersionPolicyRequests, greaterThan(0));
     expect(container.read(appUpdateAvailableProvider)?.latestBuild, 13);
     expect(find.byKey(AppUpdateRequiredScreen.storeButtonKey), findsNothing);
 
