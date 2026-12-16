@@ -10,6 +10,8 @@ import '../../../core/ui/mayos_button.dart';
 import '../../../core/ui/mayos_card.dart';
 import '../../../core/ui/mayos_section_header.dart';
 import '../program/program_change_summary_card.dart';
+import '../../../core/display_language/settings_copy.dart';
+import '../../settings/notification_settings_fold.dart';
 
 class PlayerNoticeActions {
   const PlayerNoticeActions({
@@ -28,12 +30,22 @@ class PlayerAssignmentNoticesCard extends StatelessWidget {
     required this.notices,
     required this.copy,
     required this.actions,
+    this.title,
+    this.emptyText,
+    this.showMarkAllRead = true,
+    this.listKey = 'notices',
     super.key,
   });
 
   final List<AssignmentNotice> notices;
   final AssignmentCopy copy;
   final PlayerNoticeActions actions;
+
+  /// Program changes use this card with their own title (#1023).
+  final String? title;
+  final String? emptyText;
+  final bool showMarkAllRead;
+  final String listKey;
 
   @override
   Widget build(BuildContext context) {
@@ -45,9 +57,9 @@ class PlayerAssignmentNoticesCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           MayosSectionHeader(
-            title: copy.notices,
+            title: title ?? copy.notices,
             padding: EdgeInsets.zero,
-            trailing: unread == 0
+            trailing: unread == 0 || !showMarkAllRead
                 ? null
                 : MayosButton(
                     label: copy.markAllRead,
@@ -60,18 +72,24 @@ class PlayerAssignmentNoticesCard extends StatelessWidget {
           ),
           if (notices.isEmpty)
             Text(
-              copy.noNotices,
+              emptyText ?? copy.noNotices,
               style: MayosTypography.of(context)
                   .bodySecondary
                   .copyWith(color: colors.textSecondary),
             )
           else
-            for (final AssignmentNotice notice in notices)
-              _PlayerNoticeRow(
-                notice: notice,
-                copy: copy,
-                onViewProgram: actions.onViewProgram,
-              ),
+            CappedList(
+              listKey: listKey,
+              copy: SettingsCopy(copy.languageCode),
+              items: <Widget>[
+                for (final AssignmentNotice notice in _newestFirst(notices))
+                  _PlayerNoticeRow(
+                    notice: notice,
+                    copy: copy,
+                    onViewProgram: actions.onViewProgram,
+                  ),
+              ],
+            ),
         ],
       ),
     );
@@ -180,8 +198,16 @@ class PlayerAssignmentCheckInsCard extends StatelessWidget {
                   .copyWith(color: colors.textSecondary),
             )
           else
-            for (final CheckIn checkIn in checkIns)
-              _PlayerCheckInRow(checkIn: checkIn, copy: copy),
+            CappedList(
+              listKey: 'check_ins',
+              copy: SettingsCopy(copy.languageCode),
+              items: <Widget>[
+                for (final CheckIn checkIn in (List<CheckIn>.of(checkIns)
+                  ..sort((CheckIn a, CheckIn b) =>
+                      b.checkedInOn.compareTo(a.checkedInOn))))
+                  _PlayerCheckInRow(checkIn: checkIn, copy: copy),
+              ],
+            ),
         ],
       ),
     );
@@ -221,3 +247,9 @@ String _checkInSubtitle(CheckIn checkIn, AssignmentCopy copy) => <String>[
       if (checkIn.assignmentStatus == 'ended') copy.assignmentEndedStatus,
       if (checkIn.note != null && checkIn.note!.isNotEmpty) checkIn.note!,
     ].join(' · ');
+
+/// Newest first by creation time (#1023); unparseable times keep their order.
+List<AssignmentNotice> _newestFirst(List<AssignmentNotice> notices) =>
+    List<AssignmentNotice>.of(notices)
+      ..sort((AssignmentNotice a, AssignmentNotice b) =>
+          b.createdAt.compareTo(a.createdAt));

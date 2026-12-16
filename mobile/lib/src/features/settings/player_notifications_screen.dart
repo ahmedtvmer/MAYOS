@@ -19,6 +19,8 @@ import '../../core/ui/mayos_button.dart';
 import '../../providers.dart';
 import '../../router.dart';
 import '../player/assignment/player_assignment_activity.dart';
+import '../player/tour/tour_targets.dart';
+import 'notification_settings_fold.dart';
 
 class PlayerNotificationsScreen extends ConsumerStatefulWidget {
   const PlayerNotificationsScreen({super.key});
@@ -109,6 +111,21 @@ class _PlayerNotificationsScreenState
     }
   }
 
+  /// Program changes get their own list (#1023); same notices data.
+  List<AssignmentNotice> get _programChanges => _notices
+      .where((AssignmentNotice n) => n.programChangeSummary != null)
+      .toList();
+
+  List<AssignmentNotice> get _otherNotices => _notices
+      .where((AssignmentNotice n) => n.programChangeSummary == null)
+      .toList();
+
+  PlayerNoticeActions get _noticeActions => PlayerNoticeActions(
+        onMarkAllRead: _markNoticesRead,
+        onViewProgram: _openProgram,
+        markingRead: _markingNoticesRead,
+      );
+
   void _openProgram() {
     ref.read(playerShellTabProvider.notifier).state =
         PlayerShellTab.program.index;
@@ -159,16 +176,27 @@ class _PlayerNotificationsScreenState
       padding: MayosSpacing.screen,
       children: <Widget>[
         _errorBanner(context),
+        const TourTarget(
+          id: 'push_notifications',
+          child: NotificationSettingsFold(),
+        ),
+        const SizedBox(height: MayosSpacing.lg),
         if (_hasLoaded) ...<Widget>[
           _notificationsLead(context),
           PlayerAssignmentNoticesCard(
-            notices: _notices,
+            notices: _otherNotices,
             copy: _copy,
-            actions: PlayerNoticeActions(
-              onMarkAllRead: _markNoticesRead,
-              onViewProgram: _openProgram,
-              markingRead: _markingNoticesRead,
-            ),
+            actions: _noticeActions,
+          ),
+          const SizedBox(height: MayosSpacing.lg),
+          PlayerAssignmentNoticesCard(
+            key: const Key('program_changes_card'),
+            notices: _programChanges,
+            copy: _copy,
+            actions: _noticeActions,
+            title: SettingsCopy(_language).programChanges,
+            showMarkAllRead: false,
+            listKey: 'program_changes',
           ),
           const SizedBox(height: MayosSpacing.lg),
           PlayerAssignmentCheckInsCard(checkIns: _checkIns, copy: _copy),

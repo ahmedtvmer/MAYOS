@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 17;
+const int currentFeatureRelease = 18;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'notifications_one_place',
+    titleEn: 'Reminders live in Notifications',
+    sentenceEn:
+        'Settings → Notifications now holds your reminder settings, folded under one summary, with Notices, Program changes and Check-ins showing the newest 3 each.',
+    titleAr: 'التذكيرات بقت في الإشعارات',
+    sentenceAr:
+        'من الإعدادات ← الإشعارات هتلاقي إعدادات التذكيرات متجمعة تحت ملخص واحد، والإشعارات وتغييرات البرنامج وسجلات التواصل بيظهر أحدث 3 من كل واحدة.',
+    target: 'push_notifications',
+    location: TourRouteLocation(playerNotificationsPath),
+    release: 18,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'notification_language',
     titleEn: 'Notifications in Egyptian Arabic',
     sentenceEn:
@@ -72,7 +85,7 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     sentenceAr:
         'التذكيرات والأخبار بقت بالمصري، ولو عايزها إنجليزي غيّرها من الإعدادات في لغة الإشعارات، مهما كانت لغة التطبيق.',
     target: 'push_notifications',
-    location: TourRouteLocation(settingsPath),
+    location: TourRouteLocation(playerNotificationsPath),
     release: 17,
     audience: 'lifter',
   ),
@@ -122,7 +135,7 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     titleAr: 'تذكيرات وأخبار حتى لو MAYOS مقفول',
     sentenceAr: 'شغّل الإشعارات من الإعدادات: تذكير التمرين والأخبار الحلوة وتحديثات مدربك هتوصلك على الموبايل حتى لو MAYOS مقفول، ومفيش حاجة في ساعات نومك.',
     target: 'push_notifications',
-    location: TourRouteLocation(settingsPath),
+    location: TourRouteLocation(playerNotificationsPath),
     release: 15,
     audience: 'lifter',
   ),
@@ -133,7 +146,7 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     titleAr: 'تذكيرات بأسلوبك، من غير لوم',
     sentenceAr: 'اختار هادي أو صاحبك أو حازم. لو التمرينة متعملتش هيجيلك اختيار 20 دقيقة أو بكرة، 3 تنبيهات في الأسبوع بالكتير، ودرع الستريك بيحمي أسبوعك الزحمة.',
     target: 'push_notifications',
-    location: TourRouteLocation(settingsPath),
+    location: TourRouteLocation(playerNotificationsPath),
     release: 15,
     audience: 'lifter',
   ),
@@ -262,7 +275,7 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     titleAr: 'تذكيرات التدريب على أندرويد',
     sentenceAr: 'شغّل تذكيرات التدريب من الإعدادات على أندرويد: تصلك في أيام تدريبك في الوقت الذي تختاره، خارج ساعات الهدوء، حتى دون اتصال.',
     target: 'push_notifications',
-    location: TourRouteLocation(settingsPath),
+    location: TourRouteLocation(playerNotificationsPath),
     release: 9,
     audience: 'lifter',
   ),
@@ -362,7 +375,7 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     titleAr: 'تشجيع في الوقت المناسب لك',
     sentenceAr: 'شغّل تذكيرات التدريب والتنبيهات وتحديثات المدرب في تطبيق الويب المثبّت، مع ساعات هدوء تختارها.',
     target: 'push_notifications',
-    location: TourRouteLocation(settingsPath),
+    location: TourRouteLocation(playerNotificationsPath),
     release: 7,
     audience: 'lifter',
   ),
