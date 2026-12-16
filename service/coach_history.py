@@ -302,6 +302,10 @@ def player_summary(
             "schedule": schedule,
             "pauses": pauses,
             "injuries": injuries_service.list_injuries(ledger),
+            # Conditions the Player agreed to save in chat (#1061).
+            "health_conditions": [
+                row["condition"] for row in ledger.list_health_conditions()
+            ] if callable(getattr(ledger, "list_health_conditions", None)) else [],
         }
     coach_analytics.capture_player_history_viewed(
         db,

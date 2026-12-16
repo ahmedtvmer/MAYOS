@@ -1226,6 +1226,18 @@ class CoachCopy {
   String get lastSession => isArabic ? 'آخر حصة' : 'Last session';
   String get weeklyVolume => isArabic ? 'الحجم الأسبوعي' : 'Weekly volume';
   String get injuries => isArabic ? 'الإصابات' : 'Injuries';
+  String get healthConditions =>
+      isArabic ? 'حالات صحية حفظها اللاعب' : 'Health conditions (saved by the Player)';
+  String healthConditionName(String key) => switch (key) {
+        'blood_pressure' => isArabic ? 'الضغط' : 'blood pressure',
+        'diabetes' => isArabic ? 'السكر' : 'diabetes',
+        'kidney' => isArabic ? 'الكلى' : 'kidney condition',
+        'liver' => isArabic ? 'الكبد' : 'liver condition',
+        'anemia' => isArabic ? 'الأنيميا' : 'anemia / low iron',
+        'heart' => isArabic ? 'القلب' : 'heart condition',
+        'asthma' => isArabic ? 'الربو' : 'asthma',
+        _ => key,
+      };
   String get noInjuries =>
       isArabic ? 'لا توجد إصابات مسجلة.' : 'No injuries recorded.';
   String injuryStatus(String status) => switch (status) {

@@ -105,6 +105,7 @@ class CoachHistorySegment extends StatelessWidget {
             const SizedBox(height: MayosSpacing.sm),
           ],
         _injuriesCard(context),
+        _healthConditionsLine(context),
         const SizedBox(height: MayosSpacing.sm),
         _recentSessionsCard(context),
         const SizedBox(height: MayosSpacing.sm),
@@ -381,6 +382,24 @@ class CoachHistorySegment extends StatelessWidget {
             Expanded(child: Text(text)),
           ],
         ),
+      ),
+    );
+  }
+
+  /// Conditions the Player agreed to save in chat (#1061).
+  Widget _healthConditionsLine(BuildContext context) {
+    final copy = coachCopyOf(context);
+    final List<String> conditions = data.summary.healthConditions;
+    if (conditions.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      key: const Key('coach_health_conditions'),
+      padding: const EdgeInsets.symmetric(
+        horizontal: MayosSpacing.sm,
+        vertical: MayosSpacing.xxs,
+      ),
+      child: Text(
+        '${copy.healthConditions}: ${conditions.map(copy.healthConditionName).join(', ')}',
+        style: MayosTypography.of(context).bodySecondary,
       ),
     );
   }

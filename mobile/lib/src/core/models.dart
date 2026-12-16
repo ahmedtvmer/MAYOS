@@ -1705,6 +1705,7 @@ class CoachPlayerSummary {
     this.schedule,
     this.pauses = const <CoachPlayerPause>[],
     this.injuries = const <InjuryRecord>[],
+    this.healthConditions = const <String>[],
   });
 
   factory CoachPlayerSummary.fromJson(Map<String, dynamic> json) =>
@@ -1735,7 +1736,13 @@ class CoachPlayerSummary {
             .map((dynamic i) =>
                 InjuryRecord.fromJson(i as Map<String, dynamic>))
             .toList(growable: false),
+        healthConditions: (json['health_conditions'] as List<dynamic>? ?? const [])
+            .whereType<String>()
+            .toList(growable: false),
       );
+
+  /// Conditions the Player agreed to save in chat (#1061).
+  final List<String> healthConditions;
 
   final String playerUsername;
   final String startedAt;

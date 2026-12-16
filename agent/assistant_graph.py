@@ -5161,6 +5161,29 @@ def _injury_followup_turn(
     return {"intent": "telemetry_intercept", "intent_metadata": metadata, "active_intents": []}
 
 
+def _health_condition_turn(
+    state: AssistantState, ledger: Any, store: Any, query: str
+) -> dict[str, Any] | None:
+    """A medical condition told in chat is answered in code (#1061)."""
+    from service import health_conditions
+
+    try:
+        reply = health_conditions.handle_turn(
+            store, ledger, query,
+            language=resolve_reply_language(query, state.get("display_language", "en")),
+            player_account_id=state.get("player_account_id"),
+        )
+    except Exception:  # noqa: BLE001 - a failed condition step must not fail the chat turn
+        logger.exception("Health condition turn failed; the turn goes on as usual")
+        return None
+    if reply is None:
+        return None
+    metadata: dict[str, Any] = {"response_content": reply["content"]}
+    if reply.get("reply_actions"):
+        metadata["reply_actions"] = reply["reply_actions"]
+    return {"intent": "telemetry_intercept", "intent_metadata": metadata, "active_intents": []}
+
+
 def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     if state.get("pipeline_error"):
         return {"intent": "telemetry_intercept", "intent_metadata": {"response_content": state["pipeline_error"]}}
@@ -5185,6 +5208,9 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         followup_turn = _injury_followup_turn(state, ledger, _store, query)
         if followup_turn is not None:
             return followup_turn
+        condition_turn = _health_condition_turn(state, ledger, _store, query)
+        if condition_turn is not None:
+            return condition_turn
 
     pending = None
     if ledger is not None:

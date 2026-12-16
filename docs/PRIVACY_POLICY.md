@@ -68,6 +68,14 @@ Your training record is stored privately for your account and includes:
   and any custom instructions or preferred name you wrote, and your **IANA time
   zone**. Your birthday stays in your Training ledger: the assistant sees only
   your age, and the birthday is never sent to analytics or error reports.
+- **Health conditions you choose to save in chat** (high blood pressure,
+  diabetes, a kidney or liver condition, anemia, a heart condition or asthma),
+  and a daily protein limit if your doctor gave you one. MAYOS asks before
+  saving each one; if you say no, nothing is kept. A saved condition is health
+  data: it is shown to the assistant and to your Coach so your training and
+  Nutrition plan take it into account, it is never sent to analytics or error
+  reports, and it is deleted with your account. A joint or spine condition you
+  mention is saved as an injury on that body area, like any other injury.
 - **Onboarding answers** you give while setting up.
 - Your **Nutrition setup and targets**: confirmed sex, Daily activity, Nutrition
   goal and pace, calorie, Macro, fiber and water targets, saved target versions
@@ -631,6 +639,8 @@ update this page and bump the version before the change takes effect.
   details still never appear.
   Physique photo ratings keep a short written note (last 5, deletable); the
   photo is still never kept.
+  Health conditions you tell the assistant about are saved only after you
+  agree, and shape your Nutrition plan.
 - **1.22 (2026-12-08)**: added the Notifications section: Android pushes go
   through Google's Firebase Cloud Messaging, with lock-screen-safe text, and
   kind nudges are limited to 3 a week.

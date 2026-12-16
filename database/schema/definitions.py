@@ -34,6 +34,7 @@ from database.ledger.assistant_feedback import ASSISTANT_FEEDBACK_DDL, PREFERRED
 from database.ledger.self_alerts import SELF_ALERTS_DDL
 from database.ledger.injury_followup import INJURY_FOLLOWUP_DDL
 from database.ledger.physique_notes import PHYSIQUE_NOTES_DDL
+from database.ledger.health_conditions import HEALTH_CONDITIONS_DDL
 from database.ledger.xp import XP_DDL
 from database.ledger.push import PUSH_INTENTS_DDL
 from database.migration_manager import DELOAD_CHOICES_DDL
@@ -485,6 +486,7 @@ class SchemaMixin:
                 *SELF_ALERTS_DDL,
                 *INJURY_FOLLOWUP_DDL,
                 *PHYSIQUE_NOTES_DDL,
+                *HEALTH_CONDITIONS_DDL,
             )
         ))
         ensure_revision_schema(

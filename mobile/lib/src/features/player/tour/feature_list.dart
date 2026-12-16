@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'health_conditions_chat',
+    titleEn: 'Tell the assistant about a health condition',
+    sentenceEn:
+        'Say "I have a herniated disc" and it asks a few questions to fit your program; say "I have diabetes" and it gives a safety tip and asks before saving it, so your plan and your Coach take it into account.',
+    titleAr: 'قول للمساعد على حالتك الصحية',
+    sentenceAr:
+        'قول «عندي ديسك» وهيسألك كام سؤال عشان برنامجك يناسبك؛ وقول «عندي سكر» وهيديك نصيحة أمان ويسألك قبل ما يحفظها، عشان خطتك ومدربك ياخدوها في الاعتبار.',
+    target: 'whats_new_edit_program_chat',
+    location: TourRouteLocation(chatPath),
+    release: 18,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'physique_notes',
     titleEn: 'Your physique check-ins compare',
     sentenceEn:

@@ -184,6 +184,12 @@ def _safety(ledger: Any) -> str:
             "- training paused on doctor's orders (" + paused.replace("_", " ") + "): "
             "do not suggest workouts; when cleared, the Player taps \"My doctor cleared me\""
         )
+    from service import health_conditions
+
+    try:
+        lines += health_conditions.safety_lines(ledger)
+    except Exception:  # noqa: BLE001 - the card still renders without them
+        pass
     if not lines:
         return "Safety: no active injuries, movement restrictions or exercise clearances saved."
     return "Safety:\n" + "\n".join(lines)

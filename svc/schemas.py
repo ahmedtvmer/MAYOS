@@ -1014,6 +1014,7 @@ class CoachPlayerSummaryOut(BaseModel):
     schedule: CoachPlayerScheduleOut | None = None
     pauses: list[CoachPlayerPauseOut] = []
     injuries: list[InjuryRecordOut] = []
+    health_conditions: list[str] = []
 
 
 class CoachPlayerExerciseOut(BaseModel):
