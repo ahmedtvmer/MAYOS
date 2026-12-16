@@ -30,7 +30,7 @@ dependencies = [
     "slowapi>=0.1.9",
     "sentry-sdk[fastapi]>=2.0.0,<3",
     "sqlite-vec>=0.1.9",
-    "tokenizers>=0.23.2",
+    "tokenizers>=0.23.2,<1.0",
     "uvicorn[standard]>=0.32.0",
 ]
 
