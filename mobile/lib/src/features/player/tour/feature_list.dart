@@ -98,7 +98,59 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     sentenceAr:
         'بعد كام يوم راحة، التنبيه بيفكرك بـ PR بتاعك مستنيك تكسره، ومرة في الأسبوع تذكير التمرين بيوريك الـ PR في تمرين من جلسة اليوم.',
     target: 'push_notifications',
-    location: TourRouteLocation(settingsPath),
+    location: TourRouteLocation(playerNotificationsPath),
+    release: 18,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'photo_matches_program',
+    titleEn: 'Photos match your own program',
+    sentenceEn:
+        'Send a photo of a machine or ask what an exercise or food is: the assistant checks your program first, asks when it is not sure, and adds a button that opens its profile.',
+    titleAr: 'الصور بتتطابق مع برنامجك',
+    sentenceAr:
+        'صوّر جهاز أو اسأل عن تمرين أو أكلة: المساعد بيدوّر في برنامجك الأول، ويسألك لو مش متأكد، ويحطلك زرار يفتح صفحتها.',
+    target: 'whats_new_edit_program_chat',
+    location: TourRouteLocation(chatPath),
+    release: 18,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'chat_choice_buttons',
+    titleEn: 'Tap to answer, change your reps in chat',
+    sentenceEn:
+        'When the assistant asks a question with set answers, tap a button instead of typing; ask "change my reps" to pick Low, Balanced or High reps and your program updates.',
+    titleAr: 'رد بضغطة، وغيّر عدّاتك من الشات',
+    sentenceAr:
+        'لما المساعد يسألك سؤال إجاباته محددة، دوس على زرار بدل ما تكتب؛ وقول «غيّر عدّاتي» واختار عدّات قليلة أو متوازن أو كتير وبرنامجك يتعدّل.',
+    target: 'whats_new_edit_program_chat',
+    location: TourRouteLocation(chatPath),
+    release: 18,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'update_banner',
+    titleEn: 'Know when an update is out',
+    sentenceEn:
+        'When a newer MAYOS is on Google Play, Home shows a small banner with an Update button; hide it with X until the next update.',
+    titleAr: 'اعرف لما يكون فيه تحديث',
+    sentenceAr:
+        'لما يكون فيه إصدار أحدث من MAYOS على Google Play، هيظهرلك شريط صغير في الرئيسية فيه زرار حدّث، وتقدر تخفيه بـ X لحد التحديث اللي بعده.',
+    target: 'home',
+    location: TourShellTabLocation(tabIndex: 0),
+    release: 18,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'notifications_one_place',
+    titleEn: 'Reminders live in Notifications',
+    sentenceEn:
+        'Settings → Notifications now holds your reminder settings, folded under one summary, with Notices, Program changes and Check-ins showing the newest 3 each.',
+    titleAr: 'التذكيرات بقت في الإشعارات',
+    sentenceAr:
+        'من الإعدادات ← الإشعارات هتلاقي إعدادات التذكيرات متجمعة تحت ملخص واحد، والإشعارات وتغييرات البرنامج وسجلات التواصل بيظهر أحدث 3 من كل واحدة.',
+    target: 'push_notifications',
+    location: TourRouteLocation(playerNotificationsPath),
     release: 18,
     audience: 'lifter',
   ),

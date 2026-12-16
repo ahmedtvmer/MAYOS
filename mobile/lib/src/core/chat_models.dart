@@ -146,7 +146,12 @@ class ChatCapabilities {
 /// The reply-action kinds the app knows how to render (#1013).
 /// Extensible by [kind] for downstream navigation actions such as #1014
 /// (`open_exercise`, `open_food`); unknown kinds are dropped safely.
-const Set<String> chatReplyActionKinds = <String>{'reply'};
+const Set<String> chatReplyActionKinds = <String>{
+  'reply',
+  // Profile buttons (#1014): open an exercise or food profile; send nothing.
+  'open_exercise',
+  'open_food',
+};
 
 /// One structured server-attached action rendered under an assistant reply
 /// (#1013). Only deterministic server code produces actions; the model never
@@ -173,6 +178,10 @@ class ChatReplyAction {
   final Map<String, dynamic> raw;
 
   String label({required bool arabic}) => arabic ? labelAr : labelEn;
+
+  /// The exercise or food a profile button opens (#1014).
+  String? get exerciseId => _nonEmpty(raw['exercise_id']);
+  String? get foodId => _nonEmpty(raw['food_id']);
 
   bool get isReply =>
       kind == 'reply' &&
@@ -213,6 +222,8 @@ class ChatReplyAction {
         (answer == null || answer.isEmpty || offerId == null || offerId.isEmpty)) {
       return null;
     }
+    if (kind == 'open_exercise' && _nonEmpty(value['exercise_id']) == null) return null;
+    if (kind == 'open_food' && _nonEmpty(value['food_id']) == null) return null;
     return ChatReplyAction(
       kind: kind,
       labelEn: labelEn,
@@ -457,4 +468,10 @@ List<Map<String, dynamic>> parseChatPhotoProposals(dynamic value) {
           chatPhotoProposalKinds.contains(item['kind']))
         item,
   ];
+}
+
+String? _nonEmpty(Object? value) {
+  if (value is! String) return null;
+  final String trimmed = value.trim();
+  return trimmed.isEmpty ? null : trimmed;
 }

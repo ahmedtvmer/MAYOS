@@ -28,7 +28,11 @@ import '../../../core/ui/mayos_text_field.dart';
 import '../../../core/ui/assistant_feedback.dart';
 import '../../../core/ui/first_strong_direction.dart';
 import '../../../core/workout_storage.dart';
+import 'package:go_router/go_router.dart';
+
 import '../../../providers.dart';
+import '../../../router.dart' show exerciseDetailPath;
+import '../nutrition/food_profile_screen.dart' show openFoodProfile;
 import '../assignment/program_request_dialog.dart';
 import '../auth/auth_controller.dart';
 import '../tour/tour_targets.dart';
@@ -1124,6 +1128,29 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               key: key,
               onPressed: onPressed,
               child: Text(label),
+            ));
+          }
+        // Profile buttons (#1014) open a profile and send nothing, so they
+        // keep working on older messages.
+        case 'open_exercise':
+          final String? exerciseId = action.exerciseId;
+          if (exerciseId != null) {
+            buttons.add(TextButton.icon(
+              key: Key('chat_open_exercise_${message.id}_$index'),
+              icon: const Icon(Icons.fitness_center, size: 18),
+              label: Text(label),
+              onPressed: () => context.push(
+                  '$exerciseDetailPath/${Uri.encodeComponent(exerciseId)}'),
+            ));
+          }
+        case 'open_food':
+          final String? foodId = action.foodId;
+          if (foodId != null) {
+            buttons.add(TextButton.icon(
+              key: Key('chat_open_food_${message.id}_$index'),
+              icon: const Icon(Icons.restaurant, size: 18),
+              label: Text(label),
+              onPressed: () => openFoodProfile(context, foodId: foodId),
             ));
           }
       }
