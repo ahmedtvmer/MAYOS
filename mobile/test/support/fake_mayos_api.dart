@@ -71,6 +71,7 @@ class FakeMayosApi {
 
   int appVersionPolicyRequests = 0;
   int appMinBuild = 0;
+  int appLatestBuild = 0;
   String appStoreUrl =
       'https://play.google.com/store/apps/details?id=com.mayos.app';
   bool appVersionPolicyFails = false;
@@ -823,6 +824,7 @@ class FakeMayosApi {
       }
       return FakeResponse(200, <String, dynamic>{
         'min_build': appMinBuild,
+        'latest_build': appLatestBuild,
         'store_url': appStoreUrl,
       });
     }

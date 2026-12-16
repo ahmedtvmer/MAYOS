@@ -100,9 +100,19 @@ class WorkoutCommitResult {
 
 /// Public Android release policy returned by GET /app/version-policy.
 class AppVersionPolicy {
-  const AppVersionPolicy._({required this.minBuild, required this.storeUrl});
+  const AppVersionPolicy._({
+    required this.minBuild,
+    required this.storeUrl,
+    this.latestBuild = 0,
+  });
 
-  static AppVersionPolicy? tryParse(Object? minBuild, Object? storeUrl) {
+  /// [latestBuild] is the newest build live on Play (#1020); a missing or bad
+  /// value means 0, which never shows the update banner.
+  static AppVersionPolicy? tryParse(
+    Object? minBuild,
+    Object? storeUrl, {
+    Object? latestBuild,
+  }) {
     if (minBuild is! int || minBuild < 0 || storeUrl is! String) {
       return null;
     }
@@ -113,11 +123,16 @@ class AppVersionPolicy {
         uri.host.isEmpty) {
       return null;
     }
-    return AppVersionPolicy._(minBuild: minBuild, storeUrl: storeUrl);
+    return AppVersionPolicy._(
+      minBuild: minBuild,
+      storeUrl: storeUrl,
+      latestBuild: latestBuild is int && latestBuild > 0 ? latestBuild : 0,
+    );
   }
 
   final int minBuild;
   final String storeUrl;
+  final int latestBuild;
 }
 
 /// What `POST /auth/google` answered for one ID token (#113/#174).
@@ -738,7 +753,11 @@ class ApiClient {
 
   static AppVersionPolicy _parseAppVersionPolicy(dynamic body) {
     final AppVersionPolicy? policy = body is Map
-        ? AppVersionPolicy.tryParse(body['min_build'], body['store_url'])
+        ? AppVersionPolicy.tryParse(
+            body['min_build'],
+            body['store_url'],
+            latestBuild: body['latest_build'],
+          )
         : null;
     if (policy == null) {
       throw const ApiException('The service returned invalid app policy data.');

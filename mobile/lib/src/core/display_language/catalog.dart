@@ -362,6 +362,10 @@ class MayosCopy {
       : 'Update MAYOS to continue. Your saved workouts will stay on this phone and sync automatically after the update.';
   String get updateRequiredButton =>
       isArabic ? 'التحديث من Google Play' : 'Update on Google Play';
+  String get updateAvailableBanner =>
+      isArabic ? 'فيه تحديث جديد لـ MAYOS' : 'New MAYOS update available';
+  String get updateAvailableButton => isArabic ? 'حدّث' : 'Update';
+  String get updateAvailableHide => isArabic ? 'إخفاء' : 'Hide';
   String get updateStoreUnavailable =>
       isArabic ? 'تعذّر فتح Google Play.' : 'Could not open Google Play.';
   String get offlineChatSaved => isArabic

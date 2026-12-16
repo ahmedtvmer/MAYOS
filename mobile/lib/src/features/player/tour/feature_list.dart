@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 17;
+const int currentFeatureRelease = 18;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -63,6 +63,19 @@ List<String> validateFeatureEntries(
 }
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
+  FeatureEntry(
+    id: 'update_banner',
+    titleEn: 'Know when an update is out',
+    sentenceEn:
+        'When a newer MAYOS is on Google Play, Home shows a small banner with an Update button; hide it with X until the next update.',
+    titleAr: 'اعرف لما يكون فيه تحديث',
+    sentenceAr:
+        'لما يكون فيه إصدار أحدث من MAYOS على Google Play، هيظهرلك شريط صغير في الرئيسية فيه زرار حدّث، وتقدر تخفيه بـ X لحد التحديث اللي بعده.',
+    target: 'home',
+    location: TourShellTabLocation(tabIndex: 0),
+    release: 18,
+    audience: 'lifter',
+  ),
   FeatureEntry(
     id: 'notification_language',
     titleEn: 'Notifications in Egyptian Arabic',

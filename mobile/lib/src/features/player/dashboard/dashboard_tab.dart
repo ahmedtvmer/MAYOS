@@ -30,6 +30,7 @@ import '../workout/workout_share_card.dart';
 import '../workout/active_workout_prompt.dart';
 import 'home_planning.dart';
 import 'needs_attention_card.dart';
+import '../../shared/app_update_banner.dart';
 import '../../shared/install_prompt.dart';
 import '../../settings/push_settings_card.dart';
 import '../exercise/exercise_detail_screen.dart';
@@ -646,6 +647,8 @@ class _HomeBody extends StatelessWidget {
             _InlineNotice(message: copy.failureMessage(data.partialError!)),
             const SizedBox(height: MayosSpacing.sm),
           ],
+          // A newer Play build is out (#1020); empty on web and when current.
+          const AppUpdateBanner(),
           // Self-coach slip alerts at the top of Home (#741); empty while a
           // Coach is assigned.
           const NeedsAttentionCard(),

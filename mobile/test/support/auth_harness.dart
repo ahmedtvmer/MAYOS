@@ -10,6 +10,7 @@ import 'package:mayos_mobile/src/core/saved_player_reads.dart';
 import 'package:mayos_mobile/src/core/secure_store.dart';
 import 'package:mayos_mobile/src/core/display_language/store.dart';
 import 'package:mayos_mobile/src/core/token_store.dart';
+import 'package:mayos_mobile/src/core/app_update_required.dart';
 import 'package:mayos_mobile/src/providers.dart';
 
 import 'fake_analytics_client.dart';
@@ -36,6 +37,7 @@ ProviderContainer authContainerFor(
       displayLanguageStoreProvider
           .overrideWithValue(InMemoryDisplayLanguageStore()),
       chatCacheStoreProvider.overrideWithValue(InMemoryChatCacheStore()),
+      updateBannerStoreProvider.overrideWithValue(InMemoryUpdateBannerStore()),
       savedPlayerDataStoreProvider.overrideWith((ref) {
         final SavedPlayerDataStore store = SavedPlayerDataStore(
           browser: savedPlayerDataBrowser ?? createBrowserKeyValueStore(),
