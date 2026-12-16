@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'photo_matches_program',
+    titleEn: 'Photos match your own program',
+    sentenceEn:
+        'Send a photo of a machine or ask what an exercise or food is: the assistant checks your program first, asks when it is not sure, and adds a button that opens its profile.',
+    titleAr: 'الصور بتتطابق مع برنامجك',
+    sentenceAr:
+        'صوّر جهاز أو اسأل عن تمرين أو أكلة: المساعد بيدوّر في برنامجك الأول، ويسألك لو مش متأكد، ويحطلك زرار يفتح صفحتها.',
+    target: 'whats_new_edit_program_chat',
+    location: TourRouteLocation(chatPath),
+    release: 18,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'chat_choice_buttons',
     titleEn: 'Tap to answer, change your reps in chat',
     sentenceEn:

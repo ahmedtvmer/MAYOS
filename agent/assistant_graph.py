@@ -106,7 +106,7 @@ from agent.player_tools import (
 )
 from agent.context_router import RoutedContext, is_add_food_to_plan_question, route_player_context
 from agent.photo_proposals import build_photo_proposal_tools, just_saved_food_reply
-from agent import reps_preference_chat
+from agent import identify_item, reps_preference_chat
 from agent.ask_choice import build_ask_choice_tool, choice_reply_actions
 from agent.reply_actions import (
     OFFER_DECISION_RE,
@@ -5315,6 +5315,19 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
                 "program_updated": movement_restriction_intent.get("program_updated", False),
                 "movement_restrictions_updated": movement_restriction_intent.get("movement_restrictions_updated", False),
             }}
+        # Identification follow-ups (#1064): Yes/No and "it's in my program" in code.
+        latest_actions_for_id = _latest_assistant_actions(state.get("messages", []))
+        id_language = _button_reply_language(
+            query, _latest_assistant_text(state.get("messages", [])), state
+        )
+        id_reply = identify_item.yes_no_reply(query, latest_actions_for_id, id_language) or (
+            identify_item.correction_reply(query, latest_actions_for_id, ledger, id_language)
+        )
+        if id_reply is not None:
+            id_meta: dict[str, Any] = {"response_content": id_reply["response_content"]}
+            if id_reply.get("reply_actions"):
+                id_meta["reply_actions"] = id_reply["reply_actions"]
+            return {"intent": "telemetry_intercept", "intent_metadata": id_meta}
         # Reps preference in chat (#1045): code asks with buttons, code saves.
         reps_reply = reps_preference_chat.turn(
             query,
@@ -9848,6 +9861,7 @@ def _invoke_player_tool_loop(
     *,
     photo_proposals: list[dict[str, Any]] | None = None,
     model_choices: list[dict[str, Any]] | None = None,
+    identified: list[dict[str, Any]] | None = None,
 ) -> Any:
     """Invokes the same bounded read-tool loop for non-streaming graph callers."""
     ledger, _store = _graph_context(config)
@@ -9864,8 +9878,11 @@ def _invoke_player_tool_loop(
     choice_tools, choice_definitions = build_ask_choice_tool(
         model_choices if model_choices is not None else []
     )
-    tools = [*tools, *proposal_tools, *choice_tools]
-    definitions = {**definitions, **proposal_definitions, **choice_definitions}
+    id_tools, id_definitions = _identify_tools(
+        state, ledger, _store, identified if identified is not None else []
+    )
+    tools = [*tools, *proposal_tools, *choice_tools, *id_tools]
+    definitions = {**definitions, **proposal_definitions, **choice_definitions, **id_definitions}
     bound_model = llm.bind_tools(tools)
     context = RoutedContext(list(payload))
     if (state.get("intent") or "coaching_qa") == "coaching_qa":
@@ -9891,6 +9908,17 @@ def _invoke_player_tool_loop(
         return _invoke_without_reasoning_leak(llm, messages), _web_search_turn_context(messages)
     finally:
         _record_context_retrieval(context, model_fetched_more)
+
+
+def _identify_tools(
+    state: AssistantState, ledger: Any, store: Any, identified: list[dict[str, Any]]
+) -> tuple[list[Any], dict[str, Any]]:
+    """``identify_item`` on photo turns and "what is this" questions (#1064, #1014)."""
+    messages = state.get("messages") or []
+    query = _get_message_text(messages[-1]) if messages else ""
+    if ledger is None or not (_photo_turn(state) or identify_item.asks_what_it_is(query)):
+        return [], {}
+    return identify_item.build_identify_tool(ledger, store, identified)
 
 
 def _split_preread_tool_calls(
@@ -9984,8 +10012,10 @@ def generation_node(state: AssistantState, config: dict[str, Any] | None = None)
         payload = build_prompt_payload(state, config)
         proposals: list[dict[str, Any]] = []
         model_choices: list[dict[str, Any]] = []
+        identified: list[dict[str, Any]] = []
         response, web_context = _invoke_player_tool_loop(
-            state, config, payload, photo_proposals=proposals, model_choices=model_choices
+            state, config, payload, photo_proposals=proposals, model_choices=model_choices,
+            identified=identified,
         )
         content = finalize_coach_output(response.content)
         if off_topic.is_marker(content):
@@ -10026,6 +10056,9 @@ def generation_node(state: AssistantState, config: dict[str, Any] | None = None)
         }
         if proposals:
             result["photo_proposals"] = proposals
+        if not reply_actions:
+            # An identified machine or food: Yes/No and profile buttons (#1064, #1014).
+            reply_actions = identify_item.identification_actions(identified)
         if not reply_actions:
             # A closed question the model asked shows its options as buttons (#1045).
             reply_actions = choice_reply_actions(model_choices)
@@ -10448,6 +10481,7 @@ def stream_assistant_turn(
     pending_area_clarification = False
     photo_proposals: list[dict[str, Any]] = []
     model_choices: list[dict[str, Any]] = []
+    identified: list[dict[str, Any]] = []
     try:
         if ledger is not None:
             from service import injuries as injuries_service
@@ -10513,8 +10547,9 @@ def stream_assistant_turn(
                 include_photo_only=_photo_turn(state),
             )
             choice_tools, choice_definitions = build_ask_choice_tool(model_choices)
-            tools = [*tools, *proposal_tools, *choice_tools]
-            definitions = {**definitions, **proposal_definitions, **choice_definitions}
+            id_tools, id_definitions = _identify_tools(state, ledger, store, identified)
+            tools = [*tools, *proposal_tools, *choice_tools, *id_tools]
+            definitions = {**definitions, **proposal_definitions, **choice_definitions, **id_definitions}
             bound_model = llm.bind_tools(tools)
             routed_context = RoutedContext(list(payload))
             if intent == "coaching_qa":
@@ -10676,6 +10711,9 @@ def stream_assistant_turn(
             if normalized_wording != content:
                 content = normalized_wording
                 visible[:] = [content]
+    if result is None and not reply_actions:
+        # An identified machine or food: Yes/No and profile buttons (#1064, #1014).
+        reply_actions = identify_item.identification_actions(identified)
     if result is None and not reply_actions:
         # A closed question the model asked shows its options as buttons (#1045).
         reply_actions = choice_reply_actions(model_choices)
