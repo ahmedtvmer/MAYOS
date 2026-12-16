@@ -98,6 +98,8 @@ const Set<String> _templates = <String>{
   '/profile/body-composition/{id}',
   '/profile/schedule',
   '/profile/schedule/pauses',
+  '/profile/injury-followup/status',
+  '/profile/injury-followup/resume',
   '/dashboard/training-status',
   '/dashboard/volume',
   '/dashboard/exercises',

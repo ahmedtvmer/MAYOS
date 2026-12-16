@@ -101,6 +101,18 @@ class LedgerScheduleMixin:
         cursor.execute("SELECT * FROM training_pauses WHERE id = ?", (pause_id,))
         return self._training_pause_from_row(cursor.fetchone())
 
+    def end_training_pause(self, pause_id: str, last_day: str) -> None:
+        """Ends a pause after ``last_day``; a pause that would end before it starts is removed."""
+        self.conn.execute(
+            "DELETE FROM training_pauses WHERE id = ? AND starts_on > ?",
+            (str(pause_id), str(last_day)),
+        )
+        self.conn.execute(
+            "UPDATE training_pauses SET ends_on = ? WHERE id = ? AND ends_on > ?",
+            (str(last_day), str(pause_id), str(last_day)),
+        )
+        self.conn.commit()
+
     def list_training_pauses(self, ledger_id: str) -> list[dict[str, Any]]:
         cursor = self.conn.cursor()
         cursor.execute(

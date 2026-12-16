@@ -441,6 +441,14 @@ FakeMayosApi _playerFake() {
 
 /// Player mode carries the header Settings icon; Coach mode reaches Settings
 /// from the mode sheet (#119).
+/// Scrolls the Profile form to [finder] before tapping: the form grew with
+/// the intake choices (#1037), so lower fields start below the test screen.
+Future<void> _tapScrolled(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pump(const Duration(milliseconds: 100));
+  await tester.tap(finder);
+}
+
 Future<void> _openSettings(WidgetTester tester) async {
   if (find.byIcon(Icons.settings_outlined).evaluate().isNotEmpty) {
     await tester.tap(find.byIcon(Icons.settings_outlined));
@@ -5885,11 +5893,11 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('Low'), findsOneWidget);
 
-    await tester.tap(find.text('Low'));
+    await _tapScrolled(tester, find.text('Low'));
     await _pumpUntilFound(tester, find.text('High'));
     await tester.tap(find.text('High').last);
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.text('Save profile'));
+    await _tapScrolled(tester, find.text('Save profile'));
     await _pumpUntilFound(tester, find.text('This rebuilds your program'));
     await tester.tap(find.byKey(const Key('profile_rebuild_confirm_button')));
     await _pumpUntilFound(tester, find.text('High'));
@@ -5908,15 +5916,15 @@ void main() {
     await _pumpUntilFound(tester, find.text('Equipment access'));
 
     expect(find.text('Home gym'), findsOneWidget);
-    await tester.tap(find.text('Save profile'));
+    await _tapScrolled(tester, find.text('Save profile'));
     await _pumpUntilFound(tester, find.text('Profile saved.'));
     expect(fake.profileUpdateBodies.last, isNot(contains('equipment_access')));
 
-    await tester.tap(find.byKey(const Key('equipment_access_dropdown')));
+    await _tapScrolled(tester, find.byKey(const Key('equipment_access_dropdown')));
     await _pumpUntilFound(tester, find.text('Bodyweight only'));
     await tester.tap(find.text('Bodyweight only').last);
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.text('Save profile'));
+    await _tapScrolled(tester, find.text('Save profile'));
     await _pumpUntilFound(tester, find.text('This rebuilds your program'));
     await tester.tap(find.byKey(const Key('profile_rebuild_confirm_button')));
     await _pumpUntilFound(tester, find.text('Program rebuilt.'));

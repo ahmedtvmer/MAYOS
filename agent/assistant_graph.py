@@ -4153,6 +4153,28 @@ def _goal_change_question_response(goal: str) -> dict[str, Any]:
     return _response(_goal_change_confirmation_reply(goal))
 
 
+#: The goal choices in chat replies (#1037), English then Arabic.
+_CHAT_GOAL_LABELS = {
+    "lose_fat": ("Lose fat", "خسارة دهون"),
+    "build_muscle": ("Build muscle", "بناء عضل"),
+    "stay_fit": ("Stay fit and healthy", "لياقة وصحة"),
+}
+
+
+def _goal_choice_question(language: str) -> dict[str, Any]:
+    """The goal is one of three choices; a phrase that names none gets them (#1037)."""
+    if language == "en":
+        return _response(
+            "Your goal is one of three: Lose fat (cardio and a calorie deficit), Build muscle "
+            "(a small surplus) or Stay fit and healthy (maintenance). Which one? "
+            'For example: "my goal is build muscle".'
+        )
+    return _response(
+        "هدفك واحد من 3: خسارة دهون (كارديو وعجز سعرات)، بناء عضل (زيادة بسيطة في السعرات) "
+        "أو لياقة وصحة (سعرات ثابتة). تختار أنهي؟ مثلًا: «هدفي هو بناء عضل»."
+    )
+
+
 def _save_chat_goal_reply(
     goal_change: tuple[str, str],
     query: str,
@@ -4162,11 +4184,24 @@ def _save_chat_goal_reply(
     *,
     language: str | None = None,
 ) -> dict[str, Any]:
-    suggestions = _write_chat_goal(goal_change, ledger, store, state)
-    resolved_language = language or _tool_reply_language({"messages": [HumanMessage(content=query)]})
+    language = language or _tool_reply_language({"messages": [HumanMessage(content=query)]})
+    field, goal = goal_change
+    choice = None
+    if field == "current_goal":
+        from service.intake import goal_choice_from_text
+
+        choice = goal_choice_from_text(goal)
+        if choice is None:
+            return _goal_choice_question(language)
+    suggestions = _write_chat_goal(goal_change, ledger, store, state, choice=choice)
+    if choice is not None:
+        label = _CHAT_GOAL_LABELS[choice][0 if language == "en" else 1]
+        updated = f"I set your goal to {label}." if language == "en" else f"خليت هدفك {label}."
+    else:
+        updated = "I updated your goal." if language == "en" else "حدّثت هدفك."
     if not suggestions:
-        return _response("I updated your goal." if resolved_language == "en" else "حدّثت هدفك.")
-    return _offer_goal_weak_points(suggestions, ledger, resolved_language)
+        return _response(updated)
+    return _offer_goal_weak_points(suggestions, ledger, language)
 
 
 def _pending_goal_change_confirmation(
@@ -4326,13 +4361,14 @@ def _goal_weak_point_confirmation(
 
 
 def _write_chat_goal(
-    goal_change: tuple[str, str], ledger: Any, store: Any, state: AssistantState
+    goal_change: tuple[str, str], ledger: Any, store: Any, state: AssistantState,
+    *, choice: str | None = None,
 ) -> list[str]:
     field, goal = goal_change
     from service.profile import update_profile
 
     updated = update_profile(
-        store, ledger.ledger_id, {field: goal}, state.get("player_account_id"), ledger
+        store, ledger.ledger_id, {field: choice or goal}, state.get("player_account_id"), ledger
     )
     profile = updated.get("profile") or ledger.get_player_profile() or {}
     saved_muscles = {point["muscle"] for point in profile.get("weak_points") or []}
@@ -5095,6 +5131,35 @@ def _without_sentence(reply: str, start: int, end: int) -> str:
     return re.sub(r"\n{3,}", "\n\n", kept).rstrip(" :،,")
 
 
+def _injury_followup_turn(
+    state: AssistantState, ledger: Any, store: Any, query: str
+) -> dict[str, Any] | None:
+    """The sign-up injury follow-up answers its own buttons and words first (#1038)."""
+    from service import injury_followup
+
+    try:
+        reply = injury_followup.handle_turn(
+            store,
+            ledger,
+            query,
+            player_account_id=state.get("player_account_id"),
+            language=state.get("display_language"),
+        )
+    except Exception:  # noqa: BLE001 - a failed follow-up step must not fail the chat turn
+        logger.exception("Injury follow-up turn failed; the turn goes on as usual")
+        return None
+    if reply is None:
+        return None
+    metadata: dict[str, Any] = {
+        "response_content": reply["content"],
+        "program_updated": bool(reply.get("program_updated")),
+        "movement_restrictions_updated": bool(reply.get("movement_restrictions_updated")),
+    }
+    if reply.get("reply_actions"):
+        metadata["reply_actions"] = reply["reply_actions"]
+    return {"intent": "telemetry_intercept", "intent_metadata": metadata, "active_intents": []}
+
+
 def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     if state.get("pipeline_error"):
         return {"intent": "telemetry_intercept", "intent_metadata": {"response_content": state["pipeline_error"]}}
@@ -5115,6 +5180,11 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
     routing_context = _SwapRoutingContext(
         _store, active_program, allow_catalog_swap_exemption
     )
+    if ledger is not None:
+        followup_turn = _injury_followup_turn(state, ledger, _store, query)
+        if followup_turn is not None:
+            return followup_turn
+
     pending = None
     if ledger is not None:
         from service import injuries as injuries_service

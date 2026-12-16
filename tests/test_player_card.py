@@ -264,3 +264,28 @@ def test_prompt_without_a_ledger_has_no_card():
     payload = assistant_graph.build_prompt_payload({"messages": [HumanMessage(content="hi")]})
 
     assert CARD_HEADER not in payload[0].content
+
+
+def test_intake_choices_read_as_words_on_the_card(fresh_store):
+    # #1037: the card shows the chosen goal, experience and minutes in words,
+    # never wire values, and drops the long-term goal the intake no longer asks.
+    ledger = fresh_store.ledger
+    ledger.upsert_player_profile({
+        "age": 30, "gender": "male", "training_age_years": 1.0, "training_experience": "under_2",
+        "current_goal": "lose_fat", "long_term_goal": "progressive overload",
+        "equipment_access": "Commercial gym", "weekly_frequency": 3, "session_minutes": 45,
+        "stress_level": "high", "sleep_hours": "under_6",
+    })
+
+    who = build_player_card(ledger, fresh_store, today=TODAY).who
+
+    # Staging 12-15: the model asked for experience again; the card carries
+    # every sign-up answer and says never to ask for them.
+    assert "stress high" in who and "sleep a night under 6 hours" in who
+    assert "never ask for any of them again" in who
+
+    assert "current goal lose fat (cardio, calorie deficit)" in who
+    assert "training experience under 2 years" in who
+    assert "minutes per session (warm-up and cardio included) 45" in who
+    assert "lose_fat" not in who and "under_2" not in who
+    assert "long-term goal" not in who and "training age (years)" not in who

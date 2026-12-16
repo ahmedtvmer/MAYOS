@@ -161,6 +161,7 @@ async def confirm_intake(
                 ledger=ledger,
                 client=analytics_service.client_context(request),
                 movement_restrictions=body.movement_restrictions,
+                language=body.language,
             )
         except intake_service.IntakeDisclosureRequired as exc:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from None

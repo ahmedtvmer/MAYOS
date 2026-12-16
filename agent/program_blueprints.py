@@ -25,10 +25,12 @@ from agent.program_rationale import (
     DAY_ORDER_PPL_X_CHEST_BACK_ARMS, DAY_ORDER_PPL_X_UL_SPACES_LEG_DAYS,
     DAY_ORDER_UPPER_LOWER_ALTERNATING,
 )
-from typing import Literal
+from collections.abc import Mapping
+from typing import Any, Literal
 
 from database.exercise_library.vocabulary import PRIMARY_ACTIONS, PRIMARY_MUSCLES
 from utils.equipment_access import BODYWEIGHT_ONLY, HOME_GYM
+from core.intake_choices import goal_direction, has_recovery_choice, is_poor_recovery_choice
 
 Archetype = Literal["heavy_compound", "medium_compound", "isolation"]
 ExperienceLevel = Literal["beginner", "intermediate", "advanced"]
@@ -720,6 +722,19 @@ SLOT_FALLBACKS: dict[str, dict[str | None, tuple[str, ...]]] = {
     "quad_iso": {BODYWEIGHT_ONLY: ("quad_lunge", "quad_compound")},
 }
 
+#: Same-muscle slots tried when a Movement restriction empties a slot, so the
+#: muscle keeps its work (#1038): a blocked squat becomes a leg extension, a
+#: blocked leg curl a hinge. Only slots not already on the day are used, and a
+#: substitute the restrictions also block is skipped.
+RESTRICTED_SLOT_SUBSTITUTES: dict[str, tuple[str, ...]] = {
+    "quad_compound": ("quad_iso",),
+    "quad_lunge": ("quad_iso",),
+    "quad_iso": ("quad_compound",),
+    "ham_curl": ("ham_hinge",),
+    "ham_hinge": ("ham_curl",),
+}
+
+
 def resolve_sets_family(day_family: str, explicit: str | None = None) -> str:
     """Resolves the working-set profile for a session (explicit value wins)."""
     return explicit or SETS_FAMILY_BY_DAY_FAMILY.get(day_family, "standard")
@@ -1376,19 +1391,20 @@ _COACH_PATTERN_EVENTS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 _COACH_PATTERN_THREE_DAY_SLOTS: tuple[tuple[str, ...], ...] = (
+    # 18 sets a day, and every day has push, pull and lower (Thomas,
+    # 2026-12-15). Rows on days 2 and 3 carry the traps (no shrug); the RDL
+    # counts for glutes, so day 3's glute isolation became a chest fly.
     (
         "incline_press", "vertical_pull", "shoulder_press", "biceps_preacher",
         "triceps_pushdown", "quad_compound", "ham_curl", "adductors", "calf",
     ),
-    # Keep the added third-day pull and row without exceeding 18 sets/day:
-    # trade the earlier row exposure for a shrug, preserving two trap days.
     (
-        "flat_press", "shrug", "side_delts", "biceps_alt",
+        "flat_press", "horizontal_row", "side_delts", "biceps_alt",
         "triceps_overhead", "forearm_reverse", "glute_thrust", "calf", "abs",
     ),
     (
-        "vertical_pull", "horizontal_row", "rear_delts",
-        "forearm_wrist", "quad_iso", "ham_hinge", "glute_iso", "adductors", "abs",
+        "vertical_pull", "horizontal_row", "rear_delts", "chest_fly",
+        "forearm_wrist", "quad_iso", "ham_hinge", "adductors", "abs",
     ),
 )
 
@@ -1700,7 +1716,11 @@ def build_split_days(split_type: str, frequency: int, gender: str = "male") -> l
     pool = _pool_for(split_type, gender)
     if not pool:
         return None
-    return list(pool[:frequency])
+    days = list(pool[:frequency])
+    if frequency == 1 and "abs" not in days[0].slots:
+        # The one weekly day carries core too (Thomas, 2026-12-15).
+        days[0] = replace(days[0], slots=(*days[0].slots, "abs"))
+    return days
 
 
 DEFAULT_SPLIT_BY_FREQUENCY: dict[str, dict[int, str]] = {
@@ -1842,7 +1862,15 @@ FAT_LOSS_CARDIO_BODYWEIGHT_NOTE = {
 def classify_goal(
     current_goal: str | None, long_term_goal: str | None = None
 ) -> Literal["lose", "gain"] | None:
-    """Classify a player's stated goal as lose, gain or neither."""
+    """Classify a player's stated goal as lose, gain or neither.
+
+    A goal chosen in the intake (#1037) decides alone: the long-term goal is
+    legacy text and never overrides it. Older free-text goals keep the keyword
+    path.
+    """
+    direction = goal_direction(current_goal)
+    if direction is not None:
+        return None if direction == "maintain" else direction
     for goal in (current_goal, long_term_goal):
         if not goal:
             continue
@@ -1859,6 +1887,8 @@ def classify_goal(
 
 def is_fat_loss_goal(current_goal: str | None, long_term_goal: str | None = None) -> bool:
     """True when the player's stated goal is fat loss (checks both goal fields)."""
+    if goal_direction(current_goal) is not None:
+        return goal_direction(current_goal) == "lose"
     return classify_goal(current_goal) == "lose" or classify_goal(long_term_goal) == "lose"
 
 
@@ -1884,6 +1914,13 @@ POOR_RECOVERY_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         r"\b(?:4|5|6|four|five|six)\s*(?:-|to)?\s*hours\b",
     )
 )
+
+
+def is_poor_recovery_profile(profile: Mapping[str, Any]) -> bool:
+    """Poor recovery from the stress and sleep choices, else the legacy text (#1037)."""
+    if has_recovery_choice(dict(profile)):
+        return is_poor_recovery_choice(profile.get("stress_level"), profile.get("sleep_hours"))
+    return is_poor_recovery(profile.get("stress_and_sleep"))
 
 
 def is_poor_recovery(stress_and_sleep: str | None) -> bool:

@@ -3093,8 +3093,17 @@ class ApiClient {
     double? weightKg,
     double? targetWeightKg,
     bool updateTargetWeight = false,
+    String? birthday,
+    String? sessionMinutes,
+    List<SkippedExercise>? skippedExercises,
   }) async {
     final Map<String, dynamic> body = <String, dynamic>{
+      if (skippedExercises != null)
+        'skipped_exercises': <Map<String, String>>[
+          for (final SkippedExercise item in skippedExercises) item.toJson(),
+        ],
+      if (birthday != null) 'birthday': birthday,
+      if (sessionMinutes != null) 'session_minutes': sessionMinutes,
       if (weakPoints != null) 'weak_points': weakPoints,
       if (movementRestrictions != null) 'movement_restrictions': movementRestrictions,
       if (weeklyFrequency != null) 'weekly_frequency': weeklyFrequency,
@@ -3269,6 +3278,26 @@ class ApiClient {
     );
   }
 
+  /// Whether training is paused on doctor's orders (#1038).
+  Future<TrainingPauseStatus> injuryFollowupStatus() async {
+    final response =
+        await _send(() => _dio.get<dynamic>('/profile/injury-followup/status'));
+    return _parseBody(response.data, TrainingPauseStatus.fromJson,
+        'The service returned invalid training status data.');
+  }
+
+  /// "My doctor cleared me": ends the pause; chat then asks which movements hurt (#1038).
+  Future<TrainingPauseStatus> resumeTrainingFromDoctorPause({String? language}) async {
+    final response = await _send(() => _dio.post<dynamic>(
+          '/profile/injury-followup/resume',
+          queryParameters: <String, dynamic>{
+            if (language == 'en' || language == 'ar') 'language': language,
+          },
+        ));
+    return _parseBody(response.data, TrainingPauseStatus.fromJson,
+        'The service returned invalid training status data.');
+  }
+
   /// The structured, resumable intake contract (`GET /onboarding/intake`, #50).
   Future<OnboardingIntake> onboardingIntake({
     String invalidDataMessage =
@@ -3302,10 +3331,16 @@ class ApiClient {
 
   /// Writes the confirmed profile and creates the first program once
   /// (`POST /onboarding/intake/confirm`, #50).
-  Future<IntakeConfirmation> confirmIntake({List<String> movementRestrictions = const <String>[]}) async {
+  Future<IntakeConfirmation> confirmIntake({
+    List<String> movementRestrictions = const <String>[],
+    String? language,
+  }) async {
     final response = await _send(() => _dio.post<dynamic>(
       '/onboarding/intake/confirm',
-      data: <String, dynamic>{'movement_restrictions': movementRestrictions},
+      data: <String, dynamic>{
+        'movement_restrictions': movementRestrictions,
+        if (language == 'en' || language == 'ar') 'language': language,
+      },
     ));
     return _parseBody(response.data, IntakeConfirmation.fromJson,
         'The service returned invalid onboarding confirmation data.');

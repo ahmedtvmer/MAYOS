@@ -28,6 +28,7 @@ import '../../../core/ui/mayos_progress.dart';
 import '../../../providers.dart';
 import '../../../router.dart';
 import 'coach_code_form.dart';
+import 'intake_picture.dart';
 import 'onboarding_widgets.dart';
 
 /// The focused, full-screen MAYOS onboarding flow (#51).
@@ -330,10 +331,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
 
   Object? _startingValue(IntakeField field) {
     final num? start = switch (field.name) {
-      'age' => 30,
       'height_cm' => 175,
       'weight_kg' => 75,
-      'training_age_years' => 2,
       'weekly_frequency' => 4,
       _ => null,
     };
@@ -517,6 +516,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
     try {
       final IntakeConfirmation confirmation = await _api.confirmIntake(
         movementRestrictions: _movementRestrictions.toList(),
+        language: ref.read(displayLanguageProvider),
       );
       _endProgramWait('ready');
       if (!mounted) {
@@ -526,6 +526,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
         programMessage: confirmation.programMessage?.resolve(
           ref.read(displayLanguageProvider),
         ),
+        openChat: confirmation.injuryFollowup,
       );
     } on ApiException catch (error) {
       if (!mounted) {
@@ -575,7 +576,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
         ),
       );
 
-  void _finishToHome({String? programMessage}) {
+  void _finishToHome({String? programMessage, bool openChat = false}) {
     final bool showRestAlertPrompt =
         ref.read(restAlertPermissionAccessProvider).isSupported;
     if (!showRestAlertPrompt &&
@@ -588,7 +589,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
     ref.read(authControllerProvider.notifier).markOnboarded();
     if (mounted) {
       context.go(
-        showRestAlertPrompt ? restAlertPermissionPath : homePath,
+        showRestAlertPrompt
+            ? (openChat ? '$restAlertPermissionPath?next=chat' : restAlertPermissionPath)
+            : (openChat ? chatPath : homePath),
         extra: showRestAlertPrompt ? programMessage : null,
       );
     }
@@ -775,8 +778,16 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
 
   Widget _stepContent(IntakeField field, String displayLanguage) {
     final Object? value = _valueFor(field);
+    final IntakeField? gender = _fieldByName('gender');
+    final bool female = gender != null && _valueFor(gender) == 'female';
     return OnboardingStepBody(
       children: <Widget>[
+        IntakePicture(
+          fieldName: field.name,
+          female: female,
+          height: MediaQuery.sizeOf(context).height < 700 ? 80 : 100,
+        ),
+        const SizedBox(height: MayosSpacing.sm),
         OnboardingQuestion(
           question: OnboardingCopy(displayLanguage)
               .question(field.name, serverLabel: field.label),
@@ -836,14 +847,37 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
         ]),
       ]);
     }
+    if (field.type == 'date') {
+      return BirthdayField(
+        copy: OnboardingCopy(displayLanguage),
+        value: value is String ? value : null,
+        onChanged: (String date) => setState(() => _draft[field.name] = date),
+      );
+    }
+    if (field.type == 'exercises') {
+      return SkippedExercisesSelector(
+        copy: OnboardingCopy(displayLanguage),
+        common: _intake?.commonSkippedExercises ?? const <SkippedExercise>[],
+        value: SkippedExercise.listFrom(value),
+        onChanged: (List<SkippedExercise> picked) => setState(() =>
+            _draft[field.name] = <Map<String, String>>[
+              for (final SkippedExercise item in picked) item.toJson(),
+            ]),
+        onSearch: () => pickSkippedExercise(context, SkippedExercise.listFrom(value)),
+      );
+    }
+    if (field.type == 'multi') {
+      return InjuryAreasSelector(
+        copy: OnboardingCopy(displayLanguage),
+        field: field,
+        value: value is List
+            ? value.map((dynamic item) => '$item').toList(growable: false)
+            : null,
+        onChanged: (List<String> areas) =>
+            setState(() => _draft[field.name] = areas),
+      );
+    }
     switch (field.name) {
-      case 'proportions':
-        return ProportionSelector(
-          field: field,
-          selected: value is String ? value : null,
-          onSelected: (String selected) =>
-              setState(() => _draft[field.name] = selected),
-        );
       case 'weekly_frequency':
         return FrequencySelector(
           fieldName: field.name,
@@ -956,11 +990,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
           title: displayCopyOf(context).aboutYou,
           fields: _reviewFields(const <String>[
             'gender',
-            'proportions',
-            'age',
+            'birthday',
             'height_cm',
             'weight_kg',
-            'training_age_years',
+            'target_weight_kg',
+            'training_experience',
           ]),
           onEdit: (IntakeField field) => _editField(field.name),
         ),
@@ -968,10 +1002,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
           title: displayCopyOf(context).training,
           fields: _reviewFields(const <String>[
             'current_goal',
-            'long_term_goal',
             'weekly_frequency',
+            'session_minutes',
             'equipment_access',
-            'rep_preference',
             'weak_points',
           ]),
           onEdit: (IntakeField field) => _editField(field.name),
@@ -979,8 +1012,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
         ReviewSection(
           title: displayCopyOf(context).healthAndRecovery,
           fields: _reviewFields(const <String>[
-            'injuries_or_limitations',
-            'stress_and_sleep',
+            'injury_areas',
+            'stress_level',
+            'sleep_hours',
+            'skipped_exercises',
           ]),
           onEdit: (IntakeField field) => _editField(field.name),
         ),

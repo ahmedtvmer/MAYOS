@@ -78,6 +78,7 @@ flutter:
 
   assets:
     - assets/images/
+    - assets/intake/
 
   fonts:
     # MAYOS fonts (OFL). See mobile/DESIGN.md for provenance and how

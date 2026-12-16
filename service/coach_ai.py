@@ -47,6 +47,7 @@ from agent.progression_engine import set_e1rm
 from core.display_language import DisplayLanguage
 from core.effort import min_rir_label, rir_label
 from core.injuries import injury_body_parts, normalize_body_area
+from core.intake_choices import GOAL_LABELS
 from core.reply_language import (
     CHAT_GLOSSARY_RULE,
     language_label,
@@ -778,7 +779,8 @@ def _training_profile_facts(ledger: Any) -> dict[str, Any]:
         experience_level_for_training_age(float(training_age)) if training_age is not None else None
     )
     return {
-        "current_goal": profile.get("current_goal"),
+        # Goal choices (#1037) are stored as codes; the Coach reads the label.
+        "current_goal": GOAL_LABELS.get(profile.get("current_goal"), profile.get("current_goal")),
         "experience_level": experience_level,
         "equipment_access": profile.get("equipment_access"),
     }

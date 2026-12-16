@@ -207,9 +207,10 @@ def _onboarding_step() -> PropertyType:
     """
 
     def is_step(value: Any) -> bool:
-        from service.intake import INTAKE_FIELDS
+        from service.intake import INTAKE_FIELDS, LEGACY_FIELDS
 
-        steps = {field.name for field in INTAKE_FIELDS} | {"disclosure", "review"}
+        # Older app builds still report the questions #1037 removed.
+        steps = {field.name for field in (*INTAKE_FIELDS, *LEGACY_FIELDS)} | {"disclosure", "review"}
         return isinstance(value, str) and value in steps
 
     return PropertyType(is_step, "an onboarding step identifier")

@@ -620,49 +620,52 @@ class _OnboardingSurface {
 
 const Map<String, Object> _throughGender = <String, Object>{'gender': 'female'};
 
-const Map<String, Object> _throughProportions = <String, Object>{
+const Map<String, Object> _throughBirthday = <String, Object>{
   'gender': 'female',
-  'proportions': 'long_legs',
+  'birthday': '1996-05-14',
 };
 
-const Map<String, Object> _throughTrainingAge = <String, Object>{
-  'gender': 'female',
-  'proportions': 'long_legs',
-  'age': 29,
+const Map<String, Object> _throughWeight = <String, Object>{
+  ..._throughBirthday,
   'height_cm': 168.0,
   'weight_kg': 64.5,
-  'training_age_years': 3.0,
 };
 
-const Map<String, Object> _throughLongTerm = <String, Object>{
-  ..._throughTrainingAge,
-  'current_goal': 'build glutes and legs',
-  'long_term_goal': 'stronger and more muscular',
+const Map<String, Object> _throughGoal = <String, Object>{
+  ..._throughWeight,
+  'current_goal': 'build_muscle',
+  'training_experience': '2_to_5',
+};
+
+const Map<String, Object> _throughEquipment = <String, Object>{
+  ..._throughGoal,
+  'weekly_frequency': 4,
+  'session_minutes': '60',
+  'equipment_access': 'Commercial gym',
 };
 
 const Map<String, Object> _allRequired = <String, Object>{
-  ..._throughLongTerm,
-  'weekly_frequency': 4,
-  'equipment_access': 'Commercial gym',
-  'injuries_or_limitations': 'None',
-  'stress_and_sleep': 'moderate stress, 7 hours sleep',
+  ..._throughEquipment,
+  'injury_areas': <String>['none'],
+  'stress_level': 'moderate',
+  'sleep_hours': '6_to_7',
 };
 
 const List<_OnboardingSurface> _onboardingSurfaces = <_OnboardingSurface>[
   _OnboardingSurface(name: 'disclosure', acknowledged: false),
   _OnboardingSurface(name: 'gender', acknowledged: true),
   _OnboardingSurface(
-    name: 'proportions',
+      name: 'birthday', acknowledged: true, answers: _throughGender),
+  _OnboardingSurface(
+    name: 'goal',
     acknowledged: true,
-    answers: _throughGender,
-    select: 'proportions_option_balanced',
+    answers: _throughWeight,
+    select: 'current_goal_option_lose_fat',
   ),
   _OnboardingSurface(
-      name: 'age', acknowledged: true, answers: _throughProportions),
+      name: 'weekly-frequency', acknowledged: true, answers: _throughGoal),
   _OnboardingSurface(
-      name: 'weekly-frequency', acknowledged: true, answers: _throughLongTerm),
-  _OnboardingSurface(
-      name: 'text-goal', acknowledged: true, answers: _throughTrainingAge),
+      name: 'injuries', acknowledged: true, answers: _throughEquipment),
   _OnboardingSurface(name: 'review', acknowledged: true, answers: _allRequired),
 ];
 
@@ -1214,13 +1217,13 @@ void main() {
     _OnboardingSurface(name: 'disclosure', acknowledged: false),
     _OnboardingSurface(name: 'specialization', acknowledged: true),
     _OnboardingSurface(
-      name: 'proportions',
+      name: 'goal',
       acknowledged: true,
-      answers: _throughGender,
-      select: 'proportions_option_balanced',
+      answers: _throughWeight,
+      select: 'current_goal_option_lose_fat',
     ),
     _OnboardingSurface(
-        name: 'numeric', acknowledged: true, answers: _throughProportions),
+        name: 'numeric', acknowledged: true, answers: _throughBirthday),
     _OnboardingSurface(
         name: 'review', acknowledged: true, answers: _allRequired),
   ];

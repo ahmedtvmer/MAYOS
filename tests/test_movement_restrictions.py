@@ -456,3 +456,35 @@ def test_chat_restriction_offer_expires_after_thirty_minutes(fresh_store, monkey
 
     monkeypatch.setattr(chat_ledger, "datetime", ExpiredClock)
     assert ledger.get_pending_movement_restriction_offer() is None
+
+
+QUAD_SLOTS = {"quad_compound", "quad_lunge", "quad_iso"}
+HAMSTRING_SLOTS = {"ham_curl", "ham_hinge"}
+
+
+@pytest.mark.parametrize("minutes", [None, 30])
+def test_restricted_lower_day_keeps_quad_and_hamstring_work(fresh_store, minutes):
+    """Staging, 2026-12-15: with knee and hip keep-outs the 5-day Lower day lost
+    its squat, leg curl and adduction and had no quad exercise left (#1038)."""
+    from agent.program_generator import ProgramGenerationRequest, generate_program_draft_pipeline
+
+    restrictions = ["Knee flexion", "Hip adduction", "Deep hip flexion"]
+    profile = {**_profile(restrictions), "weekly_frequency": 5, "session_minutes": minutes}
+    program = generate_program_draft_pipeline(
+        ProgramGenerationRequest(user_split_override="ppl_x_ul", frequency_override=5),
+        ledger=fresh_store.ledger,
+        profile=profile,
+    )[0]
+    for day in program.days:
+        if day.day_name not in {"Lower", "Legs"}:
+            continue
+        slots = {exercise.slot_key for exercise in day.exercises}
+        assert slots & QUAD_SLOTS, (day.day_name, slots)
+        assert slots & HAMSTRING_SLOTS, (day.day_name, slots)
+        # A substitute is dosed as its own slot, like the same exercise on the other day.
+        quad_sets = {exercise.target_sets for exercise in day.exercises if exercise.slot_key == "quad_iso"}
+        assert not quad_sets or min(quad_sets) >= 2, (day.day_name, quad_sets)
+        for exercise in day.exercises:
+            assert not is_movement_restricted(
+                _curation_for(fresh_store, exercise.exercise_id), exercise.slot_key, restrictions
+            ), exercise

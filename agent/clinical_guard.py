@@ -118,6 +118,9 @@ _ARABIC_ABNORMAL_STATE_PATTERN = re.compile(
     r"|(?<![\u0621-\u064a])(?:فيه|في|فيها|عندي)?\s*حاجه\s+(?:غلط|مش\s+مظبوطه?|مش\s+طبيعيه?)"
     r"|(?:مش|مو|ما)\s+(?:قادر|قادره|عارف|عارفه)\s+(?:احرك|اتحرك|افرد|اثني|ارفع|انزل|اقف|امشي|ادور|اقعد)"
     r"|(?:لا|لم)\s+(?:استطيع|اقدر|اقدرش)\s+(?:تحريك|ثني|فرد|رفع|الحركه|التحرك|المشي)"
+    # Fused Egyptian negation: «مقدرش أثني ركبتي» (#1036).
+    r"|(?<![\u0621-\u064a])(?:مقدرش|ماقدرش|مبقدرش|مبقدرتش|مقدرتش)\s+"
+    r"(?:احرك|اتحرك|افرد|اثني|ارفع|انزل|اقف|امشي|ادور|اقعد)"
     r"|(?:بيضايقني|بتضايقني|مضايقني|مضايقاني|يزعجني|تزعجني|بيتعبني\s+من\s+ساعه)"
 )
 _ARABIC_BODY_TOKEN_PATTERN = re.compile(
@@ -343,12 +346,27 @@ def _has_franco_clinical_candidate(tokens) -> bool:
         return True
 
 
+# Franco «2at3 fel rebat» (a tear in the ligament): the tear word counts only
+# next to a ligament, cartilage or tendon word (#1036).
+_FRANCO_TEAR_STRUCTURE_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9])(?:2at3|2ata3|qat3|at3)\s+(?:(?:f|fe|fi)\s+)?"
+    r"(?:fel|fl|bel|bl|el|f|b)?\s*(?:el)?"
+    r"(?:rebat|rbat|rebaat|rabat|rbaat|ghodrof|ghodroof|8odrof|8odroof|ghodroof|watar|wtar|"
+    r"saleeby|salibi|saleby|menisc\w*)(?![A-Za-z0-9])",
+    re.IGNORECASE,
+)
+
+
 def is_franco_clinical(text: str) -> bool:
-    return _has_franco_clinical_candidate(_eligible_franco_clinical_tokens(text))
+    return bool(_FRANCO_TEAR_STRUCTURE_PATTERN.search(text)) or _has_franco_clinical_candidate(
+        _eligible_franco_clinical_tokens(text)
+    )
 
 
 def is_franco_clinical_franco_message(text: str) -> bool:
-    return _has_franco_clinical_candidate(_franco_message_tokens(text))
+    return bool(_FRANCO_TEAR_STRUCTURE_PATTERN.search(text)) or _has_franco_clinical_candidate(
+        _franco_message_tokens(text)
+    )
 
 RE_BENIGN_FATIGUE = re.compile(
     r"\b(fatigue|fatigued|tired|exhaustion|exhausted|sluggish|lethargic|drained|wiped|"
@@ -401,9 +419,21 @@ CLINICAL_ANCHOR_VECTORS: list[list[float]] = [
 ]
 
 
+# A tear named with a bare «قطع»: only next to a ligament, cartilage or tendon,
+# because قطع is everyday gym wording too («قطع الكارديو», «قطعة فراخ») (#1036).
+_ARABIC_TEAR_STRUCTURES = r"(?:رباط|اربطه|غضروف|غضاريف|وتر|اوتار|صليبي|منسكس|منيسكس|هلالي)"
+_ARABIC_TEAR_STRUCTURE_PATTERN = re.compile(
+    rf"(?<![{_ARABIC_LETTERS}])[وف]?(?:قطع|قطعه)\s+(?:(?:في|ف|فى)\s+)?"
+    rf"{_ARABIC_CLITIC_PREFIX}{_ARABIC_TEAR_STRUCTURES}"
+    rf"|(?<![{_ARABIC_LETTERS}]){_ARABIC_CLITIC_PREFIX}{_ARABIC_TEAR_STRUCTURES}"
+    rf"[{_ARABIC_LETTERS}]*\s+(?:[{_ARABIC_LETTERS}]+\s+)?مقطوع"
+)
+
+
 def _arabic_lexical_hit(normalized: str) -> bool:
     return bool(
         _ARABIC_UNKNOWN_BODY_SENSATION_PATTERN.search(normalized)
+        or _ARABIC_TEAR_STRUCTURE_PATTERN.search(normalized)
         or _ARABIC_STEM_PATTERN.search(normalized)
         or _arabic_body_abnormal_hit(normalized)
     )

@@ -31,6 +31,7 @@ import 'package:mayos_mobile/src/features/settings/push_settings_card.dart';
 import 'package:mayos_mobile/src/core/local_reminders.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:mayos_mobile/src/features/player/dashboard/needs_attention_card.dart';
+import 'package:mayos_mobile/src/features/player/dashboard/training_paused_card.dart';
 import 'package:mayos_mobile/src/features/player/tour/tour_targets.dart';
 import 'package:mayos_mobile/src/features/player/workout/active_workout_controller.dart';
 import 'package:mayos_mobile/src/router.dart';
@@ -2496,6 +2497,31 @@ void main() {
       expect(find.byKey(const ValueKey<String>('needs_attention.stall')), findsOneWidget);
     });
   }
+
+  for (final (String language, String title, String button) in <(String, String, String)>[
+    ('en', 'Training paused', 'My doctor cleared me'),
+    ('ar', 'التمرين متوقف', 'الدكتور سمحلي'),
+  ]) {
+    testWidgets('Training paused card resumes and opens chat ($language) (#1038)', (tester) async {
+      final FakeMayosApi fake = _signedInFake()..trainingPaused = true;
+      await _pumpHome(tester, fake, languageCode: language);
+      await _pumpUntilFound(tester, find.byKey(TrainingPausedCard.cardKey));
+      expect(find.text(title), findsOneWidget);
+      expect(find.text(button), findsOneWidget);
+      await tester.ensureVisible(find.byKey(TrainingPausedCard.clearedButtonKey));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.byKey(TrainingPausedCard.clearedButtonKey));
+      await _pumpUntilFound(tester, find.byKey(const Key('chat_composer')));
+      expect(fake.trainingResumes, 1);
+    });
+  }
+
+  testWidgets('No Training paused card while training is on (#1038)', (tester) async {
+    final FakeMayosApi fake = _signedInFake();
+    await _pumpHome(tester, fake);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byKey(TrainingPausedCard.cardKey), findsNothing);
+  });
 
   testWidgets('Needs attention speaks Arabic and hides with nothing to show (#741)', (tester) async {
     final FakeMayosApi fake = _signedInFake()

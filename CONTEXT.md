@@ -316,7 +316,7 @@ Turning a program a Coach brings, as a spreadsheet (XLSX or CSV) or as plain tex
 _Avoid_: Program migration, program upload
 
 **Training profile**:
-The editable facts a player can update after onboarding: current goal, Equipment access, injuries or limitations, latest weight, and optional Target weight. Weight history records each local-day weight entry; the profile continues to show the latest value. Body proportions remain onboarding-only.
+The editable facts a player can update after onboarding: current goal (one of Lose fat, Build muscle, Stay fit and healthy), birthday, minutes per session, Equipment access, injuries or limitations, latest weight, and optional Target weight. Weight history records each local-day weight entry; the profile continues to show the latest value. Age is computed from the birthday; an older account without one keeps the age it entered. Body proportions are no longer asked (ADR 129); older answers stay as context.
 _Arabic_: الملف التدريبي
 
 **Injury**:
@@ -335,8 +335,16 @@ _Arabic_: سجل الوزن
 An optional bodyweight goal, in kg, saved in the Training profile and used as a reference for Player progress context and active Coach alerts.
 _Arabic_: الوزن المستهدف
 
+**Minutes per session**:
+The whole gym visit a Player chose at intake, warm-up and cardio included: 30, 45, 60, or 75 or more. Fat-loss cardio and the day's exercises fit inside it (ADR 129).
+_Arabic_: مدة الحصة
+
+**Exercises to skip**:
+Exercises a Player asked never to get, chosen at intake or in the Training profile. Generation never picks them; the slot takes the next allowed exercise and the Program rationale says so. A preference, separate from Movement restrictions (#1039).
+_Arabic_: تمارين تتجنبها
+
 **Body proportions**:
-A player's self-reported comparison of leg and torso length, recorded as coaching context.
+A player's self-reported comparison of leg and torso length, recorded as coaching context. No longer asked at intake (ADR 129).
 
 **Program provenance**:
 The origin of a training program, such as automatic generation or coach authorship. It does not change when the right to edit that program changes.

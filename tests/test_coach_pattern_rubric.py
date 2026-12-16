@@ -222,7 +222,7 @@ def _remove_rebalanced_coach_slots(snapshot, days):
     if days == 3:
         removed_by_day = {
             "Full Body #2": {"horizontal_row", "shrug"},
-            "Full Body #3": {"chest_fly", "shrug"},
+            "Full Body #3": {"chest_fly", "shrug", "glute_iso"},
         }
     elif split_type == "PPL × UL":
         removed_by_day = {
@@ -938,6 +938,9 @@ def test_generated_programs_pass_the_coach_pattern_rubric(
     for muscle, slots in MUSCLE_GROUPS.items():
         if equipment == "Bodyweight only" and muscle == "shoulders":
             slots = {"shoulder_press"}
+        if days == 3 and muscle == "glutes":
+            # The 3-day week's RDL is its second glute exposure (Thomas, 2026-12-15).
+            slots = slots | {"ham_hinge"}
         exercises_by_day = [
             [exercise for exercise in day.exercises if exercise.slot_key in slots]
             for day in program.days
@@ -987,6 +990,9 @@ def test_generated_programs_pass_the_coach_pattern_rubric(
             }
         ):
             # Separate row days meet the traps dose; shrug is an optional third exposure.
+            continue
+        if staple_slot == "glute_iso" and days == 3:
+            # The 3-day week's RDL is its second glute exposure (Thomas, 2026-12-15).
             continue
         if equipment == "Bodyweight only" and staple_slot in BODYWEIGHT_STAPLE_EXCEPTIONS:
             continue
@@ -1096,5 +1102,7 @@ def test_coach_pattern_rubric_accepts_missing_adductors_and_ham_curl_when_restri
     for muscle, slots in MUSCLE_GROUPS.items():
         if muscle in {"hamstrings", "adductors"}:
             continue
+        if muscle == "glutes":
+            slots = slots | {"ham_hinge"}  # the RDL counts for glutes (Thomas, 2026-12-15)
         count = sum(ex.working_sets for ex in exercises if ex.slot_key in slots)
         assert 4 <= count <= 6, f"{muscle}: {count} sets"

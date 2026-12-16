@@ -24,6 +24,12 @@ from agent.player_tools import (
     _read_profile,
     _read_workout_history,
 )
+from core.intake_choices import (
+    EXPERIENCE_LABELS,
+    GOAL_BUILD_MUSCLE,
+    GOAL_LOSE_FAT,
+    GOAL_STAY_FIT,
+)
 from service.food_log import NUTRIENT_KEYS
 from service.food_log_context import nutrient_totals
 from service.nutrition_assistant_meals import plan_food_limits_card_line
@@ -49,12 +55,27 @@ MAX_MEMORY_ITEMS = 50
 _WHO_FIELDS = (
     ("age", "age"),
     ("gender", "sex"),
+    ("training_experience", "training experience"),
     ("training_age_years", "training age (years)"),
     ("current_goal", "current goal"),
     ("long_term_goal", "long-term goal"),
     ("equipment_access", "equipment"),
     ("weekly_frequency", "training days per week"),
+    ("session_minutes", "minutes per session (warm-up and cardio included)"),
+    ("stress_level", "stress"),
+    ("sleep_hours", "sleep a night"),
 )
+#: Readable words for the intake choices (#1037); the card never shows wire values.
+_CHOICE_WORDS = {
+    "training_experience": EXPERIENCE_LABELS,
+    "stress_level": {"low": "low", "moderate": "moderate", "high": "high"},
+    "sleep_hours": {"under_6": "under 6 hours", "6_to_7": "6 to 7 hours", "8_plus": "8 hours or more"},
+    "current_goal": {
+        GOAL_LOSE_FAT: "lose fat (cardio, calorie deficit)",
+        GOAL_BUILD_MUSCLE: "build muscle (calorie surplus)",
+        GOAL_STAY_FIT: "stay fit and healthy (maintenance)",
+    },
+}
 _FREE_TEXT_FIELDS = {"current_goal", "long_term_goal", "equipment_access"}
 
 
@@ -96,7 +117,7 @@ def _safe_block(name: str, builder: Callable[[], Any], fallback: Any) -> Any:
 
 
 def _who(ledger: Any) -> str:
-    profile = _read_profile(ledger, ProfileArgs(sections=["Body", "Goals", "Training setup"]))
+    profile = _read_profile(ledger, ProfileArgs(sections=["Body", "Goals", "Training setup", "Recovery"]))
     fields = profile.get("profile") or {}
     parts = []
     name = valid_preferred_name((ledger.get_assistant_memory() or {}).get("preferred_name"))
@@ -106,12 +127,26 @@ def _who(ledger: Any) -> str:
         value = fields.get(key)
         if not _is_set(value):
             continue
+        if key == "training_age_years" and _is_set(fields.get("training_experience")):
+            continue
+        if key == "long_term_goal" and str(fields.get("current_goal")) in _CHOICE_WORDS["current_goal"]:
+            # The intake no longer asks it; a chosen goal is the whole goal.
+            continue
+        if isinstance(value, str) and value in _CHOICE_WORDS.get(key, {}):
+            parts.append(f"{label} {_CHOICE_WORDS[key][value]}")
+            continue
+        if key == "session_minutes" and isinstance(value, int) and value >= 75:
+            parts.append(f"{label} 75 or more")
+            continue
         if isinstance(value, float) and value.is_integer():
             value = int(value)
         parts.append(f"{label} {quote(value) if key in _FREE_TEXT_FIELDS else value}")
     if not parts:
         return "Who: no profile details saved yet."
-    return "Who: " + "; ".join(parts) + "."
+    # The sign-up answers are settled: the Player changes them in Training
+    # profile, so the model never interviews them again (#1037, staging 12-15).
+    return ("Who: " + "; ".join(parts) + ". These are the Player's sign-up answers: never ask"
+            " for any of them again; if the Player wants to change one, point to Training profile.")
 
 
 def _clearance_text(clearance: dict[str, Any]) -> str:
@@ -141,6 +176,14 @@ def _safety(ledger: Any) -> str:
         lines.append(line)
     if restrictions:
         lines.append("- movement restrictions: " + ", ".join(restrictions))
+    from service import injury_followup
+
+    paused = injury_followup.paused_area(ledger)
+    if paused is not None:
+        lines.append(
+            "- training paused on doctor's orders (" + paused.replace("_", " ") + "): "
+            "do not suggest workouts; when cleared, the Player taps \"My doctor cleared me\""
+        )
     if not lines:
         return "Safety: no active injuries, movement restrictions or exercise clearances saved."
     return "Safety:\n" + "\n".join(lines)

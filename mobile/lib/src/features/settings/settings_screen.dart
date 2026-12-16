@@ -25,6 +25,7 @@ import '../../router.dart';
 import 'account_security_section.dart';
 import 'credits_dialog.dart';
 import 'logout_confirmation.dart';
+import '../player/dashboard/training_paused_card.dart';
 import 'push_settings_card.dart';
 import '../player/tour/tour_targets.dart';
 
@@ -297,6 +298,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             const SizedBox(height: MayosSpacing.xl),
           ],
           const TourTarget(id: 'push_notifications', child: PushSettingsCard()),
+          // Training paused on doctor's orders (#1038); nothing while training is on.
+          const TrainingPausedCard(settingsRow: true),
           MayosSectionHeader(title: ui.account),
           MayosCard(
             padding: const EdgeInsets.symmetric(

@@ -21,9 +21,16 @@ import '../../../router.dart';
 /// One short, account-scoped explanation before Home asks for rest-alert
 /// permissions (#409). The active-workout prompt remains the fallback.
 class RestAlertPermissionScreen extends ConsumerStatefulWidget {
-  const RestAlertPermissionScreen({super.key, this.programMessage});
+  const RestAlertPermissionScreen({
+    super.key,
+    this.programMessage,
+    this.openChat = false,
+  });
 
   final String? programMessage;
+
+  /// Chat holds the first injury follow-up question, so it opens next (#1038).
+  final bool openChat;
 
   @override
   ConsumerState<RestAlertPermissionScreen> createState() =>
@@ -95,7 +102,7 @@ class _RestAlertPermissionScreenState
   void _goHome() {
     if (!mounted || _leavingHome) return;
     _leavingHome = true;
-    context.go(homePath);
+    context.go(widget.openChat ? chatPath : homePath);
     final String? message = widget.programMessage;
     if (message != null && message.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {

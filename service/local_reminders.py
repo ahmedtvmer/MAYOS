@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 from service import daily_reminders
 from service.attendance import is_expected_day
 from service import kind_push
+from service import push_gender
 from service.nudges import session_names
 from service.push_messages import ROUTES
 from service.schedule import timezone_for_versions
@@ -62,7 +63,11 @@ def reminder_plan(db: Any, account: dict[str, Any], now: datetime, days: int = P
         # keeps scheduling only workout reminders. The app re-syncs after each
         # glass or tick, which drops today's water at target and taken doses.
         facts = daily_reminders.ledger_facts(ledger, account, today, DAILY_PLAN_DAYS)
-        daily = [{**reminder, "at": reminder["at"].isoformat(), "sleep_at": reminder["sleep_at"].isoformat()}
+        # Arabic wording for women (#1059); English and men are unchanged.
+        female = push_gender.is_female(ledger)
+        daily = [push_gender.for_player(
+                     {**reminder, "at": reminder["at"].isoformat(), "sleep_at": reminder["sleep_at"].isoformat()},
+                     female)
                  for reminder in
                  daily_reminders.plan(facts, prefs, zone, language, today, now, DAILY_PLAN_DAYS,
                                       group=build is not None and build >= GROUPED_FROM_BUILD)]
@@ -95,8 +100,8 @@ def reminder_plan(db: Any, account: dict[str, Any], now: datetime, days: int = P
                 continue
             title, body = kind_push.workout_reminder(language, voice, day=day, session_name=session,
                                                      streak=streak)
-            reminders.append({
+            reminders.append(push_gender.for_player({
                 "date": day.isoformat(), "at": fire_at.isoformat(), "template": voice,
                 "title": title, "body": body, "url": ROUTES["workout_reminder"],
-            })
+            }, female))
     return {"timezone": timezone, "reminders": reminders, "daily": daily}
