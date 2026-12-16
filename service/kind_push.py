@@ -299,4 +299,6 @@ def all_copy() -> list[str]:
     for pair in EVENT_TITLES.values():
         for title, body in pair:
             texts += [title, body]
-    return texts
+    # The female Arabic wording (#1059) is checked too.
+    from service.push_gender import feminine
+    return texts + [feminine(text) for text in texts if feminine(text) != text]
