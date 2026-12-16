@@ -2470,6 +2470,17 @@ class PlayerFactOut(BaseModel):
     updated_at: str
 
 
+class PhysiqueNoteOut(BaseModel):
+    """A text note from a physique photo rating (#1025); the photo is never kept."""
+    id: str
+    created_at: str
+    body_parts: str
+    good: str
+    next_focus: str
+    rating: str | None = None
+    body_fat_range: str | None = None
+
+
 class PlayerToneIn(BaseModel):
     """How the Player wants the assistant to talk (#899); None leaves that part to chat."""
 

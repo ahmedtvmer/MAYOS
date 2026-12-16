@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'physique_notes',
+    titleEn: 'Your physique check-ins compare',
+    sentenceEn:
+        'When you send a physique photo, the assistant keeps a short written note of its rating, so the next photo is compared with your last ones; see or delete the notes in What I know about you.',
+    titleAr: 'صور جسمك بتتقارن ببعض',
+    sentenceAr:
+        'لما تبعت صورة لجسمك، المساعد بيحتفظ بملاحظة مكتوبة صغيرة عن تقييمه، عشان الصورة الجاية تتقارن باللي قبلها؛ وتقدر تشوف الملاحظات أو تمسحها في ما أعرفه عنك.',
+    target: 'player_facts',
+    location: TourRouteLocation(settingsPath),
+    release: 18,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'pr_challenge_push',
     titleEn: 'Your PRs in your reminders',
     sentenceEn:

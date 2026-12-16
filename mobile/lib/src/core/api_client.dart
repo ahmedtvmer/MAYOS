@@ -4044,6 +4044,27 @@ class ApiClient {
     );
   }
 
+  /// Text notes from the last 5 physique photo ratings, newest first (#1025).
+  Future<List<Map<String, dynamic>>> physiqueNotes() async {
+    final response = await _send(() => _dio.get<dynamic>('/chat/physique-notes'));
+    final dynamic body = response.data;
+    if (body is! List<dynamic> ||
+        body.any((dynamic row) => row is! Map<String, dynamic>)) {
+      const String message = 'The service returned invalid physique note data.';
+      throw ApiException(
+        message,
+        failureMessage: _invalidServiceDataFailure(message),
+      );
+    }
+    return body.cast<Map<String, dynamic>>();
+  }
+
+  Future<void> deletePhysiqueNote(String noteId) async {
+    await _send(
+      () => _dio.delete<dynamic>('/chat/physique-notes/${Uri.encodeComponent(noteId)}'),
+    );
+  }
+
   /// How the assistant talks to the Player: `dialect` and `register`, each null until learned (#899).
   Future<Map<String, dynamic>> playerTone() async {
     final response = await _send(() => _dio.get<dynamic>('/chat/tone'));

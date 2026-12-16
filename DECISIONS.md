@@ -1376,6 +1376,8 @@ This document records the architectural, algorithmic, and heuristic decisions im
 
 ---
 
+* **Amendment (#1025, Thomas, 2026-12-16)**: a physique or progress photo the assistant rates leaves a short text note through the `save_physique_note` tool (body parts, what looked good, the next focus, the rough rating, and a body-fat range only when the Player asked). The photo is still never stored. Only the newest 5 notes are kept (table `physique_notes`, ledger v77). On a later photo turn they join the prompt so the rating compares honestly with their dates. The Player sees and deletes them under "What I know about you"; they go with the ledger on account deletion and never reach analytics or Sentry. Privacy Policy 1.24.
+
 ### ADR 126: The assistant can search the web, in code, with enforced sources
 
 * **Status**: Accepted for #976 (2026-12-04). The provider choice and its monthly cost need Thomas's approval before the tool is enabled in production.

@@ -365,6 +365,13 @@ can be health data. This is how they are handled:
   shows what it read on a card. You can edit it, save it, or say no. Saved
   values go to your Food log, your workout or your body composition tests like
   values you enter yourself.
+- **Physique photo notes.** When the assistant rates a physique or progress
+  photo, it keeps a short written note of what it said: the body parts, what
+  looked good, the next focus, its rough rating, and a body-fat range only if
+  you asked for one. The photo itself is never kept. Only your last 5 notes are
+  kept, so the next rating can compare with them. You can see and delete them
+  under "What I know about you"; they are never in analytics or error reports,
+  and deleting your account deletes them.
 
 **Free text you type can contain identifying information, and it may be sent to
 the model exactly as you wrote it when you use a model-supported feature.** Chat
@@ -622,6 +629,8 @@ update this page and bump the version before the change takes effect.
 - **1.24 (2026-12-16)**: Notifications may show a lift PR you set (weight and
   reps) to challenge you to beat it; body weight, body composition and health
   details still never appear.
+  Physique photo ratings keep a short written note (last 5, deletable); the
+  photo is still never kept.
 - **1.22 (2026-12-08)**: added the Notifications section: Android pushes go
   through Google's Firebase Cloud Messaging, with lock-screen-safe text, and
   kind nudges are limited to 3 a week.
