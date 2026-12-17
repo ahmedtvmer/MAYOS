@@ -400,6 +400,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         child: SingleChildScrollView(child: _disclosureCard(dialogContext)),
       ),
     );
+    // If the Player backed out of the dialog without agreeing, leave chat
+    // rather than stranding them on a locked composer with no dialog visible.
+    if (mounted && !_disclosureAccepted && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
   }
 
   Future<void> _loadHistory() async {
