@@ -105,7 +105,31 @@ def test_yes_and_no_on_an_identification_are_answered_in_code():
     yes = ident.yes_no_reply(f"yes {offer_id}", actions, "en")
     assert yes["reply_actions"][0]["exercise_id"] == "pecdeck"
     no = ident.yes_no_reply(f"no {offer_id}", actions, "ar")
-    assert [a["exercise_id"] for a in no["reply_actions"]] == ["crossover"]
+    # After No: the other candidates as buttons to tap, plus their profile buttons.
+    assert [a["answer"] for a in no["reply_actions"] if a["kind"] == "reply"] == ["It's the Cable crossover"]
+    assert [a["exercise_id"] for a in no["reply_actions"] if a["kind"] == "open_exercise"] == ["crossover"]
+
+
+def test_no_with_nothing_else_asks_for_the_name_or_a_closer_photo():
+    found = [{"kind": "exercise", "candidates": ["Pec deck"], "program": [PROGRAM[1]], "library": []}]
+    actions = ident.identification_actions(found)
+    reply = ident.yes_no_reply(f"no {actions[0]['offer_id']}", actions, "ar")
+    assert reply["reply_actions"] == [] and "صوّره" in reply["response_content"]
+
+
+def test_different_equipment_is_not_the_same_machine():
+    """Staging 2026-12-17: a cable chest press matched the plate-loaded one."""
+    program = [{"exercise_id": "576", "name": "Chest Press (Plate-Loaded)", "day": "Upper 2"}]
+    assert ident.match_exercises(["Cable chest press"], program, _Store())["program"] == []
+    assert ident._similar("Pec deck", "Pec Deck (Machine)")
+
+
+def test_yes_no_only_when_the_reply_leads_with_the_program_exercise():
+    found = [{"kind": "exercise", "candidates": ["Pec deck"], "program": [PROGRAM[1]], "library": []}]
+    leading = ident.identification_actions(found, "Looks like the Pec Deck from your Push day.")
+    assert [a.get("answer", "").split(" ")[0] for a in leading[:2]] == ["yes", "no"]
+    denying = ident.identification_actions(found, "This is a cable press, not in your program.")
+    assert all(a["kind"] == "open_exercise" for a in denying)
 
 
 def test_profile_buttons_survive_storage_and_bad_ones_are_dropped():

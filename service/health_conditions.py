@@ -237,6 +237,14 @@ def _start_joint(db: Any, ledger: Any, key: str, language: str, player_account_i
     )
     ledger.sync_legacy_injuries_projection()
     injury_followup.start(ledger, [(area, str(record["id"]) if record and record.get("id") else None)], language)
+    # The follow-up talks in the chat's language, even when a sign-up row for
+    # this area already existed in another language (staging 2026-12-17).
+    updater = getattr(ledger, "update_injury_followup", None)
+    if callable(updater):
+        try:
+            updater(area, language=language)
+        except Exception:  # noqa: BLE001
+            logger.exception("Could not set the follow-up language")
     lead = (f"شكرًا إنك قلتلي على {label_ar}. كام سؤال سريع عشان برنامجك يناسبك." if language == "ar"
             else f"Thanks for telling me about {label_en}. A few quick questions so your program fits it.")
     question = injury_followup.current_question(ledger, language)

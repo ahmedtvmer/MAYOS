@@ -20,7 +20,7 @@ from utils.equipment_access import (
 logger = MayosLogger().get_logger(__name__)
 
 # Current target schema version for all user ledgers
-CURRENT_LEDGER_SCHEMA_VERSION: int = 78
+CURRENT_LEDGER_SCHEMA_VERSION: int = 79
 
 MEAL_SETUP_DDL: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS meal_setup ("
@@ -1715,6 +1715,14 @@ def _migrate_v77_to_v78(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+def _migrate_v78_to_v79(conn: sqlite3.Connection) -> None:
+    """Adds the one-time hosted chat consent row. Starts empty."""
+    from database.ledger.chat_consent import CHAT_CONSENT_DDL
+
+    for statement in CHAT_CONSENT_DDL:
+        conn.execute(statement)
+
+
 def get_ledger_schema_version(conn: sqlite3.Connection) -> int:
     """Reads the current user_version PRAGMA from the SQLite connection."""
     cursor = conn.cursor()
@@ -1889,6 +1897,7 @@ MIGRATION_REGISTRY: dict[int, MigrationCallable] = {
     75: _migrate_v75_to_v76,
     76: _migrate_v76_to_v77,
     77: _migrate_v77_to_v78,
+    78: _migrate_v78_to_v79,
 }
 
 

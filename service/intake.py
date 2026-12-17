@@ -795,6 +795,8 @@ def acknowledge_disclosure(db: Any, ledger_id: str, ledger: Any | None = None) -
     with ledger_scope(db, ledger, ledger_id) as ledger:
         ensure_intake(db, ledger_id, ledger=ledger)
         ledger.save_intake_state(disclosure_acknowledged=1)
+        # The same step shows the hosted chat notice: agreed once, never asked again.
+        ledger.record_chat_consent()
     return build_view(db, ledger_id, ledger=ledger)
 
 

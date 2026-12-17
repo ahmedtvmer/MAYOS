@@ -240,6 +240,23 @@ async def delete_player_fact(
         raise HTTPException(status_code=404, detail="Player fact not found.")
 
 
+@router.get("/consent")
+async def read_chat_consent(
+    ledger: Annotated[Any, Depends(get_ledger)],
+):
+    """Whether the Player has agreed to hosted AI chat (asked once, ever)."""
+    at = await asyncio.to_thread(ledger.chat_consent_at)
+    return {"acknowledged": at is not None, "acknowledged_at": at}
+
+
+@router.post("/consent")
+async def record_chat_consent(
+    ledger: Annotated[Any, Depends(get_ledger)],
+):
+    at = await asyncio.to_thread(ledger.record_chat_consent)
+    return {"acknowledged": True, "acknowledged_at": at}
+
+
 @router.get("/physique-notes", response_model=list[PhysiqueNoteOut])
 async def read_physique_notes(
     ledger: Annotated[Any, Depends(get_ledger)],

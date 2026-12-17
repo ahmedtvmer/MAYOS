@@ -3792,8 +3792,16 @@ def _latest_assistant_text(messages: Sequence[Any]) -> str:
 def _button_reply_language(
     query: str, latest_assistant: str, state: AssistantState | None = None
 ) -> str:
-    """Keeps Arabic replies in Arabic when the Player taps a button whose fixed answer is ``yes/no <uuid>`` (#1013)."""
-    if OFFER_DECISION_RE.fullmatch(query or ""):
+    """Keeps Arabic replies in Arabic when the Player taps a button whose fixed answer is ``yes/no <uuid>`` (#1013).
+
+    Any button's fixed answer ("reps low", an option label) counts too: a tap
+    carries no language of its own, so the reply follows the question's.
+    """
+    tapped = state is not None and any(
+        str(action.get("answer") or "").strip().casefold() == str(query or "").strip().casefold()
+        for action in _latest_assistant_actions(state.get("messages", []))
+    )
+    if tapped or OFFER_DECISION_RE.fullmatch(query or ""):
         if ARABIC_SCRIPT_RE.search(latest_assistant or ""):
             return "ar"
         if latest_assistant:
@@ -10109,7 +10117,7 @@ def generation_node(state: AssistantState, config: dict[str, Any] | None = None)
             result["photo_proposals"] = proposals
         if not reply_actions:
             # An identified machine or food: Yes/No and profile buttons (#1064, #1014).
-            reply_actions = identify_item.identification_actions(identified)
+            reply_actions = identify_item.identification_actions(identified, content)
         if not reply_actions:
             # A closed question the model asked shows its options as buttons (#1045).
             reply_actions = choice_reply_actions(model_choices)
@@ -10769,7 +10777,7 @@ def stream_assistant_turn(
                 visible[:] = [content]
     if result is None and not reply_actions:
         # An identified machine or food: Yes/No and profile buttons (#1064, #1014).
-        reply_actions = identify_item.identification_actions(identified)
+        reply_actions = identify_item.identification_actions(identified, content)
     if result is None and not reply_actions:
         # A closed question the model asked shows its options as buttons (#1045).
         reply_actions = choice_reply_actions(model_choices)

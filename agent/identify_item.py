@@ -83,9 +83,28 @@ def _norm(text: Any) -> str:
     return " ".join(re.sub(r"[^\w\s]", " ", str(text or "").casefold()).split())
 
 
+#: Equipment words: a cable chest press is not the plate-loaded chest press
+#: (staging 2026-12-17), so differing equipment never counts as the same machine.
+_EQUIPMENT = {
+    "cable": "cable", "plate": "plate", "loaded": "plate", "smith": "smith",
+    "dumbbell": "dumbbell", "barbell": "barbell", "machine": "machine", "lever": "plate",
+    "hammer": "plate", "bodyweight": "bodyweight", "band": "band", "kettlebell": "kettlebell",
+}
+
+
+def _equipment(text: str) -> set[str]:
+    return {_EQUIPMENT[word] for word in _norm(text).split() if word in _EQUIPMENT}
+
+
 def _similar(left: str, right: str) -> bool:
     a, b = _norm(left), _norm(right)
     if not a or not b:
+        return False
+    left_kit, right_kit = _equipment(a), _equipment(b)
+    # "machine" is the generic word: a pec deck machine matches "Pec deck".
+    if left_kit - {"machine"} and right_kit - {"machine"} and not (left_kit & right_kit):
+        return False
+    if left_kit - {"machine"} and not right_kit - {"machine"} and right_kit:
         return False
     if a == b or (len(a) >= 5 and a in b) or (len(b) >= 5 and b in a):
         return True
@@ -227,8 +246,17 @@ def _open_exercise(row: dict[str, str]) -> dict[str, Any] | None:
     )
 
 
-def identification_actions(found: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Yes/No for a program match plus profile buttons (program first, at most 3)."""
+def _names_in(text: str, name: str) -> bool:
+    core = re.sub(r"\s*\([^)]*\)", "", name).strip()
+    return bool(core) and _norm(core) in _norm(text)
+
+
+def identification_actions(found: list[dict[str, Any]], reply: str | None = None) -> list[dict[str, Any]]:
+    """Yes/No for a program match plus profile buttons (program first, at most 3).
+
+    Yes/No appears only when the reply leads with that program exercise: a
+    reply that says "not in your program" never gets "Yes, that's it".
+    """
     if not found:
         return []
     result = found[-1]
@@ -239,7 +267,7 @@ def identification_actions(found: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     label_en=f"Open {food['name']}", label_ar=f"افتح {food['name']}"))]
     rows = [*result["program"], *result["library"]][:MAX_PROFILE_BUTTONS]
     actions: list[dict[str, Any]] = []
-    if result["program"]:
+    if result["program"] and (reply is None or _names_in(reply, result["program"][0]["name"])):
         actions += yes_no_actions(uuid.uuid4().hex, offer_kind=IDENTIFY_OFFER_KIND,
                                   yes_en="Yes, that's it", yes_ar="أيوه، هو ده",
                                   no_en="No", no_ar="لأ")
@@ -304,6 +332,17 @@ def yes_no_reply(query: str, latest_actions: list[dict[str, Any]] | None, langua
     arabic = str(language or "").startswith("ar")
     if decision == "yes":
         return {"response_content": "تمام 💪" if arabic else "Great 💪", "reply_actions": opened[:1]}
-    text = ("تمام، أنهي واحد؟ ولو مش منهم قولي اسمه أو صوّره تاني." if arabic
-            else "Got it. Which one is it? If it's none of these, tell me its name or send another photo.")
-    return {"response_content": text, "reply_actions": opened[1:]}
+    others = opened[1:]
+    if not others:
+        text = ("تمام. قولي اسم الجهاز، أو صوّره تاني من قريب ومعاه سؤالك." if arabic
+                else "Got it. Tell me the machine's name, or send a closer photo with your question.")
+        return {"response_content": text, "reply_actions": []}
+    names = [re.sub(r"^(?:Open|افتح)\s+", "", str(a.get("label_en") or "")).strip() for a in others]
+    text = ("تمام، يمكن يكون واحد من دول؟ دوس عليه، ولو مش منهم قولي اسمه أو صوّره تاني." if arabic
+            else "Got it. Could it be one of these? Tap it, or tell me its name or send another photo.")
+    choices = choice_actions(
+        uuid.uuid4().hex,
+        [(name, name, f"It's the {name}") for name in names if name],
+        offer_kind=IDENTIFY_OFFER_KIND,
+    )
+    return {"response_content": text, "reply_actions": [*choices, *others]}

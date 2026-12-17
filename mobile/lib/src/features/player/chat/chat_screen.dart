@@ -349,6 +349,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     // Read providers before any await: the screen can be disposed mid-load
     // (#894), and `ref` must not be used after that.
     final ChatCacheStore store = _store;
+    final ApiClient api = ref.read(apiClientProvider);
     try {
       accepted = await store.readDisclosureAccepted(accountId);
       cached = await store.readHistory(accountId);
@@ -356,13 +357,49 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       accepted = false;
       cached = <ChatMessage>[];
     }
+    // The agreement lives on the server: given once after sign-up, never asked
+    // again on any device. A phone that agreed before carries it over.
+    bool? serverAccepted;
+    try {
+      serverAccepted = await api.chatConsent();
+      if (!serverAccepted && accepted) {
+        await api.recordChatConsent();
+        serverAccepted = true;
+      }
+    } on Object {
+      serverAccepted = null; // offline: the phone's own answer stands
+    }
+    if (serverAccepted == true && !accepted) {
+      try {
+        await store.writeDisclosureAccepted(accountId);
+      } on Object {
+        // Best effort; the server already holds it.
+      }
+    }
+    final bool agreed = accepted || serverAccepted == true;
     _setStateIfMounted(() {
-      _disclosureAccepted = accepted;
+      _disclosureAccepted = agreed;
       _disclosureLoaded = true;
       _messages = cached;
     });
     if (!mounted) return;
+    if (!agreed && serverAccepted == false) {
+      // Asked once, as a dialog: a card at the top of a long chat scrolls out
+      // of sight and leaves the text box locked with no reason shown.
+      unawaited(_askConsentOnce());
+    }
     await _loadHistory();
+  }
+
+  Future<void> _askConsentOnce() async {
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext dialogContext) => Dialog(
+        child: SingleChildScrollView(child: _disclosureCard(dialogContext)),
+      ),
+    );
   }
 
   Future<void> _loadHistory() async {
@@ -416,15 +453,24 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     unawaited(ref.read(authControllerProvider.notifier).refreshAccount());
   }
 
-  Future<void> _acceptDisclosure() async {
+  Future<void> _acceptDisclosure([BuildContext? dialogContext]) async {
     final String? accountId = _accountId;
     if (accountId == null) return;
+    final ApiClient api = ref.read(apiClientProvider);
+    if (dialogContext != null && Navigator.of(dialogContext).canPop()) {
+      Navigator.of(dialogContext).pop();
+    }
+    _setStateIfMounted(() => _disclosureAccepted = true);
     try {
       await _store.writeDisclosureAccepted(accountId);
     } on Object {
       // Not fatal: acceptance still applies for this session.
     }
-    _setStateIfMounted(() => _disclosureAccepted = true);
+    try {
+      await api.recordChatConsent();
+    } on Object {
+      // Offline: the phone's answer is carried over on the next chat open.
+    }
   }
 
   Future<void> _send() async {
@@ -805,7 +851,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     );
   }
 
-  Widget _disclosureCard() {
+  Widget _disclosureCard([BuildContext? dialogContext]) {
     final MayosCopy copy = MayosCopy(ref.read(displayLanguageProvider));
     final MayosThemeExtension c = MayosTheme.of(context);
     return Padding(
@@ -834,7 +880,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                 key: const Key('chat_disclosure_accept'),
                 label: copy.understood,
                 expand: false,
-                onPressed: _acceptDisclosure,
+                onPressed: () => _acceptDisclosure(dialogContext),
               ),
             ),
           ],
@@ -850,7 +896,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     final AiAllowance? allowance =
         ref.read(authControllerProvider).session?.account.lifterAiAllowance;
     final List<Widget> banners = <Widget>[
-      if (!_disclosureAccepted) _disclosureCard(),
+      // Offline with no answer yet: the card stays in view (the dialog needs the server).
+      if (!_disclosureAccepted && _offline) _disclosureCard(),
       if (allowance?.mode == 'launch')
         _AllowanceBanner(
           key: const Key('chat_allowance_summary'),

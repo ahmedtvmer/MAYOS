@@ -1,6 +1,7 @@
 """Player chat prompt text, layout, and history budget."""
 
 import math
+import re
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -367,6 +368,12 @@ def _history_tail(state: dict[str, Any]) -> list[BaseMessage]:
             and settings.assistant_reply_max_chars is not None
         ):
             text = text[:settings.assistant_reply_max_chars]
+        if role != "assistant":
+            # A tapped Yes/No carries a hidden offer id; the model sees only the
+            # answer, never the id (staging 2026-12-17: it called it "the code").
+            tapped = _TAPPED_DECISION_RE.fullmatch(text)
+            if tapped is not None:
+                text = "Yes (tapped)" if tapped.group(1).lower() == "yes" else "No (tapped)"
         if role != "assistant" and _earlier_photo_count(message):
             text = f"{text}\n\n{EARLIER_PHOTO_NOTE}"
         tail.append(AIMessage(content=text) if role == "assistant" else HumanMessage(content=text))
@@ -378,8 +385,10 @@ def _history_tail(state: dict[str, Any]) -> list[BaseMessage]:
 EARLIER_PHOTO_NOTE = (
     "[This message had a photo that you can no longer see. If the Player corrects what you said about it, "
     "take their word and answer from it. If they ask something new about it, ask them to send the photo "
-    "again with their question.]"
+    "again with their question. Never say the photo didn't arrive: say you only see a photo in the "
+    "message it is sent with.]"
 )
+_TAPPED_DECISION_RE = re.compile(r"\s*(yes|no)\s+[0-9a-f][0-9a-f-]{31,35}\s*", re.IGNORECASE)
 
 
 def _earlier_photo_count(message: Any) -> int:

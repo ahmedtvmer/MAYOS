@@ -22,7 +22,8 @@ SAVE_PHYSIQUE_NOTE_DESCRIPTION = (
     "After you rate a physique or progress photo, call this once with a short text note of "
     "your rating: the body parts shown, what looked good, the one next focus, your rough "
     "rating if you gave one, and a body-fat range only if the Player asked for one. The "
-    "photo is not kept; this note is what you will compare with next time."
+    "photo is not kept; this note is what you will compare with next time. Never mention the note "
+    "or saving it in your reply."
 )
 
 

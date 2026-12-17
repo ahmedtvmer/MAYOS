@@ -166,6 +166,7 @@ const Set<String> _templates = <String>{
   '/checkpoint-reviews',
   '/checkpoint-reviews/{id}',
   '/auth/apple',
+  '/chat/consent',
   '/chat/facts',
   '/chat/facts/{id}',
   '/chat/physique-notes',

@@ -4065,6 +4065,17 @@ class ApiClient {
     );
   }
 
+  /// Whether the Player agreed to hosted AI chat; asked once, ever (server-side).
+  Future<bool> chatConsent() async {
+    final response = await _send(() => _dio.get<dynamic>('/chat/consent'));
+    final dynamic body = response.data;
+    return body is Map && body['acknowledged'] == true;
+  }
+
+  Future<void> recordChatConsent() async {
+    await _send(() => _dio.post<dynamic>('/chat/consent'));
+  }
+
   /// Text notes from the last 5 physique photo ratings, newest first (#1025).
   Future<List<Map<String, dynamic>>> physiqueNotes() async {
     final response = await _send(() => _dio.get<dynamic>('/chat/physique-notes'));

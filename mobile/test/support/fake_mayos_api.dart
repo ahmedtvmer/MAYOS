@@ -558,6 +558,9 @@ class FakeMayosApi {
   int assistantPreferenceWriteFailuresRemaining = 0;
   final List<Map<String, dynamic>> playerFacts = <Map<String, dynamic>>[];
   final List<Map<String, dynamic>> physiqueNotes = <Map<String, dynamic>>[];
+  /// Server-side hosted chat agreement; false shows the one-time dialog.
+  bool chatConsent = false;
+  int chatConsentPosts = 0;
   Map<String, dynamic> playerTone = <String, dynamic>{'dialect': null, 'register': null};
   int _chatSeq = 0;
   // When true, chat reads/sends fail as a dropped connection (offline).
@@ -881,6 +884,16 @@ class FakeMayosApi {
     }
     if (path.startsWith('/chat/preferences')) {
       return _assistantPreferences(request);
+    }
+    if (path == '/chat/consent') {
+      if (!_authorized(request)) {
+        return const FakeResponse(401, <String, dynamic>{'detail': 'Unauthorized'});
+      }
+      if (request.method == 'POST') {
+        chatConsent = true;
+        chatConsentPosts++;
+      }
+      return FakeResponse(200, <String, dynamic>{'acknowledged': chatConsent});
     }
     if (path.startsWith('/chat/physique-notes')) {
       if (!_authorized(request)) {
