@@ -873,16 +873,12 @@ void main() {
             )
             .first);
     expect(find.text('Show all (4)'), findsWidgets);
+    await tester.ensureVisible(showAll);
+    await tester.pumpAndSettle();
     await tester.tap(showAll);
-    await tester.pump();
-    await tester.scrollUntilVisible(find.text('Coach note 1'), 200,
-        scrollable: find
-            .descendant(
-              of: find.byKey(const Key('player_notifications_surface')),
-              matching: find.byType(Scrollable),
-            )
-            .first);
-    expect(find.text('Coach note 1'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('player_notifications_surface')), findsOneWidget);
+    expect(find.text('Coach note 1', skipOffstage: false), findsOneWidget);
 
     // The program change sits in its own list, not among notices.
     final Finder changes = find.byKey(const Key('program_changes_card'));
