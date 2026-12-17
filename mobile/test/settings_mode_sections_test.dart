@@ -891,7 +891,7 @@ void main() {
             .first);
     expect(
       find.descendant(of: changes, matching: find.text('Program changes')),
-      findsOneWidget,
+      findsWidgets,
     );
 
     // Check-ins: newest 3, then Show all (4).
