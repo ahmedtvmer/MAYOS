@@ -121,6 +121,8 @@ def test_different_equipment_is_not_the_same_machine():
     """Staging 2026-12-17: a cable chest press matched the plate-loaded one."""
     program = [{"exercise_id": "576", "name": "Chest Press (Plate-Loaded)", "day": "Upper 2"}]
     assert ident.match_exercises(["Cable chest press"], program, _Store())["program"] == []
+    assert not ident._similar("Chest Press Machine", "Chest Press (Plate-Loaded)")
+    assert not ident._similar("Chest Press (Plate-Loaded)", "Chest Press Machine")
     assert ident._similar("Pec deck", "Pec Deck (Machine)")
 
 
@@ -130,6 +132,14 @@ def test_yes_no_only_when_the_reply_leads_with_the_program_exercise():
     assert [a.get("answer", "").split(" ")[0] for a in leading[:2]] == ["yes", "no"]
     denying = ident.identification_actions(found, "This is a cable press, not in your program.")
     assert all(a["kind"] == "open_exercise" for a in denying)
+    denying_named = ident.identification_actions(
+        found, "Not in your program; the closest is Pec Deck."
+    )
+    assert all(a["kind"] == "open_exercise" for a in denying_named)
+    denying_ar = ident.identification_actions(
+        found, "ده مش في برنامجك، أقرب تمرين عندك هو Pec Deck."
+    )
+    assert all(a["kind"] == "open_exercise" for a in denying_ar)
 
 
 def test_profile_buttons_survive_storage_and_bad_ones_are_dropped():

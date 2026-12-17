@@ -102,9 +102,10 @@ def _similar(left: str, right: str) -> bool:
         return False
     left_kit, right_kit = _equipment(a), _equipment(b)
     # "machine" is the generic word: a pec deck machine matches "Pec deck".
-    if left_kit - {"machine"} and right_kit - {"machine"} and not (left_kit & right_kit):
+    left_spec, right_spec = left_kit - {"machine"}, right_kit - {"machine"}
+    if left_spec and right_spec and not (left_spec & right_spec):
         return False
-    if left_kit - {"machine"} and not right_kit - {"machine"} and right_kit:
+    if (left_spec and right_kit == {"machine"}) or (right_spec and left_kit == {"machine"}):
         return False
     if a == b or (len(a) >= 5 and a in b) or (len(b) >= 5 and b in a):
         return True
@@ -246,7 +247,16 @@ def _open_exercise(row: dict[str, str]) -> dict[str, Any] | None:
     )
 
 
+_DENIES_PROGRAM = re.compile(
+    r"(?:\bnot\s+in\s+your\s+(?:program|plan|routine)\b|\bisn'?t\s+in\s+your\s+(?:program|plan|routine)\b|"
+    r"مش\s*(?:موجود\s*)?في\s*(?:برنامجك|البرنامج)|ليس\s*(?:موجودًا\s*)?في\s*(?:برنامجك|البرنامج))",
+    re.IGNORECASE,
+)
+
+
 def _names_in(text: str, name: str) -> bool:
+    if _DENIES_PROGRAM.search(text or ""):
+        return False
     core = re.sub(r"\s*\([^)]*\)", "", name).strip()
     return bool(core) and _norm(core) in _norm(text)
 
