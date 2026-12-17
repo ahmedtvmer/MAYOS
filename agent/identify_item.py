@@ -96,9 +96,13 @@ def _equipment(text: str) -> set[str]:
     return {_EQUIPMENT[word] for word in _norm(text).split() if word in _EQUIPMENT}
 
 
-def _similar(left: str, right: str) -> bool:
+def _compatible_exercise(left: str, right: str) -> bool:
+    """Rejects differing equipment (cable vs plate-loaded) or opposite direction (reverse)."""
     a, b = _norm(left), _norm(right)
     if not a or not b:
+        return False
+    left_words, right_words = set(a.split()), set(b.split())
+    if ("reverse" in left_words) != ("reverse" in right_words):
         return False
     left_kit, right_kit = _equipment(a), _equipment(b)
     # "machine" is the generic word: a pec deck machine matches "Pec deck".
@@ -106,6 +110,13 @@ def _similar(left: str, right: str) -> bool:
     if left_spec and right_spec and not (left_spec & right_spec):
         return False
     if (left_spec and right_kit == {"machine"}) or (right_spec and left_kit == {"machine"}):
+        return False
+    return True
+
+
+def _similar(left: str, right: str) -> bool:
+    a, b = _norm(left), _norm(right)
+    if not _compatible_exercise(a, b):
         return False
     if a == b or (len(a) >= 5 and a in b) or (len(b) >= 5 and b in a):
         return True
@@ -161,7 +172,11 @@ def match_exercises(candidates: list[str], program: list[dict[str, str]], store:
     for candidate in candidates:
         hit = next((row for row in program if _similar(candidate, row["name"])), None)
         if hit is None:
-            hit = next((by_id[i] for i in _library_ids(store, candidate) if i in by_id), None)
+            hit = next(
+                (by_id[i] for i in _library_ids(store, candidate)
+                 if i in by_id and _compatible_exercise(candidate, by_id[i]["name"])),
+                None,
+            )
         if hit is not None and hit not in program_hits:
             program_hits.append(hit)
             continue
@@ -275,9 +290,10 @@ def identification_actions(found: list[dict[str, Any]], reply: str | None = None
                 if (action := open_profile_action(
                     ACTION_KIND_OPEN_FOOD, food["food_id"],
                     label_en=f"Open {food['name']}", label_ar=f"افتح {food['name']}"))]
-    rows = [*result["program"], *result["library"]][:MAX_PROFILE_BUTTONS]
+    denied = reply is not None and bool(_DENIES_PROGRAM.search(reply))
+    rows = (result["library"] if denied else [*result["program"], *result["library"]])[:MAX_PROFILE_BUTTONS]
     actions: list[dict[str, Any]] = []
-    if result["program"] and (reply is None or _names_in(reply, result["program"][0]["name"])):
+    if not denied and result["program"] and (reply is None or _names_in(reply, result["program"][0]["name"])):
         actions += yes_no_actions(uuid.uuid4().hex, offer_kind=IDENTIFY_OFFER_KIND,
                                   yes_en="Yes, that's it", yes_ar="أيوه، هو ده",
                                   no_en="No", no_ar="لأ")

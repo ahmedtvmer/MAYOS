@@ -118,28 +118,38 @@ def test_no_with_nothing_else_asks_for_the_name_or_a_closer_photo():
 
 
 def test_different_equipment_is_not_the_same_machine():
-    """Staging 2026-12-17: a cable chest press matched the plate-loaded one."""
-    program = [{"exercise_id": "576", "name": "Chest Press (Plate-Loaded)", "day": "Upper 2"}]
-    assert ident.match_exercises(["Cable chest press"], program, _Store())["program"] == []
+    """Staging 2026-12-17: a cable chest press/fly matched plate-loaded or reverse pec deck."""
+    class _FuzzyStore(_Store):
+        def find_exercises_by_name(self, name, limit=3):
+            return [{"id": "602"}, {"id": "576"}]
+
+    program = [
+        {"exercise_id": "576", "name": "Chest Press (Plate-Loaded)", "day": "Upper 2"},
+        {"exercise_id": "602", "name": "Reverse Pec Deck (Machine)", "day": "Upper 2"},
+    ]
+    assert ident.match_exercises(["Cable chest press"], program, _FuzzyStore())["program"] == []
+    assert ident.match_exercises(["Cable chest fly"], program, _FuzzyStore())["program"] == []
+    assert not ident._similar("Pec deck", "Reverse Pec Deck (Machine)")
     assert not ident._similar("Chest Press Machine", "Chest Press (Plate-Loaded)")
     assert not ident._similar("Chest Press (Plate-Loaded)", "Chest Press Machine")
     assert ident._similar("Pec deck", "Pec Deck (Machine)")
 
 
 def test_yes_no_only_when_the_reply_leads_with_the_program_exercise():
-    found = [{"kind": "exercise", "candidates": ["Pec deck"], "program": [PROGRAM[1]], "library": []}]
+    found = [{"kind": "exercise", "candidates": ["Pec deck"], "program": [PROGRAM[1]],
+              "library": [{"exercise_id": "crossover", "name": "Cable crossover"}]}]
     leading = ident.identification_actions(found, "Looks like the Pec Deck from your Push day.")
     assert [a.get("answer", "").split(" ")[0] for a in leading[:2]] == ["yes", "no"]
     denying = ident.identification_actions(found, "This is a cable press, not in your program.")
-    assert all(a["kind"] == "open_exercise" for a in denying)
+    assert [a["exercise_id"] for a in denying] == ["crossover"]
     denying_named = ident.identification_actions(
         found, "Not in your program; the closest is Pec Deck."
     )
-    assert all(a["kind"] == "open_exercise" for a in denying_named)
+    assert [a["exercise_id"] for a in denying_named] == ["crossover"]
     denying_ar = ident.identification_actions(
         found, "ده مش في برنامجك، أقرب تمرين عندك هو Pec Deck."
     )
-    assert all(a["kind"] == "open_exercise" for a in denying_ar)
+    assert [a["exercise_id"] for a in denying_ar] == ["crossover"]
 
 
 def test_profile_buttons_survive_storage_and_bad_ones_are_dropped():
