@@ -23,6 +23,7 @@ from database.storage import storage_status
 from service.app_version import (
     ANDROID_BUILD_HEADER,
     android_store_url,
+    latest_android_build,
     is_web_client,
     minimum_android_build,
     parse_android_build,
@@ -678,8 +679,16 @@ def create_app(*, sentry_transport=None) -> FastAPI:
 
     @app.get("/app/version-policy", tags=["app"])
     async def app_version_policy():
-        """Returns the Android minimum build and store link without authentication."""
-        return {"min_build": minimum_android_build(), "store_url": android_store_url()}
+        """Returns the Android minimum and latest build and store link without authentication.
+
+        Builds 11 and 12 read only ``min_build`` and ``store_url``; ``latest_build``
+        drives the update banner from build 14 (#1020).
+        """
+        return {
+            "min_build": minimum_android_build(),
+            "latest_build": latest_android_build(),
+            "store_url": android_store_url(),
+        }
 
     @app.api_route("/healthz", methods=["GET", "HEAD"], response_model=HealthOut, tags=["ops"])
     async def healthz():

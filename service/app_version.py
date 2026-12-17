@@ -12,12 +12,49 @@ _NONNEGATIVE_SETTING = re.compile(r"^\+?[0-9]+$")
 _CLIENT_HEADER = re.compile(r"^(android|web)/([0-9][0-9A-Za-z.+_-]{0,31})$")
 
 
+#: Builds this many releases behind the latest are forced to update (#1020).
+FORCED_RELEASES_BEHIND = 3
+
+
+def released_android_builds() -> tuple[int, ...]:
+    """The Android builds live on Play for everyone, oldest first (#1020).
+
+    ``ANDROID_RELEASED_BUILDS`` lists version codes, e.g. ``3,4,5,7,8,9,11``.
+    The owner adds a build only once Play has published it to everyone.
+    A malformed list counts as empty, so the banner and the force stay off.
+    """
+    raw = os.getenv("ANDROID_RELEASED_BUILDS", "").strip()
+    if not raw:
+        return ()
+    parts = [part.strip() for part in raw.split(",")]
+    if not all(_NONNEGATIVE_SETTING.fullmatch(part) for part in parts):
+        return ()
+    return tuple(sorted({int(part) for part in parts}))
+
+
+def latest_android_build() -> int:
+    """The newest released build; 0 means no banner."""
+    released = released_android_builds()
+    return released[-1] if released else 0
+
+
 def minimum_android_build() -> int:
-    """Returns the configured minimum build, treating bad values as disabled."""
-    raw = os.getenv("MIN_ANDROID_BUILD", "0").strip()
-    if not _NONNEGATIVE_SETTING.fullmatch(raw):
+    """The oldest build still allowed; older builds must update.
+
+    ``MIN_ANDROID_BUILD``, when set, is a manual override. Otherwise builds
+    three or more releases behind the latest are forced (the entry two places
+    before the latest is the minimum). Bad values disable the force.
+    """
+    raw = os.getenv("MIN_ANDROID_BUILD", "").strip()
+    if raw:
+        if not _NONNEGATIVE_SETTING.fullmatch(raw):
+            return 0
+        if int(raw) > 0:
+            return int(raw)
+    released = released_android_builds()
+    if len(released) < FORCED_RELEASES_BEHIND:
         return 0
-    return int(raw)
+    return released[-FORCED_RELEASES_BEHIND]
 
 
 def android_store_url() -> str:

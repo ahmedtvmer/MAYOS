@@ -106,6 +106,8 @@ from agent.player_tools import (
 )
 from agent.context_router import RoutedContext, is_add_food_to_plan_question, route_player_context
 from agent.photo_proposals import build_photo_proposal_tools, just_saved_food_reply
+from agent import identify_item, physique_notes, reps_preference_chat
+from agent.ask_choice import build_ask_choice_tool, choice_reply_actions
 from agent.reply_actions import (
     OFFER_DECISION_RE,
     actions_have_offer_id,
@@ -3790,8 +3792,16 @@ def _latest_assistant_text(messages: Sequence[Any]) -> str:
 def _button_reply_language(
     query: str, latest_assistant: str, state: AssistantState | None = None
 ) -> str:
-    """Keeps Arabic replies in Arabic when the Player taps a button whose fixed answer is ``yes/no <uuid>`` (#1013)."""
-    if OFFER_DECISION_RE.fullmatch(query or ""):
+    """Keeps Arabic replies in Arabic when the Player taps a button whose fixed answer is ``yes/no <uuid>`` (#1013).
+
+    Any button's fixed answer ("reps low", an option label) counts too: a tap
+    carries no language of its own, so the reply follows the question's.
+    """
+    tapped = state is not None and any(
+        str(action.get("answer") or "").strip().casefold() == str(query or "").strip().casefold()
+        for action in _latest_assistant_actions(state.get("messages", []))
+    )
+    if tapped or OFFER_DECISION_RE.fullmatch(query or ""):
         if ARABIC_SCRIPT_RE.search(latest_assistant or ""):
             return "ar"
         if latest_assistant:
@@ -5160,6 +5170,37 @@ def _injury_followup_turn(
     return {"intent": "telemetry_intercept", "intent_metadata": metadata, "active_intents": []}
 
 
+def _health_condition_turn(
+    state: AssistantState, ledger: Any, store: Any, query: str
+) -> dict[str, Any] | None:
+    """A medical condition told in chat is answered in code (#1061)."""
+    from service import health_conditions
+
+    try:
+        reply = health_conditions.handle_turn(
+            store, ledger, query,
+            language=resolve_reply_language(query, state.get("display_language", "en")),
+            player_account_id=state.get("player_account_id"),
+        )
+    except Exception:  # noqa: BLE001 - a failed condition step must not fail the chat turn
+        logger.exception("Health condition turn failed; the turn goes on as usual")
+        return None
+    if reply is None:
+        return None
+    if reply.get("nutrition_changed"):
+        try:
+            # The Nutrition plan follows the saved condition right away (#1061).
+            from datetime import date as _today_date
+
+            nutrition_service.reapply_health_rules(ledger, _today_date.today())
+        except Exception:  # noqa: BLE001
+            logger.exception("Nutrition plan could not follow the saved condition")
+    metadata: dict[str, Any] = {"response_content": reply["content"]}
+    if reply.get("reply_actions"):
+        metadata["reply_actions"] = reply["reply_actions"]
+    return {"intent": "telemetry_intercept", "intent_metadata": metadata, "active_intents": []}
+
+
 def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     if state.get("pipeline_error"):
         return {"intent": "telemetry_intercept", "intent_metadata": {"response_content": state["pipeline_error"]}}
@@ -5184,6 +5225,9 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         followup_turn = _injury_followup_turn(state, ledger, _store, query)
         if followup_turn is not None:
             return followup_turn
+        condition_turn = _health_condition_turn(state, ledger, _store, query)
+        if condition_turn is not None:
+            return condition_turn
 
     pending = None
     if ledger is not None:
@@ -5313,6 +5357,33 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
                 "program_updated": movement_restriction_intent.get("program_updated", False),
                 "movement_restrictions_updated": movement_restriction_intent.get("movement_restrictions_updated", False),
             }}
+        # Identification follow-ups (#1064): Yes/No and "it's in my program" in code.
+        latest_actions_for_id = _latest_assistant_actions(state.get("messages", []))
+        id_language = _button_reply_language(
+            query, _latest_assistant_text(state.get("messages", [])), state
+        )
+        id_reply = identify_item.yes_no_reply(query, latest_actions_for_id, id_language) or (
+            identify_item.correction_reply(query, latest_actions_for_id, ledger, id_language)
+        )
+        if id_reply is not None:
+            id_meta: dict[str, Any] = {"response_content": id_reply["response_content"]}
+            if id_reply.get("reply_actions"):
+                id_meta["reply_actions"] = id_reply["reply_actions"]
+            return {"intent": "telemetry_intercept", "intent_metadata": id_meta}
+        # Reps preference in chat (#1045): code asks with buttons, code saves.
+        reps_reply = reps_preference_chat.turn(
+            query,
+            ledger,
+            _graph_context(config)[1],
+            state.get("player_account_id"),
+            _latest_assistant_actions(state.get("messages", [])),
+            _button_reply_language(query, _latest_assistant_text(state.get("messages", [])), state),
+        )
+        if reps_reply is not None:
+            reps_meta: dict[str, Any] = {"response_content": reps_reply["response_content"]}
+            if reps_reply.get("reply_actions"):
+                reps_meta["reply_actions"] = reps_reply["reply_actions"]
+            return {"intent": "telemetry_intercept", "intent_metadata": reps_meta}
         goal_write = _goal_write_intent(
             query, ledger, _graph_context(config)[1], state
         )
@@ -9243,7 +9314,20 @@ def _with_player_card(state: Dict[str, Any], config: dict[str, Any] | None) -> D
         **state,
         "player_card": card.render(),
         "player_tone": _saved_player_tone(ledger),
+        **_physique_notes_state(state, ledger),
     }
+
+
+def _physique_notes_state(state: Dict[str, Any], ledger: Any) -> dict[str, Any]:
+    """Earlier physique notes for a photo turn's prompt (#1025); nothing otherwise."""
+    if not _photo_turn(state):
+        return {}
+    try:
+        section = physique_notes.notes_section(ledger.list_physique_notes())
+    except Exception:
+        logger.exception("Physique notes could not be read")
+        return {}
+    return {"physique_notes_section": section} if section else {}
 
 
 def _saved_player_tone(ledger: Any) -> dict[str, Any]:
@@ -9831,6 +9915,8 @@ def _invoke_player_tool_loop(
     payload: list[BaseMessage],
     *,
     photo_proposals: list[dict[str, Any]] | None = None,
+    model_choices: list[dict[str, Any]] | None = None,
+    identified: list[dict[str, Any]] | None = None,
 ) -> Any:
     """Invokes the same bounded read-tool loop for non-streaming graph callers."""
     ledger, _store = _graph_context(config)
@@ -9844,8 +9930,18 @@ def _invoke_player_tool_loop(
         language=language,
         include_photo_only=_photo_turn(state),
     )
-    tools = [*tools, *proposal_tools]
-    definitions = {**definitions, **proposal_definitions}
+    note_tools, note_definitions = (
+        physique_notes.build_physique_note_tool(ledger, []) if _photo_turn(state) else ([], {})
+    )
+    choice_tools, choice_definitions = build_ask_choice_tool(
+        model_choices if model_choices is not None else []
+    )
+    id_tools, id_definitions = _identify_tools(
+        state, ledger, _store, identified if identified is not None else []
+    )
+    tools = [*tools, *proposal_tools, *note_tools, *choice_tools, *id_tools]
+    definitions = {**definitions, **proposal_definitions, **note_definitions,
+                   **choice_definitions, **id_definitions}
     bound_model = llm.bind_tools(tools)
     context = RoutedContext(list(payload))
     if (state.get("intent") or "coaching_qa") == "coaching_qa":
@@ -9871,6 +9967,17 @@ def _invoke_player_tool_loop(
         return _invoke_without_reasoning_leak(llm, messages), _web_search_turn_context(messages)
     finally:
         _record_context_retrieval(context, model_fetched_more)
+
+
+def _identify_tools(
+    state: AssistantState, ledger: Any, store: Any, identified: list[dict[str, Any]]
+) -> tuple[list[Any], dict[str, Any]]:
+    """``identify_item`` on photo turns and "what is this" questions (#1064, #1014)."""
+    messages = state.get("messages") or []
+    query = _get_message_text(messages[-1]) if messages else ""
+    if ledger is None or not (_photo_turn(state) or identify_item.asks_what_it_is(query)):
+        return [], {}
+    return identify_item.build_identify_tool(ledger, store, identified)
 
 
 def _split_preread_tool_calls(
@@ -9963,8 +10070,11 @@ def generation_node(state: AssistantState, config: dict[str, Any] | None = None)
     try:
         payload = build_prompt_payload(state, config)
         proposals: list[dict[str, Any]] = []
+        model_choices: list[dict[str, Any]] = []
+        identified: list[dict[str, Any]] = []
         response, web_context = _invoke_player_tool_loop(
-            state, config, payload, photo_proposals=proposals
+            state, config, payload, photo_proposals=proposals, model_choices=model_choices,
+            identified=identified,
         )
         content = finalize_coach_output(response.content)
         if off_topic.is_marker(content):
@@ -10005,6 +10115,12 @@ def generation_node(state: AssistantState, config: dict[str, Any] | None = None)
         }
         if proposals:
             result["photo_proposals"] = proposals
+        if not reply_actions:
+            # An identified machine or food: Yes/No and profile buttons (#1064, #1014).
+            reply_actions = identify_item.identification_actions(identified, content)
+        if not reply_actions:
+            # A closed question the model asked shows its options as buttons (#1045).
+            reply_actions = choice_reply_actions(model_choices)
         if reply_actions:
             result["reply_actions"] = reply_actions
         return result
@@ -10423,6 +10539,8 @@ def stream_assistant_turn(
     query = _get_message_text(original_messages[-1]) if original_messages else ""
     pending_area_clarification = False
     photo_proposals: list[dict[str, Any]] = []
+    model_choices: list[dict[str, Any]] = []
+    identified: list[dict[str, Any]] = []
     try:
         if ledger is not None:
             from service import injuries as injuries_service
@@ -10487,8 +10605,15 @@ def stream_assistant_turn(
                 language=_tool_reply_language(state),
                 include_photo_only=_photo_turn(state),
             )
-            tools = [*tools, *proposal_tools]
-            definitions = {**definitions, **proposal_definitions}
+            # A physique photo's rating is kept as a short text note (#1025).
+            note_tools, note_definitions = (
+                physique_notes.build_physique_note_tool(ledger, []) if _photo_turn(state) else ([], {})
+            )
+            choice_tools, choice_definitions = build_ask_choice_tool(model_choices)
+            id_tools, id_definitions = _identify_tools(state, ledger, store, identified)
+            tools = [*tools, *proposal_tools, *note_tools, *choice_tools, *id_tools]
+            definitions = {**definitions, **proposal_definitions, **note_definitions,
+                           **choice_definitions, **id_definitions}
             bound_model = llm.bind_tools(tools)
             routed_context = RoutedContext(list(payload))
             if intent == "coaching_qa":
@@ -10650,6 +10775,12 @@ def stream_assistant_turn(
             if normalized_wording != content:
                 content = normalized_wording
                 visible[:] = [content]
+    if result is None and not reply_actions:
+        # An identified machine or food: Yes/No and profile buttons (#1064, #1014).
+        reply_actions = identify_item.identification_actions(identified, content)
+    if result is None and not reply_actions:
+        # A closed question the model asked shows its options as buttons (#1045).
+        reply_actions = choice_reply_actions(model_choices)
     if (
         ledger is not None
         and not state.get("off_topic")

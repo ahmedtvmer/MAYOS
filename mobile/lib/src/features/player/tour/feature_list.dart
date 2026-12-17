@@ -64,6 +64,97 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'health_conditions_chat',
+    titleEn: 'Tell the assistant about a health condition',
+    sentenceEn:
+        'Say "I have a herniated disc" and it asks a few questions to fit your program; say "I have diabetes" and it gives a safety tip and asks before saving it, so your plan and your Coach take it into account.',
+    titleAr: 'قول للمساعد على حالتك الصحية',
+    sentenceAr:
+        'قول «عندي ديسك» وهيسألك كام سؤال عشان برنامجك يناسبك؛ وقول «عندي سكر» وهيديك نصيحة أمان ويسألك قبل ما يحفظها، عشان خطتك ومدربك ياخدوها في الاعتبار.',
+    target: 'whats_new_edit_program_chat',
+    location: TourRouteLocation(chatPath),
+    release: 18,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'physique_notes',
+    titleEn: 'Your physique check-ins compare',
+    sentenceEn:
+        'When you send a physique photo, the assistant keeps a short written note of its rating, so the next photo is compared with your last ones; see or delete the notes in What I know about you.',
+    titleAr: 'صور جسمك بتتقارن ببعض',
+    sentenceAr:
+        'لما تبعت صورة لجسمك، المساعد بيحتفظ بملاحظة مكتوبة صغيرة عن تقييمه، عشان الصورة الجاية تتقارن باللي قبلها؛ وتقدر تشوف الملاحظات أو تمسحها في ما أعرفه عنك.',
+    target: 'player_facts',
+    location: TourRouteLocation(settingsPath),
+    release: 18,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'pr_challenge_push',
+    titleEn: 'Your PRs in your reminders',
+    sentenceEn:
+        'After a couple of days off, the nudge names a PR of yours that is waiting to be beaten, and once a week the workout reminder shows the PR on a lift in that day\'s session.',
+    titleAr: 'الـ PR بتاعك في التذكيرات',
+    sentenceAr:
+        'بعد كام يوم راحة، التنبيه بيفكرك بـ PR بتاعك مستنيك تكسره، ومرة في الأسبوع تذكير التمرين بيوريك الـ PR في تمرين من جلسة اليوم.',
+    target: 'push_notifications',
+    location: TourRouteLocation(playerNotificationsPath),
+    release: 18,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'photo_matches_program',
+    titleEn: 'Photos match your own program',
+    sentenceEn:
+        'Send a photo of a machine or ask what an exercise or food is: the assistant checks your program first, asks when it is not sure, and adds a button that opens its profile.',
+    titleAr: 'الصور بتتطابق مع برنامجك',
+    sentenceAr:
+        'صوّر جهاز أو اسأل عن تمرين أو أكلة: المساعد بيدوّر في برنامجك الأول، ويسألك لو مش متأكد، ويحطلك زرار يفتح صفحتها.',
+    target: 'whats_new_edit_program_chat',
+    location: TourRouteLocation(chatPath),
+    release: 18,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'chat_choice_buttons',
+    titleEn: 'Tap to answer, change your reps in chat',
+    sentenceEn:
+        'When the assistant asks a question with set answers, tap a button instead of typing; ask "change my reps" to pick Low, Balanced or High reps and your program updates.',
+    titleAr: 'رد بضغطة، وغيّر عدّاتك من الشات',
+    sentenceAr:
+        'لما المساعد يسألك سؤال إجاباته محددة، دوس على زرار بدل ما تكتب؛ وقول «غيّر عدّاتي» واختار عدّات قليلة أو متوازن أو كتير وبرنامجك يتعدّل.',
+    target: 'whats_new_edit_program_chat',
+    location: TourRouteLocation(chatPath),
+    release: 18,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'update_banner',
+    titleEn: 'Know when an update is out',
+    sentenceEn:
+        'When a newer MAYOS is on Google Play, Home shows a small banner with an Update button; hide it with X until the next update.',
+    titleAr: 'اعرف لما يكون فيه تحديث',
+    sentenceAr:
+        'لما يكون فيه إصدار أحدث من MAYOS على Google Play، هيظهرلك شريط صغير في الرئيسية فيه زرار حدّث، وتقدر تخفيه بـ X لحد التحديث اللي بعده.',
+    target: 'home',
+    location: TourShellTabLocation(tabIndex: 0),
+    release: 18,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'notifications_one_place',
+    titleEn: 'Reminders live in Notifications',
+    sentenceEn:
+        'Settings → Notifications now holds your reminder settings, folded under one summary, with Notices, Program changes and Check-ins showing the newest 3 each.',
+    titleAr: 'التذكيرات بقت في الإشعارات',
+    sentenceAr:
+        'من الإعدادات ← الإشعارات هتلاقي إعدادات التذكيرات متجمعة تحت ملخص واحد، والإشعارات وتغييرات البرنامج وسجلات التواصل بيظهر أحدث 3 من كل واحدة.',
+    target: 'push_notifications',
+    location: TourRouteLocation(playerNotificationsPath),
+    release: 18,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'notification_language',
     titleEn: 'Notifications in Egyptian Arabic',
     sentenceEn:
@@ -72,7 +163,7 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     sentenceAr:
         'التذكيرات والأخبار بقت بالمصري، ولو عايزها إنجليزي غيّرها من الإعدادات في لغة الإشعارات، مهما كانت لغة التطبيق.',
     target: 'push_notifications',
-    location: TourRouteLocation(settingsPath),
+    location: TourRouteLocation(playerNotificationsPath),
     release: 17,
     audience: 'lifter',
   ),
@@ -85,7 +176,7 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     sentenceAr: 'ضيف عيد ميلادك في ملفك التدريبي وMAYOS هيبعتلك رسالة حلوة واحدة في اليوم ده، '
         'بنفس الأسلوب اللي اخترته للإشعارات.',
     target: 'push_notifications',
-    location: TourRouteLocation(settingsPath),
+    location: TourRouteLocation(playerNotificationsPath),
     release: 18,
     audience: 'lifter',
   ),
@@ -176,7 +267,7 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     titleAr: 'تذكيرات وأخبار حتى لو MAYOS مقفول',
     sentenceAr: 'شغّل الإشعارات من الإعدادات: تذكير التمرين والأخبار الحلوة وتحديثات مدربك هتوصلك على الموبايل حتى لو MAYOS مقفول، ومفيش حاجة في ساعات نومك.',
     target: 'push_notifications',
-    location: TourRouteLocation(settingsPath),
+    location: TourRouteLocation(playerNotificationsPath),
     release: 15,
     audience: 'lifter',
   ),
@@ -187,7 +278,7 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     titleAr: 'تذكيرات بأسلوبك، من غير لوم',
     sentenceAr: 'اختار هادي أو صاحبك أو حازم. لو التمرينة متعملتش هيجيلك اختيار 20 دقيقة أو بكرة، 3 تنبيهات في الأسبوع بالكتير، ودرع الستريك بيحمي أسبوعك الزحمة.',
     target: 'push_notifications',
-    location: TourRouteLocation(settingsPath),
+    location: TourRouteLocation(playerNotificationsPath),
     release: 15,
     audience: 'lifter',
   ),
@@ -316,7 +407,7 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     titleAr: 'تذكيرات التدريب على أندرويد',
     sentenceAr: 'شغّل تذكيرات التدريب من الإعدادات على أندرويد: تصلك في أيام تدريبك في الوقت الذي تختاره، خارج ساعات الهدوء، حتى دون اتصال.',
     target: 'push_notifications',
-    location: TourRouteLocation(settingsPath),
+    location: TourRouteLocation(playerNotificationsPath),
     release: 9,
     audience: 'lifter',
   ),
@@ -416,7 +507,7 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     titleAr: 'تشجيع في الوقت المناسب لك',
     sentenceAr: 'شغّل تذكيرات التدريب والتنبيهات وتحديثات المدرب في تطبيق الويب المثبّت، مع ساعات هدوء تختارها.',
     target: 'push_notifications',
-    location: TourRouteLocation(settingsPath),
+    location: TourRouteLocation(playerNotificationsPath),
     release: 7,
     audience: 'lifter',
   ),

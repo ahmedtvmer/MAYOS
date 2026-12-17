@@ -978,6 +978,8 @@ def test_tool_bound_chat_fetches_profile_and_program_only_after_parallel_calls(
         "search_chat_history",
         "get_food_price",
         "propose_food_log",
+        # Closed questions come with buttons on every turn (#1045).
+        "ask_choice",
     ]
     first_payload = "\n".join(
         str(getattr(message, "content", message)) for message in model.calls[0]["messages"]
@@ -1301,6 +1303,7 @@ def test_turn_without_tool_call_sends_no_profile_telemetry_or_program_data(api, 
         "search_chat_history",
         "get_food_price",
         "propose_food_log",
+        "ask_choice",
     )
     # Without a tool call only the Player card's facts reach the model (ADR 123): the goal,
     # but not body weight or the program name, which a Coach can write.

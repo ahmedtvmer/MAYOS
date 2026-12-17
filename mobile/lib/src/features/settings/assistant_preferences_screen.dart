@@ -9,13 +9,17 @@ import '../../core/display_language/copy_context.dart';
 import '../../core/display_language/controller.dart';
 import '../../core/display_language/settings_copy.dart';
 import '../../providers.dart';
+import 'physique_notes_section.dart';
 
 /// Lists what the assistant remembers: Assistant preferences, or with [facts]
 /// the Player facts confirmed in chat (#899). Both can be edited and deleted.
 class AssistantPreferencesScreen extends ConsumerStatefulWidget {
-  const AssistantPreferencesScreen({super.key, this.facts = false});
+  const AssistantPreferencesScreen({super.key, this.facts = false, this.embedded = false});
 
   final bool facts;
+
+  /// Inside the merged "How the assistant talks to you" page (#1023).
+  final bool embedded;
 
   @override
   ConsumerState<AssistantPreferencesScreen> createState() =>
@@ -118,12 +122,11 @@ class _AssistantPreferencesScreenState
   @override
   Widget build(BuildContext context) {
     ref.watch(displayLanguageProvider);
-    return Scaffold(
-      body: FutureBuilder<List<Map<String, dynamic>>>(
-        future: _preferences,
-        builder: _buildPreferences,
-      ),
+    final Widget body = FutureBuilder<List<Map<String, dynamic>>>(
+      future: _preferences,
+      builder: _buildPreferences,
     );
+    return widget.embedded ? body : Scaffold(body: body);
   }
 
   Widget _buildPreferences(
@@ -140,23 +143,23 @@ class _AssistantPreferencesScreenState
     }
     final List<Map<String, dynamic>> preferences =
         snapshot.data ?? <Map<String, dynamic>>[];
-    if (_facts) return _preferenceList(preferences);
+    if (_facts || widget.embedded) return _preferenceList(preferences);
     return preferences.isEmpty
         ? Center(child: Text(_copy.noAssistantPreferences))
         : _preferenceList(preferences);
   }
 
-  Widget _preferenceList(List<Map<String, dynamic>> preferences) => ListView(
-        padding: const EdgeInsets.all(16),
-        children: <Widget>[
-          if (_facts) ...<Widget>[
-            const _PlayerToneCard(),
-            const SizedBox(height: 16),
-          ],
+  Widget _preferenceList(List<Map<String, dynamic>> preferences) {
+    final List<Widget> children = <Widget>[
+          if (widget.embedded)
+            Text(
+              _copy.assistantPreferences,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
           Text(_facts ? _copy.playerFactsLead : _copy.assistantPreferencesLead),
-          if (_facts && preferences.isEmpty) ...<Widget>[
+          if (preferences.isEmpty) ...<Widget>[
             const SizedBox(height: 12),
-            Text(_copy.noPlayerFacts),
+            Text(_facts ? _copy.noPlayerFacts : _copy.noAssistantPreferences),
           ],
           if (_writeFailure != null) ...<Widget>[
             const SizedBox(height: 8),
@@ -168,8 +171,18 @@ class _AssistantPreferencesScreenState
           const SizedBox(height: 12),
           for (final Map<String, dynamic> preference in preferences)
             _preferenceTile(preference),
-        ],
+          // Physique photo notes live with the facts (#1025).
+          if (_facts) const PhysiqueNotesSection(),
+        ];
+    if (widget.embedded) {
+      return Column(
+        key: const Key('assistant_preferences_section'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: children,
       );
+    }
+    return ListView(padding: const EdgeInsets.all(16), children: children);
+  }
 
   Widget _preferenceTile(Map<String, dynamic> preference) => Card(
         child: ListTile(
@@ -194,14 +207,14 @@ class _AssistantPreferencesScreenState
 }
 
 /// How the assistant talks to the Player, learned from chat (#899); fixed choices only.
-class _PlayerToneCard extends ConsumerStatefulWidget {
-  const _PlayerToneCard();
+class PlayerToneCard extends ConsumerStatefulWidget {
+  const PlayerToneCard();
 
   @override
-  ConsumerState<_PlayerToneCard> createState() => _PlayerToneCardState();
+  ConsumerState<PlayerToneCard> createState() => _PlayerToneCardState();
 }
 
-class _PlayerToneCardState extends ConsumerState<_PlayerToneCard> {
+class _PlayerToneCardState extends ConsumerState<PlayerToneCard> {
   static const List<String> _dialects = <String>['egyptian', 'msa', 'franco', 'english'];
   static const List<String> _registers = <String>['street', 'friendly', 'formal'];
 

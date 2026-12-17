@@ -10,6 +10,7 @@ import '../../core/secure_store.dart';
 import '../../providers.dart';
 import 'daily_reminder_settings.dart';
 import 'kind_push_settings.dart';
+import '../../core/display_language/settings_copy.dart';
 
 /// The compact variant is offered only after a completed workout on Home.
 class PushSettingsCard extends ConsumerStatefulWidget {
@@ -32,6 +33,7 @@ class _PushSettingsCardState extends ConsumerState<PushSettingsCard> {
   String? _accountId;
 
   bool get _ar => ref.read(displayLanguageProvider).startsWith('ar');
+  SettingsCopy get _ui => SettingsCopy(ref.read(displayLanguageProvider));
   String _copy(String en, String ar) => _ar ? ar : en;
   String get _dismissKey => 'mayos.push.dismissed.$_accountId';
   Map<String, dynamic> get _prefs =>
@@ -267,6 +269,7 @@ class _PushSettingsCardState extends ConsumerState<PushSettingsCard> {
                   'الإشعارات غير متاحة مؤقتًا.',
                 ),
               ),
+            if (!widget.compact) settingsGroup(context, _ui.groupThisDevice),
             if (subscribed)
               TextButton(
                 onPressed: _busy ? null : _disable,
@@ -285,10 +288,17 @@ class _PushSettingsCardState extends ConsumerState<PushSettingsCard> {
                 child: Text(_copy('Not now', 'ليس الآن')),
               ),
             if (!widget.compact && status != null) ...<Widget>[
+              settingsGroup(context, _ui.groupReminderVoice),
+              KindPushSettings(
+                prefs: _prefs,
+                arabic: _ar,
+                busy: _busy,
+                onSave: _save,
+                onVoice: _voice,
+              ),
+              settingsGroup(context, _ui.groupTraining),
               for (final item in <(String, String, String)>[
                 ('workout_reminders', 'Workout reminders', 'تذكيرات التدريب'),
-                ('alerts', 'Alerts', 'التنبيهات'),
-                ('coach_updates', 'Coach updates', 'تحديثات المدرب'),
                 ('progress_updates', 'Progress updates', 'تحديثات التقدم'),
               ])
                 SwitchListTile(
@@ -303,21 +313,41 @@ class _PushSettingsCardState extends ConsumerState<PushSettingsCard> {
                   value: _prefs[item.$1] == true,
                   onChanged: _busy ? null : (value) => _save(item.$1, value),
                 ),
-              KindPushSettings(
-                prefs: _prefs,
-                arabic: _ar,
-                busy: _busy,
-                onSave: _save,
-                onVoice: _voice,
-              ),
+              for (final item in <(String, String, String)>[
+                ('reminder_time', 'Reminder time', 'وقت التذكير'),
+              ])
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(_copy(item.$2, item.$3)),
+                  trailing: Text(_prefs[item.$1] as String),
+                  onTap: _busy ? null : () => _time(item.$1),
+                ),
+              settingsGroup(context, _ui.groupFoodWater),
               DailyReminderSettings(
                 prefs: _prefs,
                 arabic: _ar,
                 busy: _busy,
                 onSave: _save,
               ),
+              settingsGroup(context, _ui.groupCoachUpdates),
               for (final item in <(String, String, String)>[
-                ('reminder_time', 'Reminder time', 'وقت التذكير'),
+                ('alerts', 'Alerts', 'التنبيهات'),
+                ('coach_updates', 'Coach updates', 'تحديثات المدرب'),
+              ])
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(_copy(item.$2, item.$3)),
+                  subtitle: item.$1 == 'workout_reminders'
+                      ? Text(
+                          _copy('Recommended', 'موصى به'),
+                          key: const Key('workout_reminders_recommended'),
+                        )
+                      : null,
+                  value: _prefs[item.$1] == true,
+                  onChanged: _busy ? null : (value) => _save(item.$1, value),
+                ),
+              settingsGroup(context, _ui.groupSleepHours),
+              for (final item in <(String, String, String)>[
                 ...sleepHourRows(),
               ])
                 ListTile(
@@ -366,6 +396,7 @@ class _AndroidReminderSettingsCardState
   bool _pushAllowed = false;
 
   bool get _ar => ref.read(displayLanguageProvider).startsWith('ar');
+  SettingsCopy get _ui => SettingsCopy(ref.read(displayLanguageProvider));
   String _copy(String en, String ar) => _ar ? ar : en;
 
   @override
@@ -539,6 +570,19 @@ class _AndroidReminderSettingsCardState
               ),
             if (prefs == null && !_failed) const LinearProgressIndicator(),
             if (prefs != null) ...<Widget>[
+              settingsGroup(context, _ui.groupReminderVoice),
+              // Kind push (#983): voice, nudges and the way back from quieter.
+              KindPushSettings(
+                prefs: prefs,
+                arabic: _ar,
+                busy: _busy,
+                onSave: (String key, Object value) =>
+                    key == 'slip_alerts' && value == true
+                        ? _togglePush(key, true)
+                        : _save(key, value),
+                onVoice: _voice,
+              ),
+              settingsGroup(context, _ui.groupTraining),
               SwitchListTile(
                 key: const Key('android_workout_reminders_switch'),
                 contentPadding: EdgeInsets.zero,
@@ -553,15 +597,8 @@ class _AndroidReminderSettingsCardState
                 value: prefs['workout_reminders'] == true,
                 onChanged: _busy ? null : _toggle,
               ),
-              DailyReminderSettings(
-                prefs: prefs,
-                arabic: _ar,
-                busy: _busy,
-                onSave: _saveDaily,
-              ),
               for (final (String, String, String) item in <(String, String, String)>[
                 ('reminder_time', 'Reminder time', 'وقت التذكير'),
-                ...sleepHourRows(),
               ])
                 ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -569,17 +606,27 @@ class _AndroidReminderSettingsCardState
                   trailing: Text(prefs[item.$1] as String),
                   onTap: _busy ? null : () => _time(item.$1),
                 ),
-              Text(
-                _copy(
-                  'Set training days in Profile.',
-                  'حدد أيام التدريب في الملف الشخصي.',
-                ),
+              SwitchListTile(
+                key: const Key('android_progress_updates_switch'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(_copy('Progress updates', 'تحديثات التقدم')),
+                subtitle: Text(_copy(
+                  'Good news: a new PR, a full week, a new rank, a streak shield, and your checkpoint reviews and new Nutrition targets.',
+                  'الأخبار الحلوة: PR جديد، أسبوع كامل، رانك جديد، درع للستريك، ومراجعات محطات التقدم وأهداف الأكل الجديدة.',
+                )),
+                value: _pushAllowed && prefs['progress_updates'] != false,
+                onChanged: _busy
+                    ? null
+                    : (bool value) => _togglePush('progress_updates', value),
               ),
-              const SizedBox(height: 16),
-              Text(
-                _copy('Alerts and updates', 'التنبيهات والتحديثات'),
-                style: Theme.of(context).textTheme.titleSmall,
+              settingsGroup(context, _ui.groupFoodWater),
+              DailyReminderSettings(
+                prefs: prefs,
+                arabic: _ar,
+                busy: _busy,
+                onSave: _saveDaily,
               ),
+              settingsGroup(context, _ui.groupCoachUpdates),
               // Coach alerts: new alerts and requests from Players (#749).
               if (ref.read(authControllerProvider).session?.account.isCoach ?? false)
                 SwitchListTile(
@@ -605,29 +652,21 @@ class _AndroidReminderSettingsCardState
                 onChanged:
                     _busy ? null : (bool value) => _togglePush('coach_updates', value),
               ),
-              // Kind push (#983): voice, nudges and the way back from quieter.
-              KindPushSettings(
-                prefs: prefs,
-                arabic: _ar,
-                busy: _busy,
-                onSave: (String key, Object value) =>
-                    key == 'slip_alerts' && value == true
-                        ? _togglePush(key, true)
-                        : _save(key, value),
-                onVoice: _voice,
-              ),
-              SwitchListTile(
-                key: const Key('android_progress_updates_switch'),
-                contentPadding: EdgeInsets.zero,
-                title: Text(_copy('Progress updates', 'تحديثات التقدم')),
-                subtitle: Text(_copy(
-                  'Good news: a new PR, a full week, a new rank, a streak shield, and your checkpoint reviews and new Nutrition targets.',
-                  'الأخبار الحلوة: PR جديد، أسبوع كامل، رانك جديد، درع للستريك، ومراجعات محطات التقدم وأهداف الأكل الجديدة.',
-                )),
-                value: _pushAllowed && prefs['progress_updates'] != false,
-                onChanged: _busy
-                    ? null
-                    : (bool value) => _togglePush('progress_updates', value),
+              settingsGroup(context, _ui.groupSleepHours),
+              for (final (String, String, String) item in <(String, String, String)>[
+                ...sleepHourRows(),
+              ])
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(_copy(item.$2, item.$3)),
+                  trailing: Text(prefs[item.$1] as String),
+                  onTap: _busy ? null : () => _time(item.$1),
+                ),
+              Text(
+                _copy(
+                  'Set training days in Profile.',
+                  'حدد أيام التدريب في الملف الشخصي.',
+                ),
               ),
             ],
           ],
@@ -768,3 +807,9 @@ class _AndroidReminderPromptState extends ConsumerState<AndroidReminderPrompt> {
     );
   }
 }
+
+/// A group title inside the opened notification settings (#1023).
+Widget settingsGroup(BuildContext context, String title) => Padding(
+      padding: const EdgeInsets.only(top: 16, bottom: 4),
+      child: Text(title, style: Theme.of(context).textTheme.titleSmall),
+    );

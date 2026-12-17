@@ -98,6 +98,11 @@ def _role_candidates(request, slot, role):
             liked = [food for food in liked if not is_liver(food)] or liked
         tiers = ([food for food in liked if tags & set(food["staple_roles"])] for tags in role_tiers(slot, role))
         selected = next((tier for tier in tiers if tier), [])
+        if "anemia" in (restrictions.get("health_conditions") or ()):
+            # Anemia (#1061): iron-rich foods first where there is a choice.
+            from core.health_food_rules import iron_rich
+
+            selected = sorted(selected, key=lambda food: not iron_rich(food))
     return [{**food, "role": role, "swapped": food["id"] == swap_id} for food in selected]
 
 

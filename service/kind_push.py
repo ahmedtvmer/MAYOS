@@ -192,6 +192,87 @@ def workout_nudge(language: str, voice: str, session_name: str | None) -> dict[s
     return {"title": title, "body": body, "url": ROUTE_CHOOSE_WORKOUT, "actions": actions}
 
 
+# --- PR challenge (#1022) --------------------------------------------------------
+# Lift PRs (weight × reps) may show on the lock screen; body weight, body
+# composition and health numbers never do. The PR is "waiting for you", never
+# "still standing" (Thomas, 2026-12-16): nothing may read as blame.
+
+
+def pr_text(pr: dict[str, Any], language: str) -> str:
+    """``80 kg × 5`` / ``80 كيلو × 5`` from a lift PR (weight and reps only)."""
+    kg = float(pr["kg"])
+    weight = f"{kg:g}"
+    unit = "كيلو" if _lang(language) == "ar" else "kg"
+    return f"{weight} {unit} × {int(pr['reps'])}"
+
+
+def pr_nudge(language: str, voice: str, pr: dict[str, Any], session_name: str | None,
+             *, in_session: bool) -> dict[str, Any]:
+    """The workout nudge naming a PR to beat, for a lifter who's been off lately.
+
+    ``in_session``: the lift is in the next session ("beat it today");
+    otherwise it is the most recent PR on any lift.
+    """
+    lang = _lang(language)
+    label = session_day(session_name, lang)
+    session = _session(session_name, lang)
+    lift, record = str(pr["lift"]), pr_text(pr, lang)
+    if lang == "ar":
+        if in_session:
+            title, body = {
+                GENTLE: (f"الـ PR بتاعك في {lift} مستنيك 💪",
+                         f"{record}. عشرين دقيقة النهارده ممكن تكسره، أو نأجل الـ {session} لبكرة."),
+                BUDDY: (f"{record} في {lift} شكلها هتتكسر 😏", "يلا بينا، عشرين دقيقة كفاية، أو بكرة تمام."),
+                STRICT: (f"PR الـ {lift}: {record} 🏆", "النهارده. روح خده. عشرين دقيقة دلوقتي أو بكرة أول حاجة."),
+            }[voice]
+        else:
+            title, body = {
+                GENTLE: (f"عملت {record} في {lift} 💪",
+                         f"تمرينة الـ {session} النهارده خطوة للـ PR الجاي. عشرين دقيقة بتتحسب."),
+                BUDDY: (f"{record} في {lift} 😎", f"اللي عمل كده لسه موجود. {session} سريع النهارده، أو بكرة."),
+                STRICT: (f"PR الـ {lift}: {record} 🏆", f"كمّل. {session} النهارده عشرين دقيقة، أو بكرة أول حاجة."),
+            }[voice]
+        actions = [{"action": "short", "title": "20 دقيقة", "url": ROUTE_SHORT},
+                   {"action": "tomorrow", "title": "بكرة", "url": ROUTE_TOMORROW}]
+    else:
+        if in_session:
+            title, body = {
+                GENTLE: (f"Your {lift} PR is waiting for you 💪",
+                         f"{record}. A quick 20 minutes today could beat it, or {label} can move to tomorrow."),
+                BUDDY: (f"{record} on {lift} looks breakable 😏", "Let's go. 20 minutes is enough, or tomorrow works."),
+                STRICT: (f"{lift} PR: {record} 🏆", "Today. Go take it. 20 minutes now, or first thing tomorrow."),
+            }[voice]
+        else:
+            title, body = {
+                GENTLE: (f"You hit {record} on {lift} 💪",
+                         f"Today's {session} session builds toward the next one. 20 minutes counts."),
+                BUDDY: (f"{record} on {lift} 😎", f"That lifter is still in there. Quick {session} today, or tomorrow."),
+                STRICT: (f"{lift} PR: {record} 🏆", f"Keep it moving. {session} today, 20 minutes, or first thing tomorrow."),
+            }[voice]
+        actions = [{"action": "short", "title": "20 min", "url": ROUTE_SHORT},
+                   {"action": "tomorrow", "title": "Tomorrow", "url": ROUTE_TOMORROW}]
+    return {"title": title, "body": body, "url": ROUTE_CHOOSE_WORKOUT, "actions": actions}
+
+
+def pr_reminder(language: str, voice: str, *, session_name: str | None,
+                pr: dict[str, Any]) -> tuple[str, str]:
+    """The weekly reminder naming a PR lift in today's session (#1022)."""
+    lang = _lang(language)
+    label = session_day(session_name, lang)
+    lift, record = str(pr["lift"]), pr_text(pr, lang)
+    if lang == "ar":
+        return {
+            GENTLE: (f"النهارده {label} 💪", f"فيه {lift}، والـ PR بتاعك {record}."),
+            BUDDY: (f"{label}، يلا بينا 🔥", f"PR الـ {lift} {record} مستنيك 😎"),
+            STRICT: (f"{label}. 💪", f"PR الـ {lift}: {record}. اكسره."),
+        }[voice]
+    return {
+        GENTLE: (f"{label} today 💪", f"{lift} is on it. Your PR: {record}."),
+        BUDDY: (f"{label}, let's gooo 🔥", f"{lift} PR {record} is waiting for you 😎"),
+        STRICT: (f"{label}. 💪", f"{lift} PR: {record}. Beat it."),
+    }[voice]
+
+
 def food_nudge(language: str, voice: str) -> dict[str, Any]:
     lang = _lang(language)
     if lang == "ar":
@@ -291,7 +372,11 @@ def all_copy() -> list[str]:
             for streak in (0, 5):
                 texts += workout_reminder(language, voice, day=date(2026, 12, 8),
                                           session_name="Push", streak=streak)
-            for message in (workout_nudge(language, voice, "Push"), food_nudge(language, voice)):
+            sample_pr = {"lift": "Bench Press", "kg": 80, "reps": 5}
+            texts += pr_reminder(language, voice, session_name="Push", pr=sample_pr)
+            for message in (workout_nudge(language, voice, "Push"), food_nudge(language, voice),
+                            pr_nudge(language, voice, sample_pr, "Push", in_session=True),
+                            pr_nudge(language, voice, sample_pr, "Upper", in_session=False)):
                 texts += [message["title"], message["body"], *(a["title"] for a in message["actions"])]
         trial = strict_trial_question(language)
         texts += [trial["title"], trial["body"], *(a["title"] for a in trial["actions"])]

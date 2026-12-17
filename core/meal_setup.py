@@ -48,4 +48,8 @@ def restriction_reasons(food, restrictions):
         reasons.append("vegetarian")
     if food["id"] in restrictions["dislikes"]:
         reasons.append("disliked")
+    # Saved health conditions (#1061): food-choice filters only.
+    from core.health_food_rules import condition_reasons
+
+    reasons += condition_reasons(food, restrictions.get("health_conditions") or ())
     return reasons

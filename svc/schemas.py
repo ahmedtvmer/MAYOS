@@ -1014,6 +1014,7 @@ class CoachPlayerSummaryOut(BaseModel):
     schedule: CoachPlayerScheduleOut | None = None
     pauses: list[CoachPlayerPauseOut] = []
     injuries: list[InjuryRecordOut] = []
+    health_conditions: list[str] = []
 
 
 class CoachPlayerExerciseOut(BaseModel):
@@ -1300,8 +1301,11 @@ class WeightEntryIn(BaseModel):
 
 class NutritionScreeningIn(BaseModel):
     pregnant_or_breastfeeding: bool
+    # True only for a condition outside the pick list (#1061): that still blocks targets.
     medical_condition: bool
     eating_disorder: bool
+    # Conditions the cautious plan follows (#1061); saved like a chat condition.
+    conditions: list[Literal["blood_pressure", "diabetes", "kidney", "liver", "anemia"]] = []
 
 
 class NutritionSetupIn(BaseModel):
@@ -2468,6 +2472,17 @@ class PlayerFactOut(BaseModel):
     text: str
     created_at: str
     updated_at: str
+
+
+class PhysiqueNoteOut(BaseModel):
+    """A text note from a physique photo rating (#1025); the photo is never kept."""
+    id: str
+    created_at: str
+    body_parts: str
+    good: str
+    next_focus: str
+    rating: str | None = None
+    body_fat_range: str | None = None
 
 
 class PlayerToneIn(BaseModel):

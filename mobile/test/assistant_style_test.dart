@@ -87,13 +87,12 @@ Future<void> _openPersonalization(
     find.text(language == 'ar' ? 'التخصيص' : 'Personalization'),
     findsOneWidget,
   );
+  // One page for how the assistant talks to you (#1023).
+  final String talk = language == 'ar'
+      ? 'طريقة كلام المساعد معاك'
+      : 'How the assistant talks to you';
   expect(
-    find.descendant(
-      of: entry,
-      matching: find.text(
-        language == 'ar' ? 'أسلوب المساعد' : 'Assistant style',
-      ),
-    ),
+    find.descendant(of: entry, matching: find.text(talk)),
     findsOneWidget,
   );
   await tester.tap(entry);
@@ -102,10 +101,7 @@ Future<void> _openPersonalization(
     find.byKey(const Key('assistant_style_direct')),
   );
   await tester.pumpAndSettle();
-  expect(
-    find.text(language == 'ar' ? 'التخصيص' : 'Personalization'),
-    findsOneWidget,
-  );
+  expect(find.text(talk), findsWidgets);
 }
 
 FakeMayosApi _signedInFake() {
@@ -212,7 +208,7 @@ void main() {
     await tester.tap(find.byKey(const Key('personalization_entry')));
     await _pumpUntilFound(tester, find.text('Retry'));
     await tester.pumpAndSettle();
-    expect(find.text('Personalization'), findsOneWidget);
+    expect(find.text('How the assistant talks to you'), findsWidgets);
     fake.offlineRequests.remove('GET /profile');
     await tester.tap(find.text('Retry'));
     await _pumpUntilFound(

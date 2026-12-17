@@ -18,7 +18,11 @@ from collections.abc import Sequence
 from typing import Any
 
 ACTION_KIND_REPLY = "reply"
-ALLOWED_ACTION_KINDS: frozenset[str] = frozenset({ACTION_KIND_REPLY})
+# Profile buttons (#1014): open an exercise or food profile; they send nothing.
+ACTION_KIND_OPEN_EXERCISE = "open_exercise"
+ACTION_KIND_OPEN_FOOD = "open_food"
+_OPEN_KINDS = {ACTION_KIND_OPEN_EXERCISE: "exercise_id", ACTION_KIND_OPEN_FOOD: "food_id"}
+ALLOWED_ACTION_KINDS: frozenset[str] = frozenset({ACTION_KIND_REPLY, *_OPEN_KINDS})
 
 STYLE_PRIMARY = "primary"
 STYLE_SECONDARY = "secondary"
@@ -64,6 +68,15 @@ def reply_action(
     if style in ALLOWED_STYLES:
         action["style"] = style
     return action
+
+
+def open_profile_action(kind: str, target_id: str, *, label_en: str, label_ar: str) -> dict[str, Any] | None:
+    """One profile button (#1014); None for an unknown kind or empty id."""
+    field = _OPEN_KINDS.get(kind)
+    clean_id = str(target_id or "").strip()
+    if field is None or not clean_id or not label_en.strip() or not label_ar.strip():
+        return None
+    return {"kind": kind, "label_en": label_en.strip(), "label_ar": label_ar.strip(), field: clean_id}
 
 
 def yes_no_actions(
@@ -202,6 +215,12 @@ def sanitize_reply_actions(actions: Any) -> list[dict[str, Any]]:
                 style=str(item.get("style") or "").strip() or None,
             )
             clean.append(normalized)
+        elif kind in _OPEN_KINDS:
+            opened = open_profile_action(
+                kind, str(item.get(_OPEN_KINDS[kind]) or ""), label_en=label_en, label_ar=label_ar
+            )
+            if opened is not None:
+                clean.append(opened)
     return clean
 
 

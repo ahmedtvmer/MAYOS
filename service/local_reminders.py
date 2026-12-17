@@ -17,7 +17,12 @@ from service import daily_reminders
 from service.attendance import is_expected_day
 from service import kind_push
 from service import push_gender
-from service.nudges import session_names
+from service.nudges import (
+    first_planned_day_of_week,
+    lift_prs,
+    ordered_session_days,
+    reminder_pr,
+)
 from service.push_messages import ROUTES
 from service.schedule import timezone_for_versions
 from service.training_status import TrainingStatusFacts, compute_training_status
@@ -85,7 +90,9 @@ def reminder_plan(db: Any, account: dict[str, Any], now: datetime, days: int = P
         streak = compute_training_status(facts).weekly_streak
         # The day and its session, in the lifter's voice (#983); the k-th
         # planned day ahead gets the k-th session after the next one.
-        names = session_names(ledger, program)
+        days_ahead = ordered_session_days(ledger, program)
+        names = [str(day.get("day_name") or day.get("name") or "") for day in days_ahead]
+        prs = lift_prs(db, ledger) if days_ahead else []
         voice = kind_push.voice_of(prefs)
         reminders = []
         upcoming = 0
@@ -94,12 +101,19 @@ def reminder_plan(db: Any, account: dict[str, Any], now: datetime, days: int = P
             if not is_expected_day(versions, pauses, day) or day.isoformat() in trained:
                 continue
             session = names[upcoming % len(names)] if names else None
+            session_dict = days_ahead[upcoming % len(days_ahead)] if days_ahead else None
             upcoming += 1
             fire_at = _fire_time(day, prefs, zone)
             if fire_at is None or fire_at <= now:
                 continue
-            title, body = kind_push.workout_reminder(language, voice, day=day, session_name=session,
-                                                     streak=streak)
+            # Once a week, on the week's first planned day, a PR lift in that session (#1022).
+            pr = (reminder_pr(prs, session_dict)
+                  if prs and first_planned_day_of_week(versions, pauses, day) else None)
+            if pr:
+                title, body = kind_push.pr_reminder(language, voice, session_name=session, pr=pr)
+            else:
+                title, body = kind_push.workout_reminder(language, voice, day=day, session_name=session,
+                                                         streak=streak)
             reminders.append(push_gender.for_player({
                 "date": day.isoformat(), "at": fire_at.isoformat(), "template": voice,
                 "title": title, "body": body, "url": ROUTES["workout_reminder"],

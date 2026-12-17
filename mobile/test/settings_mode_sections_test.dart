@@ -13,6 +13,8 @@ import 'package:mayos_mobile/src/providers.dart';
 
 import 'support/fake_mayos_api.dart';
 import 'support/fake_api_adapter.dart';
+import 'package:mayos_mobile/src/features/settings/assistant_talk_screen.dart';
+import 'package:mayos_mobile/src/features/settings/push_settings_card.dart';
 
 Future<void> _pumpUntilFound(WidgetTester tester, Finder finder) async {
   for (int i = 0; i < 40; i++) {
@@ -42,6 +44,24 @@ Future<void> _openSettings(
   await _pumpUntilFound(
     tester,
     find.text(displayLanguage == 'ar' ? 'المظهر' : 'Appearance'),
+  );
+}
+
+/// Scrolls the merged "How the assistant talks to you" page (#1023).
+Future<void> _scrollTalkPage(WidgetTester tester, Finder target) async {
+  await _pumpUntilFound(tester, find.byKey(AssistantTalkScreen.surfaceKey));
+  for (int i = 0; i < 20 && target.evaluate().isEmpty; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  await tester.scrollUntilVisible(
+    target,
+    250,
+    scrollable: find
+        .descendant(
+          of: find.byKey(AssistantTalkScreen.surfaceKey),
+          matching: find.byType(Scrollable),
+        )
+        .first,
   );
 }
 
@@ -255,12 +275,16 @@ void main() {
       size: const Size(390, 844),
       fakeApi: fake,
     );
-    await _expectVisible(tester, 'Assistant preferences');
-    await tester.tap(find.text('Assistant preferences').first);
-    await _pumpUntilFound(tester, find.text('I train in the mornings'));
+    await _expectVisible(tester, 'How the assistant talks to you');
+    await tester.tap(find.text('How the assistant talks to you').first);
+    await _scrollTalkPage(tester, find.text('I train in the mornings'));
+    await tester.ensureVisible(find.byTooltip('Edit preference'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Edit preference'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'I train before breakfast');
+    await tester.enterText(
+        find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)),
+        'I train before breakfast');
     await tester.tap(find.text('Save preference'));
     await _pumpUntilFound(
       tester,
@@ -274,12 +298,16 @@ void main() {
     expect(
         fake.assistantPreferences.single['text'], 'I train before breakfast');
     fake.assistantPreferenceWriteFailuresRemaining = 1;
+    await tester.ensureVisible(find.byTooltip('Delete preference'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Delete preference'));
     await _pumpUntilFound(
       tester,
       find.text(MayosCopy('en').serviceUnavailable),
     );
     expect(fake.assistantPreferences, hasLength(1));
+    await tester.ensureVisible(find.byTooltip('Delete preference'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Delete preference'));
     await _pumpUntilFound(tester, find.text('No saved preferences.'));
     expect(fake.assistantPreferences, isEmpty);
@@ -305,6 +333,8 @@ void main() {
     await _expectVisible(tester, 'What I know about you');
     await tester.tap(find.text('What I know about you').first);
     await _pumpUntilFound(tester, find.text('Works night shifts'));
+    // Facts only: the tone card lives on the assistant page (#1023).
+    expect(find.byKey(const Key('player-tone-change')), findsNothing);
     await tester.tap(find.byTooltip('Edit fact'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Works day shifts');
@@ -329,9 +359,12 @@ void main() {
       size: const Size(390, 844),
       fakeApi: fake,
     );
-    await _expectVisible(tester, 'What I know about you');
-    await tester.tap(find.text('What I know about you').first);
-    await _pumpUntilFound(tester, find.text('Egyptian Arabic · Street-casual (يسطا، يا باشا)'));
+    await _expectVisible(tester, 'How the assistant talks to you');
+    await tester.tap(find.text('How the assistant talks to you').first);
+    await _scrollTalkPage(
+        tester, find.text('Egyptian Arabic · Street-casual (يسطا، يا باشا)'));
+    await tester.ensureVisible(find.byKey(const Key('player-tone-change')));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('player-tone-change')));
     await tester.pumpAndSettle();
@@ -343,6 +376,8 @@ void main() {
     await _pumpUntilFound(tester, find.text('Egyptian Arabic · Formal'));
     expect(fake.playerTone, <String, dynamic>{'dialect': 'egyptian', 'register': 'formal'});
 
+    await tester.ensureVisible(find.byKey(const Key('player-tone-clear')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('player-tone-clear')));
     await _pumpUntilFound(tester, find.text('Not learned yet.'));
     expect(fake.playerTone, <String, dynamic>{'dialect': null, 'register': null});
@@ -365,12 +400,16 @@ void main() {
       size: const Size(390, 844),
       fakeApi: fake,
     );
-    await _expectVisible(tester, 'Assistant preferences');
-    await tester.tap(find.text('Assistant preferences').first);
-    await _pumpUntilFound(tester, find.text('I train in the mornings'));
+    await _expectVisible(tester, 'How the assistant talks to you');
+    await tester.tap(find.text('How the assistant talks to you').first);
+    await _scrollTalkPage(tester, find.text('I train in the mornings'));
+    await tester.ensureVisible(find.byTooltip('Edit preference'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Edit preference'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'I train before breakfast');
+    await tester.enterText(
+        find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)),
+        'I train before breakfast');
 
     final Completer<void> completeRequest = Completer<void>();
     fake.adapter.beforeRespond = (request) async {
@@ -414,9 +453,9 @@ void main() {
       displayLanguage: 'ar',
       fakeApi: fake,
     );
-    await _expectVisible(tester, 'تفضيلات المساعد');
-    await tester.tap(find.text('تفضيلات المساعد').first);
-    await _pumpUntilFound(tester, find.text('بتمرن الصبح'));
+    await _expectVisible(tester, 'طريقة كلام المساعد معاك');
+    await tester.tap(find.text('طريقة كلام المساعد معاك').first);
+    await _scrollTalkPage(tester, find.text('بتمرن الصبح'));
     expect(find.byTooltip('تعديل التفضيل'), findsOneWidget);
     expect(find.byTooltip('حذف التفضيل'), findsOneWidget);
     fake.assistantPreferenceWriteFailuresRemaining = 1;
@@ -444,7 +483,7 @@ void main() {
         'Lifter plan',
         'My coach',
         'Personalization',
-        'Assistant style',
+        'How the assistant talks to you',
         'Assistant',
       ]) {
         expect(find.text(label), findsNothing);
@@ -475,7 +514,7 @@ void main() {
         'Lifter plan',
         'My coach',
         'Personalization',
-        'Assistant style',
+        'How the assistant talks to you',
         'Assistant',
         'Notifications',
         'Account',
@@ -528,7 +567,7 @@ void main() {
       'Lifter plan',
       'My coach',
       'Personalization',
-      'Assistant style',
+      'How the assistant talks to you',
       'Assistant',
     ]) {
       await _expectVisible(tester, label);
@@ -583,7 +622,7 @@ void main() {
       fakeApi: fake,
     );
 
-    await _expectVisible(tester, 'Coach updates and Check-ins');
+    await _expectVisible(tester, 'Reminders, Coach updates and Check-ins');
     expect(find.byKey(const Key('player_notifications_entry')), findsOneWidget);
     final Finder entry = find.byKey(const Key('player_notifications_entry'));
     await tester.tap(entry);
@@ -642,7 +681,7 @@ void main() {
       fakeApi: fake,
     );
 
-    await _expectVisible(tester, 'تحديثات المدرب وسجلات التواصل');
+    await _expectVisible(tester, 'التذكيرات وتحديثات المدرب وسجلات التواصل');
     final Finder entry = find.byKey(const Key('player_notifications_entry'));
     await tester.ensureVisible(entry);
     await tester.tap(entry);
@@ -690,7 +729,7 @@ void main() {
       'خطة اللاعب',
       'مدربي',
       'التخصيص',
-      'أسلوب المساعد',
+      'طريقة كلام المساعد معاك',
       'المساعد',
       'الحساب',
     ]) {
@@ -755,4 +794,145 @@ void main() {
       expect(find.text(hiddenPlan), findsNothing);
     });
   }
+
+  testWidgets(
+      'Notifications: folded settings, program changes apart, lists of 3 (#1023)',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = FakeMayosApi();
+    for (int i = 1; i <= 4; i++) {
+      fake.playerNotices.add(<String, dynamic>{
+        'notice_id': 'notice-$i',
+        'assignment_id': 'assignment-1',
+        'kind': 'coach_notice',
+        'message': 'Coach note $i',
+        'created_at': '2026-10-1${i}T12:00:00Z',
+        'read_at': null,
+      });
+      fake.checkIns.add(<String, dynamic>{
+        'check_in_id': 'check-in-$i',
+        'assignment_id': 'assignment-1',
+        'checked_in_on': '2026-10-1$i',
+        'channel': 'in_app',
+        'created_at': '2026-10-1${i}T12:00:00Z',
+        'coach_username': 'coach-alice',
+        'assignment_status': 'active',
+      });
+    }
+    fake.playerNotices.add(<String, dynamic>{
+      'notice_id': 'notice-change',
+      'assignment_id': 'assignment-1',
+      'kind': 'program_published',
+      'message': 'Your coach published program version 2.',
+      'created_at': '2026-10-15T12:00:00Z',
+      'read_at': null,
+      'summary_dismissed_at': null,
+      'program_change_summary': <String, dynamic>{
+        'version': 2,
+        'unchanged': false,
+        'changes': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'type': 'exercise_replaced',
+            'day': 'Lower 1',
+            'before': 'Back Squat',
+            'after': 'Safety Bar Squat',
+          },
+        ],
+      },
+    });
+    await _pumpApp(
+      tester,
+      mode: AppMode.player,
+      size: const Size(390, 844),
+      fakeApi: fake,
+    );
+    // The reminder settings left the Settings page for Notifications.
+    expect(find.byKey(const Key('android_reminder_settings')), findsNothing);
+    final Finder entry = find.byKey(const Key('player_notifications_entry'));
+    await tester.scrollUntilVisible(entry, 250,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(entry);
+    await _pumpUntilFound(tester, find.text('Coach note 4'));
+
+    expect(find.text('Reminders and notifications'), findsOneWidget);
+    expect(find.text('Workout reminders, voice and Sleep hours'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('notification_settings_change')));
+    await tester.pump();
+    expect(find.byType(PushSettingsCard), findsOneWidget);
+    expect(find.text('Done'), findsOneWidget);
+
+    // Notices: newest 3, then Show all (4).
+    expect(find.text('Coach note 4'), findsOneWidget);
+    expect(find.text('Coach note 2'), findsOneWidget);
+    expect(find.text('Coach note 1'), findsNothing);
+    final Finder showAll = find.byKey(const Key('notices_show_all'));
+    await tester.scrollUntilVisible(showAll, 200,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const Key('player_notifications_surface')),
+              matching: find.byType(Scrollable),
+            )
+            .first);
+    expect(find.text('Show all (4)'), findsWidgets);
+    await tester.ensureVisible(showAll);
+    await tester.pumpAndSettle();
+    await tester.tap(showAll);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('player_notifications_surface')), findsOneWidget);
+    expect(find.text('Coach note 1', skipOffstage: false), findsOneWidget);
+
+    // The program change sits in its own list, not among notices.
+    final Finder changes = find.byKey(const Key('program_changes_card'));
+    await tester.scrollUntilVisible(changes, 200,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const Key('player_notifications_surface')),
+              matching: find.byType(Scrollable),
+            )
+            .first);
+    expect(
+      find.descendant(of: changes, matching: find.text('Program changes')),
+      findsWidgets,
+    );
+
+    // Check-ins: newest 3, then Show all (4).
+    final Finder checkInsAll = find.byKey(const Key('check_ins_show_all'));
+    await tester.scrollUntilVisible(checkInsAll, 200,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const Key('player_notifications_surface')),
+              matching: find.byType(Scrollable),
+            )
+            .first);
+    expect(checkInsAll, findsOneWidget);
+  });
+
+  testWidgets('Physique photo notes show under facts and can be deleted (#1025)',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = FakeMayosApi()
+      ..issuedToken = 'token-alice'
+      ..currentUsername = 'alice'
+      ..physiqueNotes.add(<String, dynamic>{
+        'id': 'note-one',
+        'created_at': '2026-12-01T10:00:00+00:00',
+        'body_parts': 'arms',
+        'good': 'fuller biceps',
+        'next_focus': 'side delts',
+        'rating': '7/10',
+        'body_fat_range': null,
+      });
+    await _pumpApp(
+      tester,
+      mode: AppMode.player,
+      size: const Size(390, 844),
+      fakeApi: fake,
+    );
+    await _expectVisible(tester, 'What I know about you');
+    await tester.tap(find.text('What I know about you').first);
+    await _pumpUntilFound(tester, find.text('Physique photo notes'));
+    expect(find.textContaining('fuller biceps'), findsOneWidget);
+    expect(find.textContaining('Next focus: side delts'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('physique_note_delete_note-one')));
+    await _pumpUntilFound(tester, find.text('No notes yet.'));
+    expect(fake.physiqueNotes, isEmpty);
+  });
 }

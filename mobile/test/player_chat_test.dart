@@ -175,7 +175,7 @@ Future<void> _acceptDisclosure(WidgetTester tester) async {
   await tester.pump();
   await tester.tap(find.byKey(const Key('chat_disclosure_accept')));
   await tester.pump();
-  await tester.pump(const Duration(milliseconds: 100));
+  await tester.pump(const Duration(milliseconds: 300));
 }
 
 TextField _composer(WidgetTester tester) =>
@@ -216,7 +216,7 @@ Future<void> _openSettings(WidgetTester tester) async {
 void main() {
   testWidgets('leaving chat while its history loads uses no disposed screen (#894)',
       (tester) async {
-    final FakeMayosApi fake = _fakePlayer('alice');
+    final FakeMayosApi fake = _fakePlayer('alice')..chatConsent = true;
     await _pumpChat(tester, fake, store: InMemoryChatCacheStore());
     final Completer<void> release = Completer<void>();
     fake.adapter.beforeRespond = (FakeRequest request) async {
@@ -582,10 +582,17 @@ void main() {
     await _acceptDisclosure(tester);
     expect(find.byKey(const Key('chat_disclosure')), findsNothing);
     expect(_composer(tester).enabled, isTrue);
+    expect(alice.chatConsent, isTrue);
 
-    // A fresh app start for the same account skips the disclosure.
+    // A fresh device (empty local store) for the same account skips the dialog
+    // because consent is saved on the server.
     await tester.pumpWidget(const SizedBox());
-    await _pumpChat(tester, alice, store: store, scopeKey: UniqueKey());
+    await _pumpChat(
+      tester,
+      alice,
+      store: InMemoryChatCacheStore(),
+      scopeKey: UniqueKey(),
+    );
     expect(find.byKey(const Key('chat_disclosure')), findsNothing);
     expect(_composer(tester).enabled, isTrue);
 

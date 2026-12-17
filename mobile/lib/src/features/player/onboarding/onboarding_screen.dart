@@ -1106,6 +1106,14 @@ class _OnboardingPrivacyNotice extends StatelessWidget {
                 MayosTypography.of(context).bodySecondary.copyWith(color: c.textSecondary),
           ),
           const SizedBox(height: MayosSpacing.md),
+          // Chat is agreed to here, once; it never asks again on any device.
+          Text(
+            displayCopyOf(context).hostedChatDisclosure,
+            key: const Key('onboarding_chat_disclosure'),
+            style:
+                MayosTypography.of(context).bodySecondary.copyWith(color: c.textSecondary),
+          ),
+          const SizedBox(height: MayosSpacing.md),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[

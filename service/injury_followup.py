@@ -101,7 +101,12 @@ def movement_words(restriction: str, language: str) -> str:
 # --- Fixed questions -------------------------------------------------------
 
 
-def _diagnosed_question(area: str, language: str) -> str:
+def _diagnosed_question(area: str, language: str, *, from_chat: bool = False) -> str:
+    if from_chat:
+        # Started from chat (#1061): the Player told us now, not at sign-up.
+        if language == "ar":
+            return "دكتور كشف عليها وشخّصها؟"
+        return "Has a doctor diagnosed it?"
     if language == "ar":
         if area == "other":
             return "بخصوص الإصابة اللي اخترتها في التسجيل: دكتور كشف عليها وشخّصها؟"
@@ -277,6 +282,19 @@ def _open_record(ledger: Any) -> dict[str, Any] | None:
     return None
 
 
+def _from_chat(ledger: Any, record: dict[str, Any]) -> bool:
+    """True when the injury was told in chat rather than picked at sign-up (#1061)."""
+    injury_id = record.get("injury_id")
+    getter = getattr(ledger, "get_injury_record", None)
+    if not injury_id or not callable(getter):
+        return False
+    try:
+        injury = getter(str(injury_id)) or {}
+    except Exception:  # noqa: BLE001
+        return False
+    return str(injury.get("source_event_key") or "").startswith("chat-condition:")
+
+
 def _ask(ledger: Any, record: dict[str, Any], language: str) -> tuple[str, list[dict[str, Any]]]:
     """Stores a fresh offer id for the record's current step and returns its question."""
     offer_id = _new_offer_id()
@@ -284,7 +302,9 @@ def _ask(ledger: Any, record: dict[str, Any], language: str) -> tuple[str, list[
     step = record["step"]
     area = record["area"]
     if step == "diagnosed":
-        return _diagnosed_question(area, language), yes_no_actions(offer_id, offer_kind=OFFER_KIND)
+        return _diagnosed_question(area, language, from_chat=_from_chat(ledger, record)), yes_no_actions(
+            offer_id, offer_kind=OFFER_KIND
+        )
     if step == "stop":
         return _stop_question(language), _choice(offer_id, _stop_options(area), language)
     if step == "movements":
@@ -317,6 +337,11 @@ def start(ledger: Any, areas: list[tuple[str, str | None]], language: str) -> No
     """Queues the follow-up for the sign-up injury areas, in the order picked."""
     if areas:
         ledger.start_injury_followups(areas, _lang(language))
+
+
+def current_question(ledger: Any, language: str) -> tuple[str, list[dict[str, Any]]] | None:
+    """The open area's question with fresh buttons, for a chat reply (#1061)."""
+    return _next_question(ledger, _lang(language))
 
 
 def open_first_question(ledger: Any) -> bool:
@@ -374,7 +399,9 @@ def handle_turn(
     record = _open_record(ledger)
     if record is None or not record.get("offer_id"):
         return None
-    language = _lang(language or record.get("language"))
+    # The follow-up keeps the language it asked in: a button tap ("yes <id>")
+    # carries no language of its own (staging 2026-12-17).
+    language = _lang(record.get("language") or language)
     if re.search(r"[؀-ۿ]", query or ""):
         language = "ar"
     decision, is_button = parse_offer_decision(query, record["offer_id"])

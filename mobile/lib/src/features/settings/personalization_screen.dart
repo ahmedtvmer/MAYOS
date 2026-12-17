@@ -43,7 +43,11 @@ const List<_AssistantStylePreset> _assistantStylePresets =
 ];
 
 class PersonalizationScreen extends ConsumerStatefulWidget {
-  const PersonalizationScreen({super.key});
+  const PersonalizationScreen({super.key, this.embedded = false});
+
+  /// Inside the merged "How the assistant talks to you" page (#1023): no own
+  /// scroll view, so the page scrolls as one.
+  final bool embedded;
 
   @override
   ConsumerState<PersonalizationScreen> createState() =>
@@ -239,6 +243,11 @@ class _PersonalizationScreenState extends ConsumerState<PersonalizationScreen>
     ref.watch(displayLanguageProvider);
     if (_status == _PersonalizationStatus.loading) {
       return const Center(child: CircularProgressIndicator());
+    }
+    if (widget.embedded) {
+      return _status == _PersonalizationStatus.loadFailed
+          ? _buildLoadFailure()
+          : _buildEditor();
     }
     if (_status == _PersonalizationStatus.loadFailed) {
       return ListView(
