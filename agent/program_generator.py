@@ -31,7 +31,6 @@ from agent.program_blueprints import (
     WARMUP_SETS,
     experience_level_for_training_age,
     is_escalated_isolation,
-    is_poor_recovery,
     is_poor_recovery_profile,
     rest_seconds_for_exercise_class,
     resolve_sets_family,

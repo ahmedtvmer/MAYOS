@@ -461,10 +461,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   Future<void> _acceptDisclosure([BuildContext? dialogContext]) async {
     final String? accountId = _accountId;
     if (accountId == null) return;
-    final ApiClient api = ref.read(apiClientProvider);
     if (dialogContext != null && Navigator.of(dialogContext).canPop()) {
       Navigator.of(dialogContext).pop();
     }
+    if (!mounted) return;
+    final ApiClient api = ref.read(apiClientProvider);
     _setStateIfMounted(() => _disclosureAccepted = true);
     try {
       await _store.writeDisclosureAccepted(accountId);
@@ -857,8 +858,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   }
 
   Widget _disclosureCard([BuildContext? dialogContext]) {
-    final MayosCopy copy = MayosCopy(ref.read(displayLanguageProvider));
-    final MayosThemeExtension c = MayosTheme.of(context);
+    final BuildContext ctx = dialogContext ?? context;
+    final MayosCopy copy = displayCopyOf(ctx);
+    final MayosThemeExtension c = MayosTheme.of(ctx);
     return Padding(
       padding: const EdgeInsets.all(MayosSpacing.md),
       child: MayosCard(
@@ -872,12 +874,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                 const SizedBox(width: MayosSpacing.xs),
                 Expanded(
                   child: Text(copy.beforeYouStart,
-                      style: Theme.of(context).textTheme.titleMedium),
+                      style: Theme.of(ctx).textTheme.titleMedium),
                 ),
               ],
             ),
             const SizedBox(height: MayosSpacing.xs),
-            Text(displayCopyOf(context).hostedChatDisclosure),
+            Text(copy.hostedChatDisclosure),
             const SizedBox(height: MayosSpacing.sm),
             Align(
               alignment: AlignmentDirectional.centerEnd,

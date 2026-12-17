@@ -28,10 +28,9 @@ import uuid
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
-from agent import assistant_graph, chat_change_offer, player_facts, reply_actions
+from agent import assistant_graph, player_facts, reply_actions
 from agent.assistant_graph import stream_assistant_turn
 from agent.swap_question import match_swap_answer
-from service import chat as chat_service
 from service import injuries as injuries_service
 from tests.fakes.chat_model import ScriptedChatModel, ToolCallsTurn
 from tests.test_808_routing_swaps import (  # noqa: F401 - fixtures used by name
