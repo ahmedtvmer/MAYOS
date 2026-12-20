@@ -322,12 +322,25 @@ def send_model_spend_alert_email(
     )
 
 
-def send_owner_login_alert_email(to_email: str, login_time: str, source_ip: str, user_agent: str) -> bool:
+def send_owner_login_alert_email(
+    to_email: str,
+    login_time: str,
+    source_ip: str,
+    user_agent: str,
+    *,
+    trusted_device_label: str | None = None,
+) -> bool:
     """Alerts the owner to an admin login without including credentials or account data."""
     subject = "MAYOS owner dashboard login"
+    device_line = (
+        f"Trusted device: {_single_line(trusted_device_label)}\n"
+        if trusted_device_label
+        else ""
+    )
     body = (
         "The MAYOS owner dashboard was accessed successfully.\n\n"
         f"Time (UTC): {login_time}\n"
+        f"{device_line}"
         f"IP address: {_single_line(source_ip)}\n"
         f"User agent: {_single_line(user_agent)}\n"
     )
