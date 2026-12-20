@@ -145,7 +145,7 @@ class _CoachNutritionSegmentState extends ConsumerState<CoachNutritionSegment>
             ),
           ) ??
           false;
-      if (!confirmTakeover) return;
+      if (!confirmTakeover || !mounted) return;
     }
     setState(() {
       _busy = true;

@@ -154,6 +154,7 @@ class _CoachProgramDraftScreenState
 
   Future<void> _loadDraft() async {
     await null;
+    if (!mounted) return;
     final ApiClient api = ref.read(apiClientProvider);
     try {
       Map<String, dynamic> envelope;
@@ -833,7 +834,7 @@ class _CoachProgramDraftScreenState
       copy.discardDraft,
       copy.confirmDiscardDraft,
       copy.discardDraft,
-    )) {
+    ) || !mounted) {
       return;
     }
     _setEditorState(() {

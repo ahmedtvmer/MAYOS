@@ -720,6 +720,7 @@ class _CoachProgramImportScreenState
     if (!_layoutCanContinue || _layoutRejected) return;
     bool replace = _result?['draft_exists'] == true;
     if (replace && !await _confirmReplacement()) return;
+    if (!mounted) return;
     setState(() => _busy = true);
     try {
       while (true) {
@@ -735,6 +736,7 @@ class _CoachProgramImportScreenState
           if (error.statusCode != 409 || replace || !await _confirmReplacement()) {
             rethrow;
           }
+          if (!mounted) return;
           replace = true;
         }
       }

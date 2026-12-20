@@ -14,6 +14,7 @@ import '../../../core/display_language/copy_context.dart';
 import '../../../core/display_language/profile_copy.dart';
 import '../../../core/device_timezone.dart';
 import '../../../core/models.dart';
+import '../../../core/workout_storage.dart';
 import '../../../core/theme/mayos_spacing.dart';
 import '../../../core/theme/mayos_theme.dart';
 import '../../../core/theme/mayos_typography.dart';
@@ -25,6 +26,7 @@ import '../../../core/ui/mayos_settings_tile.dart';
 import '../../../core/ui/first_strong_direction.dart';
 import '../../../providers.dart';
 import '../../../router.dart';
+import '../auth/auth_controller.dart';
 import '../tour/tour_targets.dart';
 import '../tour/tour_controller.dart';
 import '../xp/xp_widgets.dart';
@@ -503,12 +505,32 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
 
   Future<void> _saveMovementRestrictions() async {
     setState(() { _saving = true; _notice = null; _noticeFailure = null; _noticeIsError = false; });
+    final activeWorkout = ref.read(activeWorkoutControllerProvider.notifier);
+    final ApiClient api = ref.read(apiClientProvider);
+    final WorkoutCacheStore cache = ref.read(workoutCacheStoreProvider);
+    final StateController<PlayerProgramUpdate?> programUpdate =
+        ref.read(playerProgramUpdateProvider.notifier);
+    final AuthController auth = ref.read(authControllerProvider.notifier);
+    final String? accountId = _account?.accountId;
     try {
-      final ProfileUpdateResult result = await ref.read(apiClientProvider).updateProfile(movementRestrictions: _movementRestrictions);
+      final ProfileUpdateResult result = await api.updateProfile(movementRestrictions: _movementRestrictions);
+      if (accountId != null && auth.ownsAccount(accountId)) {
+        await activeWorkout.applyMovementRestrictionConflicts(result.movementRestrictionConflicts);
+      }
+      if (accountId != null && auth.ownsAccount(accountId)) {
+        unawaited(activeWorkout.refreshMovementRestrictionAnnotations());
+        if (result.programRebuilt) {
+          unawaited(_refreshProgramCache(
+            rebuiltProgram: result.program,
+            accountId: accountId,
+            api: api,
+            cache: cache,
+            programUpdate: programUpdate,
+            auth: auth,
+          ));
+        }
+      }
       if (!mounted) return;
-      await ref.read(activeWorkoutControllerProvider.notifier).applyMovementRestrictionConflicts(result.movementRestrictionConflicts);
-      unawaited(ref.read(activeWorkoutControllerProvider.notifier).refreshMovementRestrictionAnnotations());
-      if (result.programRebuilt) unawaited(_refreshProgramCache(rebuiltProgram: result.program));
       setState(() { _saving = false; _noticeFailure = null; _noticeIsError = false; _savedProfile = result.profile ?? _savedProfile; _notice = result.coachNotifiedOfMovementRestrictions ? _copy.coachNotifiedMovementRestrictions : result.removedExercises.isNotEmpty ? _copy.removedMovementExercises(result.removedExercises.map((Map<String, dynamic> item) => '${item['exercise_name'] ?? item['name']}: ${_copy.movementRestriction(item['restriction'] as String? ?? '')}').join(', ')) : result.programMessage ?? (result.programRebuilt ? _copy.programRebuilt : _copy.profileSaved); });
     } on ApiException catch (error) {
       if (!mounted) return;
@@ -646,6 +668,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         description: injury.description,
         status: 'resolved',
       );
+      if (!mounted) return;
       final PlayerProfile profile = await ref.read(apiClientProvider).profile();
       if (!mounted) return;
       setState(() { _savingInjury = false; _injuries = profile.injuries; });
@@ -675,6 +698,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     setState(() { _savingInjury = true; _injuryFailure = null; });
     try {
       await ref.read(apiClientProvider).deleteInjury(id: injury.id);
+      if (!mounted) return;
       final PlayerProfile profile = await ref.read(apiClientProvider).profile();
       if (!mounted) return;
       setState(() { _savingInjury = false; _injuries = profile.injuries; });
@@ -946,30 +970,43 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         );
   }
 
-  Future<void> _refreshProgramCache({TrainingProgram? rebuiltProgram}) async {
-    final String? accountId = _account?.accountId;
-    if (accountId == null) return;
-    final ApiClient api = ref.read(apiClientProvider);
-    final cache = ref.read(workoutCacheStoreProvider);
+  Future<void> _refreshProgramCache({
+    TrainingProgram? rebuiltProgram,
+    String? accountId,
+    ApiClient? api,
+    WorkoutCacheStore? cache,
+    StateController<PlayerProgramUpdate?>? programUpdate,
+    AuthController? auth,
+  }) async {
+    final String? resolvedAccountId = accountId ?? _account?.accountId;
+    if (resolvedAccountId == null) return;
+    final ApiClient resolvedApi = api ?? ref.read(apiClientProvider);
+    final WorkoutCacheStore resolvedCache =
+        cache ?? ref.read(workoutCacheStoreProvider);
+    final StateController<PlayerProgramUpdate?> resolvedProgramUpdate =
+        programUpdate ?? ref.read(playerProgramUpdateProvider.notifier);
+    final AuthController resolvedAuth =
+        auth ?? ref.read(authControllerProvider.notifier);
     TrainingProgram? program = rebuiltProgram;
     if (program == null) {
       try {
-        program = await api.activeProgram();
+        program = await resolvedApi.activeProgram();
       } on ApiException {
         // Keep the currently displayed program when the online refresh fails.
         return;
       }
     }
-    if (program == null) return;
-    if (!mounted) return;
-    ref.read(playerProgramUpdateProvider.notifier).state =
-        PlayerProgramUpdate(
-      accountId: accountId,
-      program: program,
-      fromCache: false,
-    );
+    if (program == null || !resolvedAuth.ownsAccount(resolvedAccountId)) return;
+    if (resolvedProgramUpdate.mounted) {
+      resolvedProgramUpdate.state = PlayerProgramUpdate(
+        accountId: resolvedAccountId,
+        program: program,
+        fromCache: false,
+      );
+    }
     try {
-      await cache.writeProgram(accountId, program);
+      if (!resolvedAuth.ownsAccount(resolvedAccountId)) return;
+      await resolvedCache.writeProgram(resolvedAccountId, program);
     } on Object {
       // Keep the fresh response usable if device storage fails.
     }
@@ -997,6 +1034,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
             weekdays: weekdays,
             timezone: timezone,
           );
+      if (!mounted) return;
       final TrainingSchedule refreshed =
           await ref.read(apiClientProvider).trainingSchedule();
       if (!mounted) return;

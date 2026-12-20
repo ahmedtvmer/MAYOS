@@ -71,6 +71,7 @@ class _SharedProgramChooserScreenState
           accountId: account.accountId,
           isCoach: true,
         );
+    if (!mounted) return;
     if (ref.read(sharedProgramTextStoreProvider).pending?.error != null) {
       if (mounted) {
         setState(() => _loading = false);

@@ -58,6 +58,7 @@ dev_dependencies:
   # Launcher icon generation (#150). Re-run after changing the logo:
   #   dart run flutter_launcher_icons
   flutter_launcher_icons: ^0.14.4
+  analyzer: ^14.8.0
 
 # Launcher icon generation (#150). Source art lives in the repo root under
 # assets/; the copies below are the ones this tool reads (paths must stay

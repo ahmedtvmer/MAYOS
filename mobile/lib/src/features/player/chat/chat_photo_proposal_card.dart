@@ -421,9 +421,18 @@ class _ChatPhotoProposalCardState extends ConsumerState<ChatPhotoProposalCard> {
       items.add(item);
     }
     if (items.isEmpty) return _invalid();
+    final auth = ref.read(authControllerProvider.notifier);
+    final String? accountId =
+        ref.read(authControllerProvider).session?.account.accountId;
+    final StateController<int> nutritionRevision =
+        ref.read(playerNutritionRevisionProvider.notifier);
     await ref.read(apiClientProvider).saveChatFoodItems(
           day: _isoDate(_now()), mealLabel: _mealLabel, items: items);
-    ref.read(playerNutritionRevisionProvider.notifier).state++;
+    if (accountId != null &&
+        auth.ownsAccount(accountId) &&
+        nutritionRevision.mounted) {
+      nutritionRevision.state++;
+    }
     return null;
   }
 
@@ -519,8 +528,17 @@ class _ChatPhotoProposalCardState extends ConsumerState<ChatPhotoProposalCard> {
       if (value == null) return _invalid();
       body[key] = key == 'bmr_kcal' ? value.round() : value;
     }
+    final auth = ref.read(authControllerProvider.notifier);
+    final String? accountId =
+        ref.read(authControllerProvider).session?.account.accountId;
+    final StateController<int> bodyCompositionRevision =
+        ref.read(bodyCompositionRevisionProvider.notifier);
     await ref.read(apiClientProvider).saveBodyCompositionTest(body);
-    ref.read(bodyCompositionRevisionProvider.notifier).state++;
+    if (accountId != null &&
+        auth.ownsAccount(accountId) &&
+        bodyCompositionRevision.mounted) {
+      bodyCompositionRevision.state++;
+    }
     return null;
   }
 

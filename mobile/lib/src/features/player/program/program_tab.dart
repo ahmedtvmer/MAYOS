@@ -917,6 +917,9 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
       {int? restoreVersion, int? expectedActiveVersion}) async {
     final bool undo = direction == _SwapDirection.undo;
     final ApiClient api = ref.read(apiClientProvider);
+    final WorkoutCacheStore cache = ref.read(workoutCacheStoreProvider);
+    final auth = ref.read(authControllerProvider.notifier);
+    final String? accountId = _accountId;
     final ProgramSubstitutionResult mutation;
     if (undo) {
       mutation = await api.undoProgramSubstitution(
@@ -934,10 +937,9 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
         expectedActiveVersion: _program?.version,
       );
     }
-    final String? accountId = _accountId;
-    if (accountId != null) {
+    if (accountId != null && auth.ownsAccount(accountId)) {
       unawaited(cacheActiveProgram(
-        ref.read(workoutCacheStoreProvider),
+        cache,
         accountId,
         mutation.program,
       ));
