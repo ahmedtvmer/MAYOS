@@ -383,7 +383,7 @@ async def substitute_active_program_exercise(
         substitution["player_controls_program"] = programs_service.player_controls_program(
             db, ledger, account_id_of(player)
         )
-        substitution = programs_service.with_library_equipment(substitution, db)
+        substitution = programs_service.with_library_equipment(substitution, db, ledger)
         return substitution
 
     substitution = await asyncio.to_thread(_run)
@@ -412,7 +412,7 @@ async def edit_active_program_day_route(
     if "code" in edit:
         return _program_edit_error_response(edit)
     edit["player_controls_program"] = programs_service.player_controls_program(db, ledger, account_id)
-    return programs_service.with_library_equipment(edit, db)
+    return await asyncio.to_thread(programs_service.with_library_equipment, edit, db, ledger)
 
 
 @router.post("/active/substitutions/undo", response_model=ProgramSubstitutionOut)
@@ -443,7 +443,7 @@ async def undo_active_program_exercise_substitution(
         restoration["player_controls_program"] = programs_service.player_controls_program(
             db, ledger, account_id_of(player)
         )
-        restoration = programs_service.with_library_equipment(restoration, db)
+        restoration = programs_service.with_library_equipment(restoration, db, ledger)
         return restoration
 
     restoration = await asyncio.to_thread(_run)

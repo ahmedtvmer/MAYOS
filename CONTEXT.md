@@ -146,6 +146,10 @@ The owner-only, phone-first web surface served by the API at `/admin`, protected
 The Owner dashboard page that shows how the service is running: response times, error rates, database and inference timings, server resources, open Sentry issues and uptime. It never shows Player content.
 _Avoid_: Dashboard (without a qualifier; that usually means the player dashboard)
 
+**Companion tool**:
+A tool that serves MAYOS, that Players never see, and that can break without breaking the app. Each one lives in its own repository, apart from MAYOS.
+_Avoid_: Side project, internal tool
+
 **Audit log**:
 The append-only catalog record of owner and CLI operations, identified by actor and action and optionally an immutable account id, source IP, and reason. It is retained for one year and excludes credentials and contact details.
 _Avoid_: Activity feed
