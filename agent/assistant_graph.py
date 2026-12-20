@@ -5535,17 +5535,17 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
             latest_actions=_latest_assistant_actions(state.get("messages", [])),
         )
         if fact_reply is not None:
-            return {"intent": "telemetry_intercept", "intent_metadata": {
-                "response_content": fact_reply["response_content"]}}
+            return _player_data_route(state, {"intent": "telemetry_intercept", "intent_metadata": {
+                "response_content": fact_reply["response_content"]}})
         movement_restriction_intent = _movement_restriction_chat_intent(
             query, ledger, _graph_context(config)[1], state
         )
         if movement_restriction_intent is not None:
-            return {"intent": "telemetry_intercept", "intent_metadata": {
+            return _player_data_route(state, {"intent": "telemetry_intercept", "intent_metadata": {
                 "response_content": movement_restriction_intent["response_content"],
                 "program_updated": movement_restriction_intent.get("program_updated", False),
                 "movement_restrictions_updated": movement_restriction_intent.get("movement_restrictions_updated", False),
-            }}
+            }})
         # Identification follow-ups (#1064): Yes/No and "it's in my program" in code.
         latest_actions_for_id = _latest_assistant_actions(state.get("messages", []))
         id_language = _button_reply_language(
@@ -5572,7 +5572,9 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
             reps_meta: dict[str, Any] = {"response_content": reps_reply["response_content"]}
             if reps_reply.get("reply_actions"):
                 reps_meta["reply_actions"] = reps_reply["reply_actions"]
-            return {"intent": "telemetry_intercept", "intent_metadata": reps_meta}
+            return _player_data_route(
+                state, {"intent": "telemetry_intercept", "intent_metadata": reps_meta}
+            )
         goal_write = _goal_write_intent(
             query, ledger, _graph_context(config)[1], state
         )
@@ -5580,20 +5582,22 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
             goal_meta: dict[str, Any] = {"response_content": goal_write["response_content"]}
             if goal_write.get("reply_actions"):
                 goal_meta["reply_actions"] = goal_write["reply_actions"]
-            return {
-                "intent": "telemetry_intercept",
-                "intent_metadata": goal_meta,
-            }
+            return _player_data_route(
+                state, {"intent": "telemetry_intercept", "intent_metadata": goal_meta}
+            )
         weak_point_intent = _weak_point_write_intent(
             query, ledger, _graph_context(config)[1], state.get("player_account_id")
         )
         if weak_point_intent is not None:
-            return {"intent": "telemetry_intercept", "intent_metadata": {"response_content": weak_point_intent["response_content"]}}
+            return _player_data_route(state, {
+                "intent": "telemetry_intercept",
+                "intent_metadata": {"response_content": weak_point_intent["response_content"]},
+            })
         preference_intent = _preference_write_intent(
             query, ledger, messages, allow_write=False
         )
         if preference_intent is not None:
-            return preference_intent
+            return _player_data_route(state, preference_intent)
 
     if pending is not None and isinstance(pending.get("id"), str):
         from service import injuries as injuries_service
@@ -5720,7 +5724,7 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
     if ledger is not None:
         preference_intent = _preference_write_intent(query, ledger, messages)
         if preference_intent is not None:
-            return preference_intent
+            return _player_data_route(state, preference_intent)
 
     choice = _deload_choice(query)
     if choice:
@@ -9580,6 +9584,42 @@ def _photo_turn(state: dict[str, Any]) -> bool:
     return bool((state.get("turn_images") or {}).get("images"))
 
 
+#: Tells the model what code already answered on a photo turn (#1085).
+_PHOTO_TURN_SAVED_NOTE = (
+    "\n\nMAYOS has already handled the change in the Player's latest message and shows "
+    "them this above your reply: \"{reply}\" Don't repeat, question or deny it. "
+    "Answer about the photo."
+)
+
+
+def _player_data_route(state: AssistantState, route: dict[str, Any]) -> dict[str, Any]:
+    """Marks a finished reply about saved Player data, so a photo turn keeps it.
+
+    Routing has already saved the change (or stored the question it asks), but a
+    photo turn is answered by the model, which would drop the reply (#1085).
+    """
+    if _photo_turn(state) and route.get("intent") == "telemetry_intercept":
+        route["intent_metadata"]["player_data_reply"] = True
+    return route
+
+
+def _photo_turn_saved_reply(state: AssistantState) -> dict[str, Any] | None:
+    metadata = state.get("intent_metadata") or {}
+    if state.get("intent") != "telemetry_intercept" or not metadata.get("player_data_reply"):
+        return None
+    return dict(metadata)
+
+
+def _turn_flag(name: str, *replies: dict[str, Any] | None) -> bool:
+    return any(bool(reply and reply.get(name)) for reply in replies)
+
+
+def _with_saved_note(payload: list[BaseMessage], reply: str) -> list[BaseMessage]:
+    system = payload[0]
+    note = _PHOTO_TURN_SAVED_NOTE.format(reply=reply)
+    return [system.model_copy(update={"content": f"{system.content}{note}"}), *payload[1:]]
+
+
 def _image_url_part(image: dict[str, Any]) -> dict[str, Any]:
     """One OpenAI-style image part for this turn's photo (#901)."""
     media_type = str(image.get("media_type") or "image/jpeg")
@@ -10773,6 +10813,7 @@ def stream_assistant_turn(
     photo_proposals: list[dict[str, Any]] = []
     model_choices: list[dict[str, Any]] = []
     identified: list[dict[str, Any]] = []
+    saved_reply: dict[str, Any] | None = None
     try:
         if ledger is not None:
             from service import injuries as injuries_service
@@ -10782,8 +10823,12 @@ def stream_assistant_turn(
         state.update(router_node(state, config))
         if _photo_turn(state) and state.get("intent") not in _PHOTO_TURN_KEPT_INTENTS:
             # Only the model sees the photos: a photo turn answers on the model
-            # path unless a safety route already owns the turn (#901).
+            # path unless a safety route already owns the turn (#901). A change
+            # routing already saved is confirmed above that answer (#1085).
+            saved_reply = _photo_turn_saved_reply(state)
             state["intent"] = "coaching_qa"
+            if saved_reply is not None:
+                yield f"{saved_reply['response_content']}\n\n"
         intent = state.get("intent", "coaching_qa")
         router_ms = (time.perf_counter() - t_start) * 1000.0
         handlers = {
@@ -10827,6 +10872,8 @@ def stream_assistant_turn(
             telemetry = {}
         else:
             payload = build_prompt_payload(state, config)
+            if saved_reply is not None:
+                payload = _with_saved_note(payload, saved_reply["response_content"])
             tools, definitions = build_player_read_tools(ledger, store, state.get("player_account_id"))
             # Confirm-before-save cards (#901 §3, #1010): propose_food_log is
             # available on every turn; the photo-only cards ride photo turns.
@@ -11013,12 +11060,18 @@ def stream_assistant_turn(
     if result is None and not reply_actions:
         # A closed question the model asked shows its options as buttons (#1045).
         reply_actions = choice_reply_actions(model_choices)
-    if (
-        ledger is not None
-        and not state.get("off_topic")
-        and not reply_actions
+    if saved_reply is not None:
+        content = f"{saved_reply['response_content']}\n\n{content}"
+        visible[:] = [content]
+        reply_actions = list(saved_reply.get("reply_actions") or []) or reply_actions
+    # An open edit preview is the turn's one question: its "yes" is matched on
+    # the stored text, so nothing is added below it (#1084).
+    can_add_question = (
+        not reply_actions
+        and not (result and result.get("program_edit_preview"))
         and _can_append_physician_followup(intent, content, pending_area_clarification)
-    ):
+    )
+    if ledger is not None and not state.get("off_topic") and can_add_question:
         followup = _pending_physician_followup(ledger, query)
         if followup is not None:
             injury_id = str(followup["id"])
@@ -11043,7 +11096,8 @@ def stream_assistant_turn(
     if ledger is not None and not state.get("off_topic"):
         fact_offer = _player_fact_offer_turn(
             ledger, query, state, content,
-            not reply_actions
+            can_add_question
+            and not reply_actions
             and _can_append_physician_followup(intent, content, pending_area_clarification),
         )
         if fact_offer is not None:
@@ -11054,8 +11108,10 @@ def stream_assistant_turn(
             reply_actions = fact_actions
     state.update(
         response_content=content,
-        program_updated=bool(result and result.get("program_updated")),
-        movement_restrictions_updated=bool(result and result.get("movement_restrictions_updated")),
+        program_updated=_turn_flag("program_updated", result, saved_reply),
+        movement_restrictions_updated=_turn_flag(
+            "movement_restrictions_updated", result, saved_reply
+        ),
         nutrition_updated=bool(result and result.get("nutrition_updated")),
         program_change=result.get("program_change") if result else None,
         request_suggestion=result.get("request_suggestion") if result else None,

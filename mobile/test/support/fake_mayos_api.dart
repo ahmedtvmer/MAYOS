@@ -5973,6 +5973,14 @@ class FakeMayosApi {
       'instructions': 'Press the bar overhead from shoulder height.',
       'image_path': 'images/overhead_press.jpg',
       'gif_path': 'videos/overhead_press.gif',
+      'suggested_substitutes': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'exercise_id': 'machine_shoulder_press',
+          'exercise_name': 'Machine Shoulder Press',
+          'primary_muscle': 'Front Delts',
+          'equipment': 'leverage machine',
+        },
+      ],
     },
     'barbell_row': <String, dynamic>{
       'id': 'barbell_row',
