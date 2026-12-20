@@ -230,8 +230,9 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
   @override
   void didUpdateWidget(PlayerShell oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.pushTab != widget.pushTab)
+    if (oldWidget.pushTab != widget.pushTab) {
       Future<void>.microtask(_openPushTab);
+    }
     if (oldWidget.nudge != widget.nudge || oldWidget.voice != widget.voice) {
       Future<void>.microtask(_runNudge);
     }
@@ -400,7 +401,11 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
   Future<void> _showWhatsNewSheet(List<FeatureEntry> entries) async {
     final String language = ref.read(displayLanguageProvider);
     final MayosCopy copy = MayosCopy(language);
-    ref.read(discoverySheetActiveProvider.notifier).state = true;
+    final StateController<bool> discoverySheetActive =
+        ref.read(discoverySheetActiveProvider.notifier);
+    final TourController tourController =
+        ref.read(tourControllerProvider.notifier);
+    discoverySheetActive.state = true;
     String? selectedFeature;
     try {
       selectedFeature = await showModalBottomSheet<String>(
@@ -462,18 +467,24 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
         ),
       );
     } finally {
-      if (selectedFeature == null) {
-        ref.read(discoverySheetActiveProvider.notifier).state = false;
+      if (selectedFeature == null && discoverySheetActive.mounted) {
+        discoverySheetActive.state = false;
       }
     }
-    unawaited(_markWhatsNewSeen());
+    unawaited(_markWhatsNewSeen(tourController));
     if (selectedFeature != null) {
+      if (!mounted) {
+        if (discoverySheetActive.mounted) {
+          discoverySheetActive.state = false;
+        }
+        return;
+      }
       try {
-        await ref
-            .read(tourControllerProvider.notifier)
-            .showMe(selectedFeature, source: 'whats_new');
+        await tourController.showMe(selectedFeature, source: 'whats_new');
       } finally {
-        ref.read(discoverySheetActiveProvider.notifier).state = false;
+        if (discoverySheetActive.mounted) {
+          discoverySheetActive.state = false;
+        }
       }
     }
   }
@@ -482,9 +493,11 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
     Navigator.pop(sheetContext, entry.id);
   }
 
-  Future<void> _markWhatsNewSeen() async {
+  Future<void> _markWhatsNewSeen([TourController? tourController]) async {
+    final TourController controller =
+        tourController ?? ref.read(tourControllerProvider.notifier);
     try {
-      await ref.read(tourControllerProvider.notifier).markWhatsNewSeen(currentFeatureRelease);
+      await controller.markWhatsNewSeen(currentFeatureRelease);
     } on ApiException {
       // The next authenticated account refresh will offer the release again.
     }

@@ -4,45 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/async_screen_guard.dart';
 
-/// Known pre-existing findings in `mobile/lib` as of #1083 stage 1.
-/// Key format: `"relative/path.dart Class.method kind"` -> count.
-/// Stage 2 removes these as each screen is fixed; never add new entries here.
-const Map<String, int> _asyncScreenGuardBaseline = <String, int>{
-  'lib/src/app.dart _MayosAppState._initializeDisplayLanguage ref': 1,
-  'lib/src/features/coach/coach_nutrition_segment.dart _CoachNutritionSegmentState._save ref': 1,
-  'lib/src/features/coach/coach_nutrition_segment.dart _CoachNutritionSegmentState._save setState': 1,
-  'lib/src/features/coach/coach_profile_screen.dart _CoachProfileScreenState._loadExtras ref': 1,
-  'lib/src/features/coach/coach_program_draft_screen.dart _CoachProgramDraftScreenState._discardDraft ref': 1,
-  'lib/src/features/coach/coach_program_draft_screen.dart _CoachProgramDraftScreenState._loadDraft ref': 1,
-  'lib/src/features/coach/program_import_screen.dart _CoachProgramImportScreenState._createDraft ref': 1,
-  'lib/src/features/coach/program_import_screen.dart _CoachProgramImportScreenState._createDraft setState': 1,
-  'lib/src/features/coach/shared_program_chooser_screen.dart _SharedProgramChooserScreenState._prepare ref': 2,
-  'lib/src/features/player/chat/chat_photo_proposal_card.dart _ChatPhotoProposalCardState._saveBodyComposition ref': 1,
-  'lib/src/features/player/chat/chat_photo_proposal_card.dart _ChatPhotoProposalCardState._saveFood ref': 1,
-  'lib/src/features/player/chat/chat_screen.dart _ChatScreenState._pickChatPhoto ref': 1,
-  'lib/src/features/player/chat/chat_screen.dart _ChatScreenState._refreshProgramCache ref': 2,
-  'lib/src/features/player/chat/chat_screen.dart _ChatScreenState._sendContent ref': 10,
-  'lib/src/features/player/dashboard/dashboard_tab.dart _DashboardTabState._load ref': 5,
-  'lib/src/features/player/profile/profile_screen.dart _ProfileScreenState._deleteInjury ref': 1,
-  'lib/src/features/player/profile/profile_screen.dart _ProfileScreenState._markInjuryResolved ref': 1,
-  'lib/src/features/player/profile/profile_screen.dart _ProfileScreenState._saveMovementRestrictions ref': 1,
-  'lib/src/features/player/profile/profile_screen.dart _ProfileScreenState._saveMovementRestrictions setState': 1,
-  'lib/src/features/player/profile/profile_screen.dart _ProfileScreenState._saveSchedule ref': 1,
-  'lib/src/features/player/program/program_tab.dart _ProgramTabState._requestProgramSwap ref': 1,
-  'lib/src/features/player/shell/player_shell.dart _PlayerShellState._showWhatsNewSheet ref': 3,
-  'lib/src/features/player/workout/workout_logger_screen.dart _WorkoutLoggerScreenState._finishOperation ref': 1,
-  'lib/src/features/player/workout/workout_logger_screen.dart _WorkoutLoggerScreenState._keepSwapInProgram setState': 2,
-  'lib/src/features/player/workout/workout_logger_screen.dart _WorkoutLoggerScreenState._saveWebWorkout ref': 1,
-  'lib/src/features/settings/push_settings_card.dart _AndroidReminderPromptState._turnOn ref': 1,
-  'lib/src/features/settings/push_settings_card.dart _AndroidReminderSettingsCardState._save ref': 1,
-  'lib/src/features/settings/push_settings_card.dart _AndroidReminderSettingsCardState._voice ref': 1,
-  'lib/src/features/settings/push_settings_card.dart _PushSettingsCardState._disable setState': 1,
-  'lib/src/features/settings/push_settings_card.dart _PushSettingsCardState._enable ref': 2,
-  'lib/src/features/settings/push_settings_card.dart _PushSettingsCardState._enable setState': 1,
-  'lib/src/features/settings/push_settings_card.dart _PushSettingsCardState._load ref': 1,
-  'lib/src/features/settings/push_settings_card.dart _PushSettingsCardState._load setState': 2,
-  'lib/src/features/settings/push_settings_card.dart _PushSettingsCardState._save setState': 1,
-};
+/// Known pre-existing findings in `mobile/lib`. Kept empty after #1083 stage 2;
+/// never add new entries here.
+const Map<String, int> _asyncScreenGuardBaseline = <String, int>{};
 
 void main() {
   group('async_screen_guard — must be found', () {
@@ -219,6 +183,36 @@ class _GuardScopeState extends ConsumerState<GuardScopeScreen> {
         ],
       );
     });
+
+    test('helper getter/method without mounted does NOT count as a mounted check', () {
+      const String source = '''
+class _UnmountedHelperState extends ConsumerState<UnmountedHelperScreen> {
+  bool get _isReady => _loaded && _accountId != null;
+
+  bool _isCurrent(int gen) {
+    return gen == _gen;
+  }
+
+  Future<void> _load(int gen) async {
+    await fetch();
+    if (!_isReady) return;
+    ref.read(someProvider);
+    if (_isCurrent(gen)) {
+      setState(() => _done = true);
+    }
+  }
+}
+''';
+      final List<AsyncScreenGuardFinding> findings =
+          scanAsyncScreenSource(source, 'sample.dart');
+      expect(
+        findings.map((AsyncScreenGuardFinding f) => (f.line, f.kind)).toList(),
+        <(int, AsyncScreenGuardKind)>[
+          (11, AsyncScreenGuardKind.ref),
+          (13, AsyncScreenGuardKind.setState),
+        ],
+      );
+    });
   });
 
   group('async_screen_guard — must NOT be found', () {
@@ -388,6 +382,48 @@ class _OrGuardState extends ConsumerState<OrGuardScreen> {
     if (!mounted || res == null) return;
     ref.read(cacheProvider).put(res);
     setState(() => _res = res);
+  }
+}
+''';
+      expect(scanAsyncScreenSource(source, 'sample.dart'), isEmpty);
+    });
+
+    test('same-class getter whose && chain includes mounted counts as a mounted check', () {
+      const String source = '''
+class _OwnsAccountState extends ConsumerState<OwnsAccountScreen> {
+  bool get _ownsAccount =>
+      mounted && _accountId != null && _activeAccount == _accountId;
+
+  Future<void> _load() async {
+    await fetch();
+    if (!_ownsAccount) return;
+    ref.read(cacheProvider).put('ok');
+    setState(() => _ready = true);
+    await fetchMore();
+    if (_ownsAccount) {
+      setState(() => _more = true);
+    }
+  }
+}
+''';
+      expect(scanAsyncScreenSource(source, 'sample.dart'), isEmpty);
+    });
+
+    test('same-class method returning an && chain with mounted counts as a mounted check', () {
+      const String source = '''
+class _CurrentLoadState extends ConsumerState<CurrentLoadScreen> {
+  bool _isCurrentLoad(int gen) {
+    return mounted && gen == _loadGeneration;
+  }
+
+  Future<void> _load(int gen) async {
+    await fetch();
+    if (_isCurrentLoad(gen)) {
+      ref.read(summaryProvider.notifier).state = 'ok';
+    }
+    await fetchMore();
+    if (!_isCurrentLoad(gen)) return;
+    setState(() => _done = true);
   }
 }
 ''';

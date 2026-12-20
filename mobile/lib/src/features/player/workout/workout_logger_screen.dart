@@ -1270,6 +1270,9 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen>
     } on MissingPluginException {
       // The current workout still projects if pending drafts cannot be read.
     }
+    if (!mounted || _workout?.id != finished.id) {
+      return;
+    }
     final TrainingStatus? trainingStatus = await ref
         .read(trainingStatusProvider.notifier)
         .statusForSummary(finished.accountId);
@@ -1518,6 +1521,9 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen>
       final int? reachedCheckpoint = checkpointBody is Map<String, dynamic>
           ? (checkpointBody['number'] as num?)?.toInt()
           : null;
+      if (!mounted) {
+        return;
+      }
       CheckpointReview? checkpointReview;
       if (result.status == WebWorkoutCommitStatus.committed &&
           reachedCheckpoint != null) {
@@ -2357,7 +2363,8 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen>
       replacement: pick.replacement,
       reason: reason,
     ));
-    if (result.program != null && mounted) {
+    if (!mounted) return;
+    if (result.program != null) {
       setState(() {
         _loggerProgram = result.program;
         _loggerProgramOnline = true;

@@ -100,6 +100,22 @@ class _UnitVisitor extends RecursiveAstVisitor<void> {
     final String className = node.namePart.typeName.lexeme;
     final ClassBody body = node.body;
     if (body is! BlockClassBody) return;
+
+    final Set<String> mountedGetters = <String>{};
+    final Set<String> mountedMethods = <String>{};
+    for (final ClassMember member in body.members) {
+      if (member is MethodDeclaration && !member.body.isAsynchronous) {
+        final Expression? returned = _singleReturnedExpression(member.body);
+        if (returned != null && _isAndChainContainingMounted(returned)) {
+          if (member.isGetter) {
+            mountedGetters.add(member.name.lexeme);
+          } else if (!member.isSetter) {
+            mountedMethods.add(member.name.lexeme);
+          }
+        }
+      }
+    }
+
     for (final ClassMember member in body.members) {
       if (member is MethodDeclaration) {
         final String methodName = member.name.lexeme;
@@ -109,6 +125,8 @@ class _UnitVisitor extends RecursiveAstVisitor<void> {
           className: className,
           methodName: methodName,
           shadowed: params,
+          mountedGetters: mountedGetters,
+          mountedMethods: mountedMethods,
         );
       } else if (member is FieldDeclaration) {
         for (final VariableDeclaration variable in member.fields.variables) {
@@ -119,6 +137,8 @@ class _UnitVisitor extends RecursiveAstVisitor<void> {
               className: className,
               methodName: variable.name.lexeme,
               shadowed: const <String>{},
+              mountedGetters: mountedGetters,
+              mountedMethods: mountedMethods,
             );
           }
         }
@@ -130,6 +150,8 @@ class _UnitVisitor extends RecursiveAstVisitor<void> {
           className: className,
           methodName: methodName,
           shadowed: params,
+          mountedGetters: mountedGetters,
+          mountedMethods: mountedMethods,
         );
       }
     }
@@ -140,6 +162,8 @@ class _UnitVisitor extends RecursiveAstVisitor<void> {
     required String className,
     required String methodName,
     required Set<String> shadowed,
+    required Set<String> mountedGetters,
+    required Set<String> mountedMethods,
   }) {
     if (!body.isAsynchronous) {
       _scanForNestedAsyncFunctions(
@@ -147,6 +171,8 @@ class _UnitVisitor extends RecursiveAstVisitor<void> {
         className: className,
         methodName: methodName,
         shadowed: shadowed,
+        mountedGetters: mountedGetters,
+        mountedMethods: mountedMethods,
       );
       return;
     }
@@ -157,12 +183,16 @@ class _UnitVisitor extends RecursiveAstVisitor<void> {
       className: className,
       methodName: methodName,
       initialShadowed: shadowed,
+      mountedGetters: mountedGetters,
+      mountedMethods: mountedMethods,
       onNestedAsync: (FunctionBody nestedBody, Set<String> nestedShadowed) {
         _analyzeFunctionBody(
           body: nestedBody,
           className: className,
           methodName: methodName,
           shadowed: nestedShadowed,
+          mountedGetters: mountedGetters,
+          mountedMethods: mountedMethods,
         );
       },
       onNestedSync: (FunctionBody nestedBody, Set<String> nestedShadowed) {
@@ -171,6 +201,8 @@ class _UnitVisitor extends RecursiveAstVisitor<void> {
           className: className,
           methodName: methodName,
           shadowed: nestedShadowed,
+          mountedGetters: mountedGetters,
+          mountedMethods: mountedMethods,
         );
       },
     );
@@ -183,6 +215,8 @@ class _UnitVisitor extends RecursiveAstVisitor<void> {
     required String className,
     required String methodName,
     required Set<String> shadowed,
+    required Set<String> mountedGetters,
+    required Set<String> mountedMethods,
   }) {
     final _NestedAsyncFinder finder = _NestedAsyncFinder(
       initialShadowed: shadowed,
@@ -192,6 +226,8 @@ class _UnitVisitor extends RecursiveAstVisitor<void> {
           className: className,
           methodName: methodName,
           shadowed: bodyShadowed,
+          mountedGetters: mountedGetters,
+          mountedMethods: mountedMethods,
         );
       },
     );
@@ -261,15 +297,21 @@ class _AsyncBodyAnalyzer {
     required this.className,
     required this.methodName,
     required Set<String> initialShadowed,
+    required Set<String> mountedGetters,
+    required Set<String> mountedMethods,
     required this.onNestedAsync,
     required this.onNestedSync,
-  }) : _shadowed = Set<String>.of(initialShadowed);
+  })  : _shadowed = Set<String>.of(initialShadowed),
+        _mountedGetters = mountedGetters,
+        _mountedMethods = mountedMethods;
 
   final String fileName;
   final LineInfo lineInfo;
   final String className;
   final String methodName;
   final Set<String> _shadowed;
+  final Set<String> _mountedGetters;
+  final Set<String> _mountedMethods;
   final void Function(FunctionBody body, Set<String> shadowed) onNestedAsync;
   final void Function(FunctionBody body, Set<String> shadowed) onNestedSync;
 
@@ -641,6 +683,10 @@ class _AsyncBodyAnalyzer {
     if (_isMountedExpression(expr)) {
       return _CondFlow(whenTrue: false, whenFalse: input);
     }
+    if (expr is MethodInvocation && _isMountedHelperCall(expr)) {
+      final bool afterArgs = _visitArgumentList(expr.argumentList, input);
+      return _CondFlow(whenTrue: false, whenFalse: afterArgs);
+    }
     if (expr is PrefixExpression && expr.operator.type == TokenType.BANG) {
       final _CondFlow inner = _visitCondition(expr.operand, input);
       return _CondFlow(whenTrue: inner.whenFalse, whenFalse: inner.whenTrue);
@@ -951,34 +997,83 @@ class _AsyncBodyAnalyzer {
 
   bool _isMountedExpression(Expression expr) {
     final Expression unwrapped = _unwrapParens(expr);
+    if (_isDirectMountedExpression(unwrapped)) {
+      return true;
+    }
     if (unwrapped is SimpleIdentifier) {
-      return unwrapped.name == 'mounted';
+      return _mountedGetters.contains(unwrapped.name) &&
+          !_shadowed.contains(unwrapped.name);
     }
-    if (unwrapped is PrefixedIdentifier) {
-      return unwrapped.prefix.name == 'context' &&
-          unwrapped.identifier.name == 'mounted';
-    }
-    if (unwrapped is PropertyAccess) {
-      if (unwrapped.propertyName.name != 'mounted') return false;
-      final Expression? target = unwrapped.target;
-      if (target is ThisExpression) return true;
-      if (target is SimpleIdentifier && target.name == 'context') return true;
-      if (target is PropertyAccess &&
-          target.target is ThisExpression &&
-          target.propertyName.name == 'context') {
-        return true;
-      }
+    if (unwrapped is PropertyAccess && unwrapped.target is ThisExpression) {
+      return _mountedGetters.contains(unwrapped.propertyName.name);
     }
     return false;
   }
 
-  static Expression _unwrapParens(Expression expr) {
-    Expression current = expr;
-    while (current is ParenthesizedExpression) {
-      current = current.expression;
+  bool _isMountedHelperCall(MethodInvocation expr) {
+    if (!_mountedMethods.contains(expr.methodName.name)) return false;
+    if (expr.target == null) {
+      return !_shadowed.contains(expr.methodName.name);
     }
-    return current;
+    return expr.target is ThisExpression;
   }
+}
+
+Expression _unwrapParens(Expression expr) {
+  Expression current = expr;
+  while (current is ParenthesizedExpression) {
+    current = current.expression;
+  }
+  return current;
+}
+
+bool _isDirectMountedExpression(Expression expr) {
+  final Expression unwrapped = _unwrapParens(expr);
+  if (unwrapped is SimpleIdentifier) {
+    return unwrapped.name == 'mounted';
+  }
+  if (unwrapped is PrefixedIdentifier) {
+    return unwrapped.prefix.name == 'context' &&
+        unwrapped.identifier.name == 'mounted';
+  }
+  if (unwrapped is PropertyAccess) {
+    if (unwrapped.propertyName.name != 'mounted') return false;
+    final Expression? target = unwrapped.target;
+    if (target is ThisExpression) return true;
+    if (target is SimpleIdentifier && target.name == 'context') return true;
+    if (target is PropertyAccess &&
+        target.target is ThisExpression &&
+        target.propertyName.name == 'context') {
+      return true;
+    }
+  }
+  return false;
+}
+
+Expression? _singleReturnedExpression(FunctionBody body) {
+  if (body is ExpressionFunctionBody) {
+    return body.expression;
+  }
+  if (body is BlockFunctionBody && body.block.statements.length == 1) {
+    final Statement only = body.block.statements.single;
+    if (only is ReturnStatement) {
+      return only.expression;
+    }
+  }
+  return null;
+}
+
+bool _isAndChainContainingMounted(Expression expr) {
+  final Expression unwrapped = _unwrapParens(expr);
+  if (_isDirectMountedExpression(unwrapped)) {
+    return true;
+  }
+  if (unwrapped is BinaryExpression &&
+      unwrapped.operator.type == TokenType.AMPERSAND_AMPERSAND) {
+    return _isAndChainContainingMounted(unwrapped.leftOperand) ||
+        _isAndChainContainingMounted(unwrapped.rightOperand);
+  }
+  return false;
 }
 
 bool _containsAwaitInCurrentFunction(AstNode node) {

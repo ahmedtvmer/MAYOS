@@ -161,7 +161,7 @@ class _MayosAppState extends ConsumerState<MayosApp>
       );
     } on Object {
       // Authentication remains usable when local preference storage fails.
-      ref.read(displayLanguageProvider.notifier).useSystemLanguage();
+      languageController.useSystemLanguage();
     }
   }
 

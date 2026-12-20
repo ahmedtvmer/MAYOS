@@ -141,6 +141,7 @@ class _CoachProfileScreenState extends ConsumerState<CoachProfileScreen>
     } on ApiException {
       // Non-fatal: the section simply stays empty.
     }
+    if (!mounted) return;
     try {
       final List<CoachAlert> resolved = await ref
           .read(apiClientProvider)
