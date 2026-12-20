@@ -2627,4 +2627,5 @@ class TrainingPauseStatusOut(BaseModel):
 
 class HealthOut(BaseModel):
     status: str
+    commit: str = "unknown"
     details: dict[str, Any] = {}
