@@ -702,21 +702,26 @@ def _history_exercise_entries(sessions: Sequence[dict[str, Any]]) -> list[dict[s
 
 
 def _resolve_history_exercise(
-    store: Any, sessions: Sequence[dict[str, Any]], name: str
-) -> tuple[str | None, list[str] | None]:
-    """Resolves an exercise with the same matchers the history keyword path uses."""
-    from agent.exercise_match import history_exercise_matches
+    store: Any,
+    sessions: Sequence[dict[str, Any]],
+    name: str,
+    *,
+    program: Any = None,
+) -> tuple[str | None, list[str] | None, bool]:
+    """Resolves an exercise with the unified #1089 rules: logged -> program -> library."""
+    from agent.exercise_match import resolve_history_exercise
 
-    matches = history_exercise_matches(name, _history_exercise_entries(sessions))
-    if len(matches) == 1:
-        return str(matches[0]["exercise_id"]), None
-    if store is not None:
-        resolver = getattr(store, "find_unique_exercise_id_by_exact_name", None)
-        if callable(resolver):
-            resolved = resolver(name)
-            if resolved:
-                return str(resolved), None
-    return None, [entry["name"] for entry in matches] if matches else None
+    resolved = resolve_history_exercise(
+        name,
+        logged_entries=_history_exercise_entries(sessions),
+        program=program,
+        store=store,
+    )
+    if resolved.exercise_id is not None:
+        return resolved.exercise_id, None, False
+    if resolved.ambiguous:
+        return None, [entry["name"] for entry in resolved.ambiguous], resolved.more_than_three
+    return None, None, False
 
 
 def _history_comparison_by_id(ledger: Any, session_id: str) -> dict[str, dict[str, Any]]:
@@ -834,6 +839,8 @@ def _history_exercise_scope(
     store: Any,
     args: WorkoutHistoryArgs,
     grouped: list[tuple[str, dict[str, Any]]],
+    *,
+    program: Any = None,
 ) -> dict[str, Any]:
     name = (args.exercise or "").strip()
     sessions = [session for _session_id, session in grouped]
@@ -842,11 +849,19 @@ def _history_exercise_scope(
             **base, "status": "unknown_exercise",
             "message": "Pass the exercise name for scope=exercise.", "sessions": [],
         }
-    resolved, ambiguous = _resolve_history_exercise(store, sessions, name)
+    resolved, ambiguous, more_than_three = _resolve_history_exercise(
+        store, sessions, name, program=program
+    )
     if ambiguous:
+        message = (
+            "Several exercises match — share a fuller name or pick one of the closest."
+            if more_than_three
+            else "Which exercise variant do you mean?"
+        )
         return {
-            **base, "status": "ambiguous_exercise", "candidates": ambiguous[:8],
-            "message": "Which exercise variant do you mean?", "sessions": [],
+            **base, "status": "ambiguous_exercise", "candidates": ambiguous[:3],
+            "more_than_three": more_than_three,
+            "message": message, "sessions": [],
         }
     if resolved is None:
         return {
@@ -930,7 +945,9 @@ def _read_workout_history(
             "message": "No sessions logged.", "sessions": [], "next_offset": None,
         }
     if args.scope == "exercise":
-        return _history_exercise_scope(base, store, args, grouped)
+        program_getter = getattr(ledger, "get_active_program", None)
+        program = program_getter() if callable(program_getter) else None
+        return _history_exercise_scope(base, store, args, grouped, program=program)
     if args.scope == "date":
         return _history_date_scope(base, args, grouped)
     if args.scope == "last_session":
