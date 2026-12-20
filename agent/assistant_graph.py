@@ -120,6 +120,7 @@ from agent.reply_actions import (
 from agent.swap_question import free_target_text, match_swap_answer
 from agent.exercise_match import (
     ARABIC_EXERCISE_TERM_TRANSLATIONS,
+    SUBSTITUTION_LOOSE_FIT_SCORE,
     SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD,
     ProgramExerciseMatch,
     closest_program_exercise_names,
@@ -6677,7 +6678,8 @@ def _source_request_fields(
     resolved = resolve_program_exercise(scoped_days, resolved_source)
     if (
         resolved.exercise is None
-        or resolved.similarity < SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD
+        or resolved.ambiguous
+        or resolved.similarity < SUBSTITUTION_LOOSE_FIT_SCORE
     ):
         return None, None, None, None
     exercise_id = str(resolved.exercise.exercise_id)

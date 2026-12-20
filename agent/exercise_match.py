@@ -24,10 +24,10 @@ from database.exercise_library.names import near_miss_exercise_ids
 from database.shared import _normalize_exercise_name
 
 SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD = 0.70
+SUBSTITUTION_LOOSE_FIT_SCORE = 0.90
 
 _SOURCE_ARTICLE_WORDS = frozenset({"a", "an", "the", "ال"})
 _SUBSTITUTION_WORD_FIT_SCORE = 0.95
-_SUBSTITUTION_LOOSE_FIT_SCORE = 0.90
 _SUBSTITUTION_FUZZY_CAP = 0.89
 _LOOSE_FIT_DROPPED_WORDS = frozenset({
     "barbell", "dumbbell", "db", "bb", "cable", "machine", "smith",
@@ -228,7 +228,7 @@ def _exercise_tier_similarity(source_name: str, exercise_name: str) -> float | N
     if _is_word_fit_source_match(source_name, exercise_name):
         return _SUBSTITUTION_WORD_FIT_SCORE
     if _is_loose_fit_source_match(source_name, exercise_name):
-        return _SUBSTITUTION_LOOSE_FIT_SCORE
+        return SUBSTITUTION_LOOSE_FIT_SCORE
     return None
 
 

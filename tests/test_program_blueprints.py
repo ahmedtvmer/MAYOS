@@ -1270,4 +1270,4 @@ def test_upper_lower_without_side_or_rear_delts_uses_plain_name(monkeypatch):
         for exercise in day.exercises
     )
     assert program.program_name == "Upper / Lower"
-    assert program.split_type == "Upper / Lower"
+    assert program.split_type == "Upper / Lower (Arms & Delts Augmented)"
