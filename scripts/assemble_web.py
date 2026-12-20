@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ROUTER = ROOT / "mobile" / "lib" / "src" / "router.dart"
 MAX_STATIC_RULES = 2000
 MAX_DYNAMIC_RULES = 100
+PRODUCTION_API_BASE_URL = "https://api.mayos.online"
 
 
 def _read_quoted(source: str, start: int) -> tuple[str, int]:
@@ -163,15 +164,79 @@ def render_redirects(routes: list[str]) -> list[str]:
     return ["{} {} {}".format(*rule) for rule in static_rules + dynamic_rules]
 
 
-def _scoped_headers(headers: Path) -> str:
+def _api_origin(api_base_url: str) -> str:
+    cleaned = api_base_url.strip()
+    parsed = urlsplit(cleaned)
+    if (
+        parsed.scheme not in ("http", "https")
+        or not parsed.netloc
+        or any(ch.isspace() or ch == ";" for ch in cleaned)
+    ):
+        raise ValueError(f"invalid MAYOS_API_BASE_URL: {api_base_url!r}")
+    return f"{parsed.scheme}://{parsed.netloc}"
+
+
+def _enforce_branch_api_policy(branch: str, api_origin: str) -> None:
+    if branch == "main" and api_origin != PRODUCTION_API_BASE_URL:
+        raise ValueError(
+            f"production build (PAGES_BRANCH={branch!r}) only allows "
+            f"{PRODUCTION_API_BASE_URL}, got {api_origin}"
+        )
+
+
+def _rewrite_csp_header(csp_value: str, api_origin: str) -> str:
+    directives = [part.strip() for part in csp_value.split(";") if part.strip()]
+    updated: list[str] = []
+    seen_directives: set[str] = set()
+    for directive in directives:
+        tokens = directive.split()
+        name = tokens[0].lower()
+        if name in ("img-src", "connect-src"):
+            seen_directives.add(name)
+            if api_origin != PRODUCTION_API_BASE_URL:
+                tokens = [
+                    api_origin if token == PRODUCTION_API_BASE_URL else token
+                    for token in tokens
+                ]
+            if api_origin not in tokens[1:]:
+                raise ValueError(
+                    f"{api_origin} is missing from CSP {name} in _headers"
+                )
+            updated.append(" ".join(tokens))
+        else:
+            updated.append(directive)
+    for required in ("img-src", "connect-src"):
+        if required not in seen_directives:
+            raise ValueError(f"CSP in _headers is missing {required}")
+    return "; ".join(updated)
+
+
+def _scoped_headers(headers: Path, api_origin: str = PRODUCTION_API_BASE_URL) -> str:
     content = headers.read_text(encoding="utf-8")
     content = re.sub(
         r"(?m)^(\s*)/(assets|canvaskit)/(\*)(\s*)$",
         r"\1/app/\2/\3\4",
         content,
     )
-    return re.sub(r"(?m)^(\s*)/(service-worker\.js|offline\.html)(\s*)$",
-                  r"\1/app/\2\3", content)
+    content = re.sub(
+        r"(?m)^(\s*)/(service-worker\.js|offline\.html)(\s*)$",
+        r"\1/app/\2\3",
+        content,
+    )
+    lines: list[str] = []
+    for line in content.splitlines(keepends=True):
+        match = re.match(
+            r"^(\s*Content-Security-Policy\s*:\s*)(.*?)(\r?\n?)$",
+            line,
+            flags=re.IGNORECASE,
+        )
+        if match:
+            prefix, value, ending = match.groups()
+            rewritten = _rewrite_csp_header(value, api_origin)
+            lines.append(f"{prefix}{rewritten}{ending}")
+        else:
+            lines.append(line)
+    return "".join(lines)
 
 
 def _precache_urls(worker_source: str) -> list[str]:
@@ -247,13 +312,18 @@ def assert_assembled_precache_unchanged(worker_source: str, build: Path,
 
 
 def assemble(flutter_build: Path, landing: Path, output: Path) -> None:
+    branch = (os.environ.get("PAGES_BRANCH") or "main").strip() or "main"
+    api_base_url = os.environ.get("MAYOS_API_BASE_URL", PRODUCTION_API_BASE_URL)
+    api_origin = _api_origin(api_base_url)
+    _enforce_branch_api_policy(branch, api_origin)
+
     worker = flutter_build / "service-worker.js"
     worker_source = None
     if worker.exists():
         worker_source = worker.read_text(encoding="utf-8")
         assert_service_worker_safe(
             worker_source,
-            os.environ.get("MAYOS_API_BASE_URL", "https://api.mayos.online"),
+            api_base_url,
             (flutter_build / "index.html").read_text(encoding="utf-8"),
         )
     routes = parse_router_routes(ROUTER.read_text(encoding="utf-8"))
@@ -262,7 +332,7 @@ def assemble(flutter_build: Path, landing: Path, output: Path) -> None:
         shutil.rmtree(output)
     shutil.copytree(landing, output)
     config = {
-        "apiBaseUrl": os.environ.get("MAYOS_API_BASE_URL", "https://api.mayos.online"),
+        "apiBaseUrl": api_base_url,
         "posthogKey": os.environ.get("POSTHOG_CLIENT_KEY", ""),
         "businessEmail": "founders@mayos.online",
         "instagramHandle": "mayos.app",
@@ -297,7 +367,10 @@ def assemble(flutter_build: Path, landing: Path, output: Path) -> None:
         assert_assembled_precache_unchanged(worker_source, flutter_build, output / "app")
     flutter_headers = flutter_build / "_headers"
     if flutter_headers.exists():
-        (output / "_headers").write_text(_scoped_headers(flutter_headers), encoding="utf-8")
+        (output / "_headers").write_text(
+            _scoped_headers(flutter_headers, api_origin=api_origin),
+            encoding="utf-8",
+        )
     (output / "_redirects").write_text("\n".join(redirects) + "\n", encoding="utf-8")
 
 

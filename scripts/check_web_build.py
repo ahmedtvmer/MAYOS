@@ -10,16 +10,22 @@
         when an app route does not serve the app page, or when the security
         headers from mobile/web/_headers are missing.
 
-Both exit 1 and name every problem on stderr.
+    check_web_build.py build-info DEPLOYMENT_URL [--expect-commit COMMIT]
+        Read DEPLOYMENT_URL/app/build.json and print it as JSON. With
+        --expect-commit, exit 1 when the deployed commit does not match.
+
+Commands exit 1 and name every problem on stderr.
 """
 
 import json
+import re
 import sys
 import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 
 REQUIRED_FILES = (
@@ -29,6 +35,7 @@ REQUIRED_FILES = (
     "flutter_bootstrap.js",
     "main.dart.js",
     "version.json",
+    "build.json",
     "service-worker.js",
     "assets/AssetManifest.bin.json",
     "assets/FontManifest.json",
@@ -105,18 +112,20 @@ class Response:
     status: int
     content_type: str
     headers: dict[str, str]
+    body: bytes = b""
 
 
 def fetch(url: str) -> Response:
     request = urllib.request.Request(url, headers={"User-Agent": "mayos-deploy-check"})
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
-            response.read()
+            body = response.read()
             status, headers = response.status, response.headers
     except urllib.error.HTTPError as error:
+        body = error.read()
         status, headers = error.code, error.headers
     lowered = {key.lower(): value for key, value in headers.items()}
-    return Response(status, lowered.get("content-type", ""), lowered)
+    return Response(status, lowered.get("content-type", ""), lowered, body)
 
 
 def expected_type(relative: str) -> str | None:
@@ -147,6 +156,12 @@ def check_live(base_url: str, build: Path, fetcher=fetch) -> list[str]:
             problems.append(f"{relative}: content type {response.content_type!r}, expected {wanted}")
         if relative in ("index.html", "main.dart.js") and (missing := _missing_headers(response)):
             problems.append(f"{relative}: missing headers {', '.join(missing)}")
+        if relative == "build.json":
+            cache_control = response.headers.get("cache-control", "")
+            if re.search(r"\bmax-age=([1-9]\d*)", cache_control, re.IGNORECASE):
+                problems.append(
+                    f"{relative}: cache-control {cache_control!r} sets long caching"
+                )
 
     probe = fetcher(app + PROBE_PATH)
     if probe.status != 404:
@@ -172,13 +187,59 @@ def check_live_with_retries(base_url: str, build: Path, attempts: int = 4, wait_
     return problems
 
 
-def main(argv: list[str]) -> int:
+def read_build_info(base_url: str, fetcher=fetch) -> dict[str, Any]:
+    """Fetch and validate /app/build.json from a live Pages deployment."""
+    url = base_url.rstrip("/") + "/app/build.json"
+    response = fetcher(url)
+    if response.status != 200:
+        raise BuildProblem([f"build.json: HTTP {response.status}, expected 200"])
+    if "json" not in response.content_type:
+        raise BuildProblem([
+            f"build.json: content type {response.content_type!r}, expected json"
+        ])
+    try:
+        data = json.loads(response.body.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as error:
+        raise BuildProblem([f"build.json: invalid JSON: {error}"])
+    if (
+        not isinstance(data, dict)
+        or not isinstance(data.get("commit"), str)
+        or not data["commit"].strip()
+    ):
+        raise BuildProblem(["build.json: missing string 'commit' field"])
+    return data
+
+
+def main(argv: list[str], fetcher=fetch) -> int:
     if len(argv) == 3 and argv[1] == "local":
         where = argv[2]
         problems = check_local(Path(where))
     elif len(argv) == 4 and argv[1] == "live":
         where = argv[2]
         problems = check_live_with_retries(where, Path(argv[3]))
+    elif len(argv) in (3, 5) and argv[1] == "build-info":
+        where = argv[2]
+        expected_commit = None
+        if len(argv) == 5:
+            if argv[3] != "--expect-commit" or not argv[4].strip():
+                print(__doc__, file=sys.stderr)
+                return 2
+            expected_commit = argv[4].strip()
+        try:
+            info = read_build_info(where, fetcher=fetcher)
+        except BuildProblem as error:
+            print(f"error: web build check failed for {where}:", file=sys.stderr)
+            for problem in error.problems:
+                print(f"  - {problem}", file=sys.stderr)
+            return 1
+        if expected_commit is not None and info["commit"] != expected_commit:
+            print(
+                f"error: {where} runs commit {info['commit']!r}, expected {expected_commit!r}",
+                file=sys.stderr,
+            )
+            return 1
+        print(json.dumps(info))
+        return 0
     else:
         print(__doc__, file=sys.stderr)
         return 2
