@@ -451,7 +451,7 @@ class _AndroidReminderSettingsCardState
       final reminderSync = ref.read(localReminderSyncProvider);
       await ref.read(apiClientProvider).savePushPreferences(prefs);
       await _load(refresh: true);
-      if (accountId != null && auth.ownsAccount(accountId)) {
+      if (auth.sameAccountAs(accountId)) {
         await reminderSync.sync();
       }
     } on Object {
@@ -532,7 +532,7 @@ class _AndroidReminderSettingsCardState
       await ref.read(apiClientProvider).choosePushVoice(voice);
       await _load(refresh: true);
       // Workout reminders are written on the phone in the chosen voice.
-      if (accountId != null && auth.ownsAccount(accountId)) {
+      if (auth.sameAccountAs(accountId)) {
         await reminderSync.sync();
       }
     } on Object {
@@ -755,12 +755,13 @@ class _AndroidReminderPromptState extends ConsumerState<AndroidReminderPrompt> {
       // The same permission lets server pushes reach this phone (#749).
       unawaited(ref.read(androidPushRegistrationProvider).sync());
       final auth = ref.read(authControllerProvider.notifier);
-      final String? accountId = _accountId;
+      final String? accountId =
+          ref.read(authControllerProvider).session?.account.accountId;
       final reminderSync = ref.read(localReminderSyncProvider);
       await ref
           .read(apiClientProvider)
           .savePushPreferences(<String, dynamic>{..._prefs!, 'workout_reminders': true});
-      if (accountId != null && auth.ownsAccount(accountId)) {
+      if (auth.sameAccountAs(accountId)) {
         await reminderSync.sync();
       }
       if (mounted) setState(() => _hidden = true);
