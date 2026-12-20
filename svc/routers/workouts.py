@@ -13,9 +13,11 @@ from agent.program_prescription import MAX_PROGRAM_WEEKS
 from database.exercise_resolution import resolve_exercise_display_row
 from database.exercise_library.filters import exercise_filters_for
 from service import analytics
+from service import programs as programs_service
 from service import sessions as sessions_service
 from service import workouts as workouts_service
 from service import workout_analytics
+from service.exercise_alternatives import ExerciseAlternatives
 from service.messages import MessageMetadata, program_version_mismatch_message
 from svc.dependencies import account_id_of, get_db, get_ledger, get_verified_player
 from svc.errors import message_http_exception
@@ -185,6 +187,7 @@ async def read_exercise_library_detail(
     exercise_id: str,
     player: Annotated[Any, Depends(get_verified_player)],
     db: Annotated[Any, Depends(get_db)],
+    ledger: Annotated[Any, Depends(get_ledger)],
 ):
     """One catalog exercise for the read-only exercise-detail view (#53).
 
@@ -193,8 +196,18 @@ async def read_exercise_library_detail(
     actions, source primary and secondary muscles, instructions, and media paths.
     The client gates media display behind
     its build-time media flag; this endpoint does not serve media.
+    ``suggested_substitutes`` fills the Alternatives tab for an exercise that is not in
+    the saved program, such as one replaced for this workout only (#1093).
     """
-    detail = db.get_exercise_library_detail(exercise_id)
+
+    def _run():
+        detail = db.get_exercise_library_detail(exercise_id)
+        if detail is not None:
+            detail["suggested_substitutes"] = ExerciseAlternatives(db, ledger).top_up(exercise_id)
+            programs_service.label_suggested_substitutes(detail, db)
+        return detail
+
+    detail = await asyncio.to_thread(_run)
     if detail is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown exercise id.")
     return detail

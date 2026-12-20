@@ -12,6 +12,7 @@ from agent.program_weeks import (
 )
 from service._base import ledger_scope
 from service import analytics
+from service.exercise_alternatives import ExerciseAlternatives
 from service.program_analytics import ProgramAnalyticsActor, capture_program_exercise_swapped, capture_program_generated
 
 COACH_CONTROLLED_ERROR = "Your assigned coach controls your program. Ask your coach for changes."
@@ -59,7 +60,7 @@ def coach_controls_program(assignment: dict[str, Any] | None, program: Any) -> b
     return program.created_at is not None and program.created_at >= assignment["started_at"]
 
 
-def _label_suggested_substitutes(exercise: dict[str, Any], db: Any) -> None:
+def label_suggested_substitutes(exercise: dict[str, Any], db: Any) -> None:
     """Add the muscle, equipment and picture the Alternatives tab shows (#803)."""
     for substitute in exercise.get("suggested_substitutes") or []:
         entry = db.get_exercise_library_entry(str(substitute.get("exercise_id", "")))
@@ -70,17 +71,32 @@ def _label_suggested_substitutes(exercise: dict[str, Any], db: Any) -> None:
         substitute["image_path"] = entry.get("image_path")
 
 
-def with_library_equipment(program: Any, db: Any) -> dict[str, Any]:
+def _fill_alternatives(day: dict[str, Any], alternatives: ExerciseAlternatives) -> None:
+    exercises = day.get("exercises", [])
+    day_ids = [str(exercise.get("exercise_id", "")) for exercise in exercises]
+    for exercise in exercises:
+        exercise["suggested_substitutes"] = alternatives.top_up(
+            str(exercise.get("exercise_id", "")),
+            exercise.get("suggested_substitutes") or [],
+            day_ids,
+        )
+
+
+def with_library_equipment(program: Any, db: Any, ledger: Any = None) -> dict[str, Any]:
     """Return a program payload whose exercises carry library equipment.
 
     Older saved programs predate the equipment field. Resolve it when serving
     the program so an Active workout created from a cached program has the same
-    equipment facts as a newly generated one.
+    equipment facts as a newly generated one. With the Player's ledger, exercises
+    short of saved suggestions also get alternatives from the library (#1093).
     """
+    alternatives = ExerciseAlternatives(db, ledger) if ledger is not None else None
     payload = program.model_dump() if isinstance(program, BaseModel) else dict(program)
     weeks = normalize_program_weeks(payload)
     for week in weeks:
         for day in week["days"]:
+            if alternatives is not None:
+                _fill_alternatives(day, alternatives)
             program_movements = [
                 *day.get("exercises", []),
                 *day.get("warmup_exercises", []),
@@ -97,7 +113,7 @@ def with_library_equipment(program: Any, db: Any) -> dict[str, Any]:
                 exercise["notes_are_technique"] = bool(
                     technique.strip() and notes.strip() == technique.strip()
                 )
-                _label_suggested_substitutes(exercise, db)
+                label_suggested_substitutes(exercise, db)
     payload["weeks"] = weeks
     payload["days"] = flatten_program_days(weeks)
     source_template_id = payload.get("source_template_id")
@@ -116,7 +132,7 @@ def active_program_response(
     version = getattr(program, "version", None)
     completed_days = ledger.completed_program_days(int(version)) if version is not None else set()
     position = ledger.get_program_position(program)
-    payload = with_library_equipment(program, db)
+    payload = with_library_equipment(program, db, ledger)
     payload["offer_design_regeneration"] = should_offer_design_regeneration(
         db, ledger, player_account_id, program
     )
