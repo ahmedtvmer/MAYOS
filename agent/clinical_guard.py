@@ -206,6 +206,55 @@ def _arabic_benign_soreness(normalized: str, query: str) -> bool:
     )
 
 
+# Arabic questions about a doctor's permission or restriction on an exercise
+# (#991): these are questions, not injury reports, so doctor_or_physio alone
+# must not trigger the clinical stop reply.
+_ARABIC_DOCTOR_PERMISSION_WORDS = re.compile(
+    rf"(?<![{_ARABIC_LETTERS}]){_ARABIC_CLITIC_PREFIX}"
+    r"(?:يسمح|تسمح|بيسمح|بتسمح|هيسمح|هتسمح|سيسمح|ستسمح|سمح|"
+    r"يوافق|توافق|بيوافق|هيوافق|وافق|"
+    r"يرضي|ترضي|هيرضي|"
+    r"مسموح|مسموحه|مسموحش|ممنوع|ممنوعه|"
+    r"يمنع|بيمنع|هيمنع|منع|"
+    r"بلاش|متلعبش|ماتلعبش|مالعبش|ملعبش|ما\s+(?:تلعبش|العبش)|"
+    r"تصريح|موافقه|اذن)"
+    rf"(?:لي|ليا|لك|لنا|ني|ه|ها|هم|ش)?(?![{_ARABIC_LETTERS}])"
+)
+_ARABIC_DOCTOR_QUESTION_FRAMING = re.compile(
+    r"[؟?]\s*$"
+    rf"|^(?:(?:و|ف)\s*)?(?:هل|هو|هي|ممكن|ينفع|اقدر|تفتكر|تعتقد|ياتري|يا\s+تري|ازاي|امتي|ليه|ايه)(?=\s)"
+    rf"|(?<![{_ARABIC_LETTERS}])(?:ممكن|ينفع)\s+(?:ال)?(?:دكتور|طبيب)"
+    rf"|(?<![{_ARABIC_LETTERS}])(?:ال)?(?:دكتور|طبيب)(?:ي)?\s+(?:ممكن|هيسمح|هتسمح|هيوافق|هيمنع|هيرضي)"
+)
+
+
+def is_benign_arabic_doctor_message(query: str, normalized: str | None = None) -> bool:
+    """True when an Arabic message hits ONLY doctor_or_physio (no symptoms,
+    abnormal body state, tear, or English acute signals) and is either (a) a
+    question about a doctor's permission or (b) doctor exercise advice that
+    ``parse_clearance_statement`` understands (#991).
+    """
+    if not ARABIC_SCRIPT_RE.search(query):
+        return False
+    norm = normalize_arabic_text(query) if normalized is None else normalized
+    if _arabic_lexical_categories(norm) != {"doctor_or_physio"}:
+        return False
+    if (
+        _ARABIC_UNKNOWN_BODY_SENSATION_PATTERN.search(norm)
+        or _ARABIC_TEAR_STRUCTURE_PATTERN.search(norm)
+        or _arabic_body_abnormal_hit(norm)
+        or RE_TRAUMA_SENSATIONS.search(query)
+        or RE_ACUTE_PAIN_SIGNALS.search(query)
+        or RE_ENGLISH_INJURY_PHRASES.search(query)
+    ):
+        return False
+    if _ARABIC_DOCTOR_QUESTION_FRAMING.search(norm) and _ARABIC_DOCTOR_PERMISSION_WORDS.search(norm):
+        return True
+    from service.injuries import parse_clearance_statement
+
+    return parse_clearance_statement(query) is not None
+
+
 _ARABIC_FEELING_VERB_PATTERN = r"[وف]?(?:حاسس|حاسه|بحس|احس|حسيت)"
 _ARABIC_STRANGE_SENSATION_PATTERN = r"(?:حاجه|احساس)\s+(?:غريب|غريبه|مش\s+طبيعيه?|مش\s+مظبوطه?)"
 _ARABIC_UNKNOWN_BODY_SENSATION_PATTERN = re.compile(
@@ -454,7 +503,9 @@ def _arabic_semantic_guard(query: str) -> tuple[bool, float]:
     try:
         normalized = normalize_arabic_text(query)
         if _arabic_lexical_hit(normalized):
-            if _arabic_benign_soreness(normalized, query):
+            if _arabic_benign_soreness(normalized, query) or is_benign_arabic_doctor_message(
+                query, normalized
+            ):
                 return False, 0.0
             return True, 1.0
         if RE_TRAUMA_SENSATIONS.search(query) or RE_ACUTE_PAIN_SIGNALS.search(query):
@@ -507,10 +558,13 @@ def has_deterministic_clinical_signal(query: str) -> bool:
     if ARABIC_SCRIPT_RE.search(query):
         try:
             normalized = normalize_arabic_text(query)
-        except TypeError:
-            # A failed clinical normalization must retain the semantic screen.
+            arabic_hit = _arabic_lexical_hit(normalized) and not is_benign_arabic_doctor_message(
+                query, normalized
+            )
+        except Exception:
+            # A failed clinical normalization or screening must retain the semantic screen.
             return True
-        return _arabic_lexical_hit(normalized) or bool(
+        return arabic_hit or bool(
             RE_TRAUMA_SENSATIONS.search(query)
             or RE_ACUTE_PAIN_SIGNALS.search(query)
             or _EXPLICIT_CLINICAL_MENTIONS.search(query)
