@@ -11,14 +11,75 @@ import 'package:mayos_mobile/src/core/baselines.dart';
 import 'package:mayos_mobile/src/core/chat_storage.dart';
 import 'package:mayos_mobile/src/core/device_timezone.dart';
 import 'package:mayos_mobile/src/core/display_language/controller.dart';
+import 'package:mayos_mobile/src/core/saved_player_data.dart';
 import 'package:mayos_mobile/src/core/token_store.dart';
 import 'package:mayos_mobile/src/core/workout_storage.dart';
 import 'package:mayos_mobile/src/providers.dart';
 
+import 'fake_google_auth.dart';
 import 'fake_mayos_api.dart';
 
+/// Pumps fake time in a bounded loop until [future] settles, instead of
+/// awaiting app futures directly inside `testWidgets` (where timers and
+/// microtasks cannot advance without pumping).
+Future<T> pumpUntilDone<T>(
+  WidgetTester tester,
+  Future<T> future, {
+  required String label,
+  int maxPumps = 60,
+  Duration step = const Duration(milliseconds: 50),
+}) async {
+  bool done = false;
+  T? value;
+  Object? error;
+  StackTrace? stackTrace;
+  unawaited(future.then<void>(
+    (T result) {
+      value = result;
+      done = true;
+    },
+    onError: (Object err, StackTrace st) {
+      error = err;
+      stackTrace = st;
+      done = true;
+    },
+  ));
+  for (int i = 0; i < maxPumps && !done; i++) {
+    await tester.pump(step);
+  }
+  if (!done) {
+    fail(
+      'Timed out after ${maxPumps * step.inMilliseconds}ms waiting for $label.',
+    );
+  }
+  if (error != null) {
+    Error.throwWithStackTrace(error!, stackTrace!);
+  }
+  return value as T;
+}
+
+/// Pumps fake time in a bounded loop until [condition] becomes true, failing
+/// with a clear message naming [label] if it does not.
+Future<void> pumpUntilCondition(
+  WidgetTester tester,
+  bool Function() condition, {
+  required String label,
+  int maxPumps = 60,
+  Duration step = const Duration(milliseconds: 50),
+}) async {
+  for (int i = 0; i < maxPumps && !condition(); i++) {
+    await tester.pump(step);
+  }
+  if (!condition()) {
+    fail(
+      'Timed out after ${maxPumps * step.inMilliseconds}ms waiting for $label.',
+    );
+  }
+}
+
 /// Holds matching HTTP requests until [gate] completes, signalling
-/// [requestStarted] as soon as the first matching request arrives.
+/// [requestStarted] when the first matching request arrives and
+/// [requestCompleted] once its response has been returned.
 class GatedHttpClientAdapter implements HttpClientAdapter {
   GatedHttpClientAdapter(
     this.inner, {
@@ -30,6 +91,7 @@ class GatedHttpClientAdapter implements HttpClientAdapter {
   final Completer<void> gate;
   final bool Function(RequestOptions options) shouldHold;
   final Completer<void> requestStarted = Completer<void>();
+  final Completer<void> requestCompleted = Completer<void>();
 
   @override
   Future<ResponseBody> fetch(
@@ -37,13 +99,20 @@ class GatedHttpClientAdapter implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
-    if (shouldHold(options)) {
+    final bool held = shouldHold(options);
+    if (held) {
       if (!requestStarted.isCompleted) {
         requestStarted.complete();
       }
       await gate.future;
     }
-    return inner.fetch(options, requestStream, cancelFuture);
+    try {
+      return await inner.fetch(options, requestStream, cancelFuture);
+    } finally {
+      if (held && !requestCompleted.isCompleted) {
+        requestCompleted.complete();
+      }
+    }
   }
 
   @override
@@ -97,13 +166,25 @@ Future<CloseWhileLoadingResult> pumpAndCloseWhileLoading<T extends Widget>(
   );
 
   final InMemoryTokenStore tokens = InMemoryTokenStore();
-  await tokens.save(fake.issuedToken!);
+  await pumpUntilDone<void>(
+    tester,
+    tokens.save(fake.issuedToken!),
+    label: 'saving test auth token',
+  );
   final InMemoryChatCacheStore chatCache = InMemoryChatCacheStore();
   final InMemoryWorkoutCacheStore workoutCache = InMemoryWorkoutCacheStore();
 
   final ProviderContainer container = ProviderContainer(
     overrides: <Override>[
       tokenStoreProvider.overrideWithValue(tokens),
+      savedPlayerDataStoreProvider.overrideWith((ref) {
+        final SavedPlayerDataStore store = SavedPlayerDataStore(
+          browser: ref.watch(browserKeyValueStoreProvider),
+        );
+        ref.onDispose(store.dispose);
+        return store;
+      }),
+      googleAuthGatewayProvider.overrideWithValue(FakeGoogleAuthGateway()),
       apiClientProvider.overrideWith((ref) {
         return ApiClient(
           tokens: ref.watch(tokenStoreProvider),
@@ -115,9 +196,11 @@ Future<CloseWhileLoadingResult> pumpAndCloseWhileLoading<T extends Widget>(
       systemDisplayLanguageProvider.overrideWithValue('en'),
       chatCacheStoreProvider.overrideWithValue(chatCache),
       workoutCacheStoreProvider.overrideWithValue(workoutCache),
-      activeWorkoutStoreProvider.overrideWithValue(InMemoryActiveWorkoutStore()),
+      activeWorkoutStoreProvider
+          .overrideWithValue(InMemoryActiveWorkoutStore()),
       draftStoreProvider.overrideWithValue(InMemoryDraftStore()),
-      baselineCacheStoreProvider.overrideWithValue(InMemoryBaselineCacheStore()),
+      baselineCacheStoreProvider
+          .overrideWithValue(InMemoryBaselineCacheStore()),
       deviceTimezoneProvider
           .overrideWithValue(Future<String>.value('America/New_York')),
       deviceTimezoneOrNullProvider
@@ -127,9 +210,13 @@ Future<CloseWhileLoadingResult> pumpAndCloseWhileLoading<T extends Widget>(
   );
   addTearDown(container.dispose);
 
-  // Establish a real authenticated session before mounting the screen so
-  // screens that read `authControllerProvider` have a valid accountId.
-  await container.read(authControllerProvider.notifier).initialize();
+  // Establish a real authenticated session via bounded pumps so FakeAsync
+  // timers inside AuthController.initialize() always advance.
+  await pumpUntilDone<bool>(
+    tester,
+    container.read(authControllerProvider.notifier).initialize(),
+    label: 'AuthController.initialize()',
+  );
   final String accountId =
       container.read(authControllerProvider).session!.account.accountId;
 
@@ -156,13 +243,10 @@ Future<CloseWhileLoadingResult> pumpAndCloseWhileLoading<T extends Widget>(
     await beforeClose(tester, container);
   }
 
-  for (int i = 0; i < 40 && !gatedAdapter.requestStarted.isCompleted; i++) {
-    await tester.pump(const Duration(milliseconds: 50));
-  }
-  expect(
-    gatedAdapter.requestStarted.isCompleted,
-    isTrue,
-    reason: 'Expected $T to start a request to $holdPath before closing.',
+  await pumpUntilCondition(
+    tester,
+    () => gatedAdapter.requestStarted.isCompleted,
+    label: '$T starting request to $holdPath',
   );
 
   // Remove the screen while the held request is still in flight.
@@ -174,9 +258,13 @@ Future<CloseWhileLoadingResult> pumpAndCloseWhileLoading<T extends Widget>(
     await onClose(tester, container);
   }
 
-  // Complete the held request and let every async continuation finish.
+  // Complete the held request and pump until the response and continuations settle.
   gate.complete();
-  await tester.pump();
+  await pumpUntilCondition(
+    tester,
+    () => gatedAdapter.requestCompleted.isCompleted,
+    label: 'completing held request to $holdPath',
+  );
   for (int i = 0; i < 10; i++) {
     await tester.pump(const Duration(milliseconds: 50));
   }
