@@ -264,7 +264,11 @@ void main() {
         ..currentUsername = 'reminder-player'
         ..pushPreferences = <String, dynamic>{
           'workout_reminders': false,
+          'alerts': true,
+          'coach_updates': true,
           'reminder_time': '18:00',
+          'quiet_start': '22:00',
+          'quiet_end': '08:00',
           'timezone': 'Africa/Cairo',
           'voice': 'gentle',
         };
@@ -357,6 +361,8 @@ void main() {
         label: 'android_workout_reminders_switch to appear',
       );
 
+      await tester.ensureVisible(toggle);
+      await tester.pump();
       await tester.tap(toggle);
       await tester.pump();
 
