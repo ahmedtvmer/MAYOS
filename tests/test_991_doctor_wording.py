@@ -9,9 +9,9 @@ from agent import clinical_guard
 from agent.assistant_graph import (
     _clinical_candidate_metadata,
     _clinical_turn_metadata,
-    _translate_arabic_exercise_name,
     stream_assistant_turn,
 )
+from agent.exercise_match import translate_arabic_exercise_name
 from agent.prompts import ARABIC_CLINICAL_SAFEGUARD_RESPONSE
 from service import injuries as injuries_service
 from tests.eval.understanding import Snapshot, _is_rebuild
@@ -341,7 +341,7 @@ def test_doctor_with_pain_or_outside_narrow_cases_still_sends_stop_reply(
     ],
 )
 def test_translate_arabic_exercise_name_handles_new_terms(arabic, expected):
-    assert _translate_arabic_exercise_name(arabic) == expected
+    assert translate_arabic_exercise_name(arabic) == expected
 
 
 @pytest.mark.parametrize(

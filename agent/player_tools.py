@@ -705,9 +705,9 @@ def _resolve_history_exercise(
     store: Any, sessions: Sequence[dict[str, Any]], name: str
 ) -> tuple[str | None, list[str] | None]:
     """Resolves an exercise with the same matchers the history keyword path uses."""
-    from agent.assistant_graph import _history_exercise_matches
+    from agent.exercise_match import history_exercise_matches
 
-    matches = _history_exercise_matches(name, _history_exercise_entries(sessions))
+    matches = history_exercise_matches(name, _history_exercise_entries(sessions))
     if len(matches) == 1:
         return str(matches[0]["exercise_id"]), None
     if store is not None:
