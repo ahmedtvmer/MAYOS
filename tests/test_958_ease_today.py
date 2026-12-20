@@ -29,8 +29,8 @@ from tests.test_808_routing_swaps import (  # noqa: F401 - program_store is a py
 )
 
 PROGRAM_DAYS = {
-    "Leg Day": ["barbell squat", "leg press"],
-    "Chest Day": ["Incline Dumbbell Press", "Chest Fly"],
+    "Leg Day": ["Kneeling Crunch", "barbell squat", "leg press"],
+    "Chest Day": ["Incline Dumbbell Press", "Chest Fly", "barbell row"],
 }
 
 TICKET_MESSAGE_AR = "ركبتي واجعاني شوية من سكوات امبارح، أخفف التمرين النهارده إزاي؟"
