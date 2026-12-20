@@ -114,6 +114,10 @@ def test_exercise_detail_returns_real_catalog_fields(api):
         "image_path": "images/bp.jpg",
         "gif_path": "videos/bp.gif",
         "provenance": "ExerciseDB",
+        "suggested_substitutes": [{
+            "exercise_id": "ib", "exercise_name": "Incline Bench Press",
+            "primary_muscle": "Chest", "equipment": "barbell", "image_path": "images/ib.jpg",
+        }],
     }
 
 
