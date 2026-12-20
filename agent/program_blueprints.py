@@ -576,21 +576,21 @@ SLOT_STAPLES: dict[str, tuple[str, ...]] = {
     "pullover": ("184", "2285", "375", "1255"),  # cable pullover; machine pullover; DB pullover; BB pullover
     "shrug": ("305", "220", "406", "95", "604"),  # dumbbell Kelso shrug; cable; DB; BB; machine shrug
     "shoulder_press": ("869", "587", "405", "766", "91"),  # iso-lateral machine press; plate-loaded machine press; seated DB press; Smith press; BB overhead press
-    "side_delts": ("178", "584", "395", "977"),  # cable lateral raise; machine lateral raise; seated DB raise; band raise
-    "rear_delts": ("mayos:3", "602", "225", "359", "993"),  # MAYOS cable Y-raise; Reverse Pec Deck; cable fly; DB fly; band fly
+    "side_delts": ("178", "584", "395", "977", "mayos:5"),  # cable lateral raise; machine lateral raise; seated DB raise; band raise; MAYOS backpack lateral raise
+    "rear_delts": ("mayos:3", "602", "225", "359", "993", "mayos:6"),  # MAYOS cable Y-raise; Reverse Pec Deck; cable fly; DB fly; band fly; MAYOS prone T-raise
     "biceps_preacher": ("592", "372", "70", "1633"),  # machine preacher curl; DB preacher curl; BB preacher curl; cable preacher curl
     "biceps_alt": ("318", "mayos:2", "1630", "31", "1769"),  # Incline DB Curl; MAYOS Bayesian curl; cable/BB curl; bodyweight curl
     "triceps_pushdown": ("1723", "201", "200", "241"),  # one-arm pushdown; cable pushdown; rope pushdown; V-bar pushdown
     "triceps_overhead": ("194", "92", "2188", "453", "1771"),  # overhead cable extension; BB/DB/EZ extensions; bodyweight extension
     # Wrist curls: palms-up BB over bench; seated DB; cable; BB; then palms-down
-    # BB over bench; seated DB reverse; cable reverse; incline BB reverse wrist curls.
-    "forearm_wrist": ("1412", "401", "247", "125", "1411", "385", "210", "82"),
-    "forearm_reverse": ("80", "451", "382", "206"),  # reverse curl: barbell; EZ bar; dumbbell; cable
+    # BB over bench; seated DB reverse; cable reverse; incline BB reverse wrist curls; MAYOS backpack wrist curl.
+    "forearm_wrist": ("1412", "401", "247", "125", "1411", "385", "210", "82", "mayos:8"),
+    "forearm_reverse": ("80", "451", "382", "206", "mayos:7"),  # reverse curl: barbell; EZ bar; dumbbell; cable; MAYOS backpack reverse curl
     "quad_compound": ("743", "29", "1436", "770", "1476"),  # sled hack squat; front squat; high-bar squat; Smith squat; one-leg squat
     "quad_lunge": ("336", "3470", "54", "1460"),  # DB lunge; forward lunge; BB lunge; walking lunge
     "quad_iso": ("585", "3007"),  # machine leg extension; resistance-band leg extension
     "ham_curl": ("599", "586", "1766", "496", "795"),  # seated curl; lying curl; inverse curl; bench curl; standing curl
-    "ham_hinge": ("85", "1459", "44"),  # BB RDL; DB RDL; BB good morning
+    "ham_hinge": ("85", "1459", "44", "mayos:9"),  # BB RDL; DB RDL; BB good morning; MAYOS single-leg bodyweight RDL
     "glute_thrust": ("mayos:4", "3562", "3236", "3013"),  # MAYOS machine hip thrust; Barbell Hip Thrust; band; glute bridge
     "glute_iso": ("2286", "597", "3006", "130", "1423", "710", "1774"),  # machine extension/abduction; band abduction; bench extension/reverse hyper; bodyweight abduction
     "adductors": ("598", "168", "1775", "3667"),  # Hip Adduction; cable adduction; side-plank adduction; side-lying adduction
@@ -732,7 +732,17 @@ RESTRICTED_SLOT_SUBSTITUTES: dict[str, tuple[str, ...]] = {
     "quad_iso": ("quad_compound",),
     "ham_curl": ("ham_hinge",),
     "ham_hinge": ("ham_curl",),
+    "shoulder_press": ("side_delts",),
+    "triceps_overhead": ("triceps_pushdown",),
 }
+
+#: Restricted-slot substitutes that may appear a second time on the same day
+#: (with a different exercise because chosen IDs are excluded), e.g. Push days
+#: that already include side delts and pushdowns (#1069).
+REPEATABLE_RESTRICTED_SUBSTITUTES: frozenset[str] = frozenset({
+    "side_delts",
+    "triceps_pushdown",
+})
 
 
 def resolve_sets_family(day_family: str, explicit: str | None = None) -> str:

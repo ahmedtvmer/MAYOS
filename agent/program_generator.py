@@ -18,6 +18,7 @@ from agent.program_blueprints import (
     RETIRED_GLUTE_PRIORITY_SPLIT_REQUESTS,
     MAX_COACH_PATTERN_RECOVERY_CUTS_PER_DAY,
     MAX_RECOVERY_CUTS_PER_DAY,
+    REPEATABLE_RESTRICTED_SUBSTITUTES,
     RESTRICTED_SLOT_SUBSTITUTES,
     SLOT_FALLBACKS,
     SLOT_STAPLES,
@@ -290,6 +291,10 @@ def _has_direction_pair(preference: str) -> bool:
         or (first in posterior and second in anterior)
         for first, second in zip(words, words[1:])
     )
+
+
+#: Dropped from the name when a program has no side or rear delt work (#1069).
+_DELTS_NAME_SUFFIX = " (Arms & Delts Augmented)"
 
 
 def _contains_one_sided_push_pull(preference: str) -> bool:
@@ -691,10 +696,14 @@ def _assemble_deterministic_day_with_rationale(
                     break
         if chosen is None and blocked_reasons:
             # A Movement restriction emptied the slot: keep the muscle's work
-            # with a same-muscle slot the day does not already have (#1038).
+            # with a same-muscle slot the day does not already have (#1038),
+            # or a repeatable upper-body isolation substitute (#1069).
             for substitute_key in RESTRICTED_SLOT_SUBSTITUTES.get(slot_key, ()):
                 substitute_spec = SLOT_SPECS.get(substitute_key)
-                if substitute_spec is None or substitute_key in used_slots:
+                if substitute_spec is None or (
+                    substitute_key in used_slots
+                    and substitute_key not in REPEATABLE_RESTRICTED_SUBSTITUTES
+                ):
                     continue
                 substitute_chosen, substitute_candidates = _pick_from_alternate_slot(
                     substitute_key, context, excluded_ids | skipped_by_player,
@@ -1035,9 +1044,19 @@ def _build_program(
     split_plan = _resolve_split_plan(profile, request, weekly_frequency, inference_call)
     days, rationale_days = _generate_program_days(profile, request, split_plan, ledger)
     focus_muscles = list(profile.get("weak_points") or [])
+    program_name = split_plan.split_name
+    if (
+        program_name.endswith(_DELTS_NAME_SUFFIX)
+        and not any(
+            exercise.slot_key in {"side_delts", "rear_delts"}
+            for day in days
+            for exercise in day.exercises
+        )
+    ):
+        program_name = program_name.removesuffix(_DELTS_NAME_SUFFIX)
     program = GeneratedProgramSchema(
-        program_name=split_plan.split_name,
-        split_type=split_plan.split_name,
+        program_name=program_name,
+        split_type=program_name,
         weekly_frequency=len(split_plan.days),
         days=days,
         program_rationale={"days": rationale_days},

@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 18;
+const int currentFeatureRelease = 19;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -63,6 +63,19 @@ List<String> validateFeatureEntries(
 }
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
+  FeatureEntry(
+    id: 'bodyweight_full_coverage',
+    titleEn: 'Bodyweight programs train every muscle',
+    sentenceEn:
+        'Bodyweight-only programs now include side and rear delts, forearms and a hip hinge, using a backpack or water bottles for load.',
+    titleAr: 'برامج وزن الجسم بتمرّن كل عضلة',
+    sentenceAr:
+        'برامج وزن الجسم بقت فيها كتف جانبي وخلفي وساعد وتمرين مفصل الحوض، وبتستخدم شنطة ضهر أو إزايز ماية كوزن.',
+    target: 'program',
+    location: TourShellTabLocation(tabIndex: 1),
+    release: 19,
+    audience: 'lifter',
+  ),
   FeatureEntry(
     id: 'health_conditions_chat',
     titleEn: 'Tell the assistant about a health condition',

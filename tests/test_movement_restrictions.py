@@ -488,3 +488,38 @@ def test_restricted_lower_day_keeps_quad_and_hamstring_work(fresh_store, minutes
             assert not is_movement_restricted(
                 _curation_for(fresh_store, exercise.exercise_id), exercise.slot_key, restrictions
             ), exercise
+
+
+def test_overhead_pressing_restriction_substitutes_upper_slots_on_push_day(fresh_store):
+    from agent.program_generator import ProgramGenerationRequest, generate_program_draft_pipeline
+
+    request = ProgramGenerationRequest(user_split_override="ppl", frequency_override=3)
+    unrestricted = generate_program_draft_pipeline(
+        request, ledger=fresh_store.ledger, profile=_profile([])
+    )[0]
+    restricted = generate_program_draft_pipeline(
+        request, ledger=fresh_store.ledger, profile=_profile(["Overhead pressing"])
+    )[0]
+
+    unrestricted_push = next(day for day in unrestricted.days if day.day_name == "Push")
+    restricted_push = next(day for day in restricted.days if day.day_name == "Push")
+
+    restricted_slots = [exercise.slot_key for exercise in restricted_push.exercises]
+    assert "shoulder_press" not in restricted_slots
+    assert "triceps_overhead" not in restricted_slots
+
+    side_delt_ids = [
+        exercise.exercise_id for exercise in restricted_push.exercises if exercise.slot_key == "side_delts"
+    ]
+    pushdown_ids = [
+        exercise.exercise_id for exercise in restricted_push.exercises if exercise.slot_key == "triceps_pushdown"
+    ]
+    assert len(side_delt_ids) == 2 and len(set(side_delt_ids)) == 2
+    assert len(pushdown_ids) == 2 and len(set(pushdown_ids)) == 2
+    assert len(restricted_push.exercises) == len(unrestricted_push.exercises)
+    for exercise in restricted_push.exercises:
+        assert not is_movement_restricted(
+            _curation_for(fresh_store, exercise.exercise_id),
+            exercise.slot_key,
+            ["Overhead pressing"],
+        ), exercise

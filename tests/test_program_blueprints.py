@@ -79,11 +79,6 @@ from utils.equipment_access import (
 db = None
 BODYWEIGHT_UNAVAILABLE_SLOTS = {
     "shrug",
-    "rear_delts",
-    "forearm_wrist",
-    "forearm_reverse",
-    "side_delts",
-    "ham_hinge",
 }
 
 
@@ -569,7 +564,7 @@ def test_forearm_staples_fit_their_slots():
     from agent.focus_muscles import FOCUS_EXTRA_TABLE
 
     assert FOCUS_EXTRA_TABLE["forearms"]["main_slot"] == "forearm_reverse"
-    assert SLOT_STAPLES["forearm_reverse"] == ("80", "451", "382", "206")
+    assert SLOT_STAPLES["forearm_reverse"] == ("80", "451", "382", "206", "mayos:7")
     assert SLOT_STAPLES["forearm_wrist"][0] == "1412"
     assert SLOT_SPECS["forearm_reverse"].primary_actions == ("Elbow Flexion",)
     assert "Wrist Extension" in SLOT_SPECS["forearm_wrist"].primary_actions
@@ -1249,3 +1244,30 @@ def test_three_day_full_body_days_open_with_push_pull_then_legs(gender):
         assert all(any(slot in _REGIONS[region] for slot in slots) for region in _REGIONS), (day.day_name, slots)
         assert sum(exercise.working_sets for exercise in day.exercises) == 18, day.day_name
         assert slots[0] in _REGIONS[lead], (day.day_name, slots)
+
+
+def test_bodyweight_only_upper_lower_includes_authored_bodyweight_staples():
+    program = _generate("male", 4, equipment_access=BODYWEIGHT_ONLY)
+    ids = {exercise.exercise_id for day in program.days for exercise in day.exercises}
+    assert {"mayos:5", "mayos:6", "mayos:9"} <= ids
+    assert program.program_name == "Upper / Lower (Arms & Delts Augmented)"
+    assert program.split_type == "Upper / Lower (Arms & Delts Augmented)"
+
+
+def test_upper_lower_without_side_or_rear_delts_uses_plain_name(monkeypatch):
+    real_fetch = program_generator.fetch_slot_candidates
+
+    def _without_delts(slot_key, *args, **kwargs):
+        if slot_key in {"side_delts", "rear_delts"}:
+            return []
+        return real_fetch(slot_key, *args, **kwargs)
+
+    monkeypatch.setattr(program_generator, "fetch_slot_candidates", _without_delts)
+    program = _generate("male", 4)
+    assert not any(
+        exercise.slot_key in {"side_delts", "rear_delts"}
+        for day in program.days
+        for exercise in day.exercises
+    )
+    assert program.program_name == "Upper / Lower"
+    assert program.split_type == "Upper / Lower"
