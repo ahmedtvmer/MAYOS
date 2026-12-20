@@ -77,6 +77,19 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     audience: 'lifter',
   ),
   FeatureEntry(
+    id: 'recovery_email_weekly',
+    titleEn: 'A calmer recovery email reminder',
+    sentenceEn:
+        'If you have no recovery email, MAYOS now asks you to add one, at most once a week; you can add it any time in Settings.',
+    titleAr: 'تذكير أهدى ببريد الاسترداد',
+    sentenceAr:
+        'لو مفيش عندك بريد إلكتروني للاسترداد، MAYOS هيطلب منك تضيفه مرة واحدة في الأسبوع بالكتير؛ وتقدر تضيفه في أي وقت من الإعدادات.',
+    target: 'settings_recovery_email',
+    location: TourRouteLocation(settingsPath),
+    release: 19,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'health_conditions_chat',
     titleEn: 'Tell the assistant about a health condition',
     sentenceEn:
