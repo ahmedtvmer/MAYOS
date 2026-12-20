@@ -106,7 +106,7 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     id: 'chat_doctor_advice_arabic',
     titleEn: "Tell the assistant your doctor's advice in Arabic",
     sentenceEn:
-        "Write what your doctor said about an exercise in Arabic and it is saved; if you mention pain, you get advice to ease the day and a reminder to see a doctor.",
+        "Write what your doctor said about an exercise in Arabic and it is saved; if you mention mild pain, you get advice to ease the day and a reminder to see a doctor.",
     titleAr: 'قول للمساعد كلام الدكتور',
     sentenceAr:
         'اكتب الدكتور قالك إيه عن أي تمرين وهيتسجّل؛ ولو عندك وجع بسيط، هيقولك تخفف إزاي ويفكّرك تكشف لو الوجع كمّل.',
