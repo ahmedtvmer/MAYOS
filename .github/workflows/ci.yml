@@ -10,6 +10,29 @@ permissions:
   contents: read
 
 jobs:
+  # Its own job, so a lint error never stops the unit tests from running (#1080).
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.12.19"
+
+      - name: Lint with Ruff
+        run: |
+          uvx ruff@0.17.6 check --select E,F,W --ignore E402,E501,EXE002,W291,W292,W293 .
+
+      - name: Check the dependency lock
+        if: always()
+        run: uv run --no-project --python 3.12 python scripts/lock_requirements.py --check
+
   test:
     name: Unit, Concurrency & Telemetry Tests
     runs-on: ubuntu-latest
@@ -46,8 +69,8 @@ jobs:
 
       - name: Install Dependencies
         run: |
-          uv pip install --system -r requirements.txt
-          uv pip install --system pytest ruff
+          uv pip install --system -r requirements-lock.txt
+          uv pip install --system pytest
 
       - name: Verify Player Model Gate Hermetically
         run: python tests/eval/run_evaluation.py --hermetic --report /tmp/player-gate-ci.json
@@ -59,10 +82,6 @@ jobs:
           name: player-gate-report
           path: /tmp/player-gate-ci.json
           if-no-files-found: ignore
-
-      - name: Lint with Ruff
-        run: |
-          ruff check --select E,F,W --ignore E402,E501,EXE002,W291,W292,W293 .
 
       - name: Download Embedding Models
         run: python -c "from core.embeddings import download_model_files, download_arabic_model_files; download_model_files(); download_arabic_model_files()"

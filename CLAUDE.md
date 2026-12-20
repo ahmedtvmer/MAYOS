@@ -88,7 +88,7 @@ performed by the implementer.
 4. **Quick server check.** Only the affected tests run on the server. Any failure goes back to the implementer.
 5. **Review.** The orchestrator reviews the diff alone, with at most 3 correction rounds. After round 3, only P1s and P2s a normal Player would hit block the merge. The orchestrator makes that call and writes its reasoning into a follow-up issue, which takes the remaining findings and links back to the ticket.
 6. **Full suite per batch.** Green, reviewed tickets go onto one combined branch for a single full Python and Flutter run. Fall back to per-ticket suites only to find a failure.
-7. **Land.** Merge each PR to master, deploy staging, then send Thomas what changed and what to test.
+7. **Land.** Merge each PR to master with `python scripts/merge_pr.py <PR>`, deploy staging, then send Thomas what changed and what to test.
 8. **Production.** Only with Thomas's explicit OK.
 
 ## Owner
