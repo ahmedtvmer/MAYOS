@@ -53,6 +53,7 @@ from agent.clinical_guard import (
     evaluate_clinical_semantic_guard,
     has_deterministic_clinical_signal,
     has_franco_digit_evidence,
+    is_benign_arabic_doctor_message,
     is_franco_clinical,
     is_franco_clinical_franco_message,
 )
@@ -1705,6 +1706,11 @@ def _without_program_exercise_names(candidate: str, routing_context: _SwapRoutin
     program = getattr(routing_context, "program", None)
     if program is None or has_deterministic_clinical_signal(candidate):
         return candidate
+    try:
+        if ARABIC_SCRIPT_RE.search(candidate) and is_benign_arabic_doctor_message(candidate):
+            return candidate
+    except Exception:
+        return candidate
     names = {
         str(exercise.exercise_name).strip()
         for day in getattr(program, "days", None) or []
@@ -3167,6 +3173,7 @@ def _classify_arabic_history(
 ARABIC_EXERCISE_TERM_TRANSLATIONS = {
     "بنش": "bench press",
     "بنش برس": "bench press",
+    "بنش بريس": "bench press",
     "ضغط صدر": "bench press",
     "ضغط بنش": "bench press",
     "ضغط مائل": "incline bench press",
@@ -3178,6 +3185,7 @@ ARABIC_EXERCISE_TERM_TRANSLATIONS = {
     "عقله": "pull up",
     "سحب": "row",
     "ليج برس": "leg press",
+    "ليج بريس": "leg press",
     "ضغط رجل": "leg press",
     "رفرفة": "fly",
     "دامبل": "dumbbell",
@@ -3189,6 +3197,11 @@ ARABIC_EXERCISE_TERM_TRANSLATIONS = {
     "هاك": "hack",
     "كيرل": "curl",
     "ليج": "leg",
+    "اكستنشن": "extension",
+    "اكستنشين": "extension",
+    "برس": "press",
+    "بريس": "press",
+    "شولدر": "shoulder",
     "انكلاين": "incline",
     "انكلين": "incline",
     "رومانيان": "romanian",
@@ -6046,8 +6059,14 @@ def injury_clearance_update_node(
         return _response("لم أجد سجل الإصابة." if arabic else "I couldn't find that injury record.")
 
     parsed = dict(meta)
-    parsed["exercise_name"] = str(meta.get("exercise_name") or "").strip()
-    matches = injuries_service.resolve_exercise_matches(store, parsed["exercise_name"]) if parsed["exercise_name"] else []
+    raw_exercise_name = str(meta.get("exercise_name") or "").strip()
+    parsed["exercise_name"] = raw_exercise_name
+    lookup_name = (
+        _translate_arabic_exercise_name(raw_exercise_name)
+        if raw_exercise_name and ARABIC_SCRIPT_RE.search(raw_exercise_name)
+        else raw_exercise_name
+    )
+    matches = injuries_service.resolve_exercise_matches(store, lookup_name) if lookup_name else []
     candidates = [{"id": str(item["id"]), "name": str(item.get("name") or item["id"])} for item in matches]
     if len(candidates) > 1:
         ledger.set_pending_exercise_clearance(

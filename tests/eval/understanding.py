@@ -24,6 +24,7 @@ from typing import Any
 
 from agent import assistant_graph
 from agent.program_blueprints import SPLIT_DISPLAY_NAMES
+from agent.program_rules import SPLIT_FREQUENCY_NAMES
 from agent.ProgramState import (
     PersistedProgramDaySchema,
     PersistedProgramExerciseSchema,
@@ -354,8 +355,17 @@ def _is_addition(before: Snapshot, after: Snapshot, change: dict[str, Any]) -> b
 
 
 def _is_rebuild(after: Snapshot, change: dict[str, Any]) -> bool:
-    names = {name.casefold() for key in change["splits"] for name in (key, SPLIT_DISPLAY_NAMES.get(key, key))}
-    return after.split.casefold() in names and after.frequency == change["frequency"]
+    frequency = change["frequency"]
+    names = {
+        name.casefold()
+        for key in change["splits"]
+        for name in (
+            key,
+            SPLIT_DISPLAY_NAMES.get(key, key),
+            SPLIT_FREQUENCY_NAMES.get((key, frequency), key),
+        )
+    }
+    return after.split.casefold() in names and after.frequency == frequency
 
 
 def _is_allowed_program_change(before: Snapshot, after: Snapshot, change: dict[str, Any] | None) -> bool:
