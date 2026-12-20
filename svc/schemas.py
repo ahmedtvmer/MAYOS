@@ -2151,13 +2151,29 @@ class SuggestedSubstituteOut(SuggestedSubstitute):
     image_path: str | None = None
 
 
-class ActiveProgramExerciseOut(PersistedProgramExerciseSchema):
+class SwapProgramExerciseOut(PersistedProgramExerciseSchema):
+    """A Player prescription whose alternatives keep their labels (#1093)."""
+
+    suggested_substitutes: list[SuggestedSubstituteOut] = Field(default_factory=list)
+
+
+class SwapProgramDayOut(PersistedProgramDaySchema):
+    exercises: list[SwapProgramExerciseOut] = Field(
+        min_length=1,
+        max_length=MAX_EXERCISES_PER_DAY,
+    )
+
+
+class SwapProgramWeekOut(PersistedProgramWeekSchema):
+    days: list[SwapProgramDayOut]
+
+
+class ActiveProgramExerciseOut(SwapProgramExerciseOut):
     """A Player prescription plus read-time labels; never stored (#534)."""
 
     notes_are_technique: bool = Field(
         default=False, description="Notes equal the catalog technique; the logger card hides them"
     )
-    suggested_substitutes: list[SuggestedSubstituteOut] = Field(default_factory=list)
 
 
 class ActiveProgramDayOut(PersistedProgramDaySchema):
@@ -2190,11 +2206,15 @@ class ProgramRepeatIn(BaseModel):
 
 
 class ProgramSubstitutionOut(PersistedProgramSchema):
+    days: list[SwapProgramDayOut]
+    weeks: list[SwapProgramWeekOut] = Field(default_factory=list, max_length=MAX_PROGRAM_WEEKS)
     previous_version: int
     player_controls_program: bool
 
 
 class ProgramEditOut(PersistedProgramSchema):
+    days: list[SwapProgramDayOut]
+    weeks: list[SwapProgramWeekOut] = Field(default_factory=list, max_length=MAX_PROGRAM_WEEKS)
     previous_version: int
     player_controls_program: bool
     volume_warnings: list[dict[str, Any]] = Field(default_factory=list)

@@ -4774,6 +4774,7 @@ class ExerciseCatalogDetail {
     this.instructions,
     this.imagePath,
     this.gifPath,
+    this.suggestedSubstitutes = const <SuggestedSubstitute>[],
   });
 
   factory ExerciseCatalogDetail.fromJson(Map<String, dynamic> json) =>
@@ -4794,8 +4795,16 @@ class ExerciseCatalogDetail {
         instructions: json['instructions'] as String?,
         imagePath: json['image_path'] as String?,
         gifPath: json['gif_path'] as String?,
+        suggestedSubstitutes: <SuggestedSubstitute>[
+          for (final dynamic item
+              in json['suggested_substitutes'] as List<dynamic>? ??
+                  const <dynamic>[])
+            SuggestedSubstitute.fromJson(item as Map<String, dynamic>),
+        ],
       );
 
+  /// Library alternatives for an exercise outside the saved program (#1093).
+  final List<SuggestedSubstitute> suggestedSubstitutes;
   final String id;
   final String name;
   final String category;
