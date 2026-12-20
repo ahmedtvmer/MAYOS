@@ -968,36 +968,227 @@ class AssistantState(TypedDict):
     reply_actions: NotRequired[list[dict[str, Any]]]
 
 
-def _match_substitution_source(days: list[Any], source_name: str) -> tuple[Any, Any, float]:
-    matched_ex, target_day, best_similarity = None, None, 0.0
+_SOURCE_ARTICLE_WORDS = frozenset({"a", "an", "the", "ال"})
+_SUBSTITUTION_WORD_FIT_SCORE = 0.95
+_SUBSTITUTION_LOOSE_FIT_SCORE = 0.90
+_SUBSTITUTION_FUZZY_CAP = 0.89
+_LOOSE_FIT_DROPPED_WORDS = frozenset({
+    "barbell", "dumbbell", "db", "bb", "cable", "machine", "smith",
+    "band", "kettlebell", "ez", "bar", "plate", "loaded", "weighted",
+    "on", "with", "using",
+})
+_BENCH_PRESS_EXCLUDED_WORDS = frozenset({
+    "leg", "shoulder", "overhead", "military", "calf",
+})
+_DISTINGUISHING_WORDS = frozenset({
+    "incline", "decline", "flat", "seated", "lying", "standing",
+    "kneeling", "preacher", "hammer", "reverse", "front", "lateral",
+    "leg", "calf", "hip", "chest", "shoulder", "overhead",
+    "romanian", "hack", "sumo", "goblet",
+})
+
+
+def _singularize_match_word(word: str) -> str:
+    if len(word) > 3 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if len(word) > 4 and word.endswith(("ches", "shes", "xes")):
+        return word[:-2]
+    if len(word) > 2 and word.endswith("s") and not word.endswith("ss"):
+        return word[:-1]
+    return word
+
+
+def _source_match_words(name: str) -> tuple[str, ...]:
+    """Normalized words of an exercise name (case/punctuation/article-insensitive,
+    including equipment words), sorted so word order does not matter."""
+    words: list[str] = []
+    for raw in re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", name).casefold()):
+        if raw in _SOURCE_ARTICLE_WORDS:
+            continue
+        if raw.startswith("ال") and len(raw) > 2:
+            raw = raw[2:]
+        if raw:
+            words.append(_singularize_match_word(raw))
+    return tuple(sorted(words))
+
+
+def _is_exact_source_match(source_name: str, exercise_name: str) -> bool:
+    source_words = _source_match_words(source_name)
+    return bool(source_words) and source_words == _source_match_words(exercise_name)
+
+
+def _is_word_fit_source_match(source_name: str, exercise_name: str) -> bool:
+    """True when the exercise name contains every word requested (#1087 Rule 5)."""
+    source_words = _source_match_words(source_name)
+    if not source_words:
+        return False
+    exercise_words = set(_source_match_words(exercise_name))
+    return all(word in exercise_words for word in source_words)
+
+
+def _is_loose_fit_source_match(source_name: str, exercise_name: str) -> bool:
+    """True when every non-equipment/filler request word appears in the exercise
+    name, or 'bench' is dropped leaving only 'press' on a non-excluded press (#1087)."""
+    source_words = _source_match_words(source_name)
+    if not source_words:
+        return False
+    core = tuple(word for word in source_words if word not in _LOOSE_FIT_DROPPED_WORDS)
+    if not core:
+        return False
+    exercise_words = set(_source_match_words(exercise_name))
+    if all(word in exercise_words for word in core):
+        return True
+    if core == ("bench", "press") and "press" in exercise_words:
+        return not (exercise_words & _BENCH_PRESS_EXCLUDED_WORDS)
+    return False
+
+
+def _matched_distinguishing_word(word: str) -> str | None:
+    if word in _DISTINGUISHING_WORDS:
+        return word
+    if len(word) < 4:
+        return None
+    best_word, best_ratio = None, 0.0
+    for candidate in _DISTINGUISHING_WORDS:
+        ratio = SequenceMatcher(None, word, candidate).ratio()
+        if ratio > best_ratio:
+            best_word, best_ratio = candidate, ratio
+    return best_word if best_ratio >= 0.80 else None
+
+
+def _has_distinguishing_word_conflict(source_name: str, exercise_name: str) -> bool:
+    """True when the request names a distinguishing word the exercise lacks,
+    or asks for a bench press against a leg/shoulder/overhead/military/calf press."""
+    source_words = _source_match_words(source_name)
+    exercise_words = set(_source_match_words(exercise_name))
+    if "bench" in source_words and (exercise_words & _BENCH_PRESS_EXCLUDED_WORDS):
+        return True
+    for word in source_words:
+        distinguishing = _matched_distinguishing_word(word)
+        if distinguishing is not None and distinguishing not in exercise_words:
+            return True
+    return False
+
+
+@dataclass(frozen=True)
+class _SubstitutionSourceMatch:
+    exercise: Any = None
+    day: Any = None
+    similarity: float = 0.0
+    ambiguous: tuple[dict[str, Any], ...] = ()
+    more_than_three: bool = False
+
+
+def _rank_ambiguous_sources(
+    source_name: str, exercises: Sequence[Any]
+) -> list[dict[str, Any]]:
+    source_lower = source_name.lower()
+    source_sorted = " ".join(_source_match_words(source_name))
+
+    def _rank_key(item: tuple[int, Any]) -> tuple[float, int]:
+        index, exercise = item
+        name = exercise.exercise_name.lower()
+        name_sorted = " ".join(_source_match_words(name))
+        ratio = max(
+            SequenceMatcher(None, source_lower, name).ratio(),
+            SequenceMatcher(None, source_sorted, name_sorted).ratio(),
+        )
+        return (-ratio, index)
+
+    ordered = (
+        [exercise for _, exercise in sorted(enumerate(exercises), key=_rank_key)]
+        if len(exercises) > 3
+        else list(exercises)
+    )
+    return [
+        {"id": str(exercise.exercise_id), "name": exercise.exercise_name}
+        for exercise in ordered[:3]
+    ]
+
+
+def _resolve_substitution_source(
+    days: Sequence[Any], source_name: str
+) -> _SubstitutionSourceMatch:
+    """Resolve a swap source across `days` (#1087).
+
+    Exact name (ignoring case, order, punctuation, including equipment) wins at
+    1.0; full word fit scores 0.95; loose fit (dropping equipment/filler words)
+    scores 0.90; typo tolerance falls back to fuzzy similarity (<= 0.89,
+    threshold 0.70) without crossing distinguishing-word conflicts. Several
+    distinct exercises tying at the top score return `ambiguous` instead of
+    silently picking one.
+    """
+    if not source_name or not source_name.strip():
+        return _SubstitutionSourceMatch()
     source_stem = clean_movement_stem(source_name.lower())
-    for day in days:
-        for exercise in day.exercises:
-            similarity = _substitution_source_similarity(source_name, source_stem, exercise)
-            if similarity == 1.0:
-                return exercise, day, similarity
-            if similarity > best_similarity:
-                matched_ex, target_day, best_similarity = exercise, day, similarity
-    return matched_ex, target_day, best_similarity
+    scored = [
+        (day, exercise, _substitution_source_similarity(source_name, source_stem, exercise))
+        for day in days
+        for exercise in day.exercises
+    ]
+    if not scored:
+        return _SubstitutionSourceMatch()
+    best_similarity = max(score for _, _, score in scored)
+    best_pairs = [
+        (day, exercise)
+        for day, exercise, score in scored
+        if score == best_similarity
+    ]
+    if best_similarity < SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD:
+        day, exercise = best_pairs[0]
+        return _SubstitutionSourceMatch(
+            exercise=exercise, day=day, similarity=best_similarity
+        )
+    distinct: list[Any] = []
+    for _, exercise in best_pairs:
+        if all(
+            str(exercise.exercise_id) != str(known.exercise_id)
+            for known in distinct
+        ):
+            distinct.append(exercise)
+    if len(distinct) == 1:
+        day, exercise = best_pairs[0]
+        return _SubstitutionSourceMatch(
+            exercise=exercise, day=day, similarity=best_similarity
+        )
+    return _SubstitutionSourceMatch(
+        similarity=best_similarity,
+        ambiguous=tuple(_rank_ambiguous_sources(source_name, distinct)),
+        more_than_three=len(distinct) > 3,
+    )
+
+
+def _match_substitution_source(days: list[Any], source_name: str) -> tuple[Any, Any, float]:
+    resolved = _resolve_substitution_source(days, source_name)
+    if resolved.ambiguous:
+        return None, None, 0.0
+    return resolved.exercise, resolved.day, resolved.similarity
 
 
 def _substitution_source_similarity(source_name: str, source_stem: str, exercise: Any) -> float:
     exercise_name = exercise.exercise_name.lower()
-    exercise_stem = clean_movement_stem(exercise_name)
-    if source_stem and exercise_stem and (
-        source_stem == exercise_stem
-        or len(source_stem) >= 4
-        and len(exercise_stem) >= 4
-        and (
-            re.search(r"\b" + re.escape(source_stem) + r"\b", exercise_stem)
-            or re.search(r"\b" + re.escape(exercise_stem) + r"\b", source_stem)
-        )
-    ):
+    if _is_exact_source_match(source_name, exercise_name):
         return 1.0
-    return max(
-        SequenceMatcher(None, source_name.lower(), exercise_name).ratio(),
-        SequenceMatcher(None, source_stem, exercise_stem).ratio(),
+    if _is_word_fit_source_match(source_name, exercise_name):
+        return _SUBSTITUTION_WORD_FIT_SCORE
+    if _is_loose_fit_source_match(source_name, exercise_name):
+        return _SUBSTITUTION_LOOSE_FIT_SCORE
+    source_lower = source_name.lower()
+    source_words = _source_match_words(source_name)
+    exercise_words = _source_match_words(exercise_name)
+    source_sorted = " ".join(source_words)
+    exercise_sorted = " ".join(exercise_words)
+    fuzzy = max(
+        SequenceMatcher(None, source_lower, exercise_name).ratio(),
+        SequenceMatcher(None, source_sorted, exercise_sorted).ratio(),
     )
+    if _has_distinguishing_word_conflict(source_name, exercise_name):
+        return min(fuzzy * 0.5, SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD - 0.05)
+    source_core = " ".join(w for w in source_words if w not in _LOOSE_FIT_DROPPED_WORDS)
+    exercise_core = " ".join(w for w in exercise_words if w not in _LOOSE_FIT_DROPPED_WORDS)
+    if source_core and exercise_core:
+        fuzzy = max(fuzzy, SequenceMatcher(None, source_core, exercise_core).ratio())
+    return min(fuzzy, _SUBSTITUTION_FUZZY_CAP)
 
 
 def _normalize_preferred_name_match_text(text: str) -> tuple[str, list[int]]:
@@ -2277,8 +2468,6 @@ def _tied_program_sources(program: Any, source_name: str) -> tuple[float, list[A
 # When the similarity rule finds no source, a named exercise can still be
 # placed by whole words: «ال crunch» names Kneeling Crunch. Shared by the
 # Arabic resolver and the English substitution node.
-
-_SOURCE_ARTICLE_WORDS = frozenset({"a", "an", "the", "ال"})
 
 
 def _requested_source_words(requested_name: str) -> list[str]:
@@ -6894,6 +7083,26 @@ def _name_clarification_reply(
     }
 
 
+def _more_than_three_clarification_reply(
+    matches: list[dict[str, Any]], language: DisplayLanguage
+) -> dict[str, Any]:
+    names = [f"**{match['name']}**" for match in matches[:3]]
+    if language == "ar":
+        listed = " أو ".join(names)
+        message = f"في أكتر من تمرين مطابق، الأقرب: {listed}. اكتب اسم التمرين كامل."
+    else:
+        listed = ", ".join(names[:-1]) + f", or {names[-1]}"
+        message = (
+            f"Several exercises match — closest are {listed}. "
+            "Which one did you mean? Please share a fuller name."
+        )
+    return {
+        "program_updated": False,
+        "response_content": message,
+        "messages": [AIMessage(content=message)],
+    }
+
+
 def _remember_swap_question(
     config: dict[str, Any] | None,
     question: dict[str, Any] | None,
@@ -7059,31 +7268,32 @@ def _source_request_fields(
     resolved_source = expand_fitness_abbreviations(
         _remove_day_suffix(source_name.strip(), requested_day)
     )
-    source_stem = clean_movement_stem(resolved_source.lower())
+    scoped_days = [
+        day for day in days if requested_day is None or day.day_name == requested_day
+    ]
+    resolved = _resolve_substitution_source(scoped_days, resolved_source)
+    if (
+        resolved.exercise is None
+        or resolved.similarity < SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD
+    ):
+        return None, None, None, None
+    exercise_id = str(resolved.exercise.exercise_id)
     matches = [
         (day, exercise)
-        for day in days
-        if requested_day is None or day.day_name == requested_day
+        for day in scoped_days
         for exercise in day.exercises
-        if _substitution_source_similarity(resolved_source, source_stem, exercise) == 1.0
-    ]
-    exercise_ids = {str(exercise.exercise_id) for _, exercise in matches}
-    if len(exercise_ids) != 1:
-        return None, None, None, None
-    exercise_id = exercise_ids.pop()
-    matching_positions = {
-        (day.week_order, day.day_order)
-        for day, exercise in matches
         if str(exercise.exercise_id) == exercise_id
+    ]
+    matching_positions = {
+        (day.week_order, day.day_order) for day, _ in matches
     }
     if len(matching_positions) != 1:
         return None, None, None, None
     week_order, day_order = next(iter(matching_positions))
     day_name = next(
         day.day_name
-        for day, exercise in matches
-        if str(exercise.exercise_id) == exercise_id
-        and (day.week_order, day.day_order) == (week_order, day_order)
+        for day, _ in matches
+        if (day.week_order, day.day_order) == (week_order, day_order)
     )
     return day_name, exercise_id, week_order, day_order
 
@@ -7649,28 +7859,50 @@ def exercise_substitution_node(state: AssistantState, config: dict[str, Any] | N
         if resolved_tgt:
             target_desc = expand_fitness_abbreviations(resolved_tgt)
 
-    matched_ex, target_day, best_similarity = _match_substitution_source(
-        current_week_days, source_name
-    )
+    source_resolution = _resolve_substitution_source(current_week_days, source_name)
     if requested_day_name:
         requested_day = next(
             (day for day in current_week_days if day.day_name == requested_day_name),
             None,
         )
-        requested_match = (
-            _match_substitution_source([requested_day], source_name)
+        requested_resolution = (
+            _resolve_substitution_source([requested_day], source_name)
             if requested_day is not None
-            else (None, None, 0.0)
+            else _SubstitutionSourceMatch()
         )
         # A named day only locks the slot when it holds the source; when it does
         # not, the day that actually holds the source stays authoritative.
-        if requested_match[0] and requested_match[2] >= SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD:
-            matched_ex, target_day, best_similarity = requested_match
+        if (
+            requested_resolution.exercise is not None
+            and requested_resolution.similarity >= SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD
+        ) or requested_resolution.ambiguous:
+            source_resolution = requested_resolution
 
     # Owner decision 2026-11-24: a swap without a named day replaces the source
     # on every day of the player's current week, so the old which-day question
     # no longer applies.
     all_occurrences = requested_day_name is None
+
+    if source_resolution.ambiguous:
+        language = resolve_reply_language(query, state.get("display_language", "en"))
+        candidates = list(source_resolution.ambiguous)
+        reply = (
+            _more_than_three_clarification_reply(candidates, language)
+            if source_resolution.more_than_three
+            else _name_clarification_reply(candidates, language)
+        )
+        _remember_swap_question(config, {
+            "side": "source",
+            "route": "english",
+            "target_text": raw_target,
+            "target_day": requested_day_name,
+            "authorization_query": authorization_query,
+        }, candidates, language, reply)
+        return reply
+
+    matched_ex = source_resolution.exercise
+    target_day = source_resolution.day
+    best_similarity = source_resolution.similarity
 
     if not matched_ex or best_similarity < SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD:
         # #808: a partial name («the crunch») matches when exactly one program

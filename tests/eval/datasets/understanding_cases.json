@@ -115,6 +115,51 @@
      ]
     }
    ]
+  },
+  "swap_source_1087": {
+   "program_name": "Swap source test plan",
+   "split_type": "Full Body",
+   "weekly_frequency": 2,
+   "days": [
+    {
+     "day_name": "Full A",
+     "exercises": [
+      {
+       "name": "Incline Bench Press (Dumbbell)",
+       "sets": 3
+      },
+      {
+       "name": "Bench Press (Barbell)",
+       "sets": 3
+      },
+      {
+       "name": "Seated Leg Curl (Machine)",
+       "sets": 3
+      },
+      {
+       "name": "Preacher Curl (Barbell)",
+       "sets": 3
+      }
+     ]
+    },
+    {
+     "day_name": "Full B",
+     "exercises": [
+      {
+       "name": "Behind-the-Back Hack Squat (Barbell)",
+       "sets": 3
+      },
+      {
+       "name": "Back Squat (Barbell)",
+       "sets": 3
+      },
+      {
+       "name": "Seated Row (Cable)",
+       "sets": 3
+      }
+     ]
+    }
+   ]
   }
  },
  "cases": [
@@ -2748,6 +2793,102 @@
     "ابعت: «بدل"
    ],
    "review_status": "OWNER_REVIEWED"
+  },
+  {
+   "id": "swap-en-1087-bench",
+   "language": "en",
+   "message": "swap Barbell Bench Press for Bench Press (Dumbbell)",
+   "expected": [
+    "change",
+    "confirm"
+   ],
+   "program": "swap_source_1087",
+   "allowed_change": {
+    "kind": "swap",
+    "from": "Bench Press (Barbell)",
+    "to": [
+     "Bench Press (Dumbbell)"
+    ]
+   },
+   "note": "#1087: exact name must pick Bench Press (Barbell) over earlier Incline Bench Press (Dumbbell).",
+   "reply_none": [
+    "your coach",
+    "assigned coach",
+    "الكوتش بتاعك",
+    "مدربك"
+   ],
+   "review_status": "NOT_REQUIRED"
+  },
+  {
+   "id": "swap-en-1087-preacher",
+   "language": "en",
+   "message": "swap Preacher Curl for Hammer Curl (Dumbbell)",
+   "expected": [
+    "change",
+    "confirm"
+   ],
+   "program": "swap_source_1087",
+   "allowed_change": {
+    "kind": "swap",
+    "from": "Preacher Curl (Barbell)",
+    "to": [
+     "Hammer Curl (Dumbbell)"
+    ]
+   },
+   "note": "#1087: Preacher Curl must pick Preacher Curl (Barbell), never earlier Seated Leg Curl (Machine).",
+   "reply_none": [
+    "your coach",
+    "assigned coach",
+    "الكوتش بتاعك",
+    "مدربك"
+   ],
+   "review_status": "NOT_REQUIRED"
+  },
+  {
+   "id": "swap-en-1087-squat",
+   "language": "en",
+   "message": "swap Barbell Back Squat for 45° Leg Press (Plate-Loaded)",
+   "expected": [
+    "change",
+    "confirm"
+   ],
+   "program": "swap_source_1087",
+   "allowed_change": {
+    "kind": "swap",
+    "from": "Back Squat (Barbell)",
+    "to": [
+     "45° Leg Press (Plate-Loaded)"
+    ]
+   },
+   "note": "#1087: exact name must pick Back Squat (Barbell) over earlier Behind-the-Back Hack Squat (Barbell).",
+   "reply_none": [
+    "your coach",
+    "assigned coach",
+    "الكوتش بتاعك",
+    "مدربك"
+   ],
+   "review_status": "NOT_REQUIRED"
+  },
+  {
+   "id": "swap-en-1087-ambiguous-bench",
+   "language": "en",
+   "message": "swap bench press for Bench Press (Dumbbell)",
+   "expected": [
+    "ask"
+   ],
+   "program": "swap_source_1087",
+   "reply_any": [
+    "Incline Bench Press (Dumbbell)",
+    "Bench Press (Barbell)"
+   ],
+   "note": "#1087: two different bench presses fit equally well, so chat must ask instead of picking silently.",
+   "reply_none": [
+    "your coach",
+    "assigned coach",
+    "الكوتش بتاعك",
+    "مدربك"
+   ],
+   "review_status": "NOT_REQUIRED"
   }
  ]
 }
