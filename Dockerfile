@@ -21,11 +21,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Install UV binary
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.12.19 /uv /bin/uv
 
-COPY requirements.txt .
+COPY requirements-lock.txt .
 
-RUN uv pip install --system -r requirements.txt
+RUN uv pip install --system -r requirements-lock.txt
 
 # Bake the ONNX graphs, tokenizers and Sentence Transformers configs: the English
 # BGE model plus the separate multilingual-e5-small Arabic guard model (ADR 081).

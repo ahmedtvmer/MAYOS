@@ -94,8 +94,10 @@ refuse_pull() { printf 'Deployment refused: %s\n' "$1"; exit 1; }
 
 verify_required_checks() {
   local sha="$1" api_url checks required name
-  api_url="${MAYOS_CHECK_RUNS_URL:-https://api.github.com/repos/ahmedtvmer/MYOS/commits/$sha/check-runs?per_page=100}"
+  api_url="${MAYOS_CHECK_RUNS_URL:-https://api.github.com/repos/ahmedtvmer/MAYOS/commits/$sha/check-runs?per_page=100}"
   checks="$(curl --fail --silent --show-error --retry 0 -H 'Accept: application/vnd.github+json' "$api_url" 2>&1)" || refuse_pull "GitHub check-runs API failed: $checks"
+  # A moved repository answers with a redirect body, which is not "check missing" (#1079).
+  CHECKS_JSON="$checks" python3 -c 'import json,os,sys; d=json.loads(os.environ["CHECKS_JSON"]); sys.exit(0 if isinstance(d,dict) and isinstance(d.get("check_runs"),list) else 1)' 2>/dev/null || refuse_pull "GitHub did not return check runs from $api_url: ${checks:0:200}"
   required="${MAYOS_REQUIRED_CHECKS:-Unit, Concurrency & Telemetry Tests|Production Image Smoke Test}"
   while IFS= read -r name; do
     [[ -n "$name" ]] || continue
@@ -132,10 +134,10 @@ pull_deploy() {
   exec 9>"$lock_file"
   flock -n 9 || refuse_pull 'another deployment is running'
   if [[ ! -d "$server_checkout/.git" ]]; then
-    GIT_TERMINAL_PROMPT=0 git clone --no-checkout "${MAYOS_PUBLIC_REPO_URL:-https://github.com/ahmedtvmer/MYOS.git}" "$server_checkout" >&2 || refuse_pull 'could not clone public repository'
+    GIT_TERMINAL_PROMPT=0 git clone --no-checkout "${MAYOS_PUBLIC_REPO_URL:-https://github.com/ahmedtvmer/MAYOS.git}" "$server_checkout" >&2 || refuse_pull 'could not clone public repository'
   fi
   origin_url="$(git -C "$server_checkout" remote get-url origin 2>/dev/null)" || refuse_pull 'checkout has no origin remote'
-  [[ "$origin_url" == "${MAYOS_PUBLIC_REPO_URL:-https://github.com/ahmedtvmer/MYOS.git}" ]] || refuse_pull 'origin must be the public repository URL'
+  [[ "$origin_url" == "${MAYOS_PUBLIC_REPO_URL:-https://github.com/ahmedtvmer/MAYOS.git}" ]] || refuse_pull 'origin must be the public repository URL'
   verify_pull_commit "$requested"
   full_commit="$verified_commit"
   git -C "$server_checkout" checkout --force --detach "$full_commit" >&2 || refuse_pull 'could not check out verified commit'
