@@ -134,6 +134,7 @@ from agent.exercise_match import (
     resolve_arabic_program_exercise,
     resolve_program_exercise,
     resolve_program_exercise_by_whole_words,
+    resolve_swap_target_shortcut,
     singular_exercise_words,
     target_has_latin_words,
     target_is_name_like,
@@ -529,6 +530,8 @@ def _resolved_catalog_target(
     """
     target_name, _ = _swap_target_and_day(target_name, routing_context.program)
     store = routing_context.store
+    if resolve_swap_target_shortcut(target_name, store) is not None:
+        return target_name
     if unique_library_exercise_id(target_name, store) is not None:
         return target_name
     if target_words_match_library(target_name, store):
@@ -2152,6 +2155,102 @@ class _ArabicSwapTargetContext:
     source: Any
     source_day: Any
     program: Any
+    ledger: Any = None
+    all_occurrences: bool = True
+
+
+def _exercise_blocked_by_injuries(
+    ledger: Any, player_profile: dict[str, Any], entry: dict[str, Any]
+) -> bool:
+    """True when active injury clearances or legacy back limitations rule out `entry`."""
+    exercise_id = str(entry.get("id") or "")
+    limitations = str(player_profile.get("injuries_or_limitations") or "").lower()
+    if any(word in limitations for word in ("back", "lumbar", "spine")):
+        combined = f"{entry.get('name') or ''} {entry.get('source_name') or ''}".lower()
+        if "deadlift" in combined or "good morning" in combined:
+            return True
+    list_injuries = getattr(ledger, "list_injury_records", None)
+    list_clearances = getattr(ledger, "list_exercise_clearances", None)
+    if not callable(list_injuries) or not callable(list_clearances) or not exercise_id:
+        return False
+    for record in list_injuries():
+        if record.get("status") == "resolved":
+            continue
+        for clearance in list_clearances(str(record["id"])):
+            if str(clearance.get("exercise_id")) == exercise_id:
+                if clearance.get("verdict") == "not_cleared":
+                    return True
+                break
+    return False
+
+
+def _shortcut_is_ruled_out(
+    entry: dict[str, Any],
+    *,
+    ledger: Any,
+    source_day: Any,
+    source_exercise_id: str,
+    program: Any = None,
+    all_occurrences: bool = True,
+    player_profile: dict[str, Any] | None = None,
+) -> bool:
+    """Rule 5 (#1089): skip a shortcut when the chosen exercise is ruled out
+    for this Player (equipment access, injuries, movement restrictions,
+    skipped exercises, or already on the target day)."""
+    entry_id = str(entry.get("id") or "")
+    if not entry_id:
+        return True
+    profile = player_profile
+    if (
+        profile is None
+        and ledger is not None
+        and callable(getattr(ledger, "get_player_profile", None))
+    ):
+        profile = ledger.get_player_profile() or {}
+    profile = profile or {}
+
+    equipment_access = map_equipment_access(
+        profile.get("equipment_access", COMMERCIAL_GYM)
+    )
+    if not equipment_access_allows(equipment_access, entry.get("equipment")):
+        return True
+
+    restrictions = profile.get("movement_restrictions") or ()
+    if restrictions:
+        from core.movement_restrictions import is_movement_restricted
+
+        if is_movement_restricted(entry, "", restrictions):
+            return True
+
+    skipped_ids = {
+        str(item.get("exercise_id"))
+        for item in (profile.get("skipped_exercises") or ())
+        if isinstance(item, dict) and item.get("exercise_id") is not None
+    }
+    if entry_id in skipped_ids:
+        return True
+
+    if _exercise_blocked_by_injuries(ledger, profile, entry):
+        return True
+
+    if entry_id != str(source_exercise_id):
+        target_days: list[Any] = []
+        if all_occurrences and program is not None and getattr(program, "days", None):
+            target_days = [
+                day
+                for day in program.days
+                if any(
+                    str(ex.exercise_id) == str(source_exercise_id)
+                    for ex in day.exercises
+                )
+            ]
+        if not target_days and source_day is not None:
+            target_days = [source_day]
+        for day in target_days:
+            if any(str(ex.exercise_id) == entry_id for ex in day.exercises):
+                return True
+
+    return False
 
 
 def _compatible_arabic_targets(
@@ -2217,12 +2316,20 @@ def _arabic_target_whole_word_matches(
 
 
 def _resolve_arabic_target_by_whole_words(
-    context: _ArabicSwapTargetContext, source_entry: dict[str, Any], name: str
+    context: _ArabicSwapTargetContext,
+    source_entry: dict[str, Any],
+    name: str,
+    *,
+    excluded_ids: frozenset[str] = frozenset(),
 ) -> _ArabicTargetResolution:
     """#808 fallback: when no close catalog name exists, a single whole-word hit
     is the target, two or three ask with the list, and none reports the target
     as missing."""
-    compatible = _arabic_target_whole_word_matches(context, source_entry, name)
+    compatible = [
+        match
+        for match in _arabic_target_whole_word_matches(context, source_entry, name)
+        if str(match["id"]) not in excluded_ids
+    ]
     if compatible and not RE_ONE_SIDED.search(name):
         # #900: the same one-sided rule as close-name matches.
         two_sided = [match for match in compatible if not RE_ONE_SIDED.search(str(match.get("name") or ""))]
@@ -2233,6 +2340,8 @@ def _resolve_arabic_target_by_whole_words(
         key=lambda match: library_name_similarity(name, match), reverse=True
     )
     if len(compatible) == 1:
+        if excluded_ids:
+            return _ArabicTargetResolution()
         target_id = str(compatible[0]["id"])
         target = context.store.get_exercise_library_entry(target_id)
         return (
@@ -2279,11 +2388,17 @@ def _two_sided_target_resolution(
 
 
 def _resolve_arabic_target_name(
-    context: _ArabicSwapTargetContext, source_entry: dict[str, Any], name: str
+    context: _ArabicSwapTargetContext,
+    source_entry: dict[str, Any],
+    name: str,
+    *,
+    excluded_ids: frozenset[str] = frozenset(),
 ) -> _ArabicTargetResolution | None:
     matches, near_miss_ids, exact_ids = library_name_matches(
         context.store, name
     )
+    if excluded_ids:
+        matches = [match for match in matches if str(match["id"]) not in excluded_ids]
     if not matches:
         if near_miss_ids:
             return _ArabicTargetResolution()
@@ -2291,7 +2406,9 @@ def _resolve_arabic_target_name(
             return None
         # Every catalog hit was below the fuzzy threshold (or none existed);
         # whole words are the last deterministic chance before "not found".
-        return _resolve_arabic_target_by_whole_words(context, source_entry, name)
+        return _resolve_arabic_target_by_whole_words(
+            context, source_entry, name, excluded_ids=excluded_ids
+        )
     if not RE_ONE_SIDED.search(name):
         two_sided = [match for match in matches if not RE_ONE_SIDED.search(str(match.get("name") or ""))]
         if not two_sided:
@@ -2318,6 +2435,8 @@ def _resolve_arabic_target_name(
     compatible = _prefer_program_exercise_matches(compatible, context.program)
     if len(compatible) > 1:
         return _ArabicTargetResolution(clarification_candidates=tuple(compatible[:3]))
+    if excluded_ids:
+        return _ArabicTargetResolution()
     match = _compatible_name_match(
         compatible,
         source_entry.get("target_muscle"),
@@ -2342,9 +2461,34 @@ def _resolve_arabic_target(
     if source_entry is None:
         return _ArabicTargetResolution()
     raw_name = requested_name.strip()
+    excluded_ids: frozenset[str] = frozenset()
+    shortcut_entry = resolve_swap_target_shortcut(raw_name, context.store)
+    if shortcut_entry is not None:
+        if _shortcut_is_ruled_out(
+            shortcut_entry,
+            ledger=context.ledger,
+            source_day=context.source_day,
+            source_exercise_id=str(context.source.exercise_id),
+            program=context.program,
+            all_occurrences=context.all_occurrences,
+        ):
+            excluded_ids = frozenset({str(shortcut_entry["id"])})
+        else:
+            target_id = str(shortcut_entry["id"])
+            if target_id == str(context.source.exercise_id):
+                return _ArabicTargetResolution()
+            if not _muscle_compatible(
+                shortcut_entry,
+                source_entry.get("target_muscle"),
+                source_entry.get("body_part"),
+            ):
+                return _ArabicTargetResolution()
+            return _ArabicTargetResolution(target=(target_id, shortcut_entry))
     not_found = False
     for name in dict.fromkeys((raw_name, expand_fitness_abbreviations(raw_name))):
-        resolution = _resolve_arabic_target_name(context, source_entry, name)
+        resolution = _resolve_arabic_target_name(
+            context, source_entry, name, excluded_ids=excluded_ids
+        )
         if resolution is None:
             continue
         if resolution.not_found:
@@ -2483,7 +2627,7 @@ def _target_swap_question(source_day: Any, source: Any, all_occurrences: bool) -
 
 
 def _validated_arabic_swap(
-    program: Any, store: Any, intent: ArabicIntentClassification
+    program: Any, store: Any, intent: ArabicIntentClassification, *, ledger: Any = None
 ) -> dict[str, Any] | None:
     if not intent.target_exercise:
         # #900: a swap that names a source but no target asks in code: an
@@ -2525,7 +2669,12 @@ def _validated_arabic_swap(
     source_day, source = source_resolution.source
     resolution = _resolve_arabic_target(
         _ArabicSwapTargetContext(
-            store=store, source=source, source_day=source_day, program=program
+            store=store,
+            source=source,
+            source_day=source_day,
+            program=program,
+            ledger=ledger,
+            all_occurrences=source_resolution.all_occurrences,
         ),
         intent.target_exercise,
     )
@@ -3115,7 +3264,12 @@ def _arabic_swap_route(
 
 
 def _classify_arabic_swap(
-    query: str, classification: ArabicIntentClassification, program: Any, store: Any
+    query: str,
+    classification: ArabicIntentClassification,
+    program: Any,
+    store: Any,
+    *,
+    ledger: Any = None,
 ) -> dict[str, Any]:
     normalized = RE_ARABIC_DIACRITICS.sub("", query)
     if not (
@@ -3125,12 +3279,16 @@ def _classify_arabic_swap(
         or RE_ARABIC_BECOMES.search(normalized)
     ):
         return {"intent": "coaching_qa", "intent_metadata": {}}
-    metadata = _validated_arabic_swap(program, store, classification) if store is not None else None
+    metadata = (
+        _validated_arabic_swap(program, store, classification, ledger=ledger)
+        if store is not None
+        else None
+    )
     return _arabic_swap_route(classification, metadata)
 
 
 def _classify_explicit_latin_named_arabic_swap(
-    query: str, program: Any, store: Any
+    query: str, program: Any, store: Any, *, ledger: Any = None
 ) -> dict[str, Any] | None:
     match = RE_ARABIC_NAMED_SWAP.fullmatch(
         RE_ARABIC_DIACRITICS.sub("", query).strip()
@@ -3147,7 +3305,7 @@ def _classify_explicit_latin_named_arabic_swap(
         target_exercise=target_name,
         target_day=target_day,
     )
-    return _classify_arabic_swap(query, classification, program, store)
+    return _classify_arabic_swap(query, classification, program, store, ledger=ledger)
 
 
 def _classify_arabic_intent(
@@ -3161,7 +3319,9 @@ def _classify_arabic_intent(
     ):
         return {"intent": "coaching_qa", "intent_metadata": {}}
     program = ledger.get_active_program() if ledger is not None else None
-    explicit_swap = _classify_explicit_latin_named_arabic_swap(query, program, store)
+    explicit_swap = _classify_explicit_latin_named_arabic_swap(
+        query, program, store, ledger=ledger
+    )
     if explicit_swap is not None:
         return explicit_swap
     try:
@@ -3172,7 +3332,7 @@ def _classify_arabic_intent(
     if classification.intent in {"exercise_substitution", "composite_intent"} and (
         classification.intent == "exercise_substitution" or classification.has_swap
     ):
-        return _classify_arabic_swap(query, classification, program, store)
+        return _classify_arabic_swap(query, classification, program, store, ledger=ledger)
     if classification.intent == "program_change":
         return _classify_arabic_program_change(query, classification, ledger)
     if classification.intent == "exercise_history":
@@ -4226,7 +4386,14 @@ def assistant_preference_delete_node(state: AssistantState, config: dict[str, An
     return {"program_updated": False, "response_content": reply, "messages": [AIMessage(content=reply)]}
 
 
-def _resumed_source_swap(question: dict[str, Any], source_name: str, store: Any, program: Any) -> dict[str, Any]:
+def _resumed_source_swap(
+    question: dict[str, Any],
+    source_name: str,
+    store: Any,
+    program: Any,
+    *,
+    ledger: Any = None,
+) -> dict[str, Any]:
     """The Player picked the source: the swap continues with its original target."""
     target_text = str(question.get("target_text") or "")
     target_day = question.get("target_day")
@@ -4238,7 +4405,8 @@ def _resumed_source_swap(question: dict[str, Any], source_name: str, store: Any,
             target_day=target_day or "",
         )
         return _arabic_swap_route(
-            classification, _validated_arabic_swap(program, store, classification)
+            classification,
+            _validated_arabic_swap(program, store, classification, ledger=ledger),
         )
     metadata: dict[str, Any] = {
         "mode": "direct_swap" if target_text else "lookup_candidates",
@@ -4301,7 +4469,11 @@ def _pending_swap_question_route(
     )
     if current and not candidates and question.get("side") == "target":
         # #1053: "swap X for what?" has no list; the answer is the target's name.
-        target_text = free_target_text(query)
+        target_text = (
+            query.strip()
+            if resolve_swap_target_shortcut(query, store) is not None
+            else free_target_text(query)
+        )
         ledger.clear_pending_swap_question()
         if not target_text:
             return None
@@ -4310,6 +4482,7 @@ def _pending_swap_question_route(
             str(question.get("source_exercise") or ""),
             store,
             program,
+            ledger=ledger,
         )
     matches = match_swap_answer(query, candidates) if current else []
     if not matches:
@@ -4334,7 +4507,7 @@ def _pending_swap_question_route(
     ledger.clear_pending_swap_question()
     if question.get("side") == "target":
         return _resumed_target_swap(question, matches[0])
-    return _resumed_source_swap(question, matches[0]["name"], store, program)
+    return _resumed_source_swap(question, matches[0]["name"], store, program, ledger=ledger)
 
 
 def router_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -4612,6 +4785,7 @@ def _chat_change_target_choice(
         ArabicIntentClassification(
             intent="exercise_substitution", source_exercise=source, target_exercise=target
         ),
+        ledger=ledger,
     )
     candidates = (metadata or {}).get("clarification_candidates") or []
     if not 2 <= len(candidates) <= 3 or not metadata.get("swap_question"):
@@ -6727,16 +6901,25 @@ def _substitution_request_suggestion(
     day_name, exercise_id, week_order, day_order = _source_request_fields(
         program, source_name, requested_day, current_days
     )
-    replacement_name = (
-        expand_fitness_abbreviations(_remove_day_suffix(target_name, requested_day))
-        if target_name
-        else ""
-    )
-    replacement_id = (
-        store.find_unique_exercise_id_by_exact_name(replacement_name)
-        if replacement_name
+    raw_replacement = _remove_day_suffix(target_name, requested_day) if target_name else ""
+    shortcut_replacement = (
+        resolve_swap_target_shortcut(raw_replacement, store)
+        if raw_replacement
         else None
     )
+    if shortcut_replacement is not None:
+        replacement_id = str(shortcut_replacement["id"])
+    else:
+        replacement_name = (
+            expand_fitness_abbreviations(raw_replacement)
+            if raw_replacement
+            else ""
+        )
+        replacement_id = (
+            store.find_unique_exercise_id_by_exact_name(replacement_name)
+            if replacement_name
+            else None
+        )
     if replacement_id == exercise_id:
         replacement_id = None
     return {
@@ -7234,12 +7417,21 @@ def exercise_substitution_node(state: AssistantState, config: dict[str, Any] | N
     raw_target = _remove_day_suffix(target_desc, requested_day_name)
     target_desc = raw_target
 
+    # #1089: apply reviewed swap target shortcuts BEFORE abbreviation expansion
+    # or any model call for an abbreviation. Never applied to the source.
+    shortcut_entry = resolve_swap_target_shortcut(raw_target, store)
+
     # Expand fitness abbreviations (e.g. RDLs -> romanian deadlift, OHP -> overhead press, DB -> dumbbell)
     source_name = expand_fitness_abbreviations(source_name)
     target_desc = expand_fitness_abbreviations(target_desc)
 
     # If target_desc is an acronym token not in static dict, attempt LLM resolution
-    if target_desc and len(target_desc.split()) == 1 and 2 <= len(target_desc) <= 6:
+    if (
+        shortcut_entry is None
+        and target_desc
+        and len(target_desc.split()) == 1
+        and 2 <= len(target_desc) <= 6
+    ):
         llm_expanded = resolve_unknown_abbreviation_with_llm(target_desc)
         if llm_expanded:
             target_desc = llm_expanded
@@ -7260,6 +7452,7 @@ def exercise_substitution_node(state: AssistantState, config: dict[str, Any] | N
         if resolved_src:
             source_name = expand_fitness_abbreviations(resolved_src)
         if resolved_tgt:
+            shortcut_entry = resolve_swap_target_shortcut(resolved_tgt, store)
             target_desc = expand_fitness_abbreviations(resolved_tgt)
 
     source_resolution = resolve_program_exercise(current_week_days, source_name)
@@ -7464,25 +7657,55 @@ def exercise_substitution_node(state: AssistantState, config: dict[str, Any] | N
     target_unspecific = (
         not resolve_text or len(resolve_text) < 3 or resolve_text.lower() in PRONOUNS | UNSPECIFIC_CHOICE_WORDS
     )
+    excluded_shortcut_id: str | None = None
+    if shortcut_entry is not None:
+        if _shortcut_is_ruled_out(
+            shortcut_entry,
+            ledger=ledger,
+            source_day=target_day,
+            source_exercise_id=str(matched_ex.exercise_id),
+            program=active_program,
+            all_occurrences=all_occurrences,
+            player_profile=player_profile,
+        ):
+            excluded_shortcut_id = str(shortcut_entry["id"])
+            shortcut_entry = None
+
     # A near-miss name (ADR 053) never resolves to its look-alike row; it refuses
     # unless the library holds the real exercise under that name or alias.
-    near_miss_ids = near_miss_exercise_ids(resolve_text)
+    near_miss_ids = frozenset() if shortcut_entry is not None else near_miss_exercise_ids(resolve_text)
 
     name_matches: list[dict[str, Any]] = []
-    if not target_unspecific:
+    if shortcut_entry is not None:
+        name_matches = [shortcut_entry]
+    elif not target_unspecific:
+        excluded_ids = {str(matched_ex.exercise_id), *near_miss_ids}
+        if excluded_shortcut_id is not None:
+            excluded_ids.add(excluded_shortcut_id)
         name_matches = [
             match
             for match in store.find_exercises_by_name(resolve_text)
-            if str(match["id"]) != str(matched_ex.exercise_id)
-            and str(match["id"]) not in near_miss_ids
+            if str(match["id"]) not in excluded_ids
         ]
         if not name_matches and resolve_text != target_desc:
             name_matches = [
                 match
                 for match in store.find_exercises_by_name(target_desc)
-                if str(match["id"]) != str(matched_ex.exercise_id)
-                and str(match["id"]) not in near_miss_ids
+                if str(match["id"]) not in excluded_ids
             ]
+        if not name_matches and excluded_shortcut_id is not None:
+            hits = [
+                hit
+                for hit in whole_word_library_hits(resolve_text, store)
+                if str(hit["id"]) not in excluded_ids
+            ]
+            if hits and not RE_ONE_SIDED.search(resolve_text):
+                hits = [
+                    hit
+                    for hit in hits
+                    if not RE_ONE_SIDED.search(str(hit.get("name") or ""))
+                ]
+            name_matches = hits
         # #808: an alias-only hit ("Shoulder Tap" matched for "plank" through its
         # "plank shoulder tap" alias) is not the named movement. When any hit's
         # own name contains every requested word, keep only those hits; a target
@@ -7510,9 +7733,17 @@ def exercise_substitution_node(state: AssistantState, config: dict[str, Any] | N
             reply,
         )
         return reply
-    compatible_name_match = _compatible_name_match(
-        compatible_matches, target_muscle, body_part, target_day
+    compatible_name_match = (
+        None
+        if excluded_shortcut_id is not None
+        else _compatible_name_match(
+            compatible_matches, target_muscle, body_part, target_day
+        )
     )
+    if excluded_shortcut_id is not None and compatible_name_match is None and compatible_matches:
+        # Rule 5 (#1089): the shortcut exercise was ruled out for this Player;
+        # never silently install a single remaining variant.
+        name_matches = []
 
     replacement = None
     valid_replacements: list[dict[str, Any]] = []
@@ -7568,7 +7799,7 @@ def exercise_substitution_node(state: AssistantState, config: dict[str, Any] | N
                 and ("distance" not in c or c["distance"] <= 0.27)
             ]
 
-        if not target_unspecific:
+        if not target_unspecific and excluded_shortcut_id is None:
             valid_replacements = _semantic_replacements(resolve_text)
             if not valid_replacements and target_desc != resolve_text:
                 valid_replacements = _semantic_replacements(target_desc)

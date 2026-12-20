@@ -22,6 +22,9 @@ from core.arabic import normalize_arabic_text
 from database.exercise_library.lookup import FUZZY_NAME_MATCH_THRESHOLD
 from database.exercise_library.names import near_miss_exercise_ids
 from database.shared import _normalize_exercise_name
+from utils.logger import MayosLogger
+
+logger = MayosLogger().get_logger(__name__)
 
 SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD = 0.70
 
@@ -540,6 +543,212 @@ def translate_arabic_exercise_name(name: str) -> str:
         )
         words.append(replacement or word)
     return " ".join(words).strip()
+
+
+# --- Reviewed swap target shortcuts (#1089) ---------------------------------
+# Owner-reviewed table (2026-12-20): short gym phrases used as the NEW exercise
+# in a swap resolve to the owner's chosen Exercise library display name.
+# Applies ONLY to the swap target, never to swap sources, set changes, history
+# questions, or injuries.
+
+SWAP_TARGET_SHORTCUTS: dict[str, str] = {
+    "leg press": "45° Leg Press (Plate-Loaded)",
+    "bench press": "Bench Press (Barbell)",
+    "squat": "Back Squat (Barbell)",
+    "back squat": "Back Squat (Barbell)",
+    "front squat": "Front Squat (Barbell)",
+    "hack squat": "Hack Squat (Plate-Loaded)",
+    "goblet squat": "Goblet Squat (Dumbbell)",
+    "deadlift": "Deadlift (Barbell)",
+    "romanian deadlift": "Romanian Deadlift (Barbell)",
+    "rdl": "Romanian Deadlift (Barbell)",
+    "leg extension": "Leg Extension (Machine)",
+    "hip adduction": "Hip Adduction (Machine)",
+    "hip abduction": "Hip Abduction (Machine)",
+    "lat pulldown": "Lat Pulldown (Cable)",
+    "barbell row": "Barbell Bent Over Row",
+    "t-bar row": "T-Bar Row (Plate-Loaded)",
+    "pec deck": "Pec Deck (Machine)",
+    "barbell curl": "Curl (Barbell)",
+    "dumbbell curl": "Biceps Curl (Dumbbell)",
+    "hammer curl": "Hammer Curl (Dumbbell)",
+    "triceps pushdown": "Triceps Pushdown (Cable)",
+    "cable crunch": "Kneeling Crunch (Cable)",
+    "ab wheel": "Ab Wheel Rollout",
+    "back extension": "Back Extension (45°)",
+    "incline bench press": "Incline Bench Press (Dumbbell)",
+    "chest press": "Chest Press (Machine)",
+    "shoulder press": "Iso-Lateral Shoulder Press (Plate-Loaded)",
+    "overhead press": "Standing Overhead Press (Smith Machine)",
+    "military press": "Standing Overhead Press (Smith Machine)",
+    "ohp": "Standing Overhead Press (Smith Machine)",
+    "lateral raise": "Lateral Raise (Dumbbell)",
+    "side raise": "Lateral Raise (Dumbbell)",
+    "leg curl": "Seated Leg Curl (Machine)",
+    "hamstring curl": "Seated Leg Curl (Machine)",
+    "hip thrust": "Hip Thrust (Barbell)",
+    "bulgarian split squat": "Bulgarian Split Squat (Dumbbell)",
+    "bss": "Bulgarian Split Squat (Dumbbell)",
+    "lunge": "Lunge (Dumbbell)",
+    "seated row": "Seated Row (Machine)",
+    "cable row": "Seated Row (Machine)",
+    "dumbbell row": "Single-Arm Row (Dumbbell)",
+    "pullover": "Pullover (Machine)",
+    "reverse curl": "Reverse Curl (Barbell)",
+    "calf raise": "Standing Calf Raise (Machine)",
+    "seated calf raise": "Seated Calf Raise (Plate-Loaded)",
+    "dumbbell fly": "Incline Fly (Dumbbell)",
+    "pull ups": "Pull-Up",
+    "preacher curl": "Preacher Curl (Dumbbell)",
+    "dips": "Chest Dip",
+    "skull crusher": "Barbell Lying Triceps Extension Skull Crusher",
+    "face pull": "Kneeling Face Pull (Cable)",
+    "row": "Seated Row (Machine)",
+    "curl": "Biceps Curl (Dumbbell)",
+    "fly": "Pec Deck (Machine)",
+    "press": "Bench Press (Barbell)",
+    "pulldown": "Lat Pulldown (Cable)",
+    "triceps extension": "Overhead Rope Triceps Extension (Cable)",
+    "plank": "Front Plank (Weighted)",
+}
+
+_ARABIC_SCRIPT_RE = re.compile(r"[\u0600-\u06ff]")
+_WARNED_UNRESOLVED_SHORTCUTS: set[str] = set()
+
+
+def _singularize_shortcut_word(word: str) -> str:
+    if len(word) > 3 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if len(word) > 4 and word.endswith(("ches", "shes", "sses", "xes", "zes")):
+        return word[:-2]
+    if len(word) > 2 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
+        return word[:-1]
+    return word
+
+
+def _normalize_shortcut_phrase(phrase: str) -> str:
+    text = phrase.strip()
+    if not text:
+        return ""
+    if _ARABIC_SCRIPT_RE.search(text):
+        text = translate_arabic_exercise_name(text)
+    words: list[str] = []
+    for raw in re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", text).casefold()):
+        if raw in _SOURCE_ARTICLE_WORDS:
+            continue
+        if raw.startswith("ال") and len(raw) > 2:
+            raw = raw[2:]
+        if raw:
+            words.append(_singularize_shortcut_word(raw))
+    return " ".join(words)
+
+
+_NORMALIZED_SWAP_TARGET_SHORTCUTS: dict[str, str] = {
+    _normalize_shortcut_phrase(phrase): display_name
+    for phrase, display_name in SWAP_TARGET_SHORTCUTS.items()
+}
+
+
+def _warn_unresolved_shortcut_once(display_name: str, count: int) -> None:
+    if display_name in _WARNED_UNRESOLVED_SHORTCUTS:
+        return
+    _WARNED_UNRESOLVED_SHORTCUTS.add(display_name)
+    logger.warning(
+        "Swap target shortcut %r resolved to %d visible library exercises; skipping shortcut.",
+        display_name,
+        count,
+    )
+
+
+def _has_exact_visible_display_name(phrase: str, store: Any) -> bool:
+    """True when the store holds a visible exercise whose own display name
+    matches `phrase` case-insensitively (Rule 2: exact display name wins)."""
+    exact_finder = getattr(store, "_find_exercises_by_name_with_exact_matches", None)
+    if not callable(exact_finder):
+        return False
+    cleaned = phrase.strip().casefold()
+    if not cleaned:
+        return False
+    try:
+        _, exact_matches = exact_finder(phrase, limit=None)
+    except sqlite3.Error:
+        return False
+    visible_check = getattr(store, "is_exercise_library_exercise_visible", None)
+    return any(
+        str(match.get("name") or "").strip().casefold() == cleaned
+        and (not callable(visible_check) or visible_check(str(match["id"])))
+        for match in exact_matches
+    )
+
+
+def _resolve_shortcut_display_name(display_name: str, store: Any) -> dict[str, Any] | None:
+    """Resolve a shortcut's exact display name to one visible library entry."""
+    visible_check = getattr(store, "is_exercise_library_exercise_visible", None)
+    exact_finder = getattr(store, "_find_exercises_by_name_with_exact_matches", None)
+    matching_ids: list[str] = []
+    if callable(exact_finder):
+        try:
+            _, exact_matches = exact_finder(display_name, limit=None)
+        except sqlite3.Error:
+            return None
+        visible_matches = [
+            match
+            for match in exact_matches
+            if not callable(visible_check) or visible_check(str(match["id"]))
+        ]
+        target_cf = display_name.strip().casefold()
+        by_display = [
+            match
+            for match in visible_matches
+            if str(match.get("name") or "").strip().casefold() == target_cf
+        ]
+        chosen = by_display if by_display else visible_matches
+        matching_ids = list(dict.fromkeys(str(match["id"]) for match in chosen))
+    else:
+        exercise_id = unique_library_exercise_id(display_name, store)
+        if exercise_id is not None and (
+            not callable(visible_check) or visible_check(exercise_id)
+        ):
+            matching_ids = [exercise_id]
+
+    if len(matching_ids) != 1:
+        _warn_unresolved_shortcut_once(display_name, len(matching_ids))
+        return None
+    getter = getattr(store, "get_exercise_library_entry", None)
+    if not callable(getter):
+        return None
+    try:
+        entry = getter(matching_ids[0])
+    except sqlite3.Error:
+        return None
+    if entry is None:
+        _warn_unresolved_shortcut_once(display_name, 0)
+        return None
+    return entry
+
+
+def resolve_swap_target_shortcut(phrase: str, store: Any) -> dict[str, Any] | None:
+    """Return the reviewed Exercise library entry for a swap target phrase, or None (#1089).
+
+    Matches the whole normalized phrase only (English, Arabic, or mixed after
+    ``translate_arabic_exercise_name``). An exact visible library display name
+    always wins over a shortcut. Logs a warning once and returns None if the
+    configured display name does not resolve to exactly one visible exercise.
+    """
+    if store is None or not phrase or not phrase.strip():
+        return None
+    normalized = _normalize_shortcut_phrase(phrase)
+    if not normalized:
+        return None
+    display_name = _NORMALIZED_SWAP_TARGET_SHORTCUTS.get(normalized)
+    if display_name is None:
+        return None
+    if (
+        phrase.strip().casefold() != display_name.casefold()
+        and _has_exact_visible_display_name(phrase, store)
+    ):
+        return None
+    return _resolve_shortcut_display_name(display_name, store)
 
 
 # --- Exercise library matching ----------------------------------------------

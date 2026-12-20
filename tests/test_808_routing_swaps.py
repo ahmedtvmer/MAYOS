@@ -604,6 +604,16 @@ PLANK_FIXTURE_EXERCISES = (
     ("808-front-plank-weighted", "Front Plank (Weighted)", "waist", "abs", "body weight"),
     ("808-power-point-plank", "Power Point Plank", "waist", "abs", "body weight"),
 )
+INCLINE_PLANK_FIXTURE_EXERCISES = (
+    ("808-front-incline-plank", "Front Incline Plank", "waist", "abs", "body weight"),
+    ("808-side-incline-plank", "Side Incline Plank", "waist", "abs", "body weight"),
+    ("808-power-point-incline-plank", "Power Point Incline Plank", "waist", "abs", "body weight"),
+)
+HOLLOW_FIXTURE_EXERCISES = (
+    ("808-front-hollow", "Front Hollow", "waist", "abs", "body weight"),
+    ("808-side-hollow", "Side Hollow", "waist", "abs", "body weight"),
+    ("808-power-point-hollow", "Power Point Hollow", "waist", "abs", "body weight"),
+)
 PLANK_PROGRAM_DAYS = {
     "Lower": ["Kneeling Crunch (Cable)", "Back Squat (Barbell)", "barbell row"],
     "Chest Day": ["Bench Press (Barbell)", "Fly (Dumbbell)", "barbell row"],
@@ -615,6 +625,29 @@ PLANK_PROGRAM_DAYS = {
 def plank_variants_store(fresh_store):
     """The staging catalog: plank variants but no plain Plank (#808)."""
     _seed_plank_catalog(fresh_store, single_plank=False)
+    return fresh_store
+
+
+@pytest.fixture
+def incline_plank_variants_store(fresh_store):
+    """Non-shortcut multi-variant abs target for clarification/resume tests (#858, #900, #1013, #1053)."""
+    with fresh_store.catalog_locked() as conn:
+        for exercise_id, name, body_part, muscle, equipment in (
+            *INCLINE_PLANK_FIXTURE_EXERCISES,
+            *HOLLOW_FIXTURE_EXERCISES,
+        ):
+            conn.execute(
+                "INSERT INTO exercises (id, name, body_part, target_muscle, equipment) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (exercise_id, name, body_part, muscle, equipment),
+            )
+            conn.execute(
+                "INSERT INTO exercise_display_names (exercise_id, display_name, is_reviewed) "
+                "VALUES (?, ?, 1)",
+                (exercise_id, name),
+            )
+        conn.commit()
+    _seed_program(fresh_store, PLANK_PROGRAM_DAYS)
     return fresh_store
 
 
@@ -655,6 +688,7 @@ def _seed_plank_catalog(store, *, single_plank: bool):
 def test_issue_808_plank_without_a_plain_hit_clarifies_with_plank_variants(
     plank_variants_store, monkeypatch
 ):
+    # #1089: owner-reviewed shortcut maps plain "plank" to Front Plank (Weighted).
     before = plank_variants_store.ledger.get_active_program()
     _scripted(
         monkeypatch,
@@ -673,16 +707,17 @@ def test_issue_808_plank_without_a_plain_hit_clarifies_with_plank_variants(
         )
     )
 
-    assert state["intent"] == "arabic_swap_clarification"
-    assert state["program_updated"] is False
-    assert response.startswith("هل تقصد ")
-    assert "**Side Plank**" in response
-    assert "**Front Plank (Weighted)**" in response
-    assert "**Power Point Plank**" in response
-    assert "Shoulder Tap" not in response
-    assert "Side Plank Hip Abduction" not in response
     after = plank_variants_store.ledger.get_active_program()
-    assert after.version == before.version
+    lower_names = [exercise.exercise_name for exercise in after.days[0].exercises]
+    legs_names = [exercise.exercise_name for exercise in after.days[2].exercises]
+    assert state["intent"] == "exercise_substitution"
+    assert state["program_updated"] is True
+    assert after.version == before.version + 1
+    assert "Front Plank (Weighted)" in lower_names
+    assert "Kneeling Crunch (Cable)" not in lower_names
+    assert "Front Plank (Weighted)" in legs_names
+    assert "Kneeling Crunch (Cable)" not in legs_names
+    assert "تمام، بدّلت التمرين في يوم Lower ويوم Legs." in response
 
 
 def test_issue_808_single_plank_variant_swaps_every_source_day(
@@ -805,8 +840,7 @@ def test_issue_808_target_without_any_catalog_hit_reports_the_target(
 def test_issue_808_english_plank_with_variants_asks_with_the_list(
     plank_variants_store, monkeypatch
 ):
-    # Owner decision 2026-11-24 routing rule: "Plank" names no exact catalog
-    # row, but whole-word hits route the swap; several hits ask with the list.
+    # #1089: owner-reviewed shortcut maps plain "Plank" to Front Plank (Weighted).
     before = plank_variants_store.ledger.get_active_program()
     _scripted(monkeypatch)
     state = _turn("swap Kneeling Crunch for Plank")
@@ -817,14 +851,17 @@ def test_issue_808_english_plank_with_variants_asks_with_the_list(
         )
     )
 
-    assert state["program_updated"] is False
-    assert response.startswith("Did you mean ")
-    assert "**Side Plank**" in response
-    assert "**Power Point Plank**" in response
-    assert "**Front Plank (Weighted)**" in response
-    assert "Shoulder Tap" not in response
     after = plank_variants_store.ledger.get_active_program()
-    assert after.version == before.version
+    lower_names = [exercise.exercise_name for exercise in after.days[0].exercises]
+    legs_names = [exercise.exercise_name for exercise in after.days[2].exercises]
+    assert state["intent"] == "exercise_substitution"
+    assert state["program_updated"] is True
+    assert after.version == before.version + 1
+    assert "Front Plank (Weighted)" in lower_names
+    assert "Kneeling Crunch (Cable)" not in lower_names
+    assert "Front Plank (Weighted)" in legs_names
+    assert "Kneeling Crunch (Cable)" not in legs_names
+    assert "Routine Slot Updated (Lower, Legs)" in response
 
 
 def test_issue_808_english_target_without_a_catalog_hit_keeps_the_advice_route(
