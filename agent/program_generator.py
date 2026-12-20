@@ -1056,7 +1056,7 @@ def _build_program(
         program_name = program_name.removesuffix(_DELTS_NAME_SUFFIX)
     program = GeneratedProgramSchema(
         program_name=program_name,
-        split_type=program_name,
+        split_type=split_plan.split_name,
         weekly_frequency=len(split_plan.days),
         days=days,
         program_rationale={"days": rationale_days},
