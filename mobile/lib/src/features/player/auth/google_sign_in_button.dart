@@ -108,6 +108,7 @@ class _GoogleWebSignInButtonState extends ConsumerState<GoogleWebSignInButton> {
   GoogleAuthGateway? _cachedGateway;
   bool? _cachedDarkTheme;
   double? _cachedWidth;
+  String? _cachedLocale;
   Widget? _cachedWebButton;
 
   @override
@@ -144,17 +145,19 @@ class _GoogleWebSignInButtonState extends ConsumerState<GoogleWebSignInButton> {
     if (gateway.buttonStyle != GoogleSignInButtonStyle.webRendered) {
       return const SizedBox.shrink();
     }
+    final String locale =
+        normalizeDisplayLanguage(ref.watch(displayLanguageProvider));
     final bool darkTheme = Theme.of(context).brightness == Brightness.dark;
     final double? fixedWidth = widget.fixedWidth;
     if (fixedWidth != null) {
-      return _button(gateway, darkTheme, fixedWidth);
+      return _button(gateway, darkTheme, fixedWidth, locale);
     }
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final double width = constraints.maxWidth.isFinite
             ? constraints.maxWidth
             : MayosLayout.googleButtonMaxWidth;
-        return _button(gateway, darkTheme, width);
+        return _button(gateway, darkTheme, width, locale);
       },
     );
   }
@@ -163,12 +166,13 @@ class _GoogleWebSignInButtonState extends ConsumerState<GoogleWebSignInButton> {
     GoogleAuthGateway gateway,
     bool darkTheme,
     double availableWidth,
+    String locale,
   ) {
     final double? width = _widthBucket(availableWidth);
     if (width == null) {
       return const SizedBox(height: kMayosMinTapTarget);
     }
-    _updateCachedButton(gateway, darkTheme, width);
+    _updateCachedButton(gateway, darkTheme, width, locale);
     return _buttonSlot(width, _cachedWebButton!);
   }
 
@@ -180,15 +184,24 @@ class _GoogleWebSignInButtonState extends ConsumerState<GoogleWebSignInButton> {
   }
 
   void _updateCachedButton(
-      GoogleAuthGateway gateway, bool darkTheme, double width) {
+    GoogleAuthGateway gateway,
+    bool darkTheme,
+    double width,
+    String locale,
+  ) {
     if (!identical(_cachedGateway, gateway) ||
         _cachedDarkTheme != darkTheme ||
-        _cachedWidth != width) {
+        _cachedWidth != width ||
+        _cachedLocale != locale) {
       _cachedGateway = gateway;
       _cachedDarkTheme = darkTheme;
       _cachedWidth = width;
-      _cachedWebButton =
-          gateway.buildWebButton(darkTheme: darkTheme, width: width);
+      _cachedLocale = locale;
+      _cachedWebButton = gateway.buildWebButton(
+        darkTheme: darkTheme,
+        width: width,
+        locale: locale,
+      );
     }
   }
 

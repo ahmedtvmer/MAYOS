@@ -57,7 +57,11 @@ abstract class GoogleAuthGateway {
   GoogleSignInButtonStyle get buttonStyle;
 
   /// A fixed-height Google button for the configured web identity.
-  Widget buildWebButton({required bool darkTheme, required double width});
+  Widget buildWebButton({
+    required bool darkTheme,
+    required double width,
+    required String locale,
+  });
 
   /// Authentication events emitted by Google's rendered web button.
   Stream<GoogleAuthOutcome> get authenticationEvents;
@@ -121,11 +125,19 @@ class GoogleSdkAuthGateway implements GoogleAuthGateway {
   }
 
   @override
-  Widget buildWebButton({required bool darkTheme, required double width}) {
+  Widget buildWebButton({
+    required bool darkTheme,
+    required double width,
+    required String locale,
+  }) {
     if (!_configured || !kIsWeb) {
       return const SizedBox.shrink();
     }
-    return renderGoogleWebButton(darkTheme: darkTheme, width: width);
+    return renderGoogleWebButton(
+      darkTheme: darkTheme,
+      width: width,
+      locale: locale,
+    );
   }
 
   @override
