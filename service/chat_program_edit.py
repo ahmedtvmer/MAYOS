@@ -235,7 +235,18 @@ def _operation_scope_ids(db, name, mentioned, muscle_ids):
     normalized = re.sub(r"[^a-z0-9]+", " ", name.casefold()).strip()
     if normalized in mentioned or normalized in {"bi", "tri", "side delt", "forearm", "abs"}:
         return set(muscle_ids)
-    return {str(row["id"]) for row in (db.find_exercises_by_name(name, limit=10) or [])}
+    rows = db.find_exercises_by_name(name, limit=10) or []
+    from agent.assistant_graph import _is_exact_source_match
+
+    exact_ids = {
+        str(row["id"])
+        for row in rows
+        if _is_exact_source_match(name, str(row.get("name") or ""))
+        or _is_exact_source_match(name, str(row.get("source_name") or ""))
+    }
+    if exact_ids:
+        return exact_ids
+    return {str(row["id"]) for row in rows}
 
 
 def _assemble_day_edits(context, edit_days, move_sources, candidates, used_ids, scoped_ids, generation_context):
