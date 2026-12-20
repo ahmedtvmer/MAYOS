@@ -1,14 +1,15 @@
-"""Match a Player's words to an Exercise on a Training program (#1088).
+"""Match a Player's words to an Exercise across program, library and history (#1088).
 
-This module answers "which Exercise on a Training program do these words mean?"
-without calling a language model. Step 1 moves the existing program-matching
-helpers and Arabic exercise-term table out of ``agent/assistant_graph.py`` with
-no behaviour change; library/history matching and rule unification follow.
+This module answers "which Exercise do these words mean?" against a Training
+program, the Exercise library, and workout history without calling a language
+model. Its helpers and the Arabic exercise-term table moved here verbatim from
+``agent/assistant_graph.py``; rule unification follows in #1089.
 """
 
 from __future__ import annotations
 
 import re
+import sqlite3
 import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -18,6 +19,9 @@ from typing import Any
 from agent.fitness_abbreviations import expand_fitness_abbreviations
 from agent.telemetry_reconciler import clean_movement_stem
 from core.arabic import normalize_arabic_text
+from database.exercise_library.lookup import FUZZY_NAME_MATCH_THRESHOLD
+from database.exercise_library.names import near_miss_exercise_ids
+from database.shared import _normalize_exercise_name
 
 SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD = 0.70
 
@@ -520,3 +524,228 @@ def translate_arabic_exercise_name(name: str) -> str:
         )
         words.append(replacement or word)
     return " ".join(words).strip()
+
+
+# --- Exercise library matching ----------------------------------------------
+
+_GENERIC_EXERCISE_TARGET_WORDS = frozenset(
+    {"a", "an", "the", "one", "two", "three", "first", "second", "third"}
+)
+
+
+def _meaningful_exercise_words(name: str) -> set[str]:
+    return {
+        word
+        for word in re.findall(r"[a-z0-9]+", name.casefold())
+        if len(word) > 2 and word not in _GENERIC_EXERCISE_TARGET_WORDS
+    }
+
+
+def _library_candidate_matches_target_words(
+    target_words: set[str], candidate: dict[str, Any]
+) -> bool:
+    candidate_words = set().union(*(
+        _meaningful_exercise_words(candidate.get(field) or "")
+        for field in ("name", "source_name")
+    ))
+    matched_words = target_words & candidate_words
+    return len(matched_words) >= 2 and len(matched_words) / len(target_words) >= 0.6
+
+
+def unique_library_exercise_id(name: str, store: Any) -> str | None:
+    resolver = getattr(store, "find_unique_exercise_id_by_exact_name", None)
+    if not name or not callable(resolver):
+        return None
+    try:
+        exercise_id = resolver(name)
+    except sqlite3.Error:
+        return None
+    return str(exercise_id) if exercise_id else None
+
+
+def target_words_match_library(target_name: str, store: Any) -> bool:
+    searcher = getattr(store, "find_exercises_by_name", None)
+    if not callable(searcher):
+        return False
+    expanded_target = expand_fitness_abbreviations(target_name)
+    target_words = _meaningful_exercise_words(expanded_target)
+    # A single movement word can match many exercises without naming a target.
+    if len(target_words) < 2:
+        return False
+    try:
+        return any(
+            _library_candidate_matches_target_words(target_words, candidate)
+            for search_name in dict.fromkeys((target_name, expanded_target))
+            for candidate in searcher(search_name, limit=3)
+        )
+    except sqlite3.Error:
+        return False
+
+
+def whole_word_name_matches(
+    name: str, matches: Sequence[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Catalog matches whose name or source name contains every requested word
+    as a whole word. Empty when none does, so alias-only requests ("db bench")
+    keep every match while an alias-only plank ("Shoulder Tap") drops out."""
+    words = requested_exercise_words(name)
+    if not words:
+        return []
+    return [
+        match
+        for match in matches
+        if any(
+            name_contains_whole_words(match.get(field) or "", words)
+            for field in ("name", "source_name")
+        )
+    ]
+
+
+def whole_word_library_hits(target_name: str, store: Any) -> list[dict[str, Any]]:
+    """Visible catalog hits whose name or source name contains every requested
+    word as a whole word («Plank» → Side Plank, #808). Alias-only hits
+    ("Shoulder Tap" matched through its "plank shoulder tap" alias) stay out."""
+    searcher = getattr(store, "find_exercises_by_name", None)
+    if not callable(searcher) or not target_name.strip():
+        return []
+    try:
+        hits = searcher(target_name, limit=10)
+    except sqlite3.Error:
+        return []
+    visible_check = getattr(store, "is_exercise_library_exercise_visible", None)
+    return [
+        hit
+        for hit in whole_word_name_matches(target_name, hits)
+        if not callable(visible_check) or visible_check(str(hit["id"]))
+    ]
+
+
+def library_name_similarity(name: str, match: dict[str, Any]) -> float:
+    normalized_name = _normalize_exercise_name(name)
+    return max(
+        (
+            SequenceMatcher(
+                None,
+                normalized_name,
+                _normalize_exercise_name(str(candidate_name)),
+            ).ratio()
+            for candidate_name in (match.get("name"), match.get("source_name"))
+            if candidate_name
+        ),
+        default=0.0,
+    )
+
+
+def library_name_matches(
+    store: Any, name: str
+) -> tuple[list[dict[str, Any]], frozenset[str], frozenset[str]]:
+    near_miss_ids = near_miss_exercise_ids(name)
+    matches, exact_matches = store._find_exercises_by_name_with_exact_matches(
+        name, limit=3
+    )
+    exact_ids = frozenset(str(match["id"]) for match in exact_matches)
+    candidates = {str(match["id"]): match for match in (*exact_matches, *matches)}
+    # A single fuzzy hit must be close to the request before an Arabic swap can write.
+    matches = [
+        match for exercise_id, match in candidates.items()
+        if exercise_id not in near_miss_ids
+        and (
+            exercise_id in exact_ids
+            or library_name_similarity(name, match) >= FUZZY_NAME_MATCH_THRESHOLD
+        )
+    ]
+    return matches, near_miss_ids, exact_ids
+
+
+def target_has_latin_words(name: str) -> bool:
+    """True when the requested target contains a Latin word. Library names and
+    source names are English, so an Arabic-script target can only match through
+    an Arabic alias, which the equivalent-name tier already resolves; the
+    whole-word fallback and the missing-target reply stay Latin-only (#808)."""
+    return bool(re.search(r"[a-zA-Z]", name))
+
+
+def target_is_name_like(target_desc: str, candidates: list[dict[str, Any]]) -> bool:
+    """True when the target reads like a specific exercise name that failed to resolve by name.
+
+    Guards the semantic fallback: a named near miss with one shared movement term
+    must refuse instead of installing its nearest lexical sibling.
+    """
+    target_tokens = {t for t in re.findall(r"[a-z0-9]+", target_desc.lower()) if len(t) > 2}
+    if len(target_tokens) < 2:
+        return False
+    for candidate in candidates[:5]:
+        # Players may name an exercise by its display name or its source name.
+        for name in (candidate.get("name"), candidate.get("source_name")):
+            candidate_tokens = set(re.findall(r"[a-z0-9]+", (name or "").lower()))
+            if len(target_tokens & candidate_tokens) / len(target_tokens) >= 0.6:
+                return True
+    return False
+
+
+# --- Workout history matching -----------------------------------------------
+
+def _history_name(name: str) -> str:
+    name = expand_fitness_abbreviations(name).lower()
+    name = re.sub(r"\b(squat|deadlift|curl|row|press|lunge)(?:s|es)\b", r"\1", name)
+    return " ".join(re.findall(r"[a-z0-9]+", name))
+
+
+def history_exercise_matches(target: str, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    normalized = _history_name(target)
+    exact = [ex for ex in entries if str(ex['exercise_id']).lower() == target.lower() or _history_name(ex['name']) == normalized]
+    if exact:
+        return exact
+    tokens = set(normalized.split())
+    return [ex for ex in entries if tokens and tokens <= set(_history_name(ex['name']).split())]
+
+
+def history_library_matches(store: Any, target: str) -> list[dict[str, Any]]:
+    with store.catalog_locked() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, name FROM exercises ORDER BY name COLLATE NOCASE, id")
+        entries = [{"exercise_id": str(row[0]), "name": row[1]} for row in cursor.fetchall()]
+    return history_exercise_matches(target, entries)
+
+
+def _arabic_history_program_match(program: Any, requested_name: str) -> tuple[str, str] | None:
+    if program:
+        requested = expand_fitness_abbreviations(requested_name.strip())
+        source_stem = clean_movement_stem(requested.lower())
+        candidates = [
+            (exercise, program_exercise_similarity(requested, source_stem, exercise))
+            for day in program.days
+            for exercise in day.exercises
+        ]
+        if candidates:
+            best_score = max(score for _, score in candidates)
+            best = [exercise for exercise, score in candidates if score == best_score]
+            best_ids = {str(exercise.exercise_id) for exercise in best}
+            if best_score >= SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD and len(best_ids) == 1:
+                exercise = best[0]
+                return str(exercise.exercise_id), exercise.exercise_name
+    return None
+
+
+def _arabic_history_library_match(store: Any, requested_name: str) -> tuple[str, str] | None:
+    if store is None:
+        return None
+    requested = expand_fitness_abbreviations(requested_name.strip())
+    matches, _near_miss_ids, _exact_ids = library_name_matches(store, requested)
+    by_id = {
+        str(entry["id"]): entry
+        for entry in matches
+        if store.is_exercise_library_exercise_visible(str(entry["id"]))
+    }
+    if len(by_id) != 1:
+        return None
+    exercise_id, entry = next(iter(by_id.items()))
+    return exercise_id, str(entry["name"])
+
+
+def resolve_arabic_history_exercise(
+    program: Any, store: Any, requested_name: str
+) -> tuple[str, str] | None:
+    return _arabic_history_program_match(program, requested_name) or (
+        _arabic_history_library_match(store, requested_name)
+    )

@@ -12,7 +12,6 @@ import time
 import unicodedata
 from collections.abc import Callable, Generator, Sequence
 from dataclasses import dataclass, field
-from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Annotated, Any, Dict, Literal
 
@@ -124,30 +123,36 @@ from agent.exercise_match import (
     SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD,
     ProgramExerciseMatch,
     closest_program_exercise_names,
-    name_contains_whole_words,
+    history_exercise_matches,
+    history_library_matches,
+    library_name_matches,
+    library_name_similarity,
     normalize_arabic_match_text,
-    program_exercise_similarity,
     program_has_exercise_named,
     requested_exercise_words,
+    resolve_arabic_history_exercise,
     resolve_arabic_program_exercise,
     resolve_program_exercise,
     resolve_program_exercise_by_whole_words,
     singular_exercise_words,
+    target_has_latin_words,
+    target_is_name_like,
+    target_words_match_library,
     tied_program_exercises,
     translate_arabic_exercise_name,
+    unique_library_exercise_id,
+    whole_word_library_hits,
+    whole_word_name_matches,
     whole_word_program_matches,
 )
 from agent.telemetry_reconciler import (
-    clean_movement_stem,
     extract_ledger_exercise_name,
     reconcile_telemetry_query,
 )
 from database.exercise_library.schema import exercise_library_visible_sql
-from database.exercise_library.lookup import FUZZY_NAME_MATCH_THRESHOLD
 from service.exercise_context import describe_exercise, describe_exercises
 from service.inference_metrics import record_failure, record_first_token
 from database.exercise_library.names import near_miss_exercise_ids
-from database.shared import _normalize_exercise_name
 from service import nutrition as nutrition_service
 from service import off_topic
 from service import programs as programs_service
@@ -419,9 +424,6 @@ RE_EXPLICIT_SWAP = re.compile(
     r"\b(?:swap|replace|substitute|switch(?:\s+out)?|change)\b\s+(?P<source>.+?)\s+\b(?:for|with|instead of|to)\b\s+(?P<target>.+)",
     re.IGNORECASE,
 )
-_GENERIC_EXERCISE_TARGET_WORDS = frozenset(
-    {"a", "an", "the", "one", "two", "three", "first", "second", "third"}
-)
 ARABIC_SWAP_VERBS = r"(?:أ?بدل|أ?غير|استبدل)"
 # A short confirmation may open a swap request: «تمام بس بدل …», «ماشي، غير …» (#802).
 ARABIC_SWAP_LEAD_IN = r"(?:(?:تمام|ماشي|اوكي|أوكي|طيب|خلاص)\s*[،,]?\s*(?:بس\s+|و\s*)?)?"
@@ -513,36 +515,6 @@ def _explicit_named_swap_parts(
     return None
 
 
-def _unique_catalog_exercise_id(name: str, store: Any) -> str | None:
-    resolver = getattr(store, "find_unique_exercise_id_by_exact_name", None)
-    if not name or not callable(resolver):
-        return None
-    try:
-        exercise_id = resolver(name)
-    except sqlite3.Error:
-        return None
-    return str(exercise_id) if exercise_id else None
-
-
-def _target_words_match_catalog(target_name: str, store: Any) -> bool:
-    searcher = getattr(store, "find_exercises_by_name", None)
-    if not callable(searcher):
-        return False
-    expanded_target = expand_fitness_abbreviations(target_name)
-    target_words = _meaningful_exercise_words(expanded_target)
-    # A single movement word can match many exercises without naming a target.
-    if len(target_words) < 2:
-        return False
-    try:
-        return any(
-            _catalog_candidate_matches_target_words(target_words, candidate)
-            for search_name in dict.fromkeys((target_name, expanded_target))
-            for candidate in searcher(search_name, limit=3)
-        )
-    except sqlite3.Error:
-        return False
-
-
 def _resolved_catalog_target(
     target_name: str, routing_context: _SwapRoutingContext
 ) -> str | None:
@@ -557,35 +529,16 @@ def _resolved_catalog_target(
     """
     target_name, _ = _swap_target_and_day(target_name, routing_context.program)
     store = routing_context.store
-    if _unique_catalog_exercise_id(target_name, store) is not None:
+    if unique_library_exercise_id(target_name, store) is not None:
         return target_name
-    if _target_words_match_catalog(target_name, store):
+    if target_words_match_library(target_name, store):
         return target_name
     words = target_name.split()
     for count in range(len(words) - 1, 1, -1):
         prefix = " ".join(words[:count])
-        if _unique_catalog_exercise_id(prefix, store) is not None:
+        if unique_library_exercise_id(prefix, store) is not None:
             return prefix
     return None
-
-
-def _whole_word_catalog_hits(target_name: str, store: Any) -> list[dict[str, Any]]:
-    """Visible catalog hits whose name or source name contains every requested
-    word as a whole word («Plank» → Side Plank, #808). Alias-only hits
-    ("Shoulder Tap" matched through its "plank shoulder tap" alias) stay out."""
-    searcher = getattr(store, "find_exercises_by_name", None)
-    if not callable(searcher) or not target_name.strip():
-        return []
-    try:
-        hits = searcher(target_name, limit=10)
-    except sqlite3.Error:
-        return []
-    visible_check = getattr(store, "is_exercise_library_exercise_visible", None)
-    return [
-        hit
-        for hit in _whole_word_name_matches(target_name, hits)
-        if not callable(visible_check) or visible_check(str(hit["id"]))
-    ]
 
 
 def _swap_source_is_on_program(
@@ -618,33 +571,14 @@ def _singular_swap_names(
     if (
         singular_target != target_name
         and _resolved_catalog_target(target_name, routing_context) is None
-        and not _whole_word_catalog_hits(target_name, routing_context.store)
+        and not whole_word_library_hits(target_name, routing_context.store)
         and (
             _resolved_catalog_target(singular_target, routing_context) is not None
-            or _whole_word_catalog_hits(singular_target, routing_context.store)
+            or whole_word_library_hits(singular_target, routing_context.store)
         )
     ):
         target_name = singular_target
     return source_name, target_name
-
-
-def _catalog_candidate_matches_target_words(
-    target_words: set[str], candidate: dict[str, Any]
-) -> bool:
-    candidate_words = set().union(*(
-        _meaningful_exercise_words(candidate.get(field) or "")
-        for field in ("name", "source_name")
-    ))
-    matched_words = target_words & candidate_words
-    return len(matched_words) >= 2 and len(matched_words) / len(target_words) >= 0.6
-
-
-def _meaningful_exercise_words(name: str) -> set[str]:
-    return {
-        word
-        for word in re.findall(r"[a-z0-9]+", name.casefold())
-        if len(word) > 2 and word not in _GENERIC_EXERCISE_TARGET_WORDS
-    }
 
 
 def _is_validated_catalog_swap(
@@ -653,8 +587,8 @@ def _is_validated_catalog_swap(
     parts = _explicit_named_swap_parts(query, routing_context)
     if parts is None:
         return False
-    source_id = _unique_catalog_exercise_id(parts[0], routing_context.store)
-    target_id = _unique_catalog_exercise_id(parts[1], routing_context.store)
+    source_id = unique_library_exercise_id(parts[0], routing_context.store)
+    target_id = unique_library_exercise_id(parts[1], routing_context.store)
     return source_id is not None and target_id is not None and source_id != target_id
 
 
@@ -1668,7 +1602,7 @@ def _classify_single_clause(
                 if (
                     resolved_target is None
                     and _swap_source_is_on_program(src, routing_context)
-                    and _whole_word_catalog_hits(tgt, routing_context.store)
+                    and whole_word_library_hits(tgt, routing_context.store)
                 ):
                     # #808: a one-word target ("Plank") names no exact catalog
                     # row, but whole-word hits exist (Side Plank, ...). The node
@@ -1710,11 +1644,11 @@ def _classify_single_clause(
             # the program and the target must name a library exercise, so plain
             # sentences ("turn to failure") keep their advice route.
             resolved_target = _resolved_catalog_target(v_tgt, routing_context)
-            if resolved_target is None and _whole_word_catalog_hits(v_tgt, routing_context.store):
+            if resolved_target is None and whole_word_library_hits(v_tgt, routing_context.store):
                 resolved_target = v_tgt
             if resolved_target is not None:
                 authorization = f"swap {v_src} for {resolved_target}"
-                if _unique_catalog_exercise_id(v_tgt, routing_context.store) is not None:
+                if unique_library_exercise_id(v_tgt, routing_context.store) is not None:
                     # One exact library row: the swap runs like any explicit one.
                     return {
                         "intent": "exercise_substitution",
@@ -2204,22 +2138,6 @@ def _arabic_program_mutation_route(frequency: int, split_type: str) -> dict[str,
     }
 
 
-def _arabic_target_name_similarity(name: str, match: dict[str, Any]) -> float:
-    normalized_name = _normalize_exercise_name(name)
-    return max(
-        (
-            SequenceMatcher(
-                None,
-                normalized_name,
-                _normalize_exercise_name(str(candidate_name)),
-            ).ratio()
-            for candidate_name in (match.get("name"), match.get("source_name"))
-            if candidate_name
-        ),
-        default=0.0,
-    )
-
-
 @dataclass(frozen=True)
 class _ArabicTargetResolution:
     target: tuple[str, dict[str, Any]] | None = None
@@ -2234,27 +2152,6 @@ class _ArabicSwapTargetContext:
     source: Any
     source_day: Any
     program: Any
-
-
-def _arabic_target_name_matches(
-    store: Any, name: str
-) -> tuple[list[dict[str, Any]], frozenset[str], frozenset[str]]:
-    near_miss_ids = near_miss_exercise_ids(name)
-    matches, exact_matches = store._find_exercises_by_name_with_exact_matches(
-        name, limit=3
-    )
-    exact_ids = frozenset(str(match["id"]) for match in exact_matches)
-    candidates = {str(match["id"]): match for match in (*exact_matches, *matches)}
-    # A single fuzzy hit must be close to the request before an Arabic swap can write.
-    matches = [
-        match for exercise_id, match in candidates.items()
-        if exercise_id not in near_miss_ids
-        and (
-            exercise_id in exact_ids
-            or _arabic_target_name_similarity(name, match) >= FUZZY_NAME_MATCH_THRESHOLD
-        )
-    ]
-    return matches, near_miss_ids, exact_ids
 
 
 def _compatible_arabic_targets(
@@ -2301,32 +2198,13 @@ def _prefer_or_clarify_exact_arabic_targets(
     return in_program or exact_matches, True
 
 
-def _whole_word_name_matches(
-    name: str, matches: Sequence[dict[str, Any]]
-) -> list[dict[str, Any]]:
-    """Catalog matches whose name or source name contains every requested word
-    as a whole word. Empty when none does, so alias-only requests ("db bench")
-    keep every match while an alias-only plank ("Shoulder Tap") drops out."""
-    words = requested_exercise_words(name)
-    if not words:
-        return []
-    return [
-        match
-        for match in matches
-        if any(
-            name_contains_whole_words(match.get(field) or "", words)
-            for field in ("name", "source_name")
-        )
-    ]
-
-
 def _arabic_target_whole_word_matches(
     context: _ArabicSwapTargetContext, source_entry: dict[str, Any], name: str
 ) -> list[dict[str, Any]]:
     """Catalog hits whose name or source name contains every requested target
     word as a whole word («Plank» → Side Plank, #808)."""
     source_id = str(context.source.exercise_id)
-    word_hits = _whole_word_name_matches(
+    word_hits = whole_word_name_matches(
         name, context.store.find_exercises_by_name(name, limit=10)
     )
     visible = [
@@ -2352,7 +2230,7 @@ def _resolve_arabic_target_by_whole_words(
             return _two_sided_target_resolution(context, source_entry, name)
         compatible = two_sided
     compatible.sort(
-        key=lambda match: _arabic_target_name_similarity(name, match), reverse=True
+        key=lambda match: library_name_similarity(name, match), reverse=True
     )
     if len(compatible) == 1:
         target_id = str(compatible[0]["id"])
@@ -2367,14 +2245,6 @@ def _resolve_arabic_target_by_whole_words(
             clarification_candidates=tuple(compatible[:3])
         )
     return _ArabicTargetResolution(not_found=True)
-
-
-def _target_has_latin_words(name: str) -> bool:
-    """True when the requested target contains a Latin word. Library names and
-    source names are English, so an Arabic-script target can only match through
-    an Arabic alias, which the equivalent-name tier already resolves; the
-    whole-word fallback and the missing-target reply stay Latin-only (#808)."""
-    return bool(re.search(r"[a-zA-Z]", name))
 
 
 #: One-sided variants. A swap never installs one unless the Player named it:
@@ -2393,7 +2263,7 @@ def _two_sided_target_resolution(
     hits, so the Player picks; never install a variant they did not ask for."""
     core_words = re.sub(r"\([^)]*\)", " ", name).split()[-2:]
     hits = [
-        hit for hit in _whole_word_catalog_hits(" ".join(core_words), context.store)
+        hit for hit in whole_word_library_hits(" ".join(core_words), context.store)
         if not RE_ONE_SIDED.search(str(hit.get("name") or ""))
         and str(hit["id"]) != str(context.source.exercise_id)
     ]
@@ -2411,13 +2281,13 @@ def _two_sided_target_resolution(
 def _resolve_arabic_target_name(
     context: _ArabicSwapTargetContext, source_entry: dict[str, Any], name: str
 ) -> _ArabicTargetResolution | None:
-    matches, near_miss_ids, exact_ids = _arabic_target_name_matches(
+    matches, near_miss_ids, exact_ids = library_name_matches(
         context.store, name
     )
     if not matches:
         if near_miss_ids:
             return _ArabicTargetResolution()
-        if not _target_has_latin_words(name):
+        if not target_has_latin_words(name):
             return None
         # Every catalog hit was below the fuzzy threshold (or none existed);
         # whole words are the last deterministic chance before "not found".
@@ -2677,49 +2547,6 @@ def _validated_arabic_swap(
     )
 
 
-def _arabic_history_program_match(program: Any, requested_name: str) -> tuple[str, str] | None:
-    if program:
-        requested = expand_fitness_abbreviations(requested_name.strip())
-        source_stem = clean_movement_stem(requested.lower())
-        candidates = [
-            (exercise, program_exercise_similarity(requested, source_stem, exercise))
-            for day in program.days
-            for exercise in day.exercises
-        ]
-        if candidates:
-            best_score = max(score for _, score in candidates)
-            best = [exercise for exercise, score in candidates if score == best_score]
-            best_ids = {str(exercise.exercise_id) for exercise in best}
-            if best_score >= SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD and len(best_ids) == 1:
-                exercise = best[0]
-                return str(exercise.exercise_id), exercise.exercise_name
-    return None
-
-
-def _arabic_history_library_match(store: Any, requested_name: str) -> tuple[str, str] | None:
-    if store is None:
-        return None
-    requested = expand_fitness_abbreviations(requested_name.strip())
-    matches, _near_miss_ids, _exact_ids = _arabic_target_name_matches(store, requested)
-    by_id = {
-        str(entry["id"]): entry
-        for entry in matches
-        if store.is_exercise_library_exercise_visible(str(entry["id"]))
-    }
-    if len(by_id) != 1:
-        return None
-    exercise_id, entry = next(iter(by_id.items()))
-    return exercise_id, str(entry["name"])
-
-
-def _resolve_arabic_history_exercise(
-    program: Any, store: Any, requested_name: str
-) -> tuple[str, str] | None:
-    return _arabic_history_program_match(program, requested_name) or (
-        _arabic_history_library_match(store, requested_name)
-    )
-
-
 def _classify_arabic_program_change(
     query: str, classification: ArabicIntentClassification, ledger: Any
 ) -> dict[str, Any]:
@@ -2769,7 +2596,7 @@ def _classify_arabic_history(
         }
     if not classification.history_exercise or store is None:
         return _history_model_route()
-    resolved = _resolve_arabic_history_exercise(program, store, classification.history_exercise)
+    resolved = resolve_arabic_history_exercise(program, store, classification.history_exercise)
     if resolved is None:
         return _history_model_route()
     return _arabic_history_route(*resolved)
@@ -3215,7 +3042,7 @@ def _arabic_history_lexical_route(
     if raw_exercise:
         ledger, store = _graph_context(config)
         program = ledger.get_active_program() if ledger is not None else None
-        resolved = _resolve_arabic_history_exercise(
+        resolved = resolve_arabic_history_exercise(
             program, store, translate_arabic_exercise_name(raw_exercise)
         )
         if resolved is not None:
@@ -6173,7 +6000,7 @@ def _arabic_history_ledger_reply(
             if str(entry.get("exercise_id")) == str(exercise_id)
         ]
         if not matches and exercise_name:
-            matches = _history_exercise_matches(exercise_name, entries)
+            matches = history_exercise_matches(exercise_name, entries)
         if len(matches) > 1:
             return _response(
                 ARABIC_HISTORY_VARIANTS
@@ -6307,29 +6134,6 @@ def _session_summary_text_ar(summary: dict[str, Any], store: Any = None) -> str:
     return content + "\n\nده ملخص جلسة؛ محتاج مقارنة عشان أقيّم التقدم."
 
 
-def _history_name(name: str) -> str:
-    name = expand_fitness_abbreviations(name).lower()
-    name = re.sub(r"\b(squat|deadlift|curl|row|press|lunge)(?:s|es)\b", r"\1", name)
-    return " ".join(re.findall(r"[a-z0-9]+", name))
-
-
-def _history_exercise_matches(target: str, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    normalized = _history_name(target)
-    exact = [ex for ex in entries if str(ex['exercise_id']).lower() == target.lower() or _history_name(ex['name']) == normalized]
-    if exact:
-        return exact
-    tokens = set(normalized.split())
-    return [ex for ex in entries if tokens and tokens <= set(_history_name(ex['name']).split())]
-
-
-def _history_catalog_matches(store: Any, target: str) -> list[dict[str, Any]]:
-    with store.catalog_locked() as conn:
-        cursor = conn.cursor()
-        cursor.execute("SELECT id, name FROM exercises ORDER BY name COLLATE NOCASE, id")
-        entries = [{"exercise_id": str(row[0]), "name": row[1]} for row in cursor.fetchall()]
-    return _history_exercise_matches(target, entries)
-
-
 def _history_model_fallback(state: AssistantState, config: dict[str, Any] | None) -> dict[str, Any]:
     fallback_state = {**state, "intent": "exercise_history_fallback"}
     return {
@@ -6381,7 +6185,7 @@ def exercise_history_node(state: AssistantState, config: dict[str, Any] | None =
     comparison = _session_comparison_context(ledger)
     if not occurrence and comparison is not None:
         entries = comparison.get("exercises") or []
-        matches = _history_exercise_matches(target_name, entries)
+        matches = history_exercise_matches(target_name, entries)
         if len(matches) == 1:
             player_text = _comparison_text(
                 comparison, exercises=matches,
@@ -6400,7 +6204,7 @@ def exercise_history_node(state: AssistantState, config: dict[str, Any] | None =
                 for ex, description in zip(matches, descriptions)
             )
             return _response_with_model_context(player_text, model_text)
-        catalog = _history_catalog_matches(store, target_name)
+        catalog = history_library_matches(store, target_name)
         if not catalog:
             return _history_model_fallback(state, config)
         if len(catalog) > 1:
@@ -6418,7 +6222,7 @@ def exercise_history_node(state: AssistantState, config: dict[str, Any] | None =
         return _history_model_fallback(state, config)  # not in the latest session (#939)
     if not occurrence:
         return _history_model_fallback(state, config)
-    candidates = _history_catalog_matches(store, target_name)
+    candidates = history_library_matches(store, target_name)
     if len(candidates) > 1:
         player_text = "Which exercise variant do you mean? " + ", ".join(
             f"{ex['name']} [{ex['exercise_id']}]" for ex in candidates
@@ -6805,24 +6609,6 @@ def _swap_alternative_actions(
 def _movement_tail(candidate: dict[str, Any]) -> list[str]:
     """Last two words of the source name ("... lateral pulldown"), which variants of one movement share."""
     return (candidate.get("source_name") or candidate["name"]).lower().split()[-2:]
-
-
-def _target_is_name_like(target_desc: str, candidates: list[dict[str, Any]]) -> bool:
-    """True when the target reads like a specific exercise name that failed to resolve by name.
-
-    Guards the semantic fallback: a named near miss with one shared movement term
-    must refuse instead of installing its nearest lexical sibling.
-    """
-    target_tokens = {t for t in re.findall(r"[a-z0-9]+", target_desc.lower()) if len(t) > 2}
-    if len(target_tokens) < 2:
-        return False
-    for candidate in candidates[:5]:
-        # Players may name an exercise by its display name or its source name.
-        for name in (candidate.get("name"), candidate.get("source_name")):
-            candidate_tokens = set(re.findall(r"[a-z0-9]+", (name or "").lower()))
-            if len(target_tokens & candidate_tokens) / len(target_tokens) >= 0.6:
-                return True
-    return False
 
 
 def _requested_substitution_day(
@@ -7677,7 +7463,7 @@ def exercise_substitution_node(state: AssistantState, config: dict[str, Any] | N
         # "plank shoulder tap" alias) is not the named movement. When any hit's
         # own name contains every requested word, keep only those hits; a target
         # named only by an alias ("db bench") keeps every match.
-        word_matches = _whole_word_name_matches(resolve_text, name_matches)
+        word_matches = whole_word_name_matches(resolve_text, name_matches)
         if word_matches:
             name_matches = word_matches
     if near_miss_ids and not name_matches:
@@ -7763,7 +7549,7 @@ def exercise_substitution_node(state: AssistantState, config: dict[str, Any] | N
             if not valid_replacements and target_desc != resolve_text:
                 valid_replacements = _semantic_replacements(target_desc)
 
-        if valid_replacements and _target_is_name_like(resolve_text, valid_replacements):
+        if valid_replacements and target_is_name_like(resolve_text, valid_replacements):
             # The player named an exercise we could not resolve — refuse rather than
             # install the closest lexical sibling.
             valid_replacements = []
@@ -9053,7 +8839,7 @@ def _catalog_search_has_matches(
         return False
     if from_name_search:
         return True
-    return not _target_is_name_like(query, candidates) and candidates[0].get("distance", 1.0) <= 0.85
+    return not target_is_name_like(query, candidates) and candidates[0].get("distance", 1.0) <= 0.85
 
 
 def _catalog_search_response(

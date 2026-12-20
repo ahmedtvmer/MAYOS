@@ -2829,13 +2829,13 @@ def test_all_exercises_followup_reaches_model_without_injected_comparison(api, m
     monkeypatch.setattr(assistant_graph, "llm", model)
     monkeypatch.setattr(assistant_graph, "_prompt_budget", lambda: 100_000)
     catalog_targets = []
-    real_catalog_matches = assistant_graph._history_catalog_matches
+    real_catalog_matches = assistant_graph.history_library_matches
 
     def record_catalog_target(store, target):
         catalog_targets.append(target)
         return real_catalog_matches(store, target)
 
-    monkeypatch.setattr(assistant_graph, "_history_catalog_matches", record_catalog_target)
+    monkeypatch.setattr(assistant_graph, "history_library_matches", record_catalog_target)
 
     for content, answer in (
         ("how did I perform last session", "Here is your session summary."),

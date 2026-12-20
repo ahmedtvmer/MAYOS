@@ -1,5 +1,7 @@
-"""Public-interface tests for ``agent.exercise_match`` (#1088 step 1)."""
+"""Public-interface tests for ``agent.exercise_match`` (#1088)."""
 
+from contextlib import contextmanager
+import sqlite3
 from types import SimpleNamespace
 
 import pytest
@@ -7,17 +9,28 @@ import pytest
 from agent.exercise_match import (
     SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD,
     closest_program_exercise_names,
+    history_exercise_matches,
+    history_library_matches,
     is_exact_exercise_match,
+    library_name_matches,
+    library_name_similarity,
     match_program_exercise,
     normalize_arabic_match_text,
     program_exercise_similarity,
     program_has_exercise_named,
+    resolve_arabic_history_exercise,
     resolve_arabic_program_exercise,
     resolve_program_exercise,
     resolve_program_exercise_by_whole_words,
     singular_exercise_words,
+    target_has_latin_words,
+    target_is_name_like,
+    target_words_match_library,
     tied_program_exercises,
     translate_arabic_exercise_name,
+    unique_library_exercise_id,
+    whole_word_library_hits,
+    whole_word_name_matches,
 )
 
 
@@ -188,3 +201,158 @@ def test_arabic_normalization_and_program_resolution():
     translated = translate_arabic_exercise_name("السكوات")
     matched = resolve_arabic_program_exercise(program, translated)
     assert matched == (program.days[0], squat)
+
+
+class _FakeLibraryStore:
+    def __init__(self, rows: list[dict], *, hidden_ids: set[str] | None = None):
+        self._rows = rows
+        self._hidden = hidden_ids or set()
+
+    def find_unique_exercise_id_by_exact_name(self, name: str) -> str | None:
+        key = name.strip().casefold()
+        hits = [
+            row for row in self._rows
+            if str(row.get("name") or "").strip().casefold() == key
+            or str(row.get("source_name") or "").strip().casefold() == key
+        ]
+        return str(hits[0]["id"]) if len(hits) == 1 else None
+
+    def find_exercises_by_name(self, name: str, limit: int = 10) -> list[dict]:
+        tokens = [tok for tok in name.casefold().split() if tok]
+        scored = [
+            (library_name_similarity(name, row), row)
+            for row in self._rows
+            if any(
+                tok in str(row.get("name") or "").casefold()
+                or tok in str(row.get("source_name") or "").casefold()
+                or tok in str(row.get("alias") or "").casefold()
+                for tok in tokens
+            )
+            or library_name_similarity(name, row) >= 0.70
+        ]
+        scored.sort(key=lambda item: item[0], reverse=True)
+        return [row for _, row in scored[:limit]]
+
+    def _find_exercises_by_name_with_exact_matches(
+        self, name: str, limit: int = 3
+    ) -> tuple[list[dict], list[dict]]:
+        key = name.strip().casefold()
+        exact = [
+            row for row in self._rows
+            if str(row.get("name") or "").strip().casefold() == key
+            or str(row.get("source_name") or "").strip().casefold() == key
+        ]
+        return self.find_exercises_by_name(name, limit=limit), exact
+
+    def is_exercise_library_exercise_visible(self, exercise_id: str) -> bool:
+        return str(exercise_id) not in self._hidden
+
+    @contextmanager
+    def catalog_locked(self):
+        conn = sqlite3.connect(":memory:")
+        try:
+            conn.execute("CREATE TABLE exercises (id TEXT, name TEXT)")
+            conn.executemany(
+                "INSERT INTO exercises (id, name) VALUES (?, ?)",
+                [(str(row["id"]), str(row["name"])) for row in self._rows],
+            )
+            yield conn
+        finally:
+            conn.close()
+
+
+def test_library_single_match():
+    store = _FakeLibraryStore([
+        {"id": "lib-1", "name": "Lat Pulldown", "source_name": "cable lat pulldown"},
+        {"id": "lib-2", "name": "Barbell Bench Press", "source_name": "barbell bench press"},
+    ])
+
+    assert unique_library_exercise_id("Lat Pulldown", store) == "lib-1"
+    assert target_words_match_library("lat pulldown", store) is True
+
+    hits = whole_word_library_hits("Lat Pulldown", store)
+    assert [hit["id"] for hit in hits] == ["lib-1"]
+
+    matches, _near_miss, exact_ids = library_name_matches(store, "Lat Pulldown")
+    assert [match["id"] for match in matches] == ["lib-1"]
+    assert exact_ids == frozenset({"lib-1"})
+
+
+def test_library_multiple_matches_filters_hidden_and_alias_only():
+    rows = [
+        {"id": "plank-1", "name": "Side Plank", "source_name": "side plank"},
+        {"id": "plank-2", "name": "Front Plank", "source_name": "front plank"},
+        {"id": "plank-hidden", "name": "Weighted Plank", "source_name": "weighted plank"},
+        {"id": "alias-only", "name": "Shoulder Tap", "source_name": "shoulder tap", "alias": "plank shoulder tap"},
+    ]
+    store = _FakeLibraryStore(rows, hidden_ids={"plank-hidden"})
+
+    hits = whole_word_library_hits("plank", store)
+    assert [hit["id"] for hit in hits] == ["plank-1", "plank-2"]
+
+    word_hits = whole_word_name_matches("plank", rows)
+    assert [hit["id"] for hit in word_hits] == ["plank-1", "plank-2", "plank-hidden"]
+
+
+def test_library_no_match_and_target_guards():
+    store = _FakeLibraryStore([
+        {"id": "lib-1", "name": "Lat Pulldown", "source_name": "cable lat pulldown"},
+    ])
+
+    assert unique_library_exercise_id("Bulgarian Split Squat", store) is None
+    assert target_words_match_library("Bulgarian Split Squat", store) is False
+    assert whole_word_library_hits("Bulgarian Split Squat", store) == []
+    matches, _near_miss, exact_ids = library_name_matches(store, "Bulgarian Split Squat")
+    assert matches == []
+    assert exact_ids == frozenset()
+
+    assert target_has_latin_words("Lat Pulldown") is True
+    assert target_has_latin_words("ضغط صدر") is False
+    assert target_is_name_like("lat pulldown", [{"name": "Cable Lat Pulldown"}]) is True
+    assert target_is_name_like("easier on elbows", [{"name": "Cable Lat Pulldown"}]) is False
+
+
+def test_history_name_in_arabic_resolves_against_program_and_library():
+    squat = _ex("prog-squat", "Barbell Back Squat")
+    program = _program(_day("Legs", squat))
+    store = _FakeLibraryStore([
+        {"id": "lib-leg-press", "name": "Leg Press", "source_name": "sled leg press"},
+    ])
+
+    translated_program = translate_arabic_exercise_name("السكوات")
+    assert resolve_arabic_history_exercise(program, store, translated_program) == (
+        "prog-squat",
+        "Barbell Back Squat",
+    )
+
+    translated_library = translate_arabic_exercise_name("ليج برس")
+    assert resolve_arabic_history_exercise(program, store, translated_library) == (
+        "lib-leg-press",
+        "Leg Press",
+    )
+
+    entries = [
+        {"exercise_id": "prog-squat", "name": "Barbell Back Squat"},
+        {"exercise_id": "lib-leg-press", "name": "Leg Press"},
+    ]
+    assert history_exercise_matches("leg press", entries) == [entries[1]]
+    assert history_library_matches(store, "leg press") == [
+        {"exercise_id": "lib-leg-press", "name": "Leg Press"}
+    ]
+
+
+def test_history_name_with_typo_resolves_against_program_and_library():
+    incline = _ex("prog-incline", "Incline Bench Press")
+    program = _program(_day("Push", incline))
+    store = _FakeLibraryStore([
+        {"id": "lib-pulldown", "name": "Lat Pulldown", "source_name": "cable lat pulldown"},
+    ])
+
+    assert resolve_arabic_history_exercise(program, store, "inclne bench press") == (
+        "prog-incline",
+        "Incline Bench Press",
+    )
+    assert resolve_arabic_history_exercise(program, store, "lat pulldwn") == (
+        "lib-pulldown",
+        "Lat Pulldown",
+    )
