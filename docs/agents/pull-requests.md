@@ -62,6 +62,18 @@ evidence below remain orchestrator work after Thomas says yes in chat.
    gh pr merge PR_NUMBER --admin --squash --match-head-commit REVIEWED_HEAD_SHA
    ```
 
+   Use the script instead of typing that command (#1081):
+
+   ```sh
+   python scripts/merge_pr.py PR_NUMBER            # squash
+   python scripts/merge_pr.py PR_NUMBER --merge    # merge commit, for a batch
+   ```
+
+   It waits for the image test, Mobile Tests and Lint on the exact head commit,
+   refuses a red or missing check, and refuses when the head changes. It does
+   not wait for the long Python job, whose agreed gate is the server suite, but
+   a red result there stops it.
+
    This is an explicit owner action after reviewing the exact head and CI; the
    orchestrator does not silently use `--admin` to get past a failed gate.
    The bypass permits PR merges only, never direct pushes to master.

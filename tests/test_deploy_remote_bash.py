@@ -196,6 +196,20 @@ def test_server_pull_refuses_github_api_errors(tmp_path):
     assert "GitHub check-runs API failed" in result.stdout
 
 
+def test_server_pull_names_a_redirect_instead_of_a_missing_check(tmp_path):
+    result = _verify_checks(tmp_path, '{"message":"Moved Permanently","url":"https://api.github.com/repositories/1"}')
+    assert result.returncode != 0
+    assert "GitHub did not return check runs" in result.stdout
+    assert "Moved Permanently" in result.stdout
+
+
+def test_deploy_files_use_the_current_repository_name():
+    root = SCRIPT.parent.parent
+    for path in (*(root / "deploy").rglob("*"), root / "docs" / "DEPLOYMENT.md"):
+        if path.is_file():
+            assert "ahmedtvmer/MYOS" not in path.read_text(encoding="utf-8", errors="replace"), path
+
+
 def test_server_pull_refuses_malformed_commit_before_fetch(tmp_path):
     result = subprocess.run(
         ["bash", "-c", 'source "$1"; server_checkout=/unused; verify_pull_commit not-a-sha', "test", str(SCRIPT)],

@@ -467,9 +467,12 @@ class _DetailBody extends StatelessWidget {
         const SizedBox(height: MayosSpacing.xl),
         switch (tab) {
           'alternatives' when showAlternatives => _AlternativesTab(
-              // The same list the swap picker suggests, so they agree (#803).
-              alternatives: exercise?.suggestedSubstitutes ??
-                  const <SuggestedSubstitute>[],
+              // The same list the swap picker suggests, so they agree (#803);
+              // an exercise outside the program uses the library's (#1093).
+              alternatives: exercise?.suggestedSubstitutes.isNotEmpty == true
+                  ? exercise!.suggestedSubstitutes
+                  : catalog?.suggestedSubstitutes ??
+                      const <SuggestedSubstitute>[],
               onOpen: onOpenAlternative,
             ),
           'technique' => _TechniqueTab(catalog: catalog),
