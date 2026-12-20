@@ -27,6 +27,7 @@ import 'package:mayos_mobile/src/core/sse.dart';
 import 'package:mayos_mobile/src/core/theme/theme_mode_store.dart';
 import 'package:mayos_mobile/src/core/token_store.dart';
 import 'package:mayos_mobile/src/core/ui/mayos_markdown.dart';
+import 'package:mayos_mobile/src/core/ui/selection_safe_child_delegate.dart';
 import 'package:mayos_mobile/src/core/workout_storage.dart';
 import 'package:mayos_mobile/src/features/player/auth/auth_repository.dart';
 import 'package:mayos_mobile/src/providers.dart';
@@ -457,6 +458,20 @@ void main() {
       expect(_chatMarkdown('Long history reply 0'), findsNothing);
     });
   }
+
+  testWidgets('selected chat text does not keep a message alive off screen (MAYOS-APP-7)',
+      (tester) async {
+    final FakeMayosApi fake = _fakePlayer('alice');
+    _addLongHistory(fake);
+    await _pumpChat(tester, fake, store: InMemoryChatCacheStore());
+    await tester.pump(const Duration(milliseconds: 100));
+    final SliverList messages = tester.widget<SliverList>(find
+        .descendant(
+            of: find.byKey(const Key('chat_scroll')),
+            matching: find.byType(SliverList))
+        .first);
+    expect(messages.delegate, isA<SelectionSafeChildBuilderDelegate>());
+  });
 
   testWidgets('scrolling up during a streamed reply keeps the reading spot (#1049)',
       (tester) async {
