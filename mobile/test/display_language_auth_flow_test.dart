@@ -284,7 +284,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await _signIn(tester, 'alice');
-    await tester.tap(find.text('تحقق الآن'));
+    await tester.tap(find.text('ضيف البريد'));
     await tester.pumpAndSettle();
 
     final ProviderContainer container = ProviderScope.containerOf(

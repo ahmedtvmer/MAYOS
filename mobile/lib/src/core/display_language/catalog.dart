@@ -259,8 +259,14 @@ class MayosCopy {
   String get recoveryEmailReminderBody => isArabic
       ? 'لم يتم التحقق من البريد الإلكتروني للاسترداد. يلزم التحقق منه لاستعادة كلمة المرور.'
       : 'Your recovery email is not verified. Password recovery needs a verified email address.';
+  String get addRecoveryEmailReminderTitle =>
+      isArabic ? 'ضيف بريد إلكتروني للاسترداد' : 'Add a recovery email';
+  String get addRecoveryEmailReminderBody => isArabic
+      ? 'من غير بريد إلكتروني للاسترداد مش هتقدر ترجّع كلمة المرور لو نسيتها.'
+      : "Without a recovery email you can't reset your password if you forget it.";
   String get later => isArabic ? 'لاحقًا' : 'Later';
   String get verifyNow => isArabic ? 'تحقق الآن' : 'Verify now';
+  String get addEmail => isArabic ? 'ضيف البريد' : 'Add email';
   String get beforeYouStart => isArabic ? 'قبل أن تبدأ' : 'Before you start';
   String get clearChatHistory =>
       isArabic ? 'مسح سجل المحادثة' : 'Clear chat history';

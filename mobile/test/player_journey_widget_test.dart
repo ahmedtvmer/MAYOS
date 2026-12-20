@@ -5,6 +5,7 @@ import 'package:mayos_mobile/src/features/player/dashboard/dashboard_tab.dart';
 import 'package:mayos_mobile/src/app.dart';
 import 'package:mayos_mobile/src/core/app_mode.dart';
 import 'package:mayos_mobile/src/core/api_client.dart';
+import 'package:mayos_mobile/src/core/recovery_email_reminder_store.dart';
 import 'package:mayos_mobile/src/core/rest_alert_permission_prompt_store.dart';
 import 'package:mayos_mobile/src/core/token_store.dart';
 import 'package:mayos_mobile/src/providers.dart';
@@ -45,6 +46,8 @@ void main() {
         overrides: <Override>[
           tokenStoreProvider.overrideWithValue(tokens),
           appModeStoreProvider.overrideWithValue(InMemoryAppModeStore()),
+          recoveryEmailReminderStoreProvider
+              .overrideWithValue(InMemoryRecoveryEmailReminderStore()),
           restAlertPermissionAccessProvider
               .overrideWithValue(permissionAccess),
           restAlertPermissionPromptStoreProvider.overrideWithValue(
@@ -87,7 +90,7 @@ void main() {
 
     // The unverified account reaches onboarding, where its privacy notice
     // still gates every answer.
-    await _pumpUntilFound(tester, find.text('Verify your recovery email'));
+    await _pumpUntilFound(tester, find.text('Add a recovery email'));
     expect(_sawOnboardingCall(fake), isTrue);
     await tester.tap(find.text('Later'));
     await _pumpUntilFound(tester, find.text('Your answers and privacy'));

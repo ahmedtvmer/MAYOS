@@ -4,6 +4,7 @@ import 'active_workout.dart';
 import 'baselines.dart';
 import 'chat_storage.dart';
 import 'connection_failures.dart';
+import 'recovery_email_reminder_store.dart';
 import 'workout_start_notice_store.dart';
 import 'workout_storage.dart';
 
@@ -27,13 +28,15 @@ class AccountDataEraser {
     required ActiveWorkoutStore activeWorkout,
     required WorkoutStartNoticeStore workoutStartNotice,
     ConnectionFailureStore? connectionFailures,
+    RecoveryEmailReminderStore? recoveryEmailReminder,
   })  : _drafts = drafts,
         _workoutCache = workoutCache,
         _chatCache = chatCache,
         _baselines = baselines,
         _activeWorkout = activeWorkout,
         _workoutStartNotice = workoutStartNotice,
-        _connectionFailures = connectionFailures;
+        _connectionFailures = connectionFailures,
+        _recoveryEmailReminder = recoveryEmailReminder;
 
   final DraftStore _drafts;
   final WorkoutCacheStore _workoutCache;
@@ -42,6 +45,7 @@ class AccountDataEraser {
   final ActiveWorkoutStore _activeWorkout;
   final WorkoutStartNoticeStore _workoutStartNotice;
   final ConnectionFailureStore? _connectionFailures;
+  final RecoveryEmailReminderStore? _recoveryEmailReminder;
 
   Future<void> erase(String accountId) async {
     // Same order as before: injected stores are awaited one at a time, while
@@ -87,6 +91,12 @@ class AccountDataEraser {
             erase: () => failures.deleteForAccount(accountId),
             usesPlatformStorage: false,
           ),
+        if (_recoveryEmailReminder
+            case final RecoveryEmailReminderStore reminder)
+          (
+            erase: () => reminder.deleteForAccount(accountId),
+            usesPlatformStorage: _usesPlatformStorage(reminder),
+          ),
       ];
 
   bool _usesPlatformStorage(Object store) => switch (store) {
@@ -95,6 +105,7 @@ class AccountDataEraser {
         SecureChatCacheStore value => value.usesPlatformStorage,
         SecureBaselineCacheStore value => value.usesPlatformStorage,
         SecureActiveWorkoutStore value => value.usesPlatformStorage,
+        SecureRecoveryEmailReminderStore value => value.usesPlatformStorage,
         _ => false,
       };
 
