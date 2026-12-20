@@ -90,6 +90,32 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     audience: 'lifter',
   ),
   FeatureEntry(
+    id: 'chat_swaps_exact_exercise',
+    titleEn: 'Chat swaps the exercise you mean',
+    sentenceEn:
+        'Ask the assistant to swap an exercise and it picks the one you named; if two fit, it asks which one before changing anything.',
+    titleAr: 'الشات بيبدّل التمرين اللي تقصده',
+    sentenceAr:
+        'لما تطلب من المساعد يبدّل تمرين، بيختار اللي سمّيته بالظبط؛ ولو في اتنين شبه بعض، بيسألك الأول قبل ما يغيّر حاجة.',
+    target: 'whats_new_edit_program_chat',
+    location: TourRouteLocation(chatPath),
+    release: 19,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'chat_doctor_advice_arabic',
+    titleEn: "Tell the assistant your doctor's advice in Arabic",
+    sentenceEn:
+        "Write what your doctor said about an exercise in Arabic and it is saved; if you mention pain, you get advice to ease the day and a reminder to see a doctor.",
+    titleAr: 'قول للمساعد كلام الدكتور',
+    sentenceAr:
+        'اكتب الدكتور قالك إيه عن أي تمرين وهيتسجّل؛ ولو عندك وجع بسيط، هيقولك تخفف إزاي ويفكّرك تكشف لو الوجع كمّل.',
+    target: 'whats_new_edit_program_chat',
+    location: TourRouteLocation(chatPath),
+    release: 19,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'health_conditions_chat',
     titleEn: 'Tell the assistant about a health condition',
     sentenceEn:
