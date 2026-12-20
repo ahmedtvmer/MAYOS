@@ -690,16 +690,27 @@ def create_app(*, sentry_transport=None) -> FastAPI:
             "store_url": android_store_url(),
         }
 
+    def _server_commit() -> str:
+        return (os.getenv("GIT_COMMIT") or "").strip() or "unknown"
+
     @app.api_route("/healthz", methods=["GET", "HEAD"], response_model=HealthOut, tags=["ops"])
     async def healthz():
-        return {"status": "ok" if not _ready["draining"] else "draining", "details": dict(_ready)}
+        return {
+            "status": "ok" if not _ready["draining"] else "draining",
+            "commit": _server_commit(),
+            "details": dict(_ready),
+        }
 
     @app.api_route("/readyz", methods=["GET", "HEAD"], response_model=HealthOut, tags=["ops"])
     async def readyz():
         status, details = readiness_snapshot()
+        commit = _server_commit()
         if status != "ready":
-            return JSONResponse(status_code=503, content={"status": status, "details": details})
-        return {"status": status, "details": details}
+            return JSONResponse(
+                status_code=503,
+                content={"status": status, "commit": commit, "details": details},
+            )
+        return {"status": status, "commit": commit, "details": details}
 
     app.state.connection_failure_route_templates = registered_route_templates(app)
     return app

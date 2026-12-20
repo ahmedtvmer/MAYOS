@@ -50,6 +50,8 @@ key.properties
 
 # Wrangler (Cloudflare Pages deploy, scripts/deploy_web.sh) local cache
 .wrangler/
+# Kept web release builds (scripts/deploy_web.sh)
+mobile/build/releases/
 .claude/
 .codex/
 .superpowers/
