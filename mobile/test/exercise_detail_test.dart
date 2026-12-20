@@ -392,6 +392,17 @@ void main() {
     expect(find.text('Alternatives'), findsNothing);
   });
 
+  testWidgets('an exercise outside the program shows library alternatives (#1093)',
+      (tester) async {
+    final FakeMayosApi fake = _signedInFake();
+    await _pumpDetail(tester, fake, 'overhead_press',
+        showProgram: false,
+        offer: ExerciseDetailOffer.swap,
+        initialTab: 'alternatives');
+    expect(find.text('Machine Shoulder Press'), findsOneWidget);
+    expect(find.text('Front Delts · Leverage Machine'), findsOneWidget);
+  });
+
   testWidgets('the Alternatives tab is absent without a swap offer', (tester) async {
     final FakeMayosApi fake = _signedInFake();
     await _pumpDetail(tester, fake, 'bench_press');
