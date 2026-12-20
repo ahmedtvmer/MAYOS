@@ -10921,6 +10921,10 @@ def stream_assistant_turn(
             if normalized_wording != content:
                 content = normalized_wording
                 visible[:] = [content]
+        if not reply_actions:
+            # A pending change question is matched on its stored text, so the
+            # doctor line never goes below one (#958, #1084).
+            content = yield from _stream_pain_doctor_line(intent, query, state, visible)
     if result is None and not reply_actions:
         # An identified machine or food: Yes/No and profile buttons (#1064, #1014).
         reply_actions = identify_item.identification_actions(identified, content)
