@@ -33,9 +33,12 @@ jobs:
         if: always()
         run: uv run --no-project --python 3.12 python scripts/lock_requirements.py --check
 
-  test:
-    name: Unit, Concurrency & Telemetry Tests
+  test-checks:
+    name: Gate, Health & Concurrency Checks
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      total_collected: ${{ steps.collect.outputs.count }}
 
     steps:
       - name: Checkout Repository
@@ -53,8 +56,16 @@ jobs:
 
       - name: Install System Dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libgomp1 sqlite3
+          for attempt in 1 2 3; do
+            if sudo apt-get update && sudo apt-get install -y libgomp1 sqlite3; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "apt-get failed on attempt $attempt; retrying in 10s..."
+              sleep 10
+            fi
+          done
+          exit 1
 
       - name: Cache Embedding Model
         uses: actions/cache@v6
@@ -72,6 +83,9 @@ jobs:
           uv pip install --system -r requirements-lock.txt
           uv pip install --system pytest
 
+      - name: Check Test Parts Partition
+        run: python scripts/ci_test_parts.py --check --parts 8
+
       - name: Verify Player Model Gate Hermetically
         run: python tests/eval/run_evaluation.py --hermetic --report /tmp/player-gate-ci.json
 
@@ -82,6 +96,95 @@ jobs:
           name: player-gate-report
           path: /tmp/player-gate-ci.json
           if-no-files-found: ignore
+
+      - name: Download Embedding Models
+        run: python -c "from core.embeddings import download_model_files, download_arabic_model_files; download_model_files(); download_arabic_model_files()"
+
+      - name: Run Schema Initialization
+        env:
+          SEED_CSV_PATH: "tests/fixtures/mock_exercises.csv"
+          SEED_CURATION_PATH: "tests/fixtures/mock_exercise_curation.csv"
+          SEED_FOOD_CSV_PATH: "tests/fixtures/smoke_food_library.csv"
+          SEED_FOOD_PORTIONS_CSV_PATH: "tests/fixtures/smoke_food_portions.csv"
+          MODEL_DEVICE: "cpu"
+          EMBEDDING_MODEL: "BAAI/bge-small-en-v1.5"
+        run: |
+          mkdir -p logs db/users
+          python scripts/intialize_db.py
+          sqlite3 db/catalog.db "PRAGMA index_list('exercise_secondary_muscles');" | grep -q "idx_secondary_muscles_ex"
+
+      - name: Collect Full Test Suite Count
+        id: collect
+        env:
+          SKIP_LLM_LOAD: "true"
+        run: |
+          mkdir -p logs db/users
+          collect_out=$(pytest tests/ --collect-only -q)
+          collected=$(python scripts/ci_test_parts.py --parse-collect-count <<< "$collect_out")
+          echo "Whole-suite collected tests: $collected"
+          echo "count=$collected" >> "$GITHUB_OUTPUT"
+
+      - name: Verify Engine Health Parser
+        run: |
+          python scripts/check_engine_health.py
+
+      - name: Run WAL Concurrency Stress Test
+        env:
+          SEED_CURATION_PATH: "tests/fixtures/mock_exercise_curation.csv"
+        run: |
+          python tests/benchmark_wal_concurrency.py
+
+  test-parts:
+    name: Unit & Telemetry Tests (Part ${{ matrix.part }}/8)
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "latest"
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install System Dependencies
+        run: |
+          for attempt in 1 2 3; do
+            if sudo apt-get update && sudo apt-get install -y libgomp1 sqlite3; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "apt-get failed on attempt $attempt; retrying in 10s..."
+              sleep 10
+            fi
+          done
+          exit 1
+
+      - name: Cache Embedding Model
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/huggingface
+          key: mayos-embeddings-${{ runner.os }}-bge-small-en-v1.5
+          restore-keys: |
+            mayos-embeddings-${{ runner.os }}-
+
+      - name: Install CPU PyTorch for Local Embeddings
+        run: uv pip install --system --index-url https://download.pytorch.org/whl/cpu "torch>=2.0"
+
+      - name: Install Dependencies
+        run: |
+          uv pip install --system -r requirements-lock.txt
+          uv pip install --system pytest
 
       - name: Download Embedding Models
         run: python -c "from core.embeddings import download_model_files, download_arabic_model_files; download_model_files(); download_arabic_model_files()"
@@ -98,23 +201,101 @@ jobs:
           python scripts/intialize_db.py
           sqlite3 db/catalog.db "PRAGMA index_list('exercise_secondary_muscles');" | grep -q "idx_secondary_muscles_ex"
           python scripts/seed_vectors.py
-          
+
       - name: Run Unit & Telemetry Tests
         env:
           SKIP_LLM_LOAD: "true"
+          PART: ${{ matrix.part }}
+          PARTS: "8"
         run: |
-          mkdir -p logs db/users
-          pytest tests/ -v
+          mkdir -p logs db/users test-results
+          mapfile -t test_files < <(python scripts/ci_test_parts.py --part "$PART" --parts "$PARTS")
+          echo "Part $PART/$PARTS assigned ${#test_files[@]} test files."
+          if [ "${#test_files[@]}" -eq 0 ]; then
+            echo "Part $PART/$PARTS collected 0 tests."
+            echo "0" > "test-results/part-${PART}.collected.txt"
+            printf '<testsuites tests="0" failures="0" errors="0" skipped="0"/>\n' > "test-results/part-${PART}.xml"
+            exit 0
+          fi
+          collect_out=$(pytest "${test_files[@]}" --collect-only -q)
+          collected=$(python scripts/ci_test_parts.py --parse-collect-count <<< "$collect_out")
+          echo "Part $PART/$PARTS collected $collected tests."
+          echo "$collected" > "test-results/part-${PART}.collected.txt"
+          pytest "${test_files[@]}" -v --junitxml="test-results/part-${PART}.xml"
 
-      - name: Verify Engine Health Parser
-        run: |
-          python scripts/check_engine_health.py
+      - name: Upload Part Test Results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-part-${{ matrix.part }}-results
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
 
-      - name: Run WAL Concurrency Stress Test
+  test:
+    name: Unit, Concurrency & Telemetry Tests
+    runs-on: ubuntu-latest
+    needs: [test-checks, test-parts]
+    if: always()
+    timeout-minutes: 10
+
+    steps:
+      - name: Verify All Test Jobs Succeeded
         env:
-          SEED_CURATION_PATH: "tests/fixtures/mock_exercise_curation.csv"
+          CHECKS_RESULT: ${{ needs.test-checks.result }}
+          PARTS_RESULT: ${{ needs.test-parts.result }}
         run: |
-          python tests/benchmark_wal_concurrency.py
+          echo "test-checks result: $CHECKS_RESULT"
+          echo "test-parts result: $PARTS_RESULT"
+          if [ "$CHECKS_RESULT" != "success" ] || [ "$PARTS_RESULT" != "success" ]; then
+            echo "One or more upstream test jobs did not succeed."
+            exit 1
+          fi
+
+      - name: Download Part Results
+        uses: actions/download-artifact@v7
+        with:
+          pattern: test-part-*-results
+          path: test-results
+          merge-multiple: true
+
+      - name: Verify Collected Test Count
+        env:
+          TOTAL_COLLECTED: ${{ needs.test-checks.outputs.total_collected }}
+          PARTS_COUNT: "8"
+        run: |
+          python3 - <<'EOF'
+          import os
+          from pathlib import Path
+
+          parts = int(os.environ["PARTS_COUNT"])
+          expected_raw = os.environ.get("TOTAL_COLLECTED", "").strip()
+          if not expected_raw.isdigit():
+              raise SystemExit(f"Invalid or missing whole-suite collected count: {expected_raw!r}")
+          expected = int(expected_raw)
+
+          results_dir = Path("test-results")
+          part_counts = {}
+          for i in range(1, parts + 1):
+              count_file = results_dir / f"part-{i}.collected.txt"
+              if not count_file.is_file():
+                  raise SystemExit(f"Missing collected count file for part {i}: {count_file}")
+              raw = count_file.read_text(encoding="utf-8").strip()
+              if not raw.isdigit():
+                  raise SystemExit(f"Invalid collected count for part {i}: {raw!r}")
+              part_counts[i] = int(raw)
+              print(f"Part {i}: {part_counts[i]} collected")
+
+          total_parts = sum(part_counts.values())
+          print(f"Sum of {parts} parts: {total_parts}")
+          print(f"Whole-suite collect-only: {expected}")
+          if expected <= 0:
+              raise SystemExit(f"Expected positive whole-suite collected count, got {expected}")
+          if total_parts != expected:
+              raise SystemExit(
+                  f"Collected test count mismatch: sum of parts ({total_parts}) != whole suite ({expected})"
+              )
+          EOF
 
   docker-build:
     name: Docker Build Validation
