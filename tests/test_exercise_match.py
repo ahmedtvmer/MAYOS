@@ -125,6 +125,45 @@ def test_distinguishing_word_conflict_stays_below_threshold(request_name, exerci
     assert score < SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD
 
 
+def test_suggestions_keep_conflicting_close_exercise_while_resolver_rejects_it():
+    incline_db = _ex("inc-db", "Incline Dumbbell Press")
+    db_press = _ex("db-press", "Dumbbell Press")
+    shoulder_press = _ex("sh-press", "Shoulder Press (Dumbbell)")
+    chest_fly = _ex("fly", "Chest Fly")
+    plank = _ex("plank", "Plank")
+
+    tied_program = _program(
+        _day("Chest Day", incline_db, db_press, shoulder_press, chest_fly)
+    )
+    closest = closest_program_exercise_names(
+        tied_program, "Bench Press", limit=3, preferred=[incline_db, db_press]
+    )
+    assert closest == [
+        "Incline Dumbbell Press",
+        "Dumbbell Press",
+        "Shoulder Press (Dumbbell)",
+    ]
+
+    conflict_days = [_day("Upper", shoulder_press, chest_fly, plank)]
+    assert closest_program_exercise_names(
+        _program(*conflict_days), "Bench Press", limit=3
+    )[0] == "Shoulder Press (Dumbbell)"
+    assert (
+        resolve_program_exercise(conflict_days, "Bench Press").similarity
+        < SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD
+    )
+
+    decline_bench = _ex("dec-bench", "Decline Bench Press (Barbell)")
+    decline_days = [_day("Push", decline_bench, chest_fly, plank)]
+    assert closest_program_exercise_names(
+        _program(*decline_days), "incline bench press", limit=3
+    )[0] == "Decline Bench Press (Barbell)"
+    assert (
+        resolve_program_exercise(decline_days, "incline bench press").similarity
+        < SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD
+    )
+
+
 def test_tie_returns_ambiguous_candidates_and_same_exercise_across_days_does_not():
     incline = _ex("inc-bench", "Incline Bench Press")
     decline = _ex("dec-bench", "Decline Bench Press")

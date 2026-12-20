@@ -22,7 +22,7 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
-from agent.assistant_graph import stream_assistant_turn
+from agent.assistant_graph import router_node, stream_assistant_turn
 from agent.exercise_match import (
     SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD,
     program_exercise_similarity,
@@ -36,6 +36,7 @@ from agent.ProgramState import (
 )
 from tests.fakes.chat_model import ScriptedChatModel
 
+ACCOUNT_ID = "00000000-0000-4000-8000-000000000001"
 COACHING_REPLY = "Use controlled reps."
 FILLERS = ("Plank", "Standing Calf Raise", "Cable Crunch")
 
@@ -145,11 +146,11 @@ def _assert_fillers_unchanged(program, fillers_by_day):
             assert filler in by_day[day_name]
 
 
-def _turn(message, *, history=()):
+def _turn(message, *, history=(), player_account_id=None):
     return {
         "messages": [*history, HumanMessage(content=message)],
         "trainee_id": "issue-1087",
-        "player_account_id": None,
+        "player_account_id": player_account_id,
         "coach_tone": "Direct",
         "custom_instructions": "",
         "telemetry_context": "",
@@ -160,10 +161,10 @@ def _turn(message, *, history=()):
     }
 
 
-def _run_turn(store, monkeypatch, message, *, history=(), turns=()):
+def _run_turn(store, monkeypatch, message, *, history=(), turns=(), player_account_id=None):
     model = ScriptedChatModel(list(turns), default_turn=COACHING_REPLY)
     monkeypatch.setattr("agent.assistant_graph.llm", model)
-    state = _turn(message, history=history)
+    state = _turn(message, history=history, player_account_id=player_account_id)
     reply = "".join(stream_assistant_turn(state, ledger=store.ledger, store=store))
     return state, reply
 
@@ -570,7 +571,10 @@ def test_set_change_by_name_picks_exact_exercise(swap_store, monkeypatch):
     )
 
     state1, preview = _run_turn(
-        swap_store, monkeypatch, "make Barbell Bench Press 4 sets"
+        swap_store,
+        monkeypatch,
+        "make Barbell Bench Press 4 sets",
+        player_account_id=ACCOUNT_ID,
     )
 
     assert state1["program_updated"] is False
@@ -581,7 +585,13 @@ def test_set_change_by_name_picks_exact_exercise(swap_store, monkeypatch):
         HumanMessage(content="make Barbell Bench Press 4 sets"),
         AIMessage(content=preview),
     ]
-    state2, _ = _run_turn(swap_store, monkeypatch, "yes", history=history)
+    state2, _ = _run_turn(
+        swap_store,
+        monkeypatch,
+        "yes",
+        history=history,
+        player_account_id=ACCOUNT_ID,
+    )
 
     after = swap_store.ledger.get_active_program()
     sets_by_name = {
@@ -622,3 +632,39 @@ def test_arabic_exact_source_name_wins_in_both_orders(swap_store, monkeypatch, o
     assert "Barbell Bench Press" not in names
     assert "Incline Dumbbell Bench Press" in names
     _assert_fillers_unchanged(after, fillers)
+
+
+# --- 10. Arabic history questions clean non-exercise words -------------------
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "آخر مرة عملت كام set في البنش؟",
+        "آخر مرة عملت كام sets في البنش؟",
+        "آخر مرة عملت كام مجموعة في البنش؟",
+    ],
+    ids=["set", "sets", "arabic-group"],
+)
+def test_arabic_history_sets_question_resolves_bench_press_not_leg_press(
+    swap_store, monkeypatch, message
+):
+    _seed_program(
+        swap_store,
+        {
+            "Leg Day": ["Leg Press", "Barbell Squat", "Plank"],
+            "Chest Day": ["Incline Dumbbell Bench Press", "Cable Chest Fly", "Standing Calf Raise"],
+        },
+    )
+    model = ScriptedChatModel([], default_turn=COACHING_REPLY)
+    monkeypatch.setattr("agent.assistant_graph.llm", model)
+    state = _turn(message)
+
+    route = router_node(
+        state, {"configurable": {"ledger": swap_store.ledger, "store": swap_store}}
+    )
+
+    assert route["intent"] == "exercise_history"
+    assert route["intent_metadata"]["arabic_history"] is True
+    assert route["intent_metadata"]["history_exercise_name"] == "Incline Dumbbell Bench Press"
+    assert route["intent_metadata"]["history_exercise_id"] == FIXTURE_IDS["Incline Dumbbell Bench Press"]

@@ -222,30 +222,48 @@ def match_program_exercise(days: list[Any], source_name: str) -> tuple[Any, Any,
     return resolved.exercise, resolved.day, resolved.similarity
 
 
-def program_exercise_similarity(source_name: str, source_stem: str, exercise: Any) -> float:
-    exercise_name = exercise.exercise_name.lower()
+def _exercise_tier_similarity(source_name: str, exercise_name: str) -> float | None:
     if is_exact_exercise_match(source_name, exercise_name):
         return 1.0
     if _is_word_fit_source_match(source_name, exercise_name):
         return _SUBSTITUTION_WORD_FIT_SCORE
     if _is_loose_fit_source_match(source_name, exercise_name):
         return _SUBSTITUTION_LOOSE_FIT_SCORE
+    return None
+
+
+def _plain_exercise_similarity(source_name: str, exercise_name: str) -> float:
     source_lower = source_name.lower()
     source_words = _source_match_words(source_name)
     exercise_words = _source_match_words(exercise_name)
-    source_sorted = " ".join(source_words)
-    exercise_sorted = " ".join(exercise_words)
     fuzzy = max(
         SequenceMatcher(None, source_lower, exercise_name).ratio(),
-        SequenceMatcher(None, source_sorted, exercise_sorted).ratio(),
+        SequenceMatcher(None, " ".join(source_words), " ".join(exercise_words)).ratio(),
     )
-    if _has_distinguishing_word_conflict(source_name, exercise_name):
-        return min(fuzzy * 0.5, SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD - 0.05)
     source_core = " ".join(w for w in source_words if w not in _LOOSE_FIT_DROPPED_WORDS)
     exercise_core = " ".join(w for w in exercise_words if w not in _LOOSE_FIT_DROPPED_WORDS)
     if source_core and exercise_core:
         fuzzy = max(fuzzy, SequenceMatcher(None, source_core, exercise_core).ratio())
+    return fuzzy
+
+
+def program_exercise_similarity(source_name: str, source_stem: str, exercise: Any) -> float:
+    exercise_name = exercise.exercise_name.lower()
+    tier = _exercise_tier_similarity(source_name, exercise_name)
+    if tier is not None:
+        return tier
+    fuzzy = _plain_exercise_similarity(source_name, exercise_name)
+    if _has_distinguishing_word_conflict(source_name, exercise_name):
+        return min(fuzzy * 0.5, SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD - 0.05)
     return min(fuzzy, _SUBSTITUTION_FUZZY_CAP)
+
+
+def _suggestion_exercise_similarity(source_name: str, exercise: Any) -> float:
+    exercise_name = exercise.exercise_name.lower()
+    tier = _exercise_tier_similarity(source_name, exercise_name)
+    if tier is not None:
+        return tier
+    return min(_plain_exercise_similarity(source_name, exercise_name), _SUBSTITUTION_FUZZY_CAP)
 
 
 def _arabic_source_candidates(
@@ -386,15 +404,13 @@ def resolve_program_exercise_by_whole_words(
 def closest_program_exercise_names(
     program: Any, source_name: str, limit: int = 3, preferred: Sequence[Any] = ()
 ) -> list[str]:
-    """Up to `limit` program exercise names ranked by the source similarity,
-    with the `preferred` (top-score tied) exercises first, distinct by id."""
-    source_stem = clean_movement_stem(source_name.lower())
+    """Up to `limit` program exercise names ranked by tier (1.00 / 0.95 / 0.90)
+    then plain spelling similarity without conflict penalties, with `preferred`
+    (top-score tied) exercises first, distinct by id."""
     ranked: dict[str, tuple[float, str]] = {}
     for day in program.days:
         for exercise in day.exercises:
-            similarity = program_exercise_similarity(
-                source_name, source_stem, exercise
-            )
+            similarity = _suggestion_exercise_similarity(source_name, exercise)
             ranked.setdefault(
                 str(exercise.exercise_id), (similarity, exercise.exercise_name)
             )

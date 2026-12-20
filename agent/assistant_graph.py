@@ -2801,6 +2801,7 @@ RE_ARABIC_HISTORY_SESSION_NOUN_TEXT = re.compile(
 _ARABIC_HISTORY_TAIL_WORDS = frozenset({
     "كام", "كم", "ايه", "ايش", "بول",
     "تكرار", "تكرارات", "سيت", "سيتات", "مجموعه", "مجموعات", "عدات", "عده",
+    "set", "sets", "rep", "reps", "kg", "lb", "lbs", "weight", "weights",
     "كيلو", "كيلوجرام", "وزن", "بوزن", "مره", "اخر", "اخير", "اخيره",
     "الفايت", "فايت", "اللي", "في", "على", "مع",
     "عملت", "سجلت", "رفعت", "حملت", "نزلت", "عدت", "اخدت", "لعبت", "العبت", "شلت",
@@ -2811,19 +2812,42 @@ _ARABIC_HISTORY_TAIL_WORDS = frozenset({
     # بتاعتي») name the Player, not an exercise (#780).
     "لي", "ليا", "بتاعي", "بتاعتي", "ي", "يا",
 })
+_ARABIC_HISTORY_LEAD_WORDS = frozenset({
+    "كام", "كم", "ايه", "ايش",
+    "تكرار", "تكرارات", "سيت", "سيتات", "مجموعه", "مجموعات", "عدات", "عده",
+    "set", "sets", "rep", "reps", "kg", "lb", "lbs", "weight", "weights",
+    "كيلو", "كيلوجرام", "وزن", "بوزن",
+    "في", "على", "ع", "مع", "من", "عن", "فيها", "فيه",
+    "in", "on", "of", "for",
+})
+
+
+def _arabic_history_lead_word(word: str) -> bool:
+    cleaned = word.strip(" ،,.!?؟؛:«»\"'-").casefold()
+    if not cleaned:
+        return True
+    candidates = [cleaned]
+    if cleaned.startswith("ال") and len(cleaned) > 3:
+        candidates.append(cleaned[2:])
+    return any(candidate in _ARABIC_HISTORY_LEAD_WORDS for candidate in candidates)
 
 
 def _arabic_history_tail_word(word: str) -> bool:
-    candidates = [word]
-    if word.startswith("و") and len(word) > 2:
-        candidates.append(word[1:])
-    if word.startswith("ال") and len(word) > 3:
-        candidates.append(word[2:])
+    cleaned = word.strip(" ،,.!?؟؛:«»\"'-").casefold()
+    if not cleaned:
+        return True
+    candidates = [cleaned]
+    if cleaned.startswith("و") and len(cleaned) > 2:
+        candidates.append(cleaned[1:])
+    if cleaned.startswith("ال") and len(cleaned) > 3:
+        candidates.append(cleaned[2:])
     return any(candidate in _ARABIC_HISTORY_TAIL_WORDS for candidate in candidates)
 
 
 def _clean_arabic_history_exercise(raw: str) -> str | None:
     words = raw.split()
+    while words and _arabic_history_lead_word(words[0]):
+        words.pop(0)
     while words and _arabic_history_tail_word(words[-1]):
         words.pop()
     name = " ".join(words).strip(" ،,.!?؟؛:«»\"'-")
