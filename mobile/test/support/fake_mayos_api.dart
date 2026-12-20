@@ -293,6 +293,7 @@ class FakeMayosApi {
   String pendingCoachDisplayName = 'Coach Alice';
   String pendingCoachSpecialization = 'Powerlifting';
   String? issuedAssignmentToken;
+  String issuedAssignmentExpiresAt = '2026-09-27T10:00:00Z';
   String? activeAssignmentId;
   String? activeCoachDisplayName;
   String? activeCoachSpecialization;
@@ -2156,7 +2157,7 @@ class FakeMayosApi {
     issuedAssignmentToken = 'assignment-invite-token-123456';
     return FakeResponse(200, <String, dynamic>{
       'token': issuedAssignmentToken,
-      'expires_at': '2026-09-27T10:00:00Z',
+      'expires_at': issuedAssignmentExpiresAt,
       'active_assignments': assignments.length,
       'capacity': coachCapacity,
     });

@@ -381,8 +381,56 @@ class CoachCopy {
       : 'Create a single-use code and give it to one player. It expires and can only be redeemed while you have roster room; the exact expiry is shown when the code is issued.';
   String get createPlayerInvite =>
       isArabic ? 'إنشاء دعوة لاعب للتدريب' : 'Create player invite';
-  String inviteExpires(String date) =>
-      isArabic ? 'تنتهي الصلاحية ${_ltr(date)}' : 'Expires $date';
+  static const List<String> _shortMonthsEn = <String>[
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
+  static const List<String> _monthsAr = <String>[
+    'يناير',
+    'فبراير',
+    'مارس',
+    'أبريل',
+    'مايو',
+    'يونيو',
+    'يوليو',
+    'أغسطس',
+    'سبتمبر',
+    'أكتوبر',
+    'نوفمبر',
+    'ديسمبر',
+  ];
+
+  /// Formats an ISO-8601 invite expiry timestamp in the device's local time
+  /// zone without seconds, microseconds, or a UTC offset. Returns `null` when
+  /// [rawTimestamp] cannot be parsed so the caller can omit the line.
+  String? inviteExpires(String rawTimestamp) {
+    final DateTime? parsed = DateTime.tryParse(rawTimestamp.trim());
+    if (parsed == null) return null;
+    final DateTime local = parsed.toLocal();
+    final int hour12 = local.hour % 12 == 0 ? 12 : local.hour % 12;
+    final String minute = local.minute.toString().padLeft(2, '0');
+    final bool isPm = local.hour >= 12;
+    if (isArabic) {
+      final String month = _monthsAr[local.month - 1];
+      final String meridiem = isPm ? 'م' : 'ص';
+      return 'تنتهي الصلاحية ${_ltr('${local.day}')} $month، '
+          '${_ltr('$hour12:$minute')} $meridiem';
+    }
+    final String month = _shortMonthsEn[local.month - 1];
+    final String meridiem = isPm ? 'pm' : 'am';
+    return 'Expires ${local.day} $month, $hour12:$minute $meridiem';
+  }
   String rosterSlotsFree(int remaining, int capacity) => isArabic
       ? 'المتاح في قائمة اللاعبين: ${_ltr('$remaining')} من ${_ltr('$capacity')}'
       : '$remaining of $capacity roster slots free';
