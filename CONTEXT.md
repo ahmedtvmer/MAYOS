@@ -140,7 +140,7 @@ _Arabic_: دعوة لتفعيل دور المدرب
 _Avoid_: Invite code, redeem coach invite
 
 **Owner dashboard**:
-The owner-only, phone-first web surface served by the API at `/admin`, protected by a separate password and TOTP identity. It exposes account metadata and owner operations, never training content.
+The owner-only, phone-first web surface served by the API at `/admin`, protected by a separate password and TOTP identity. It exposes account metadata and owner operations, never training content. The owner may trust a browser for 30 days to resume sessions across restarts, while destructive actions like account deletion still require a fresh verification code.
 
 **Monitoring page**:
 The Owner dashboard page that shows how the service is running: response times, error rates, database and inference timings, server resources, open Sentry issues and uptime. It never shows Player content.
