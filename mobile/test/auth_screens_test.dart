@@ -365,7 +365,7 @@ void main() {
     await _acceptPrivacyPolicy(tester, 'register_accept_privacy_policy');
     await tester.tap(find.byKey(const Key('register_submit')));
 
-    await _pumpUntilFound(tester, find.text('Verify your recovery email'));
+    await _pumpUntilFound(tester, find.text('Add a recovery email'));
     expect(_routerOf(tester).routeInformationProvider.value.uri.path,
         onboardingPath);
     expect(find.byKey(const Key('recovery_email')), findsNothing);
@@ -402,7 +402,7 @@ void main() {
         'coach-code-123456');
     await _acceptPrivacyPolicy(tester, 'register_accept_privacy_policy');
     await tester.tap(find.byKey(const Key('register_submit')));
-    await _pumpUntilFound(tester, find.text('Verify your recovery email'));
+    await _pumpUntilFound(tester, find.text('Add a recovery email'));
     expect(fake.lastRegistrationCoachInviteCode, 'coach-code-123456');
     await _pumpUntilFound(tester, find.text('Roster'));
     expect(_routerOf(tester).routeInformationProvider.value.uri.path,
@@ -454,8 +454,8 @@ void main() {
         find.byKey(const Key('register_confirm')), 'correct-horse-1');
     await _acceptPrivacyPolicy(tester, 'register_accept_privacy_policy');
     await tester.tap(find.byKey(const Key('register_submit')));
-    await _pumpUntilFound(tester, find.text('Verify your recovery email'));
-    await tester.tap(find.text('Verify now'));
+    await _pumpUntilFound(tester, find.text('Add a recovery email'));
+    await tester.tap(find.text('Add email'));
     await _pumpUntilFound(tester, find.text('Recovery email'));
 
     await tester.enterText(

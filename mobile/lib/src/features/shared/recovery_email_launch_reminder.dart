@@ -5,14 +5,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/display_language/catalog.dart';
 import '../../core/display_language/controller.dart';
+import '../../core/models.dart';
+import '../../core/recovery_email_reminder_store.dart';
 import '../../providers.dart';
 import '../../router.dart';
 import '../player/auth/auth_controller.dart';
 
+const Duration recoveryEmailReminderCooldown = Duration(days: 7);
+
 final Provider<Set<String>> _remindedAccountsProvider =
     Provider<Set<String>>((ref) => <String>{});
 
-/// Offers the recovery-email reminder once per account during this app run.
+/// Offers the recovery-email reminder at most once every 7 days per account
+/// on this device, falling back to once per app run if local storage fails.
 class RecoveryEmailLaunchReminder extends ConsumerStatefulWidget {
   const RecoveryEmailLaunchReminder({
     super.key,
@@ -39,7 +44,7 @@ class _RecoveryEmailLaunchReminderState
   }
 
   void _scheduleReminder(AuthState auth) {
-    final account = auth.session?.account;
+    final Account? account = auth.session?.account;
     final Set<String> remindedAccounts = ref.read(_remindedAccountsProvider);
     if (account == null ||
         account.recoveryEmailVerified ||
@@ -51,44 +56,102 @@ class _RecoveryEmailLaunchReminderState
 
     _scheduledAccountId = account.accountId;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _showReminderIfEligible(account.accountId, widget.path);
+      unawaited(_showReminderIfEligible(account.accountId, widget.path));
     });
   }
 
-  void _showReminderIfEligible(String accountId, String path) {
-    if (!mounted) {
-      _scheduledAccountId = null;
-      return;
+  Future<void> _showReminderIfEligible(String accountId, String path) async {
+    try {
+      if (!_isEligibleNow(accountId, path)) {
+        return;
+      }
+
+      DateTime? lastShown;
+      try {
+        lastShown = await ref
+            .read(recoveryEmailReminderStoreProvider)
+            .lastShownAt(accountId);
+      } on Object {
+        // Storage failure: fall back to once per app run via the in-memory set.
+      }
+
+      if (!mounted) {
+        return;
+      }
+      final AccountSession? session = ref.read(authControllerProvider).session;
+      final Account? account = session?.account;
+      final router = ref.read(routerProvider);
+      final String currentPath =
+          router.routerDelegate.currentConfiguration.uri.path;
+      final Set<String> remindedAccounts = ref.read(_remindedAccountsProvider);
+      if (session == null ||
+          account == null ||
+          account.accountId != accountId ||
+          account.recoveryEmailVerified ||
+          currentPath != path ||
+          remindedAccounts.contains(accountId)) {
+        return;
+      }
+
+      final DateTime now = ref.read(clockProvider)().toUtc();
+      if (lastShown != null) {
+        final Duration elapsed = now.difference(lastShown.toUtc());
+        if (!elapsed.isNegative && elapsed < recoveryEmailReminderCooldown) {
+          return;
+        }
+      }
+
+      final RecoveryEmailReminderStore store =
+          ref.read(recoveryEmailReminderStoreProvider);
+      remindedAccounts.add(accountId);
+      unawaited(_recordShown(store, accountId, now));
+      unawaited(
+        showDialog<void>(
+          context: context,
+          barrierDismissible: true,
+          builder: (BuildContext dialogContext) => _RecoveryEmailReminderDialog(
+            hasRecoveryEmail: session.hasRecoveryEmail,
+            onLater: () => Navigator.of(dialogContext).pop(),
+            onAction: () {
+              Navigator.of(dialogContext).pop();
+              router.go(recoveryEmailPath);
+            },
+          ),
+        ),
+      );
+    } finally {
+      if (_scheduledAccountId == accountId) {
+        _scheduledAccountId = null;
+      }
     }
-    final account = ref.read(authControllerProvider).session?.account;
+  }
+
+  bool _isEligibleNow(String accountId, String path) {
+    if (!mounted) {
+      return false;
+    }
+    final Account? account = ref.read(authControllerProvider).session?.account;
     final router = ref.read(routerProvider);
     final String currentPath =
         router.routerDelegate.currentConfiguration.uri.path;
     final Set<String> remindedAccounts = ref.read(_remindedAccountsProvider);
-    if (account == null ||
-        account.accountId != accountId ||
-        account.recoveryEmailVerified ||
-        currentPath != path ||
-        remindedAccounts.contains(accountId)) {
-      _scheduledAccountId = null;
-      return;
-    }
+    return account != null &&
+        account.accountId == accountId &&
+        !account.recoveryEmailVerified &&
+        currentPath == path &&
+        !remindedAccounts.contains(accountId);
+  }
 
-    _scheduledAccountId = null;
-    remindedAccounts.add(accountId);
-    unawaited(
-      showDialog<void>(
-        context: context,
-        barrierDismissible: true,
-        builder: (BuildContext dialogContext) => _RecoveryEmailReminderDialog(
-          onLater: () => Navigator.of(dialogContext).pop(),
-          onVerify: () {
-            Navigator.of(dialogContext).pop();
-            router.go(recoveryEmailPath);
-          },
-        ),
-      ),
-    );
+  Future<void> _recordShown(
+    RecoveryEmailReminderStore store,
+    String accountId,
+    DateTime shownAt,
+  ) async {
+    try {
+      await store.markShown(accountId, shownAt);
+    } on Object {
+      // Storage failure: the in-memory set still prevents repeats this run.
+    }
   }
 
   bool _isLandedAppPath(String path) =>
@@ -104,22 +167,35 @@ class _RecoveryEmailLaunchReminderState
 
 class _RecoveryEmailReminderDialog extends ConsumerWidget {
   const _RecoveryEmailReminderDialog({
+    required this.hasRecoveryEmail,
     required this.onLater,
-    required this.onVerify,
+    required this.onAction,
   });
 
+  final bool hasRecoveryEmail;
   final VoidCallback onLater;
-  final VoidCallback onVerify;
+  final VoidCallback onAction;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final MayosCopy copy = MayosCopy(ref.watch(displayLanguageProvider));
     return AlertDialog(
-      title: Text(copy.recoveryEmailReminderTitle),
-      content: Text(copy.recoveryEmailReminderBody),
+      title: Text(
+        hasRecoveryEmail
+            ? copy.recoveryEmailReminderTitle
+            : copy.addRecoveryEmailReminderTitle,
+      ),
+      content: Text(
+        hasRecoveryEmail
+            ? copy.recoveryEmailReminderBody
+            : copy.addRecoveryEmailReminderBody,
+      ),
       actions: <Widget>[
         TextButton(onPressed: onLater, child: Text(copy.later)),
-        FilledButton(onPressed: onVerify, child: Text(copy.verifyNow)),
+        FilledButton(
+          onPressed: onAction,
+          child: Text(hasRecoveryEmail ? copy.verifyNow : copy.addEmail),
+        ),
       ],
     );
   }
