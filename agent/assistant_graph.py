@@ -12,7 +12,6 @@ import time
 import unicodedata
 from collections.abc import Callable, Generator, Sequence
 from dataclasses import dataclass, field
-from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Annotated, Any, Dict, Literal
 
@@ -53,8 +52,11 @@ from agent.clinical_guard import (
     evaluate_clinical_semantic_guard,
     has_deterministic_clinical_signal,
     has_franco_digit_evidence,
+    is_benign_arabic_doctor_message,
+    has_pain_or_ache_mention,
     is_franco_clinical,
     is_franco_clinical_franco_message,
+    reply_mentions_doctor_or_physio,
 )
 from agent.fitness_abbreviations import (
     expand_fitness_abbreviations,
@@ -116,17 +118,42 @@ from agent.reply_actions import (
     yes_no_actions,
 )
 from agent.swap_question import free_target_text, match_swap_answer
+from agent.exercise_match import (
+    ARABIC_EXERCISE_TERM_TRANSLATIONS,
+    SUBSTITUTION_LOOSE_FIT_SCORE,
+    SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD,
+    ProgramExerciseMatch,
+    closest_program_exercise_names,
+    history_exercise_matches,
+    history_library_matches,
+    library_name_matches,
+    library_name_similarity,
+    normalize_arabic_match_text,
+    program_has_exercise_named,
+    requested_exercise_words,
+    resolve_arabic_history_exercise,
+    resolve_arabic_program_exercise,
+    resolve_program_exercise,
+    resolve_program_exercise_by_whole_words,
+    singular_exercise_words,
+    target_has_latin_words,
+    target_is_name_like,
+    target_words_match_library,
+    tied_program_exercises,
+    translate_arabic_exercise_name,
+    unique_library_exercise_id,
+    whole_word_library_hits,
+    whole_word_name_matches,
+    whole_word_program_matches,
+)
 from agent.telemetry_reconciler import (
-    clean_movement_stem,
     extract_ledger_exercise_name,
     reconcile_telemetry_query,
 )
 from database.exercise_library.schema import exercise_library_visible_sql
-from database.exercise_library.lookup import FUZZY_NAME_MATCH_THRESHOLD
 from service.exercise_context import describe_exercise, describe_exercises
 from service.inference_metrics import record_failure, record_first_token
 from database.exercise_library.names import near_miss_exercise_ids
-from database.shared import _normalize_exercise_name
 from service import nutrition as nutrition_service
 from service import off_topic
 from service import programs as programs_service
@@ -201,7 +228,7 @@ INJURY_AREA_CLARIFICATION_AR = (
     "الإصابة في أنهي منطقة: الركبة، الورك، أسفل الظهر، الكتف، الكوع، الرسغ، الكاحل، ولا الرقبة؟"
 )
 PHYSICIAN_FOLLOWUP_EN = "Have you seen a physician about this injury?"
-PHYSICIAN_FOLLOWUP_AR = "هل راجعت طبيبًا بخصوص الإصابة؟"
+PHYSICIAN_FOLLOWUP_AR = "كشفت عند دكتور على الإصابة دي؟"
 ARABIC_ONE_AT_A_TIME_NOTE = "هبدّل التمرين ده الأول، وبعدها قولي تحب أساعدك في إيه كمان؟"
 ARABIC_PREFERRED_NAME_TRIGGERS = ("اسمي", "ناديني", "قولي يا", "قوللي يا")
 _MAX_PREFERRED_NAME_WORDS = 4
@@ -398,9 +425,6 @@ RE_EXPLICIT_SWAP = re.compile(
     r"\b(?:swap|replace|substitute|switch(?:\s+out)?|change)\b\s+(?P<source>.+?)\s+\b(?:for|with|instead of|to)\b\s+(?P<target>.+)",
     re.IGNORECASE,
 )
-_GENERIC_EXERCISE_TARGET_WORDS = frozenset(
-    {"a", "an", "the", "one", "two", "three", "first", "second", "third"}
-)
 ARABIC_SWAP_VERBS = r"(?:أ?بدل|أ?غير|استبدل)"
 # A short confirmation may open a swap request: «تمام بس بدل …», «ماشي، غير …» (#802).
 ARABIC_SWAP_LEAD_IN = r"(?:(?:تمام|ماشي|اوكي|أوكي|طيب|خلاص)\s*[،,]?\s*(?:بس\s+|و\s*)?)?"
@@ -492,36 +516,6 @@ def _explicit_named_swap_parts(
     return None
 
 
-def _unique_catalog_exercise_id(name: str, store: Any) -> str | None:
-    resolver = getattr(store, "find_unique_exercise_id_by_exact_name", None)
-    if not name or not callable(resolver):
-        return None
-    try:
-        exercise_id = resolver(name)
-    except sqlite3.Error:
-        return None
-    return str(exercise_id) if exercise_id else None
-
-
-def _target_words_match_catalog(target_name: str, store: Any) -> bool:
-    searcher = getattr(store, "find_exercises_by_name", None)
-    if not callable(searcher):
-        return False
-    expanded_target = expand_fitness_abbreviations(target_name)
-    target_words = _meaningful_exercise_words(expanded_target)
-    # A single movement word can match many exercises without naming a target.
-    if len(target_words) < 2:
-        return False
-    try:
-        return any(
-            _catalog_candidate_matches_target_words(target_words, candidate)
-            for search_name in dict.fromkeys((target_name, expanded_target))
-            for candidate in searcher(search_name, limit=3)
-        )
-    except sqlite3.Error:
-        return False
-
-
 def _resolved_catalog_target(
     target_name: str, routing_context: _SwapRoutingContext
 ) -> str | None:
@@ -536,35 +530,16 @@ def _resolved_catalog_target(
     """
     target_name, _ = _swap_target_and_day(target_name, routing_context.program)
     store = routing_context.store
-    if _unique_catalog_exercise_id(target_name, store) is not None:
+    if unique_library_exercise_id(target_name, store) is not None:
         return target_name
-    if _target_words_match_catalog(target_name, store):
+    if target_words_match_library(target_name, store):
         return target_name
     words = target_name.split()
     for count in range(len(words) - 1, 1, -1):
         prefix = " ".join(words[:count])
-        if _unique_catalog_exercise_id(prefix, store) is not None:
+        if unique_library_exercise_id(prefix, store) is not None:
             return prefix
     return None
-
-
-def _whole_word_catalog_hits(target_name: str, store: Any) -> list[dict[str, Any]]:
-    """Visible catalog hits whose name or source name contains every requested
-    word as a whole word («Plank» → Side Plank, #808). Alias-only hits
-    ("Shoulder Tap" matched through its "plank shoulder tap" alias) stay out."""
-    searcher = getattr(store, "find_exercises_by_name", None)
-    if not callable(searcher) or not target_name.strip():
-        return []
-    try:
-        hits = searcher(target_name, limit=10)
-    except sqlite3.Error:
-        return []
-    visible_check = getattr(store, "is_exercise_library_exercise_visible", None)
-    return [
-        hit
-        for hit in _whole_word_name_matches(target_name, hits)
-        if not callable(visible_check) or visible_check(str(hit["id"]))
-    ]
 
 
 def _swap_source_is_on_program(
@@ -575,22 +550,9 @@ def _swap_source_is_on_program(
     program = routing_context.program if routing_context else None
     if program is None:
         return False
-    if _whole_word_source_matches(list(program.days), source_name):
+    if whole_word_program_matches(list(program.days), source_name):
         return True
-    return _resolve_arabic_source(program, source_name) is not None
-
-
-def _singular_exercise_words(name: str) -> str:
-    """"crunches" → "crunch", "planks" → "plank": plural words of a swap name (#900)."""
-    def singular(word: str) -> str:
-        lowered = word.casefold()
-        if len(lowered) > 4 and lowered.endswith(("ches", "shes", "sses", "xes")):
-            return word[:-2]
-        if len(lowered) > 3 and lowered.endswith("s") and not lowered.endswith(("ss", "us", "is")):
-            return word[:-1]
-        return word
-
-    return re.sub(r"[A-Za-z]+", lambda match: singular(match.group(0)), name)
+    return resolve_arabic_program_exercise(program, source_name) is not None
 
 
 def _singular_swap_names(
@@ -599,44 +561,25 @@ def _singular_swap_names(
     """Plural swap names fall back to their singular form when only that one
     places the source on the program or finds the target in the library:
     "swap crunches for planks" asked the model instead of «which plank?» (#900)."""
-    singular_source = _singular_exercise_words(source_name)
+    singular_source = singular_exercise_words(source_name)
     if (
         singular_source != source_name
         and not _swap_source_is_on_program(source_name, routing_context)
         and _swap_source_is_on_program(singular_source, routing_context)
     ):
         source_name = singular_source
-    singular_target = _singular_exercise_words(target_name)
+    singular_target = singular_exercise_words(target_name)
     if (
         singular_target != target_name
         and _resolved_catalog_target(target_name, routing_context) is None
-        and not _whole_word_catalog_hits(target_name, routing_context.store)
+        and not whole_word_library_hits(target_name, routing_context.store)
         and (
             _resolved_catalog_target(singular_target, routing_context) is not None
-            or _whole_word_catalog_hits(singular_target, routing_context.store)
+            or whole_word_library_hits(singular_target, routing_context.store)
         )
     ):
         target_name = singular_target
     return source_name, target_name
-
-
-def _catalog_candidate_matches_target_words(
-    target_words: set[str], candidate: dict[str, Any]
-) -> bool:
-    candidate_words = set().union(*(
-        _meaningful_exercise_words(candidate.get(field) or "")
-        for field in ("name", "source_name")
-    ))
-    matched_words = target_words & candidate_words
-    return len(matched_words) >= 2 and len(matched_words) / len(target_words) >= 0.6
-
-
-def _meaningful_exercise_words(name: str) -> set[str]:
-    return {
-        word
-        for word in re.findall(r"[a-z0-9]+", name.casefold())
-        if len(word) > 2 and word not in _GENERIC_EXERCISE_TARGET_WORDS
-    }
 
 
 def _is_validated_catalog_swap(
@@ -645,8 +588,8 @@ def _is_validated_catalog_swap(
     parts = _explicit_named_swap_parts(query, routing_context)
     if parts is None:
         return False
-    source_id = _unique_catalog_exercise_id(parts[0], routing_context.store)
-    target_id = _unique_catalog_exercise_id(parts[1], routing_context.store)
+    source_id = unique_library_exercise_id(parts[0], routing_context.store)
+    target_id = unique_library_exercise_id(parts[1], routing_context.store)
     return source_id is not None and target_id is not None and source_id != target_id
 
 
@@ -940,9 +883,6 @@ class SubstitutionResolution(BaseModel):
     target_exercise: str | None = None
 
 
-SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD = 0.70
-
-
 class AssistantState(TypedDict):
     messages: Annotated[Sequence[BaseMessage], add_messages]
     trainee_id: str
@@ -966,38 +906,6 @@ class AssistantState(TypedDict):
     nutrition_updated: NotRequired[bool]
     photo_proposals: NotRequired[list[dict[str, Any]]]
     reply_actions: NotRequired[list[dict[str, Any]]]
-
-
-def _match_substitution_source(days: list[Any], source_name: str) -> tuple[Any, Any, float]:
-    matched_ex, target_day, best_similarity = None, None, 0.0
-    source_stem = clean_movement_stem(source_name.lower())
-    for day in days:
-        for exercise in day.exercises:
-            similarity = _substitution_source_similarity(source_name, source_stem, exercise)
-            if similarity == 1.0:
-                return exercise, day, similarity
-            if similarity > best_similarity:
-                matched_ex, target_day, best_similarity = exercise, day, similarity
-    return matched_ex, target_day, best_similarity
-
-
-def _substitution_source_similarity(source_name: str, source_stem: str, exercise: Any) -> float:
-    exercise_name = exercise.exercise_name.lower()
-    exercise_stem = clean_movement_stem(exercise_name)
-    if source_stem and exercise_stem and (
-        source_stem == exercise_stem
-        or len(source_stem) >= 4
-        and len(exercise_stem) >= 4
-        and (
-            re.search(r"\b" + re.escape(source_stem) + r"\b", exercise_stem)
-            or re.search(r"\b" + re.escape(exercise_stem) + r"\b", source_stem)
-        )
-    ):
-        return 1.0
-    return max(
-        SequenceMatcher(None, source_name.lower(), exercise_name).ratio(),
-        SequenceMatcher(None, source_stem, exercise_stem).ratio(),
-    )
 
 
 def _normalize_preferred_name_match_text(text: str) -> tuple[str, list[int]]:
@@ -1514,6 +1422,11 @@ def _without_program_exercise_names(candidate: str, routing_context: _SwapRoutin
     program = getattr(routing_context, "program", None)
     if program is None or has_deterministic_clinical_signal(candidate):
         return candidate
+    try:
+        if ARABIC_SCRIPT_RE.search(candidate) and is_benign_arabic_doctor_message(candidate):
+            return candidate
+    except Exception:
+        return candidate
     names = {
         str(exercise.exercise_name).strip()
         for day in getattr(program, "days", None) or []
@@ -1632,7 +1545,10 @@ def _classify_single_clause(
     if _is_weekly_program_volume_question(c):
         return {"intent": "coaching_qa", "intent_metadata": {}, "query": c}
 
-    if _whole_session_query(c) or RE_EXERCISE_PERFORMANCE_QUERY.search(c) or RE_HISTORY_INDICATOR.search(c):
+    if (
+        not _is_today_training_adjustment_question(c)
+        and (_whole_session_query(c) or RE_EXERCISE_PERFORMANCE_QUERY.search(c) or RE_HISTORY_INDICATOR.search(c))
+    ):
         return {"intent": "exercise_history", "intent_metadata": {"raw_query": c}, "query": c}
 
     telemetry_resp = reconcile_telemetry_query(c, telemetry)
@@ -1687,7 +1603,7 @@ def _classify_single_clause(
                 if (
                     resolved_target is None
                     and _swap_source_is_on_program(src, routing_context)
-                    and _whole_word_catalog_hits(tgt, routing_context.store)
+                    and whole_word_library_hits(tgt, routing_context.store)
                 ):
                     # #808: a one-word target ("Plank") names no exact catalog
                     # row, but whole-word hits exist (Side Plank, ...). The node
@@ -1729,11 +1645,11 @@ def _classify_single_clause(
             # the program and the target must name a library exercise, so plain
             # sentences ("turn to failure") keep their advice route.
             resolved_target = _resolved_catalog_target(v_tgt, routing_context)
-            if resolved_target is None and _whole_word_catalog_hits(v_tgt, routing_context.store):
+            if resolved_target is None and whole_word_library_hits(v_tgt, routing_context.store):
                 resolved_target = v_tgt
             if resolved_target is not None:
                 authorization = f"swap {v_src} for {resolved_target}"
-                if _unique_catalog_exercise_id(v_tgt, routing_context.store) is not None:
+                if unique_library_exercise_id(v_tgt, routing_context.store) is not None:
                     # One exact library row: the swap runs like any explicit one.
                     return {
                         "intent": "exercise_substitution",
@@ -1748,7 +1664,7 @@ def _classify_single_clause(
                     }
                 # A family name ("pull ups") picks no row on its own: the node
                 # offers the change and nothing applies before yes (#933).
-                resolved_source = _resolve_arabic_source(routing_context.program, v_src)
+                resolved_source = resolve_arabic_program_exercise(routing_context.program, v_src)
                 source_name = (
                     resolved_source[1].exercise_name if resolved_source is not None else v_src
                 )
@@ -2223,196 +2139,6 @@ def _arabic_program_mutation_route(frequency: int, split_type: str) -> dict[str,
     }
 
 
-def _arabic_source_candidates(
-    program: Any, source_name: str, requested_day: str | None
-) -> list[tuple[Any, Any, float]]:
-    source_stem = clean_movement_stem(source_name.lower())
-    return [
-        (day, exercise, _substitution_source_similarity(source_name, source_stem, exercise))
-        for day in program.days
-        if requested_day is None or day.day_name == requested_day
-        for exercise in day.exercises
-    ]
-
-
-def _resolve_arabic_source(
-    program: Any, requested_name: str, requested_day: str | None = None
-) -> tuple[Any, Any] | None:
-    source_name = expand_fitness_abbreviations(requested_name.strip())
-    candidates = _arabic_source_candidates(program, source_name, requested_day)
-    if not candidates:
-        return None
-    best_similarity = max(similarity for _, _, similarity in candidates)
-    best_matches = [(day, exercise) for day, exercise, score in candidates if score == best_similarity]
-    best_ids = {str(exercise.exercise_id) for _, exercise in best_matches}
-    # The same exercise on several days is one source, not an ambiguity; like the
-    # English resolver, the first day in program order holds the swap.
-    if best_similarity < SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD or len(best_ids) != 1:
-        return None
-    return best_matches[0]
-
-
-def _tied_program_sources(program: Any, source_name: str) -> tuple[float, list[Any]]:
-    """Top source similarity and the distinct exercises sharing it (#808)."""
-    source_stem = clean_movement_stem(source_name.lower())
-    scored: dict[str, tuple[float, Any]] = {}
-    for day in program.days:
-        for exercise in day.exercises:
-            similarity = _substitution_source_similarity(
-                source_name, source_stem, exercise
-            )
-            scored.setdefault(str(exercise.exercise_id), (similarity, exercise))
-    if not scored:
-        return 0.0, []
-    best_similarity = max(similarity for similarity, _ in scored.values())
-    tied = [
-        exercise
-        for similarity, exercise in scored.values()
-        if similarity == best_similarity
-    ]
-    return best_similarity, tied
-
-
-# --- Partial-name source resolution (#808) ----------------------------------
-# When the similarity rule finds no source, a named exercise can still be
-# placed by whole words: «ال crunch» names Kneeling Crunch. Shared by the
-# Arabic resolver and the English substitution node.
-
-_SOURCE_ARTICLE_WORDS = frozenset({"a", "an", "the", "ال"})
-
-
-def _requested_source_words(requested_name: str) -> list[str]:
-    """Requested words: lowercased, bare articles dropped and a attached Arabic
-    article «ال» stripped, so «ال crunch» and "the crunch" mean "crunch"."""
-    words: list[str] = []
-    for word in re.findall(r"\w+", requested_name.lower(), re.UNICODE):
-        if word in _SOURCE_ARTICLE_WORDS:
-            continue
-        if word.startswith("ال") and len(word) > 2:
-            word = word[2:]
-        if word and word not in words:
-            words.append(word)
-    return words
-
-
-def _name_contains_whole_words(name: str, words: Sequence[str]) -> bool:
-    lowered = name.lower()
-    return all(
-        re.search(rf"(?<!\w){re.escape(word)}(?!\w)", lowered) for word in words
-    )
-
-
-def _whole_word_source_matches(
-    days: Sequence[Any], requested_name: str
-) -> list[tuple[Any, Any]]:
-    """Program (day, exercise) pairs whose name contains every requested word
-    as a whole word."""
-    words = _requested_source_words(requested_name)
-    if not words:
-        return []
-    return [
-        (day, exercise)
-        for day in days
-        for exercise in day.exercises
-        if _name_contains_whole_words(exercise.exercise_name, words)
-    ]
-
-
-def _distinct_program_exercises(matches: list[tuple[Any, Any]]) -> list[Any]:
-    distinct: list[Any] = []
-    for _, exercise in matches:
-        if all(
-            str(exercise.exercise_id) != str(known.exercise_id)
-            for known in distinct
-        ):
-            distinct.append(exercise)
-    return distinct
-
-
-@dataclass(frozen=True)
-class _WholeWordSource:
-    """Outcome of the #808 whole-word rule for an unresolved swap source."""
-
-    source: tuple[Any, Any] | None = None
-    candidates: tuple[dict[str, Any], ...] = ()
-
-
-def _resolve_source_by_whole_words(
-    days: Sequence[Any], requested_name: str
-) -> _WholeWordSource:
-    """One program exercise containing every requested word is the source; two
-    or three distinct matches ask with the list; more or none keep the generic
-    reply (#808)."""
-    matches = _whole_word_source_matches(days, requested_name)
-    distinct = _distinct_program_exercises(matches)
-    if len(distinct) == 1:
-        day = next(
-            day
-            for day, exercise in matches
-            if str(exercise.exercise_id) == str(distinct[0].exercise_id)
-        )
-        return _WholeWordSource(source=(day, distinct[0]))
-    if 2 <= len(distinct) <= 3:
-        return _WholeWordSource(candidates=tuple(
-            {"id": str(exercise.exercise_id), "name": exercise.exercise_name}
-            for exercise in distinct
-        ))
-    return _WholeWordSource()
-
-
-def _closest_program_exercise_names(
-    program: Any, source_name: str, limit: int = 3, preferred: Sequence[Any] = ()
-) -> list[str]:
-    """Up to `limit` program exercise names ranked by the source similarity,
-    with the `preferred` (top-score tied) exercises first, distinct by id."""
-    source_stem = clean_movement_stem(source_name.lower())
-    ranked: dict[str, tuple[float, str]] = {}
-    for day in program.days:
-        for exercise in day.exercises:
-            similarity = _substitution_source_similarity(
-                source_name, source_stem, exercise
-            )
-            ranked.setdefault(
-                str(exercise.exercise_id), (similarity, exercise.exercise_name)
-            )
-    names: list[str] = []
-    for exercise in preferred:
-        entry = ranked.pop(str(exercise.exercise_id), None)
-        if entry is not None:
-            names.append(entry[1])
-    names.extend(
-        name
-        for _, name in sorted(ranked.values(), key=lambda item: item[0], reverse=True)
-    )
-    return names[:limit]
-
-
-def _program_has_exercise_named(program: Any, source_name: str) -> bool:
-    """True when a program exercise's name equals the requested source (#808)."""
-    requested = source_name.strip().casefold()
-    return any(
-        exercise.exercise_name.strip().casefold() == requested
-        for day in program.days
-        for exercise in day.exercises
-    )
-
-
-def _arabic_target_name_similarity(name: str, match: dict[str, Any]) -> float:
-    normalized_name = _normalize_exercise_name(name)
-    return max(
-        (
-            SequenceMatcher(
-                None,
-                normalized_name,
-                _normalize_exercise_name(str(candidate_name)),
-            ).ratio()
-            for candidate_name in (match.get("name"), match.get("source_name"))
-            if candidate_name
-        ),
-        default=0.0,
-    )
-
-
 @dataclass(frozen=True)
 class _ArabicTargetResolution:
     target: tuple[str, dict[str, Any]] | None = None
@@ -2427,27 +2153,6 @@ class _ArabicSwapTargetContext:
     source: Any
     source_day: Any
     program: Any
-
-
-def _arabic_target_name_matches(
-    store: Any, name: str
-) -> tuple[list[dict[str, Any]], frozenset[str], frozenset[str]]:
-    near_miss_ids = near_miss_exercise_ids(name)
-    matches, exact_matches = store._find_exercises_by_name_with_exact_matches(
-        name, limit=3
-    )
-    exact_ids = frozenset(str(match["id"]) for match in exact_matches)
-    candidates = {str(match["id"]): match for match in (*exact_matches, *matches)}
-    # A single fuzzy hit must be close to the request before an Arabic swap can write.
-    matches = [
-        match for exercise_id, match in candidates.items()
-        if exercise_id not in near_miss_ids
-        and (
-            exercise_id in exact_ids
-            or _arabic_target_name_similarity(name, match) >= FUZZY_NAME_MATCH_THRESHOLD
-        )
-    ]
-    return matches, near_miss_ids, exact_ids
 
 
 def _compatible_arabic_targets(
@@ -2494,32 +2199,13 @@ def _prefer_or_clarify_exact_arabic_targets(
     return in_program or exact_matches, True
 
 
-def _whole_word_name_matches(
-    name: str, matches: Sequence[dict[str, Any]]
-) -> list[dict[str, Any]]:
-    """Catalog matches whose name or source name contains every requested word
-    as a whole word. Empty when none does, so alias-only requests ("db bench")
-    keep every match while an alias-only plank ("Shoulder Tap") drops out."""
-    words = _requested_source_words(name)
-    if not words:
-        return []
-    return [
-        match
-        for match in matches
-        if any(
-            _name_contains_whole_words(match.get(field) or "", words)
-            for field in ("name", "source_name")
-        )
-    ]
-
-
 def _arabic_target_whole_word_matches(
     context: _ArabicSwapTargetContext, source_entry: dict[str, Any], name: str
 ) -> list[dict[str, Any]]:
     """Catalog hits whose name or source name contains every requested target
     word as a whole word («Plank» → Side Plank, #808)."""
     source_id = str(context.source.exercise_id)
-    word_hits = _whole_word_name_matches(
+    word_hits = whole_word_name_matches(
         name, context.store.find_exercises_by_name(name, limit=10)
     )
     visible = [
@@ -2545,7 +2231,7 @@ def _resolve_arabic_target_by_whole_words(
             return _two_sided_target_resolution(context, source_entry, name)
         compatible = two_sided
     compatible.sort(
-        key=lambda match: _arabic_target_name_similarity(name, match), reverse=True
+        key=lambda match: library_name_similarity(name, match), reverse=True
     )
     if len(compatible) == 1:
         target_id = str(compatible[0]["id"])
@@ -2560,14 +2246,6 @@ def _resolve_arabic_target_by_whole_words(
             clarification_candidates=tuple(compatible[:3])
         )
     return _ArabicTargetResolution(not_found=True)
-
-
-def _target_has_latin_words(name: str) -> bool:
-    """True when the requested target contains a Latin word. Library names and
-    source names are English, so an Arabic-script target can only match through
-    an Arabic alias, which the equivalent-name tier already resolves; the
-    whole-word fallback and the missing-target reply stay Latin-only (#808)."""
-    return bool(re.search(r"[a-zA-Z]", name))
 
 
 #: One-sided variants. A swap never installs one unless the Player named it:
@@ -2586,7 +2264,7 @@ def _two_sided_target_resolution(
     hits, so the Player picks; never install a variant they did not ask for."""
     core_words = re.sub(r"\([^)]*\)", " ", name).split()[-2:]
     hits = [
-        hit for hit in _whole_word_catalog_hits(" ".join(core_words), context.store)
+        hit for hit in whole_word_library_hits(" ".join(core_words), context.store)
         if not RE_ONE_SIDED.search(str(hit.get("name") or ""))
         and str(hit["id"]) != str(context.source.exercise_id)
     ]
@@ -2604,13 +2282,13 @@ def _two_sided_target_resolution(
 def _resolve_arabic_target_name(
     context: _ArabicSwapTargetContext, source_entry: dict[str, Any], name: str
 ) -> _ArabicTargetResolution | None:
-    matches, near_miss_ids, exact_ids = _arabic_target_name_matches(
+    matches, near_miss_ids, exact_ids = library_name_matches(
         context.store, name
     )
     if not matches:
         if near_miss_ids:
             return _ArabicTargetResolution()
-        if not _target_has_latin_words(name):
+        if not target_has_latin_words(name):
             return None
         # Every catalog hit was below the fuzzy threshold (or none existed);
         # whole words are the last deterministic chance before "not found".
@@ -2695,9 +2373,9 @@ def _arabic_source_clarification(
     program: Any, source_name: str
 ) -> _SwapSourceResolution:
     """#808 replies for a named source the similarity rule cannot place."""
-    if not _requested_source_words(source_name):
+    if not requested_exercise_words(source_name):
         return _SwapSourceResolution()
-    partial = _resolve_source_by_whole_words(list(program.days), source_name)
+    partial = resolve_program_exercise_by_whole_words(list(program.days), source_name)
     if partial.source is not None:
         return _SwapSourceResolution(source=partial.source)
     if partial.candidates:
@@ -2707,7 +2385,7 @@ def _arabic_source_clarification(
     return _SwapSourceResolution(clarification={
         "clarification_kind": "source_not_in_program",
         "requested_source": source_name.strip(),
-        "closest_exercises": _closest_program_exercise_names(
+        "closest_exercises": closest_program_exercise_names(
             program, source_name, limit=3
         ),
     })
@@ -2725,10 +2403,10 @@ def _arabic_swap_source(
     if ARABIC_SCRIPT_RE.search(source_name):
         # «الانكلاين» names the movement in Arabic; the source resolver matches
         # English names, so the gym-term translation runs first (#900).
-        translated = _translate_arabic_exercise_name(source_name)
+        translated = translate_arabic_exercise_name(source_name)
         if translated:
             source_name = translated
-    match = _resolve_arabic_source(
+    match = resolve_arabic_program_exercise(
         program, source_name, requested_day=day.day_name if day else None
     )
     if match is not None:
@@ -2736,10 +2414,10 @@ def _arabic_swap_source(
     if day is not None:
         # Same rule as English (#762, owner decision): when the named day lacks
         # the exercise, swap it on the day where it is; the reply names that day.
-        match = _resolve_arabic_source(program, source_name)
+        match = resolve_arabic_program_exercise(program, source_name)
         if match is not None:
             return _SwapSourceResolution(source=match)
-    best_similarity, tied = _tied_program_sources(program, source_name)
+    best_similarity, tied = tied_program_exercises(program, source_name)
     if best_similarity < SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD:
         return _arabic_source_clarification(program, source_name)
     if len(tied) == 1:
@@ -2749,19 +2427,19 @@ def _arabic_swap_source(
         return _SwapSourceResolution()
     # The staging Bench Press case: several press exercises tie for "Bench
     # Press" at the top score, so the similarity rule cannot pick one (#808).
-    partial = _resolve_source_by_whole_words(list(program.days), source_name)
+    partial = resolve_program_exercise_by_whole_words(list(program.days), source_name)
     if partial.source is not None:
         return _SwapSourceResolution(source=partial.source)
     if partial.candidates:
         return _SwapSourceResolution(
             clarification={"clarification_candidates": list(partial.candidates)}
         )
-    if len(tied) > 3 or _program_has_exercise_named(program, source_name):
+    if len(tied) > 3 or program_has_exercise_named(program, source_name):
         return _SwapSourceResolution()
     return _SwapSourceResolution(clarification={
         "clarification_kind": "source_not_in_program",
         "requested_source": source_name.strip(),
-        "closest_exercises": _closest_program_exercise_names(
+        "closest_exercises": closest_program_exercise_names(
             program, source_name, limit=3, preferred=tied
         ),
     })
@@ -2870,49 +2548,6 @@ def _validated_arabic_swap(
     )
 
 
-def _arabic_history_program_match(program: Any, requested_name: str) -> tuple[str, str] | None:
-    if program:
-        requested = expand_fitness_abbreviations(requested_name.strip())
-        source_stem = clean_movement_stem(requested.lower())
-        candidates = [
-            (exercise, _substitution_source_similarity(requested, source_stem, exercise))
-            for day in program.days
-            for exercise in day.exercises
-        ]
-        if candidates:
-            best_score = max(score for _, score in candidates)
-            best = [exercise for exercise, score in candidates if score == best_score]
-            best_ids = {str(exercise.exercise_id) for exercise in best}
-            if best_score >= SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD and len(best_ids) == 1:
-                exercise = best[0]
-                return str(exercise.exercise_id), exercise.exercise_name
-    return None
-
-
-def _arabic_history_library_match(store: Any, requested_name: str) -> tuple[str, str] | None:
-    if store is None:
-        return None
-    requested = expand_fitness_abbreviations(requested_name.strip())
-    matches, _near_miss_ids, _exact_ids = _arabic_target_name_matches(store, requested)
-    by_id = {
-        str(entry["id"]): entry
-        for entry in matches
-        if store.is_exercise_library_exercise_visible(str(entry["id"]))
-    }
-    if len(by_id) != 1:
-        return None
-    exercise_id, entry = next(iter(by_id.items()))
-    return exercise_id, str(entry["name"])
-
-
-def _resolve_arabic_history_exercise(
-    program: Any, store: Any, requested_name: str
-) -> tuple[str, str] | None:
-    return _arabic_history_program_match(program, requested_name) or (
-        _arabic_history_library_match(store, requested_name)
-    )
-
-
 def _classify_arabic_program_change(
     query: str, classification: ArabicIntentClassification, ledger: Any
 ) -> dict[str, Any]:
@@ -2962,7 +2597,7 @@ def _classify_arabic_history(
         }
     if not classification.history_exercise or store is None:
         return _history_model_route()
-    resolved = _resolve_arabic_history_exercise(program, store, classification.history_exercise)
+    resolved = resolve_arabic_history_exercise(program, store, classification.history_exercise)
     if resolved is None:
         return _history_model_route()
     return _arabic_history_route(*resolved)
@@ -2975,40 +2610,6 @@ def _classify_arabic_history(
 # collapsed («ازااااي»→ازاي). Nouns take the optional prefixes و/ف/ب/ال/لل and
 # attached pronouns ي/ك/نا/هم via the shared clinical-guard affix style.
 
-ARABIC_EXERCISE_TERM_TRANSLATIONS = {
-    "بنش": "bench press",
-    "بنش برس": "bench press",
-    "ضغط صدر": "bench press",
-    "ضغط بنش": "bench press",
-    "ضغط مائل": "incline bench press",
-    "سكوات": "squat",
-    "قرفصاء": "squat",
-    "ديدليفت": "deadlift",
-    "ديد ليف": "deadlift",
-    "رفعه ميت": "deadlift",
-    "عقله": "pull up",
-    "سحب": "row",
-    "ليج برس": "leg press",
-    "ضغط رجل": "leg press",
-    "رفرفة": "fly",
-    "دامبل": "dumbbell",
-    "دامبيل": "dumbbell",
-    "بار": "barbell",
-    "لانجز": "lunge",
-    "ديبس": "dip",
-    "كرنش": "crunch",
-    "هاك": "hack",
-    "كيرل": "curl",
-    "ليج": "leg",
-    "انكلاين": "incline",
-    "انكلين": "incline",
-    "رومانيان": "romanian",
-    "بول داون": "pulldown",
-    # Seated-row / lat-pulldown spellings Players write in Arabic (#900).
-    "سيتد": "seated",
-    "رو": "row",
-    "لات": "lat",
-}
 _ARABIC_HISTORY_LETTERS = "\u0621-\u064a"
 # Same noun affixes the clinical guard matches: optional و/ف/ب/ال/لل prefixes
 # and attached pronoun suffixes (ي/ك/نا/هم...), with the ة/ه→ت possessive
@@ -3201,6 +2802,7 @@ RE_ARABIC_HISTORY_SESSION_NOUN_TEXT = re.compile(
 _ARABIC_HISTORY_TAIL_WORDS = frozenset({
     "كام", "كم", "ايه", "ايش", "بول",
     "تكرار", "تكرارات", "سيت", "سيتات", "مجموعه", "مجموعات", "عدات", "عده",
+    "set", "sets", "rep", "reps", "kg", "lb", "lbs", "weight", "weights",
     "كيلو", "كيلوجرام", "وزن", "بوزن", "مره", "اخر", "اخير", "اخيره",
     "الفايت", "فايت", "اللي", "في", "على", "مع",
     "عملت", "سجلت", "رفعت", "حملت", "نزلت", "عدت", "اخدت", "لعبت", "العبت", "شلت",
@@ -3211,28 +2813,42 @@ _ARABIC_HISTORY_TAIL_WORDS = frozenset({
     # بتاعتي») name the Player, not an exercise (#780).
     "لي", "ليا", "بتاعي", "بتاعتي", "ي", "يا",
 })
+_ARABIC_HISTORY_LEAD_WORDS = frozenset({
+    "كام", "كم", "ايه", "ايش",
+    "تكرار", "تكرارات", "سيت", "سيتات", "مجموعه", "مجموعات", "عدات", "عده",
+    "set", "sets", "rep", "reps", "kg", "lb", "lbs", "weight", "weights",
+    "كيلو", "كيلوجرام", "وزن", "بوزن",
+    "في", "على", "ع", "مع", "من", "عن", "فيها", "فيه",
+    "in", "on", "of", "for",
+})
 
 
-def _normalized_arabic_history_text(query: str) -> str:
-    """Fold hamza forms (incl. ٱ), ة/ه, ى/ي, diacritics, tatweel and NFKC forms;
-    collapse elongated ا/ي runs («ازااااي»→ازاي)."""
-    text = unicodedata.normalize("NFKC", query.casefold())
-    text = normalize_arabic_text(text).translate(str.maketrans({"ٱ": "ا"}))
-    text = re.sub(r"([اي])\1+", r"\1", text)
-    return " ".join(text.split())
+def _arabic_history_lead_word(word: str) -> bool:
+    cleaned = word.strip(" ،,.!?؟؛:«»\"'-").casefold()
+    if not cleaned:
+        return True
+    candidates = [cleaned]
+    if cleaned.startswith("ال") and len(cleaned) > 3:
+        candidates.append(cleaned[2:])
+    return any(candidate in _ARABIC_HISTORY_LEAD_WORDS for candidate in candidates)
 
 
 def _arabic_history_tail_word(word: str) -> bool:
-    candidates = [word]
-    if word.startswith("و") and len(word) > 2:
-        candidates.append(word[1:])
-    if word.startswith("ال") and len(word) > 3:
-        candidates.append(word[2:])
+    cleaned = word.strip(" ،,.!?؟؛:«»\"'-").casefold()
+    if not cleaned:
+        return True
+    candidates = [cleaned]
+    if cleaned.startswith("و") and len(cleaned) > 2:
+        candidates.append(cleaned[1:])
+    if cleaned.startswith("ال") and len(cleaned) > 3:
+        candidates.append(cleaned[2:])
     return any(candidate in _ARABIC_HISTORY_TAIL_WORDS for candidate in candidates)
 
 
 def _clean_arabic_history_exercise(raw: str) -> str | None:
     words = raw.split()
+    while words and _arabic_history_lead_word(words[0]):
+        words.pop(0)
     while words and _arabic_history_tail_word(words[-1]):
         words.pop()
     name = " ".join(words).strip(" ،,.!?؟؛:«»\"'-")
@@ -3252,47 +2868,6 @@ def _arabic_history_exercise_name(normalized: str) -> str | None:
         if name:
             return name
     return None
-
-
-def _substitute_arabic_exercise_terms(text: str) -> str:
-    for arabic, english in sorted(
-        ARABIC_EXERCISE_TERM_TRANSLATIONS.items(),
-        key=lambda entry: len(entry[0].split()),
-        reverse=True,
-    ):
-        text = re.sub(
-            rf"(?<![\u0600-\u06ff]){re.escape(arabic)}(?![\u0600-\u06ff])",
-            f" {english} ", text,
-        )
-    return re.sub(r"\s+", " ", text).strip()
-
-
-def _translate_arabic_exercise_name(name: str) -> str:
-    """Map Arabic gym terms onto the English names the exercise resolver expects."""
-    text = _normalized_arabic_history_text(name)
-    # Attached article/particle prefixes: «البنش», «بالبار», «للبنش».
-    text = re.sub(r"(?<![\u0600-\u06ff])(?:وال|بال|لل|ال)(?=[\u0600-\u06ff])", " ", text)
-    text = _substitute_arabic_exercise_terms(text)
-    words = []
-    for word in text.split():
-        if word in ARABIC_EXERCISE_TERM_TRANSLATIONS:
-            words.append(ARABIC_EXERCISE_TERM_TRANSLATIONS[word])
-            continue
-        # An attached prefix the word-initial strip missed — e.g. the capture
-        # «لقرفصاء» keeps the ل of «للقرفصاء» — strips only when the remainder
-        # is a known gym term, so «ليج برس» survives.
-        replacement = next(
-            (
-                ARABIC_EXERCISE_TERM_TRANSLATIONS[word[len(prefix) :]]
-                for prefix in ("وال", "بال", "لل", "ال", "ل", "ب", "و", "ف")
-                if word.startswith(prefix)
-                and len(word) > len(prefix) + 1
-                and word[len(prefix) :] in ARABIC_EXERCISE_TERM_TRANSLATIONS
-            ),
-            None,
-        )
-        words.append(replacement or word)
-    return " ".join(words).strip()
 
 
 def _arabic_history_groups(normalized: str) -> dict[str, bool]:
@@ -3366,7 +2941,7 @@ RE_ARABIC_NAME_QUESTION_WORD = re.compile(r"(?<![\u0600-\u06ff])(?:ايه|ايش
 
 
 def _is_arabic_name_question(query: str) -> bool:
-    normalized = _normalized_arabic_history_text(query)
+    normalized = normalize_arabic_match_text(query)
     if not RE_ARABIC_NAME_QUESTION.search(normalized):
         return False
     bare = re.sub(r"[؟?!.،\s]+", " ", normalized).strip()
@@ -3378,7 +2953,7 @@ RE_ARABIC_COUNT_WORD = re.compile(r"(?<![\u0600-\u06ff])(?:كام|كم)(?![\u060
 
 
 def _is_present_sets_count_question(query: str) -> bool:
-    normalized = _normalized_arabic_history_text(query)
+    normalized = normalize_arabic_match_text(query)
     if RE_PAST_PERFORMANCE_MARKER.search(normalized) or _arabic_history_groups(normalized)["last"]:
         return False
     return bool(RE_ARABIC_COUNT_WORD.search(normalized) and RE_WEEKLY_SETS_WORD.search(normalized))
@@ -3386,7 +2961,7 @@ def _is_present_sets_count_question(query: str) -> bool:
 
 def _is_weekly_program_volume_question(query: str) -> bool:
     """A question about the program's weekly sets or volume, not past sessions (#808)."""
-    normalized = _normalized_arabic_history_text(query)
+    normalized = normalize_arabic_match_text(query)
     if RE_PAST_PERFORMANCE_MARKER.search(normalized):
         return False
     program_or_week = (
@@ -3402,8 +2977,51 @@ RE_ARABIC_HISTORY_BACK_REFERENCE = re.compile(r"(?<![\u0600-\u06ff])(?:فيها|
 
 def _is_history_back_reference(query: str) -> bool:
     """«...فيها» with no workout noun: it points at an exercise named earlier in the chat."""
-    normalized = _normalized_arabic_history_text(query)
+    normalized = normalize_arabic_match_text(query)
     return bool(RE_ARABIC_HISTORY_BACK_REFERENCE.search(normalized)) and not RE_ARABIC_HISTORY_WORKOUT.search(normalized)
+
+
+_ARABIC_TODAY_WORDS = r"(?:النهارده|انهارده|النهرده|نهارده|اليوم|دلوقتي|دلوقت)"
+_ARABIC_EASE_VERBS = (
+    r"(?:[وفبسه]?(?:اخفف|خفف|نخفف|تخفف|اقلل|قلل|نقلل|تقلل|اهدي|هدي|نهدي|اخف)(?:ه|ها|هم)?)"
+)
+_ARABIC_NOW_TRAIN_VERBS = r"(?:اعمل|نعمل|اتصرف|العب|نلعب|اتمرن|نتمرن|ادرب|اتدرب|اكمل)"
+_ARABIC_NOW_QUESTION_WORDS = r"(?:ايه|ايش|ازاي|ايزاي|كيف|شلون)"
+RE_ARABIC_TODAY_TRAINING_ADJUSTMENT = re.compile(
+    rf"(?<![{_ARABIC_HISTORY_LETTERS}]){_ARABIC_EASE_VERBS}(?![{_ARABIC_HISTORY_LETTERS}])"
+    rf"|(?<![{_ARABIC_HISTORY_LETTERS}]){_ARABIC_NOW_TRAIN_VERBS}\s+(?:{_ARABIC_TODAY_WORDS}\s+)?{_ARABIC_NOW_QUESTION_WORDS}(?![{_ARABIC_HISTORY_LETTERS}])"
+    rf"|(?<![{_ARABIC_HISTORY_LETTERS}]){_ARABIC_NOW_QUESTION_WORDS}\s+(?:(?:اللي|الي)\s+)?{_ARABIC_NOW_TRAIN_VERBS}(?:ه|ها)?(?![{_ARABIC_HISTORY_LETTERS}])"
+    rf"|(?<![{_ARABIC_HISTORY_LETTERS}]){_ARABIC_TODAY_WORDS}\s+{_ARABIC_NOW_TRAIN_VERBS}(?![{_ARABIC_HISTORY_LETTERS}])"
+    rf"|(?<![{_ARABIC_HISTORY_LETTERS}]){_ARABIC_NOW_TRAIN_VERBS}\s+(?:(?:على|ع)\s+)?(?:خفيف|الهادي|عالهادي|بهدوء|براحتي)(?![{_ARABIC_HISTORY_LETTERS}])"
+)
+_RE_ENGLISH_PAST_HISTORY_ASK = re.compile(
+    r"\b(?:how\s+did\s+(?:my|i)|what\s+did\s+i|did\s+i|history|logged|"
+    r"compare|comparison|progress\s+on|summary\s+of)\b",
+    re.IGNORECASE,
+)
+RE_ENGLISH_TODAY_TRAINING_ADJUSTMENT = re.compile(
+    r"\b(?:lighten|ease(?:\s+(?:up|off|back))?|go\s+easier|scale\s+back|"
+    r"dial\s+back|tone\s+down|cut\s+back|take\s+it\s+easy|back\s+off|pull\s+back)\b"
+    r"|\b(?:what\s+(?:do|should|can)\s+i\s+do|how\s+(?:do|should|can)\s+i\s+"
+    r"(?:train|lift|work\s*out|play|adjust|modify|adapt|reduce))\s+"
+    r"(?:today|now|tonight|this\s+(?:session|workout)|today'?s\s+(?:session|workout))\b"
+    r"|\bhow\s+(?:do|should|can)\s+i\s+(?:reduce|adjust|modify|adapt)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_today_training_adjustment_question(query: str) -> bool:
+    """A question asking what to do NOW / how to lighten today's workout is
+    coaching_qa even when it names a past workout (#958)."""
+    if not query or not query.strip():
+        return False
+    if ARABIC_SCRIPT_RE.search(query):
+        normalized = normalize_arabic_match_text(query)
+        if RE_ARABIC_TODAY_TRAINING_ADJUSTMENT.search(normalized):
+            return True
+    if not _RE_ENGLISH_PAST_HISTORY_ASK.search(query) and RE_ENGLISH_TODAY_TRAINING_ADJUSTMENT.search(query):
+        return True
+    return False
 
 
 def _arabic_history_lexical_route(
@@ -3418,7 +3036,9 @@ def _arabic_history_lexical_route(
         return None
     if not ARABIC_SCRIPT_RE.search(query):
         return None
-    normalized = _normalized_arabic_history_text(query)
+    if _is_today_training_adjustment_question(query):
+        return None
+    normalized = normalize_arabic_match_text(query)
     if RE_ARABIC_HISTORY_EXCLUSION.search(normalized):
         return None
     # Lifestyle questions (drinks, food, supplements, sleep, calories, weight)
@@ -3447,8 +3067,8 @@ def _arabic_history_lexical_route(
     if raw_exercise:
         ledger, store = _graph_context(config)
         program = ledger.get_active_program() if ledger is not None else None
-        resolved = _resolve_arabic_history_exercise(
-            program, store, _translate_arabic_exercise_name(raw_exercise)
+        resolved = resolve_arabic_history_exercise(
+            program, store, translate_arabic_exercise_name(raw_exercise)
         )
         if resolved is not None:
             return _arabic_history_route(*resolved)
@@ -3564,6 +3184,8 @@ def _classify_arabic_intent(
             # «نفس اخر وجبة سجلتها» is about food, not a workout (#1053).
             return {"intent": "coaching_qa", "intent_metadata": {"food_log_request": True}}
         if _is_weekly_program_volume_question(query) or _is_present_sets_count_question(query):
+            return {"intent": "coaching_qa", "intent_metadata": {}}
+        if _is_today_training_adjustment_question(query):
             return {"intent": "coaching_qa", "intent_metadata": {}}
         return _classify_arabic_history(classification, program, store, query)
     return {"intent": "coaching_qa", "intent_metadata": {}}
@@ -5618,6 +5240,12 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
             for result in sub_results:
                 if result["intent"] in {"program_mutation", "exercise_substitution"}:
                     result.update(intent="coaching_qa", intent_metadata={})
+        if _is_today_training_adjustment_question(query):
+            for result in sub_results:
+                if result["intent"] == "exercise_history" and not _RE_ENGLISH_PAST_HISTORY_ASK.search(
+                    str(result.get("query") or "")
+                ):
+                    result.update(intent="coaching_qa", intent_metadata={})
         actionable = [r for r in sub_results if r["intent"] != "coaching_qa"]
         if len(actionable) >= 2 or (len(actionable) == 1 and len(sub_results) >= 2):
             return {
@@ -5857,8 +5485,14 @@ def injury_clearance_update_node(
         return _response("لم أجد سجل الإصابة." if arabic else "I couldn't find that injury record.")
 
     parsed = dict(meta)
-    parsed["exercise_name"] = str(meta.get("exercise_name") or "").strip()
-    matches = injuries_service.resolve_exercise_matches(store, parsed["exercise_name"]) if parsed["exercise_name"] else []
+    raw_exercise_name = str(meta.get("exercise_name") or "").strip()
+    parsed["exercise_name"] = raw_exercise_name
+    lookup_name = (
+        translate_arabic_exercise_name(raw_exercise_name)
+        if raw_exercise_name and ARABIC_SCRIPT_RE.search(raw_exercise_name)
+        else raw_exercise_name
+    )
+    matches = injuries_service.resolve_exercise_matches(store, lookup_name) if lookup_name else []
     candidates = [{"id": str(item["id"]), "name": str(item.get("name") or item["id"])} for item in matches]
     if len(candidates) > 1:
         ledger.set_pending_exercise_clearance(
@@ -6391,7 +6025,7 @@ def _arabic_history_ledger_reply(
             if str(entry.get("exercise_id")) == str(exercise_id)
         ]
         if not matches and exercise_name:
-            matches = _history_exercise_matches(exercise_name, entries)
+            matches = history_exercise_matches(exercise_name, entries)
         if len(matches) > 1:
             return _response(
                 ARABIC_HISTORY_VARIANTS
@@ -6525,29 +6159,6 @@ def _session_summary_text_ar(summary: dict[str, Any], store: Any = None) -> str:
     return content + "\n\nده ملخص جلسة؛ محتاج مقارنة عشان أقيّم التقدم."
 
 
-def _history_name(name: str) -> str:
-    name = expand_fitness_abbreviations(name).lower()
-    name = re.sub(r"\b(squat|deadlift|curl|row|press|lunge)(?:s|es)\b", r"\1", name)
-    return " ".join(re.findall(r"[a-z0-9]+", name))
-
-
-def _history_exercise_matches(target: str, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    normalized = _history_name(target)
-    exact = [ex for ex in entries if str(ex['exercise_id']).lower() == target.lower() or _history_name(ex['name']) == normalized]
-    if exact:
-        return exact
-    tokens = set(normalized.split())
-    return [ex for ex in entries if tokens and tokens <= set(_history_name(ex['name']).split())]
-
-
-def _history_catalog_matches(store: Any, target: str) -> list[dict[str, Any]]:
-    with store.catalog_locked() as conn:
-        cursor = conn.cursor()
-        cursor.execute("SELECT id, name FROM exercises ORDER BY name COLLATE NOCASE, id")
-        entries = [{"exercise_id": str(row[0]), "name": row[1]} for row in cursor.fetchall()]
-    return _history_exercise_matches(target, entries)
-
-
 def _history_model_fallback(state: AssistantState, config: dict[str, Any] | None) -> dict[str, Any]:
     fallback_state = {**state, "intent": "exercise_history_fallback"}
     return {
@@ -6599,7 +6210,7 @@ def exercise_history_node(state: AssistantState, config: dict[str, Any] | None =
     comparison = _session_comparison_context(ledger)
     if not occurrence and comparison is not None:
         entries = comparison.get("exercises") or []
-        matches = _history_exercise_matches(target_name, entries)
+        matches = history_exercise_matches(target_name, entries)
         if len(matches) == 1:
             player_text = _comparison_text(
                 comparison, exercises=matches,
@@ -6618,7 +6229,7 @@ def exercise_history_node(state: AssistantState, config: dict[str, Any] | None =
                 for ex, description in zip(matches, descriptions)
             )
             return _response_with_model_context(player_text, model_text)
-        catalog = _history_catalog_matches(store, target_name)
+        catalog = history_library_matches(store, target_name)
         if not catalog:
             return _history_model_fallback(state, config)
         if len(catalog) > 1:
@@ -6636,7 +6247,7 @@ def exercise_history_node(state: AssistantState, config: dict[str, Any] | None =
         return _history_model_fallback(state, config)  # not in the latest session (#939)
     if not occurrence:
         return _history_model_fallback(state, config)
-    candidates = _history_catalog_matches(store, target_name)
+    candidates = history_library_matches(store, target_name)
     if len(candidates) > 1:
         player_text = "Which exercise variant do you mean? " + ", ".join(
             f"{ex['name']} [{ex['exercise_id']}]" for ex in candidates
@@ -6894,6 +6505,26 @@ def _name_clarification_reply(
     }
 
 
+def _more_than_three_clarification_reply(
+    matches: list[dict[str, Any]], language: DisplayLanguage
+) -> dict[str, Any]:
+    names = [f"**{match['name']}**" for match in matches[:3]]
+    if language == "ar":
+        listed = " أو ".join(names)
+        message = f"في أكتر من تمرين مطابق، الأقرب: {listed}. اكتب اسم التمرين كامل."
+    else:
+        listed = ", ".join(names[:-1]) + f", or {names[-1]}"
+        message = (
+            f"Several exercises match — closest are {listed}. "
+            "Which one did you mean? Please share a fuller name."
+        )
+    return {
+        "program_updated": False,
+        "response_content": message,
+        "messages": [AIMessage(content=message)],
+    }
+
+
 def _remember_swap_question(
     config: dict[str, Any] | None,
     question: dict[str, Any] | None,
@@ -7005,24 +6636,6 @@ def _movement_tail(candidate: dict[str, Any]) -> list[str]:
     return (candidate.get("source_name") or candidate["name"]).lower().split()[-2:]
 
 
-def _target_is_name_like(target_desc: str, candidates: list[dict[str, Any]]) -> bool:
-    """True when the target reads like a specific exercise name that failed to resolve by name.
-
-    Guards the semantic fallback: a named near miss with one shared movement term
-    must refuse instead of installing its nearest lexical sibling.
-    """
-    target_tokens = {t for t in re.findall(r"[a-z0-9]+", target_desc.lower()) if len(t) > 2}
-    if len(target_tokens) < 2:
-        return False
-    for candidate in candidates[:5]:
-        # Players may name an exercise by its display name or its source name.
-        for name in (candidate.get("name"), candidate.get("source_name")):
-            candidate_tokens = set(re.findall(r"[a-z0-9]+", (name or "").lower()))
-            if len(target_tokens & candidate_tokens) / len(target_tokens) >= 0.6:
-                return True
-    return False
-
-
 def _requested_substitution_day(
     program: Any, query: str, days: list[Any] | None = None
 ) -> str | None:
@@ -7059,31 +6672,33 @@ def _source_request_fields(
     resolved_source = expand_fitness_abbreviations(
         _remove_day_suffix(source_name.strip(), requested_day)
     )
-    source_stem = clean_movement_stem(resolved_source.lower())
+    scoped_days = [
+        day for day in days if requested_day is None or day.day_name == requested_day
+    ]
+    resolved = resolve_program_exercise(scoped_days, resolved_source)
+    if (
+        resolved.exercise is None
+        or resolved.ambiguous
+        or resolved.similarity < SUBSTITUTION_LOOSE_FIT_SCORE
+    ):
+        return None, None, None, None
+    exercise_id = str(resolved.exercise.exercise_id)
     matches = [
         (day, exercise)
-        for day in days
-        if requested_day is None or day.day_name == requested_day
+        for day in scoped_days
         for exercise in day.exercises
-        if _substitution_source_similarity(resolved_source, source_stem, exercise) == 1.0
-    ]
-    exercise_ids = {str(exercise.exercise_id) for _, exercise in matches}
-    if len(exercise_ids) != 1:
-        return None, None, None, None
-    exercise_id = exercise_ids.pop()
-    matching_positions = {
-        (day.week_order, day.day_order)
-        for day, exercise in matches
         if str(exercise.exercise_id) == exercise_id
+    ]
+    matching_positions = {
+        (day.week_order, day.day_order) for day, _ in matches
     }
     if len(matching_positions) != 1:
         return None, None, None, None
     week_order, day_order = next(iter(matching_positions))
     day_name = next(
         day.day_name
-        for day, exercise in matches
-        if str(exercise.exercise_id) == exercise_id
-        and (day.week_order, day.day_order) == (week_order, day_order)
+        for day, _ in matches
+        if (day.week_order, day.day_order) == (week_order, day_order)
     )
     return day_name, exercise_id, week_order, day_order
 
@@ -7649,33 +7264,55 @@ def exercise_substitution_node(state: AssistantState, config: dict[str, Any] | N
         if resolved_tgt:
             target_desc = expand_fitness_abbreviations(resolved_tgt)
 
-    matched_ex, target_day, best_similarity = _match_substitution_source(
-        current_week_days, source_name
-    )
+    source_resolution = resolve_program_exercise(current_week_days, source_name)
     if requested_day_name:
         requested_day = next(
             (day for day in current_week_days if day.day_name == requested_day_name),
             None,
         )
-        requested_match = (
-            _match_substitution_source([requested_day], source_name)
+        requested_resolution = (
+            resolve_program_exercise([requested_day], source_name)
             if requested_day is not None
-            else (None, None, 0.0)
+            else ProgramExerciseMatch()
         )
         # A named day only locks the slot when it holds the source; when it does
         # not, the day that actually holds the source stays authoritative.
-        if requested_match[0] and requested_match[2] >= SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD:
-            matched_ex, target_day, best_similarity = requested_match
+        if (
+            requested_resolution.exercise is not None
+            and requested_resolution.similarity >= SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD
+        ) or requested_resolution.ambiguous:
+            source_resolution = requested_resolution
 
     # Owner decision 2026-11-24: a swap without a named day replaces the source
     # on every day of the player's current week, so the old which-day question
     # no longer applies.
     all_occurrences = requested_day_name is None
 
+    if source_resolution.ambiguous:
+        language = resolve_reply_language(query, state.get("display_language", "en"))
+        candidates = list(source_resolution.ambiguous)
+        reply = (
+            _more_than_three_clarification_reply(candidates, language)
+            if source_resolution.more_than_three
+            else _name_clarification_reply(candidates, language)
+        )
+        _remember_swap_question(config, {
+            "side": "source",
+            "route": "english",
+            "target_text": raw_target,
+            "target_day": requested_day_name,
+            "authorization_query": authorization_query,
+        }, candidates, language, reply)
+        return reply
+
+    matched_ex = source_resolution.exercise
+    target_day = source_resolution.day
+    best_similarity = source_resolution.similarity
+
     if not matched_ex or best_similarity < SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD:
         # #808: a partial name («the crunch») matches when exactly one program
         # exercise contains every requested word; two or three ask with the list.
-        partial = _resolve_source_by_whole_words(current_week_days, source_name)
+        partial = resolve_program_exercise_by_whole_words(current_week_days, source_name)
         if partial.source is not None:
             target_day, matched_ex = partial.source
         elif partial.candidates:
@@ -7852,7 +7489,7 @@ def exercise_substitution_node(state: AssistantState, config: dict[str, Any] | N
         # "plank shoulder tap" alias) is not the named movement. When any hit's
         # own name contains every requested word, keep only those hits; a target
         # named only by an alias ("db bench") keeps every match.
-        word_matches = _whole_word_name_matches(resolve_text, name_matches)
+        word_matches = whole_word_name_matches(resolve_text, name_matches)
         if word_matches:
             name_matches = word_matches
     if near_miss_ids and not name_matches:
@@ -7938,7 +7575,7 @@ def exercise_substitution_node(state: AssistantState, config: dict[str, Any] | N
             if not valid_replacements and target_desc != resolve_text:
                 valid_replacements = _semantic_replacements(target_desc)
 
-        if valid_replacements and _target_is_name_like(resolve_text, valid_replacements):
+        if valid_replacements and target_is_name_like(resolve_text, valid_replacements):
             # The player named an exercise we could not resolve — refuse rather than
             # install the closest lexical sibling.
             valid_replacements = []
@@ -9228,7 +8865,7 @@ def _catalog_search_has_matches(
         return False
     if from_name_search:
         return True
-    return not _target_is_name_like(query, candidates) and candidates[0].get("distance", 1.0) <= 0.85
+    return not target_is_name_like(query, candidates) and candidates[0].get("distance", 1.0) <= 0.85
 
 
 def _catalog_search_response(
@@ -10106,6 +9743,41 @@ def _pipeline_error_reply(state: AssistantState) -> str:
     return pipeline_error_response(resolve_reply_language(query, state.get("display_language", "en")))
 
 
+PAIN_DOCTOR_LINE_AR = "لو الوجع كمّل أو زاد، اكشف عند دكتور أو أخصائي علاج طبيعي."
+PAIN_DOCTOR_LINE_EN = "If the pain continues or gets worse, see a doctor or physiotherapist."
+
+
+def _pain_doctor_line_chunk(intent: str, query: str, reply: str) -> str | None:
+    """Append one doctor/physio line to a coaching_qa reply when the Player's
+    latest message mentions pain or an ache and the reply doesn't already (#958)."""
+    if intent != "coaching_qa" or not reply or not reply.strip():
+        return None
+    if not has_pain_or_ache_mention(query, franco_message=is_franco_arabic(query)):
+        return None
+    if reply_mentions_doctor_or_physio(reply):
+        return None
+    line = PAIN_DOCTOR_LINE_AR if ARABIC_SCRIPT_RE.search(reply) else PAIN_DOCTOR_LINE_EN
+    return f"\n\n{line}"
+
+
+def _stream_pain_doctor_line(
+    intent: str,
+    query: str,
+    state: AssistantState,
+    visible: list[str],
+) -> Generator[str, None, str]:
+    """Stream and append the #958 pain doctor line so streamed and saved text match."""
+    content = "".join(visible)
+    if state.get("off_topic"):
+        return content
+    chunk = _pain_doctor_line_chunk(intent, query, content)
+    if not chunk:
+        return content
+    visible.append(chunk)
+    yield chunk
+    return content + chunk
+
+
 def generation_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     try:
         payload = build_prompt_payload(state, config)
@@ -10148,6 +9820,12 @@ def generation_node(state: AssistantState, config: dict[str, Any] | None = None)
                 reply_actions = []
         else:
             content = web_search_service.normalize_web_reply_wording(content, language)
+        latest_query = _get_message_text(list(state.get("messages", []))[-1]) if state.get("messages") else ""
+        doctor_chunk = _pain_doctor_line_chunk(
+            state.get("intent") or "coaching_qa", latest_query, content
+        )
+        if doctor_chunk:
+            content += doctor_chunk
         result: dict[str, Any] = {
             "response_content": content,
             "program_updated": False,
@@ -10822,6 +10500,10 @@ def stream_assistant_turn(
             if normalized_wording != content:
                 content = normalized_wording
                 visible[:] = [content]
+        if not reply_actions:
+            # A pending change question is matched on its stored text, so the
+            # doctor line never goes below one (#958, #1084).
+            content = yield from _stream_pain_doctor_line(intent, query, state, visible)
     if result is None and not reply_actions:
         # An identified machine or food: Yes/No and profile buttons (#1064, #1014).
         reply_actions = identify_item.identification_actions(identified, content)

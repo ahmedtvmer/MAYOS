@@ -54,7 +54,7 @@ class MayosCopy {
   String whatsNewRelease(int release) => switch (release) {
         1 || 4 => isArabic ? 'أكتوبر 2026' : 'October 2026',
         6 || 7 || 8 || 9 || 10 || 11 || 12 => isArabic ? 'نوفمبر 2026' : 'November 2026',
-        13 || 14 || 15 || 16 || 17 || 18 => isArabic ? 'ديسمبر 2026' : 'December 2026',
+        13 || 14 || 15 || 16 || 17 || 18 || 19 => isArabic ? 'ديسمبر 2026' : 'December 2026',
         _ => isArabic ? 'إصدار $release' : 'Release $release',
       };
   String get whatsNewProfile => whatsNewTitle;
@@ -259,8 +259,14 @@ class MayosCopy {
   String get recoveryEmailReminderBody => isArabic
       ? 'لم يتم التحقق من البريد الإلكتروني للاسترداد. يلزم التحقق منه لاستعادة كلمة المرور.'
       : 'Your recovery email is not verified. Password recovery needs a verified email address.';
+  String get addRecoveryEmailReminderTitle =>
+      isArabic ? 'ضيف بريد إلكتروني للاسترداد' : 'Add a recovery email';
+  String get addRecoveryEmailReminderBody => isArabic
+      ? 'من غير بريد إلكتروني للاسترداد مش هتقدر ترجّع كلمة المرور لو نسيتها.'
+      : "Without a recovery email you can't reset your password if you forget it.";
   String get later => isArabic ? 'لاحقًا' : 'Later';
   String get verifyNow => isArabic ? 'تحقق الآن' : 'Verify now';
+  String get addEmail => isArabic ? 'ضيف البريد' : 'Add email';
   String get beforeYouStart => isArabic ? 'قبل أن تبدأ' : 'Before you start';
   String get clearChatHistory =>
       isArabic ? 'مسح سجل المحادثة' : 'Clear chat history';

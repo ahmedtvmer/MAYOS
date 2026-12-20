@@ -219,6 +219,9 @@ The name supplied by ExerciseDB or by a MAYOS-authored Exercise library definiti
 **Exercise alias**:
 An alternative name a player may search by that resolves to one exercise in the Exercise library, such as "frontal lat pulldown" or "lat pull-down".
 
+**Exercise match**:
+The result of resolving a Player's words to an Exercise: one Exercise, a short list of candidates to choose from, or none.
+
 **Hidden exercise**:
 An Exercise library row excluded from Player and Coach search, Replace browse, program generation, and substitution suggestions. Its stable id remains readable in existing Training programs and workout history; when marked as a duplicate, those reads show the kept Exercise's display name.
 

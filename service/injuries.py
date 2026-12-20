@@ -195,7 +195,8 @@ _NEGATED_PERMISSION = (
 # "Not ok" is everyday wording: it denies a permission but is no restriction by itself.
 _NEGATED_OK = r"(?:\bnot|\bnever|n['’]t)\s+(?:\w+\s+)?(?:okay|ok|safe)\b|(?:مش|غير|مو)\s+آمن"
 _CLEARANCE_NEGATIVE_RE = re.compile(
-    r"\b(?:no|avoid|shouldn['’]?t|can['’]?t\s+do|cannot\s+do|forbidden)\b|بلاش|"
+    r"\b(?:no|avoid|shouldn['’]?t|can['’]?t\s+do|cannot\s+do|forbidden)\b"
+    r"|بلاش|منع(?:ني|نى)?\s+(?:من|عن)|(?:ما\s*|م)(?:تلعبش|العبش|ألعبش|لعبش)|"
     + _NEGATED_PERMISSION + "|" + _NEGATED_OK,
     re.IGNORECASE,
 )
@@ -220,7 +221,8 @@ _QUESTION_LEAD_RE = re.compile(
     r"(?!\s+(?:not|avoid|never|be|been|told|advised|cleared)\b)"
     r"|(?:can|do|have)\s+(?:i|we|you|they)\b"
     r"|(?:what|which|when|why|how|who|where)\b)"
-    r"|^(?:هل|ينفع|ممكن|إزاي|ازاي|ليه|لماذا|متى|امتى|إمتى|كيف|أقدر|اقدر)(?=\s)",
+    r"|^(?:هل|ينفع|ممكن|إزاي|ازاي|ليه|لماذا|متى|امتى|إمتى|كيف|أقدر|اقدر)(?=\s)"
+    r"|^هو\s+(?:ال)?(?:دكتور|طبيب)(?=\s)",
     re.IGNORECASE,
 )
 _REPORTED_ADVICE_RE = re.compile(
@@ -243,18 +245,30 @@ _SHORT_ANSWER_RE = re.compile(
     r"(?:it(?:['’]?s|\s+is|\s+was)?\s+|i(?:['’]?m|\s+am)\s+)?"
     r"(?:(?:not\s+)?(?:cleared|allowed|approved)(?:\s+with\s+limits?)?|avoid(?:\s+it)?|forbidden|with\s+limits?|limited|"
     r"(?:only\s+)?(?:light\s+weight|partial\s+range)(?:\s+only)?|modif(?:y\s+it|ied))"
-    r"|(?:(?:ال)?(?:دكتور|طبيب)\s+)?(?:قال(?:ي|\s+لي)?\s+)?"
-    r"(?:(?:مش\s+|غير\s+)?مسموح(?:\s+بحدود)?|ممنوع|بلاش|بحدود|بأوزان\s+خفيفة)",
+    r"|(?:(?:ال)?(?:دكتور|طبيب)\s+)?(?:قال(?:ي|ى|\s+لي)?\s+)?"
+    r"(?:(?:مش\s+|غير\s+)?مسموح(?:\s+بحدود)?|ممنوع|بلاش|(?:ما\s*|م)(?:تلعبش|العبش|ألعبش|لعبش)|بحدود|بأوزان\s+خفيفة)",
     re.IGNORECASE,
 )
 _ARABIC_VERDICT_WORDS_RE = re.compile(
-    r"^(?:ال)?(?:دكتور|طبيب)(?:ي)?\s+(?:قال|سمح|منع|أكد)(?:ي|\s*لي(?:ا)?)?\s+(?:إن\s+)?"
-    r"|(?:(?:مش|غير|مو)\s+)?(?:مسموح|آمن)(?:ش)?(?:\s+(?:لي|ليا|بيه|بيها))?|ممنوع(?:ة)?(?:\s+(?:عليا|علي|عليّ))?|بلاش|بحدود|بأوزان\s+خفيفة"
+    r"^(?:ال)?(?:دكتور|طبيب)(?:ي|ى)?\s+(?:قال(?:ي|ى|\s*لي(?:ا)?)?|سمح(?:\s*لي(?:ا)?|لي(?:ا)?)?|منع(?:ني|نى)?(?:\s+(?:من|عن))?|أكد(?:\s*لي(?:ا)?)?)\s+(?:(?:إن|ان)\s+)?"
+    r"|(?:(?:مش|غير|مو)\s+)?(?:مسموح|آمن)(?:ش)?(?:\s+(?:لي|ليا|بيه|بيها))?|ممنوع(?:ة)?(?:\s+(?:عليا|علي|عليّ))?"
+    r"|بلاش(?:\s+(?:تلعب|العب|ألعب|لعب))?|(?:ما\s*|م)(?:تلعبش|العبش|ألعبش|لعبش)|بحدود|بأوزان\s+خفيفة"
 )
 _EQUIPMENT_WORDS = frozenset(
     "barbell dumbbell cable machine smith band kettlebell plate loaded ez bar".split()
 )
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?؟])\s+|\n+")
+_TRAILING_QUESTION_RE = re.compile(
+    r"\s+(?:"
+    r"\b(?:what|which|how|can\s+i|should\s+i)\b"
+    r"|(?:ايه|إيه|ازاي|إزاي|أعمل|اعمل|ألعب|العب|ينفع|ممكن|أقدر|اقدر|بدل|بداله)(?=\s|$|[؟?!.])"
+    r").*$",
+    re.IGNORECASE,
+)
+_TRAILING_REASON_RE = re.compile(
+    r"\s+(?:\b(?:because(?:\s+of)?|due\s+to|for\s+my)\b|(?:عشان|علشان|بسبب|لأن|لان)(?=\s|$)).*$",
+    re.IGNORECASE,
+)
 
 
 def _sentences(message: str) -> list[str]:
@@ -265,6 +279,21 @@ def _is_question(text: str) -> bool:
     return bool(_QUESTION_LEAD_RE.match(text)) or text.endswith(("?", "؟"))
 
 
+def _statement_before_trailing_question(clause: str) -> str | None:
+    """When reported advice is followed by a question in the same clause without
+    a comma ("my doctor said avoid squats what should I do instead?"), keep
+    only the advice before the question."""
+    if not _REPORTED_ADVICE_RE.match(clause):
+        return None
+    match = _TRAILING_QUESTION_RE.search(clause)
+    if match is None:
+        return None
+    prefix = clause[: match.start()].strip(" ,،;:-")
+    if not prefix or _is_question(prefix) or not _clearance_exercise(prefix):
+        return None
+    return prefix
+
+
 def _reported_wording(message: str) -> str:
     """The message without its questions (#865).
 
@@ -273,15 +302,17 @@ def _reported_wording(message: str) -> str:
     """
     kept = []
     for sentence in _sentences(message):
-        if _REPORTED_ADVICE_RE.match(sentence) or not _is_question(sentence):
-            kept.append(sentence)
+        if not _is_question(sentence):
+            kept.append(_statement_before_trailing_question(sentence) or sentence)
             continue
-        kept.extend(
-            clause
-            for clause in (part.strip() for part in re.split(r"[,،;]", sentence))
-            if _REPORTED_ADVICE_RE.match(clause)
-            or (_CLEARANCE_NEGATIVE_RE.search(clause) and not _is_question(clause))
-        )
+        for clause in (part.strip() for part in re.split(r"[,،;]", sentence)):
+            if not _is_question(clause):
+                if _REPORTED_ADVICE_RE.match(clause) or _CLEARANCE_NEGATIVE_RE.search(clause):
+                    kept.append(_statement_before_trailing_question(clause) or clause)
+            else:
+                prefix = _statement_before_trailing_question(clause)
+                if prefix:
+                    kept.append(prefix)
     return " ".join(kept)
 
 
@@ -357,6 +388,7 @@ def _clearance_exercise(text: str) -> str:
         "", exercise, flags=re.I,
     )
     exercise = re.sub(r"\s+", " ", _ARABIC_VERDICT_WORDS_RE.sub("", exercise.strip())).strip(" .,!?؟،")
+    exercise = _TRAILING_REASON_RE.sub("", exercise).strip(" .,!?؟،")
     return re.sub(r"^(?:me\s+to|to|for)\s+(?:do\s+)?|^(?:do|doing)\s+", "", exercise, flags=re.I)
 
 

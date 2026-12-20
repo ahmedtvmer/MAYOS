@@ -329,26 +329,29 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   onChanged: session == null || _savingProductEmails ? null : _setProductEmails,
                 ),
                 Divider(height: 1, color: c.border),
-                MayosSettingsTile(
-                  key: const Key('recovery_email_settings_entry'),
-                  icon: Icons.email_outlined,
-                  title: ui.recoveryEmail,
-                  subtitle: _recoveryEmailSubtitle(
-                    ui,
-                    recoveryEmail,
-                    recoveryEmailVerified,
+                TourTarget(
+                  id: 'settings_recovery_email',
+                  child: MayosSettingsTile(
+                    key: const Key('recovery_email_settings_entry'),
+                    icon: Icons.email_outlined,
+                    title: ui.recoveryEmail,
+                    subtitle: _recoveryEmailSubtitle(
+                      ui,
+                      recoveryEmail,
+                      recoveryEmailVerified,
+                    ),
+                    subtitleTextDirection: recoveryEmail.valueOrNull?.email != null
+                        ? TextDirection.ltr
+                        : null,
+                    trailing: Text(
+                      ui.change,
+                      style: Theme.of(context)
+                          .textTheme
+                          .labelLarge
+                          ?.copyWith(color: c.accent),
+                    ),
+                    onTap: _openRecoveryEmail,
                   ),
-                  subtitleTextDirection: recoveryEmail.valueOrNull?.email != null
-                      ? TextDirection.ltr
-                      : null,
-                  trailing: Text(
-                    ui.change,
-                    style: Theme.of(context)
-                        .textTheme
-                        .labelLarge
-                        ?.copyWith(color: c.accent),
-                  ),
-                  onTap: _openRecoveryEmail,
                 ),
                 if (!recoveryEmailVerified) ...<Widget>[
                   Divider(height: 1, color: c.border),

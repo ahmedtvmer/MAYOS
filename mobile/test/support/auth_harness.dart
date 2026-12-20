@@ -11,6 +11,7 @@ import 'package:mayos_mobile/src/core/secure_store.dart';
 import 'package:mayos_mobile/src/core/display_language/store.dart';
 import 'package:mayos_mobile/src/core/token_store.dart';
 import 'package:mayos_mobile/src/core/app_update_required.dart';
+import 'package:mayos_mobile/src/core/recovery_email_reminder_store.dart';
 import 'package:mayos_mobile/src/providers.dart';
 
 import 'fake_analytics_client.dart';
@@ -25,6 +26,7 @@ ProviderContainer authContainerFor(
   FakeAnalyticsClient? analytics,
   FakeGoogleAuthGateway? google,
   BrowserKeyValueStore? savedPlayerDataBrowser,
+  RecoveryEmailReminderStore? recoveryEmailReminderStore,
   List<Override> extraOverrides = const <Override>[],
 }) {
   final FakeAnalyticsClient fakeAnalytics = analytics ?? FakeAnalyticsClient();
@@ -38,6 +40,9 @@ ProviderContainer authContainerFor(
           .overrideWithValue(InMemoryDisplayLanguageStore()),
       chatCacheStoreProvider.overrideWithValue(InMemoryChatCacheStore()),
       updateBannerStoreProvider.overrideWithValue(InMemoryUpdateBannerStore()),
+      recoveryEmailReminderStoreProvider.overrideWithValue(
+        recoveryEmailReminderStore ?? InMemoryRecoveryEmailReminderStore(),
+      ),
       savedPlayerDataStoreProvider.overrideWith((ref) {
         final SavedPlayerDataStore store = SavedPlayerDataStore(
           browser: savedPlayerDataBrowser ?? createBrowserKeyValueStore(),
@@ -85,6 +90,7 @@ Widget authApp(
   List<Override> extraOverrides = const <Override>[],
   FakeAnalyticsClient? analytics,
   InMemoryAppModeStore? modeStore,
+  RecoveryEmailReminderStore? recoveryEmailReminderStore,
   BrowserKeyValueStore? savedPlayerDataBrowser,
   SecureStore? savedPlayerDataSecure,
 }) {
@@ -99,6 +105,9 @@ Widget authApp(
           .overrideWithValue(InMemoryDisplayLanguageStore()),
       chatCacheStoreProvider.overrideWithValue(InMemoryChatCacheStore()),
       updateBannerStoreProvider.overrideWithValue(InMemoryUpdateBannerStore()),
+      recoveryEmailReminderStoreProvider.overrideWithValue(
+        recoveryEmailReminderStore ?? InMemoryRecoveryEmailReminderStore(),
+      ),
       savedPlayerDataStoreProvider.overrideWith((ref) {
         final SavedPlayerDataStore store = savedPlayerDataSecure != null
             ? SavedPlayerDataStore(secure: savedPlayerDataSecure)

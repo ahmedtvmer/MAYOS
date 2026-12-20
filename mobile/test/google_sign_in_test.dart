@@ -172,7 +172,7 @@ void main() {
 
     google.emitAuthenticationOutcome(
         GoogleAuthIdToken(fake.googleLinkedIdToken));
-    await _pumpUntilFound(tester, find.text('Verify your recovery email'));
+    await _pumpUntilFound(tester, find.text('Add a recovery email'));
 
     expect(container.read(authControllerProvider).status,
         AuthStatus.authenticated);
@@ -499,7 +499,7 @@ void main() {
     await _acceptPrivacyPolicy(tester, 'google_signup_accept_privacy_policy');
 
     await tester.tap(find.byKey(const Key('google_signup_submit')));
-    await _pumpUntilFound(tester, find.text('Verify your recovery email'));
+    await _pumpUntilFound(tester, find.text('Add a recovery email'));
 
     expect(fake.googleCompletedUsernames, <String>['alice']);
     expect(container.read(authControllerProvider).status,

@@ -70,9 +70,13 @@ def build_feedback_context(account_id: str, **kwargs: Any) -> dict[str, Any]:
 def player_prompt_version() -> str:
     """Hashes the player prompt and graph source to pin the answering logic."""
     try:
-        from agent import assistant_graph, player_prompt
+        from agent import assistant_graph, exercise_match, player_prompt
 
-        source = inspect.getsource(player_prompt) + inspect.getsource(assistant_graph)
+        source = (
+            inspect.getsource(player_prompt)
+            + inspect.getsource(assistant_graph)
+            + inspect.getsource(exercise_match)
+        )
     except (OSError, TypeError):
         return "player-chat-v1"
     return hashlib.sha256(source.encode("utf-8")).hexdigest()[:20]

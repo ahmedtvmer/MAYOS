@@ -6,8 +6,10 @@ import '../../../core/theme/mayos_spacing.dart';
 Widget renderGoogleWebButton({
   required bool darkTheme,
   required double width,
+  required String locale,
 }) =>
     SizedBox(
+      key: ValueKey<String>('google_web_button_$locale'),
       height: kMayosMinTapTarget,
       child: renderButton(
         configuration: GSIButtonConfiguration(
@@ -17,6 +19,7 @@ Widget renderGoogleWebButton({
           size: GSIButtonSize.large,
           text: GSIButtonText.continueWith,
           minimumWidth: width,
+          locale: locale,
         ),
       ),
     );

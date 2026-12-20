@@ -365,7 +365,7 @@ void main() {
     await _acceptPrivacyPolicy(tester, 'register_accept_privacy_policy');
     await tester.tap(find.byKey(const Key('register_submit')));
 
-    await _pumpUntilFound(tester, find.text('Verify your recovery email'));
+    await _pumpUntilFound(tester, find.text('Add a recovery email'));
     expect(_routerOf(tester).routeInformationProvider.value.uri.path,
         onboardingPath);
     expect(find.byKey(const Key('recovery_email')), findsNothing);
@@ -402,7 +402,7 @@ void main() {
         'coach-code-123456');
     await _acceptPrivacyPolicy(tester, 'register_accept_privacy_policy');
     await tester.tap(find.byKey(const Key('register_submit')));
-    await _pumpUntilFound(tester, find.text('Verify your recovery email'));
+    await _pumpUntilFound(tester, find.text('Add a recovery email'));
     expect(fake.lastRegistrationCoachInviteCode, 'coach-code-123456');
     await _pumpUntilFound(tester, find.text('Roster'));
     expect(_routerOf(tester).routeInformationProvider.value.uri.path,
@@ -454,8 +454,8 @@ void main() {
         find.byKey(const Key('register_confirm')), 'correct-horse-1');
     await _acceptPrivacyPolicy(tester, 'register_accept_privacy_policy');
     await tester.tap(find.byKey(const Key('register_submit')));
-    await _pumpUntilFound(tester, find.text('Verify your recovery email'));
-    await tester.tap(find.text('Verify now'));
+    await _pumpUntilFound(tester, find.text('Add a recovery email'));
+    await tester.tap(find.text('Add email'));
     await _pumpUntilFound(tester, find.text('Recovery email'));
 
     await tester.enterText(
@@ -779,6 +779,77 @@ void main() {
     expect(google.renderedButtonWidth, MayosLayout.googleButtonMaxWidth);
     expect(button.width, MayosLayout.googleButtonMaxWidth);
     expect(button.center.dx, closeTo(slot.center.dx, 0.5));
+  });
+
+  testWidgets('English web login screen passes en locale to the Google button',
+      (WidgetTester tester) async {
+    final FakeGoogleAuthGateway google =
+        FakeGoogleAuthGateway(buttonStyle: GoogleSignInButtonStyle.webRendered);
+    await _pumpAuth(
+      tester,
+      _loginFake(),
+      extraOverrides: <Override>[
+        systemDisplayLanguageProvider.overrideWithValue('en'),
+        googleAuthGatewayProvider.overrideWithValue(google),
+      ],
+    );
+
+    expect(find.byKey(const Key('fake_google_web_button')), findsOneWidget);
+    expect(google.renderedButtonLocale, 'en');
+  });
+
+  testWidgets('Arabic web login screen passes ar locale to the Google button',
+      (WidgetTester tester) async {
+    await _setSize(tester, const Size(393, 852));
+    final FakeGoogleAuthGateway google =
+        FakeGoogleAuthGateway(buttonStyle: GoogleSignInButtonStyle.webRendered);
+    await tester.pumpWidget(authApp(
+      _loginFake(),
+      InMemoryTokenStore(),
+      extraOverrides: <Override>[
+        systemDisplayLanguageProvider.overrideWithValue('ar'),
+        googleAuthGatewayProvider.overrideWithValue(google),
+      ],
+    ));
+    await _pumpUntilFound(tester, find.byKey(const Key('login_submit')));
+
+    expect(find.byKey(const Key('fake_google_web_button')), findsOneWidget);
+    expect(google.renderedButtonLocale, 'ar');
+  });
+
+  testWidgets(
+      'switching language on the login screen updates the web Google button locale',
+      (WidgetTester tester) async {
+    final FakeGoogleAuthGateway google =
+        FakeGoogleAuthGateway(buttonStyle: GoogleSignInButtonStyle.webRendered);
+    await _pumpAuth(
+      tester,
+      _loginFake(),
+      extraOverrides: <Override>[
+        systemDisplayLanguageProvider.overrideWithValue('en'),
+        googleAuthGatewayProvider.overrideWithValue(google),
+      ],
+    );
+
+    expect(google.renderedButtonLocale, 'en');
+    final int buildsBeforeSwitch = google.webButtonBuildCalls;
+
+    await tester.tap(find.byKey(const Key('display_language_selector')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Arabic').last);
+    await tester.pumpAndSettle();
+
+    expect(google.renderedButtonLocale, 'ar');
+    expect(google.webButtonBuildCalls, greaterThan(buildsBeforeSwitch));
+
+    final int buildsBeforeSwitchBack = google.webButtonBuildCalls;
+    await tester.tap(find.byKey(const Key('display_language_selector')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('الإنجليزية').last);
+    await tester.pumpAndSettle();
+
+    expect(google.renderedButtonLocale, 'en');
+    expect(google.webButtonBuildCalls, greaterThan(buildsBeforeSwitchBack));
   });
 
   testWidgets('remember-me consent is a tappable 48dp row with state',

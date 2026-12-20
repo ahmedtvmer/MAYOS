@@ -28,6 +28,7 @@ import 'core/models.dart';
 import 'core/saved_player_data.dart';
 import 'core/saved_player_reads.dart';
 import 'core/personal_records.dart';
+import 'core/recovery_email_reminder_store.dart';
 import 'core/rest_alert_permission_access.dart';
 import 'core/local_reminders.dart';
 import 'core/rest_alerts.dart';
@@ -168,6 +169,11 @@ final StateNotifierProvider<AppUpdateRequiredController, AppVersionPolicy?>
 final Provider<UpdateBannerStore> updateBannerStoreProvider =
     Provider<UpdateBannerStore>((ref) => SecureUpdateBannerStore());
 
+final Provider<RecoveryEmailReminderStore> recoveryEmailReminderStoreProvider =
+    Provider<RecoveryEmailReminderStore>(
+  (ref) => SecureRecoveryEmailReminderStore(),
+);
+
 /// The Home "update available" banner (#1020); null hides it.
 final StateNotifierProvider<AppUpdateAvailableController, AppVersionPolicy?>
     appUpdateAvailableProvider =
@@ -221,6 +227,7 @@ final Provider<AuthRepository> authRepositoryProvider =
       activeWorkout: ref.watch(activeWorkoutStoreProvider),
       workoutStartNotice: ref.watch(workoutStartNoticeStoreProvider),
       connectionFailures: ref.watch(connectionFailureStoreProvider),
+      recoveryEmailReminder: ref.watch(recoveryEmailReminderStoreProvider),
     ),
   ),
 );

@@ -76,4 +76,70 @@ MAYOS_AUTHORED_EXERCISES: tuple[AuthoredExercise, ...] = (
             "4. Lower with control."
         ),
     },
+    {
+        "id": "mayos:5",
+        "name": "backpack lateral raise",
+        "body_part": "shoulders",
+        "target_muscle": "delts",
+        "secondary_muscles": ("traps",),
+        "equipment": "body weight",
+        "instructions": (
+            "1. Stand tall holding a filled backpack by its handle or a full water bottle in each hand at your sides.\n"
+            "2. With a slight bend in your elbows, raise your arms out to the sides until they reach shoulder height.\n"
+            "3. Pause briefly at the top without shrugging your shoulders.\n"
+            "4. Lower the load slowly back to your sides."
+        ),
+    },
+    {
+        "id": "mayos:6",
+        "name": "prone T-raise",
+        "body_part": "shoulders",
+        "target_muscle": "delts",
+        "secondary_muscles": ("rhomboids", "traps"),
+        "equipment": "body weight",
+        "instructions": (
+            "1. Lie face down on the floor with your arms stretched straight out to the sides in a T shape and thumbs pointing up.\n"
+            "2. Lift your arms off the floor by squeezing your shoulder blades together and driving the backs of your shoulders up.\n"
+            "3. Pause briefly at the top, then lower your arms with control."
+        ),
+    },
+    {
+        "id": "mayos:7",
+        "name": "backpack reverse curl",
+        "body_part": "lower arms",
+        "target_muscle": "forearms",
+        "secondary_muscles": ("biceps",),
+        "equipment": "body weight",
+        "instructions": (
+            "1. Stand holding a filled backpack by its top handle or water bottles with a palms-down grip.\n"
+            "2. Keep your elbows tucked at your sides and curl the load up toward your shoulders.\n"
+            "3. Lower it slowly until your elbows are fully extended."
+        ),
+    },
+    {
+        "id": "mayos:8",
+        "name": "backpack wrist curl",
+        "body_part": "lower arms",
+        "target_muscle": "forearms",
+        "secondary_muscles": (),
+        "equipment": "body weight",
+        "instructions": (
+            "1. Sit with your forearms resting on your thighs and your wrists just past your knees, holding water bottles or a backpack handle palms up.\n"
+            "2. Let your wrists lower smoothly into a gentle stretch.\n"
+            "3. Curl your wrists upward as high as you can, pause briefly, and lower with control."
+        ),
+    },
+    {
+        "id": "mayos:9",
+        "name": "single-leg bodyweight Romanian deadlift",
+        "body_part": "upper legs",
+        "target_muscle": "hamstrings",
+        "secondary_muscles": ("glutes",),
+        "equipment": "body weight",
+        "instructions": (
+            "1. Stand on one leg with a soft bend in the standing knee and your torso tall.\n"
+            "2. Hinge at the hip with a flat back as your free leg reaches straight behind you until you feel a hamstring stretch.\n"
+            "3. Drive your hips forward to stand back up tall."
+        ),
+    },
 )

@@ -235,7 +235,18 @@ def _operation_scope_ids(db, name, mentioned, muscle_ids):
     normalized = re.sub(r"[^a-z0-9]+", " ", name.casefold()).strip()
     if normalized in mentioned or normalized in {"bi", "tri", "side delt", "forearm", "abs"}:
         return set(muscle_ids)
-    return {str(row["id"]) for row in (db.find_exercises_by_name(name, limit=10) or [])}
+    rows = db.find_exercises_by_name(name, limit=10) or []
+    from agent.exercise_match import is_exact_exercise_match
+
+    exact_ids = {
+        str(row["id"])
+        for row in rows
+        if is_exact_exercise_match(name, str(row.get("name") or ""))
+        or is_exact_exercise_match(name, str(row.get("source_name") or ""))
+    }
+    if exact_ids:
+        return exact_ids
+    return {str(row["id"]) for row in rows}
 
 
 def _assemble_day_edits(context, edit_days, move_sources, candidates, used_ids, scoped_ids, generation_context):
@@ -565,9 +576,9 @@ def _set_change_day_phrase(text: str) -> str | None:
 def _resolve_set_change_name(name: str) -> str:
     expanded = name
     if _ARABIC_SCRIPT.search(name):
-        from agent.assistant_graph import _translate_arabic_exercise_name
+        from agent.exercise_match import translate_arabic_exercise_name
 
-        expanded = _translate_arabic_exercise_name(name)
+        expanded = translate_arabic_exercise_name(name)
     return expand_fitness_abbreviations(expanded)
 
 
@@ -683,24 +694,24 @@ def _resolve_set_change_exercise(days: Any, resolved_name: str) -> dict[str, Any
     The swap source resolvers are reused: similarity first, then whole words,
     then the closest program names for the not-in-program reply (#808).
     """
-    from agent.assistant_graph import (
-        _closest_program_exercise_names,
-        _resolve_arabic_source,
-        _resolve_source_by_whole_words,
+    from agent.exercise_match import (
+        closest_program_exercise_names,
+        resolve_arabic_program_exercise,
+        resolve_program_exercise_by_whole_words,
     )
 
     view = days if hasattr(days, "days") else SimpleNamespace(days=list(days))
-    match = _resolve_arabic_source(view, resolved_name)
+    match = resolve_arabic_program_exercise(view, resolved_name)
     if match is not None:
         return _set_change_resolved(view, str(match[1].exercise_id), match[1].exercise_name)
-    whole = _resolve_source_by_whole_words(list(view.days), resolved_name)
+    whole = resolve_program_exercise_by_whole_words(list(view.days), resolved_name)
     if whole.source is not None:
         exercise = whole.source[1]
         return _set_change_resolved(view, str(exercise.exercise_id), exercise.exercise_name)
     if whole.candidates:
         return {"kind": "ambiguous", "names": [item["name"] for item in whole.candidates]}
     return {"kind": "missing",
-            "closest": _closest_program_exercise_names(view, resolved_name, limit=3)}
+            "closest": closest_program_exercise_names(view, resolved_name, limit=3)}
 
 
 def _set_change_resolved(view: Any, exercise_id: str, exercise_name: str) -> dict[str, Any]:

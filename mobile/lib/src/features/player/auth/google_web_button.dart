@@ -6,5 +6,10 @@ import 'google_web_button_stub.dart'
 Widget renderGoogleWebButton({
   required bool darkTheme,
   required double width,
+  required String locale,
 }) =>
-    platform.renderGoogleWebButton(darkTheme: darkTheme, width: width);
+    platform.renderGoogleWebButton(
+      darkTheme: darkTheme,
+      width: width,
+      locale: locale,
+    );

@@ -172,7 +172,7 @@ void main() {
     await tester.enterText(
         find.byKey(const Key('login_password')), 'correct-horse-1');
     await tester.tap(find.byKey(const Key('login_submit')));
-    await _pumpUntilFound(tester, find.text('Verify your recovery email'));
+    await _pumpUntilFound(tester, find.text('Add a recovery email'));
 
     final ProviderContainer container = ProviderScope.containerOf(
       tester.element(find.byType(MayosApp)),

@@ -553,4 +553,142 @@ void main() {
     await _pumpUntilFound(tester, find.text('Active assignments'));
     expect(find.byType(ModeAvatarButton), findsOneWidget);
   });
+
+  testWidgets('coach profile formats invite expiry in local time in English',
+      (tester) async {
+    const String rawExpiresAt = '2026-11-30T14:39:58.755447+00:00';
+    final FakeMayosApi fake = _signedInFake(coach: true)
+      ..issuedAssignmentExpiresAt = rawExpiresAt;
+    await _pumpApp(tester, fake);
+
+    await tester.tap(find.text('Profile'));
+    await _pumpUntilFound(tester, find.text('Coach profile'));
+    final Finder createInvite =
+        find.byKey(const Key('coach_create_player_invite'));
+    await tester.scrollUntilVisible(
+      createInvite,
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(createInvite);
+    await tester.pumpAndSettle();
+
+    final Finder expiresFinder = find.byKey(const Key('coach_invite_expires'));
+    expect(expiresFinder, findsOneWidget);
+    final String expected =
+        _expectedInviteExpiry(rawExpiresAt, isArabic: false);
+    final String rendered = tester.widget<Text>(expiresFinder).data!;
+    expect(rendered, expected);
+    expect(rendered, isNot(contains('T')));
+    expect(rendered, isNot(contains('+00:00')));
+    expect(rendered, isNot(contains('755447')));
+    expect(rendered, isNot(contains(':58')));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('coach profile formats invite expiry in local time in Arabic',
+      (tester) async {
+    const String rawExpiresAt = '2026-11-30T14:39:58.755447+00:00';
+    final FakeMayosApi fake = _signedInFake(coach: true)
+      ..displayLanguage = 'ar'
+      ..issuedAssignmentExpiresAt = rawExpiresAt;
+    await _pumpApp(tester, fake, language: 'ar');
+
+    await tester.tap(find.text('الملف الشخصي'));
+    await _pumpUntilFound(tester, find.text('الملف الشخصي للمدرب'));
+    final Finder createInvite =
+        find.byKey(const Key('coach_create_player_invite'));
+    await tester.scrollUntilVisible(
+      createInvite,
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(createInvite);
+    await tester.pumpAndSettle();
+
+    final Finder expiresFinder = find.byKey(const Key('coach_invite_expires'));
+    expect(expiresFinder, findsOneWidget);
+    final String expected = _expectedInviteExpiry(rawExpiresAt, isArabic: true);
+    final String rendered = tester.widget<Text>(expiresFinder).data!;
+    expect(rendered, expected);
+    expect(rendered, isNot(contains('T')));
+    expect(rendered, isNot(contains('+00:00')));
+    expect(rendered, isNot(contains('755447')));
+    expect(rendered, isNot(contains(':58')));
+    expect(
+      Directionality.of(tester.element(expiresFinder)),
+      TextDirection.rtl,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('coach profile omits invite expiry when timestamp is unparseable',
+      (tester) async {
+    const String invalidTimestamp = 'not-a-timestamp';
+    final FakeMayosApi fake = _signedInFake(coach: true)
+      ..issuedAssignmentExpiresAt = invalidTimestamp;
+    await _pumpApp(tester, fake);
+
+    await tester.tap(find.text('Profile'));
+    await _pumpUntilFound(tester, find.text('Coach profile'));
+    final Finder createInvite =
+        find.byKey(const Key('coach_create_player_invite'));
+    await tester.scrollUntilVisible(
+      createInvite,
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(createInvite);
+    await tester.pumpAndSettle();
+
+    expect(find.text('assignment-invite-token-123456'), findsOneWidget);
+    expect(find.byKey(const Key('coach_invite_expires')), findsNothing);
+    expect(find.textContaining(invalidTimestamp), findsNothing);
+    expect(find.textContaining('Expires'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+String _expectedInviteExpiry(String rawIso, {required bool isArabic}) {
+  const List<String> monthsEn = <String>[
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  const List<String> monthsAr = <String>[
+    'يناير',
+    'فبراير',
+    'مارس',
+    'أبريل',
+    'مايو',
+    'يونيو',
+    'يوليو',
+    'أغسطس',
+    'سبتمبر',
+    'أكتوبر',
+    'نوفمبر',
+    'ديسمبر',
+  ];
+  final DateTime local = DateTime.parse(rawIso).toLocal();
+  final int hour12 = local.hour % 12 == 0 ? 12 : local.hour % 12;
+  final String minute = local.minute.toString().padLeft(2, '0');
+  final bool isPm = local.hour >= 12;
+  if (isArabic) {
+    final String month = monthsAr[local.month - 1];
+    final String meridiem = isPm ? 'م' : 'ص';
+    return 'تنتهي الصلاحية \u2066${local.day}\u2069 $month، '
+        '\u2066$hour12:$minute\u2069 $meridiem';
+  }
+  final String month = monthsEn[local.month - 1];
+  final String meridiem = isPm ? 'pm' : 'am';
+  return 'Expires ${local.day} $month, $hour12:$minute $meridiem';
 }

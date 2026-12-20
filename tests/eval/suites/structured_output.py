@@ -581,10 +581,10 @@ def _validate_substitution(
 def _validate_substitution_source(
     case: dict[str, Any], resolution: Any, record: dict[str, Any], store: Any
 ) -> str | None:
-    from agent.assistant_graph import SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD, _match_substitution_source
+    from agent.exercise_match import SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD, match_program_exercise
 
     program, source_id = _case_program(case, store)
-    matched, _day, similarity = _match_substitution_source(program.days, resolution.source_exercise)
+    matched, _day, similarity = match_program_exercise(program.days, resolution.source_exercise)
     if (
         matched is None
         or similarity < SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD

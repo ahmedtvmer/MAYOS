@@ -497,6 +497,9 @@ class _CoachProfileScreenState extends ConsumerState<CoachProfileScreen>
   Widget _inviteCard(BuildContext context) {
     final MayosThemeExtension c = MayosTheme.of(context);
     final AssignmentInvite? invite = _invite;
+    final String? expiresText = invite == null
+        ? null
+        : coachCopyOf(context).inviteExpires(invite.expiresAt);
     return MayosCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -536,8 +539,12 @@ class _CoachProfileScreenState extends ConsumerState<CoachProfileScreen>
               ),
             ],
             const SizedBox(height: MayosSpacing.xxs),
-            Text(coachCopyOf(context).inviteExpires(invite.expiresAt),
-                style: MayosTypography.of(context).caption.copyWith(color: c.textMuted)),
+            if (expiresText != null)
+              Text(
+                expiresText,
+                key: const Key('coach_invite_expires'),
+                style: MayosTypography.of(context).caption.copyWith(color: c.textMuted),
+              ),
             Text(
                 coachCopyOf(context)
                     .rosterSlotsFree(invite.remaining, invite.capacity),

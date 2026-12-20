@@ -46,26 +46,12 @@ CORE_STAPLE_SLOTS = {
     "forearm_reverse", "quad_compound", "quad_iso", "ham_curl", "ham_hinge",
     "glute_thrust", "glute_iso", "adductors", "calf", "abs", "shrug",
 }
-BODYWEIGHT_RUBRIC_EXCEPTIONS = {
-    "shoulders": (2, 1, "Owner-agreed bodyweight-only shoulder dose is one two-set shoulder press day."),
-    "forearms": (0, 0, "The library has no bodyweight wrist-flexion or wrist-extension rows."),
-    "hamstrings": (2, 1, "Bodyweight-only retains its available two-set hamstring-curl dose; hinge work is unavailable."),
-}
+BODYWEIGHT_RUBRIC_EXCEPTIONS: dict[str, tuple[int, int, str]] = {}
 BODYWEIGHT_SLOT_EXCEPTIONS = {
-    "side_delts": "Bodyweight-only has no direct side-delt movement slot.",
-    "rear_delts": "The library has no bodyweight rear-delt movement rows.",
     "shrug": "The library has no bodyweight scapular-elevation movement rows.",
-    "ham_hinge": "Bodyweight-only has no hamstring-hinge slot; hamstring curls remain prescribed.",
-    "forearm_wrist": BODYWEIGHT_RUBRIC_EXCEPTIONS["forearms"][2],
-    "forearm_reverse": BODYWEIGHT_RUBRIC_EXCEPTIONS["forearms"][2],
 }
 BODYWEIGHT_SLOT_EXCEPTION_VALUES = {
-    "side_delts": (0, 0),
-    "rear_delts": (0, 0),
     "shrug": (0, 0),
-    "ham_hinge": (0, 0),
-    "forearm_wrist": (0, 0),
-    "forearm_reverse": (0, 0),
 }
 BODYWEIGHT_STAPLE_EQUIVALENTS = {
     "incline_press": {("flat_press", "662")},
@@ -284,11 +270,13 @@ def test_bodyweight_only_does_not_relabel_ham_curl_as_ham_hinge(real_library_sto
         days=days,
         equipment="Bodyweight only",
     )
-    assert not any(
-        exercise.slot_key == "ham_hinge"
+    hinges = [
+        exercise
         for day in program.days
         for exercise in day.exercises
-    )
+        if exercise.slot_key == "ham_hinge"
+    ]
+    assert hinges and all(exercise.exercise_id == "mayos:9" for exercise in hinges)
     curls = [
         exercise
         for day in program.days
@@ -347,7 +335,7 @@ def test_focus_chest_adds_a_variant_after_the_main_lift_on_lightest_day(fresh_st
 @pytest.mark.parametrize(("muscle", "source", "equipment", "expected_status"), [
     ("glutes", "default", "Commercial gym", "added"),
     ("calves", "named", "Commercial gym", "added"),
-    ("forearms", "named", "Bodyweight only", "unavailable"),
+    ("upper_chest", "named", "Bodyweight only", "unavailable"),
 ])
 def test_focus_source_and_unavailable_equipment_are_recorded(
     fresh_store, seed_bodyweight_curation, muscle, source, equipment, expected_status
@@ -936,8 +924,6 @@ def test_generated_programs_pass_the_coach_pattern_rubric(
                 for reason in exercise_reasons["prescription"].values()
             )
     for muscle, slots in MUSCLE_GROUPS.items():
-        if equipment == "Bodyweight only" and muscle == "shoulders":
-            slots = {"shoulder_press"}
         if days == 3 and muscle == "glutes":
             # The 3-day week's RDL is its second glute exposure (Thomas, 2026-12-15).
             slots = slots | {"ham_hinge"}
@@ -961,7 +947,7 @@ def test_generated_programs_pass_the_coach_pattern_rubric(
     slots = {exercise.slot_key for day in program.days for exercise in day.exercises}
     assert {"calf", "adductors"} <= slots
     if equipment == "Bodyweight only":
-        assert not {"side_delts", "ham_hinge"} & slots
+        assert {"side_delts", "rear_delts", "ham_hinge", "forearm_reverse", "forearm_wrist"} <= slots
         for slot, expected in BODYWEIGHT_SLOT_EXCEPTION_VALUES.items():
             selected = [
                 exercise for exercise in exercises if exercise.slot_key == slot
