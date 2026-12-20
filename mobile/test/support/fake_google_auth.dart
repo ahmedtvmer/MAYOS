@@ -27,6 +27,7 @@ class FakeGoogleAuthGateway implements GoogleAuthGateway {
   int webButtonBuildCalls = 0;
   double? renderedButtonWidth;
   bool? renderedButtonDarkTheme;
+  String? renderedButtonLocale;
 
   @override
   Stream<GoogleAuthOutcome> get authenticationEvents =>
@@ -37,10 +38,15 @@ class FakeGoogleAuthGateway implements GoogleAuthGateway {
   }
 
   @override
-  Widget buildWebButton({required bool darkTheme, required double width}) {
+  Widget buildWebButton({
+    required bool darkTheme,
+    required double width,
+    required String locale,
+  }) {
     webButtonBuildCalls += 1;
     renderedButtonWidth = width;
     renderedButtonDarkTheme = darkTheme;
+    renderedButtonLocale = locale;
     return SizedBox(
         key: const Key('fake_google_web_button'),
         height: kMayosMinTapTarget,

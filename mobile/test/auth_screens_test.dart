@@ -781,6 +781,77 @@ void main() {
     expect(button.center.dx, closeTo(slot.center.dx, 0.5));
   });
 
+  testWidgets('English web login screen passes en locale to the Google button',
+      (WidgetTester tester) async {
+    final FakeGoogleAuthGateway google =
+        FakeGoogleAuthGateway(buttonStyle: GoogleSignInButtonStyle.webRendered);
+    await _pumpAuth(
+      tester,
+      _loginFake(),
+      extraOverrides: <Override>[
+        systemDisplayLanguageProvider.overrideWithValue('en'),
+        googleAuthGatewayProvider.overrideWithValue(google),
+      ],
+    );
+
+    expect(find.byKey(const Key('fake_google_web_button')), findsOneWidget);
+    expect(google.renderedButtonLocale, 'en');
+  });
+
+  testWidgets('Arabic web login screen passes ar locale to the Google button',
+      (WidgetTester tester) async {
+    await _setSize(tester, const Size(393, 852));
+    final FakeGoogleAuthGateway google =
+        FakeGoogleAuthGateway(buttonStyle: GoogleSignInButtonStyle.webRendered);
+    await tester.pumpWidget(authApp(
+      _loginFake(),
+      InMemoryTokenStore(),
+      extraOverrides: <Override>[
+        systemDisplayLanguageProvider.overrideWithValue('ar'),
+        googleAuthGatewayProvider.overrideWithValue(google),
+      ],
+    ));
+    await _pumpUntilFound(tester, find.byKey(const Key('login_submit')));
+
+    expect(find.byKey(const Key('fake_google_web_button')), findsOneWidget);
+    expect(google.renderedButtonLocale, 'ar');
+  });
+
+  testWidgets(
+      'switching language on the login screen updates the web Google button locale',
+      (WidgetTester tester) async {
+    final FakeGoogleAuthGateway google =
+        FakeGoogleAuthGateway(buttonStyle: GoogleSignInButtonStyle.webRendered);
+    await _pumpAuth(
+      tester,
+      _loginFake(),
+      extraOverrides: <Override>[
+        systemDisplayLanguageProvider.overrideWithValue('en'),
+        googleAuthGatewayProvider.overrideWithValue(google),
+      ],
+    );
+
+    expect(google.renderedButtonLocale, 'en');
+    final int buildsBeforeSwitch = google.webButtonBuildCalls;
+
+    await tester.tap(find.byKey(const Key('display_language_selector')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Arabic').last);
+    await tester.pumpAndSettle();
+
+    expect(google.renderedButtonLocale, 'ar');
+    expect(google.webButtonBuildCalls, greaterThan(buildsBeforeSwitch));
+
+    final int buildsBeforeSwitchBack = google.webButtonBuildCalls;
+    await tester.tap(find.byKey(const Key('display_language_selector')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('الإنجليزية').last);
+    await tester.pumpAndSettle();
+
+    expect(google.renderedButtonLocale, 'en');
+    expect(google.webButtonBuildCalls, greaterThan(buildsBeforeSwitchBack));
+  });
+
   testWidgets('remember-me consent is a tappable 48dp row with state',
       (WidgetTester tester) async {
     final FakeMayosApi fake = _loginFake();
