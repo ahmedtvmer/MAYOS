@@ -22,11 +22,11 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
-from agent.assistant_graph import (
+from agent.assistant_graph import stream_assistant_turn
+from agent.exercise_match import (
     SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD,
-    _resolve_substitution_source,
-    _substitution_source_similarity,
-    stream_assistant_turn,
+    program_exercise_similarity,
+    resolve_program_exercise,
 )
 from agent.ProgramState import (
     GeneratedProgramSchema,
@@ -206,9 +206,9 @@ def _fake_day(*names):
 )
 def test_similarity_positive_tiers(request_name, exercise_name, expected_min, expected_max):
     ex = SimpleNamespace(exercise_id="ex-1", exercise_name=exercise_name)
-    score = _substitution_source_similarity(request_name, "", ex)
+    score = program_exercise_similarity(request_name, "", ex)
     assert expected_min <= score <= expected_max
-    resolved = _resolve_substitution_source([_fake_day(exercise_name, *FILLERS)], request_name)
+    resolved = resolve_program_exercise([_fake_day(exercise_name, *FILLERS)], request_name)
     assert resolved.exercise is not None
     assert resolved.exercise.exercise_name == exercise_name
 
@@ -236,7 +236,7 @@ def test_similarity_positive_tiers(request_name, exercise_name, expected_min, ex
 )
 def test_similarity_rejects_conflicting_or_unrelated_exercises(request_name, exercise_name):
     ex = SimpleNamespace(exercise_id="ex-1", exercise_name=exercise_name)
-    score = _substitution_source_similarity(request_name, "", ex)
+    score = program_exercise_similarity(request_name, "", ex)
     assert score < SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD
 
 

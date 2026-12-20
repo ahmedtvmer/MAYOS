@@ -11,6 +11,7 @@ target names library rows. No test calls a model.
 import pytest
 
 from agent import assistant_graph
+from agent.exercise_match import singular_exercise_words
 from tests.test_939_routing import _route
 from tests.test_808_routing_swaps import (  # noqa: F401 - pytest fixtures
     plank_variants_store,
@@ -138,7 +139,7 @@ def test_plain_to_sentences_stay_out_of_the_swap_route(program_store, monkeypatc
     ("abs", "abs"),
 ])
 def test_singular_exercise_words(name, singular):
-    assert assistant_graph._singular_exercise_words(name) == singular
+    assert singular_exercise_words(name) == singular
 
 
 @pytest.mark.parametrize("answer, installed", [

@@ -13,6 +13,7 @@ from langchain_core.messages import HumanMessage
 
 import agent.assistant_graph as assistant_graph
 from agent.assistant_graph import router_node, stream_assistant_turn
+from agent.exercise_match import resolve_program_exercise_by_whole_words
 from agent.ProgramState import GeneratedProgramSchema, ProgramDaySchema, ProgramExerciseSchema
 from tests.fakes.chat_model import ScriptedChatModel
 
@@ -386,7 +387,7 @@ def test_issue_808_whole_word_rule_ignores_four_or_more_matches():
         for index in range(4)
     ]
 
-    resolved = assistant_graph._resolve_source_by_whole_words(days, "crunch")
+    resolved = resolve_program_exercise_by_whole_words(days, "crunch")
 
     assert resolved.source is None
     assert resolved.candidates == ()
