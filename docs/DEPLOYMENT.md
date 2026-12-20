@@ -1872,12 +1872,19 @@ then exactly one lowercase 40-character commit SHA. The filename must be
 invoke the deploy script. Results are `<request-id>.result`, containing the
 request id, commit, outcome and up to 20 trailing output lines.
 
+A checkout cloned before the repository was renamed still points at the old
+address, and the deploy refuses it. Update it once:
+
+```bash
+sudo -u deploy git -C /opt/mayos/src remote set-url origin https://github.com/ahmedtvmer/MAYOS.git
+```
+
 Install once as the owner (the `factory` group and user must already exist):
 
 ```bash
 sudo install -d -o deploy -g factory -m 2770 /opt/mayos/deploy-queue/requests
 sudo install -d -o deploy -g factory -m 2750 /opt/mayos/deploy-queue/results
-sudo -u deploy git clone https://github.com/ahmedtvmer/MYOS.git /opt/mayos/src
+sudo -u deploy git clone https://github.com/ahmedtvmer/MAYOS.git /opt/mayos/src
 sudo install -D -o root -g root -m 0755 deploy/deploy_queue_runner.sh /usr/local/libexec/mayos/deploy_queue_runner.sh
 sudo install -D -o root -g root -m 0644 deploy/staging_server.bash /usr/local/libexec/mayos/staging_server.bash
 sudo install -o root -g root -m 0644 deploy/systemd/mayos-deploy-queue.path /etc/systemd/system/

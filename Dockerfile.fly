@@ -25,12 +25,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     sqlite3 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.12.19 /uv /bin/uv
 
-COPY requirements-fly.txt .
+# Exact versions (#1082); requirements-fly.txt holds the ranges they come from.
+COPY requirements-lock.txt .
 
 # ONNX Runtime replaces the former PyTorch embedding runtime.
-RUN uv pip install --system -r requirements-fly.txt
+RUN uv pip install --system -r requirements-lock.txt
 
 # Bake the ONNX graphs, tokenizers and Sentence Transformers configs so boot and
 # vector seeding never fetch from Hugging Face: the English BGE model for triage
