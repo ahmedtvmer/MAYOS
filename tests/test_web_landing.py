@@ -496,6 +496,8 @@ def test_assembly_injects_deploy_time_values_without_a_posthog_key(tmp_path, mon
     flutter.mkdir()
     monkeypatch.setenv("MAYOS_API_BASE_URL", "https://api.example.test")
     monkeypatch.setenv("POSTHOG_CLIENT_KEY", "")
+    # Only a preview build may target another API; production allows only its own (#1111).
+    monkeypatch.setenv("PAGES_BRANCH", "preview")
     output = tmp_path / "pages"
 
     assemble(flutter, LANDING, output)
