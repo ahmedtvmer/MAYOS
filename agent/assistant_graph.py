@@ -53,8 +53,10 @@ from agent.clinical_guard import (
     evaluate_clinical_semantic_guard,
     has_deterministic_clinical_signal,
     has_franco_digit_evidence,
+    has_pain_or_ache_mention,
     is_franco_clinical,
     is_franco_clinical_franco_message,
+    reply_mentions_doctor_or_physio,
 )
 from agent.fitness_abbreviations import (
     expand_fitness_abbreviations,
@@ -1632,7 +1634,10 @@ def _classify_single_clause(
     if _is_weekly_program_volume_question(c):
         return {"intent": "coaching_qa", "intent_metadata": {}, "query": c}
 
-    if _whole_session_query(c) or RE_EXERCISE_PERFORMANCE_QUERY.search(c) or RE_HISTORY_INDICATOR.search(c):
+    if (
+        not _is_today_training_adjustment_question(c)
+        and (_whole_session_query(c) or RE_EXERCISE_PERFORMANCE_QUERY.search(c) or RE_HISTORY_INDICATOR.search(c))
+    ):
         return {"intent": "exercise_history", "intent_metadata": {"raw_query": c}, "query": c}
 
     telemetry_resp = reconcile_telemetry_query(c, telemetry)
@@ -3406,6 +3411,49 @@ def _is_history_back_reference(query: str) -> bool:
     return bool(RE_ARABIC_HISTORY_BACK_REFERENCE.search(normalized)) and not RE_ARABIC_HISTORY_WORKOUT.search(normalized)
 
 
+_ARABIC_TODAY_WORDS = r"(?:النهارده|انهارده|النهرده|نهارده|اليوم|دلوقتي|دلوقت)"
+_ARABIC_EASE_VERBS = (
+    r"(?:[وفبسه]?(?:اخفف|خفف|نخفف|تخفف|اقلل|قلل|نقلل|تقلل|اهدي|هدي|نهدي|اخف)(?:ه|ها|هم)?)"
+)
+_ARABIC_NOW_TRAIN_VERBS = r"(?:اعمل|نعمل|اتصرف|العب|نلعب|اتمرن|نتمرن|ادرب|اتدرب|اكمل)"
+_ARABIC_NOW_QUESTION_WORDS = r"(?:ايه|ايش|ازاي|ايزاي|كيف|شلون)"
+RE_ARABIC_TODAY_TRAINING_ADJUSTMENT = re.compile(
+    rf"(?<![{_ARABIC_HISTORY_LETTERS}]){_ARABIC_EASE_VERBS}(?![{_ARABIC_HISTORY_LETTERS}])"
+    rf"|(?<![{_ARABIC_HISTORY_LETTERS}]){_ARABIC_NOW_TRAIN_VERBS}\s+(?:{_ARABIC_TODAY_WORDS}\s+)?{_ARABIC_NOW_QUESTION_WORDS}(?![{_ARABIC_HISTORY_LETTERS}])"
+    rf"|(?<![{_ARABIC_HISTORY_LETTERS}]){_ARABIC_NOW_QUESTION_WORDS}\s+(?:(?:اللي|الي)\s+)?{_ARABIC_NOW_TRAIN_VERBS}(?:ه|ها)?(?![{_ARABIC_HISTORY_LETTERS}])"
+    rf"|(?<![{_ARABIC_HISTORY_LETTERS}]){_ARABIC_TODAY_WORDS}\s+{_ARABIC_NOW_TRAIN_VERBS}(?![{_ARABIC_HISTORY_LETTERS}])"
+    rf"|(?<![{_ARABIC_HISTORY_LETTERS}]){_ARABIC_NOW_TRAIN_VERBS}\s+(?:(?:على|ع)\s+)?(?:خفيف|الهادي|عالهادي|بهدوء|براحتي)(?![{_ARABIC_HISTORY_LETTERS}])"
+)
+_RE_ENGLISH_PAST_HISTORY_ASK = re.compile(
+    r"\b(?:how\s+did\s+(?:my|i)|what\s+did\s+i|did\s+i|history|logged|"
+    r"compare|comparison|progress\s+on|summary\s+of)\b",
+    re.IGNORECASE,
+)
+RE_ENGLISH_TODAY_TRAINING_ADJUSTMENT = re.compile(
+    r"\b(?:lighten|ease(?:\s+(?:up|off|back))?|go\s+easier|scale\s+back|"
+    r"dial\s+back|tone\s+down|cut\s+back|take\s+it\s+easy|back\s+off|pull\s+back)\b"
+    r"|\b(?:what\s+(?:do|should|can)\s+i\s+do|how\s+(?:do|should|can)\s+i\s+"
+    r"(?:train|lift|work\s*out|play|adjust|modify|adapt|reduce))\s+"
+    r"(?:today|now|tonight|this\s+(?:session|workout)|today'?s\s+(?:session|workout))\b"
+    r"|\bhow\s+(?:do|should|can)\s+i\s+(?:reduce|adjust|modify|adapt)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_today_training_adjustment_question(query: str) -> bool:
+    """A question asking what to do NOW / how to lighten today's workout is
+    coaching_qa even when it names a past workout (#958)."""
+    if not query or not query.strip():
+        return False
+    if ARABIC_SCRIPT_RE.search(query):
+        normalized = _normalized_arabic_history_text(query)
+        if RE_ARABIC_TODAY_TRAINING_ADJUSTMENT.search(normalized):
+            return True
+    if not _RE_ENGLISH_PAST_HISTORY_ASK.search(query) and RE_ENGLISH_TODAY_TRAINING_ADJUSTMENT.search(query):
+        return True
+    return False
+
+
 def _arabic_history_lexical_route(
     query: str, config: dict[str, Any] | None
 ) -> dict[str, Any] | None:
@@ -3417,6 +3465,8 @@ def _arabic_history_lexical_route(
     if _is_food_log_query(query):
         return None
     if not ARABIC_SCRIPT_RE.search(query):
+        return None
+    if _is_today_training_adjustment_question(query):
         return None
     normalized = _normalized_arabic_history_text(query)
     if RE_ARABIC_HISTORY_EXCLUSION.search(normalized):
@@ -3564,6 +3614,8 @@ def _classify_arabic_intent(
             # «نفس اخر وجبة سجلتها» is about food, not a workout (#1053).
             return {"intent": "coaching_qa", "intent_metadata": {"food_log_request": True}}
         if _is_weekly_program_volume_question(query) or _is_present_sets_count_question(query):
+            return {"intent": "coaching_qa", "intent_metadata": {}}
+        if _is_today_training_adjustment_question(query):
             return {"intent": "coaching_qa", "intent_metadata": {}}
         return _classify_arabic_history(classification, program, store, query)
     return {"intent": "coaching_qa", "intent_metadata": {}}
@@ -5613,6 +5665,12 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         if re.search(r"\b(?:if|unless|should|would|hypothetically|maybe|might)\b", query, re.IGNORECASE):
             for result in sub_results:
                 if result["intent"] in {"program_mutation", "exercise_substitution"}:
+                    result.update(intent="coaching_qa", intent_metadata={})
+        if _is_today_training_adjustment_question(query):
+            for result in sub_results:
+                if result["intent"] == "exercise_history" and not _RE_ENGLISH_PAST_HISTORY_ASK.search(
+                    str(result.get("query") or "")
+                ):
                     result.update(intent="coaching_qa", intent_metadata={})
         actionable = [r for r in sub_results if r["intent"] != "coaching_qa"]
         if len(actionable) >= 2 or (len(actionable) == 1 and len(sub_results) >= 2):
@@ -10066,6 +10124,41 @@ def _pipeline_error_reply(state: AssistantState) -> str:
     return pipeline_error_response(resolve_reply_language(query, state.get("display_language", "en")))
 
 
+PAIN_DOCTOR_LINE_AR = "لو الوجع كمّل أو زاد، اكشف عند دكتور أو أخصائي علاج طبيعي."
+PAIN_DOCTOR_LINE_EN = "If the pain continues or gets worse, see a doctor or physiotherapist."
+
+
+def _pain_doctor_line_chunk(intent: str, query: str, reply: str) -> str | None:
+    """Append one doctor/physio line to a coaching_qa reply when the Player's
+    latest message mentions pain or an ache and the reply doesn't already (#958)."""
+    if intent != "coaching_qa" or not reply or not reply.strip():
+        return None
+    if not has_pain_or_ache_mention(query, franco_message=is_franco_arabic(query)):
+        return None
+    if reply_mentions_doctor_or_physio(reply):
+        return None
+    line = PAIN_DOCTOR_LINE_AR if ARABIC_SCRIPT_RE.search(reply) else PAIN_DOCTOR_LINE_EN
+    return f"\n\n{line}"
+
+
+def _stream_pain_doctor_line(
+    intent: str,
+    query: str,
+    state: AssistantState,
+    visible: list[str],
+) -> Generator[str, None, str]:
+    """Stream and append the #958 pain doctor line so streamed and saved text match."""
+    content = "".join(visible)
+    if state.get("off_topic"):
+        return content
+    chunk = _pain_doctor_line_chunk(intent, query, content)
+    if not chunk:
+        return content
+    visible.append(chunk)
+    yield chunk
+    return content + chunk
+
+
 def generation_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     try:
         payload = build_prompt_payload(state, config)
@@ -10108,6 +10201,12 @@ def generation_node(state: AssistantState, config: dict[str, Any] | None = None)
                 reply_actions = []
         else:
             content = web_search_service.normalize_web_reply_wording(content, language)
+        latest_query = _get_message_text(list(state.get("messages", []))[-1]) if state.get("messages") else ""
+        doctor_chunk = _pain_doctor_line_chunk(
+            state.get("intent") or "coaching_qa", latest_query, content
+        )
+        if doctor_chunk:
+            content += doctor_chunk
         result: dict[str, Any] = {
             "response_content": content,
             "program_updated": False,

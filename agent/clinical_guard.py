@@ -563,3 +563,77 @@ def evaluate_clinical_semantic_guard(query: str, threshold: float = 0.70) -> tup
             return True, max(score, english_score)
         return False, score
     return _english_semantic_guard(query, threshold)
+
+
+# --- Pain / ache detection for coaching_qa doctor-line safeguard (#958) ------
+# Reuses the existing pain stems, DOMS/fatigue bypasses, and Franco
+# transliteration without changing what triggers the clinical stop reply.
+_ARABIC_PAIN_PARTICIPLE_PATTERN = _arabic_stem_pattern(
+    ("واجع", "واجعه", "واجعا", "واجعت", "مواجع")
+)
+_ENGLISH_PAIN_OR_ACHE_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9_])(?:pain|painful|hurt(?:s|ing)?|"
+    r"(?:head|back|tooth)?ache(?:s)?|ach(?:ing|y)|twinge|throbbing|stinging)(?![A-Za-z0-9_])",
+    re.IGNORECASE,
+)
+_ENGLISH_DOCTOR_OR_PHYSIO_PATTERN = re.compile(
+    r"\b(?:doctor|physician|physio(?:therapist|therapy)?|physical\s+therap(?:ist|y)|"
+    r"clinician|medical\s+professional|healthcare\s+(?:provider|professional)|"
+    r"sports\s+medicine|orthop(?:a)?edic)\b",
+    re.IGNORECASE,
+)
+
+
+def _franco_has_pain_candidate(tokens) -> bool:
+    pain_pattern = _ARABIC_CATEGORY_PATTERNS["pain"]
+    try:
+        for token in tokens:
+            for candidate in _franco_arabic_candidates(token):
+                if pain_pattern.fullmatch(candidate) or _ARABIC_PAIN_PARTICIPLE_PATTERN.fullmatch(candidate):
+                    return True
+        return False
+    except Exception:
+        return False
+
+
+def has_pain_or_ache_mention(query: str, *, franco_message: bool = False) -> bool:
+    """Return True when the message mentions pain or an ache, excluding plain
+    tiredness and normal post-training muscle soreness (DOMS) (#958).
+
+    Does not alter the clinical stop guard.
+    """
+    text = (query or "").strip()
+    if not text:
+        return False
+    if ARABIC_SCRIPT_RE.search(text):
+        normalized = normalize_arabic_text(text)
+        has_ar_pain = bool(
+            _ARABIC_CATEGORY_PATTERNS["pain"].search(normalized)
+            or _ARABIC_PAIN_PARTICIPLE_PATTERN.search(normalized)
+        )
+        has_en_pain = bool(_ENGLISH_PAIN_OR_ACHE_PATTERN.search(text))
+        if not (has_ar_pain or has_en_pain):
+            return False
+        if _arabic_benign_soreness(normalized, text):
+            return False
+        return True
+
+    if _ENGLISH_PAIN_OR_ACHE_PATTERN.search(text):
+        return True
+    if RE_BENIGN_FATIGUE.search(text):
+        return False
+    tokens = _franco_message_tokens(text) if franco_message else _eligible_franco_clinical_tokens(text)
+    return _franco_has_pain_candidate(tokens)
+
+
+def reply_mentions_doctor_or_physio(reply: str) -> bool:
+    """Return True when a reply already tells the Player to see a doctor or physio (#958)."""
+    if not reply or not reply.strip():
+        return False
+    if _ENGLISH_DOCTOR_OR_PHYSIO_PATTERN.search(reply):
+        return True
+    if ARABIC_SCRIPT_RE.search(reply):
+        normalized = normalize_arabic_text(reply)
+        if _ARABIC_CATEGORY_PATTERNS["doctor_or_physio"].search(normalized):
+            return True
+    return False
