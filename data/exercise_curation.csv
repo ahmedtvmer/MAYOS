@@ -13,6 +13,11 @@ mayos:1,Kelso shrug,Kelso Shrug,,Scapular Retraction,,Traps,,true,305
 mayos:2,Bayesian curl,Bayesian Curl,bayesian curl|behind-the-body cable curl,Elbow Flexion,,Biceps,,,
 mayos:3,Cable Y-raise,Cable Y-Raise,cable y raise|standing cable y raise,Shoulder Flexion,Scapular Elevation,Traps,,,,shoulders=1|traps=0.75
 mayos:4,machine hip thrust,Machine Hip Thrust,machine hip thrust|hip thrust machine,Hip Extension,,Glutes,plate_loaded,,,glutes=1|hamstrings=0.25
+mayos:5,backpack lateral raise,Backpack Lateral Raise,backpack lateral raise|water bottle lateral raise,Shoulder Abduction,,Side Delts,,,,shoulders=1
+mayos:6,prone T-raise,Prone T-Raise,prone t raise|floor t raise,Shoulder Horizontal Abduction,Scapular Retraction,Rear Delts,,,,rear delts=1|traps=0.5
+mayos:7,backpack reverse curl,Backpack Reverse Curl,backpack reverse curl|water bottle reverse curl,Elbow Flexion,,Forearms,,,,biceps=0.25
+mayos:8,backpack wrist curl,Backpack Wrist Curl,backpack wrist curl|water bottle wrist curl,Wrist Flexion,,Forearms,,,
+mayos:9,single-leg bodyweight Romanian deadlift,Single-Leg Bodyweight RDL,single leg rdl|single-leg romanian deadlift|bodyweight rdl,Hip Extension,,Hamstrings,,,,hamstrings=1|glutes=0.5
 9,assisted chest dip (kneeling),Assisted Chest Dip (Machine),assisted dip machine,Shoulder Flexion,Elbow Extension,Chest,selectorized,,
 15,assisted parallel close grip pull-up,Assisted Close Neutral-Grip Pull-Up (Machine),,Shoulder Extension,Elbow Flexion,Lats,selectorized,,
 17,assisted pull-up,Assisted Pull-Up (Machine),assisted pull up machine|gravitron,Shoulder Adduction,Elbow Flexion,Lats,selectorized,,

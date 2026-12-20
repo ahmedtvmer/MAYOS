@@ -772,6 +772,11 @@ def test_mayos_authored_staples_are_searchable_and_have_reviewable_details(seed_
         "mayos:2": ("Bayesian Curl", "bayesian curl", "upper arms", "biceps", ("forearms",), "cable"),
         "mayos:3": ("Cable Y-Raise", "cable y raise", "shoulders", "delts", ("traps",), "cable"),
         "mayos:4": ("Machine Hip Thrust", "machine hip thrust", "upper legs", "glutes", ("hamstrings",), "leverage machine"),
+        "mayos:5": ("Backpack Lateral Raise", "backpack lateral raise", "shoulders", "delts", ("traps",), "body weight"),
+        "mayos:6": ("Prone T-Raise", "prone t raise", "shoulders", "delts", ("rhomboids", "traps"), "body weight"),
+        "mayos:7": ("Backpack Reverse Curl", "backpack reverse curl", "lower arms", "forearms", ("biceps",), "body weight"),
+        "mayos:8": ("Backpack Wrist Curl", "backpack wrist curl", "lower arms", "forearms", (), "body weight"),
+        "mayos:9": ("Single-Leg Bodyweight RDL", "single leg rdl", "upper legs", "hamstrings", ("glutes",), "body weight"),
     }
     query_vector = [1.0] + [0.0] * (EMBEDDING_DIM - 1)
     for exercise_id, (display_name, alias, body_part, target, secondary, equipment) in expected.items():
