@@ -521,8 +521,22 @@ class AuthController extends StateNotifier<AuthState> {
 
   /// Applies a server-confirmed Display language without changing Account
   /// capability, plan, or Player/Coach mode state.
+  /// True while this controller is live and [accountId] is still the signed-in
+  /// account. Safe to call after a screen has closed.
   bool ownsAccount(String accountId) =>
+      mounted &&
+      state.isAuthenticated &&
       state.session?.account.accountId == accountId;
+
+  /// True while this controller is live and the signed-in account id has not
+  /// changed since [accountIdBefore] was captured (including `null` -> `null`).
+  /// Returns `false` on sign-out, account switch, or after dispose.
+  bool sameAccountAs(String? accountIdBefore) {
+    if (!mounted) return false;
+    final String? current =
+        state.isAuthenticated ? state.session?.account.accountId : null;
+    return current == accountIdBefore;
+  }
 
   bool confirmDisplayLanguage(String accountId, String language) {
     final AccountSession? session = state.session;

@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,11 +9,15 @@ import 'package:mayos_mobile/src/core/api_client.dart';
 import 'package:mayos_mobile/src/core/display_language/controller.dart';
 import 'package:mayos_mobile/src/core/display_language/store.dart';
 import 'package:mayos_mobile/src/core/local_reminders.dart';
+import 'package:mayos_mobile/src/core/saved_player_data.dart';
 import 'package:mayos_mobile/src/core/token_store.dart';
 import 'package:mayos_mobile/src/features/settings/push_settings_card.dart';
 import 'package:mayos_mobile/src/providers.dart';
 
+import 'support/close_while_loading.dart';
 import 'support/fake_api_adapter.dart';
+import 'support/fake_google_auth.dart';
+import 'support/fake_mayos_api.dart';
 
 class _FixedDeviceIds implements PushDeviceIdStore {
   @override
@@ -245,4 +252,144 @@ void main() {
     expect(laterTime(DateTime.utc(2026, 12, 3, 12), sleep), DateTime.utc(2026, 12, 3, 12, 30));
     expect(laterTime(DateTime.utc(2026, 12, 3, 19, 45), sleep), isNull);
   });
+
+  testWidgets(
+    'signing out while saving reminder preferences schedules no reminder',
+    timeout: const Timeout(Duration(seconds: 60)),
+    (WidgetTester tester) async {
+      final FakeMayosApi fake = FakeMayosApi()
+        ..issuedToken = 'reminder-signout-token'
+        ..tokenValid = true
+        ..profileExists = true
+        ..currentUsername = 'reminder-player'
+        ..pushPreferences = <String, dynamic>{
+          'workout_reminders': false,
+          'alerts': true,
+          'coach_updates': true,
+          'reminder_time': '18:00',
+          'quiet_start': '22:00',
+          'quiet_end': '08:00',
+          'timezone': 'Africa/Cairo',
+          'voice': 'gentle',
+        };
+      final Completer<void> saveGate = Completer<void>();
+      final GatedHttpClientAdapter gatedAdapter = GatedHttpClientAdapter(
+        fake.adapter,
+        gate: saveGate,
+        shouldHold: (RequestOptions options) =>
+            options.uri.path == '/push/preferences',
+      );
+      final InMemoryTokenStore tokens = InMemoryTokenStore();
+      await pumpUntilDone<void>(
+        tester,
+        tokens.save(fake.issuedToken!),
+        label: 'saving reminder test auth token',
+      );
+      final _FakeScheduler scheduler = _FakeScheduler(grant: true);
+      final ProviderContainer container = ProviderContainer(
+        overrides: <Override>[
+          tokenStoreProvider.overrideWithValue(tokens),
+          savedPlayerDataStoreProvider.overrideWith((ref) {
+            final SavedPlayerDataStore store = SavedPlayerDataStore(
+              browser: ref.watch(browserKeyValueStoreProvider),
+            );
+            ref.onDispose(store.dispose);
+            return store;
+          }),
+          googleAuthGatewayProvider.overrideWithValue(FakeGoogleAuthGateway()),
+          displayLanguageProvider.overrideWith(
+            (ref) => DisplayLanguageController(
+              InMemoryDisplayLanguageStore(),
+              systemLanguage: 'en',
+            ),
+          ),
+          apiClientProvider.overrideWith((ref) {
+            return ApiClient(
+              tokens: ref.watch(tokenStoreProvider),
+              baseUrl: 'http://test.local',
+              adapter: gatedAdapter,
+              retryDelay: (_) async {},
+            );
+          }),
+          localReminderSchedulerProvider.overrideWithValue(scheduler),
+          localReminderSyncProvider.overrideWithValue(LocalReminderSync(
+            scheduler: scheduler,
+            fetchPlan: () async => <String, dynamic>{
+              'timezone': 'Africa/Cairo',
+              'reminders': <Object>[
+                _reminder('2099-11-17', '2099-11-17T18:00:00+02:00'),
+              ],
+            },
+          )),
+          pushMessagingGatewayProvider
+              .overrideWithValue(const NoopPushMessagingGateway()),
+          androidPushRegistrationProvider.overrideWith((ref) {
+            return AndroidPushRegistration(
+              gateway: const NoopPushMessagingGateway(),
+              api: ref.watch(apiClientProvider),
+              deviceIds: _FixedDeviceIds(),
+              signedIn: () => true,
+            );
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await pumpUntilDone<bool>(
+        tester,
+        container.read(authControllerProvider.notifier).initialize(),
+        label: 'AuthController.initialize()',
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(child: PushSettingsCard()),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final Finder toggle =
+          find.byKey(const Key('android_workout_reminders_switch'));
+      await pumpUntilCondition(
+        tester,
+        () => toggle.evaluate().isNotEmpty,
+        label: 'android_workout_reminders_switch to appear',
+      );
+
+      await tester.ensureVisible(toggle);
+      await tester.pump();
+      await tester.tap(toggle);
+      await tester.pump();
+
+      await pumpUntilCondition(
+        tester,
+        () => gatedAdapter.requestStarted.isCompleted,
+        label: 'PUT /push/preferences to start',
+      );
+
+      await pumpUntilDone<void>(
+        tester,
+        container.read(authControllerProvider.notifier).logout(),
+        label: 'AuthController.logout()',
+      );
+
+      saveGate.complete();
+      await pumpUntilCondition(
+        tester,
+        () => gatedAdapter.requestCompleted.isCompleted,
+        label: 'PUT /push/preferences to finish',
+      );
+      for (int i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(tester.takeException(), isNull);
+      expect(scheduler.scheduled, isEmpty);
+    },
+  );
 }

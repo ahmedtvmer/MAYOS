@@ -453,8 +453,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   /// the offline state so the composer re-enables.
   Future<void> _retryHistory() => _loadHistory();
 
-  void _refreshAllowanceAfterIncompleteTurn() {
-    if (_disposed) return;
+  void _refreshAllowanceAfterIncompleteTurn([
+    AuthController? auth,
+    String? accountId,
+  ]) {
+    if (auth != null) {
+      if (accountId == null || !auth.ownsAccount(accountId)) return;
+      unawaited(auth.refreshAccount());
+      return;
+    }
+    if (_disposed || !mounted) return;
     unawaited(ref.read(authControllerProvider.notifier).refreshAccount());
   }
 
@@ -515,7 +523,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   }) async {
     final String? accountId = _accountId;
     if (accountId == null) return;
-    ref.read(playerChatStreamingProvider.notifier).state = true;
+    final ApiClient api = ref.read(apiClientProvider);
+    final ChatCacheStore store = _store;
+    final AuthController auth = ref.read(authControllerProvider.notifier);
+    final WorkoutCacheStore workoutCache = ref.read(workoutCacheStoreProvider);
+    final StateController<PlayerProgramUpdate?> programUpdate =
+        ref.read(playerProgramUpdateProvider.notifier);
+    final activeWorkout = ref.read(activeWorkoutControllerProvider.notifier);
+    final StateController<int> nutritionRevision =
+        ref.read(playerNutritionRevisionProvider.notifier);
+    final String initialLanguage = ref.read(displayLanguageProvider);
+    if (_playerChatStreaming.mounted) {
+      _playerChatStreaming.state = true;
+    }
     final String assistantMessageId =
         'local-assistant-${DateTime.now().microsecondsSinceEpoch}';
     final bool addUserBubble = _retryAddsBubble;
@@ -552,10 +572,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     // producing frames; a turn that never starts keeps them staged (#901).
     bool pendingPhotosCleared = sentPhotos.isEmpty;
     try {
-      await for (final ChatStreamEvent event in ref
-          .read(apiClientProvider)
-          .streamChatMessage(content, photos: sentPhotos)) {
-        if (_disposed) return;
+      await for (final ChatStreamEvent event
+          in api.streamChatMessage(content, photos: sentPhotos)) {
         if (!pendingPhotosCleared) {
           pendingPhotosCleared = true;
           _setStateIfMounted(() => _pendingPhotos = const <ChatPhoto>[]);
@@ -584,37 +602,45 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
             ):
             if (outcome == 'truncated') {
               finished = true;
-              _refreshAllowanceAfterIncompleteTurn();
-              final String message =
-                  MayosCopy(ref.read(displayLanguageProvider)).aiAnswerTruncated;
+              _refreshAllowanceAfterIncompleteTurn(auth, accountId);
+              final String language =
+                  mounted ? ref.read(displayLanguageProvider) : initialLanguage;
+              final String message = MayosCopy(language).aiAnswerTruncated;
               await _failTurn(content, message, photos: sentPhotos);
               return;
             }
-            if (lifterAllowance != null) {
-              ref.read(authControllerProvider.notifier).updateLifterAiAllowance(
-                    accountId,
-                    lifterAllowance,
-                  );
-            } else {
-              unawaited(ref.read(authControllerProvider.notifier).refreshAccount());
-            }
             finished = true;
+            if (_playerChatStreaming.mounted) {
+              _playerChatStreaming.state = false;
+            }
+            if (!auth.ownsAccount(accountId)) {
+              return;
+            }
+            if (lifterAllowance != null) {
+              auth.updateLifterAiAllowance(
+                accountId,
+                lifterAllowance,
+              );
+            } else {
+              unawaited(auth.refreshAccount());
+            }
             final String reply =
                 responseContent.isNotEmpty ? responseContent : buffer;
+            final List<ChatMessage> updatedMessages = <ChatMessage>[
+              ..._messages,
+              ChatMessage(
+                id: assistantMessageId,
+                role: 'assistant',
+                content: reply,
+                requestSuggestion: requestSuggestion,
+                programEditPreview: programEditPreview,
+                photoProposals: photoProposals,
+                actions: actions,
+                feedbackContext: feedbackContext,
+              ),
+            ];
             _setStateIfMounted(() {
-              _messages = <ChatMessage>[
-                ..._messages,
-                ChatMessage(
-                  id: assistantMessageId,
-                  role: 'assistant',
-                  content: reply,
-                  requestSuggestion: requestSuggestion,
-                  programEditPreview: programEditPreview,
-                  photoProposals: photoProposals,
-                  actions: actions,
-                  feedbackContext: feedbackContext,
-                ),
-              ];
+              _messages = updatedMessages;
               _streamingText = null;
               _streamingMessageId = null;
               _toolStatus = null;
@@ -622,17 +648,25 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               _offline = false;
               _historyFailure = null;
             });
-            ref.read(playerChatStreamingProvider.notifier).state = false;
-            await _store.writeHistory(accountId, _messages);
+            if (!auth.ownsAccount(accountId)) return;
+            await store.writeHistory(accountId, updatedMessages);
+            if (!auth.ownsAccount(accountId)) return;
             if (programUpdated) {
-              unawaited(_refreshProgramCache());
+              unawaited(_refreshProgramCache(
+                accountId: accountId,
+                api: api,
+                cache: workoutCache,
+                programUpdate: programUpdate,
+                auth: auth,
+              ));
             }
             if (movementRestrictionsUpdated) {
-              unawaited(ref.read(activeWorkoutControllerProvider.notifier)
-                  .refreshMovementRestrictionAnnotations());
+              unawaited(
+                activeWorkout.refreshMovementRestrictionAnnotations(),
+              );
             }
-            if (nutritionUpdated) {
-              ref.read(playerNutritionRevisionProvider.notifier).state++;
+            if (nutritionUpdated && nutritionRevision.mounted) {
+              nutritionRevision.state++;
             }
           case ChatError(
               :final String detail,
@@ -641,17 +675,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               :final String? messageFallback
             ):
             finished = true;
-            _refreshAllowanceAfterIncompleteTurn();
+            _refreshAllowanceAfterIncompleteTurn(auth, accountId);
             final ServerFailureMessage failure = ServerFailureMessage(
               detail,
               messageCode: messageCode,
               messageParams: messageParams,
               messageFallback: messageFallback,
             );
+            final String language =
+                mounted ? ref.read(displayLanguageProvider) : initialLanguage;
             await _failTurn(
               content,
-              MayosCopy(ref.read(displayLanguageProvider))
-                  .failureMessage(failure),
+              MayosCopy(language).failureMessage(failure),
               failure: failure,
               photos: sentPhotos,
             );
@@ -659,7 +694,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         }
       }
     } on ApiException catch (error) {
-      _refreshAllowanceAfterIncompleteTurn();
+      _refreshAllowanceAfterIncompleteTurn(auth, accountId);
       final bool offline = error.statusCode == null;
       final FailureMessage failure = offline
           ? const AppFailureMessage(
@@ -667,36 +702,42 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               'Chat needs a connection. Reconnect and retry.',
             )
           : apiFailureMessage(error);
+      final String language =
+          mounted ? ref.read(displayLanguageProvider) : initialLanguage;
       await _failTurn(
         content,
-        MayosCopy(ref.read(displayLanguageProvider)).failureMessage(failure),
+        MayosCopy(language).failureMessage(failure),
         offline: offline,
         failure: failure,
         photos: sentPhotos,
       );
       return;
     } on Object {
-      _refreshAllowanceAfterIncompleteTurn();
+      _refreshAllowanceAfterIncompleteTurn(auth, accountId);
       const FailureMessage failure = AppFailureMessage(
         AppFailureId.assistantDidNotFinish,
         'The assistant did not finish. Please retry.',
       );
+      final String language =
+          mounted ? ref.read(displayLanguageProvider) : initialLanguage;
       await _failTurn(
         content,
-        MayosCopy(ref.read(displayLanguageProvider)).failureMessage(failure),
+        MayosCopy(language).failureMessage(failure),
         failure: failure,
         photos: sentPhotos,
       );
       return;
     }
-    if (!_disposed && !finished && _sending) {
+    if (!finished && _sending) {
       const FailureMessage failure = AppFailureMessage(
         AppFailureId.assistantDidNotFinish,
         'The assistant did not finish. Please retry.',
       );
+      final String language =
+          mounted ? ref.read(displayLanguageProvider) : initialLanguage;
       await _failTurn(
         content,
-        MayosCopy(ref.read(displayLanguageProvider)).failureMessage(failure),
+        MayosCopy(language).failureMessage(failure),
         failure: failure,
         photos: sentPhotos,
       );
@@ -711,7 +752,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       {bool offline = false,
       FailureMessage? failure,
       List<ChatPhoto> photos = const <ChatPhoto>[]}) async {
-    ref.read(playerChatStreamingProvider.notifier).state = false;
+    if (_playerChatStreaming.mounted) {
+      _playerChatStreaming.state = false;
+    }
     _setStateIfMounted(() {
       _streamingText = null;
       _streamingMessageId = null;
@@ -731,31 +774,45 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
 
   /// A program-changing turn refreshes the offline program cache so the logger
   /// and Program tab see the change (ADR 020/036). Best-effort only.
-  Future<void> _refreshProgramCache() async {
-    final String? accountId = _accountId;
-    if (accountId == null) return;
+  Future<void> _refreshProgramCache({
+    String? accountId,
+    ApiClient? api,
+    WorkoutCacheStore? cache,
+    StateController<PlayerProgramUpdate?>? programUpdate,
+    AuthController? auth,
+  }) async {
+    final String? resolvedAccountId = accountId ?? _accountId;
+    if (resolvedAccountId == null) return;
+    final ApiClient resolvedApi = api ?? ref.read(apiClientProvider);
+    final WorkoutCacheStore resolvedCache =
+        cache ?? ref.read(workoutCacheStoreProvider);
+    final StateController<PlayerProgramUpdate?> resolvedProgramUpdate =
+        programUpdate ?? ref.read(playerProgramUpdateProvider.notifier);
+    final AuthController resolvedAuth =
+        auth ?? ref.read(authControllerProvider.notifier);
     try {
-      final TrainingProgram? program =
-          await ref.read(apiClientProvider).activeProgram();
-      if (program == null) return;
-      final WorkoutCacheStore cache = ref.read(workoutCacheStoreProvider);
-      if (!mounted) return;
-      ref.read(playerProgramUpdateProvider.notifier).state =
-          PlayerProgramUpdate(
-        accountId: accountId,
-        program: program,
-        fromCache: false,
-      );
-      await cache.writeProgram(accountId, program);
+      final TrainingProgram? program = await resolvedApi.activeProgram();
+      if (program == null || !resolvedAuth.ownsAccount(resolvedAccountId)) {
+        return;
+      }
+      if (resolvedProgramUpdate.mounted) {
+        resolvedProgramUpdate.state = PlayerProgramUpdate(
+          accountId: resolvedAccountId,
+          program: program,
+          fromCache: false,
+        );
+      }
+      if (!resolvedAuth.ownsAccount(resolvedAccountId)) return;
+      await resolvedCache.writeProgram(resolvedAccountId, program);
       final ProgramDay? nextWorkout =
           program.days.isEmpty ? null : program.days.first;
-      if (nextWorkout != null) {
+      if (nextWorkout != null && resolvedAuth.ownsAccount(resolvedAccountId)) {
         try {
-          final prescription = await ref
-              .read(apiClientProvider)
-              .prescription(nextWorkout.dayOrder);
-          await cache.writePrescription(
-              accountId, nextWorkout.dayOrder, prescription);
+          final prescription =
+              await resolvedApi.prescription(nextWorkout.dayOrder);
+          if (!resolvedAuth.ownsAccount(resolvedAccountId)) return;
+          await resolvedCache.writePrescription(
+              resolvedAccountId, nextWorkout.dayOrder, prescription);
         } on Object {
           // Keep the existing next-workout prescription if refresh fails.
         }
@@ -1624,6 +1681,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       }
       return;
     }
+    if (!mounted) return;
     final ChatPhotoPreparer preparer = ref.read(chatPhotoPreparerProvider);
     final ChatPhotoPreparationResult prepared = await preparer(
       bytes,

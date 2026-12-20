@@ -122,8 +122,9 @@ class _PushSettingsCardState extends ConsumerState<PushSettingsCard> {
     final prefs = _prefs;
     prefs[key] = value;
     // The schedule timezone wins server-side; browser timezone is the fallback.
-    if (prefs['timezone'] == 'UTC')
+    if (prefs['timezone'] == 'UTC') {
       prefs['timezone'] = _device['timezone'] ?? 'UTC';
+    }
     setState(() {
       _busy = true;
       _failed = false;
@@ -417,6 +418,7 @@ class _AndroidReminderSettingsCardState
   }
 
   Future<void> _load({bool refresh = false}) async {
+    if (!mounted) return;
     try {
       final cached = ref.read(pushStatusCacheProvider);
       final Map<String, dynamic> status =
@@ -443,9 +445,15 @@ class _AndroidReminderSettingsCardState
       _failed = false;
     });
     try {
+      final auth = ref.read(authControllerProvider.notifier);
+      final String? accountId =
+          ref.read(authControllerProvider).session?.account.accountId;
+      final reminderSync = ref.read(localReminderSyncProvider);
       await ref.read(apiClientProvider).savePushPreferences(prefs);
       await _load(refresh: true);
-      await ref.read(localReminderSyncProvider).sync();
+      if (auth.sameAccountAs(accountId)) {
+        await reminderSync.sync();
+      }
     } on Object {
       if (mounted) setState(() => _failed = true);
     } finally {
@@ -517,10 +525,16 @@ class _AndroidReminderSettingsCardState
       _failed = false;
     });
     try {
+      final auth = ref.read(authControllerProvider.notifier);
+      final String? accountId =
+          ref.read(authControllerProvider).session?.account.accountId;
+      final reminderSync = ref.read(localReminderSyncProvider);
       await ref.read(apiClientProvider).choosePushVoice(voice);
       await _load(refresh: true);
       // Workout reminders are written on the phone in the chosen voice.
-      await ref.read(localReminderSyncProvider).sync();
+      if (auth.sameAccountAs(accountId)) {
+        await reminderSync.sync();
+      }
     } on Object {
       if (mounted) setState(() => _failed = true);
     } finally {
@@ -740,10 +754,16 @@ class _AndroidReminderPromptState extends ConsumerState<AndroidReminderPrompt> {
       }
       // The same permission lets server pushes reach this phone (#749).
       unawaited(ref.read(androidPushRegistrationProvider).sync());
+      final auth = ref.read(authControllerProvider.notifier);
+      final String? accountId =
+          ref.read(authControllerProvider).session?.account.accountId;
+      final reminderSync = ref.read(localReminderSyncProvider);
       await ref
           .read(apiClientProvider)
           .savePushPreferences(<String, dynamic>{..._prefs!, 'workout_reminders': true});
-      await ref.read(localReminderSyncProvider).sync();
+      if (auth.sameAccountAs(accountId)) {
+        await reminderSync.sync();
+      }
       if (mounted) setState(() => _hidden = true);
     } on Object {
       // The Settings card offers the same switch.
