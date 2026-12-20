@@ -204,7 +204,7 @@ INJURY_AREA_CLARIFICATION_AR = (
     "الإصابة في أنهي منطقة: الركبة، الورك، أسفل الظهر، الكتف، الكوع، الرسغ، الكاحل، ولا الرقبة؟"
 )
 PHYSICIAN_FOLLOWUP_EN = "Have you seen a physician about this injury?"
-PHYSICIAN_FOLLOWUP_AR = "هل راجعت طبيبًا بخصوص الإصابة؟"
+PHYSICIAN_FOLLOWUP_AR = "كشفت عند دكتور على الإصابة دي؟"
 ARABIC_ONE_AT_A_TIME_NOTE = "هبدّل التمرين ده الأول، وبعدها قولي تحب أساعدك في إيه كمان؟"
 ARABIC_PREFERRED_NAME_TRIGGERS = ("اسمي", "ناديني", "قولي يا", "قوللي يا")
 _MAX_PREFERRED_NAME_WORDS = 4

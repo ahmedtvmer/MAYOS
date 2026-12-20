@@ -4226,7 +4226,68 @@ def test_arabic_chat_appends_arabic_physician_followup(api, monkeypatch):
         body = response.read().decode("utf-8")
         assert response.status_code == 200
 
-    assert _done_content(body) == "تمام، اتبع برنامجك المعتاد.\n\nهل راجعت طبيبًا بخصوص الإصابة؟"
+    assert _done_content(body) == "تمام، اتبع برنامجك المعتاد.\n\nكشفت عند دكتور على الإصابة دي؟"
+
+
+def test_arabic_plain_yes_answers_new_physician_followup_question(api, monkeypatch):
+    _force_free_form_coaching_intent(monkeypatch)
+    client, db = api
+    username = "injury-followup-arabic-yes-new"
+    headers = _authed(_register(client, username)["access_token"])
+    with db.open_ledger(username) as ledger:
+        ledger.create_injury_record("knee", "Pain during squats")
+    monkeypatch.setattr(assistant_graph, "llm", ScriptedChatModel(default_turn="تمام، اتبع برنامجك المعتاد."))
+
+    with client.stream(
+        "POST", "/chat/messages", headers=headers,
+        json={"content": "إيه أعمل في التمرين النهارده؟"},
+    ) as response:
+        body = response.read().decode("utf-8")
+        assert response.status_code == 200
+    assert _done_content(body) == "تمام، اتبع برنامجك المعتاد.\n\nكشفت عند دكتور على الإصابة دي؟"
+
+    with client.stream(
+        "POST", "/chat/messages", headers=headers,
+        json={"content": "أيوه"},
+    ) as response:
+        body = response.read().decode("utf-8")
+        assert response.status_code == 200
+
+    assert _done_content(body) != assistant_graph.ARABIC_CLINICAL_SAFEGUARD_RESPONSE
+    assert "سجلت مراجعة الطبيب." in _done_content(body)
+    injuries = client.get("/profile/injuries", headers=headers).json()
+    assert injuries[0]["status"] == "physician_seen"
+    with db.open_ledger(username) as ledger:
+        assert ledger.list_injury_records()[0]["physician_followup_pending"] == 0
+
+
+def test_arabic_plain_yes_answers_legacy_physician_followup_question(api, monkeypatch):
+    client, db = api
+    username = "injury-followup-arabic-yes-legacy"
+    headers = _authed(_register(client, username)["access_token"])
+    with db.open_ledger(username) as ledger:
+        injury, _created = ledger.create_injury_record("knee", "Pain during squats")
+        ledger.set_physician_followup_pending(injury["id"], True)
+        # Saved chats created before #809 still hold the formal Arabic doctor question.
+        ledger.add_chat_message(
+            "assistant",
+            "تمام، اتبع برنامجك المعتاد.\n\nهل راجعت طبيبًا بخصوص الإصابة؟",
+        )
+    monkeypatch.setattr(assistant_graph, "llm", ScriptedChatModel(default_turn="unused"))
+
+    with client.stream(
+        "POST", "/chat/messages", headers=headers,
+        json={"content": "أيوه"},
+    ) as response:
+        body = response.read().decode("utf-8")
+        assert response.status_code == 200
+
+    assert _done_content(body) != assistant_graph.ARABIC_CLINICAL_SAFEGUARD_RESPONSE
+    assert "سجلت مراجعة الطبيب." in _done_content(body)
+    injuries = client.get("/profile/injuries", headers=headers).json()
+    assert injuries[0]["status"] == "physician_seen"
+    with db.open_ledger(username) as ledger:
+        assert ledger.list_injury_records()[0]["physician_followup_pending"] == 0
 
 
 @pytest.mark.parametrize("message", [

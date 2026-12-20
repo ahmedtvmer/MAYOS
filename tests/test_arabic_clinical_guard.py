@@ -131,7 +131,7 @@ def test_arabic_safeguards_use_latin_mayos_brand():
         ),
         (
             ARABIC_DIAGNOSIS_SAFEGUARD_RESPONSE,
-            "أخصائي علاج طبيعي مرخّصًا",
+            "أخصائي علاج طبيعي مرخّص",
             ("استبدله بحركة", "دواء", "مسكن"),
         ),
     ],
@@ -472,3 +472,38 @@ def test_everyday_tear_word_stays_ordinary_gym_talk(query):
 def test_franco_tear_word_counts_only_next_to_a_ligament(text, clinical):
     assert clinical_guard.is_franco_clinical(text) is clinical
     assert clinical_guard.is_franco_clinical_franco_message(text) is clinical
+
+
+def test_arabic_safety_messages_match_approved_egyptian_wording():
+    assert ARABIC_CLINICAL_SAFEGUARD_RESPONSE == (
+        "⚠️ **وقّف التمرين ده دلوقتي**\n\n"
+        "الوجع الحاد أو المفاجئ، أو الطقطقة، أو الوجع اللي بيسمّع ومعاه تنميل، ممكن يكون علامة إصابة "
+        "في العضلة أو المفصل. **MAYOS بيسجّل تمرينك ويساعدك فيه، بس مش دكتور.**\n\n"
+        "- **وقّف الحركة اللي بتوجعك فورًا.**\n"
+        "- ما تكمّلش تمرين على وجع حاد أو وجع بيسمّع.\n"
+        "- اكشف عند دكتور طب رياضي أو أخصائي علاج طبيعي مرخّص."
+    )
+    assert ARABIC_DIAGNOSIS_SAFEGUARD_RESPONSE == (
+        "مش هقدر أشخّص إصابات أو وجع المفاصل. "
+        "MAYOS بيسجّل تمرينك ويساعدك فيه، بس مش دكتور. وقّف فورًا أي تمرين بيوجع المفصل، "
+        "واكشف عند أخصائي علاج طبيعي مرخّص."
+    )
+    assert graph.PHYSICIAN_FOLLOWUP_AR == "كشفت عند دكتور على الإصابة دي؟"
+
+
+def test_arabic_safety_messages_preserve_every_safety_instruction():
+    # Clinical safeguard: stop, do not train through it, see a doctor or
+    # physiotherapist, and MAYOS is not a doctor.
+    assert "وقّف التمرين ده دلوقتي" in ARABIC_CLINICAL_SAFEGUARD_RESPONSE
+    assert "وقّف الحركة اللي بتوجعك فورًا" in ARABIC_CLINICAL_SAFEGUARD_RESPONSE
+    assert "ما تكمّلش تمرين على وجع حاد أو وجع بيسمّع" in ARABIC_CLINICAL_SAFEGUARD_RESPONSE
+    assert "دكتور طب رياضي" in ARABIC_CLINICAL_SAFEGUARD_RESPONSE
+    assert "أخصائي علاج طبيعي مرخّص" in ARABIC_CLINICAL_SAFEGUARD_RESPONSE
+    assert "MAYOS بيسجّل تمرينك ويساعدك فيه، بس مش دكتور" in ARABIC_CLINICAL_SAFEGUARD_RESPONSE
+
+    # Diagnosis safeguard: cannot diagnose, stop, see a physiotherapist, and
+    # MAYOS is not a doctor.
+    assert "مش هقدر أشخّص" in ARABIC_DIAGNOSIS_SAFEGUARD_RESPONSE
+    assert "وقّف فورًا أي تمرين بيوجع المفصل" in ARABIC_DIAGNOSIS_SAFEGUARD_RESPONSE
+    assert "أخصائي علاج طبيعي مرخّص" in ARABIC_DIAGNOSIS_SAFEGUARD_RESPONSE
+    assert "MAYOS بيسجّل تمرينك ويساعدك فيه، بس مش دكتور" in ARABIC_DIAGNOSIS_SAFEGUARD_RESPONSE
