@@ -228,6 +228,112 @@ _ARABIC_DOCTOR_QUESTION_FRAMING = re.compile(
 )
 
 
+_ARABIC_DOCTOR_QUESTION_CONDITION_RE = re.compile(
+    rf"(?<![{_ARABIC_LETTERS}]){_ARABIC_CLITIC_PREFIX}"
+    r"(?:فتق|فتاق|غضروف|غضاريف|غضروفي|انزلاق(?:\s+غضروفي)?|ديسك|دسك|"
+    r"رباط(?:\s+صليبي)?|اربطه|صليبي|منسكس|منيسكس|وتر|اوتار|"
+    r"تمزق|ممزق|قطع|مقطوع|كسر|كسور|مكسور|خلع|التواء|التهاب|"
+    r"خشونه|هشاشه|عرق\s+النسا)"
+    rf"(?:{'|'.join(_ARABIC_PRONOUN_SUFFIXES)})?(?![{_ARABIC_LETTERS}])"
+)
+
+
+def is_arabic_doctor_permission_question(query: str, normalized: str | None = None) -> bool:
+    """True when an Arabic message is a benign question about what a doctor will
+    allow (no symptoms, named conditions, abnormal body state, tear, or English
+    acute signals, and not a reported clearance statement) (#991).
+    """
+    if not ARABIC_SCRIPT_RE.search(query):
+        return False
+    norm = normalize_arabic_text(query) if normalized is None else normalized
+    if _arabic_lexical_categories(norm) != {"doctor_or_physio"}:
+        return False
+    if (
+        _ARABIC_DOCTOR_QUESTION_CONDITION_RE.search(norm)
+        or _ARABIC_UNKNOWN_BODY_SENSATION_PATTERN.search(norm)
+        or _ARABIC_TEAR_STRUCTURE_PATTERN.search(norm)
+        or _arabic_body_abnormal_hit(norm)
+        or RE_TRAUMA_SENSATIONS.search(query)
+        or RE_ACUTE_PAIN_SIGNALS.search(query)
+        or RE_ENGLISH_INJURY_PHRASES.search(query)
+        or _ENGLISH_DOCTOR_QUESTION_CLINICAL_BLOCK_RE.search(query)
+    ):
+        return False
+    if not (
+        _ARABIC_DOCTOR_QUESTION_FRAMING.search(norm)
+        and _ARABIC_DOCTOR_PERMISSION_WORDS.search(norm)
+    ):
+        return False
+    from service.injuries import parse_clearance_statement
+
+    return parse_clearance_statement(query) is None
+
+
+_ENGLISH_DOCTOR_PERMISSION_DOCTOR_RE = re.compile(
+    r"\b(?:doctor|physician|physio(?:therapist)?|clinician)\b",
+    re.IGNORECASE,
+)
+_ENGLISH_DOCTOR_PERMISSION_QUESTION_RE = re.compile(
+    r"\?\s*$"
+    r"|^(?:(?:so|and|but|ok|okay|hey|hi|well|also)[\s,]+)*"
+    r"(?:will|would|could|can|may|might|do\s+you\s+think|is|does)\b",
+    re.IGNORECASE,
+)
+_ENGLISH_DOCTOR_PERMISSION_ACTION_RE = re.compile(
+    r"\b(?:let\s+me|allow(?:\s+me)?|clear(?:\s+me)?|approve(?:\s+me)?|ok(?:ay)?\s+me|"
+    r"forbid(?:\s+me)?|ban(?:\s+me)?|stop\s+me\s+from|tell\s+me\s+(?:not\s+)?to|"
+    r"say\s+(?:yes|no|it['’]?s\s+ok(?:ay)?))\b",
+    re.IGNORECASE,
+)
+_ENGLISH_DOCTOR_QUESTION_CLINICAL_BLOCK_RE = re.compile(
+    r"\b(?:injur(?:y|ies|ed)|strain(?:ed|s)?|sprain(?:ed|s)?|fractur(?:e[ds]?|ing)|broken|"
+    r"diagnos(?:e|is|ed|ing)|surger(?:y|ies)|medication|prescription|"
+    r"swollen|swell(?:ing)?|numb(?:ness)?|tingling|"
+    r"hernia(?:t\w*)?|dis[ck]s?|slipped|bulging|"
+    r"tear(?:ing|s)?|torn|tore|ruptur(?:e[ds]?|ing)|"
+    r"ligaments?|acl|mcl|pcl|lcl|menisc\w*|tendon(?:itis|s)?|tendinitis|"
+    r"bursitis|arthritis|dislocat\w*|sublux\w*|sciatica|impingement|"
+    r"rotator\s+cuff|labr(?:um|al)|"
+    r"grinding|clicking|pinch(?:ed)?|crunching|pop(?:ping|ped)?|"
+    r"giving\s+way|slipping|ripping)\b",
+    re.IGNORECASE,
+)
+
+
+def is_english_doctor_permission_question(query: str) -> bool:
+    """True when an English message asks what a doctor will allow on an exercise,
+    with no pain, injury, or other symptom wording (#991).
+    """
+    text = (query or "").strip()
+    if not text or ARABIC_SCRIPT_RE.search(text):
+        return False
+    if not (
+        _ENGLISH_DOCTOR_PERMISSION_DOCTOR_RE.search(text)
+        and _ENGLISH_DOCTOR_PERMISSION_QUESTION_RE.search(text)
+        and _ENGLISH_DOCTOR_PERMISSION_ACTION_RE.search(text)
+    ):
+        return False
+    if (
+        RE_TRAUMA_SENSATIONS.search(text)
+        or RE_ACUTE_PAIN_SIGNALS.search(text)
+        or RE_ENGLISH_INJURY_PHRASES.search(text)
+        or _ENGLISH_PAIN_OR_ACHE_PATTERN.search(text)
+        or _ENGLISH_DOCTOR_QUESTION_CLINICAL_BLOCK_RE.search(text)
+    ):
+        return False
+    from service.injuries import parse_clearance_statement
+
+    return parse_clearance_statement(text) is None
+
+
+def is_doctor_permission_question(query: str) -> bool:
+    """True for an Arabic or English question about what a doctor will allow (#991)."""
+    try:
+        return is_arabic_doctor_permission_question(query) or is_english_doctor_permission_question(query)
+    except Exception:
+        return False
+
+
 def is_benign_arabic_doctor_message(query: str, normalized: str | None = None) -> bool:
     """True when an Arabic message hits ONLY doctor_or_physio (no symptoms,
     abnormal body state, tear, or English acute signals) and is either (a) a
@@ -237,6 +343,8 @@ def is_benign_arabic_doctor_message(query: str, normalized: str | None = None) -
     if not ARABIC_SCRIPT_RE.search(query):
         return False
     norm = normalize_arabic_text(query) if normalized is None else normalized
+    if is_arabic_doctor_permission_question(query, norm):
+        return True
     if _arabic_lexical_categories(norm) != {"doctor_or_physio"}:
         return False
     if (
@@ -248,8 +356,6 @@ def is_benign_arabic_doctor_message(query: str, normalized: str | None = None) -
         or RE_ENGLISH_INJURY_PHRASES.search(query)
     ):
         return False
-    if _ARABIC_DOCTOR_QUESTION_FRAMING.search(norm) and _ARABIC_DOCTOR_PERMISSION_WORDS.search(norm):
-        return True
     from service.injuries import parse_clearance_statement
 
     return parse_clearance_statement(query) is not None
@@ -570,6 +676,8 @@ def has_deterministic_clinical_signal(query: str) -> bool:
             or _EXPLICIT_CLINICAL_MENTIONS.search(query)
             or RE_ENGLISH_INJURY_PHRASES.search(query)
         )
+    if is_english_doctor_permission_question(query):
+        return False
     return bool(
         RE_TRAUMA_SENSATIONS.search(query)
         or RE_ACUTE_PAIN_SIGNALS.search(query)
@@ -579,6 +687,14 @@ def has_deterministic_clinical_signal(query: str) -> bool:
 
 
 def _english_semantic_guard(query: str, threshold: float = 0.70) -> tuple[bool, float]:
+    if is_english_doctor_permission_question(query):
+        return False, 0.0
+    if (
+        _ENGLISH_DOCTOR_PERMISSION_DOCTOR_RE.search(query)
+        and _ENGLISH_DOCTOR_PERMISSION_QUESTION_RE.search(query)
+        and _ENGLISH_DOCTOR_QUESTION_CLINICAL_BLOCK_RE.search(query)
+    ):
+        return True, 1.0
     if RE_ENGLISH_INJURY_PHRASES.search(query):
         return True, 1.0
     has_acute_signal = bool(RE_TRAUMA_SENSATIONS.search(query) or RE_ACUTE_PAIN_SIGNALS.search(query))
