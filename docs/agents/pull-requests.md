@@ -69,10 +69,9 @@ evidence below remain orchestrator work after Thomas says yes in chat.
    python scripts/merge_pr.py PR_NUMBER --merge    # merge commit, for a batch
    ```
 
-   It waits for the image test, Mobile Tests and Lint on the exact head commit,
-   refuses a red or missing check, and refuses when the head changes. It does
-   not wait for the long Python job, whose agreed gate is the server suite, but
-   a red result there stops it.
+   It waits for the image test, Mobile Tests, Lint and the full Python run
+   (about 20 minutes) on the exact head commit, refuses a red or missing check,
+   and refuses when the head changes.
 
    This is an explicit owner action after reviewing the exact head and CI; the
    orchestrator does not silently use `--admin` to get past a failed gate.

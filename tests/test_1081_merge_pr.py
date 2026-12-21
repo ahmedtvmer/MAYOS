@@ -6,7 +6,7 @@ import pytest
 
 from scripts.merge_pr import REQUIRED, MergeRefused, wait_and_merge
 
-LONG_JOB = "Unit, Concurrency & Telemetry Tests"
+from scripts.merge_pr import FULL_RUN
 
 
 def _run(name, conclusion="SUCCESS"):
@@ -41,7 +41,7 @@ class _GitHub:
 
 
 def test_merges_the_reviewed_commit_once_the_fast_checks_are_green():
-    github = _GitHub(_pull([]), _pull([*GREEN[:2], _run("Lint", None)]), _pull([*GREEN, _run(LONG_JOB, None)]))
+    github = _GitHub(_pull([]), _pull([*GREEN[:2], _run("Lint", None)]), _pull([*GREEN[:3], _run(FULL_RUN, None)]), _pull(GREEN))
     assert github.merge() == "a" * 40
     assert github.merges[0][-2:] == ("--match-head-commit", "a" * 40)
     assert "--squash" in github.merges[0]
@@ -53,7 +53,7 @@ def test_a_batch_uses_a_merge_commit():
     assert "--merge" in github.merges[0]
 
 
-@pytest.mark.parametrize("name", [*REQUIRED, LONG_JOB])
+@pytest.mark.parametrize("name", REQUIRED)
 @pytest.mark.parametrize("conclusion", ["FAILURE", "CANCELLED", "TIMED_OUT"])
 def test_refuses_a_red_check(name, conclusion):
     runs = [run for run in GREEN if run["name"] != name] + [_run(name, conclusion)]
@@ -69,7 +69,11 @@ def test_one_red_run_of_a_repeated_check_is_red():
         github.merge()
 
 
-@pytest.mark.parametrize(("runs", "word"), [(GREEN[1:], "missing"), ([*GREEN[:2], _run("Lint", None)], "pending")])
+@pytest.mark.parametrize(("runs", "word"), [
+    (GREEN[1:], "missing"),
+    ([*GREEN[:2], _run("Lint", None), GREEN[3]], "pending"),
+    ([*GREEN[:3], _run(FULL_RUN, None)], "pending"),
+])
 def test_times_out_on_a_missing_or_unfinished_check(runs, word):
     github = _GitHub(_pull(runs))
     with pytest.raises(MergeRefused, match=word):

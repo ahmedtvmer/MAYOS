@@ -497,7 +497,7 @@ def create_app(*, sentry_transport=None) -> FastAPI:
     app.state.request_metrics = RequestMetrics()
     app.state.connection_failure_metrics = ConnectionFailureMetrics()
     app.state.monitoring = Monitoring(app)
-    app.state.admin_security = AdminSecurity()
+    app.state.admin_security = AdminSecurity(db_provider=lambda: app.state.db)
     if partial_secret_configuration():
         logger.warning("Owner admin secrets are partially configured; /admin stays disabled.")
     _register_model_metering()
@@ -580,12 +580,20 @@ def create_app(*, sentry_transport=None) -> FastAPI:
             response = admin.not_found_response()
         elif asset_route:
             response = await call_next(request)
-        elif not login_route and (
-            not security.has_valid_session(request.cookies.get(admin.SESSION_COOKIE))
-        ):
-            response = admin.not_found_response()
-        else:
+        elif path == "/admin/login" and request.method == "POST":
             response = await call_next(request)
+        elif security.has_valid_session(request.cookies.get(admin.SESSION_COOKIE)):
+            response = await call_next(request)
+        else:
+            trust_token = request.cookies.get(admin.TRUST_COOKIE)
+            if trust_token:
+                response = await admin.handle_trusted_device_request(
+                    request, call_next, trust_token
+                )
+            elif login_route:
+                response = await call_next(request)
+            else:
+                response = admin.not_found_response()
         _apply_admin_security_headers(response)
         return response
 

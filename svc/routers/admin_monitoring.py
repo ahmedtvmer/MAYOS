@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse, Response
 
 from svc.monitoring.measurements import LATENCY_BUCKETS_MS
 from svc.monitoring.runtime import DEFAULT_WINDOW_HOURS, WINDOWS
-from svc.routers.admin import SESSION_COOKIE, _admin_nav, _document, not_found_response
+from svc.routers.admin import _admin_nav, _document, not_found_response, session_token_for_request
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 CSV_COLUMNS = ("hour_utc", "traffic", "method", "route", "status_class", "requests")
@@ -56,7 +56,7 @@ def requests_csv(rows: list[dict]) -> str:
 @router.get("/monitoring", response_class=HTMLResponse, include_in_schema=False)
 async def admin_monitoring_page(request: Request):
     security = request.app.state.admin_security
-    session = security.get_session(request.cookies.get(SESSION_COOKIE))
+    session = security.get_session(session_token_for_request(request))
     if session is None:
         return not_found_response()
     hours = _hours(request)
@@ -77,7 +77,7 @@ async def admin_monitoring_page(request: Request):
 @router.get("/monitoring.csv", include_in_schema=False)
 async def admin_monitoring_csv(request: Request):
     security = request.app.state.admin_security
-    if security.get_session(request.cookies.get(SESSION_COOKIE)) is None:
+    if security.get_session(session_token_for_request(request)) is None:
         return not_found_response()
     hours = _hours(request)
     views = await asyncio.to_thread(request.app.state.monitoring.views, hours)

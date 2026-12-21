@@ -25,6 +25,7 @@ import '../../../core/ui/mayos_markdown.dart';
 import '../../../core/ui/mayos_selection_area.dart';
 import '../../../core/ui/mayos_scaffold.dart';
 import '../../../core/ui/mayos_text_field.dart';
+import '../../../core/ui/selection_safe_child_delegate.dart';
 import '../../../core/ui/assistant_feedback.dart';
 import '../../../core/ui/first_strong_direction.dart';
 import '../../../core/workout_storage.dart';
@@ -1030,7 +1031,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           SliverPadding(
             padding: const EdgeInsets.all(MayosSpacing.md),
             sliver: SliverList(
-              delegate: SliverChildBuilderDelegate(
+              // Selected text must not keep a message alive off screen:
+              // a reply streaming into it would crash (MAYOS-APP-7).
+              delegate: SelectionSafeChildBuilderDelegate(
                 _buildMessageItem,
                 childCount: _messages.length + (_streamingText != null ? 1 : 0),
               ),
