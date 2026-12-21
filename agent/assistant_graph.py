@@ -5193,6 +5193,11 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
                 "intent": "exercise_clearance_update",
                 "intent_metadata": {
                     **clearance,
+                    **(
+                        {"exercise_id": str(pending_exercise["pending_exercise_id"])}
+                        if answered_pending and pending_exercise.get("pending_exercise_id")
+                        else {}
+                    ),
                     "injury_id": injury["id"] if injury else None,
                     "query_area": area,
                     "original_wording": query,
@@ -5858,6 +5863,21 @@ def injury_clearance_update_node(
     verdict = str(meta.get("verdict"))
     note = meta.get("note") or None
     query_area = meta.get("query_area")
+    pending_ex_id = meta.get("exercise_id")
+    if pending_ex_id:
+        return _save_clearance_targets(
+            store,
+            ledger,
+            injury,
+            [{"id": str(pending_ex_id), "name": raw_exercise_name or str(pending_ex_id)}],
+            player_account_id=state.get("player_account_id"),
+            original_wording=original_wording,
+            verdict=verdict,
+            note=note,
+            query=query,
+            arabic=arabic,
+            query_area=query_area,
+        )
     lookup_name = ""
 
     if injuries_service.is_clearance_demonstrative(raw_exercise_name):

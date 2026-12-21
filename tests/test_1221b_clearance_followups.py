@@ -622,9 +622,12 @@ def test_1221c_pending_followup_for_unmapped_body_part_keeps_knee_injury_not_new
         AIMessage(content=f"والدكتور قال إيه عن تمرين {bench['name']}؟"),
         HumanMessage(content="ممنوع"),
     ])
-    "".join(stream_assistant_turn(state, ledger=fresh_store.ledger, store=fresh_store))
+    reply = "".join(
+        stream_assistant_turn(state, ledger=fresh_store.ledger, store=fresh_store)
+    )
 
     assert state["intent"] == "exercise_clearance_update"
+    assert "سجلت توصية الطبيب" in reply
     knee_rows = fresh_store.ledger.list_exercise_clearances(knee["id"])
     assert len(knee_rows) == 1
     assert knee_rows[0]["injury_id"] == knee["id"]
