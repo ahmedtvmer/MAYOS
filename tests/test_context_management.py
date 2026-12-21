@@ -205,7 +205,8 @@ def test_reported_two_turn_session_review(graph, comparison, mode):
     assert "12 working sets" in first["response_content"]
     second = turn(state("what about leg curl", first["messages"]))
     assert second["intent"] == "exercise_history"
-    assert "Lying Leg Curl [ex-1]" in second["response_content"]
+    assert "Lying Leg Curl" in second["response_content"]
+    assert "[ex-1]" not in second["response_content"]
     assert "Set 1: 90 kg × 8 reps @ RIR 2" in second["response_content"]
     assert "Set 2: 85 kg × 10 reps @ RIR 2" in second["response_content"]
     assert "Baseline: 2026-09-11" in second["response_content"]

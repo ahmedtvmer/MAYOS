@@ -742,7 +742,7 @@ def test_history_more_than_three_fits_shows_closest_three_and_resumes(
     [
         ("how did I do on Bench Press (Barbell) last session?", "en"),
         ("عملت ايه في Bench Press (Barbell) اخر تمرين؟", "ar"),
-        ("عملت ايه في Bench Press (Barbell) last session؟", "ar"),
+        ("how did I do on البنش (Barbell) last session?", "en"),
     ],
 )
 def test_history_exact_name_wins_among_similar(store_1089, monkeypatch, query, lang):

@@ -497,10 +497,10 @@ def test_issue_808_bench_press_source_still_resolves_to_the_program_press_slot(
 def test_issue_808_tied_press_sources_name_the_closest_exercises(
     program_store, monkeypatch, message
 ):
-    # Staging reproduction: two press exercises tie at the top similarity for
-    # "Bench Press" (both stems reduce to "press"), no plain Bench Press exists,
-    # and no program name contains every requested word, so the player gets the
-    # source_not_in_program reply naming the tied presses first.
+    # #1089 Rule 3 replaces the older #808 source_not_in_program wording:
+    # when two or three program exercises tie for "Bench Press" (Incline
+    # Dumbbell Press and Dumbbell Press; Shoulder Press is excluded), ask with
+    # one choice button per tied exercise and save nothing.
     before = _seed_program(
         program_store,
         {
@@ -520,14 +520,19 @@ def test_issue_808_tied_press_sources_name_the_closest_exercises(
     )
 
     assert state["intent"] == "arabic_swap_clarification"
-    assert state["intent_metadata"]["clarification_kind"] == "source_not_in_program"
-    assert state["intent_metadata"]["requested_source"] == "Bench Press"
-    closest = state["intent_metadata"]["closest_exercises"]
-    assert "Incline Dumbbell Press" in closest
-    assert "Shoulder Press (Dumbbell)" in closest
-    assert len(closest) <= 3
-    assert response.startswith("Bench Press مش موجود في برنامجك. الأقرب: ")
-    assert response.endswith("تقصد أنهي واحد؟")
+    candidates = state["intent_metadata"]["clarification_candidates"]
+    candidate_names = [item["name"] for item in candidates]
+    assert set(candidate_names) == {"Incline Dumbbell Press", "Dumbbell Press"}
+    actions = state.get("reply_actions") or []
+    assert len(actions) == 2
+    assert {action["label_ar"] for action in actions} == {
+        "Incline Dumbbell Press",
+        "Dumbbell Press",
+    }
+    assert all(
+        action["kind"] == "reply" and action["style"] == "choice" for action in actions
+    )
+    assert "Incline Dumbbell Press" in response and "Dumbbell Press" in response
     assert state["program_updated"] is False
     after = program_store.ledger.get_active_program()
     assert after.version == before.version
@@ -536,6 +541,9 @@ def test_issue_808_tied_press_sources_name_the_closest_exercises(
 def test_issue_808_four_tied_press_sources_keep_the_generic_question(
     program_store, monkeypatch
 ):
+    # #1089 Rule 4 replaces the older #808 generic question: when four or more
+    # program exercises tie, ask for a fuller name and show the closest three
+    # as choice buttons, without saving anything.
     before = _seed_program(
         program_store,
         {
@@ -556,7 +564,13 @@ def test_issue_808_four_tied_press_sources_keep_the_generic_question(
     )
 
     assert state["intent"] == "arabic_swap_clarification"
-    assert response == ARABIC_SWAP_CLARIFICATION
+    assert state["intent_metadata"].get("more_than_three") is True
+    assert "اكتب اسم التمرين كامل" in response
+    actions = state.get("reply_actions") or []
+    assert len(actions) == 3
+    assert all(
+        action["kind"] == "reply" and action["style"] == "choice" for action in actions
+    )
     assert state["program_updated"] is False
     after = program_store.ledger.get_active_program()
     assert after.version == before.version
@@ -670,6 +684,15 @@ def _seed_plank_catalog(store, *, single_plank: bool):
             )
         for exercise_id, name, body_part, muscle, equipment in PLANK_FIXTURE_EXERCISES:
             if single_plank and exercise_id != "808-front-plank-weighted":
+                continue
+            existing = conn.execute(
+                "SELECT e.id FROM exercises e "
+                "LEFT JOIN exercise_display_names d ON d.exercise_id = e.id "
+                "WHERE LOWER(COALESCE(d.display_name, e.name)) = LOWER(?) "
+                "OR LOWER(e.name) = LOWER(?) LIMIT 1",
+                (name, name),
+            ).fetchone()
+            if existing is not None:
                 continue
             conn.execute(
                 "INSERT INTO exercises (id, name, body_part, target_muscle, equipment) "
