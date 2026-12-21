@@ -10282,6 +10282,9 @@ def _pipeline_error_reply(state: AssistantState) -> str:
 
 PAIN_DOCTOR_LINE_AR = "لو الوجع كمّل أو زاد، اكشف عند دكتور أو أخصائي علاج طبيعي."
 PAIN_DOCTOR_LINE_EN = "If the pain continues or gets worse, see a doctor or physiotherapist."
+# Common Arabic keyboard typo for «واجعاني» (ل next to ا) so the #958 doctor line
+# still appends on coaching_qa without touching clinical_guard.py.
+_ARABIC_PAIN_TYPO_RE = re.compile(r"(?<![\u0621-\u064a])واجعل(?:ني|نى|ك|ه|ها)(?![\u0621-\u064a])")
 
 
 def _pain_doctor_line_chunk(intent: str, query: str, reply: str) -> str | None:
@@ -10289,7 +10292,10 @@ def _pain_doctor_line_chunk(intent: str, query: str, reply: str) -> str | None:
     latest message mentions pain or an ache and the reply doesn't already (#958)."""
     if intent != "coaching_qa" or not reply or not reply.strip():
         return None
-    if not has_pain_or_ache_mention(query, franco_message=is_franco_arabic(query)):
+    if not (
+        has_pain_or_ache_mention(query, franco_message=is_franco_arabic(query))
+        or _ARABIC_PAIN_TYPO_RE.search(query or "")
+    ):
         return None
     if reply_mentions_doctor_or_physio(reply):
         return None
