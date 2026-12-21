@@ -253,7 +253,7 @@ def test_arabic_squat_clearance_asks_with_existing_buttons_when_multiple_matches
     assert len(pending["candidates"]) > 1
 
 
-def test_arabic_clearance_with_no_catalog_match_keeps_player_exercise_name(
+def test_arabic_clearance_with_no_catalog_match_asks_instead_of_saving_unresolved(
     fresh_store, monkeypatch
 ):
     ledger = fresh_store.ledger
@@ -267,12 +267,14 @@ def test_arabic_clearance_with_no_catalog_match_keeps_player_exercise_name(
     assert state["intent"] == "exercise_clearance_update"
     assert ARABIC_CLINICAL_SAFEGUARD_RESPONSE not in reply
     assert len(ledger.list_injury_records()) == 1
-    saved = ledger.list_exercise_clearances(injury["id"])
-    assert len(saved) == 1
-    assert saved[0]["exercise_id"] is None
-    assert saved[0]["exercise_name"] == "حركة غريبة"
-    assert saved[0]["verdict"] == "not_cleared"
-    assert saved[0]["original_wording"] == message
+    assert ledger.list_exercise_clearances(injury["id"]) == []
+    pending = ledger.get_pending_exercise_clearance(injury["id"])
+    assert pending is not None
+    assert pending["verdict"] == "not_cleared"
+    assert pending["original_wording"] == message
+    actions = state.get("reply_actions") or []
+    assert 1 <= len(actions) <= 5
+    assert actions[-1]["label_en"] == "Another exercise"
 
 
 @pytest.mark.parametrize(
