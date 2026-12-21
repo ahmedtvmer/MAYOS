@@ -567,7 +567,11 @@ def test_bridge_captures_and_prompts_for_install_before_flutter_boot():
     assert result.returncode == 0, result.stderr
 
 
-def test_assembly_serves_worker_and_offline_fallback_under_app_with_no_cache(tmp_path):
+def test_assembly_serves_worker_and_offline_fallback_under_app_with_no_cache(
+    tmp_path, monkeypatch
+):
+    monkeypatch.delenv("PAGES_BRANCH", raising=False)
+    monkeypatch.setenv("MAYOS_API_BASE_URL", "https://api.mayos.online")
     flutter = tmp_path / "flutter"
     flutter.mkdir()
     (flutter / "index.html").write_text('<base href="/app/">')
@@ -576,7 +580,9 @@ def test_assembly_serves_worker_and_offline_fallback_under_app_with_no_cache(tmp
     )
     (flutter / "offline.html").write_text("offline")
     (flutter / "_headers").write_text(
-        "/*\n  Content-Security-Policy: worker-src 'self'\n"
+        "/*\n  Content-Security-Policy: worker-src 'self'; "
+        "img-src 'self' https://api.mayos.online; "
+        "connect-src 'self' https://api.mayos.online\n"
         "/service-worker.js\n  Cache-Control: no-cache\n"
         "/offline.html\n  Cache-Control: no-cache\n"
     )
