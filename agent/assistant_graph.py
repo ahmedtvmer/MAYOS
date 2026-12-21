@@ -2219,7 +2219,12 @@ def _shortcut_is_ruled_out(
     equipment_access = map_equipment_access(
         profile.get("equipment_access", COMMERCIAL_GYM)
     )
-    if not equipment_access_allows(equipment_access, entry.get("equipment")):
+    # Commercial gym access includes bodyweight, weighted, and band exercises;
+    # equipment_access_allows(COMMERCIAL_GYM, ...) is a generator preference
+    # deny-list, not a capability restriction on explicit Player swaps (#1089).
+    if equipment_access != COMMERCIAL_GYM and not equipment_access_allows(
+        equipment_access, entry.get("equipment")
+    ):
         return True
 
     restrictions = profile.get("movement_restrictions") or ()
@@ -5540,13 +5545,21 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
             messages,
             routing_context,
         )
-        if deterministic and deterministic["intent"] in {
-            "banned_movement",
-            "telemetry_intercept",
-            "deload_choice",
-            "catalog_search",
-            "program_edit",
-        }:
+        if deterministic and (
+            deterministic["intent"] in {
+                "banned_movement",
+                "telemetry_intercept",
+                "deload_choice",
+                "catalog_search",
+                "program_edit",
+            }
+            or (
+                deterministic["intent"] == "exercise_substitution"
+                and deterministic.get("intent_metadata", {}).get("mode") == "direct_swap"
+                and _single_clause_swap_text(query) is not None
+                and RE_EXPLICIT_SWAP.search(query) is not None
+            )
+        ):
             return {k: v for k, v in deterministic.items() if k != "query"}
         if _is_arabic_name_question(query):
             return {"intent": "coaching_qa", "intent_metadata": {}, "active_intents": []}
