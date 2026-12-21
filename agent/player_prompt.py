@@ -374,6 +374,12 @@ def _history_tail(state: dict[str, Any]) -> list[BaseMessage]:
             tapped = _TAPPED_DECISION_RE.fullmatch(text)
             if tapped is not None:
                 text = "Yes (tapped)" if tapped.group(1).lower() == "yes" else "No (tapped)"
+            else:
+                from service.injuries import CLEARANCE_CHOICE_TAP_RE
+
+                clearance_tap = CLEARANCE_CHOICE_TAP_RE.fullmatch(text)
+                if clearance_tap is not None:
+                    text = "Selected exercise choice (tapped)"
         if role != "assistant" and _earlier_photo_count(message):
             text = f"{text}\n\n{EARLIER_PHOTO_NOTE}"
         tail.append(AIMessage(content=text) if role == "assistant" else HumanMessage(content=text))

@@ -334,17 +334,58 @@ class LedgerProfileMixin:
 
     def get_pending_exercise_clearance(self, injury_id: str) -> dict[str, Any] | None:
         row = self.conn.execute(
-            "SELECT injury_id, original_wording, verdict, note, candidates_json "
+            "SELECT injury_id, original_wording, verdict, note, candidates_json, updated_at "
             "FROM pending_exercise_clearances WHERE injury_id = ?", (str(injury_id),)
         ).fetchone()
         if not row:
             return None
-        return {**dict(row), "candidates": json.loads(row["candidates_json"])}
+        raw = json.loads(row["candidates_json"])
+        if isinstance(raw, dict):
+            candidates = list(raw.get("candidates") or [])
+            program_candidates = list(raw.get("program_candidates") or [])
+            offer_id = str(raw.get("offer_id") or injury_id)
+            awaiting_other = bool(raw.get("awaiting_other", False))
+            other_retry_used = bool(raw.get("other_retry_used", False))
+            language = raw.get("language")
+            query_term = str(raw.get("query_term") or "")
+        else:
+            candidates = list(raw) if isinstance(raw, list) else []
+            program_candidates = [c for c in candidates if isinstance(c, dict) and c.get("in_program")]
+            offer_id = str(injury_id)
+            awaiting_other = False
+            other_retry_used = False
+            language = None
+            query_term = ""
+        return {
+            **dict(row),
+            "candidates": candidates,
+            "program_candidates": program_candidates,
+            "offer_id": offer_id,
+            "awaiting_other": awaiting_other,
+            "other_retry_used": other_retry_used,
+            "language": language,
+            "query_term": query_term,
+        }
 
     def set_pending_exercise_clearance(
         self, injury_id: str, *, original_wording: str, verdict: str,
         note: str | None, candidates: list[dict[str, Any]],
+        program_candidates: list[dict[str, Any]] | None = None,
+        offer_id: str | None = None,
+        awaiting_other: bool = False,
+        other_retry_used: bool = False,
+        language: str | None = None,
+        query_term: str | None = None,
     ) -> None:
+        payload: Any = {
+            "candidates": candidates,
+            "program_candidates": list(program_candidates or []),
+            "offer_id": str(offer_id or injury_id),
+            "awaiting_other": bool(awaiting_other),
+            "other_retry_used": bool(other_retry_used),
+            "language": language,
+            "query_term": str(query_term or ""),
+        }
         self.conn.execute(
             "INSERT INTO pending_exercise_clearances "
             "(injury_id, original_wording, verdict, note, candidates_json, updated_at) "
@@ -352,7 +393,7 @@ class LedgerProfileMixin:
             "original_wording = excluded.original_wording, verdict = excluded.verdict, "
             "note = excluded.note, candidates_json = excluded.candidates_json, updated_at = excluded.updated_at",
             (str(injury_id), original_wording[:2000], verdict, note,
-             json.dumps(candidates, ensure_ascii=False), datetime.now(UTC).isoformat()),
+             json.dumps(payload, ensure_ascii=False), datetime.now(UTC).isoformat()),
         )
         self._commit_ledger()
 

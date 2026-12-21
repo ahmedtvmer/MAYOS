@@ -3,9 +3,9 @@
     python scripts/merge_pr.py 1094            # squash
     python scripts/merge_pr.py 1094 --merge    # merge commit, for a batch
 
-Waits for the image test, Mobile Tests and Lint on the exact head commit. The
-long Python job is not waited for, because the server suite is its agreed gate,
-but a red result there stops the merge.
+Waits for the image test, Mobile Tests, Lint and the full Python run on the
+exact head commit. The full run takes about 20 minutes since #1110; on
+2026-12-21 a merge before it finished left master with a failing test.
 """
 
 import argparse
@@ -17,8 +17,8 @@ from collections.abc import Callable
 from typing import Any
 
 REPOSITORY = "ahmedtvmer/MAYOS"
-REQUIRED = ("Production Image Smoke Test", "Mobile Tests", "Lint")
-NEVER_RED = ("Unit, Concurrency & Telemetry Tests",)
+FULL_RUN = "Unit, Concurrency & Telemetry Tests"
+REQUIRED = ("Production Image Smoke Test", "Mobile Tests", "Lint", FULL_RUN)
 
 
 class MergeRefused(Exception):
@@ -44,7 +44,7 @@ def wait_and_merge(
     number: int,
     *,
     method: str = "squash",
-    timeout_seconds: float = 1800,
+    timeout_seconds: float = 2700,
     poll_seconds: float = 15,
     gh: Callable[..., str] = _gh,
     sleep: Callable[[float], None] = time.sleep,
@@ -65,7 +65,6 @@ def wait_and_merge(
         runs = pull["statusCheckRollup"] or []
         states = {name: check_state(runs, name) for name in REQUIRED}
         red = [name for name, state in states.items() if state == "red"]
-        red += [name for name in NEVER_RED if check_state(runs, name) == "red"]
         if red:
             raise MergeRefused(f"Red checks: {', '.join(red)}.")
         waiting = [f"{name} ({state})" for name, state in states.items() if state != "green"]
@@ -83,7 +82,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("number", type=int)
     parser.add_argument("--merge", action="store_true", help="use a merge commit instead of a squash")
-    parser.add_argument("--timeout-minutes", type=float, default=30)
+    parser.add_argument("--timeout-minutes", type=float, default=45)
     args = parser.parse_args(argv)
     try:
         head = wait_and_merge(

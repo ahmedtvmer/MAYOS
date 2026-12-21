@@ -453,10 +453,115 @@ def source_event_key(ledger: Any, message: str) -> str | None:
     return None
 
 
-def pending_clearance_question(ledger: Any) -> tuple[dict[str, Any], dict[str, Any]] | None:
+PENDING_CLEARANCE_TTL_SECONDS = 30 * 60
+
+CLEARANCE_CHOICE_TAP_RE = re.compile(
+    r"\s*clearance_choice\s+(\S+)\s+"
+    r"([0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\s*",
+    re.IGNORECASE,
+)
+
+_CLEARANCE_LEAD_IN_RE = re.compile(
+    r"^(?:(?:i\s+mean|it['’]?s|its|the|exercise)\s+|"
+    r"(?:أقصد|اقصد|قصدي|قصدى|أعني|اعني)\s+(?:تمرين\s+)?|"
+    r"تمرين\s+)",
+    re.IGNORECASE,
+)
+_CLEARANCE_OTHER_EN_RE = re.compile(
+    r"^(?:another\s+exercise|other\s+exercise|another\s+one|other|another|"
+    r"none\s+of\s+(?:these|them)|something\s+else|different\s+exercise)$",
+    re.IGNORECASE,
+)
+_CLEARANCE_OTHER_AR_SET = frozenset({
+    "تمرين تاني",
+    "تمرين ثاني",
+    "تمرين اخر",
+    "تمرين غيره",
+    "غيره",
+    "غيرهم",
+    "مش موجود",
+    "مش فيهم",
+    "ولا واحد",
+    "ولا واحد فيهم",
+})
+_CLEARANCE_ALL_EN_STANDALONE_RE = re.compile(
+    r"^(?:all(?:\s+of\s+them)?(?:\s+in\s+my\s+program)?|all\s+in\s+my\s+program|"
+    r"any(?:\s+of\s+them)?|both(?:\s+of\s+them)?|every\s+one|all\s+program)$",
+    re.IGNORECASE,
+)
+_CLEARANCE_ALL_EN_QUALIFIED_RE = re.compile(
+    r"^(?:all|any|every|both)\s+(?:the\s+)?(?P<term>[a-z][a-z\s-]{1,30})$",
+    re.IGNORECASE,
+)
+_CLEARANCE_ALL_AR_STANDALONE_SET = frozenset({
+    "كلهم",
+    "كله",
+    "الكل",
+    "الجميع",
+    "كل اللي في برنامجي",
+    "كل الي في برنامجي",
+    "كل اللي ف برنامجي",
+    "كلهم في برنامجي",
+    "كلهم ف برنامجي",
+    "كل تمارين برنامجي",
+    "كل التمارين",
+    "اي واحد",
+    "اي تمرين",
+    "الاتنين",
+    "الاثنين",
+})
+_CLEARANCE_ALL_AR_QUALIFIED_RE = re.compile(
+    r"^(?:اي|كل)\s+(?:ال)?(?:تمارين\s+)?(?P<term>[\u0621-\u064a\s]{2,30})$"
+)
+_ARABIC_DOC_PERM_EXTRACT_RE = re.compile(
+    r"(?:يسمح|تسمح|بيسمح|بتسمح|هيسمح|هتسمح|سيسمح|ستسمح|سمح|"
+    r"يوافق|توافق|بيوافق|هيوافق|وافق|"
+    r"يرض[يى]|ترض[يى]|هيرض[يى]|"
+    r"يمنع|بيمنع|هيمنع|منع)"
+    r"(?:لي|لى|ليا|لك|لنا|ني|نى|ه|ها|هم)?"
+    r"(?:\s+(?:لي|لى|ليا|عليا|علي|عليّ|من|عن|على|علي|ب|في|ف))*"
+    r"(?:\s+(?:اني|إني|ان|أن))?"
+    r"(?P<play>\s+(?:العب|ألعب|تلعب|لعب|اتمرن|أتمرن|اعمل|أعمل))?"
+    r"\s+(?P<exercise>.+)$"
+)
+_ENGLISH_DOC_PERM_EXTRACT_RE = re.compile(
+    r"\b(?:let\s+me|allow(?:\s+me)?|clear(?:\s+me)?|approve(?:\s+me)?|ok(?:ay)?\s+me|"
+    r"forbid(?:\s+me)?|ban(?:\s+me)?|stop\s+me\s+from|tell\s+me\s+(?:not\s+)?to)"
+    r"(?:\s+(?:to|for|from))?"
+    r"(?:\s+(?:do|doing|perform|performing|keep\s+doing|train|training|lift|lifting))?"
+    r"\s+(?P<exercise>.+)$",
+    re.IGNORECASE,
+)
+
+
+def _is_pending_clearance_expired(
+    pending: dict[str, Any], *, now: datetime | None = None
+) -> bool:
+    updated_at = pending.get("updated_at")
+    if not updated_at:
+        return False
+    try:
+        raw = str(updated_at).strip()
+        if raw.endswith("Z"):
+            raw = raw[:-1] + "+00:00"
+        updated_dt = datetime.fromisoformat(raw)
+        if updated_dt.tzinfo is None:
+            updated_dt = updated_dt.replace(tzinfo=UTC)
+    except (TypeError, ValueError):
+        return False
+    current = now if now is not None else datetime.now(UTC)
+    return (current - updated_dt).total_seconds() > PENDING_CLEARANCE_TTL_SECONDS
+
+
+def pending_clearance_question(
+    ledger: Any, *, now: datetime | None = None
+) -> tuple[dict[str, Any], dict[str, Any]] | None:
     for injury in ledger.list_injury_records():
         pending = ledger.get_pending_exercise_clearance(str(injury["id"]))
         if pending:
+            if _is_pending_clearance_expired(pending, now=now):
+                ledger.clear_pending_exercise_clearance(str(injury["id"]))
+                continue
             return injury, pending
     return None
 
@@ -469,8 +574,24 @@ def pending_exercise_followup(ledger: Any) -> dict[str, Any] | None:
     )
 
 
+def _singular_tokens(value: str) -> list[str]:
+    tokens = _normalize_exercise_name(value).split()
+    return [tok[:-1] if len(tok) > 3 and tok.endswith("s") else tok for tok in tokens]
+
+
+def _translate_if_arabic(text: str) -> str:
+    if re.search(r"[\u0600-\u06ff]", text):
+        from agent.exercise_match import translate_arabic_exercise_name
+
+        return translate_arabic_exercise_name(text)
+    return text
+
+
 def choose_clearance_candidate(candidates: list[dict[str, Any]], reply: str) -> dict[str, Any] | None:
-    normalized_reply = normalize_digits(reply)
+    text = str(reply or "").strip()
+    if not text or not candidates:
+        return None
+    normalized_reply = normalize_digits(text)
     number = re.fullmatch(
         r"(?:(?:the\s+)?(?:number\s*)?(\d{1,2})(?:st|nd|rd|th)?|"
         r"(?:اختيار|الاختيار|رقم)\s*(\d{1,2}))[.!?؟]*",
@@ -481,22 +602,193 @@ def choose_clearance_candidate(candidates: list[dict[str, Any]], reply: str) -> 
         index = int(number.group(1) or number.group(2)) - 1
         if 0 <= index < len(candidates):
             return candidates[index]
-    normalized = _normalize_exercise_name(reply)
-    exact = [
-        item
-        for item in candidates
-        if (name := _normalize_exercise_name(str(item.get("name", ""))))
-        and name == normalized
-    ]
-    if len(exact) == 1:
-        return exact[0]
-    hits = [
-        item
-        for item in candidates
-        if (name := _normalize_exercise_name(str(item.get("name", ""))))
-        and name in normalized
-    ]
-    return hits[0] if len(hits) == 1 else None
+
+    cleaned = _CLEARANCE_LEAD_IN_RE.sub("", text).strip(" .!?؟،,")
+    if not cleaned:
+        return None
+
+    normalized_raw = _normalize_exercise_name(cleaned)
+    translated = _translate_if_arabic(cleaned)
+    normalized_translated = _normalize_exercise_name(translated)
+
+    for probe in dict.fromkeys(p for p in (normalized_raw, normalized_translated) if p):
+        exact = [
+            item
+            for item in candidates
+            if (name := _normalize_exercise_name(str(item.get("name", ""))))
+            and (
+                name == probe
+                or _normalize_exercise_name(re.sub(r"\s*\([^)]*\)\s*$", "", str(item.get("name", ""))))
+                == probe
+            )
+        ]
+        if len(exact) == 1:
+            return exact[0]
+
+    # Do not match long or interrogative sentences as partial exercise names.
+    if text.endswith(("?", "؟")) or len(cleaned.split()) > 6:
+        return None
+
+    # Short partial / translated token match: every reply token must belong to the candidate.
+    for probe_text in dict.fromkeys(p for p in (cleaned, translated) if p):
+        reply_tokens = _singular_tokens(probe_text)
+        if not reply_tokens or len(reply_tokens) > 5:
+            continue
+        reply_set = set(reply_tokens)
+        token_hits = [
+            item
+            for item in candidates
+            if (cand_tokens := set(_singular_tokens(str(item.get("name", "")))))
+            and reply_set <= cand_tokens
+        ]
+        if len(token_hits) == 1:
+            return token_hits[0]
+
+    return None
+
+
+def _is_other_exercise_reply(text: str) -> bool:
+    stripped = text.strip(" .!?؟،,")
+    if not stripped:
+        return False
+    if _CLEARANCE_OTHER_EN_RE.fullmatch(stripped):
+        return True
+    if re.search(r"[\u0600-\u06ff]", stripped):
+        from core.arabic import normalize_arabic_text
+
+        norm = " ".join(normalize_arabic_text(stripped).split())
+        if norm in _CLEARANCE_OTHER_AR_SET:
+            return True
+    return False
+
+
+def _term_matches_pending(term: str, pending: dict[str, Any]) -> bool:
+    cleaned = term.strip(" .!?؟،,")
+    if not cleaned or len(cleaned.split()) > 3:
+        return False
+    translated = _translate_if_arabic(cleaned)
+    term_tokens = set(_singular_tokens(translated)) | set(_singular_tokens(cleaned))
+    if not term_tokens:
+        return False
+    pool_tokens: set[str] = set()
+    query_term = str(pending.get("query_term") or "").strip()
+    if query_term:
+        pool_tokens |= set(_singular_tokens(_translate_if_arabic(query_term)))
+        pool_tokens |= set(_singular_tokens(query_term))
+    for cand in pending.get("candidates") or []:
+        pool_tokens |= set(_singular_tokens(str(cand.get("name", ""))))
+    return bool(term_tokens & pool_tokens)
+
+
+def _is_all_program_reply(text: str, pending: dict[str, Any]) -> bool:
+    stripped = text.strip(" .!?؟،,")
+    if not stripped:
+        return False
+    if _CLEARANCE_ALL_EN_STANDALONE_RE.fullmatch(stripped):
+        return True
+    en_match = _CLEARANCE_ALL_EN_QUALIFIED_RE.fullmatch(stripped)
+    if en_match is not None:
+        return _term_matches_pending(en_match.group("term"), pending)
+    if re.search(r"[\u0600-\u06ff]", stripped):
+        from core.arabic import normalize_arabic_text
+
+        norm = " ".join(normalize_arabic_text(stripped).split())
+        if norm in _CLEARANCE_ALL_AR_STANDALONE_SET:
+            return True
+        ar_match = _CLEARANCE_ALL_AR_QUALIFIED_RE.fullmatch(norm)
+        if ar_match is not None:
+            return _term_matches_pending(ar_match.group("term"), pending)
+    return False
+
+
+def match_clearance_question_answer(
+    pending: dict[str, Any], reply: str, *, store: Any = None
+) -> dict[str, Any] | None:
+    """Match a Player reply against an open clearance choice question (#991).
+
+    Returns a structured action dict when the reply answers the question, or
+    ``None`` when the message is unrelated (so routing clears the pending
+    question and handles the message normally in the same turn).
+    """
+    text = str(reply or "").strip()
+    if not text:
+        return None
+    offer_id = str(pending.get("offer_id") or pending.get("injury_id") or "").strip().lower()
+    candidates = list(pending.get("candidates") or [])
+    program_candidates = list(pending.get("program_candidates") or [])
+    awaiting_other = bool(pending.get("awaiting_other", False))
+
+    tap = CLEARANCE_CHOICE_TAP_RE.fullmatch(text)
+    if tap is not None:
+        val, tapped_offer_id = tap.group(1), tap.group(2).lower()
+        if not offer_id or tapped_offer_id != offer_id:
+            return None
+        if val.lower() == "all":
+            return {"kind": "all"} if len(program_candidates) >= 2 else None
+        if val.lower() == "other":
+            return {"kind": "other"}
+        chosen = next((c for c in candidates if str(c.get("id")) == val), None)
+        return {"kind": "candidate", "candidate": chosen} if chosen is not None else None
+
+    if awaiting_other:
+        if (
+            text.endswith(("?", "؟"))
+            or _QUESTION_LEAD_RE.match(text)
+            or len(text.split()) > 6
+            or parse_clearance_statement(text) is not None
+        ):
+            return None
+        cleaned = _CLEARANCE_LEAD_IN_RE.sub("", text).strip(" .!?؟،,")
+        if not cleaned:
+            return None
+        lookup_name = _translate_if_arabic(cleaned)
+        if store is not None:
+            matches = resolve_exercise_matches(store, lookup_name) if lookup_name else []
+            if not matches:
+                return None
+        return {"kind": "other_name", "text": cleaned, "lookup_name": lookup_name}
+
+    if _is_other_exercise_reply(text):
+        return {"kind": "other"}
+
+    if len(program_candidates) >= 2 and _is_all_program_reply(text, pending):
+        return {"kind": "all"}
+
+    selected = choose_clearance_candidate(candidates, text)
+    if selected is not None:
+        return {"kind": "candidate", "candidate": selected}
+
+    return None
+
+
+def extract_doctor_permission_exercise(query: str) -> str:
+    """Extracts the exercise phrase from an Arabic or English doctor-permission
+    question (#991). Returns empty string when no exercise is named."""
+    text = str(query or "").strip().strip(" ؟?!.,،")
+    if not text:
+        return ""
+    if re.search(r"[\u0600-\u06ff]", text):
+        match = _ARABIC_DOC_PERM_EXTRACT_RE.search(text)
+        if match is None:
+            return ""
+        exercise = match.group("exercise").strip(" ؟?!.,،")
+        exercise = _TRAILING_REASON_RE.sub("", exercise).strip(" ؟?!.,،")
+        exercise = _TRAILING_QUESTION_RE.sub("", exercise).strip(" ؟?!.,،")
+        if (
+            not match.group("play")
+            and exercise.startswith("ب")
+            and len(exercise) > 2
+            and not exercise.startswith(("بنش", "بار", "باك", "بول"))
+        ):
+            exercise = exercise[1:]
+        return exercise.strip(" ؟?!.,،")
+    match = _ENGLISH_DOC_PERM_EXTRACT_RE.search(text)
+    if match is None:
+        return ""
+    exercise = match.group("exercise").strip(" ?!.,")
+    exercise = _TRAILING_REASON_RE.sub("", exercise).strip(" ?!.,")
+    exercise = re.sub(r"\s+(?:again|yet|now|anymore)$", "", exercise, flags=re.IGNORECASE).strip(" ?!.,")
+    return exercise
 
 
 def matching_program_exercise(ledger: Any, store: Any, injury: dict[str, Any]) -> dict[str, Any] | None:

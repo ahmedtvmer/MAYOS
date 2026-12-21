@@ -494,6 +494,7 @@ def test_first_paint_resources_stay_under_300_kib(tmp_path):
 def test_assembly_injects_deploy_time_values_without_a_posthog_key(tmp_path, monkeypatch):
     flutter = tmp_path / "flutter"
     flutter.mkdir()
+    monkeypatch.setenv("PAGES_BRANCH", "staging")
     monkeypatch.setenv("MAYOS_API_BASE_URL", "https://api.example.test")
     monkeypatch.setenv("POSTHOG_CLIENT_KEY", "")
     output = tmp_path / "pages"

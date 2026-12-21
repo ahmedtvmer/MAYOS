@@ -641,6 +641,33 @@ class SchemaMixin:
                     WHEN julianday(OLD.created_at) >= julianday('now', '-365 days')
                     BEGIN SELECT RAISE(ABORT, 'audit log entries are retained for one year'); END;
 
+                -- Persistent owner dashboard sessions and 30-day trusted devices (#1122).
+                CREATE TABLE IF NOT EXISTS admin_trusted_devices (
+                    id TEXT PRIMARY KEY,
+                    token_sha256 TEXT NOT NULL UNIQUE,
+                    label TEXT NOT NULL,
+                    secret_fingerprint TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    last_used_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    revoked_at TEXT
+                );
+                CREATE INDEX IF NOT EXISTS idx_admin_trusted_devices_active
+                    ON admin_trusted_devices(revoked_at, expires_at);
+
+                CREATE TABLE IF NOT EXISTS admin_sessions (
+                    token_sha256 TEXT PRIMARY KEY,
+                    csrf_token TEXT NOT NULL,
+                    secret_fingerprint TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    last_activity_at TEXT NOT NULL,
+                    trusted_device_id TEXT,
+                    revoked_at TEXT,
+                    FOREIGN KEY(trusted_device_id) REFERENCES admin_trusted_devices(id) ON DELETE SET NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_admin_sessions_device
+                    ON admin_sessions(trusted_device_id);
+
                 -- Server-owned Lifter/Coach plan state, keyed by the immutable account
                 -- id and one row per capability. A missing row means the ongoing Free
                 -- plan; eligibility is decided from the account's live capabilities,

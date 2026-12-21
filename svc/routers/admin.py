@@ -53,6 +53,7 @@ class _InvitesPageView:
 
 
 SESSION_COOKIE = "mayos_admin_session"
+TRUST_COOKIE = "mayos_admin_trust"
 LOGIN_CSRF_COOKIE = "mayos_admin_login_csrf"
 LOGIN_FAILURE_MESSAGE = "Invalid username, password, or verification code."
 LOGIN_CSRF_MESSAGE = "Please reload the login page and try again."
@@ -87,6 +88,49 @@ _ADMIN_HOME_SECTIONS = (
 
 def not_found_response() -> HTMLResponse:
     return HTMLResponse("Not Found", status_code=404)
+
+
+def session_token_for_request(request: Request) -> str | None:
+    return getattr(request.state, "admin_session_token", None) or request.cookies.get(SESSION_COOKIE)
+
+
+async def handle_trusted_device_request(
+    request: Request,
+    call_next: Callable[[Request], Any],
+    trust_token: str,
+) -> Response:
+    security = request.app.state.admin_security
+    db = request.app.state.db
+    source_ip = _source_ip(request)
+    outcome = await asyncio.to_thread(
+        security.verify_trusted_device,
+        trust_token,
+        client_ip_bucket(source_ip or "unavailable"),
+    )
+    if outcome.status is not admin_auth.TrustVerifyStatus.VALID or outcome.device is None:
+        if outcome.status is admin_auth.TrustVerifyStatus.LOCKOUT_STARTED and db is not None:
+            await _write_login_audit(db, _owner_actor(security), "login_locked_out", source_ip)
+        response = _login_form(security)
+        _clear_cookie(response, TRUST_COOKIE)
+        return response
+    device = outcome.device
+    tokens = await asyncio.to_thread(security.create_session, trusted_device_id=device.id)
+    actor = _owner_actor(security)
+    if db is not None:
+        await _write_login_audit(db, actor, "login_trusted_device", source_ip)
+    sequence = security.next_login_alert_sequence()
+    delivered = await _send_login_alert(request, source_ip, trusted_device_label=device.label)
+    security.record_login_alert(sequence, not delivered)
+    if not delivered and db is not None:
+        await _write_login_audit(db, actor, "login_alert_failed", source_ip)
+    if request.url.path == "/admin/login":
+        response: Response = RedirectResponse("/admin", status_code=303)
+        _clear_cookie(response, LOGIN_CSRF_COOKIE)
+    else:
+        request.state.admin_session_token = tokens.session_token
+        response = await call_next(request)
+    _set_admin_cookie(response, SESSION_COOKIE, tokens.session_token, max_age=tokens.max_age)
+    return response
 
 
 @router.api_route("/assets/{asset_name}", methods=["GET", "HEAD"], include_in_schema=False)
@@ -137,7 +181,8 @@ async def admin_login_submit(request: Request, db: Annotated[Any, Depends(get_db
             await _write_login_audit(db, _owner_actor(security), "login_locked_out", source_ip)
         return _login_form(security, LOGIN_FAILURE_MESSAGE, 401)
     sequence = security.next_login_alert_sequence()
-    return await _complete_admin_login(request, db, source_ip, sequence)
+    trust_device = _form_text(form, "trust_device") == "1"
+    return await _complete_admin_login(request, db, source_ip, sequence, trust_device=trust_device)
 
 
 async def _record_failed_login(security: admin_auth.AdminSecurity, db: Any, source_ip: str | None) -> None:
@@ -149,6 +194,8 @@ async def _complete_admin_login(
     db: Any,
     source_ip: str | None,
     sequence: int,
+    *,
+    trust_device: bool = False,
 ):
     security = request.app.state.admin_security
     actor = _owner_actor(security)
@@ -157,13 +204,20 @@ async def _complete_admin_login(
     security.record_login_alert(sequence, not delivered)
     if not delivered:
         await _write_login_audit(db, actor, "login_alert_failed", source_ip)
+    if trust_device:
+        device, trust_token = await asyncio.to_thread(
+            security.create_trusted_device,
+            request.headers.get("user-agent", ""),
+        )
+        await _write_login_audit(db, actor, "device_trusted", source_ip)
+        return _start_session(security, trusted_device_id=device.id, trust_token=trust_token)
     return _start_session(security)
 
 
 @router.get("", response_class=HTMLResponse, include_in_schema=False)
 async def admin_home(request: Request):
     security = request.app.state.admin_security
-    session = security.get_session(request.cookies.get(SESSION_COOKIE))
+    session = security.get_session(session_token_for_request(request))
     if session is None:
         return not_found_response()
     health_panel = await asyncio.to_thread(_system_health_panel, request.app.state.db)
@@ -184,7 +238,7 @@ async def admin_accounts_list(
     query: Annotated[AccountListQuery, Query()],
 ):
     security = request.app.state.admin_security
-    session = security.get_session(request.cookies.get(SESSION_COOKIE))
+    session = security.get_session(session_token_for_request(request))
     if session is None:
         return not_found_response()
     rows, total = await asyncio.to_thread(
@@ -211,7 +265,7 @@ async def admin_accounts_list(
 @router.get("/product-email-contacts.csv", include_in_schema=False)
 async def admin_product_email_contacts(request: Request, db: Annotated[Any, Depends(get_db)]):
     security = request.app.state.admin_security
-    session = security.get_session(request.cookies.get(SESSION_COOKIE))
+    session = security.get_session(session_token_for_request(request))
     if session is None:
         return not_found_response()
     output = io.StringIO(newline="")
@@ -229,7 +283,7 @@ def _spreadsheet_safe_cell(cell: str) -> str:
 @router.get("/usage", response_class=HTMLResponse, include_in_schema=False)
 async def admin_usage_page(request: Request, db: Annotated[Any, Depends(get_db)]):
     security = request.app.state.admin_security
-    session = security.get_session(request.cookies.get(SESSION_COOKIE))
+    session = security.get_session(session_token_for_request(request))
     if session is None:
         return not_found_response()
     report = await asyncio.to_thread(model_metering_service.usage_dashboard_report, db, _utc_now())
@@ -243,7 +297,7 @@ async def admin_usage_page(request: Request, db: Annotated[Any, Depends(get_db)]
 @router.get("/invites", response_class=HTMLResponse, include_in_schema=False)
 async def admin_invites_page(request: Request, db: Annotated[Any, Depends(get_db)]):
     security = request.app.state.admin_security
-    session = security.get_session(request.cookies.get(SESSION_COOKIE))
+    session = security.get_session(session_token_for_request(request))
     if session is None:
         return not_found_response()
     return await _invites_page_response(
@@ -255,7 +309,7 @@ async def admin_invites_page(request: Request, db: Annotated[Any, Depends(get_db
 @router.post("/invites", include_in_schema=False)
 async def admin_issue_coach_invite_from_invites(request: Request, db: Annotated[Any, Depends(get_db)]):
     security = request.app.state.admin_security
-    session_token = request.cookies.get(SESSION_COOKIE)
+    session_token = session_token_for_request(request)
     session = security.get_session(session_token)
     if session is None:
         return not_found_response()
@@ -340,7 +394,7 @@ async def admin_issue_coach_invite_from_invites(request: Request, db: Annotated[
 @router.post("/accounts/email", include_in_schema=False)
 async def admin_account_email_lookup(request: Request, db: Annotated[Any, Depends(get_db)]):
     security = request.app.state.admin_security
-    session_token = request.cookies.get(SESSION_COOKIE)
+    session_token = session_token_for_request(request)
     if security.get_session(session_token) is None:
         return not_found_response()
     form = await request.form()
@@ -356,7 +410,7 @@ async def admin_account_detail(
     db: Annotated[Any, Depends(get_db)],
 ):
     security = request.app.state.admin_security
-    session = security.get_session(request.cookies.get(SESSION_COOKIE))
+    session = security.get_session(session_token_for_request(request))
     if session is None:
         return not_found_response()
     account = await asyncio.to_thread(_load_admin_account, db, account_id)
@@ -405,7 +459,7 @@ async def admin_account_data(
 ):
     """Read-only Training ledger and chat for one Account; every open is audited (#880)."""
     security = request.app.state.admin_security
-    session = security.get_session(request.cookies.get(SESSION_COOKIE))
+    session = security.get_session(session_token_for_request(request))
     if session is None:
         return not_found_response()
     account = await asyncio.to_thread(_load_admin_account, db, account_id)
@@ -456,7 +510,7 @@ async def admin_account_delete_confirmation(
     db: Annotated[Any, Depends(get_db)],
 ):
     security = request.app.state.admin_security
-    session = security.get_session(request.cookies.get(SESSION_COOKIE))
+    session = security.get_session(session_token_for_request(request))
     if session is None:
         return not_found_response()
     account = await asyncio.to_thread(_load_admin_account, db, account_id)
@@ -656,7 +710,7 @@ async def admin_email_coach_invite(request: Request, account_id: str, db: Annota
 @router.post("/invites/{invite_id}/revoke", include_in_schema=False)
 async def admin_revoke_coach_invite(request: Request, invite_id: str, db: Annotated[Any, Depends(get_db)]):
     security = request.app.state.admin_security
-    session_token = request.cookies.get(SESSION_COOKIE)
+    session_token = session_token_for_request(request)
     session = security.get_session(session_token)
     if session is None:
         return not_found_response()
@@ -682,7 +736,7 @@ async def _admin_account_action_access(
     form: Any = None,
 ) -> tuple[admin_auth.AdminSession, dict[str, Any]] | Response:
     security = request.app.state.admin_security
-    session_token = request.cookies.get(SESSION_COOKIE)
+    session_token = session_token_for_request(request)
     session = security.get_session(session_token)
     if session is None:
         return not_found_response()
@@ -730,7 +784,7 @@ async def admin_audit_viewer(
     query: Annotated[audit_log.AuditQuery, Depends(_audit_query)],
 ):
     security = request.app.state.admin_security
-    session = security.get_session(request.cookies.get(SESSION_COOKIE))
+    session = security.get_session(session_token_for_request(request))
     if session is None:
         return not_found_response()
     entries, total = await asyncio.to_thread(audit_log.list_audit_entries, db, query)
@@ -739,20 +793,91 @@ async def admin_audit_viewer(
     return _document("Audit log", body)
 
 
+@router.get("/devices", response_class=HTMLResponse, include_in_schema=False)
+async def admin_devices_page(request: Request):
+    security = request.app.state.admin_security
+    session = security.get_session(session_token_for_request(request))
+    if session is None:
+        return not_found_response()
+    devices = await asyncio.to_thread(security.list_trusted_devices)
+    current_device_id = session.trusted_device_id or await asyncio.to_thread(
+        security.trusted_device_id_for_token,
+        request.cookies.get(TRUST_COOKIE),
+    )
+    body = _admin_nav(session.csrf_token, security.login_alert_failed, "devices")
+    body += _devices_page(devices, current_device_id, session.csrf_token)
+    return _document("Trusted devices", body)
+
+
+@router.post("/devices/sign-out-everywhere", include_in_schema=False)
+async def admin_sign_out_everywhere(request: Request, db: Annotated[Any, Depends(get_db)]):
+    security = request.app.state.admin_security
+    session_token = session_token_for_request(request)
+    if security.get_session(session_token) is None:
+        return not_found_response()
+    form = await request.form()
+    if not security.validate_session_csrf(session_token, _form_text(form, "csrf_token")):
+        return HTMLResponse("Forbidden", status_code=403)
+    await asyncio.to_thread(security.revoke_all_sessions_and_devices)
+    await _write_login_audit(db, _owner_actor(security), "signed_out_everywhere", _source_ip(request))
+    response = RedirectResponse("/admin/login", status_code=303)
+    _clear_cookie(response, SESSION_COOKIE)
+    _clear_cookie(response, LOGIN_CSRF_COOKIE)
+    _clear_cookie(response, TRUST_COOKIE)
+    return response
+
+
+@router.post("/devices/{device_id}/remove", include_in_schema=False)
+async def admin_remove_trusted_device(
+    request: Request,
+    device_id: str,
+    db: Annotated[Any, Depends(get_db)],
+):
+    security = request.app.state.admin_security
+    session_token = session_token_for_request(request)
+    session = security.get_session(session_token)
+    if session is None:
+        return not_found_response()
+    form = await request.form()
+    if not security.validate_session_csrf(session_token, _form_text(form, "csrf_token")):
+        return HTMLResponse("Forbidden", status_code=403)
+    current_trust_id = await asyncio.to_thread(
+        security.trusted_device_id_for_token,
+        request.cookies.get(TRUST_COOKIE),
+    )
+    removed = await asyncio.to_thread(security.revoke_trusted_device, device_id)
+    if removed:
+        await _write_login_audit(db, _owner_actor(security), "device_removed", _source_ip(request))
+    if session.trusted_device_id == device_id or current_trust_id == device_id:
+        response = RedirectResponse("/admin/login", status_code=303)
+        _clear_cookie(response, SESSION_COOKIE)
+        _clear_cookie(response, LOGIN_CSRF_COOKIE)
+        _clear_cookie(response, TRUST_COOKIE)
+        return response
+    return RedirectResponse("/admin/devices", status_code=303)
+
+
 @router.post("/logout", include_in_schema=False)
 async def admin_logout(request: Request, db: Annotated[Any, Depends(get_db)]):
     security = request.app.state.admin_security
-    session_token = request.cookies.get(SESSION_COOKIE)
-    if security.get_session(session_token) is None:
+    session_token = session_token_for_request(request)
+    session = security.get_session(session_token)
+    if session is None:
         return not_found_response()
     form = await request.form()
     if not security.validate_session_csrf(session_token, _form_text(form, "csrf_token")):
         return HTMLResponse("Forbidden", status_code=403)
     await _write_login_audit(db, _owner_actor(security), "logout", _source_ip(request))
     security.logout(session_token)
+    if session.trusted_device_id is not None:
+        await asyncio.to_thread(security.revoke_trusted_device, session.trusted_device_id)
+    trust_cookie = request.cookies.get(TRUST_COOKIE)
+    if trust_cookie:
+        await asyncio.to_thread(security.revoke_trusted_device_by_token, trust_cookie)
     response = RedirectResponse("/admin/login", status_code=303)
     _clear_cookie(response, SESSION_COOKIE)
     _clear_cookie(response, LOGIN_CSRF_COOKIE)
+    _clear_cookie(response, TRUST_COOKIE)
     return response
 
 
@@ -780,23 +905,31 @@ def _login_form_markup(csrf_token: str, message: str, alert_failed: bool) -> str
         'type="password" autocomplete="current-password" maxlength="128" required>'
         '<label for="totp_code">Verification code</label><input id="totp_code" name="totp_code" '
         'inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>'
+        '<label><input type="checkbox" name="trust_device" value="1"> Trust this device for 30 days</label>'
         '<button type="submit">Sign in</button></form></main>'
     )
 
 
-def _start_session(security: admin_auth.AdminSecurity) -> RedirectResponse:
-    tokens = security.create_session()
+def _start_session(
+    security: admin_auth.AdminSecurity,
+    *,
+    trusted_device_id: str | None = None,
+    trust_token: str | None = None,
+) -> RedirectResponse:
+    tokens = security.create_session(trusted_device_id=trusted_device_id)
     response = RedirectResponse("/admin", status_code=303)
-    _set_admin_cookie(response, SESSION_COOKIE, tokens.session_token, max_age=admin_auth.SESSION_ABSOLUTE_SECONDS)
+    _set_admin_cookie(response, SESSION_COOKIE, tokens.session_token, max_age=tokens.max_age)
+    if trust_token is not None:
+        _set_admin_cookie(response, TRUST_COOKIE, trust_token, max_age=admin_auth.TRUSTED_DEVICE_SECONDS)
     _clear_cookie(response, LOGIN_CSRF_COOKIE)
     return response
 
 
-def _clear_cookie(response: RedirectResponse, name: str) -> None:
+def _clear_cookie(response: Response, name: str) -> None:
     _set_admin_cookie(response, name, "", max_age=0)
 
 
-def _set_admin_cookie(response: HTMLResponse | RedirectResponse, name: str, value: str, *, max_age: int) -> None:
+def _set_admin_cookie(response: Response, name: str, value: str, *, max_age: int) -> None:
     response.set_cookie(
         name,
         value,
@@ -863,6 +996,7 @@ def _admin_nav(csrf_token: str, alert_failed: bool, active_page: str) -> str:
         + _admin_nav_link("Usage", "/admin/usage", "usage", active_page)
         + _admin_nav_link("Monitoring", "/admin/monitoring", "monitoring", active_page)
         + _admin_nav_link("Audit log", "/admin/audit", "audit", active_page)
+        + _admin_nav_link("Trusted devices", "/admin/devices", "devices", active_page)
         + '</div></div><form method="post" action="/admin/logout">'
         f'<input type="hidden" name="csrf_token" value="{html.escape(csrf_token, quote=True)}">'
         '<button type="submit">Log out</button></form></nav>'
@@ -1956,7 +2090,67 @@ def _pagination(path: str, page: int, page_count: int, params: dict[str, str | i
     return f'<p>{" · ".join(links)}</p>' if links else ""
 
 
-async def _send_login_alert(request: Request, source_ip: str | None) -> bool:
+def _devices_page(
+    devices: list[admin_auth.AdminTrustedDevice],
+    current_device_id: str | None,
+    csrf_token: str,
+) -> str:
+    csrf = html.escape(csrf_token, quote=True)
+    if not devices:
+        table = '<p class="note">No trusted devices.</p>'
+    else:
+        rows = "".join(_device_row(device, current_device_id, csrf) for device in devices)
+        table = (
+            '<div class="table-scroll"><table class="usage-table"><thead><tr>'
+            "<th>Device</th><th>Created</th><th>Last used</th><th>Expires</th><th>Action</th>"
+            f"</tr></thead><tbody>{rows}</tbody></table></div>"
+        )
+    return (
+        "<main><h1>Trusted devices</h1>"
+        f'<section class="health-panel"><h2>Active trusted devices</h2>{table}</section>'
+        '<section class="health-panel danger-panel"><h2>Sign out everywhere</h2>'
+        "<p>Revokes every active owner session and every trusted device. "
+        "You will need your password and verification code to sign in again.</p>"
+        '<form method="post" action="/admin/devices/sign-out-everywhere">'
+        f'<input type="hidden" name="csrf_token" value="{csrf}">'
+        '<button class="danger-button" type="submit">Sign out everywhere</button>'
+        "</form></section></main>"
+    )
+
+
+def _device_row(
+    device: admin_auth.AdminTrustedDevice,
+    current_device_id: str | None,
+    escaped_csrf: str,
+) -> str:
+    label = html.escape(device.label)
+    if device.id == current_device_id:
+        label += " · <strong>This device</strong>"
+    device_id = html.escape(device.id, quote=True)
+    remove_form = (
+        f'<form method="post" action="/admin/devices/{device_id}/remove">'
+        f'<input type="hidden" name="csrf_token" value="{escaped_csrf}">'
+        '<button type="submit">Remove</button></form>'
+    )
+    return (
+        f"<tr><td>{label}</td><td>{_device_time(device.created_at)}</td>"
+        f"<td>{_device_time(device.last_used_at)}</td><td>{_device_time(device.expires_at)}</td>"
+        f"<td>{remove_form}</td></tr>"
+    )
+
+
+def _device_time(timestamp: float) -> str:
+    instant = datetime.fromtimestamp(timestamp, UTC)
+    display = instant.strftime("%Y-%m-%d %H:%M UTC")
+    return f'<time datetime="{html.escape(instant.isoformat(), quote=True)}">{display}</time>'
+
+
+async def _send_login_alert(
+    request: Request,
+    source_ip: str | None,
+    *,
+    trusted_device_label: str | None = None,
+) -> bool:
     destination = os.getenv("OWNER_ALERT_EMAIL", "").strip()
     if not destination:
         return False
@@ -1968,6 +2162,7 @@ async def _send_login_alert(request: Request, source_ip: str | None) -> bool:
         login_time,
         source_ip or "unavailable",
         request.headers.get("user-agent", "unavailable"),
+        trusted_device_label=trusted_device_label,
     )
 
 
