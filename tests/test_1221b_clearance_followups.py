@@ -20,6 +20,7 @@ BACK_SQUAT_ID = "43"
 HACK_SQUAT_ID = "743"
 LEG_EXTENSION_ID = "585"
 BENCH_SMITH_ID = "748"
+INCLINE_BENCH_SMITH_ID = "757"
 
 
 def _slot_by_id(store, exercise_id: str) -> ProgramExerciseSchema:
@@ -33,16 +34,20 @@ def _slot_by_id(store, exercise_id: str) -> ProgramExerciseSchema:
     )
 
 
-def _lateral_raise_slot(store) -> ProgramExerciseSchema:
-    matches = store.find_exercises_by_name("Lateral Raise (Cable)", limit=5)
-    assert matches, "Lateral Raise (Cable) missing from catalog"
+def _slot_by_name(store, name: str, *, reps_min: int = 10, reps_max: int = 15) -> ProgramExerciseSchema:
+    matches = store.find_exercises_by_name(name, limit=5)
+    assert matches, f"{name} missing from catalog"
     entry = matches[0]
     return ProgramExerciseSchema(
         exercise_id=str(entry["id"]),
         exercise_name=str(entry["name"]),
-        target_reps_min=10,
-        target_reps_max=15,
+        target_reps_min=reps_min,
+        target_reps_max=reps_max,
     )
+
+
+def _lateral_raise_slot(store) -> ProgramExerciseSchema:
+    return _slot_by_name(store, "Lateral Raise (Cable)")
 
 
 def _seed_staging_like_program(store, *, include_back_squat: bool = False):
@@ -50,7 +55,11 @@ def _seed_staging_like_program(store, *, include_back_squat: bool = False):
     ledger.upsert_player_profile(
         {"weekly_frequency": 2, "equipment_access": "Commercial gym"}
     )
-    lower_exercises = [_slot_by_id(store, HACK_SQUAT_ID), _slot_by_id(store, LEG_EXTENSION_ID)]
+    lower_exercises = [
+        _slot_by_id(store, HACK_SQUAT_ID),
+        _slot_by_id(store, LEG_EXTENSION_ID),
+        _slot_by_name(store, "Kneeling Crunch"),
+    ]
     if include_back_squat:
         lower_exercises.insert(0, _slot_by_id(store, BACK_SQUAT_ID))
     program = GeneratedProgramSchema(
@@ -68,6 +77,7 @@ def _seed_staging_like_program(store, *, include_back_squat: bool = False):
                 day_order=2,
                 exercises=[
                     _slot_by_id(store, BENCH_SMITH_ID),
+                    _slot_by_id(store, INCLINE_BENCH_SMITH_ID),
                     _lateral_raise_slot(store),
                 ],
             ),
