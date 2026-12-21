@@ -126,6 +126,7 @@ from agent.exercise_match import (
     ProgramExerciseMatch,
     closest_program_exercise_names,
     history_exercise_matches,
+    history_library_matches,  # noqa: F401 - patched by test_player_chat_privacy
     library_name_matches,
     library_name_similarity,
     normalize_arabic_match_text,
@@ -451,7 +452,7 @@ RE_ARABIC_NAMED_SWAP = re.compile(
 )
 RE_FRANCO_NAMED_SWAP = re.compile(
     r"^\s*(?:(?:3ayez|3awz|3ayza|3awza)\s+)?(?:a\s+)?"
-    r"(?P<command>abadel|badel|badal|a8ayar|aghyar|aghayar|ghayar|swap|replace|substitute)\s+"
+    r"(?P<command>abadel|baddel|badel|badal|a8ayar|aghyar|aghayar|ghayar|swap|replace|substitute)\s+"
     r"(?:(?:el|il)\s+)?(?P<source>.+?)\s+"
     r"(?:bel|bil|\bwith\b|\bfor\b|instead\s+of|\bto\b|\bb\b)\s+"
     r"(?:(?:el|il)\s+)?(?P<target>.+?)\s*[.!?؟]*\s*$",
@@ -546,14 +547,18 @@ def _resolved_catalog_target(
 def _swap_source_is_on_program(
     source_name: str, routing_context: _SwapRoutingContext | None
 ) -> bool:
-    """A program exercise the source rule can place (#808): by whole words, or
-    by the similarity rule's unique best above the threshold."""
+    """A program exercise the source rule can place (#808, #1089): by whole
+    words, or by resolve_program_exercise (unique or ambiguous above threshold)."""
     program = routing_context.program if routing_context else None
     if program is None:
         return False
     if whole_word_program_matches(list(program.days), source_name):
         return True
-    return resolve_arabic_program_exercise(program, source_name) is not None
+    resolved = resolve_program_exercise(list(program.days), source_name)
+    return bool(resolved.ambiguous) or (
+        resolved.exercise is not None
+        and resolved.similarity >= SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD
+    )
 
 
 def _singular_swap_names(
@@ -2154,7 +2159,7 @@ class _ArabicSwapTargetContext:
     source: Any
     source_day: Any
     program: Any
-    ledger: Any = None
+    training_ledger: Any = None
     all_occurrences: bool = True
 
 
@@ -2465,7 +2470,7 @@ def _resolve_arabic_target(
     if shortcut_entry is not None:
         if _shortcut_is_ruled_out(
             shortcut_entry,
-            ledger=context.ledger,
+            ledger=context.training_ledger,
             source_day=context.source_day,
             source_exercise_id=str(context.source.exercise_id),
             program=context.program,
@@ -2484,12 +2489,20 @@ def _resolve_arabic_target(
                 return _ArabicTargetResolution()
             return _ArabicTargetResolution(target=(target_id, shortcut_entry))
     not_found = False
-    translated_name = (
-        translate_arabic_exercise_name(raw_name)
-        if ARABIC_SCRIPT_RE.search(raw_name)
-        else raw_name
-    ) or raw_name
-    for name in dict.fromkeys((raw_name, translated_name, expand_fitness_abbreviations(translated_name))):
+    search_names: list[str] = [raw_name]
+    if ARABIC_SCRIPT_RE.search(raw_name):
+        translated_name = translate_arabic_exercise_name(raw_name)
+        from agent.exercise_match import _LOOSE_FIT_DROPPED_WORDS
+
+        translated_words = translated_name.split()
+        if translated_words and any(
+            word not in _LOOSE_FIT_DROPPED_WORDS for word in translated_words
+        ):
+            search_names.append(translated_name)
+            search_names.append(expand_fitness_abbreviations(translated_name))
+    else:
+        search_names.append(expand_fitness_abbreviations(raw_name))
+    for name in dict.fromkeys(search_names):
         resolution = _resolve_arabic_target_name(
             context, source_entry, name, excluded_ids=excluded_ids
         )
@@ -2679,7 +2692,7 @@ def _validated_arabic_swap(
             source=source,
             source_day=source_day,
             program=program,
-            ledger=ledger,
+            training_ledger=ledger,
             all_occurrences=source_resolution.all_occurrences,
         ),
         intent.target_exercise,
@@ -2992,8 +3005,10 @@ _ARABIC_HISTORY_TAIL_WORDS = frozenset({
     "خلال", "جلسه", "حصه", "تمرين", "تمرينه", "سيشن", "تدريب", "تمارين",
     "يومين", "الاسبوع", "من", "الي", "فيها", "فيه",
     # Possessive pronouns after the session noun («آخر تمرين لي», «آخر حصة
-    # بتاعتي») name the Player, not an exercise (#780).
+    # بتاعتي») name the Player, not an exercise (#780), and trailing English
+    # session words in mixed wording («عملت ايه في X last session؟», #1089).
     "لي", "ليا", "بتاعي", "بتاعتي", "ي", "يا",
+    "last", "latest", "previous", "session", "workout",
 })
 _ARABIC_HISTORY_LEAD_WORDS = frozenset({
     "كام", "كم", "ايه", "ايش",
@@ -6173,25 +6188,30 @@ def _set_text(value: dict[str, Any] | None) -> str:
 
 
 def _exercise_comparison_text(
-    exercise: dict[str, Any], compact: bool = False, description: str | None = None
+    exercise: dict[str, Any],
+    compact: bool = False,
+    description: str | None = None,
+    *,
+    include_id: bool = False,
 ) -> str:
     current = exercise.get("current") or {}
     previous = exercise.get("previous")
     best = current.get("best_set") or {}
     description = description or exercise["name"]
+    label = f"{description} [{exercise['exercise_id']}]" if (compact or include_id) else description
     if compact:
         deltas = exercise.get("deltas") or {}
         baseline = (previous.get("session") or {}).get("session_date", "missing") if previous else "missing"
         status = exercise.get("status", "insufficient_data")
         return (
-            f"{description}: best {_set_text(best)}; "
+            f"{label}: best {_set_text(best)}; "
             f"sets={_metric(current.get('sets_count'))}, volume={_metric(current.get('volume_kg'))}kg; "
             f"baseline={baseline}; Δkg/reps/sets/volume/e1RM="
             + "/".join(_metric(deltas.get(key), signed=True) for key in ("load_kg", "reps", "sets", "volume_kg", "e1rm"))
             + f"; {status}."
         )
     content = (
-        f"{description}: best {_set_text(best)}; "
+        f"{label}: best {_set_text(best)}; "
         f"{_metric(current.get('sets_count'))} sets, {_metric(current.get('total_reps'))} total reps, "
         f"{_metric(current.get('volume_kg'))} kg volume."
     )
@@ -6236,7 +6256,9 @@ def _comparison_text(
         else [exercise["name"] for exercise in selected]
     )
     for exercise, description in zip(selected, descriptions):
-        content += "\n- " + _exercise_comparison_text(exercise, compact, description)
+        content += "\n- " + _exercise_comparison_text(
+            exercise, compact, description, include_id=store is not None
+        )
     if not entries:
         content += "\nNo completed working sets recorded in this session; no progress assessment available."
     return content

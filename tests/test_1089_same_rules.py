@@ -59,7 +59,30 @@ _BRACKET_ID_RE = re.compile(r"\[ex-1089-[^\]]+\]")
 
 @pytest.fixture
 def store_1089(fresh_store):
+    seeded_names = [name.casefold() for _, name, *_ in CATALOG_EXERCISES]
+    placeholders = ",".join("?" for _ in seeded_names)
     with fresh_store.catalog_locked() as conn:
+        colliding_ids = [
+            str(row[0])
+            for row in conn.execute(
+                f"SELECT id FROM exercises WHERE LOWER(name) IN ({placeholders}) "
+                f"UNION SELECT exercise_id FROM exercise_display_names "
+                f"WHERE LOWER(display_name) IN ({placeholders})",
+                (*seeded_names, *seeded_names),
+            ).fetchall()
+        ]
+        if colliding_ids:
+            id_placeholders = ",".join("?" for _ in colliding_ids)
+            for table, col in (
+                ("exercise_aliases", "exercise_id"),
+                ("exercise_display_names", "exercise_id"),
+                ("exercise_curated_fields", "exercise_id"),
+                ("exercises", "id"),
+            ):
+                conn.execute(
+                    f"DELETE FROM {table} WHERE {col} IN ({id_placeholders})",
+                    colliding_ids,
+                )
         for ex_id, name, body_part, muscle, equipment in CATALOG_EXERCISES:
             conn.execute(
                 "INSERT INTO exercises (id, name, body_part, target_muscle, equipment) "
@@ -72,6 +95,9 @@ def store_1089(fresh_store):
                 (ex_id, name),
             )
         conn.commit()
+    fresh_store.ledger.upsert_player_profile(
+        {"weekly_frequency": 3, "equipment_access": "Commercial gym"}
+    )
     return fresh_store
 
 

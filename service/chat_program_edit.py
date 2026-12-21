@@ -658,7 +658,9 @@ def parse_set_change_request(query: str) -> Any | None:
 
 
 def _set_change_reply_language(query: str) -> str:
-    return "ar" if _ARABIC_SCRIPT.search(query) else "en"
+    from core.reply_language import resolve_reply_language
+
+    return resolve_reply_language(query, "en")
 
 
 def _as_written(query: str, name: str) -> str:

@@ -727,6 +727,19 @@ def _warn_unresolved_shortcut_once(display_name: str, count: int) -> None:
     )
 
 
+def _extract_exact_matches(exact_finder: Any, query: str) -> list[dict[str, Any]] | None:
+    try:
+        result = exact_finder(query, limit=None)
+    except (sqlite3.Error, TypeError, ValueError):
+        return None
+    if not isinstance(result, tuple) or len(result) != 2:
+        return None
+    _, exact_matches = result
+    if not isinstance(exact_matches, (list, tuple)):
+        return None
+    return [match for match in exact_matches if isinstance(match, dict) and match.get("id") is not None]
+
+
 def _has_exact_visible_display_name(phrase: str, store: Any) -> bool:
     """True when the store holds a visible exercise whose own display name
     matches `phrase` case-insensitively (Rule 2: exact display name wins)."""
@@ -736,9 +749,8 @@ def _has_exact_visible_display_name(phrase: str, store: Any) -> bool:
     cleaned = phrase.strip().casefold()
     if not cleaned:
         return False
-    try:
-        _, exact_matches = exact_finder(phrase, limit=None)
-    except sqlite3.Error:
+    exact_matches = _extract_exact_matches(exact_finder, phrase)
+    if exact_matches is None:
         return False
     visible_check = getattr(store, "is_exercise_library_exercise_visible", None)
     return any(
@@ -753,11 +765,8 @@ def _resolve_shortcut_display_name(display_name: str, store: Any) -> dict[str, A
     visible_check = getattr(store, "is_exercise_library_exercise_visible", None)
     exact_finder = getattr(store, "_find_exercises_by_name_with_exact_matches", None)
     matching_ids: list[str] = []
-    if callable(exact_finder):
-        try:
-            _, exact_matches = exact_finder(display_name, limit=None)
-        except sqlite3.Error:
-            return None
+    exact_matches = _extract_exact_matches(exact_finder, display_name) if callable(exact_finder) else None
+    if exact_matches is not None:
         visible_matches = [
             match
             for match in exact_matches
@@ -937,12 +946,14 @@ def library_name_matches(
     )
     exact_ids = frozenset(str(match["id"]) for match in exact_matches)
     candidates = {str(match["id"]): match for match in (*exact_matches, *matches)}
-    # A single fuzzy hit must be close to the request before an Arabic swap can write.
+    # A single fuzzy hit must be close to the request before an Arabic swap can write;
+    # whole-word hits containing every requested word always count (#1089).
     matches = [
         match for exercise_id, match in candidates.items()
         if exercise_id not in near_miss_ids
         and (
             exercise_id in exact_ids
+            or bool(whole_word_name_matches(name, [match]))
             or library_name_similarity(name, match) >= FUZZY_NAME_MATCH_THRESHOLD
         )
     ]
