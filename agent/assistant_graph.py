@@ -59,6 +59,7 @@ from agent.clinical_guard import (
     has_pain_or_ache_mention,
     is_franco_clinical,
     is_franco_clinical_franco_message,
+    is_mild_ache_without_red_flags,
     reply_mentions_doctor_or_physio,
 )
 from agent.fitness_abbreviations import (
@@ -1385,6 +1386,21 @@ def _action_command(query: str) -> str:
     return "" if RE_INQUISITIVE_PREFIX.search(command) else command
 
 
+def _is_mild_today_adjustment_exempt(text: str) -> bool:
+    """Mild post-training ache + today-adjustment question with no red flags
+    routes to coaching_qa (with the doctor line appended) instead of the
+    stop-training clinical intercept (#958)."""
+    if not _is_today_training_adjustment_question(text):
+        return False
+    if _acute_injury_hit(text):
+        return False
+    if RE_DIAGNOSIS.search(text) or (
+        ARABIC_SCRIPT_RE.search(text) and RE_ARABIC_DIAGNOSIS.search(text)
+    ):
+        return False
+    return is_mild_ache_without_red_flags(text)
+
+
 def _clinical_candidate_metadata(
     candidate: str,
     routing_context: _SwapRoutingContext | None = None,
@@ -1402,6 +1418,8 @@ def _clinical_candidate_metadata(
         ARABIC_SCRIPT_RE.search(candidate) and RE_ARABIC_DIAGNOSIS.search(candidate)
     ):
         return {"mode": "diagnosis"}
+    if _is_mild_today_adjustment_exempt(candidate):
+        return None
     # Tier-1 embeddings can mistake exercise names for symptoms; exempt only a
     # clean swap whose two names uniquely identify different catalog exercises.
     if (
@@ -3287,6 +3305,8 @@ def _clinical_turn_metadata(
         return {"raw_query": query, "franco": True}
     # With FRANCO_UNDERSTANDING_ENABLED, non-clinical Franco still takes every English check below.
     query_for_clinical_screen = franco_swap_query or query
+    if _is_mild_today_adjustment_exempt(query_for_clinical_screen):
+        return None
     queries = [query_for_clinical_screen] + [
         part.strip()
         for part in RE_CLAUSE_SPLIT.split(query_for_clinical_screen)
@@ -5753,6 +5773,7 @@ def _save_clearance_targets(
     query: str,
     arabic: bool,
     query_area: str | None = None,
+    messages: Sequence[BaseMessage] = (),
 ) -> dict[str, Any]:
     from service import injuries as injuries_service
 
@@ -5810,13 +5831,31 @@ def _save_clearance_targets(
     for other in ledger.list_injury_records():
         if str(other["id"]) != injury_id and other.get("pending_exercise_id"):
             ledger.clear_pending_exercise_followup(str(other["id"]))
+    skipped_followup_ids: set[str] = set()
     pending_ex_id = str(injury.get("pending_exercise_id") or "")
-    if len(targets) > 1 or (pending_ex_id and pending_ex_id in saved_ids):
+    asked_prev_turn = _previous_assistant_message_asks_for_physician_advice(messages)
+    if asked_prev_turn:
+        if pending_ex_id and pending_ex_id not in saved_ids:
+            skipped_followup_ids.add(pending_ex_id)
+        prev_text = _latest_assistant_text(messages)
+        for line in prev_text.splitlines():
+            if "What did your physician say about" in line or "الدكتور قال إيه" in line:
+                for named in injuries_service.extract_exercises_from_assistant_message(
+                    line, ledger, store
+                ):
+                    named_id = str(named.get("id") or "")
+                    if named_id and named_id not in saved_ids:
+                        skipped_followup_ids.add(named_id)
+    if len(targets) > 1 or (pending_ex_id and (pending_ex_id in saved_ids or asked_prev_turn)):
         injury = ledger.clear_pending_exercise_followup(injury_id) or injury
     ledger.reset_exercise_followup_asked_count(injury_id)
     injury = ledger.get_injury_record(injury_id) or injury
     next_question = _ask_next_clearance_exercise(
-        ledger, store, injury, arabic=arabic, exclude_exercise_ids=saved_ids
+        ledger,
+        store,
+        injury,
+        arabic=arabic,
+        exclude_exercise_ids=saved_ids | skipped_followup_ids,
     )
     verdict_label = _clearance_verdict_label(verdict, arabic)
     if len(saved_names) == 1:
@@ -5877,6 +5916,7 @@ def injury_clearance_update_node(
             query=query,
             arabic=arabic,
             query_area=query_area,
+            messages=state.get("messages", ()),
         )
     lookup_name = ""
 
@@ -5956,6 +5996,7 @@ def injury_clearance_update_node(
         query=query,
         arabic=arabic,
         query_area=query_area,
+        messages=state.get("messages", ()),
     )
 
 
@@ -10348,9 +10389,12 @@ def _pipeline_error_reply(state: AssistantState) -> str:
 
 PAIN_DOCTOR_LINE_AR = "لو الوجع كمّل أو زاد، اكشف عند دكتور أو أخصائي علاج طبيعي."
 PAIN_DOCTOR_LINE_EN = "If the pain continues or gets worse, see a doctor or physiotherapist."
-# Common Arabic keyboard typo for «واجعاني» (ل next to ا) so the #958 doctor line
-# still appends on coaching_qa without touching clinical_guard.py.
-_ARABIC_PAIN_TYPO_RE = re.compile(r"(?<![\u0621-\u064a])واجعل(?:ني|نى|ك|ه|ها)(?![\u0621-\u064a])")
+# Common Arabic keyboard typo for «واجعاني» (ل next to ا) and post-training
+# soreness words with a body part («رجلي متكسرة») so the #958 doctor line
+# still appends on coaching_qa without touching plain DOMS messages.
+_ARABIC_PAIN_TYPO_RE = re.compile(
+    r"(?<![\u0621-\u064a])(?:واجعل(?:ني|نى|ك|ه|ها)|متكسر(?:ة|ه)?|مشدود(?:ة|ه)?)(?![\u0621-\u064a])"
+)
 
 
 def _pain_doctor_line_chunk(intent: str, query: str, reply: str) -> str | None:

@@ -637,3 +637,66 @@ def test_1221c_pending_followup_for_unmapped_body_part_keeps_knee_injury_not_new
     assert fresh_store.ledger.list_exercise_clearances(lower_back["id"]) == []
 
 
+def test_1221d_bug_2_consecutive_clearance_does_not_repeat_unanswered_followup_question(
+    fresh_store, monkeypatch
+):
+    ledger = fresh_store.ledger
+    ledger.upsert_player_profile(
+        {"weekly_frequency": 2, "equipment_access": "Commercial gym"}
+    )
+    hip_adduction = _slot_by_name(fresh_store, "Hip Adduction (Machine)")
+    program = GeneratedProgramSchema(
+        program_name="Lower Followup Test Program",
+        split_type="Upper/Lower",
+        weekly_frequency=2,
+        days=[
+            ProgramDaySchema(
+                day_name="Lower 1",
+                day_order=1,
+                exercises=[
+                    _slot_by_id(fresh_store, HACK_SQUAT_ID),
+                    hip_adduction,
+                    _slot_by_id(fresh_store, LEG_EXTENSION_ID),
+                ],
+            ),
+            ProgramDaySchema(
+                day_name="Upper 1",
+                day_order=2,
+                exercises=[
+                    _slot_by_id(fresh_store, BENCH_SMITH_ID),
+                    _slot_by_id(fresh_store, INCLINE_BENCH_SMITH_ID),
+                    _lateral_raise_slot(fresh_store),
+                ],
+            ),
+        ],
+    )
+    ledger.save_training_program(program.model_dump())
+    knee, _ = ledger.create_injury_record("knee", "Knee pain")
+    monkeypatch.setattr("agent.assistant_graph.llm", ScriptedChatModel([]))
+
+    first_msg = "الدكتور فالي بلاش سكوات"
+    first = _turn_state(first_msg)
+    first_reply = "".join(
+        stream_assistant_turn(first, ledger=ledger, store=fresh_store)
+    )
+    assert first["intent"] == "exercise_clearance_update"
+    assert hip_adduction.exercise_name in first_reply
+
+    second_msg = "فالي بردو بلاش ليج اكستنشن"
+    second = _turn_state([
+        HumanMessage(content=first_msg),
+        AIMessage(content=first_reply),
+        HumanMessage(content=second_msg),
+    ])
+    second_reply = "".join(
+        stream_assistant_turn(second, ledger=ledger, store=fresh_store)
+    )
+
+    assert second["intent"] == "exercise_clearance_update"
+    assert "Leg Extension (Machine)" in second_reply
+    assert hip_adduction.exercise_name not in second_reply
+    saved = ledger.list_exercise_clearances(knee["id"])
+    assert {row["exercise_id"] for row in saved} == {HACK_SQUAT_ID, LEG_EXTENSION_ID}
+
+
+
