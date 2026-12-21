@@ -5193,6 +5193,11 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
                 "intent": "exercise_clearance_update",
                 "intent_metadata": {
                     **clearance,
+                    **(
+                        {"exercise_id": str(pending_exercise["pending_exercise_id"])}
+                        if answered_pending and pending_exercise.get("pending_exercise_id")
+                        else {}
+                    ),
                     "injury_id": injury["id"] if injury else None,
                     "query_area": area,
                     "original_wording": query,
@@ -5501,11 +5506,18 @@ def _clearance_verdict_label(verdict: str, arabic: bool) -> str:
 
 
 def _ask_next_clearance_exercise(
-    ledger: Any, store: Any, injury: dict[str, Any], *, arabic: bool
+    ledger: Any,
+    store: Any,
+    injury: dict[str, Any],
+    *,
+    arabic: bool,
+    exclude_exercise_ids: set[str] | frozenset[str] = frozenset(),
 ) -> str | None:
     from service import injuries as injuries_service
 
-    exercise = injuries_service.matching_program_exercise(ledger, store, injury)
+    exercise = injuries_service.matching_program_exercise(
+        ledger, store, injury, exclude_exercise_ids=exclude_exercise_ids
+    )
     if (
         exercise is None
         or int(injury.get("exercise_followup_asked_count") or 0)
@@ -5705,6 +5717,29 @@ def _ask_clearance_choices(
     )
 
 
+def _program_matches_allow_all(
+    lookup_name: str, program_matches: list[dict[str, Any]]
+) -> bool:
+    """Only offer 'All of them in my program' when 2+ program exercises genuinely
+    match the requested exercise name (never for unrelated embedding hits)."""
+    if len(program_matches) < 2:
+        return False
+    if not lookup_name or not lookup_name.strip():
+        return True
+    from agent.exercise_match import (
+        _is_loose_fit_source_match,
+        _is_word_fit_source_match,
+    )
+
+    related = [
+        item
+        for item in program_matches
+        if _is_word_fit_source_match(lookup_name, str(item.get("name") or ""))
+        or _is_loose_fit_source_match(lookup_name, str(item.get("name") or ""))
+    ]
+    return len(related) >= 2
+
+
 def _save_clearance_targets(
     store: Any,
     ledger: Any,
@@ -5717,8 +5752,20 @@ def _save_clearance_targets(
     note: str | None,
     query: str,
     arabic: bool,
+    query_area: str | None = None,
 ) -> dict[str, Any]:
     from service import injuries as injuries_service
+
+    target_ids = [str(t["id"]) for t in targets if t.get("id") is not None]
+    if target_ids:
+        area_for_select = (
+            query_area if query_area is not None else body_area_in_text(original_wording)
+        )
+        matched_injury = injuries_service.select_injury_for_clearance(
+            ledger, store, query_area=area_for_select, exercise_ids=target_ids, current=injury
+        )
+        if matched_injury is not None:
+            injury = matched_injury
 
     injury_id = str(injury["id"])
     if injury.get("status") == "reported":
@@ -5768,7 +5815,9 @@ def _save_clearance_targets(
         injury = ledger.clear_pending_exercise_followup(injury_id) or injury
     ledger.reset_exercise_followup_asked_count(injury_id)
     injury = ledger.get_injury_record(injury_id) or injury
-    next_question = _ask_next_clearance_exercise(ledger, store, injury, arabic=arabic)
+    next_question = _ask_next_clearance_exercise(
+        ledger, store, injury, arabic=arabic, exclude_exercise_ids=saved_ids
+    )
     verdict_label = _clearance_verdict_label(verdict, arabic)
     if len(saved_names) == 1:
         display_name = _isolate_latin_for_arabic(saved_names[0]) if arabic else saved_names[0]
@@ -5814,6 +5863,22 @@ def injury_clearance_update_node(
     verdict = str(meta.get("verdict"))
     note = meta.get("note") or None
     query_area = meta.get("query_area")
+    pending_ex_id = meta.get("exercise_id")
+    if pending_ex_id:
+        return _save_clearance_targets(
+            store,
+            ledger,
+            injury,
+            [{"id": str(pending_ex_id), "name": raw_exercise_name or str(pending_ex_id)}],
+            player_account_id=state.get("player_account_id"),
+            original_wording=original_wording,
+            verdict=verdict,
+            note=note,
+            query=query,
+            arabic=arabic,
+            query_area=query_area,
+        )
+    lookup_name = ""
 
     if injuries_service.is_clearance_demonstrative(raw_exercise_name):
         prev_assistant = _latest_assistant_text(state.get("messages", []))
@@ -5838,17 +5903,6 @@ def injury_clearance_update_node(
             ledger, store, lookup_name
         )
 
-    resolved_ids = [
-        item["id"] for item in (program_matches + library_matches) if item.get("id")
-    ]
-    if resolved_ids:
-        matched_injury = injuries_service.select_injury_for_clearance(
-            ledger, store, query_area=query_area, exercise_ids=resolved_ids
-        )
-        if matched_injury is not None:
-            injury = matched_injury
-            injury_id = str(injury["id"])
-
     if len(program_matches) == 1:
         targets = [program_matches[0]]
     elif len(program_matches) == 0 and len(library_matches) == 1:
@@ -5868,6 +5922,15 @@ def injury_clearance_update_node(
             allow_all=False,
         )
     else:
+        choice_pool = program_matches or library_matches
+        choice_ids = [item["id"] for item in choice_pool if item.get("id")]
+        if choice_ids:
+            matched_injury = injuries_service.select_injury_for_clearance(
+                ledger, store, query_area=query_area, exercise_ids=choice_ids, current=injury
+            )
+            if matched_injury is not None:
+                injury = matched_injury
+                injury_id = str(injury["id"])
         return _ask_clearance_choices(
             ledger,
             injury_id,
@@ -5878,6 +5941,7 @@ def injury_clearance_update_node(
             library_matches=library_matches,
             arabic=arabic,
             query_term=raw_exercise_name,
+            allow_all=_program_matches_allow_all(lookup_name, program_matches),
         )
 
     return _save_clearance_targets(
@@ -5891,6 +5955,7 @@ def injury_clearance_update_node(
         note=note,
         query=query,
         arabic=arabic,
+        query_area=query_area,
     )
 
 
@@ -5936,7 +6001,7 @@ def exercise_clearance_disambiguation_node(
         orig_area = body_area_in_text(str(pending.get("original_wording") or ""))
         return (
             injuries_service.select_injury_for_clearance(
-                ledger, store, query_area=orig_area, exercise_ids=target_ids
+                ledger, store, query_area=orig_area, exercise_ids=target_ids, current=injury
             )
             or injury
         )
@@ -6034,6 +6099,7 @@ def exercise_clearance_disambiguation_node(
                 arabic=arabic,
                 query_term=str(answer.get("text") or lookup_name),
                 other_retry_used=True,
+                allow_all=_program_matches_allow_all(lookup_name, program_matches),
             )
         else:
             fallback_program = _active_program_fallback_candidates(ledger, store, injury)

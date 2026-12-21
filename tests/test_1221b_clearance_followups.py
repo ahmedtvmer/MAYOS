@@ -493,3 +493,147 @@ def test_bug_e_pronoun_said_without_doctor_context_is_not_treated_as_clearance(
 
     assert state["intent"] != "exercise_clearance_update"
     assert fresh_store.ledger.list_exercise_clearances(knee["id"]) == []
+
+
+# --- Batch 1221c regressions (BUG 1, BUG 2, BUG 3) --------------------------
+
+
+def _create_staging_three_injuries(fresh_store):
+    """Exact staging ledger: shoulder newest (physician_seen), lower_back, knee oldest."""
+    ledger = fresh_store.ledger
+    knee, _ = ledger.create_injury_record(
+        "knee", "Knee pain", status="reported", reported_at="2026-11-22T10:00:00+00:00"
+    )
+    lower_back, _ = ledger.create_injury_record(
+        "lower_back",
+        "Lower back tightness",
+        status="reported",
+        reported_at="2026-12-17T10:00:00+00:00",
+    )
+    shoulder, _ = ledger.create_injury_record(
+        "shoulder",
+        "Shoulder pain",
+        status="physician_seen",
+        reported_at="2026-12-20T10:00:00+00:00",
+    )
+    return knee, lower_back, shoulder
+
+
+def test_1221c_bug_1_squat_saves_to_knee_not_newer_shoulder_and_never_asks_lateral_raise(
+    fresh_store, monkeypatch
+):
+    _seed_staging_like_program(fresh_store, include_back_squat=False)
+    knee, lower_back, shoulder = _create_staging_three_injuries(fresh_store)
+    monkeypatch.setattr("agent.assistant_graph.llm", ScriptedChatModel([]))
+
+    state = _turn_state("الدكتور قالي بلاش سكوات")
+    reply = "".join(
+        stream_assistant_turn(state, ledger=fresh_store.ledger, store=fresh_store)
+    )
+
+    assert state["intent"] == "exercise_clearance_update"
+    knee_rows = fresh_store.ledger.list_exercise_clearances(knee["id"])
+    assert len(knee_rows) == 1
+    assert knee_rows[0]["injury_id"] == knee["id"]
+    assert knee_rows[0]["exercise_id"] == HACK_SQUAT_ID
+    assert knee_rows[0]["exercise_name"] == "Hack Squat (Plate-Loaded)"
+    assert knee_rows[0]["verdict"] == "not_cleared"
+    assert fresh_store.ledger.list_exercise_clearances(shoulder["id"]) == []
+    assert fresh_store.ledger.list_exercise_clearances(lower_back["id"]) == []
+    assert "Lateral Raise" not in reply
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "فالي بلاش ليج اكستنشن بردو",
+        "الدكتور قالي بلاش ليج اكستنشن برضه",
+        "doctor said no leg extension too",
+        "my doctor also said no leg extension as well",
+    ],
+)
+def test_1221c_bug_2_trailing_filler_words_save_leg_extension_directly_without_buttons(
+    fresh_store, monkeypatch, message
+):
+    _seed_staging_like_program(fresh_store, include_back_squat=False)
+    knee, _lower_back, shoulder = _create_staging_three_injuries(fresh_store)
+    monkeypatch.setattr("agent.assistant_graph.llm", ScriptedChatModel([]))
+
+    prev_bot = "سجلت توصية الطبيب: \u2066Hack Squat (Plate-Loaded)\u2069 — غير مسموح."
+    state = _turn_state([AIMessage(content=prev_bot), HumanMessage(content=message)])
+    reply = "".join(
+        stream_assistant_turn(state, ledger=fresh_store.ledger, store=fresh_store)
+    )
+
+    assert state["intent"] == "exercise_clearance_update"
+    assert not state.get("reply_actions")
+    knee_rows = fresh_store.ledger.list_exercise_clearances(knee["id"])
+    assert len(knee_rows) == 1
+    assert knee_rows[0]["injury_id"] == knee["id"]
+    assert knee_rows[0]["exercise_id"] == LEG_EXTENSION_ID
+    assert knee_rows[0]["exercise_name"] == "Leg Extension (Machine)"
+    assert knee_rows[0]["verdict"] == "not_cleared"
+    assert fresh_store.ledger.list_exercise_clearances(shoulder["id"]) == []
+    assert "Leg Extension (Machine)" in reply
+
+
+def test_1221c_bug_3_followup_skips_exercise_already_cleared_under_any_injury(
+    fresh_store, monkeypatch
+):
+    _seed_staging_like_program(fresh_store, include_back_squat=False)
+    knee, _lower_back, shoulder = _create_staging_three_injuries(fresh_store)
+    # Hack Squat already has a not_cleared rule under another injury (shoulder).
+    fresh_store.ledger.create_exercise_clearance(
+        injury_id=shoulder["id"],
+        exercise_id=HACK_SQUAT_ID,
+        exercise_name="Hack Squat (Plate-Loaded)",
+        original_wording="الدكتور قالي بلاش سكوات",
+        verdict="not_cleared",
+    )
+    monkeypatch.setattr("agent.assistant_graph.llm", ScriptedChatModel([]))
+
+    state = _turn_state("الدكتور قالي بلاش ليج اكستنشن")
+    reply = "".join(
+        stream_assistant_turn(state, ledger=fresh_store.ledger, store=fresh_store)
+    )
+
+    assert state["intent"] == "exercise_clearance_update"
+    knee_rows = fresh_store.ledger.list_exercise_clearances(knee["id"])
+    assert len(knee_rows) == 1
+    assert knee_rows[0]["exercise_id"] == LEG_EXTENSION_ID
+    assert "Hack Squat" not in reply
+    assert "Leg Extension (Machine)" in reply
+
+
+def test_1221c_pending_followup_for_unmapped_body_part_keeps_knee_injury_not_newer_shoulder(
+    fresh_store, monkeypatch
+):
+    _seed_staging_like_program(fresh_store, include_back_squat=False)
+    knee, lower_back, shoulder = _create_staging_three_injuries(fresh_store)
+    bench = fresh_store.get_exercise_library_entry(BENCH_SMITH_ID)
+    assert bench is not None
+    # "chest" maps to no injury body area in INJURY_BODY_PARTS.
+    fresh_store.ledger.set_pending_exercise_followup(
+        knee["id"], BENCH_SMITH_ID, str(bench["name"])
+    )
+    monkeypatch.setattr("agent.assistant_graph.llm", ScriptedChatModel([]))
+
+    state = _turn_state([
+        AIMessage(content=f"والدكتور قال إيه عن تمرين {bench['name']}؟"),
+        HumanMessage(content="ممنوع"),
+    ])
+    reply = "".join(
+        stream_assistant_turn(state, ledger=fresh_store.ledger, store=fresh_store)
+    )
+
+    assert state["intent"] == "exercise_clearance_update"
+    assert "سجلت توصية الطبيب" in reply
+    knee_rows = fresh_store.ledger.list_exercise_clearances(knee["id"])
+    assert len(knee_rows) == 1
+    assert knee_rows[0]["injury_id"] == knee["id"]
+    assert knee_rows[0]["exercise_id"] == BENCH_SMITH_ID
+    assert knee_rows[0]["verdict"] == "not_cleared"
+    assert fresh_store.ledger.list_exercise_clearances(shoulder["id"]) == []
+    assert fresh_store.ledger.list_exercise_clearances(lower_back["id"]) == []
+
+
