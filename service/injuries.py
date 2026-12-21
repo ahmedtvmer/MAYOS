@@ -210,10 +210,18 @@ _CLEARANCE_POSITIVE_RE = re.compile(
 )
 _LEADING_YES_NO_RE = re.compile(
     r"^(?:"
-    r"(?:أيوة|أيوه|ايوة|ايوه|آه|اه|اها|نعم|تمام|ماشي|طيب|لأ|لا|لاء|والله|بص)(?:[\s,،:]+)"
-    r"|(?:yes|yeah|yep|yup|ok|okay|sure|well|actually)(?:[\s,:]+)"
+    r"(?:أيوة|أيوه|ايوة|ايوه|آه|اه|اها|نعم|تمام|ماشي|طيب|لأ|لا|لاء|والله|بص|"
+    r"بردو|برضو|برضه|برده|برضة|كمان|وكمان|وبردو|وبرضه|وبرضو)(?:[\s,،:]+)"
+    r"|(?:yes|yeah|yep|yup|ok|okay|sure|well|actually|also|and\s+also|plus)(?:[\s,:]+)"
     r"|(?:no|nope|nah)(?:[\s,:]+(?=(?:(?:my|the)\s+)?(?:physician|doctor|doc|physio(?:therapist)?|clinician|he|she|they)\b|[\u0600-\u06ff]))"
     r")",
+    re.IGNORECASE,
+)
+_TRAILING_FILLER_RE = re.compile(
+    r"(?:[\s,،]+)(?:"
+    r"(?:(?:هو|هي)\s+)?(?:بردو|برضو|برضه|برده|برضة|كمان|أيضاً|أيضا|ايضا|كذلك|كده|خالص|نهائي|نهائيا|أبدا|ابدا)"
+    r"|\b(?:as\s+well|too|also|either|anymore|at\s+all)\b"
+    r")[\s.,!?؟،]*$",
     re.IGNORECASE,
 )
 _ARABIC_DOCTOR_NOUN = r"(?:ال)?(?:دكتور(?:ة|ه|ي|ى)?|طبيب(?:ة|ه|ي|ى)?)"
@@ -235,13 +243,13 @@ _ARABIC_PRONOUN_SAID_PREFIX_RE = re.compile(
     r"\s+(?:(?:إن|ان|أن)\s+)?"
 )
 _ENGLISH_PRONOUN_SAID_PREFIX_RE = re.compile(
-    r"^(?:he|she|they)\s+(?:said|told\s+me|advised\s+me|cleared(?:\s+me)?\s+to|"
+    r"^(?:he|she|they)\s+(?:also\s+)?(?:said|told\s+me|advised\s+me|cleared(?:\s+me)?\s+to|"
     r"cleared|approved|forbade\s+me(?:\s+from)?|banned\s+me(?:\s+from)?)\s+",
     re.IGNORECASE,
 )
 _PHYSICIAN_PREFIX_RE = re.compile(
     r"^(?:(?:my|the)\s+)?(?:physician|doctor|doc|physio(?:therapist)?|clinician)\s+"
-    r"(?:said|told\s+me|advised\s+me|cleared(?:\s+me)?\s+to|cleared|approved)\s+",
+    r"(?:also\s+)?(?:said|told\s+me|advised\s+me|cleared(?:\s+me)?\s+to|cleared|approved)\s+",
     re.IGNORECASE,
 )
 
@@ -448,6 +456,15 @@ def _clearance_verdict(text: str) -> tuple[str | None, str | None]:
     return None, None
 
 
+def _strip_trailing_fillers(text: str) -> str:
+    stripped = text.strip(" .,!?؟،")
+    while True:
+        updated = _TRAILING_FILLER_RE.sub("", stripped).strip(" .,!?؟،")
+        if updated == stripped:
+            return stripped
+        stripped = updated
+
+
 def _clearance_exercise(text: str) -> str:
     """The exercise words left once the advice wording is removed."""
     exercise = _strip_leading_yes_no(text)
@@ -455,6 +472,7 @@ def _clearance_exercise(text: str) -> str:
     exercise = _ARABIC_PHYSICIAN_PREFIX_RE.sub("", exercise)
     exercise = _ENGLISH_PRONOUN_SAID_PREFIX_RE.sub("", exercise)
     exercise = _ARABIC_PRONOUN_SAID_PREFIX_RE.sub("", exercise)
+    exercise = _strip_leading_yes_no(exercise)
     exercise = re.sub(
         r"^(?:(?:my|the)\s+)?(?:physician|doctor|doc|physio(?:therapist)?|clinician)\s+"
         r"(?:(?:has|have|had|did)(?:n['’]?t|\s+not|\s+never)|never)\s+"
@@ -480,7 +498,8 @@ def _clearance_exercise(text: str) -> str:
     exercise = re.sub(r"\s+", " ", _ARABIC_VERDICT_WORDS_RE.sub("", exercise.strip())).strip(" .,!?؟،")
     exercise = _TRAILING_REASON_RE.sub("", exercise).strip(" .,!?؟،")
     exercise = _strip_leading_yes_no(exercise)
-    return re.sub(r"^(?:me\s+to|to|for)\s+(?:do\s+)?|^(?:do|doing)\s+", "", exercise, flags=re.I).strip(" .,!?؟،")
+    exercise = re.sub(r"^(?:me\s+to|to|for)\s+(?:do\s+)?|^(?:do|doing)\s+", "", exercise, flags=re.I).strip(" .,!?؟،")
+    return _strip_trailing_fillers(exercise)
 
 
 def is_ordinary_wording(
@@ -600,15 +619,22 @@ def select_injury_for_clearance(
     *,
     query_area: str | None = None,
     exercise_ids: list[str] | tuple[str, ...] = (),
+    current: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    """Pick the active injury that fits the clearance: explicit area in query,
-    else active injury whose body area fits the exercise's body part, else
-    latest active injury."""
+    """Pick the active injury that fits the clearance:
+    1. Explicit body area named by the Player, if an active injury has that area.
+    2. If ``current`` already fits the exercises' body parts, keep ``current``.
+    3. Else if any active injury fits the exercises' body parts, use the newest
+       fitting one (preferring ``current`` when several fit).
+    4. Else keep ``current`` when provided; only fall back to the newest active
+       injury when no ``current`` injury was supplied.
+    """
     active = [
         inj for inj in ledger.list_injury_records() if inj.get("status") != "resolved"
     ]
     if not active:
-        return None
+        return current
+    current_id = str(current["id"]) if current and current.get("id") is not None else None
     if query_area is not None:
         area_match = next(
             (inj for inj in active if normalize_body_area(inj.get("body_area")) == query_area),
@@ -625,16 +651,22 @@ def select_injury_for_clearance(
             if entry and entry.get("body_part"):
                 ex_parts.add(str(entry["body_part"]).casefold())
         if ex_parts:
-            part_match = next(
-                (
-                    inj
-                    for inj in active
-                    if {p.casefold() for p in injury_body_parts(inj.get("body_area"))} & ex_parts
-                ),
-                None,
-            )
-            if part_match is not None:
-                return part_match
+            part_matches = [
+                inj
+                for inj in active
+                if {p.casefold() for p in injury_body_parts(inj.get("body_area"))} & ex_parts
+            ]
+            if part_matches:
+                if current_id is not None:
+                    kept = next(
+                        (inj for inj in part_matches if str(inj["id"]) == current_id),
+                        None,
+                    )
+                    if kept is not None:
+                        return kept
+                return part_matches[0]
+    if current is not None:
+        return current
     return active[0]
 
 
@@ -1054,16 +1086,33 @@ def extract_doctor_permission_exercise(query: str) -> str:
     return exercise
 
 
-def matching_program_exercise(ledger: Any, store: Any, injury: dict[str, Any]) -> dict[str, Any] | None:
+def matching_program_exercise(
+    ledger: Any,
+    store: Any,
+    injury: dict[str, Any],
+    *,
+    exclude_exercise_ids: set[str] | frozenset[str] = frozenset(),
+) -> dict[str, Any] | None:
     area = normalize_body_area(injury.get("body_area"))
     body_parts = {part.casefold() for part in injury_body_parts(area)}
     program = ledger.get_active_program_view()
     if program is None or not body_parts:
         return None
-    cleared = {
-        str(item.get("exercise_id")) for item in ledger.list_exercise_clearances(str(injury["id"]))
-        if item.get("exercise_id")
-    }
+    cleared: set[str] = set(exclude_exercise_ids)
+    seen_injury_ids: set[str] = set()
+    for record in ledger.list_injury_records():
+        rec_id = str(record.get("id") or "")
+        if not rec_id or rec_id in seen_injury_ids:
+            continue
+        seen_injury_ids.add(rec_id)
+        for item in ledger.list_exercise_clearances(rec_id):
+            if item.get("exercise_id"):
+                cleared.add(str(item["exercise_id"]))
+    injury_id = str(injury["id"])
+    if injury_id not in seen_injury_ids:
+        for item in ledger.list_exercise_clearances(injury_id):
+            if item.get("exercise_id"):
+                cleared.add(str(item["exercise_id"]))
     pending_id = injury.get("pending_exercise_id")
     if (
         pending_id
