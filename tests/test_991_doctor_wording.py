@@ -148,22 +148,22 @@ def test_egyptian_doctor_questions_never_parse_as_clearances(message):
 
 @pytest.mark.parametrize("has_injury", [True, False])
 @pytest.mark.parametrize("message", DOCTOR_PERMISSION_QUESTIONS)
-def test_doctor_permission_questions_reach_coaching_qa_without_recording(
+def test_doctor_permission_questions_return_fixed_reply_without_model_or_recording(
     fresh_store, monkeypatch, has_injury, message
 ):
     ledger = fresh_store.ledger
     injury = None
     if has_injury:
         injury, _created = ledger.create_injury_record("knee", "Pain during squats")
-    monkeypatch.setattr(
-        "agent.assistant_graph.llm",
-        ScriptedChatModel([{"intent": "coaching_qa"}], default_turn="اسأل دكتورك الأول."),
-    )
+    model = ScriptedChatModel([])
+    monkeypatch.setattr("agent.assistant_graph.llm", model)
     state = _turn_state(message)
 
     reply = "".join(stream_assistant_turn(state, ledger=ledger, store=fresh_store))
 
-    assert state["intent"] == "coaching_qa"
+    assert state["intent"] == "injury_doctor_permission"
+    assert model.calls == []
+    assert "القرار ده عند دكتورك لأنه هو اللي كاشف عليك." in reply
     assert ARABIC_CLINICAL_SAFEGUARD_RESPONSE not in reply
     if has_injury:
         assert len(ledger.list_injury_records()) == 1

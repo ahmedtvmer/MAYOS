@@ -29,6 +29,8 @@ def graph(monkeypatch):
         "agent.clinical_guard": [
             "ARABIC_SCRIPT_RE", "EMBED_MODEL", "evaluate_clinical_semantic_guard",
             "has_franco_digit_evidence", "is_franco_clinical", "is_franco_clinical_franco_message",
+            "is_benign_arabic_doctor_message", "is_doctor_permission_question",
+            "is_arabic_doctor_permission_question", "is_english_doctor_permission_question",
         ],
         "agent.program_generator": ["PROGRAM_DESIGN_VERSION", "extract_frequency_from_text", "generate_program_pipeline", "get_biomechanical_cue", "has_supported_split_keyword"],
         "database.database_manager": ["DatabaseManager"],
@@ -49,6 +51,10 @@ def graph(monkeypatch):
     modules["agent.clinical_guard"].has_franco_digit_evidence.return_value = False
     modules["agent.clinical_guard"].is_franco_clinical.return_value = False
     modules["agent.clinical_guard"].is_franco_clinical_franco_message.return_value = False
+    modules["agent.clinical_guard"].is_benign_arabic_doctor_message.return_value = False
+    modules["agent.clinical_guard"].is_doctor_permission_question.return_value = False
+    modules["agent.clinical_guard"].is_arabic_doctor_permission_question.return_value = False
+    modules["agent.clinical_guard"].is_english_doctor_permission_question.return_value = False
     modules["agent.clinical_guard"].ARABIC_SCRIPT_RE = re.compile(r"[\u0600-\u06ff]")
     modules["agent.program_generator"].extract_frequency_from_text.return_value = None
     modules["utils.model_downloader"].first_token_max_attempts.return_value = 2

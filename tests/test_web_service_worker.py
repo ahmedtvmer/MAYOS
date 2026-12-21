@@ -580,7 +580,8 @@ def test_assembly_serves_worker_and_offline_fallback_under_app_with_no_cache(
     )
     (flutter / "offline.html").write_text("offline")
     (flutter / "_headers").write_text(
-        "/*\n  Content-Security-Policy: worker-src 'self'; "
+        "/*\n"
+        "  Content-Security-Policy: worker-src 'self'; "
         "img-src 'self' https://api.mayos.online; "
         "connect-src 'self' https://api.mayos.online\n"
         "/service-worker.js\n  Cache-Control: no-cache\n"
