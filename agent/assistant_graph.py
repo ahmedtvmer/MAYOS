@@ -42,6 +42,7 @@ from core.injuries import (
     body_area_in_text,
     clarification_body_area_in_text,
     injury_body_area_label,
+    injury_body_parts,
     injury_status_label,
 )
 from core.deload_choices import DELOAD_CHOICE_APPLY, DELOAD_CHOICE_UNDO, DELOAD_CHOICES
@@ -3368,6 +3369,36 @@ def _previous_assistant_message_asks_for_physician_advice(
     return "What did your physician say about" in previous or "الدكتور قال إيه" in previous
 
 
+def _previous_assistant_message_is_doctor_or_clearance(
+    messages: Sequence[BaseMessage],
+) -> bool:
+    if len(messages) < 2 or _message_role(messages[-2]) != "assistant":
+        return False
+    previous = _get_message_text(messages[-2])
+    if not previous:
+        return False
+    if (
+        "What did your physician say about" in previous
+        or "الدكتور قال إيه" in previous
+        or "Which exercise did you mean?" in previous
+        or "أنهي تمرين تقصد؟" in previous
+        or "Type the exact exercise name." in previous
+        or "اكتب اسم التمرين بالظبط." in previous
+        or "Recorded the physician's advice" in previous
+        or "سجلت توصية الطبيب" in previous
+        or "Only your doctor can decide that" in previous
+        or "القرار ده عند دكتورك" in previous
+    ):
+        return True
+    return bool(
+        re.search(
+            r"\b(?:doctor|physician|physio(?:therapist)?|clinician)\b|دكتور|طبيب",
+            previous,
+            re.IGNORECASE,
+        )
+    )
+
+
 def _memory_write_request(query: str) -> tuple[str, str] | None:
     remember = re.match(
         r"^\s*(?:please\s+)?remember\s+(?:that\s+)?(.+?)\s*[.!؟?]*\s*$",
@@ -5117,6 +5148,12 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
             if pending_exercise and _previous_assistant_message_asks_for_physician_advice(messages)
             else None
         )
+        doctor_context = bool(
+            _previous_assistant_message_is_doctor_or_clearance(messages)
+            or pending_clearance is not None
+            or physician_followup_answer is not None
+            or pending_exercise is not None
+        )
         if injuries_service.full_physician_clearance(query):
             injury = ledger.get_latest_active_injury(body_area_in_text(query))
             if injury is not None:
@@ -5126,19 +5163,30 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
                     "intent_metadata": {"mode": "ask_resolution", "injury_id": injury["id"]},
                     "active_intents": [],
                 }
-        clearance = injuries_service.parse_clearance_statement(query, pending_exercise_name)
+        clearance = injuries_service.parse_clearance_statement(
+            query, pending_exercise_name, doctor_context=doctor_context
+        )
         if (
             clearance
             and _store is not None
-            and injuries_service.is_ordinary_wording(query, clearance, pending_exercise_name)
+            and not injuries_service.is_clearance_demonstrative(clearance["exercise_name"])
+            and injuries_service.is_ordinary_wording(
+                query, clearance, pending_exercise_name, doctor_context=doctor_context
+            )
             and not injuries_service.names_library_exercise(_store, clearance["exercise_name"])
         ):
             clearance = None
         if clearance:
             ledger.clear_pending_assistant_preference_deletion()
             area = body_area_in_text(query)
+            answered_pending = bool(
+                pending_exercise is not None
+                and pending_exercise_name
+                and clearance.get("exercise_name") == pending_exercise_name
+            )
             injury = (
-                pending_exercise if area is None and pending_exercise is not None
+                pending_exercise
+                if area is None and answered_pending
                 else ledger.get_latest_active_injury(area)
             )
             return {
@@ -5146,10 +5194,14 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
                 "intent_metadata": {
                     **clearance,
                     "injury_id": injury["id"] if injury else None,
+                    "query_area": area,
                     "original_wording": query,
                 },
                 "active_intents": [],
             }
+        # Any non-answer ends an open exercise follow-up and is handled normally (#991).
+        if pending_exercise is not None:
+            ledger.clear_pending_exercise_followup(str(pending_exercise["id"]))
         if is_doctor_permission_question(query):
             ledger.clear_pending_assistant_preference_deletion()
             return {
@@ -5160,18 +5212,6 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         if injuries_service.has_matching_status_update(ledger, query):
             ledger.clear_pending_assistant_preference_deletion()
             return {"intent": "injury_status_update", "intent_metadata": {}, "active_intents": []}
-        if (
-            pending_exercise is not None
-            and pending_exercise.get("pending_exercise_id")
-            and int(pending_exercise.get("exercise_followup_asked_count") or 0)
-            < injuries_service.MAX_EXERCISE_FOLLOWUP_QUESTIONS
-        ):
-            ledger.clear_pending_assistant_preference_deletion()
-            return {
-                "intent": "injury_physician_followup",
-                "intent_metadata": {"injury_id": pending_exercise["id"], "exercise_followup": True},
-                "active_intents": [],
-            }
     elif is_doctor_permission_question(query):
         return {
             "intent": "injury_doctor_permission",
@@ -5528,6 +5568,71 @@ def _order_clearance_candidates(
     return program_matches, library_matches
 
 
+def _resolve_clearance_candidates(
+    ledger: Any, store: Any, lookup_name: str
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Resolve clearance exercise matches with active-program exercises first,
+    guaranteeing any program exercise matching the requested word(s) is included."""
+    from agent.exercise_match import whole_word_program_matches
+    from service import injuries as injuries_service
+
+    matches = injuries_service.resolve_exercise_matches(store, lookup_name) if lookup_name else []
+    program_matches, library_matches = _order_clearance_candidates(ledger, matches)
+    get_program = getattr(ledger, "get_active_program_view", None)
+    program = get_program() if callable(get_program) else None
+    if program is not None and lookup_name:
+        seen_prog = {item["id"] for item in program_matches}
+        for _day, ex in whole_word_program_matches(
+            getattr(program, "days", ()) or (), lookup_name
+        ):
+            ex_id = str(getattr(ex, "exercise_id", "") or "").strip()
+            if ex_id and ex_id not in seen_prog:
+                seen_prog.add(ex_id)
+                program_matches.append({
+                    "id": ex_id,
+                    "name": str(getattr(ex, "exercise_name", "") or ex_id),
+                    "in_program": True,
+                })
+        if seen_prog:
+            library_matches = [
+                item for item in library_matches if item["id"] not in seen_prog
+            ]
+    return program_matches, library_matches
+
+
+def _active_program_fallback_candidates(
+    ledger: Any, store: Any, injury: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Active program exercises as fallback choices when an exercise name cannot
+    be resolved, ordered with exercises matching the injury's body area first."""
+    get_program = getattr(ledger, "get_active_program_view", None)
+    program = get_program() if callable(get_program) else None
+    if program is None:
+        return []
+    area_parts = {p.casefold() for p in injury_body_parts(injury.get("body_area"))}
+    matching: list[dict[str, Any]] = []
+    other: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for day in getattr(program, "days", ()) or ():
+        for ex in getattr(day, "exercises", ()) or ():
+            ex_id = str(getattr(ex, "exercise_id", "") or "").strip()
+            if not ex_id or ex_id in seen:
+                continue
+            seen.add(ex_id)
+            item = {
+                "id": ex_id,
+                "name": str(getattr(ex, "exercise_name", "") or ex_id),
+                "in_program": True,
+            }
+            entry = store.get_exercise_library_entry(ex_id) if store is not None else None
+            ex_part = str((entry or {}).get("body_part") or "").casefold()
+            if area_parts and ex_part in area_parts:
+                matching.append(item)
+            else:
+                other.append(item)
+    return matching + other
+
+
 def _clearance_ambiguity_message(candidates: list[dict[str, Any]], *, arabic: bool) -> str:
     del candidates
     return "أنهي تمرين تقصد؟" if arabic else "Which exercise did you mean?"
@@ -5573,8 +5678,9 @@ def _ask_clearance_choices(
     arabic: bool,
     query_term: str,
     other_retry_used: bool = False,
+    allow_all: bool = True,
 ) -> dict[str, Any]:
-    include_all = len(program_matches) >= 2
+    include_all = allow_all and len(program_matches) >= 2
     max_exercises = 3 if include_all else 4
     shown_candidates = (program_matches + library_matches)[:max_exercises]
     offer_id = uuid.uuid4().hex
@@ -5584,7 +5690,7 @@ def _ask_clearance_choices(
         verdict=verdict,
         note=note,
         candidates=shown_candidates,
-        program_candidates=program_matches,
+        program_candidates=program_matches if allow_all else [],
         offer_id=offer_id,
         awaiting_other=False,
         other_retry_used=other_retry_used,
@@ -5654,6 +5760,9 @@ def _save_clearance_targets(
                 saved_ids.add(ex_id)
     if not saved_names:
         return _response("لم أستطع حفظ التوصية." if arabic else "I couldn't save that clearance.")
+    for other in ledger.list_injury_records():
+        if str(other["id"]) != injury_id and other.get("pending_exercise_id"):
+            ledger.clear_pending_exercise_followup(str(other["id"]))
     pending_ex_id = str(injury.get("pending_exercise_id") or "")
     if len(targets) > 1 or (pending_ex_id and pending_ex_id in saved_ids):
         injury = ledger.clear_pending_exercise_followup(injury_id) or injury
@@ -5701,23 +5810,63 @@ def injury_clearance_update_node(
         return _response("لم أجد سجل الإصابة." if arabic else "I couldn't find that injury record.")
 
     raw_exercise_name = str(meta.get("exercise_name") or "").strip()
-    lookup_name = (
-        translate_arabic_exercise_name(raw_exercise_name)
-        if raw_exercise_name and ARABIC_SCRIPT_RE.search(raw_exercise_name)
-        else raw_exercise_name
-    )
-    matches = injuries_service.resolve_exercise_matches(store, lookup_name) if lookup_name else []
-    program_matches, library_matches = _order_clearance_candidates(ledger, matches)
     original_wording = str(meta.get("original_wording") or query)
     verdict = str(meta.get("verdict"))
     note = meta.get("note") or None
+    query_area = meta.get("query_area")
+
+    if injuries_service.is_clearance_demonstrative(raw_exercise_name):
+        prev_assistant = _latest_assistant_text(state.get("messages", []))
+        named = injuries_service.extract_exercises_from_assistant_message(
+            prev_assistant, ledger, store
+        )
+        if len(named) == 1:
+            program_matches = [named[0]] if named[0].get("in_program") else []
+            library_matches = [] if named[0].get("in_program") else [named[0]]
+        elif len(named) >= 2:
+            program_matches = [item for item in named if item.get("in_program")]
+            library_matches = [item for item in named if not item.get("in_program")]
+        else:
+            program_matches, library_matches = [], []
+    else:
+        lookup_name = (
+            translate_arabic_exercise_name(raw_exercise_name)
+            if raw_exercise_name and ARABIC_SCRIPT_RE.search(raw_exercise_name)
+            else raw_exercise_name
+        )
+        program_matches, library_matches = _resolve_clearance_candidates(
+            ledger, store, lookup_name
+        )
+
+    resolved_ids = [
+        item["id"] for item in (program_matches + library_matches) if item.get("id")
+    ]
+    if resolved_ids:
+        matched_injury = injuries_service.select_injury_for_clearance(
+            ledger, store, query_area=query_area, exercise_ids=resolved_ids
+        )
+        if matched_injury is not None:
+            injury = matched_injury
+            injury_id = str(injury["id"])
 
     if len(program_matches) == 1:
         targets = [program_matches[0]]
     elif len(program_matches) == 0 and len(library_matches) == 1:
         targets = [library_matches[0]]
     elif len(program_matches) == 0 and len(library_matches) == 0:
-        targets = [{"id": None, "name": raw_exercise_name}]
+        fallback_program = _active_program_fallback_candidates(ledger, store, injury)
+        return _ask_clearance_choices(
+            ledger,
+            injury_id,
+            original_wording=original_wording,
+            verdict=verdict,
+            note=note,
+            program_matches=fallback_program,
+            library_matches=[],
+            arabic=arabic,
+            query_term=raw_exercise_name,
+            allow_all=False,
+        )
     else:
         return _ask_clearance_choices(
             ledger,
@@ -5760,6 +5909,7 @@ def exercise_clearance_disambiguation_node(
         )
         return _response("لم أعد بحاجة لاختيار تمرين." if arabic else "There is no pending exercise choice.")
     injury, pending = pending_pair
+    pending_injury_id = str(injury["id"])
     arabic = bool(ARABIC_SCRIPT_RE.search(query)) or (
         not ARABIC_SCRIPT_RE.search(query)
         and (
@@ -5776,14 +5926,26 @@ def exercise_clearance_disambiguation_node(
         pending, query, store=store
     )
     if answer is None:
-        ledger.clear_pending_exercise_clearance(str(injury["id"]))
+        ledger.clear_pending_exercise_clearance(pending_injury_id)
         return _response("لم أعد بحاجة لاختيار تمرين." if arabic else "There is no pending exercise choice.")
+
+    def _target_injury(targets_list: list[dict[str, Any]]) -> dict[str, Any]:
+        target_ids = [item["id"] for item in targets_list if item.get("id")]
+        if not target_ids:
+            return injury
+        orig_area = body_area_in_text(str(pending.get("original_wording") or ""))
+        return (
+            injuries_service.select_injury_for_clearance(
+                ledger, store, query_area=orig_area, exercise_ids=target_ids
+            )
+            or injury
+        )
 
     kind = answer.get("kind")
     if kind == "other":
         offer_id = uuid.uuid4().hex
         ledger.set_pending_exercise_clearance(
-            str(injury["id"]),
+            pending_injury_id,
             original_wording=str(pending["original_wording"]),
             verdict=str(pending["verdict"]),
             note=pending.get("note"),
@@ -5799,10 +5961,63 @@ def exercise_clearance_disambiguation_node(
             "اكتب اسم التمرين بالظبط." if arabic else "Type the exact exercise name."
         )
 
+    if kind == "all_matching":
+        lookup_name = str(answer.get("lookup_name") or answer.get("term") or "").strip()
+        program_matches, library_matches = _resolve_clearance_candidates(
+            ledger, store, lookup_name
+        )
+        if program_matches:
+            targets = program_matches
+        elif len(library_matches) == 1:
+            targets = [library_matches[0]]
+        elif len(library_matches) > 1:
+            return _ask_clearance_choices(
+                ledger,
+                pending_injury_id,
+                original_wording=str(pending["original_wording"]),
+                verdict=str(pending["verdict"]),
+                note=pending.get("note"),
+                program_matches=[],
+                library_matches=library_matches,
+                arabic=arabic,
+                query_term=str(answer.get("term") or lookup_name),
+                other_retry_used=True,
+                allow_all=False,
+            )
+        else:
+            fallback_program = _active_program_fallback_candidates(ledger, store, injury)
+            return _ask_clearance_choices(
+                ledger,
+                pending_injury_id,
+                original_wording=str(pending["original_wording"]),
+                verdict=str(pending["verdict"]),
+                note=pending.get("note"),
+                program_matches=fallback_program,
+                library_matches=[],
+                arabic=arabic,
+                query_term=str(answer.get("term") or lookup_name),
+                other_retry_used=True,
+                allow_all=False,
+            )
+        ledger.clear_pending_exercise_clearance(pending_injury_id)
+        return _save_clearance_targets(
+            store,
+            ledger,
+            _target_injury(targets),
+            targets,
+            player_account_id=state.get("player_account_id"),
+            original_wording=str(pending["original_wording"]),
+            verdict=str(pending["verdict"]),
+            note=pending.get("note"),
+            query=query,
+            arabic=arabic,
+        )
+
     if kind == "other_name":
         lookup_name = str(answer.get("lookup_name") or answer.get("text") or "").strip()
-        matches = injuries_service.resolve_exercise_matches(store, lookup_name) if lookup_name else []
-        program_matches, library_matches = _order_clearance_candidates(ledger, matches)
+        program_matches, library_matches = _resolve_clearance_candidates(
+            ledger, store, lookup_name
+        )
         if len(program_matches) == 1:
             targets = [program_matches[0]]
         elif len(program_matches) == 0 and len(library_matches) == 1:
@@ -5810,7 +6025,7 @@ def exercise_clearance_disambiguation_node(
         elif len(program_matches) + len(library_matches) > 1:
             return _ask_clearance_choices(
                 ledger,
-                str(injury["id"]),
+                pending_injury_id,
                 original_wording=str(pending["original_wording"]),
                 verdict=str(pending["verdict"]),
                 note=pending.get("note"),
@@ -5821,12 +6036,25 @@ def exercise_clearance_disambiguation_node(
                 other_retry_used=True,
             )
         else:
-            targets = [{"id": None, "name": str(answer.get("text") or query)}]
-        ledger.clear_pending_exercise_clearance(str(injury["id"]))
+            fallback_program = _active_program_fallback_candidates(ledger, store, injury)
+            return _ask_clearance_choices(
+                ledger,
+                pending_injury_id,
+                original_wording=str(pending["original_wording"]),
+                verdict=str(pending["verdict"]),
+                note=pending.get("note"),
+                program_matches=fallback_program,
+                library_matches=[],
+                arabic=arabic,
+                query_term=str(answer.get("text") or lookup_name),
+                other_retry_used=True,
+                allow_all=False,
+            )
+        ledger.clear_pending_exercise_clearance(pending_injury_id)
         return _save_clearance_targets(
             store,
             ledger,
-            injury,
+            _target_injury(targets),
             targets,
             player_account_id=state.get("player_account_id"),
             original_wording=str(pending["original_wording"]),
@@ -5839,13 +6067,13 @@ def exercise_clearance_disambiguation_node(
     if kind == "all":
         targets = list(pending.get("program_candidates") or [])
         if not targets:
-            ledger.clear_pending_exercise_clearance(str(injury["id"]))
+            ledger.clear_pending_exercise_clearance(pending_injury_id)
             return _response("لم أعد بحاجة لاختيار تمرين." if arabic else "There is no pending exercise choice.")
-        ledger.clear_pending_exercise_clearance(str(injury["id"]))
+        ledger.clear_pending_exercise_clearance(pending_injury_id)
         return _save_clearance_targets(
             store,
             ledger,
-            injury,
+            _target_injury(targets),
             targets,
             player_account_id=state.get("player_account_id"),
             original_wording=str(pending["original_wording"]),
@@ -5857,13 +6085,13 @@ def exercise_clearance_disambiguation_node(
 
     selected = answer.get("candidate")
     if not isinstance(selected, dict):
-        ledger.clear_pending_exercise_clearance(str(injury["id"]))
+        ledger.clear_pending_exercise_clearance(pending_injury_id)
         return _response("لم أعد بحاجة لاختيار تمرين." if arabic else "There is no pending exercise choice.")
-    ledger.clear_pending_exercise_clearance(str(injury["id"]))
+    ledger.clear_pending_exercise_clearance(pending_injury_id)
     return _save_clearance_targets(
         store,
         ledger,
-        injury,
+        _target_injury([selected]),
         [selected],
         player_account_id=state.get("player_account_id"),
         original_wording=str(pending["original_wording"]),

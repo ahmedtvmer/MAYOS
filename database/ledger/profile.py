@@ -233,9 +233,10 @@ class LedgerProfileMixin:
     ) -> dict[str, Any] | None:
         self.conn.execute(
             "UPDATE injury_records SET pending_exercise_id = ?, pending_exercise_name = ?, "
+            "physician_followup_asked_at = ?, "
             "exercise_followup_asked_count = exercise_followup_asked_count + 1 "
             "WHERE id = ?",
-            (str(exercise_id), exercise_name, str(injury_id)),
+            (str(exercise_id), exercise_name, datetime.now(UTC).isoformat(), str(injury_id)),
         )
         self._commit_ledger()
         return self.get_injury_record(injury_id)

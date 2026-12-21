@@ -1062,24 +1062,20 @@ def test_ambiguous_and_unmatched_exercise_clearances_wait_for_selection_and_stay
     selected = send("اختيار ٢")
     assert "سجلت توصية الطبيب" in selected["response_content"]
     unmatched_wording = "My physician said no fictional glute gliders."
-    send(unmatched_wording)
+    unmatched = send(unmatched_wording)
+    assert "Which exercise" in unmatched["response_content"]
     records = client.get("/profile/injuries").json()[0]["clearances"]
-    assert len(records) == 2
-    assert records[0]["exercise_id"] is None
-    assert records[0]["original_wording"] == unmatched_wording
-    assert records[1]["exercise_id"] in {"leg-curl-a", "leg-curl-b"}
+    assert len(records) == 1
+    assert records[0]["exercise_id"] in {"leg-curl-a", "leg-curl-b"}
     with db.open_ledger("alice") as ledger:
+        assert ledger.get_pending_exercise_clearance(injury["id"]) is not None
         tools, _ = player_tools.build_player_read_tools(ledger)
         profile_tool = next(tool for tool in tools if tool.name == "get_player_profile")
         tool_result = json.loads(profile_tool.invoke({"sections": ["Limitations"]}))
-    raw_clearance = next(
-        entry for entry in tool_result["injuries"][0]["clearances"]
-        if entry["exercise_name"] == "fictional glute gliders"
-    )
-    assert raw_clearance["exercise_name"] == "fictional glute gliders"
-    assert raw_clearance["original_wording"] == unmatched_wording
-    assert raw_clearance["verdict"] == "not_cleared"
-    assert not {"id", "injury_id", "exercise_id"} & set(raw_clearance)
+    saved_clearance = tool_result["injuries"][0]["clearances"][0]
+    assert saved_clearance["exercise_name"] == "Leg Curls"
+    assert saved_clearance["verdict"] == "not_cleared"
+    assert not {"id", "injury_id", "exercise_id"} & set(saved_clearance)
 
 
 def test_arabic_clearance_candidate_name_is_accepted_through_http_chat(client, monkeypatch):
@@ -1180,9 +1176,7 @@ def test_clearance_exercise_question_stops_after_two_asks_until_player_reopens(
 
     first_question = send("I saw a physician about my knee.")
     assert first_question.endswith("What did your physician say about Leg Curls?")
-    repeated_question = send("Thanks.")
-    assert repeated_question == "What did your physician say about Leg Curls?"
-    assert send("Thanks again.") == "MODEL RAN"
+    assert send("Thanks.") == "MODEL RAN"
     assert send("I will decide later.") == "MODEL RAN"
 
     resumed = send("Leg Curls are cleared.")
