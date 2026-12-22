@@ -59,6 +59,7 @@ class ExerciseDetailOptions {
     this.showHistory = true,
     this.initialTab = 'overview',
     this.offer = ExerciseDetailOffer.none,
+    this.pushDirectly = false,
   });
 
   /// Reads the shared route's query (`/exercise/:id?day=&library=&coach=&tab=&offer=`).
@@ -88,6 +89,12 @@ class ExerciseDetailOptions {
 
   final ExerciseDetailOffer offer;
 
+  /// Pushes [ExerciseDetailScreen] directly on the [Navigator] instead of
+  /// routing to `/exercise/:id`. Used during onboarding so the router's
+  /// onboarding redirect does not reload onboarding and discard unsaved picks
+  /// (#1140).
+  final bool pushDirectly;
+
   ExerciseDetailOptions copyWithOffer(ExerciseDetailOffer offer) =>
       ExerciseDetailOptions(
         dayOrder: dayOrder,
@@ -95,6 +102,7 @@ class ExerciseDetailOptions {
         showHistory: showHistory,
         initialTab: initialTab,
         offer: offer,
+        pushDirectly: pushDirectly,
       );
 
   Map<String, String> toQuery() => <String, String>{
@@ -112,9 +120,10 @@ Future<ExerciseDetailResult?> openExerciseDetail(
   String exerciseId, [
   ExerciseDetailOptions options = const ExerciseDetailOptions(),
 ]) {
-  if (GoRouter.maybeOf(context) == null) {
-    // A dialog or screen built outside the app router still opens the same
-    // screen, pushed directly.
+  if (options.pushDirectly || GoRouter.maybeOf(context) == null) {
+    // A dialog or screen built outside the app router — or onboarding, where
+    // `/exercise/:id` redirects back to `/onboarding` (#1140) — opens the same
+    // screen pushed directly on the navigator.
     return Navigator.of(context).push<ExerciseDetailResult>(
       MaterialPageRoute<ExerciseDetailResult>(
         builder: (BuildContext context) =>
