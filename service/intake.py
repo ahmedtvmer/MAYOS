@@ -748,6 +748,11 @@ def _common_skipped_exercises(db: Any) -> list[dict[str, str]]:
     return items
 
 
+def warm_common_skipped_exercises(db: Any) -> None:
+    """Shares the request builder so startup and revision refresh cannot build twice."""
+    _common_skipped_exercises(db)
+
+
 def _current_answers(answers: dict[str, Any]) -> dict[str, Any]:
     """Saved answers to questions the intake still asks.
 

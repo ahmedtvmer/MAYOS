@@ -327,6 +327,7 @@ async def lifespan(app: FastAPI):
     push_task: asyncio.Task[None] | None = None
     backup_task: asyncio.Task[None] | None = None
     food_search_task: asyncio.Task[None] | None = None
+    onboarding_choices_task: asyncio.Task[None] | None = None
     feedback_task: asyncio.Task[None] | None = None
     metrics_task: asyncio.Task[None] | None = None
     metrics_flush_task: asyncio.Task[None] | None = None
@@ -417,11 +418,17 @@ async def lifespan(app: FastAPI):
     loops_enabled = _ready["catalog"] and _ready["storage"] and not unit_test_mode
     if loops_enabled:
         from database.food_library.lookup import warm_food_search
+        from service.intake import warm_common_skipped_exercises
 
         # The first iteration warms immediately off the event loop; later ones
         # pick up reseeds by other processes without waiting for a search.
         food_search_task = asyncio.create_task(
             _periodic_loop(app.state.db, 60.0, warm_food_search, "Food search")
+        )
+        onboarding_choices_task = asyncio.create_task(
+            _periodic_loop(
+                app.state.db, 60.0, warm_common_skipped_exercises, "Onboarding choices"
+            )
         )
 
     # The alert sweep runs in-process; its evaluations are idempotent and due-ness
@@ -507,6 +514,7 @@ async def lifespan(app: FastAPI):
     await _cancel_loop(backup_task, DAILY_BACKUP_JOB)
     await _cancel_loop(feedback_task, FEEDBACK_MAINTENANCE_JOB)
     await _cancel_loop(food_search_task, "Food search")
+    await _cancel_loop(onboarding_choices_task, "Onboarding choices")
     await _cancel_loop(metrics_task, "request metrics summary")
     await _cancel_loop(metrics_flush_task, "monitoring flush")
     if app.state.monitoring.store is not None:
