@@ -142,6 +142,7 @@ Future<void> _searchAndTapResult(
 }) async {
   final Finder searchButton = find.byKey(const Key('skipped_exercises_search'));
   await tester.ensureVisible(searchButton);
+  await tester.pump();
   await tester.tap(searchButton);
   await _pumpUntilFound(tester, find.byType(ExercisePickerDialog));
   await tester.pump(const Duration(milliseconds: 200));
@@ -162,9 +163,17 @@ Future<void> _searchAndTapResult(
   final Finder row = find.byKey(ValueKey<String>('exercise.picker.$exerciseId'));
   await _pumpUntilFound(tester, row);
   await tester.ensureVisible(row);
+  await tester.pump();
   await tester.tap(row);
 
   await _pumpUntilFound(tester, find.byKey(const ValueKey<String>('exercise.detail.use')));
+  await tester.pump(const Duration(milliseconds: 350));
+}
+
+Future<void> _usePreviewedExercise(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey<String>('exercise.detail.use')));
+  await _pumpUntilAbsent(tester, find.byType(ExerciseDetailScreen));
+  await _pumpUntilAbsent(tester, find.byType(ExercisePickerDialog));
   await tester.pump(const Duration(milliseconds: 350));
 }
 
@@ -194,9 +203,7 @@ void main() {
     );
     expect(find.text('History'), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey<String>('exercise.detail.use')));
-    await _pumpUntilAbsent(tester, find.byType(ExerciseDetailScreen));
-    await _pumpUntilAbsent(tester, find.byType(ExercisePickerDialog));
+    await _usePreviewedExercise(tester);
 
     // Same question is still shown and both exercises are selected.
     expect(find.byKey(const Key('skipped_exercises_search')), findsOneWidget);
@@ -245,16 +252,14 @@ void main() {
       query: 'Bench',
       exerciseId: 'bench_press',
     );
-    await tester.tap(find.byKey(const ValueKey<String>('exercise.detail.use')));
-    await _pumpUntilAbsent(tester, find.byType(ExercisePickerDialog));
+    await _usePreviewedExercise(tester);
 
     await _searchAndTapResult(
       tester,
       query: 'Cable',
       exerciseId: 'cable_fly',
     );
-    await tester.tap(find.byKey(const ValueKey<String>('exercise.detail.use')));
-    await _pumpUntilAbsent(tester, find.byType(ExercisePickerDialog));
+    await _usePreviewedExercise(tester);
 
     expect(find.byKey(const Key('skipped_exercises_search')), findsOneWidget);
     expect(tester.widget<FilterChip>(burpeeChip).selected, isTrue);
@@ -310,8 +315,7 @@ void main() {
       query: 'Bench',
       exerciseId: 'bench_press',
     );
-    await tester.tap(find.byKey(const ValueKey<String>('exercise.detail.use')));
-    await _pumpUntilAbsent(tester, find.byType(ExercisePickerDialog));
+    await _usePreviewedExercise(tester);
 
     // Open search again and preview Cable Fly, then press header Back.
     await _searchAndTapResult(
@@ -326,6 +330,7 @@ void main() {
     expect(headerBack, findsOneWidget);
     await tester.tap(headerBack);
     await _pumpUntilAbsent(tester, find.byType(ExerciseDetailScreen));
+    await tester.pump(const Duration(milliseconds: 350));
 
     // Back closed only the preview; the search dialog and its results remain.
     expect(find.byType(ExercisePickerDialog), findsOneWidget);
