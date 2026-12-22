@@ -436,15 +436,18 @@ def test_admin_pages_reference_brand_assets_with_strict_self_only_csp(admin_api)
     assert home.headers["content-security-policy"] == expected_csp
     assert 'class="brand-link" href="/admin" aria-label="MAYOS owner dashboard" aria-current="page"' in home.text
     assert "The owner dashboard is ready" not in home.text
-    assert home.text.count('class="dashboard-card"') == 5
+    assert home.text.count('class="dashboard-card"') == 6
     assert "Review service response times and errors." in home.text
     assert "Review accounts, plans, and activity." in home.text
+    assert "Review visitors, retention, and feature totals." in home.text
     assert "Review model usage, limits, and spend." in home.text
     assert "Review owner actions and sign-ins." in home.text
     assert '<div class="admin-nav-links">' in home.text
 
     accounts = client.get("/admin/accounts")
     assert 'class="nav-link" href="/admin/accounts" aria-current="page">Accounts</a>' in accounts.text
+    activity = client.get("/admin/activity")
+    assert 'class="nav-link" href="/admin/activity" aria-current="page">Activity</a>' in activity.text
     usage = client.get("/admin/usage")
     assert 'class="nav-link" href="/admin/usage" aria-current="page">Usage</a>' in usage.text
     monitoring = client.get("/admin/monitoring")
