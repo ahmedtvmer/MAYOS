@@ -25,6 +25,10 @@
       "kind": "method",
       "signature": "(self, account_id: str, template: str) -> bool"
     },
+    "backfill_account_daily_activity": {
+      "kind": "method",
+      "signature": "(self, rows: 'Iterable[tuple[str, str, str, int]]') -> 'int'"
+    },
     "bump_account_session_epoch": {
       "kind": "method",
       "signature": "(self, account_id: str) -> int | None"
@@ -493,6 +497,10 @@
       "kind": "method",
       "signature": "(self, coach_account_id: str) -> dict[str, int]"
     },
+    "prune_account_daily_activity": {
+      "kind": "method",
+      "signature": "(self, before_utc_day: 'str') -> 'int'"
+    },
     "prune_assignment_invites": {
       "kind": "method",
       "signature": "(self, now_iso: str) -> int"
@@ -520,6 +528,10 @@
     "reapply_deletions": {
       "kind": "method",
       "signature": "(self) -> int"
+    },
+    "record_account_daily_activity_batch": {
+      "kind": "method",
+      "signature": "(self, rows: 'Iterable[tuple[str, str, str, int]]') -> 'int'"
     },
     "record_account_deletion": {
       "kind": "method",
