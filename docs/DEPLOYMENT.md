@@ -130,6 +130,7 @@ export JWT_SECRET="$(python -c 'import secrets; print(secrets.token_hex(32))')"
 | `ANDROID_APP_PACKAGE` | `com.mayos.mayos_mobile` | App Link `assetlinks.json` package |
 | `ANDROID_APP_SHA256_CERT_FINGERPRINTS` | unset (⇒ 404) | App Link signing-cert SHA-256 fingerprints (case/colons optional; normalised) |
 | `MAYOS_CLIENT_IP_HEADER` | unset | Single trusted caller-IP header; set to `cf-connecting-ip` behind Cloudflare Tunnel |
+| `MAYOS_STALL_RECORDER` | on (`true`) | In-process stall and slow-request stack recorder (#1134); set to `0`, `false`, `off`, or `no` to disable completely (also stays off when `SKIP_LLM_LOAD=true`) |
 | `MIN_ANDROID_BUILD` | `0` | Manual override of the minimum Android `versionCode`; `0` or unset uses `ANDROID_RELEASED_BUILDS` |
 | `ANDROID_RELEASED_BUILDS` | empty | Comma list of Android builds live on Play for everyone, e.g. `3,4,5,7,8,9,11,12,13`; drives the update banner and the forced update (#1020) |
 | `ANDROID_STORE_URL` | `https://play.google.com/store/apps/details?id=com.mayos.mayos_mobile` | Play Store link returned by `/app/version-policy` and HTTP 426 responses |
@@ -702,6 +703,37 @@ docker compose exec mayos-api grep "\[PERF DEGRADATION\]" /app/logs/mayos.log
 # On-demand latency & throughput audit
 docker compose exec mayos-api python scripts/check_engine_health.py
 ```
+
+#### Stall recorder (#1134)
+
+The API runs an in-process stall recorder by default (`svc/stall_recorder.py`).
+When the event loop stalls for more than 1 s, the watcher thread itself wakes
+more than 1 s late (`process pause`), or an HTTP request stays in flight for
+more than 3 s before response headers start, it logs a `WARNING` record prefixed
+with `[STALL_RECORDER]`. Each entry includes the event kind, elapsed time,
+process CPU time, Linux host CPU steal/iowait share (when `/proc/stat` is
+readable), in-flight request count and up to 10 `METHOD /route/template` ages,
+and privacy-safe thread stacks (thread name plus shortened file, line, and
+function name only — no source lines, local variables, raw paths, query
+strings, headers, account ids, SQL, or tokens). Rate limits cap loop stalls
+and process pauses at 1/min (20/hour) and slow requests at 1/route/10 min
+(20/hour).
+
+Read entries from the running container logs (each entry is a multi-line log
+record; the indented lines below the `[STALL_RECORDER]` header are the thread
+stacks):
+
+```bash
+sudo docker logs -t mayos-api-1 2>&1 | grep -A 200 "\[STALL_RECORDER\]"
+```
+
+A deploy replaces the `mayos-api-1` container and its container logs, so read
+or save any stall entries **before** deploying.
+
+To turn the recorder off completely (no watcher thread, no heartbeat task, and
+pass-through middleware), set `MAYOS_STALL_RECORDER=false` (or `0`, `off`,
+`no`) in `/opt/mayos/.env` and restart the API. It also stays off automatically
+when `SKIP_LLM_LOAD=true`.
 
 ### Password & Account Recovery Operations
 
