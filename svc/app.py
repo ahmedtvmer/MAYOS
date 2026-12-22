@@ -483,6 +483,16 @@ async def lifespan(app: FastAPI):
     )
     yield
     _ready["draining"] = True
+    # Flush account activity first so a failed background loop cannot skip saving buffered counts.
+    try:
+        await _cancel_loop(activity_flush_task, "account activity flush")
+    except Exception:
+        logger.exception("Account activity flush task failed before shutdown")
+    if app.state.db is not None:
+        try:
+            await asyncio.to_thread(app.state.account_activity.flush, app.state.db)
+        except Exception:
+            logger.exception("Account activity shutdown flush failed")
     await _cancel_loop(sweep_task, ALERT_SWEEP_JOB)
     await _cancel_loop(push_task, PUSH_SWEEP_JOB)
     await _cancel_loop(backup_task, DAILY_BACKUP_JOB)
@@ -490,12 +500,6 @@ async def lifespan(app: FastAPI):
     await _cancel_loop(food_search_task, "Food search")
     await _cancel_loop(metrics_task, "request metrics summary")
     await _cancel_loop(metrics_flush_task, "monitoring flush")
-    await _cancel_loop(activity_flush_task, "account activity flush")
-    if app.state.db is not None:
-        try:
-            await asyncio.to_thread(app.state.account_activity.flush, app.state.db)
-        except Exception:
-            logger.exception("Account activity shutdown flush failed")
     if app.state.monitoring.store is not None:
         await asyncio.to_thread(app.state.monitoring.flush)
     from svc.llm import unload_all
