@@ -131,6 +131,8 @@ class DatabaseManager(
         self._food_search_lock = threading.Lock()
         self._food_search_cache = None
         self._food_search_unseeded_warned = False
+        self._common_skipped_exercises_lock = threading.Lock()
+        self._common_skipped_exercises_cache = None
         # Catalog transaction depth is per-instance and per-thread. There is no
         # mounted-ledger state on the store: ledgers live on explicit handles.
         self._local = threading.local()

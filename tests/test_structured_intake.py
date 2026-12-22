@@ -1413,3 +1413,187 @@ def test_weight_trend_route_checks_profile_before_reading_history(api, monkeypat
     response = client.get("/profile/weight/trend", headers=headers)
 
     assert response.status_code == 404
+
+
+# --------------------------------------------------------------------------
+# Common skipped exercises cache (#1133)
+# --------------------------------------------------------------------------
+
+
+def _seed_common_skipped_exercises(db: DatabaseManager) -> None:
+    with db.catalog_transaction():
+        db.catalog_conn.execute(
+            "INSERT INTO exercises (id, name, body_part, target_muscle) VALUES"
+            " ('skip_burpee', 'burpee', 'Cardio', 'Cardiovascular System'),"
+            " ('skip_push_up', 'push up', 'Chest', 'Pectorals')"
+        )
+
+
+def test_common_skipped_exercises_cached_across_views_and_players(api, monkeypatch):
+    from service import intake as intake_service
+
+    _, db, _ = api
+    _seed_common_skipped_exercises(db)
+    calls = {"n": 0}
+    real_find = db.find_exercises_by_name
+
+    def counting_find(*args, **kwargs):
+        calls["n"] += 1
+        return real_find(*args, **kwargs)
+
+    monkeypatch.setattr(db, "find_exercises_by_name", counting_find)
+
+    first = intake_service.build_view(db, "cache-player-a")
+    second = intake_service.build_view(db, "cache-player-a")
+    other_player = intake_service.build_view(db, "cache-player-b")
+
+    expected = [
+        {"exercise_id": "skip_burpee", "exercise_name": "burpee"},
+        {"exercise_id": "skip_push_up", "exercise_name": "push up"},
+    ]
+    assert first["common_skipped_exercises"] == expected
+    assert second["common_skipped_exercises"] == expected
+    assert other_player["common_skipped_exercises"] == expected
+    assert calls["n"] == len(intake_service.COMMON_SKIPPED_EXERCISE_NAMES)
+
+
+def test_common_skipped_exercises_refreshes_when_display_name_changes(api):
+    from service import intake as intake_service
+
+    _, db, _ = api
+    _seed_common_skipped_exercises(db)
+
+    before = intake_service.build_view(db, "refresh-player")["common_skipped_exercises"]
+    assert before == [
+        {"exercise_id": "skip_burpee", "exercise_name": "burpee"},
+        {"exercise_id": "skip_push_up", "exercise_name": "push up"},
+    ]
+
+    with db.catalog_transaction():
+        db.catalog_conn.execute(
+            "INSERT INTO exercise_display_names (exercise_id, display_name, is_reviewed)"
+            " VALUES ('skip_burpee', 'Full Body Burpee', 1)"
+            " ON CONFLICT(exercise_id) DO UPDATE SET display_name = excluded.display_name"
+        )
+
+    after = intake_service.build_view(db, "refresh-player")["common_skipped_exercises"]
+    assert after == [
+        {"exercise_id": "skip_burpee", "exercise_name": "Full Body Burpee"},
+        {"exercise_id": "skip_push_up", "exercise_name": "push up"},
+    ]
+
+
+def test_common_skipped_exercises_returns_fresh_copies(api):
+    from service import intake as intake_service
+
+    _, db, _ = api
+    _seed_common_skipped_exercises(db)
+
+    first = intake_service.build_view(db, "copy-player")["common_skipped_exercises"]
+    first[0]["exercise_name"] = "tampered"
+    first.append({"exercise_id": "extra", "exercise_name": "Extra"})
+
+    second = intake_service.build_view(db, "copy-player")["common_skipped_exercises"]
+    assert second == [
+        {"exercise_id": "skip_burpee", "exercise_name": "burpee"},
+        {"exercise_id": "skip_push_up", "exercise_name": "push up"},
+    ]
+
+
+def test_common_skipped_exercises_does_not_cache_search_error(api, monkeypatch):
+    from service import intake as intake_service
+
+    _, db, _ = api
+    _seed_common_skipped_exercises(db)
+    state = {"failed": False}
+    real_find = db.find_exercises_by_name
+
+    def flaky_find(query, *args, **kwargs):
+        if query == "burpee" and not state["failed"]:
+            state["failed"] = True
+            raise RuntimeError("transient search error")
+        return real_find(query, *args, **kwargs)
+
+    monkeypatch.setattr(db, "find_exercises_by_name", flaky_find)
+
+    first = intake_service.build_view(db, "error-player")["common_skipped_exercises"]
+    assert first == [{"exercise_id": "skip_push_up", "exercise_name": "push up"}]
+
+    second = intake_service.build_view(db, "error-player")["common_skipped_exercises"]
+    assert second == [
+        {"exercise_id": "skip_burpee", "exercise_name": "burpee"},
+        {"exercise_id": "skip_push_up", "exercise_name": "push up"},
+    ]
+
+
+def test_common_skipped_exercises_works_without_program_revision_table(api):
+    from service import intake as intake_service
+
+    _, db, _ = api
+    _seed_common_skipped_exercises(db)
+    with db.catalog_transaction():
+        for trigger_row in db.catalog_conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'program_revision_%'"
+        ).fetchall():
+            db.catalog_conn.execute(f"DROP TRIGGER IF EXISTS {trigger_row[0]}")
+        db.catalog_conn.execute("DROP TABLE program_revision")
+
+    choices = intake_service.build_view(db, "no-revision-player")["common_skipped_exercises"]
+    assert choices == [
+        {"exercise_id": "skip_burpee", "exercise_name": "burpee"},
+        {"exercise_id": "skip_push_up", "exercise_name": "push up"},
+    ]
+
+
+def test_common_skipped_exercises_concurrent_first_calls_build_once(api, monkeypatch):
+    from service import intake as intake_service
+
+    _, db, _ = api
+    _seed_common_skipped_exercises(db)
+    calls = {"n": 0}
+    calls_lock = threading.Lock()
+    first_search_started = threading.Event()
+    release_first_search = threading.Event()
+    real_find = db.find_exercises_by_name
+
+    def slow_first_find(*args, **kwargs):
+        with calls_lock:
+            calls["n"] += 1
+            is_first = calls["n"] == 1
+        if is_first:
+            first_search_started.set()
+            assert release_first_search.wait(timeout=10), "first search was never released"
+        return real_find(*args, **kwargs)
+
+    monkeypatch.setattr(db, "find_exercises_by_name", slow_first_find)
+
+    results: list[Any] = []
+    errors: list[BaseException] = []
+
+    def worker(player_id: str) -> None:
+        try:
+            results.append(intake_service.build_view(db, player_id)["common_skipped_exercises"])
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    thread_one = threading.Thread(target=worker, args=("concurrent-a",))
+    thread_two = threading.Thread(target=worker, args=("concurrent-b",))
+    thread_one.start()
+    assert first_search_started.wait(timeout=10), "first call never started searching"
+    # The catalog lock must remain free while the searches run.
+    with db.catalog_locked():
+        assert db.catalog_conn.execute("SELECT 1").fetchone() == (1,)
+    thread_two.start()
+    release_first_search.set()
+
+    thread_one.join(timeout=10)
+    thread_two.join(timeout=10)
+    assert not thread_one.is_alive()
+    assert not thread_two.is_alive()
+    assert not errors
+    expected = [
+        {"exercise_id": "skip_burpee", "exercise_name": "burpee"},
+        {"exercise_id": "skip_push_up", "exercise_name": "push up"},
+    ]
+    assert results == [expected, expected]
+    assert calls["n"] == len(intake_service.COMMON_SKIPPED_EXERCISE_NAMES)
