@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import sqlite3
+import warnings
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from database.backup import CATALOG_SNAPSHOT_NAME, create_daily_backup, daily_backups_root, restore_daily_backup
@@ -304,13 +304,48 @@ def test_shutdown_flushes_pending_counts_even_without_monitoring(tmp_path, monke
         app.state.account_activity._clock = lambda: datetime(2026, 12, 20, 11, 0, tzinfo=UTC)
 
         with TestClient(app) as client:
-            assert app.state.monitoring.store is None
+            app.state.monitoring.store = None
             token, account_id = _register(client, "shutdown-flush")
             assert client.post("/nutrition/water", headers=_authed(token)).status_code == 200
             # Nothing written yet before shutdown.
             assert _activity_rows(db, account_id) == []
 
         # Exiting TestClient runs lifespan shutdown and flushes.
+        assert _activity_rows(db, account_id) == [
+            (account_id, day, "visit", 1),
+            (account_id, day, "water_logged", 1),
+        ]
+    finally:
+        db.catalog_conn.close()
+        db.deletions_conn.close()
+
+
+def test_shutdown_flushes_pending_counts_when_monitoring_flush_raises(tmp_path, monkeypatch):
+    monkeypatch.setenv("SKIP_LLM_LOAD", "true")
+    monkeypatch.setenv("TESTING", "1")
+    monkeypatch.setenv("JWT_SECRET", "test-secret-key-0123456789abcdef")
+    limiter._storage.reset()
+    db = _make_db(tmp_path)
+    try:
+        app = create_app()
+        app.state.db = db
+        app.dependency_overrides[get_db] = lambda: db
+        day = "2026-12-20"
+        app.state.account_activity._clock = lambda: datetime(2026, 12, 20, 11, 0, tzinfo=UTC)
+
+        def fail_monitoring_flush() -> None:
+            raise RuntimeError("monitoring flush failed")
+
+        monkeypatch.setattr(app.state.monitoring, "flush", fail_monitoring_flush)
+
+        account_id = ""
+        with pytest.raises(RuntimeError, match="monitoring flush failed"):
+            with TestClient(app) as client:
+                assert app.state.monitoring.store is not None
+                token, account_id = _register(client, "shutdown-flush-mon-fail")
+                assert client.post("/nutrition/water", headers=_authed(token)).status_code == 200
+                assert _activity_rows(db, account_id) == []
+
         assert _activity_rows(db, account_id) == [
             (account_id, day, "visit", 1),
             (account_id, day, "water_logged", 1),
@@ -415,20 +450,33 @@ def test_pruning_at_365_days_via_alert_sweep(tmp_path):
 # --------------------------------------------------------------------------
 
 
-def test_activity_route_table_matches_real_app_routes(monkeypatch):
-    monkeypatch.setenv("SKIP_LLM_LOAD", "true")
-    monkeypatch.setenv("TESTING", "1")
-    monkeypatch.setenv("JWT_SECRET", "test-secret-key-0123456789abcdef")
-    app = create_app()
-    registered: set[tuple[str, str]] = set()
-    for route in app.routes:
-        if isinstance(route, APIRoute):
-            for method in route.methods:
-                registered.add((method.upper(), route.path))
+def test_activity_route_table_matches_real_app_routes(api, monkeypatch):
+    client, _db, app = api
+    with warnings.catch_warnings():
+        # GET+HEAD health routes share an operation id; harmless for a path list.
+        warnings.filterwarnings("ignore", message="Duplicate Operation ID", category=UserWarning)
+        openapi_paths = app.openapi().get("paths", {})
 
     for (method, path), activity in ACTIVITY_ROUTES.items():
         assert activity in ACTIVITIES
-        assert (method, path) in registered, f"Route {method} {path} ({activity}) not registered on app"
+        assert path in openapi_paths, f"Path {path} ({activity}) missing from OpenAPI schema"
+        assert method.lower() in openapi_paths[path], (
+            f"Method {method} {path} ({activity}) missing from OpenAPI schema"
+        )
+
+    token, _account_id = _register(client, "route-template-check")
+    captured_routes: list[str] = []
+
+    def capture_record(route: str, _method: str, _status: int, _elapsed_ms: float, at=None) -> None:
+        captured_routes.append(route)
+
+    monkeypatch.setattr(app.state.request_metrics, "record", capture_record)
+
+    for method, path in ACTIVITY_ROUTES:
+        captured_routes.clear()
+        kwargs = {"json": {}} if method != "GET" else {}
+        client.request(method, path, headers=_authed(token), **kwargs)
+        assert captured_routes == [path], f"Runtime template mismatch for {method} {path}: {captured_routes}"
 
 
 # --------------------------------------------------------------------------
