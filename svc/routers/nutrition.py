@@ -34,6 +34,8 @@ async def read_meals(request: Request,
     today, assignment, _language = _player_context(player, ledger, db, request)
     state = await asyncio.to_thread(meals.read, ledger, today)
     _apply_meal_permissions(state, ledger, assignment)
+    if state.get("status") != "ready":
+        request.state.activity_skip = True
     return state
 
 

@@ -97,6 +97,9 @@ A named subset of the Player's saved profile facts: Body, Goals, Training setup,
 **Active account**:
 An account that completed a workout or recorded a coaching action in the previous 30 days. A login alone does not make an account active.
 
+**Visitor**:
+An account that signed in and opened the app or did anything on a given day. A visit does not by itself make an account an Active account.
+
 **Coaching action**:
 A recorded act of coaching by a coach for a player on an active assignment: recording a check-in, publishing a program, resolving a program request, or acknowledging or resolving a coach alert. Issuing invites and reading player history are not coaching actions.
 

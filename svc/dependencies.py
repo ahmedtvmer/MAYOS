@@ -264,6 +264,19 @@ def _request_build(request: Request | None) -> int | None:
     return parse_android_build(request.headers.get(ANDROID_BUILD_HEADER))
 
 
+def _record_activity_visit(request: Request | None, account_id: str) -> None:
+    """Marks the verified account on request.state and records today's visit."""
+    if request is None:
+        return
+    try:
+        request.state.activity_account_id = str(account_id)
+        buffer = getattr(request.app.state, "account_activity", None)
+        if buffer is not None:
+            buffer.record_visit(str(account_id))
+    except Exception:
+        logger.exception("Failed to record account visit")
+
+
 async def get_verified_player(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
     db: Annotated[Any, Depends(get_db)],
@@ -277,6 +290,7 @@ async def get_verified_player(
     player = _verified_player(_resolve_registry_identity(credentials, db))
     _reject_revoked_token(db, player)
     _record_last_seen(db, player.account_id, _request_build(request))
+    _record_activity_visit(request, player.account_id)
     return player
 
 
@@ -291,6 +305,7 @@ async def get_verified_account(
     )
     _reject_revoked_token(db, account)
     _record_last_seen(db, account.account_id, _request_build(request))
+    _record_activity_visit(request, account.account_id)
     return account
 
 
@@ -331,6 +346,7 @@ def get_verified_player_ledger(
     with db.open_ledger(str(player)) as ledger:
         _reject_revoked_jti(ledger, player.jti)
         _record_last_seen(db, player.account_id, _request_build(request))
+        _record_activity_visit(request, player.account_id)
         yield VerifiedPlayerLedger(player, ledger)
 
 
@@ -347,6 +363,7 @@ async def get_current_player(
     player = _verified_player(_resolve_registry_identity(credentials, db))
     _reject_revoked_token(db, player)
     _record_last_seen(db, player.account_id, _request_build(request))
+    _record_activity_visit(request, player.account_id)
     return player
 
 
@@ -367,6 +384,7 @@ async def get_current_coach(
     player = _verified_player(identity)
     _reject_revoked_token(db, player)
     _record_last_seen(db, player.account_id, _request_build(request))
+    _record_activity_visit(request, player.account_id)
     return player
 
 

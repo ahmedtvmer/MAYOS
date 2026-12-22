@@ -31,6 +31,10 @@ from service.app_version import (
 from service.admin_auth import AdminSecurity, partial_secret_configuration
 from service.messages import MessageMetadata, ai_limit_message, http_error_message
 from service import account_deletion as account_deletion_service
+from service.account_activity import (
+    AccountActivityBuffer,
+    flush_loop as account_activity_flush_loop,
+)
 from service.analytics import register_analytics_preference_reader, register_configured_sink
 from service.model_limits import ModelLimitExceeded
 from service.model_metering import record_model_usage
@@ -42,6 +46,7 @@ from service.periodic_status import (
     configured_interval_seconds,
     record_run,
 )
+from svc.account_activity import AccountActivityMiddleware
 from svc.connection_failures import ConnectionFailureMetrics, registered_route_templates
 from svc.dependencies import AccountDeletedError
 from svc.error_tracking import ServerErrorCaptureMiddleware, initialize_sentry
@@ -324,6 +329,7 @@ async def lifespan(app: FastAPI):
     feedback_task: asyncio.Task[None] | None = None
     metrics_task: asyncio.Task[None] | None = None
     metrics_flush_task: asyncio.Task[None] | None = None
+    activity_flush_task: asyncio.Task[None] | None = None
     unit_test_mode = os.getenv("SKIP_LLM_LOAD") == "true"
     # Coach AI is opt-in: with COACH_AI_ENABLED on, a recorded passing privacy
     # and evaluation report for the current prompt version is required, or the
@@ -465,6 +471,9 @@ async def lifespan(app: FastAPI):
         app.state.monitoring.store = MetricsStore(app.state.db.catalog_path)
         alerts = CardAlerts(store_path(app.state.monitoring))
         metrics_flush_task = asyncio.create_task(flush_loop(app.state.monitoring, alerts))
+    activity_flush_task = asyncio.create_task(
+        account_activity_flush_loop(app.state.account_activity, lambda: app.state.db)
+    )
 
     logger.info(
         "Lifespan startup complete (model=%s catalog=%s storage=%s).",
@@ -481,6 +490,12 @@ async def lifespan(app: FastAPI):
     await _cancel_loop(food_search_task, "Food search")
     await _cancel_loop(metrics_task, "request metrics summary")
     await _cancel_loop(metrics_flush_task, "monitoring flush")
+    await _cancel_loop(activity_flush_task, "account activity flush")
+    if app.state.db is not None:
+        try:
+            await asyncio.to_thread(app.state.account_activity.flush, app.state.db)
+        except Exception:
+            logger.exception("Account activity shutdown flush failed")
     if app.state.monitoring.store is not None:
         await asyncio.to_thread(app.state.monitoring.flush)
     from svc.llm import unload_all
@@ -495,6 +510,7 @@ def create_app(*, sentry_transport=None) -> FastAPI:
     app.state.limiter = limiter
     app.state.db = None
     app.state.request_metrics = RequestMetrics()
+    app.state.account_activity = AccountActivityBuffer()
     app.state.connection_failure_metrics = ConnectionFailureMetrics()
     app.state.monitoring = Monitoring(app)
     app.state.admin_security = AdminSecurity(db_provider=lambda: app.state.db)
@@ -640,6 +656,7 @@ def create_app(*, sentry_transport=None) -> FastAPI:
         allow_headers=["*"],
     )
     app.add_middleware(ServerErrorCaptureMiddleware)
+    app.add_middleware(AccountActivityMiddleware, buffer=app.state.account_activity)
     app.add_middleware(RequestMetricsMiddleware, metrics=app.state.request_metrics)
 
     @app.exception_handler(Exception)
