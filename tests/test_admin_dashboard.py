@@ -355,13 +355,14 @@ def test_malformed_admin_secret_disables_every_route(monkeypatch, key, value):
     [
         ("admin.css", "text/css"),
         ("Inter-Variable.ttf", "font/ttf"),
-        ("PlayfairDisplay-Variable.ttf", "font/ttf"),
-        ("mayos-logo-blue.png", "image/png"),
-        ("mayos-logo-white.png", "image/png"),
+        ("BaiJamjuree-SemiBold.ttf", "font/ttf"),
+        ("BaiJamjuree-Bold.ttf", "font/ttf"),
+        ("mark-red.svg", "image/svg+xml"),
+        ("mark-bright-red.svg", "image/svg+xml"),
         ("favicon.png", "image/png"),
         ("apple-touch-icon.png", "image/png"),
         ("OFL-Inter.txt", "text/plain"),
-        ("OFL-PlayfairDisplay.txt", "text/plain"),
+        ("OFL-BaiJamjuree.txt", "text/plain"),
     ],
 )
 def test_admin_brand_assets_are_available_before_login_with_immutable_cache(admin_api, asset_name, content_type):
@@ -374,6 +375,20 @@ def test_admin_brand_assets_are_available_before_login_with_immutable_cache(admi
     assert response.content
 
 
+@pytest.mark.parametrize(
+    "removed_asset",
+    [
+        "PlayfairDisplay-Variable.ttf",
+        "OFL-PlayfairDisplay.txt",
+        "mayos-logo-blue.png",
+        "mayos-logo-white.png",
+    ],
+)
+def test_removed_admin_assets_return_404(admin_api, removed_asset):
+    client, _, _, _ = admin_api
+    assert client.get(f"/admin/assets/{removed_asset}").status_code == 404
+
+
 def test_admin_pages_reference_brand_assets_with_strict_self_only_csp(admin_api):
     client, _, now, _ = admin_api
     login_page = client.get("/admin/login")
@@ -382,8 +397,8 @@ def test_admin_pages_reference_brand_assets_with_strict_self_only_csp(admin_api)
     assert 'href="/admin/assets/admin.css?v=' in login_page.text
     assert 'href="/admin/assets/favicon.png?v=' in login_page.text
     assert 'href="/admin/assets/apple-touch-icon.png?v=' in login_page.text
-    assert "/admin/assets/mayos-logo-blue.png?v=" in login_page.text
-    assert "/admin/assets/mayos-logo-white.png?v=" in login_page.text
+    assert "/admin/assets/mark-red.svg?v=" in login_page.text
+    assert "/admin/assets/mark-bright-red.svg?v=" in login_page.text
     assert "<style" not in login_page.text and "style=\"" not in login_page.text
     expected_csp = (
         "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; "
@@ -397,13 +412,15 @@ def test_admin_pages_reference_brand_assets_with_strict_self_only_csp(admin_api)
     assert stylesheet.status_code == 200
     assert stylesheet_url.endswith(f"?v={hashlib.sha256(stylesheet.content).hexdigest()[:12]}")
     assert "font-family: \"Inter\"" in stylesheet.text
-    assert "font-family: \"Playfair Display\"" in stylesheet.text
+    assert "font-family: \"Bai Jamjuree\"" in stylesheet.text
     assert "/admin/assets/Inter-Variable.ttf?v=" in stylesheet.text
-    assert "/admin/assets/PlayfairDisplay-Variable.ttf?v=" in stylesheet.text
+    assert "/admin/assets/BaiJamjuree-SemiBold.ttf?v=" in stylesheet.text
+    assert "/admin/assets/BaiJamjuree-Bold.ttf?v=" in stylesheet.text
+    assert "Playfair" not in stylesheet.text
     assert "font-display: swap" in stylesheet.text
     assert "@media (prefers-color-scheme: dark)" in stylesheet.text
-    assert "--color-accent: #2F6BFF" in stylesheet.text
-    assert "--color-canvas: #0A1422" in stylesheet.text
+    assert "--color-accent: #B3001B" in stylesheet.text
+    assert "--color-canvas: #141414" in stylesheet.text
     link_rule = re.search(r"(?m)^a\s*\{([^}]*)\}", stylesheet.text)
     assert link_rule and "text-decoration: none;" in link_rule.group(1)
     assert re.search(r"a:hover,\s*a:focus-visible\s*\{[^}]*text-decoration: underline;", stylesheet.text)
@@ -415,12 +432,22 @@ def test_admin_pages_reference_brand_assets_with_strict_self_only_csp(admin_api)
     assert ".admin-nav-main" in stylesheet.text and "flex-wrap: wrap;" in stylesheet.text
     assert '.admin-nav-links .nav-link[aria-current="page"]' in stylesheet.text
     for brand_token in (
-        "#F6F5F2", "#FFFFFF", "#F1F3F7", "#E2E4E9", "#CFD4DC", "#0E1B2E", "#4B5A70",
-        "#2F6BFF", "#2257DE", "#DC2626", "#0A1422", "#101D2E", "#16263B", "#0D1826",
-        "#22344C", "#324A69", "#F3F6FB", "#A7B6CB", "#F87171",
+        "#F5F4F2", "#FFFFFF", "#F1F0EE", "#E3E1DD", "#CFCCC7", "#18181B", "#52525B",
+        "#B3001B", "#8F0016", "#DC2626", "#EDEBE8",
+        "#141414", "#1C1C1E", "#252528", "#18181A", "#2B2B30", "#3D3D44",
+        "#F5F5F4", "#B3B3BA", "#FF8A91", "#FF6B74", "#E5384D", "#F87171", "#2A2A2E",
     ):
         assert brand_token in stylesheet.text
-    for font_url in re.findall(r'url\("([^"]+\.ttf\?v=[^"]+)"\)', stylesheet.text):
+    stylesheet_upper = stylesheet.text.upper()
+    for old_blue_token in (
+        "#2F6BFF", "#2257DE", "#A8C2FF", "#13294A", "#0A1422", "#101D2E", "#16263B",
+        "#0D1826", "#22344C", "#324A69", "#0E1B2E", "#4B5A70", "#E9F0FE", "#F1F3F7",
+        "#E2E4E9", "#CFD4DC", "#F3F6FB", "#A7B6CB",
+    ):
+        assert old_blue_token not in stylesheet_upper
+    font_urls = re.findall(r'url\("([^"]+\.ttf\?v=[^"]+)"\)', stylesheet.text)
+    assert len(font_urls) == 3
+    for font_url in font_urls:
         font = client.get(font_url)
         assert font.status_code == 200
         assert font_url.endswith(f"?v={hashlib.sha256(font.content).hexdigest()[:12]}")
@@ -431,8 +458,8 @@ def test_admin_pages_reference_brand_assets_with_strict_self_only_csp(admin_api)
     assert 'href="/admin/assets/admin.css?v=' in home.text
     assert 'href="/admin/assets/favicon.png?v=' in home.text
     assert 'href="/admin/assets/apple-touch-icon.png?v=' in home.text
-    assert "/admin/assets/mayos-logo-blue.png?v=" in home.text
-    assert "/admin/assets/mayos-logo-white.png?v=" in home.text
+    assert "/admin/assets/mark-red.svg?v=" in home.text
+    assert "/admin/assets/mark-bright-red.svg?v=" in home.text
     assert home.headers["content-security-policy"] == expected_csp
     assert 'class="brand-link" href="/admin" aria-label="MAYOS owner dashboard" aria-current="page"' in home.text
     assert "The owner dashboard is ready" not in home.text
@@ -454,6 +481,61 @@ def test_admin_pages_reference_brand_assets_with_strict_self_only_csp(admin_api)
     assert 'class="nav-link" href="/admin/monitoring" aria-current="page">Monitoring</a>' in monitoring.text
     audit = client.get("/admin/audit")
     assert 'class="nav-link" href="/admin/audit" aria-current="page">Audit log</a>' in audit.text
+
+
+def _parse_css_color_vars(block: str) -> dict[str, str]:
+    return dict(re.findall(r"(--color-[a-z-]+)\s*:\s*(#[0-9A-Fa-f]{6})\s*;", block))
+
+
+def _relative_luminance(hex_color: str) -> float:
+    channels = [int(hex_color[i : i + 2], 16) / 255.0 for i in (1, 3, 5)]
+    linear = [
+        c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+        for c in channels
+    ]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def _contrast_ratio(first_hex: str, second_hex: str) -> float:
+    l1 = _relative_luminance(first_hex)
+    l2 = _relative_luminance(second_hex)
+    lighter, darker = (l1, l2) if l1 >= l2 else (l2, l1)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+def test_admin_stylesheet_color_tokens_meet_wcag_contrast():
+    css = (Path(__file__).resolve().parents[1] / "svc" / "static" / "admin" / "admin.css").read_text(
+        encoding="utf-8"
+    )
+    light_match = re.search(r"(?m)^:root\s*\{([^}]*)\}", css)
+    dark_match = re.search(
+        r"@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root\s*\{([^}]*)\}\s*\}",
+        css,
+    )
+    assert light_match and dark_match
+    light_vars = _parse_css_color_vars(light_match.group(1))
+    dark_vars = {**light_vars, **_parse_css_color_vars(dark_match.group(1))}
+
+    checks = [
+        ("--color-text", "--color-canvas", 4.5),
+        ("--color-text", "--color-surface", 4.5),
+        ("--color-text-secondary", "--color-canvas", 4.5),
+        ("--color-text-secondary", "--color-surface", 4.5),
+        ("--color-link", "--color-canvas", 4.5),
+        ("--color-link", "--color-surface", 4.5),
+        ("--color-on-accent", "--color-accent", 4.5),
+        ("--color-danger", "--color-surface", 4.5),
+        ("--color-on-danger", "--color-danger", 4.5),
+        ("--color-chart", "--color-surface", 3.0),
+        ("--color-focus", "--color-canvas", 3.0),
+    ]
+    for mode, palette in (("light", light_vars), ("dark", dark_vars)):
+        for fg, bg, minimum in checks:
+            ratio = _contrast_ratio(palette[fg], palette[bg])
+            assert ratio >= minimum, (
+                f"{mode} {fg} ({palette[fg]}) on {bg} ({palette[bg]}) "
+                f"contrast {ratio:.2f} < {minimum}"
+            )
 
 
 def test_home_health_panel_matches_readyz_and_shows_healthy_values(admin_api, monkeypatch):

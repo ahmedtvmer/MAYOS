@@ -63,13 +63,14 @@ _ADMIN_ASSET_DIR = Path(__file__).resolve().parents[1] / "static" / "admin"
 _ADMIN_ASSET_TYPES = {
     "admin.css": "text/css",
     "Inter-Variable.ttf": "font/ttf",
-    "PlayfairDisplay-Variable.ttf": "font/ttf",
-    "mayos-logo-blue.png": "image/png",
-    "mayos-logo-white.png": "image/png",
+    "BaiJamjuree-SemiBold.ttf": "font/ttf",
+    "BaiJamjuree-Bold.ttf": "font/ttf",
+    "mark-red.svg": "image/svg+xml",
+    "mark-bright-red.svg": "image/svg+xml",
     "favicon.png": "image/png",
     "apple-touch-icon.png": "image/png",
     "OFL-Inter.txt": "text/plain",
-    "OFL-PlayfairDisplay.txt": "text/plain",
+    "OFL-BaiJamjuree.txt": "text/plain",
 }
 _ADMIN_ASSETS = {
     asset_name: (content_type, (_ADMIN_ASSET_DIR / asset_name).read_bytes())
@@ -1022,8 +1023,8 @@ def _brand_lockup() -> str:
     return (
         '<div class="brand-lockup" role="img" aria-label="MAYOS">'
         "<picture>"
-        f'<source media="(prefers-color-scheme: dark)" srcset="{_asset_url("mayos-logo-white.png")}">'
-        f'<img src="{_asset_url("mayos-logo-blue.png")}" alt="">'
+        f'<source media="(prefers-color-scheme: dark)" srcset="{_asset_url("mark-bright-red.svg")}">'
+        f'<img src="{_asset_url("mark-red.svg")}" alt="">'
         '</picture><span class="brand-wordmark" aria-hidden="true">MAYOS</span></div>'
     )
 
