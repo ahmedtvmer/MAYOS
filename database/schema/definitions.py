@@ -899,6 +899,12 @@ class SchemaMixin:
                 CREATE INDEX IF NOT EXISTS idx_account_daily_activity_day
                     ON account_daily_activity(utc_day);
 
+                -- Accounts excluded from Owner dashboard Activity page totals (#1137).
+                -- Removed with the account on deletion.
+                CREATE TABLE IF NOT EXISTS account_activity_exclusions (
+                    account_id TEXT PRIMARY KEY
+                );
+
                 -- Catalog-side episode state for the progression alerts (ADR 032,
                 -- ticket #33). ``subject`` is '' for the systemic deload signal and
                 -- the exercise id for performance regression, so a commit that does

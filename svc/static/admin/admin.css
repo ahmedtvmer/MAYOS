@@ -755,6 +755,79 @@ li {
   color: var(--color-link);
 }
 
+.activity-periods {
+  margin-bottom: var(--space-4);
+}
+
+.activity-periods .nav-link {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+.activity-periods .nav-link[aria-current="page"] {
+  border-color: var(--color-border-strong);
+  background: var(--color-note);
+  color: var(--color-text);
+  font-weight: 700;
+}
+
+.activity-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: var(--space-3);
+}
+
+.activity-bar {
+  fill: var(--color-accent);
+}
+
+.activity-bar-incomplete {
+  fill: var(--color-border-strong);
+}
+
+.activity-bar-zero {
+  fill: var(--color-border);
+}
+
+.activity-axis {
+  stroke: var(--color-border-strong);
+  stroke-width: 1;
+}
+
+.activity-axis-label {
+  fill: var(--color-text-secondary);
+  font-size: 11px;
+  font-family: var(--font-body);
+}
+
+.activity-caption {
+  margin: var(--space-3) 0 0;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}
+
+.activity-numbers {
+  margin-top: var(--space-3);
+}
+
+.activity-numbers summary {
+  cursor: pointer;
+  color: var(--color-link);
+  font-weight: 600;
+}
+
+.activity-table {
+  font-variant-numeric: tabular-nums;
+}
+
 @media (min-width: 48rem) {
   .monitoring-overview {
     grid-template-columns: repeat(4, minmax(0, 1fr));

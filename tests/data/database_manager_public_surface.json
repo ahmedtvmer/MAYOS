@@ -5,6 +5,10 @@
   },
   "class": "DatabaseManager",
   "methods": {
+    "account_activity_summary": {
+      "kind": "method",
+      "signature": "(self, account_id: 'str') -> 'dict[str, Any]'"
+    },
     "acknowledge_coach_alert_transition": {
       "kind": "method",
       "signature": "(self, alert_id: str, coach_account_id: str, now_iso: str) -> tuple[dict[str, typing.Any] | None, bool]"
@@ -329,6 +333,10 @@
       "kind": "method",
       "signature": "(self, account_id: str, now_iso: str) -> int"
     },
+    "is_account_activity_excluded": {
+      "kind": "method",
+      "signature": "(self, account_id: 'str') -> 'bool'"
+    },
     "is_account_deleted": {
       "kind": "method",
       "signature": "(self, account_id: str) -> bool"
@@ -632,6 +640,10 @@
     "search_similar_exercises": {
       "kind": "method",
       "signature": "(self, query_vector: list[float], limit: int = 5) -> list[dict[str, typing.Any]]"
+    },
+    "set_account_activity_excluded": {
+      "kind": "method",
+      "signature": "(self, account_id: 'str', excluded: 'bool') -> 'bool | None'"
     },
     "set_account_analytics_allowed": {
       "kind": "method",
