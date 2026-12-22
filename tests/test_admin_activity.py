@@ -218,6 +218,8 @@ def test_activity_report_numbers_hand_verified(admin_activity_api):
         "all_time": 5,
         "active_30_days": 3,
     }
+    # Peak day in the 30d window is 2026-12-10 with 3 visitors (p1, p2, p3).
+    assert report["chart"]["max_visitors"] == 3
 
     # Visit-day buckets (Players only: p1=4, p2=2, p3=1, p4=2)
     buckets = {b["label"]: (b["count"], b["share"]) for b in report["visit_days"]["buckets"]}
@@ -300,7 +302,8 @@ def test_activity_report_numbers_hand_verified(admin_activity_api):
     assert "2 of 3 (67%)" in page_30.text
     assert "Show the numbers" in page_30.text
     assert "since this record started" in page_30.text
-    assert "Highest: 2" in page_30.text
+    # 2026-12-10 has 3 visitors (p1, p2, p3).
+    assert "Highest: 3" in page_30.text
     assert 'preserveAspectRatio="none"' in page_30.text
     assert "<text" not in page_30.text
     assert "23 Nov" in page_30.text
