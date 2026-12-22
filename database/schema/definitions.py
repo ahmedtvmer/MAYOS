@@ -886,6 +886,19 @@ class SchemaMixin:
                 CREATE INDEX IF NOT EXISTS idx_coach_analytics_daily_markers_day
                     ON coach_analytics_daily_markers(utc_day);
 
+                -- Daily per-account activity counts (ADR 130, #1136). Counts only
+                -- (no message text, weights, meals or exercise names); retained for
+                -- 365 days and removed with the account.
+                CREATE TABLE IF NOT EXISTS account_daily_activity (
+                    account_id TEXT NOT NULL,
+                    utc_day TEXT NOT NULL,
+                    activity TEXT NOT NULL,
+                    count INTEGER NOT NULL,
+                    PRIMARY KEY (account_id, utc_day, activity)
+                );
+                CREATE INDEX IF NOT EXISTS idx_account_daily_activity_day
+                    ON account_daily_activity(utc_day);
+
                 -- Catalog-side episode state for the progression alerts (ADR 032,
                 -- ticket #33). ``subject`` is '' for the systemic deload signal and
                 -- the exercise id for performance regression, so a commit that does

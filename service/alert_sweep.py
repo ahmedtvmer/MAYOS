@@ -11,6 +11,7 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
+from service import account_activity
 from service import account_deletion as account_deletion_service
 from service import coach_analytics
 from service import nutrition_alerts
@@ -34,6 +35,7 @@ def run_sweep(db: Any, now: datetime | None = None) -> dict[str, int]:
     """
     now = now or datetime.now(UTC)
     coach_analytics.prune_daily_markers(db, now)
+    account_activity.prune_old_activity(db, now)
     counts = {
         "evaluated": 0,
         "skipped": 0,

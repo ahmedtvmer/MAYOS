@@ -1084,6 +1084,19 @@ immediately for local/offline use, keeping the current `/data/deletions.db`. See
 [§9](#9-backup-disaster-recovery--wal-checkpointing) for the full procedure and
 the deletion-replay guarantees.
 
+### 10.7a Backfill daily activity counts (#1136)
+
+Run `scripts/backfill_account_activity.py` inside the API container beside the
+live API to populate past UTC days in `account_daily_activity` from the daily
+catalog snapshots and live ledgers. It opens backups and ledgers read-only,
+skips today (UTC), never overwrites live counts, is safe to run more than once,
+and prints aggregate totals only:
+
+```bash
+sudo docker exec mayos-api-1 python scripts/backfill_account_activity.py --dry-run
+sudo docker exec mayos-api-1 python scripts/backfill_account_activity.py
+```
+
 ### 10.8 Exercise catalog pictures and GIFs served by `/media` (issues #161, #53, #165)
 
 The app's exercise cards and exercise-detail screen continue to use the same
