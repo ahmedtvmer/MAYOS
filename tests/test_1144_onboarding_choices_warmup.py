@@ -18,6 +18,11 @@ EXPECTED_CHOICES = [
     {"exercise_id": "skip_burpee", "exercise_name": "burpee"},
     {"exercise_id": "skip_push_up", "exercise_name": "push up"},
 ]
+# Real lifespan reopens the catalog after seeding and fills in display names.
+EXPECTED_LIFESPAN_CHOICES = [
+    {"exercise_id": "skip_burpee", "exercise_name": "Burpee"},
+    {"exercise_id": "skip_push_up", "exercise_name": "Push Up"},
+]
 
 
 @pytest.fixture
@@ -46,7 +51,7 @@ def test_startup_warms_onboarding_choices_before_first_request(warm_app, monkeyp
             db = warm_app.state.db
             await _wait_until(lambda: db._common_skipped_exercises_cache is not None)
             cached = db._common_skipped_exercises_cache
-            assert cached[1] == EXPECTED_CHOICES
+            assert cached[1] == EXPECTED_LIFESPAN_CHOICES
             assert readiness_snapshot()[0] == "ready"
 
             calls = 0
@@ -59,7 +64,7 @@ def test_startup_warms_onboarding_choices_before_first_request(warm_app, monkeyp
             monkeypatch.setattr(db, "find_exercises_by_name", fail_if_searched)
             view = await asyncio.to_thread(intake_service.build_view, db, "warm-player")
             assert calls == 0
-            assert view["common_skipped_exercises"] == EXPECTED_CHOICES
+            assert view["common_skipped_exercises"] == EXPECTED_LIFESPAN_CHOICES
             assert db._common_skipped_exercises_cache is cached
 
     asyncio.run(scenario())
@@ -114,7 +119,7 @@ def test_startup_stays_ready_and_early_view_shares_the_build(warm_app, monkeypat
                 assert readiness_snapshot()[0] == "ready"
                 release.set()
                 view = await asyncio.wait_for(request_task, timeout=5)
-                assert view["common_skipped_exercises"] == EXPECTED_CHOICES
+                assert view["common_skipped_exercises"] == EXPECTED_LIFESPAN_CHOICES
                 assert search_calls == len(intake_service.COMMON_SKIPPED_EXERCISE_NAMES)
             finally:
                 release.set()
