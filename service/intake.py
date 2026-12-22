@@ -26,6 +26,7 @@ from __future__ import annotations
 import logging
 import math
 import re
+import sqlite3
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -662,16 +663,47 @@ def ensure_intake(db: Any, ledger_id: str, ledger: Any | None = None) -> None:
             ledger.save_intake_answer(name, value, prefilled=True)
 
 
-def _common_skipped_exercises(db: Any) -> list[dict[str, str]]:
-    """The one-tap skip choices that exist in this Exercise library."""
-    finder = getattr(db, "find_exercises_by_name", None)
-    if not callable(finder):
-        return []
+_COMMON_SKIPPED_CACHE_BUILD_ATTEMPTS = 2
+
+
+def _catalog_exercise_revision(db: Any) -> tuple[str, int] | None:
+    """Current catalog exercise revision (generation, counter), or None if unavailable."""
+    catalog_lock = getattr(db, "_catalog_lock", None)
+    catalog_conn = getattr(db, "catalog_conn", None)
+    if (
+        catalog_lock is None
+        or catalog_conn is None
+        or not callable(getattr(catalog_conn, "execute", None))
+    ):
+        return None
+    try:
+        with catalog_lock:
+            row = catalog_conn.execute(
+                "SELECT generation, counter FROM program_revision WHERE id = 1"
+            ).fetchone()
+    except sqlite3.Error:
+        return None
+    if row is None:
+        return None
+    return (str(row[0]), int(row[1]))
+
+
+def _copy_common_skipped_exercises(
+    items: list[dict[str, str]],
+) -> list[dict[str, str]]:
+    return [dict(item) for item in items]
+
+
+def _search_common_skipped_exercises(
+    finder: Any,
+) -> tuple[list[dict[str, str]], bool]:
     found: list[dict[str, str]] = []
+    had_error = False
     for name in COMMON_SKIPPED_EXERCISE_NAMES:
         try:
             rows = finder(name, limit=1)
         except Exception:  # noqa: BLE001 - a missing library row hides one chip only
+            had_error = True
             rows = []
         if not rows:
             continue
@@ -680,7 +712,40 @@ def _common_skipped_exercises(db: Any) -> list[dict[str, str]]:
         label = str(row.get("display_name") or row.get("name") or "")
         if exercise_id and label and all(item["exercise_id"] != exercise_id for item in found):
             found.append({"exercise_id": exercise_id, "exercise_name": label})
-    return found
+    return found, had_error
+
+
+def _common_skipped_exercises(db: Any) -> list[dict[str, str]]:
+    """The one-tap skip choices that exist in this Exercise library."""
+    finder = getattr(db, "find_exercises_by_name", None)
+    if not callable(finder):
+        return []
+    cache_lock = getattr(db, "_common_skipped_exercises_lock", None)
+    if cache_lock is None:
+        items, _ = _search_common_skipped_exercises(finder)
+        return items
+    with cache_lock:
+        items: list[dict[str, str]] = []
+        for _ in range(_COMMON_SKIPPED_CACHE_BUILD_ATTEMPTS):
+            revision = _catalog_exercise_revision(db)
+            if revision is None:
+                break
+            cached = getattr(db, "_common_skipped_exercises_cache", None)
+            if cached is not None and cached[0] == revision:
+                return _copy_common_skipped_exercises(cached[1])
+            items, had_error = _search_common_skipped_exercises(finder)
+            if had_error:
+                return items
+            after_revision = _catalog_exercise_revision(db)
+            if after_revision is None:
+                return items
+            if after_revision == revision:
+                db._common_skipped_exercises_cache = (revision, items)
+                return _copy_common_skipped_exercises(items)
+        else:
+            return items
+    items, _ = _search_common_skipped_exercises(finder)
+    return items
 
 
 def _current_answers(answers: dict[str, Any]) -> dict[str, Any]:
