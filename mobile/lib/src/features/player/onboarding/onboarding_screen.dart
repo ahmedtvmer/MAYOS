@@ -863,7 +863,15 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
             _draft[field.name] = <Map<String, String>>[
               for (final SkippedExercise item in picked) item.toJson(),
             ]),
-        onSearch: () => pickSkippedExercise(context, SkippedExercise.listFrom(value)),
+        // Onboarding pushes the preview directly on the navigator instead of
+        // `/exercise/:id`, which would redirect back to `/onboarding` and lose
+        // unsaved picks (#1140).
+        onSearch: () => pickSkippedExercise(
+          context,
+          SkippedExercise.listFrom(value),
+          pushPreviewDirectly: true,
+          showPreviewHistory: false,
+        ),
       );
     }
     if (field.type == 'multi') {

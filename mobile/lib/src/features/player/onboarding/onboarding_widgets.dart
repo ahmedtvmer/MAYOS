@@ -643,12 +643,16 @@ class InjuryAreasSelector extends StatelessWidget {
 /// Opens the Exercise library search and returns the exercise picked to skip.
 Future<SkippedExercise?> pickSkippedExercise(
   BuildContext context,
-  List<SkippedExercise> already,
-) async {
+  List<SkippedExercise> already, {
+  bool pushPreviewDirectly = false,
+  bool showPreviewHistory = true,
+}) async {
   final (ExerciseCatalogEntry, bool)? picked = await ExercisePickerDialog.show(
     context,
     excludeExerciseIds:
         already.map((SkippedExercise item) => item.exerciseId).toSet(),
+    pushPreviewDirectly: pushPreviewDirectly,
+    showPreviewHistory: showPreviewHistory,
   );
   if (picked == null) return null;
   return SkippedExercise(
