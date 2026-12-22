@@ -300,6 +300,21 @@ def test_activity_report_numbers_hand_verified(admin_activity_api):
     assert "2 of 3 (67%)" in page_30.text
     assert "Show the numbers" in page_30.text
     assert "since this record started" in page_30.text
+    assert "Highest: 2" in page_30.text
+    assert 'preserveAspectRatio="none"' in page_30.text
+    assert "<text" not in page_30.text
+    assert "23 Nov" in page_30.text
+    assert "22 Dec" in page_30.text
+    assert "Days each" in page_30.text
+    assert "Times" in page_30.text
+    assert "Middle value per week." in page_30.text
+    assert "Everyone" in page_30.text
+    assert "Those who use it" in page_30.text
+    assert "Players using it" in page_30.text
+    assert "<td>Chat messages</td>" in page_30.text
+    assert "<td>Workouts</td>" in page_30.text
+    assert "<td>Meals</td>" in page_30.text
+    assert 'class="activity-active-accounts"' in page_30.text
 
     # Period=all includes days before 2026-11-23 and marks them incomplete
     page_all = client.get("/admin/activity?period=all")
