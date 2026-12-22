@@ -54,6 +54,7 @@ from svc.monitoring.alerts import CardAlerts, store_path
 from svc.monitoring.runtime import Monitoring, flush_loop
 from svc.monitoring.store import MetricsStore
 from svc.request_metrics import RequestMetrics, RequestMetricsMiddleware, summary_loop
+from svc.stall_recorder import StallRecorder, StallRecorderMiddleware
 from svc.rate_limit import limiter
 from svc.routers import (
     admin,
@@ -474,6 +475,10 @@ async def lifespan(app: FastAPI):
     activity_flush_task = asyncio.create_task(
         account_activity_flush_loop(app.state.account_activity, lambda: app.state.db)
     )
+    try:
+        await app.state.stall_recorder.start()
+    except Exception:
+        logger.exception("Stall recorder startup failed")
 
     logger.info(
         "Lifespan startup complete (model=%s catalog=%s storage=%s).",
@@ -483,6 +488,10 @@ async def lifespan(app: FastAPI):
     )
     yield
     _ready["draining"] = True
+    try:
+        await app.state.stall_recorder.stop()
+    except Exception:
+        logger.exception("Stall recorder shutdown failed")
     # Flush account activity first so a failed background loop cannot skip saving buffered counts.
     try:
         await _cancel_loop(activity_flush_task, "account activity flush")
@@ -514,6 +523,7 @@ def create_app(*, sentry_transport=None) -> FastAPI:
     app.state.limiter = limiter
     app.state.db = None
     app.state.request_metrics = RequestMetrics()
+    app.state.stall_recorder = StallRecorder()
     app.state.account_activity = AccountActivityBuffer()
     app.state.connection_failure_metrics = ConnectionFailureMetrics()
     app.state.monitoring = Monitoring(app)
@@ -662,6 +672,7 @@ def create_app(*, sentry_transport=None) -> FastAPI:
     app.add_middleware(ServerErrorCaptureMiddleware)
     app.add_middleware(AccountActivityMiddleware, buffer=app.state.account_activity)
     app.add_middleware(RequestMetricsMiddleware, metrics=app.state.request_metrics)
+    app.add_middleware(StallRecorderMiddleware, recorder=app.state.stall_recorder)
 
     @app.exception_handler(Exception)
     async def unhandled_handler(request: Request, exc: Exception):
