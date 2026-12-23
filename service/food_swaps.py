@@ -500,12 +500,12 @@ def _apply_swaps_to_payload(ledger, active, payload, variants, restrictions, swa
     """Apply one or more ``(slot, role, food_id)`` swaps onto a deep-copied payload.
 
     Shared by both ``preview_chat_swaps`` and ``apply_chat_swaps`` so the saved
-    plan cannot differ from the previewed plan.
+    plan cannot differ from the previewed plan. Refuses only when every day type
+    already has the target food in that part; leaves already-matching day types
+    unchanged (#1151 round 3 #3).
     """
     updated_payload = copy.deepcopy(payload)
     updated_payload["variants"] = copy.deepcopy(variants)
-    day_types = list(variants.keys())
-    first_day_type = day_types[0]
 
     for item in swaps:
         slot = item["slot"]
@@ -516,15 +516,30 @@ def _apply_swaps_to_payload(ledger, active, payload, variants, restrictions, swa
             raise ValueError("This food is restricted, hidden, or is not a reviewed Staple food.")
         if not swap_role_fits(replacement, role):
             raise ValueError(SWAP_PART_MESSAGES.get(role, "Choose a food for this part of the meal."))
-        meal = _target_meal(updated_payload["variants"][first_day_type], SwapTarget(active["id"], first_day_type, slot, role))
-        current = next(food for food in meal["foods"] if food["role"] == role)
-        if str(current["id"]) == food_id:
+
+        changing_day_types = []
+        for day_type, variant in updated_payload["variants"].items():
+            if variant["status"] != "ready":
+                raise ValueError("Meals must be available for training and rest days before swapping.")
+            meal = _target_meal(variant, SwapTarget(active["id"], day_type, slot, role))
+            current = next(food for food in meal["foods"] if food["role"] == role)
+            if str(current["id"]) != food_id:
+                changing_day_types.append(day_type)
+
+        if not changing_day_types:
             raise ValueError("Choose a different food for the Food swap.")
-        command = SwapCommand(
-            target=SwapTarget(active["id"], first_day_type, slot, role),
-            food_id=food_id,
-        )
-        _replace_variants(updated_payload, command, replacement)
+
+        for day_type in changing_day_types:
+            if day_type in updated_payload.get("generation_requests", {}):
+                updated_payload.setdefault("deferred_swaps", {}).setdefault(day_type, []).append(
+                    {"slot": slot, "role": role, "food": replacement}
+                )
+            updated = swap_day(
+                updated_payload["variants"][day_type],
+                [{"slot": slot, "role": role, "food": replacement}],
+            )
+            updated_payload["variants"][day_type] = updated
+            updated_payload.setdefault("swaps", {})[day_type] = _swaps(updated)
     return updated_payload
 
 
@@ -591,6 +606,8 @@ def preview_chat_swaps(ledger, store, swaps):
             after_meal = next(m for m in after_payload["variants"][day_type]["meals"] if m["slot"] == slot)
             old_food = next(f for f in before_meal["foods"] if f["role"] == role)
             new_food = next(f for f in after_meal["foods"] if f["role"] == role)
+            if str(old_food["id"]) == str(new_food["id"]):
+                continue
             involved_foods[str(old_food["id"])] = old_food
             involved_foods[str(new_food["id"])] = new_food
             meal_changes.append({
@@ -606,6 +623,8 @@ def preview_chat_swaps(ledger, store, swaps):
                 "new_arabic_name": new_food.get("arabic_name"),
                 "new_grams": new_food.get("grams"),
             })
+
+    changed_day_types = list(dict.fromkeys(change["day_type"] for change in meal_changes))
 
     prices = food_budget.resolved_prices(ledger, store, list(involved_foods.keys()))
     missing_prices = []
@@ -623,7 +642,7 @@ def preview_chat_swaps(ledger, store, swaps):
             })
 
     day_totals = {}
-    for day_type in variants:
+    for day_type in changed_day_types:
         before_tot = variants[day_type].get("totals") or {}
         after_tot = after_payload["variants"][day_type].get("totals") or {}
         day_totals[day_type] = {
@@ -655,7 +674,7 @@ def preview_chat_swaps(ledger, store, swaps):
     return {
         "state": "ready",
         "plan_id": active["id"],
-        "day_types": list(variants.keys()),
+        "day_types": changed_day_types,
         "meal_changes": meal_changes,
         "day_totals": day_totals,
         "before_weekly": before_cost.get("weekly"),

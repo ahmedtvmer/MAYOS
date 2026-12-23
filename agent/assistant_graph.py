@@ -1406,7 +1406,11 @@ def _clinical_candidate_metadata(
     routing_context: _SwapRoutingContext | None = None,
 ) -> dict[str, Any] | None:
     if is_franco_arabic(candidate) and (
-        (not franco_understanding_enabled() and not _is_franco_food_log_request(candidate))
+        (
+            not franco_understanding_enabled()
+            and not _is_franco_food_log_request(candidate)
+            and not food_swap_chat.is_franco_food_swap_request(candidate)
+        )
         or is_franco_clinical_franco_message(candidate)
         # Mixed English-Franco with a symptom word is always clinical (ADR 083).
         or has_deterministic_clinical_signal(candidate)

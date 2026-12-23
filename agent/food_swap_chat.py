@@ -496,7 +496,14 @@ def extract_swap_candidates(query: str) -> list[tuple[str, str, str | None]]:
             seen.add(item)
             candidates.append(item)
 
-    # 1. Arabic named swap: match our prefix (including plain alef and attached لي/ي)
+    # 1. Simple «بدل ما آكل X خليها Y» before the generic Arabic prefix so «بدل »
+    #    doesn't swallow «ما آكل» and split on the «ب» of «بياض» (#1).
+    match = _RE_ARABIC_INSTEAD_OF_EATING.fullmatch(norm_ar)
+    if match is not None:
+        _add(match.group("source"), match.group("target"))
+        return candidates
+
+    # 2. Arabic named swap: match our prefix (including plain alef and attached لي/ي)
     #    and consider every « ب…» / preposition split point (#1, #3).
     prefix_match = _RE_ARABIC_SWAP_PREFIX.match(norm_ar)
     if prefix_match is not None:
@@ -513,18 +520,12 @@ def extract_swap_candidates(query: str) -> list[tuple[str, str, str | None]]:
             _add(m.group("source"), m.group("target"))
             return candidates
 
-    # 2. Arabic remove-and-put (reuses RE_ARABIC_REMOVE_AND_PUT).
+    # 3. Arabic remove-and-put (reuses RE_ARABIC_REMOVE_AND_PUT).
     if re_ar_remove_put.search(norm_ar):
         match = _RE_ARABIC_REMOVE_PUT_PARTS.fullmatch(norm_ar)
         if match is not None:
             _add(match.group("source"), match.group("target"))
             return candidates
-
-    # 3. Simple «بدل ما آكل X خليها Y».
-    match = _RE_ARABIC_INSTEAD_OF_EATING.fullmatch(norm_ar)
-    if match is not None:
-        _add(match.group("source"), match.group("target"))
-        return candidates
 
     # 4. Franco named swap (reuses RE_FRANCO_NAMED_SWAP) and Franco remove-and-put.
     for pattern in (re_franco_named, _RE_FRANCO_REMOVE_PUT):
