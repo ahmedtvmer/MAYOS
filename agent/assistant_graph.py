@@ -9177,9 +9177,8 @@ _NUTRITION_BUDGET_TEXT = {
         "دوس على أي أكلة في صفحة التغذية وحط سعرها.",
     ),
     "unchanged": (
-        "With the prices I have, your plan is already the cheapest I can build "
-        "while keeping your calories and macros.",
-        "بالأسعار اللي عندي، خطتك أرخص حاجة أقدر أعملها مع الحفاظ على سعراتك وماكروزك.",
+        "With the prices I have, I couldn't find a cheaper swap that keeps your calories and macros.",
+        "بالأسعار اللي عندي، ملقتش بديل أرخص يحافظ على سعراتك وماكروزك.",
     ),
     "stale": (
         "Your Nutrition plan changed after I showed that cheaper plan, so nothing changed. "
@@ -9224,7 +9223,7 @@ def _nutrition_budget_state_text(
     text = _NUTRITION_BUDGET_TEXT.get(
         state_name, _NUTRITION_BUDGET_TEXT["unchanged"]
     )[_language_index(language)]
-    # "Already the cheapest" always says what the plan costs, so a follow-up
+    # An unchanged budget reply always says what the plan costs, so a follow-up
     # "how much a week?" never meets a different answer (Thomas, 2026-12-07).
     if state_name == "unchanged" and result and result.get("weekly") is not None:
         arabic = language == "ar"

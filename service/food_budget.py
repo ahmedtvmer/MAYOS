@@ -17,7 +17,7 @@ from typing import Any
 
 from core.food_search import normalize_food_query
 from core.food_swap import replacement_portion, swap_day
-from core.meal_generator import ROLES, TARGET_KEYS, role_matches
+from core.meal_generator import ROLES, TARGET_KEYS, meal_totals, role_matches
 from core.meal_limits import (
     MAX_ORGAN_MEAT_MEALS_PER_DAY,
     counted_organ_meat,
@@ -38,6 +38,8 @@ from service.meals import _save_player_meals
 
 #: A swap must save at least this much per week to be worth a change (#978).
 MIN_SWAP_SAVING_EGP = 5.0
+#: Maximum passes over unswapped meal parts while looking for cheaper swaps (#1150).
+MAX_SWAP_PASSES = 4
 DAY_TYPES = ("training_day", "rest_day")
 
 
@@ -309,89 +311,190 @@ def _day_targets(variant: dict[str, Any]) -> dict[str, float]:
     }
 
 
+def _day_fit_gap(day: dict[str, Any], targets: dict[str, float]) -> float:
+    keys = list(TARGET_KEYS)
+    return fit_error(
+        [day.get("totals", {}).get(key, 0.0) for key in keys],
+        [targets[key] for key in keys],
+    )[0]
+
+
 def _cheaper_swaps_for_variant(
     ledger: Any, store: Any, variant: dict[str, Any], prices: dict[str, dict[str, Any]],
     staples: list[dict[str, Any]], restrictions: dict[str, Any], liver_ok: bool = True,
 ) -> list[dict[str, Any]]:
-    """Greedy per-part re-picks: same part, allowed, priced, and cheaper.
+    """Multi-pass greedy re-picks: same part, allowed, priced, cheaper, and within fit (#1150).
 
-    Macro preservation comes from ``replacement_portion`` (calories and
-    protein); the day-level tolerance check runs after all swaps are chosen.
+    Tries candidates from the largest saving down against the current day so a
+    cheaper food that breaks macro fit never blocks a fitting alternative or
+    throws away later swaps. Re-passes unswapped parts while a pass accepts
+    something, because accepted swaps change the remaining macro room.
     Organ meats keep their limits (core/meal_limits.py): at most one meal a
     day, and liver only on a menu that repeats at most two days a week.
     """
-    swaps: list[dict[str, Any]] = []
-    organ_meals = {
-        meal["slot"] for meal in variant.get("meals", []) if counted_organ_meat(meal.get("foods", []))
-    }
-    for meal in variant.get("meals", []):
-        for role in ROLES:
-            current = next((food for food in meal["foods"] if food["role"] == role), None)
-            if current is None:
-                continue
-            current_price = prices.get(current["id"])
-            current_cost = (
-                food_cost(current.get("grams"), current_price, current.get("portion_grams"))
-                if current_price else None
-            )
-            if current_cost is None:
-                continue  # an unpriced food's saving can't be proven
-            best = None
-            for candidate in staples:
-                if candidate["id"] == current["id"] or not role_matches(candidate, meal["slot"], role):
-                    continue
-                if not swap_allowed(candidate, restrictions):
-                    continue
-                if is_liver(candidate) and not liver_ok:
-                    continue
-                if is_organ_meat(candidate) and len(organ_meals - {meal["slot"]}) >= MAX_ORGAN_MEAT_MEALS_PER_DAY:
-                    continue
-                price = prices.get(candidate["id"])
-                if price is None:
-                    continue
-                try:
-                    portion = replacement_portion(meal, role, candidate)
-                except ValueError:
-                    continue
-                cost = food_cost(portion.get("grams"), price, candidate.get("portion_grams"))
-                if cost is None or cost >= current_cost - MIN_SWAP_SAVING_EGP / 2:
-                    continue
-                if best is None or cost < best[0]:
-                    best = (cost, candidate)
-            if best is not None:
-                swaps.append({
-                    "slot": meal["slot"], "role": role, "food": best[1],
-                    "replaces": {"id": current["id"], "name": current.get("name")},
-                })
-                others = [food for food in meal["foods"] if food is not current]
-                if is_organ_meat(best[1]) or counted_organ_meat(others):
-                    organ_meals.add(meal["slot"])
-                else:
-                    organ_meals.discard(meal["slot"])
-    return swaps
+    if variant.get("status") != "ready" or not variant.get("meals"):
+        return []
 
-
-def _tolerated(variant: dict[str, Any], swaps: list[dict[str, Any]]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Applies the swaps, dropping from the end until the day's macro fit is
-    no worse than the plan's own fit (#978): a cheaper food may not degrade
-    what the plan already achieves, and an off-target plan stays as close as
-    it was."""
     targets = _day_targets(variant)
     keys = list(TARGET_KEYS)
+    target_values = [targets[key] for key in keys]
+    baseline = _day_fit_gap(variant, targets)
+    min_saving = MIN_SWAP_SAVING_EGP / 2
 
-    def gap_of(day: dict[str, Any]) -> float:
-        return fit_error(
-            [day.get("totals", {}).get(key, 0.0) for key in keys],
-            [targets[key] for key in keys],
-        )[0]
+    # Filter staples by restrictions, liver rule, and price once up front before any portion work.
+    eligible_staples = [
+        candidate for candidate in staples
+        if swap_allowed(candidate, restrictions)
+        and not (is_liver(candidate) and not liver_ok)
+        and prices.get(candidate["id"]) is not None
+        and (
+            prices[candidate["id"]]["unit"] == "kg"
+            or food_cost(100.0, prices[candidate["id"]], candidate.get("portion_grams")) is not None
+        )
+    ]
+    if not eligible_staples:
+        return []
 
-    baseline = gap_of(variant)
-    kept = list(swaps)
-    while True:
-        updated = swap_day(variant, kept) if kept else variant
-        if gap_of(updated) <= baseline + 1e-9 or not kept:
-            return updated, kept
-        kept = kept[:-1]
+    candidates_by_part: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for meal in variant["meals"]:
+        slot = meal["slot"]
+        for role in ROLES:
+            candidates_by_part[(slot, role)] = [
+                candidate for candidate in eligible_staples
+                if role_matches(candidate, slot, role)
+            ]
+
+    # Track plan- and budget-chosen organ meats by (slot, role); swap_day marks
+    # replacement foods with swapped=True, so counted_organ_meat alone would not
+    # see organ meats swapped in during earlier steps or passes.
+    counted_organ_parts: set[tuple[str, str]] = {
+        (meal["slot"], food["role"])
+        for meal in variant["meals"]
+        for food in meal.get("foods", [])
+        if counted_organ_meat([food])
+    }
+
+    current_day = variant
+    accepted_swaps: list[dict[str, Any]] = []
+    swapped_parts: set[tuple[str, str]] = set()
+    # Per-call cache of (portion, cost, new_meal_totals) per slot, cleared whenever
+    # a swap changes that slot's foods so portion work is not repeated needlessly.
+    slot_cache: dict[str, dict[tuple[str, str], tuple[dict[str, Any], float, dict[str, float]] | None]] = {
+        meal["slot"]: {} for meal in variant["meals"]
+    }
+
+    for _pass in range(MAX_SWAP_PASSES):
+        ranked: list[tuple[float, str, str, str, dict[str, Any], dict[str, Any], float, dict[str, float]]] = []
+
+        for meal in current_day["meals"]:
+            slot = meal["slot"]
+            cache = slot_cache[slot]
+            for role in ROLES:
+                if (slot, role) in swapped_parts:
+                    continue
+                current = next((food for food in meal["foods"] if food["role"] == role), None)
+                if current is None:
+                    continue
+                current_price = prices.get(current["id"])
+                current_cost = (
+                    food_cost(current.get("grams"), current_price, current.get("portion_grams"))
+                    if current_price else None
+                )
+                if current_cost is None:
+                    continue  # an unpriced food's saving can't be proven
+
+                for candidate in candidates_by_part[(slot, role)]:
+                    if candidate["id"] == current["id"]:
+                        continue
+                    candidate_id = str(candidate["id"])
+                    cache_key = (role, candidate_id)
+                    if cache_key not in cache:
+                        try:
+                            portion = replacement_portion(meal, role, candidate)
+                        except ValueError:
+                            cache[cache_key] = None
+                        else:
+                            price = prices[candidate["id"]]
+                            cost = food_cost(portion.get("grams"), price, candidate.get("portion_grams"))
+                            if cost is None:
+                                cache[cache_key] = None
+                            else:
+                                foods = [portion if food["role"] == role else food for food in meal["foods"]]
+                                cache[cache_key] = (portion, cost, meal_totals(foods))
+                    cached = cache[cache_key]
+                    if cached is None:
+                        continue
+                    _portion, cost, new_meal_totals = cached
+                    saving = round(current_cost - cost, 2)
+                    if saving <= min_saving:
+                        continue
+                    ranked.append((
+                        -saving, slot, role, candidate_id,
+                        candidate, current, current_cost, new_meal_totals,
+                    ))
+
+        if not ranked:
+            break
+
+        ranked.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
+        dirty_slots: set[str] = set()
+        accepted_in_pass = False
+
+        for _neg_saving, slot, role, _candidate_id, candidate, current, current_cost, new_meal_totals in ranked:
+            if (slot, role) in swapped_parts:
+                continue
+            organ_meals = {organ_slot for organ_slot, _organ_role in counted_organ_parts}
+            if is_organ_meat(candidate) and len(organ_meals - {slot}) >= MAX_ORGAN_MEAT_MEALS_PER_DAY:
+                continue
+
+            swap = {
+                "slot": slot, "role": role, "food": candidate,
+                "replaces": {"id": current["id"], "name": current.get("name")},
+            }
+
+            if slot not in dirty_slots:
+                trial_totals = [
+                    sum(
+                        new_meal_totals[key] if meal["slot"] == slot else meal["totals"][key]
+                        for meal in current_day["meals"]
+                    )
+                    for key in keys
+                ]
+                if fit_error(trial_totals, target_values)[0] > baseline + 1e-9:
+                    continue
+
+            try:
+                updated = swap_day(current_day, [swap])
+            except ValueError:
+                continue
+
+            updated_meal = next(meal for meal in updated["meals"] if meal["slot"] == slot)
+            swapped_food = next(food for food in updated_meal["foods"] if food["role"] == role)
+            real_cost = food_cost(
+                swapped_food.get("grams"),
+                prices[candidate["id"]],
+                candidate.get("portion_grams"),
+            )
+            if real_cost is None or round(current_cost - real_cost, 2) <= min_saving:
+                continue
+            if _day_fit_gap(updated, targets) > baseline + 1e-9:
+                continue
+
+            current_day = updated
+            accepted_swaps.append(swap)
+            swapped_parts.add((slot, role))
+            dirty_slots.add(slot)
+            slot_cache[slot].clear()
+            if is_organ_meat(candidate):
+                counted_organ_parts.add((slot, role))
+            else:
+                counted_organ_parts.discard((slot, role))
+            accepted_in_pass = True
+
+        if not accepted_in_pass:
+            break
+
+    return accepted_swaps
 
 
 def budget_preview(ledger: Any, store: Any, weekly_budget: float | None = None) -> dict[str, Any]:
@@ -424,12 +527,12 @@ def budget_preview(ledger: Any, store: Any, weekly_budget: float | None = None) 
         if variant.get("status") != "ready":
             continue
         days = cost["training_days"] if day_type == "training_day" else cost["rest_days"]
-        swaps = _cheaper_swaps_for_variant(
+        kept = _cheaper_swaps_for_variant(
             ledger, store, variant, prices, staples, restrictions, liver_ok=liver_allowed(days),
         )
-        updated, kept = _tolerated(variant, swaps)
         if not kept:
             continue
+        updated = swap_day(variant, kept)
         for replacement in kept:
             payload.setdefault("deferred_swaps", {}).setdefault(day_type, []).append(replacement)
             if day_type in payload.get("variants", {}):
