@@ -50,6 +50,7 @@ from svc.account_activity import AccountActivityMiddleware
 from svc.connection_failures import ConnectionFailureMetrics, registered_route_templates
 from svc.dependencies import AccountDeletedError
 from svc.error_tracking import ServerErrorCaptureMiddleware, initialize_sentry
+from svc.gc_tuning import freeze_long_lived_objects, is_gc_freeze_enabled
 from svc.monitoring.alerts import CardAlerts, store_path
 from svc.monitoring.runtime import Monitoring, flush_loop
 from svc.monitoring.store import MetricsStore
@@ -93,6 +94,7 @@ from svc.schemas import HealthOut
 
 logger = logging.getLogger(__name__)
 REQUEST_FAILURE_DETAIL = "Request failed. Please try again."
+_GC_WARMUP_FREEZE_TIMEOUT_SECONDS = 120.0
 _APP_VERSION_POLICY_EXEMPT_PATHS = frozenset(
     {
         "/healthz",
@@ -248,13 +250,21 @@ def _register_model_metering() -> None:
     model_metering.set_recorder(record_model_usage)
 
 
-async def _periodic_loop(db: object, interval_seconds: float, step: object, job: str) -> None:
+async def _periodic_loop(
+    db: object,
+    interval_seconds: float,
+    step: object,
+    job: str,
+    *,
+    first_run_done: asyncio.Event | None = None,
+) -> None:
     """Runs ``step(db)`` once at startup, then every interval, until cancelled.
 
     One generic loop backs both the alert sweep and the daily backup. Either job
     is idempotent on its own schedule, so a restart-biased cadence only repeats a
     step that is already a no-op. A failure is logged and never stops the loop.
     """
+    first_done_event = first_run_done
     while True:
         try:
             await asyncio.to_thread(step, db)
@@ -265,7 +275,31 @@ async def _periodic_loop(db: object, interval_seconds: float, step: object, job:
             logger.exception("%s iteration failed; the loop continues", job)
         else:
             record_run(job, interval_seconds, True, None)
+        if first_done_event is not None:
+            first_done_event.set()
+            first_done_event = None
         await asyncio.sleep(interval_seconds)
+
+
+async def _freeze_after_warmup(
+    events: tuple[asyncio.Event, ...],
+    *,
+    timeout_seconds: float = _GC_WARMUP_FREEZE_TIMEOUT_SECONDS,
+) -> None:
+    """Wait for warmup loops' first iterations, then freeze on the event loop."""
+
+    async def _wait_all() -> None:
+        for event in events:
+            await event.wait()
+
+    try:
+        await asyncio.wait_for(_wait_all(), timeout=timeout_seconds)
+    except asyncio.TimeoutError:
+        logger.warning(
+            "GC warmup freeze timed out after %.1fs waiting for warmup loops; freezing anyway.",
+            timeout_seconds,
+        )
+    freeze_long_lived_objects(collect=False, stage="warmup")
 
 
 def record_food_staples_readiness(db: object) -> None:
@@ -328,6 +362,8 @@ async def lifespan(app: FastAPI):
     backup_task: asyncio.Task[None] | None = None
     food_search_task: asyncio.Task[None] | None = None
     onboarding_choices_task: asyncio.Task[None] | None = None
+    gc_warmup_freeze_task: asyncio.Task[None] | None = None
+    warmup_freeze_events: tuple[asyncio.Event, ...] | None = None
     feedback_task: asyncio.Task[None] | None = None
     metrics_task: asyncio.Task[None] | None = None
     metrics_flush_task: asyncio.Task[None] | None = None
@@ -420,14 +456,27 @@ async def lifespan(app: FastAPI):
         from database.food_library.lookup import warm_food_search
         from service.intake import warm_common_skipped_exercises
 
+        food_search_first_run = asyncio.Event()
+        onboarding_choices_first_run = asyncio.Event()
+        warmup_freeze_events = (food_search_first_run, onboarding_choices_first_run)
         # The first iteration warms immediately off the event loop; later ones
         # pick up reseeds by other processes without waiting for a search.
         food_search_task = asyncio.create_task(
-            _periodic_loop(app.state.db, 60.0, warm_food_search, "Food search")
+            _periodic_loop(
+                app.state.db,
+                60.0,
+                warm_food_search,
+                "Food search",
+                first_run_done=food_search_first_run,
+            )
         )
         onboarding_choices_task = asyncio.create_task(
             _periodic_loop(
-                app.state.db, 60.0, warm_common_skipped_exercises, "Onboarding choices"
+                app.state.db,
+                60.0,
+                warm_common_skipped_exercises,
+                "Onboarding choices",
+                first_run_done=onboarding_choices_first_run,
             )
         )
 
@@ -487,6 +536,11 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.exception("Stall recorder startup failed")
 
+    if warmup_freeze_events is not None and is_gc_freeze_enabled():
+        gc_warmup_freeze_task = asyncio.create_task(
+            _freeze_after_warmup(warmup_freeze_events)
+        )
+    freeze_long_lived_objects(collect=True, stage="startup")
     logger.info(
         "Lifespan startup complete (model=%s catalog=%s storage=%s).",
         _ready["model"],
@@ -513,6 +567,7 @@ async def lifespan(app: FastAPI):
     await _cancel_loop(push_task, PUSH_SWEEP_JOB)
     await _cancel_loop(backup_task, DAILY_BACKUP_JOB)
     await _cancel_loop(feedback_task, FEEDBACK_MAINTENANCE_JOB)
+    await _cancel_loop(gc_warmup_freeze_task, "GC warmup freeze")
     await _cancel_loop(food_search_task, "Food search")
     await _cancel_loop(onboarding_choices_task, "Onboarding choices")
     await _cancel_loop(metrics_task, "request metrics summary")

@@ -131,6 +131,7 @@ export JWT_SECRET="$(python -c 'import secrets; print(secrets.token_hex(32))')"
 | `ANDROID_APP_SHA256_CERT_FINGERPRINTS` | unset (⇒ 404) | App Link signing-cert SHA-256 fingerprints (case/colons optional; normalised) |
 | `MAYOS_CLIENT_IP_HEADER` | unset | Single trusted caller-IP header; set to `cf-connecting-ip` behind Cloudflare Tunnel |
 | `MAYOS_STALL_RECORDER` | on (`true`) | In-process stall and slow-request stack recorder (#1134); set to `0`, `false`, `off`, or `no` to disable completely (also stays off when `SKIP_LLM_LOAD=true`) |
+| `MAYOS_GC_FREEZE` | on (`true`) | Freezes long-lived objects (`gc.freeze()`) after startup and warmup loops to avoid long full GC pauses (#1134); set to `0`, `false`, `off`, or `no` to disable (also off when `SKIP_LLM_LOAD=true`) |
 | `MIN_ANDROID_BUILD` | `0` | Manual override of the minimum Android `versionCode`; `0` or unset uses `ANDROID_RELEASED_BUILDS` |
 | `ANDROID_RELEASED_BUILDS` | empty | Comma list of Android builds live on Play for everyone, e.g. `3,4,5,7,8,9,11,12,13`; drives the update banner and the forced update (#1020) |
 | `ANDROID_STORE_URL` | `https://play.google.com/store/apps/details?id=com.mayos.mayos_mobile` | Play Store link returned by `/app/version-policy` and HTTP 426 responses |
@@ -744,6 +745,13 @@ To turn the recorder off completely (no watcher thread, no heartbeat task, and
 pass-through middleware), set `MAYOS_STALL_RECORDER=false` (or `0`, `off`,
 `no`) in `/opt/mayos/.env` and restart the API. It also stays off automatically
 when `SKIP_LLM_LOAD=true`.
+
+By default the API also calls `gc.freeze()` after lifespan startup (following
+one full collection) and again once the food-search and onboarding-choices
+warmup loops finish their first run, keeping long-lived process objects out of
+later full garbage collections. Set `MAYOS_GC_FREEZE=false` (or `0`, `off`,
+`no`) in `/opt/mayos/.env` and restart the API to disable GC freezing (it also
+stays off when `SKIP_LLM_LOAD=true`).
 
 ### Password & Account Recovery Operations
 
