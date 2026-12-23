@@ -715,7 +715,17 @@ process CPU time, Linux host CPU steal/iowait share (when `/proc/stat` is
 readable), in-flight request count and up to 10 `METHOD /route/template` ages,
 and privacy-safe thread stacks (thread name plus shortened file, line, and
 function name only — no source lines, local variables, raw paths, query
-strings, headers, account ids, SQL, or tokens). Rate limits cap loop stalls
+strings, headers, account ids, SQL, or tokens). On Linux, `cpu_by_thread=[...]`
+lists up to five threads that used at least 0.05 s of CPU since the last
+healthy baseline (highest first, with unknown threads shown as `native` and
+each matching stack annotated with `cpu=...s`), and `gc=... gc_runs=...
+gc_longest=.../genN` appears when Python garbage collection spent at least
+0.05 s over that window. If threads that exited before sampling account for at
+least 0.20 s of process CPU, `cpu_ended_threads=...s` reports that remainder
+right after `cpu_by_thread`. Read them together: one thread with nearly all of the
+pause means its stack names the cause, `gc` close to the pause means garbage
+collection, and both small alongside high `host_iowait` points to the disk.
+Rate limits cap loop stalls
 and process pauses at 1/min (20/hour) and slow requests at 1/route/10 min
 (20/hour).
 
