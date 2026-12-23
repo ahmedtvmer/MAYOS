@@ -13,12 +13,11 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
 from agent.assistant_graph import _is_program_change_request, stream_assistant_turn
-from core.meal_limits import ORGAN_MEAT_IDS
 from database.food_library.builder import NUTRIENTS
 from database.food_library.seeding import FoodLibraryPaths, seed_food_library
 from database.ledger.nutrition import NutritionPlanVersion
 from database.ledger.nutrition_meals import resolve_variant
-from service import food_budget, food_swaps, nutrition
+from service import food_swaps, nutrition
 from service.food_budget import weekly_food_cost
 from tests.test_808_routing_swaps import (  # noqa: F401 - fixtures used by name
     COACHING_REPLY,
@@ -53,6 +52,28 @@ def _follow(store, monkeypatch, history, message, *, display_language="en"):
     state["messages"] = [*history, HumanMessage(content=message)]
     reply = "".join(stream_assistant_turn(state, ledger=store.ledger, store=store))
     return state, reply
+
+
+def _ensure_rice_in_all_meals(store):
+    """Put rice in every meal's carb slot through the swap code so multi-meal
+    and named-meal tests have a deterministic precondition (#10)."""
+    ledger = store.ledger
+    pf = food_swaps.plan_foods(ledger)
+    assert pf["state"] == "ready"
+    first_variant = next(iter(pf["variants"].values()))
+    swaps = [
+        {"slot": meal["slot"], "role": "carb", "food_id": "rice"}
+        for meal in first_variant["meals"]
+        if any(f["role"] == "carb" and f["id"] != "rice" for f in meal["foods"])
+    ]
+    if swaps:
+        res = food_swaps.apply_chat_swaps(ledger, store, pf["plan_id"], swaps)
+        assert res["state"] == "applied"
+    pf_after = food_swaps.plan_foods(ledger)
+    rice = next(f for f in pf_after["foods"] if f["id"] == "rice")
+    slots = {occ["slot"] for occ in rice["occurrences"]}
+    assert len(slots) >= 2
+    return slots
 
 
 def _plans(ledger):
@@ -310,7 +331,10 @@ def test_english_food_swap_wordings_route_to_food_swap(swap_store, monkeypatch, 
     ids=["en-exercise", "ar-exercise", "franco-exercise"],
 )
 def test_exercise_swaps_stay_exercise_swaps_with_active_meal_plan(swap_store, monkeypatch, message):
-    _seed_program(swap_store, {"Upper": ["Incline Dumbbell Press", "Chest Fly"]})
+    _seed_program(
+        swap_store,
+        {"Upper": ["Incline Dumbbell Press", "Chest Fly", "Shoulder Press (Dumbbell)"]},
+    )
     state, _reply = _ask(swap_store, monkeypatch, message)
     assert state["intent"] != "food_swap"
     assert state["intent"] in {"exercise_substitution", "telemetry_intercept"}
@@ -363,6 +387,7 @@ def test_one_meal_preview_and_yes_saves_exact_preview(swap_store, monkeypatch):
 
 def test_several_meals_asks_which_meal_and_all_of_them_saves_in_one_transaction(swap_store, monkeypatch):
     store, ledger = swap_store, swap_store.ledger
+    _ensure_rice_in_all_meals(store)
     before_plans = _plans(ledger)
 
     # Rice is in all meals (breakfast, lunch, dinner).
@@ -488,20 +513,24 @@ def test_disallowed_targets_explain_why_and_offer_cheapest_alternatives(swap_sto
     actions = state_part.get("reply_actions") or []
     assert 1 <= len(actions) <= 3
     # MAYOS suggestions respect meal role (no main_protein chicken_breast for breakfast)
-    # and never suggest organ meats over the weekly limit: cheapest allowed is Canned tuna.
+    # and never suggest organ meats over the weekly limit: cheapest allowed before peanut allergy
+    # is Peanut powder (100 EGP/kg), followed by Canned tuna (150 EGP/kg).
     suggested_labels = [a["label_en"] for a in actions]
-    assert actions[0]["label_en"] == "Canned tuna"
+    assert actions[0]["label_en"] == "Peanut powder"
+    assert "Canned tuna" in suggested_labels
     assert "Chicken gizzards" not in suggested_labels
     assert "Chicken breast" not in suggested_labels
 
-    # 2. Restricted (peanut allergy).
+    # 2. Restricted (peanut allergy): now Peanut powder is excluded and Canned tuna is first.
     setup = ledger.get_meal_setup()
     setup["restrictions"]["allergies"] = ["peanuts"]
     ledger.save_meal_setup(setup)
     state_rest, reply_rest = _ask(store, monkeypatch, "swap eggs for peanuts")
     assert state_rest["intent"] == "food_swap"
     assert "restriction" in reply_rest.lower()
-    assert 1 <= len(state_rest.get("reply_actions") or []) <= 3
+    rest_actions = state_rest.get("reply_actions") or []
+    assert 1 <= len(rest_actions) <= 3
+    assert rest_actions[0]["label_en"] == "Canned tuna"
 
     # 3. Unreviewed / incomplete data returns 'unavailable', never 'restricted' (#7).
     state_unavail, reply_unavail = _ask(store, monkeypatch, "swap eggs for mystery whey")
@@ -599,7 +628,7 @@ def test_organ_meat_weekly_warning_and_one_meal_note(swap_store, monkeypatch):
     note_ar = _organ_meat_warning_text(
         {"organ_meat_over_days": True, "organ_meat_days_per_week": 7, "organ_meat_is_liver": True}, "ar"
     )
-    assert note_ar is not None and "نصيحة MAYOS" in note_ar and "الحمل" in note_ar
+    assert note_ar is not None and "نصيحة MAYOS" in note_ar and "يومين في الأسبوع" in note_ar and "الحمل" in note_ar
 
 
 def test_arabic_food_guard_never_routes_to_change_help(swap_store, monkeypatch):
@@ -754,7 +783,19 @@ def test_budget_third_turn_without_options_does_not_mention_buttons(program_stor
     )
     assert not s3.get("reply_actions")
     assert "tap" not in r3.lower() and "button" not in r3.lower()
+    assert "still can't find a cheaper swap that fits" in r3.lower()
     assert r3 != r1 and r3 != r2
+
+    # Fourth turn in a row with no options also differs from Turn 3 and Turn 1 (#5).
+    s4, r4 = _follow(
+        store, monkeypatch,
+        [HumanMessage(content="make it cheaper"), AIMessage(content=r1),
+         HumanMessage(content="make it cheaper"), AIMessage(content=r2),
+         HumanMessage(content="make it cheaper"), AIMessage(content=r3)],
+        "make it cheaper",
+    )
+    assert not s4.get("reply_actions")
+    assert r4 != r1 and r4 != r2 and r4 != r3
 
 
 def test_budget_followup_with_nothing_cheaper_points_to_unpriced_foods(program_store, tmp_path, monkeypatch):
@@ -860,7 +901,9 @@ def test_arabic_split_points_handle_ba_in_source_and_target(swap_store, monkeypa
 def test_meal_in_sentence_skips_which_meal_question(
     swap_store, monkeypatch, message, display_language, expected_slot
 ):
-    # #2: Rice is in multiple meals, but naming the meal goes straight to the offer.
+    # #2 / #10: Ensure rice is in at least two meals including the named one.
+    slots = _ensure_rice_in_all_meals(swap_store)
+    assert expected_slot in slots
     state, offer = _ask(swap_store, monkeypatch, message, display_language=display_language)
     assert state["intent"] == "food_swap"
     assert swap_store.ledger.get_pending_food_swap_question() is None
@@ -936,8 +979,6 @@ def test_ambiguous_plan_source_asks_which_plan_food_then_continues(program_store
         ("خلي الأكل أرخص من غير ما تقلل البروتين", "food_swap"),
         ("عايز وجبة من غير فراخ", "food_swap"),
         ("هي الدهون بتتغير ازاي", "food_swap"),
-        ("غيرلي الدايت كله", "food_swap"),
-        ("غير خطة الأكل", "food_swap"),
         ("بدل يوم الصدر بيوم الضهر", "food_swap"),
         ("غير صدر بضهر", "food_swap"),
         ("swap leg day for back day", "food_swap"),
@@ -947,7 +988,6 @@ def test_ambiguous_plan_source_asks_which_plan_food_then_continues(program_store
     ],
     ids=[
         "ar-budget-without", "ar-meal-without", "ar-fat-question",
-        "ar-rebuild-diet", "ar-rebuild-plan",
         "ar-chest-back-day", "ar-chest-back", "en-leg-back-day",
         "en-back-legs", "en-goal-fat-loss", "en-breakfast-time",
     ],
@@ -958,16 +998,22 @@ def test_non_food_swap_requests_stay_off_food_swap_route(swap_store, monkeypatch
     assert state["intent"] != expected_not_intent
 
 
-def test_whole_diet_and_budget_without_take_master_routes(swap_store, monkeypatch):
-    # #4a: budget and nutrition_rebuild keep their master routes.
+def test_whole_diet_and_budget_without_take_expected_routes(swap_store, monkeypatch):
+    # #4a: budget with «من غير» keeps nutrition_budget.
     state_budget, _ = _ask(swap_store, monkeypatch, "خلي الأكل أرخص من غير ما تقلل البروتين", display_language="ar")
     assert state_budget["intent"] == "nutrition_budget"
 
-    state_rebuild, _ = _ask(swap_store, monkeypatch, "غير خطة الأكل", display_language="ar")
-    assert state_rebuild["intent"] == "nutrition_rebuild"
+    # #4: whole-diet change never hits change_help; asks one short question with the 3 options.
+    for phrase in ("غير خطة الأكل", "غيرلي الدايت كله"):
+        assert _is_program_change_request(phrase) is False
+        state_wd, reply_wd = _ask(swap_store, monkeypatch, phrase, display_language="ar")
+        assert state_wd["intent"] == "food_swap"
+        assert state_wd["intent"] != "change_help"
+        assert "بدل X بـ Y" in reply_wd and "خلي الأكل أرخص" in reply_wd and "خطة أكل جديدة" in reply_wd
 
-    # #4c: _is_program_change_request only guards when a food/meal is what changes.
+    # #4c: training program requests stay program change requests.
     assert _is_program_change_request("غيرلي التمرين عشان الدايت") is True
+    assert _is_program_change_request("غير خطة التمرين") is True
     assert _is_program_change_request("بدل البيض بقوانص") is False
 
 
@@ -1003,7 +1049,110 @@ def test_restrictions_changed_refuses_preview_and_save(swap_store, monkeypatch):
 
 def test_franco_alias_moz_wins_over_mozzarella_prefix(swap_store, monkeypatch):
     # Small: "moz" must resolve to Banana (موز), not Mozzarella cheese.
+    slots = _ensure_rice_in_all_meals(swap_store)
+    assert "lunch" in slots
     state, offer = _ask(swap_store, monkeypatch, "badel el roz b moz fel ghada")
     assert state["intent"] == "food_swap"
     assert "Banana" in offer
     assert "Mozzarella" not in offer
+
+
+def test_franco_symptom_still_clinical_intercept_and_ordinary_franco_refused(swap_store, monkeypatch):
+    # #2: Franco food swap + symptom must still hit clinical_intercept.
+    for msg in (
+        "badel el beid bel awanes 3ashan rokbety wag3any",
+        "badal el ferakh b tuna 3ashan sedry byewga3ny",
+    ):
+        state, _ = _ask(swap_store, monkeypatch, msg)
+        assert state["intent"] == "clinical_intercept"
+
+    # #2: Ordinary Franco sentence still gets today's input-language refusal.
+    state_ord, _ = _ask(swap_store, monkeypatch, "3ayez a3raf a3mel eh fel gym")
+    assert state_ord["intent"] == "clinical_intercept"
+
+
+def test_chicken_legs_is_not_blocked_as_muscle_word(program_store, tmp_path, monkeypatch):
+    # #7: "chicken legs" has a poultry word so it is allowed as a food swap.
+    sources = [
+        {
+            "id": "chicken_legs", "name": "Chicken legs", "arabic_name": "وراك فراخ",
+            "role": "breakfast_protein", "protein_g": 18.5, "fat_g": 6, "energy_kcal": 128,
+        },
+        {
+            "id": "tuna", "name": "Canned tuna", "arabic_name": "تونة",
+            "role": "main_protein", "protein_g": 18.5, "fat_g": 6, "energy_kcal": 128,
+        },
+        {
+            "id": "rice", "name": "Rice", "arabic_name": "رز",
+            "role": "carb", "carbohydrate_g": 50, "energy_kcal": 200,
+        },
+        {
+            "id": "olive_oil", "name": "Olive oil", "arabic_name": "زيت زيتون",
+            "role": "vegetable_fat", "fat_g": 100, "energy_kcal": 900,
+            "portion_label": "local portion", "portion_grams": 1,
+        },
+    ]
+    prices = {"chicken_legs": 180.0, "tuna": 150.0, "rice": 50.0, "olive_oil": 300.0}
+    store = _seed_store(program_store, tmp_path, sources, prices)
+
+    state, reply = _ask(store, monkeypatch, "swap chicken legs for tuna at breakfast")
+    assert state["intent"] == "food_swap"
+    assert "Chicken legs" in reply and "Canned tuna" in reply
+
+
+def test_kidney_protein_cap_blocks_player_swap_and_filters_suggestions(program_store, tmp_path, monkeypatch):
+    # #6: Kidney condition sets a daily protein cap; swaps exceeding it are refused in preview and save,
+    # and MAYOS suggestions skip foods that would exceed the cap.
+    sources = [
+        {
+            "id": "lean_base", "name": "Egg whites", "arabic_name": "بياض بيض",
+            "role": "breakfast_protein", "protein_g": 10, "fat_g": 5, "energy_kcal": 150,
+        },
+        {
+            "id": "safe_prot", "name": "Cottage cheese", "arabic_name": "جبنة قريش",
+            "role": "protein", "protein_g": 10, "fat_g": 5, "energy_kcal": 150,
+        },
+        {
+            "id": "high_prot", "name": "Pure whey isolate", "arabic_name": "واي ايزوليت",
+            "role": "protein", "protein_g": 80, "fat_g": 1, "energy_kcal": 350,
+        },
+        {
+            "id": "rice", "name": "Rice", "arabic_name": "رز",
+            "role": "carb", "carbohydrate_g": 50, "energy_kcal": 200,
+        },
+        {
+            "id": "olive_oil", "name": "Olive oil", "arabic_name": "زيت زيتون",
+            "role": "vegetable_fat", "fat_g": 100, "energy_kcal": 900,
+            "portion_label": "local portion", "portion_grams": 1,
+        },
+    ]
+    prices = {"lean_base": 200.0, "high_prot": 20.0, "safe_prot": 100.0, "rice": 50.0, "olive_oil": 300.0}
+    store = _seed_store(program_store, tmp_path, sources, prices)
+    ledger = store.ledger
+
+    # Save a kidney condition with a tight doctor protein cap equal to current day protein.
+    pf = food_swaps.plan_foods(ledger)
+    first_v = next(iter(pf["variants"].values()))
+    current_prot = round(first_v["totals"]["protein_g"])
+    monkeypatch.setattr(nutrition, "health_protein_cap", lambda _ledger, _w: current_prot)
+
+    # 1. Player's own swap to high_prot exceeds the cap -> refused in chat, preview, and save.
+    state, reply = _ask(store, monkeypatch, "swap egg whites for pure whey isolate at breakfast")
+    assert state["intent"] == "food_swap"
+    assert "protein limit" in reply.lower() and "doctor" in reply.lower()
+    assert ledger.get_pending_food_swap() is None
+
+    active = ledger.get_active_nutrition_plan()
+    saved = food_swaps.apply_chat_swaps(
+        ledger, store, active["id"], [{"slot": "breakfast", "role": "protein", "food_id": "high_prot"}]
+    )
+    assert saved["state"] == "protein_cap"
+
+    # 2. MAYOS suggestions (cheapest_allowed_for_part and budget_relax_options) skip high_prot.
+    breakfast_meal = next(m for m in first_v["meals"] if m["slot"] == "breakfast")
+    alts = food_swaps.cheapest_allowed_for_part(
+        ledger, store, breakfast_meal, "protein", "lean_base", pf["restrictions"], limit=3
+    )
+    assert all(a["id"] != "high_prot" for a in alts)
+    opts = food_swaps.budget_relax_options(ledger, store, limit=3)
+    assert all(o["target_id"] != "high_prot" for o in opts.get("options", []))

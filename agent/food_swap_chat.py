@@ -59,11 +59,12 @@ _RE_LEADING_CAN_EN = re.compile(
 )
 
 # Prefix of an Arabic named swap up to and including the swap verb.
+# Supports plain alef («ابدل», «اغير») and attached «لي»/«ي» («غيرلي», «بدلي»).
 _RE_ARABIC_SWAP_PREFIX = re.compile(
     r"^\s*(?:(?:تمام|ماشي|اوكي|أوكي|طيب|خلاص)\s*[،,]?\s*(?:بس\s+|و\s*)?)?"
     r"(?:(?:من\s+فضلك|لو\s+سمحت|ممكن|ينفع|تقدر|أقدر|اقدر)\s+)?"
     r"(?:(?:عايز|عاوز|عايزة|عاوزة|محتاج|محتاجة)\s+)?"
-    r"(?:أ?بدل|أ?غير|استبدل)(?:\s*لي)?\s+"
+    r"(?:[اأ]?بدل|[اأ]?غير|استبدل)(?:\s*لي|ي)?\s+"
 )
 
 # Split points inside an Arabic swap body (« ب…», « بـ…», « بال…», or EN preposition).
@@ -91,7 +92,7 @@ _RE_ARABIC_REMOVE_START = re.compile(
 # Simple «بدل ما آكل X خليها Y» / «بدل ما اكل X حط Y».
 _RE_ARABIC_INSTEAD_OF_EATING = re.compile(
     r"^\s*(?:(?:عايز|عاوز|عايزة|عاوزة|ممكن|ينفع)\s+)?"
-    r"بدل\s+ما\s+[اأآ]?اكل\s+(?P<source>.+?)\s+"
+    r"بدل\s+ما\s+[اأآ]كل\s+(?P<source>.+?)\s+"
     r"(?:خلي(?:ها|ه)?|حط(?:لي)?|تبق[ىي]|يبق[ىي])\s+(?P<target>.+?)\s*[.!?؟]*$"
 )
 
@@ -190,12 +191,17 @@ _RE_TIME_EXPRESSION = re.compile(
 )
 _RE_NON_FOOD_EN = re.compile(
     r"\b(?:day|days|monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
-    r"chest|back|legs?|shoulders?|arms?|biceps?|triceps?|abs|core|glutes?|quads?|"
+    r"chest|shoulders?|arms?|biceps?|triceps?|abs|core|glutes?|quads?|"
     r"hamstrings?|calves|lats?|traps?|delts?|forearms?|pecs?|upper|lower|push|pull|ppl|"
     r"full\s*body|split|program|routine|workout|exercise|training|sets?|reps?|"
     r"goal|fat\s*loss|muscle\s*gain|bulking|cutting|recomp|weight|schedule|time|"
     r"breakfast|lunch|dinner|snack)\b",
     re.IGNORECASE,
+)
+# leg/legs/back are muscles unless paired with a poultry or meat word (#7).
+_RE_EN_AMBIGUOUS_BODY = re.compile(r"\b(?:legs?|back)\b", re.IGNORECASE)
+_RE_EN_MEAT_WORD = re.compile(
+    r"\b(?:chicken|turkey|duck|lamb|beef|mutton|veal|poultry|meat)\b", re.IGNORECASE
 )
 _RE_NON_FOOD_AR = re.compile(
     r"(?:^|\s)(?:ال)?(?:"
@@ -219,7 +225,7 @@ _RE_ARABIC_FOOD_NOUN = (
     r")"
 )
 _RE_ARABIC_FOOD_CHANGE_TARGET = re.compile(
-    rf"(?:أ?بدل|أ?غير|استبدل|[اأ]?شيل)(?:\s*لي)?\s+{_RE_ARABIC_FOOD_NOUN}(?:\s|$|[.!?؟،,])"
+    rf"(?:[اأ]?بدل|[اأ]?غير|استبدل|[اأ]?شيل)(?:\s*لي|ي)?\s+{_RE_ARABIC_FOOD_NOUN}(?:\s|$|[.!?؟،,])"
 )
 _RE_ARABIC_QUESTION = re.compile(
     r"[?؟]|(?:^|\s)(?:ازاي|إزاي|ليه|ايه|إيه|هل|كام|كم|فين|امتى|إمتى)(?:\s|$)"
@@ -228,6 +234,14 @@ _RE_ARABIC_WITHOUT = re.compile(r"(?:^|\s)من\s+غير(?:\s|$)")
 _RE_ARABIC_WHOLE_DIET = re.compile(
     r"(?:الدايت\s+كله|خط[ةه]\s+(?:ال)?[اأ]كل|النظام\s+كله|نظام\s+(?:ال)?[اأ]كل)"
 )
+
+# Plain English food words accepted by the pure Franco food-swap exemption (#2).
+_PLAIN_EN_FOOD_WORDS: frozenset[str] = frozenset({
+    "egg", "eggs", "chicken", "breast", "gizzard", "gizzards", "liver", "tuna",
+    "salmon", "fish", "beef", "meat", "turkey", "rice", "pasta", "oats", "oat",
+    "bread", "potato", "potatoes", "cheese", "milk", "yogurt", "banana", "apple",
+    "oil", "salad", "beans", "lentils", "peanuts", "nuts", "fruit",
+})
 
 # Part B: follow-up / disagreement after the unchanged budget reply.
 _RE_BUDGET_FOLLOWUP_EN = re.compile(
@@ -331,12 +345,14 @@ _PART_LABELS = {
 }
 
 # Prefix markers used to recognize Part B replies across turns.
-_BUDGET_OPTIONS_HEAD_EN = "Here are the 3 priciest foods in your plan and the cheapest allowed swap for each"
-_BUDGET_OPTIONS_HEAD_AR = "دي أغلى 3 أكلات مسعّرة في خطتك وأرخص بديل مسموح لكل واحدة"
+_BUDGET_OPTIONS_HEAD_EN = "Here are the priciest foods in your plan and the cheapest allowed swap for each"
+_BUDGET_OPTIONS_HEAD_AR = "دي أغلى الأكلات المسعّرة في خطتك وأرخص بديل مسموح لكل واحدة"
 _BUDGET_NONE_HEAD_EN = "There isn't a cheaper allowed swap left in your priced foods."
 _BUDGET_NONE_HEAD_AR = "مفيش بديل أرخص مسموح في الأكلات اللي ليها سعر دلوقتي."
 _BUDGET_THIRD_HEAD_EN = "Those are still the only cheaper allowed swaps with today's prices."
 _BUDGET_THIRD_HEAD_AR = "دي لسه البدائل الأرخص الوحيدة المسموحة بالأسعار الحالية."
+_BUDGET_THIRD_NONE_HEAD_EN = "I still can't find a cheaper swap that fits."
+_BUDGET_THIRD_NONE_HEAD_AR = "لسه مش لاقي بديل أرخص يناسب خطتك."
 _BUDGET_FOURTH_HEAD_EN = "To go any cheaper from here, pick one of the swaps below, name a food to swap, or update your prices in Nutrition."
 _BUDGET_FOURTH_HEAD_AR = "عشان نرخص أكتر من كده، اختار تبديل من تحت، أو سمّي أكلة تبدّلها بإيه، أو عدّل أسعارك في صفحة التغذية."
 
@@ -417,6 +433,8 @@ def _is_non_food_swap_side(phrase: str) -> bool:
         return True
     if _RE_NON_FOOD_EN.search(text):
         return True
+    if _RE_EN_AMBIGUOUS_BODY.search(text) and not _RE_EN_MEAT_WORD.search(text):
+        return True
     if _RE_NON_FOOD_AR.search(text):
         return True
     if _RE_ARABIC_BARE_CHEST.search(text) and not _RE_ARABIC_POULTRY.search(text):
@@ -478,21 +496,22 @@ def extract_swap_candidates(query: str) -> list[tuple[str, str, str | None]]:
             seen.add(item)
             candidates.append(item)
 
-    # 1. Arabic named swap: consider every « ب…» / preposition split point.
-    if re_ar_named.fullmatch(norm_ar) or re_ar_named.fullmatch(norm_ar_no_can):
-        prefix_match = _RE_ARABIC_SWAP_PREFIX.match(norm_ar)
-        if prefix_match is not None:
-            body = norm_ar[prefix_match.end():].strip(" .!?؟")
-            for split_match in _RE_ARABIC_SPLIT_POINT.finditer(body):
-                src_part = body[: split_match.start()].strip()
-                tgt_part = body[split_match.end():].strip()
-                if src_part and tgt_part:
-                    _add(src_part, tgt_part)
-        if not candidates:
-            m = re_ar_named.fullmatch(norm_ar) or re_ar_named.fullmatch(norm_ar_no_can)
-            if m is not None:
-                _add(m.group("source"), m.group("target"))
-        return candidates
+    # 1. Arabic named swap: match our prefix (including plain alef and attached لي/ي)
+    #    and consider every « ب…» / preposition split point (#1, #3).
+    prefix_match = _RE_ARABIC_SWAP_PREFIX.match(norm_ar)
+    if prefix_match is not None:
+        body = norm_ar[prefix_match.end():].strip(" .!?؟")
+        for split_match in _RE_ARABIC_SPLIT_POINT.finditer(body):
+            src_part = body[: split_match.start()].strip()
+            tgt_part = body[split_match.end():].strip()
+            if src_part and tgt_part:
+                _add(src_part, tgt_part)
+        if candidates:
+            return candidates
+        m = re_ar_named.fullmatch(norm_ar) or re_ar_named.fullmatch(norm_ar_no_can)
+        if m is not None:
+            _add(m.group("source"), m.group("target"))
+            return candidates
 
     # 2. Arabic remove-and-put (reuses RE_ARABIC_REMOVE_AND_PUT).
     if re_ar_remove_put.search(norm_ar):
@@ -755,9 +774,44 @@ def choose_swap_candidate(
     return src, tgt, slot, []
 
 
+def _phrase_has_known_food_word(phrase: str) -> bool:
+    tokens = [tok for tok in normalize_food_query(phrase).split() if tok]
+    if not tokens:
+        return False
+    return any(
+        tok in _FRANCO_FOOD_ALIASES
+        or tok in _PLAIN_EN_FOOD_WORDS
+        or singular_english(tok) in _PLAIN_EN_FOOD_WORDS
+        for tok in tokens
+    )
+
+
+def is_franco_food_swap_request(query: str) -> bool:
+    """Pure exemption for ``_clinical_turn_metadata`` (#2): True only when the
+    text parses as one Franco swap AND both sides name foods (no store access).
+    """
+    raw = str(query or "").strip()
+    if not raw or len(raw) > 260 or _RE_ARABIC_SCRIPT.search(raw):
+        return False
+    stripped = _strip_trailing_reason(raw)
+    if not stripped:
+        return False
+    _, _, _, re_franco_named, _ = _graph_swap_regexes()
+    match = re_franco_named.fullmatch(stripped) or _RE_FRANCO_REMOVE_PUT.fullmatch(stripped)
+    if match is None:
+        return False
+    finalized = _finalize_candidate(match.group("source"), match.group("target"))
+    if finalized is None:
+        return False
+    source, target, _slot = finalized
+    if _is_non_food_swap_side(source) or _is_non_food_swap_side(target):
+        return False
+    return _phrase_has_known_food_word(source) and _phrase_has_known_food_word(target)
+
+
 def is_food_naming_arabic_request(query: str) -> bool:
-    """Guard for ``_is_program_change_request``: True only when a food or meal is
-    what the Arabic request is changing (#1151 A.7 / #4c).
+    """Guard for ``_is_program_change_request``: True only when a food, meal, or
+    the diet/Nutrition plan is what the Arabic request is changing (#1151 A.7 / #4).
     """
     text = _RE_ARABIC_DIACRITICS.sub("", str(query or ""))
     if not _RE_ARABIC_SCRIPT.search(text):
@@ -767,7 +821,7 @@ def is_food_naming_arabic_request(query: str) -> bool:
     if _RE_ARABIC_BARE_CHEST.search(text) and not _RE_ARABIC_POULTRY.search(text):
         return False
     if _RE_ARABIC_WHOLE_DIET.search(text):
-        return False
+        return True
     if _RE_ARABIC_FOOD_CHANGE_TARGET.search(text):
         return True
     if _RE_ARABIC_INSTEAD_OF_EATING.fullmatch(_strip_trailing_reason(text)):
@@ -808,6 +862,8 @@ def is_budget_third_reply(text: str) -> bool:
     return (
         cleaned.startswith(_BUDGET_THIRD_HEAD_EN)
         or cleaned.startswith(_BUDGET_THIRD_HEAD_AR)
+        or cleaned.startswith(_BUDGET_THIRD_NONE_HEAD_EN)
+        or cleaned.startswith(_BUDGET_THIRD_NONE_HEAD_AR)
         or cleaned.startswith(_BUDGET_FOURTH_HEAD_EN)
         or cleaned.startswith(_BUDGET_FOURTH_HEAD_AR)
     )
@@ -1082,7 +1138,7 @@ def route_food_swap(
             }
         return None
 
-    # Part A.7 / #4a: only clarify for a real Arabic swap directive naming a food/meal,
+    # Part A.7 / #4a / #4: only clarify for a real Arabic swap directive naming a food/meal,
     # never for questions, «من غير», budget, cost, or nutrition-rebuild requests.
     if _is_other_nutrition_route(query):
         return None
@@ -1091,11 +1147,19 @@ def route_food_swap(
         not _RE_ARABIC_SCRIPT.search(norm_ar)
         or _RE_ARABIC_QUESTION.search(norm_ar)
         or _RE_ARABIC_WITHOUT.search(norm_ar)
-        or _RE_ARABIC_WHOLE_DIET.search(norm_ar)
     ):
         return None
     _, _, re_ar_req, _, _ = _graph_swap_regexes()
-    is_directive = bool(re_ar_req.search(norm_ar) or _RE_ARABIC_REMOVE_START.match(norm_ar))
+    is_directive = bool(
+        re_ar_req.search(norm_ar)
+        or _RE_ARABIC_SWAP_PREFIX.match(norm_ar)
+        or _RE_ARABIC_REMOVE_START.match(norm_ar)
+    )
+    if is_directive and _RE_ARABIC_WHOLE_DIET.search(norm_ar) and not _RE_NON_FOOD_AR.search(norm_ar):
+        return {
+            "intent": "food_swap",
+            "intent_metadata": {"action": "whole_diet_question"},
+        }
     if is_directive and is_food_naming_arabic_request(norm_ar):
         return {
             "intent": "food_swap",
@@ -1120,9 +1184,14 @@ def _organ_meat_warning_text(preview: dict[str, Any], language: str) -> str | No
         days_count = int(preview.get("organ_meat_days_per_week") or 0)
         is_liver = bool(preview.get("organ_meat_is_liver"))
         if arabic:
+            limit_phrase = (
+                "يومين في الأسبوع"
+                if MAX_ORGAN_MEAT_DAYS_PER_WEEK == 2
+                else f"{MAX_ORGAN_MEAT_DAYS_PER_WEEK} أيام في الأسبوع"
+            )
             text = (
                 f"خلي بالك: ده هيحط الكبدة أو القوانص في {days_count} أيام في الأسبوع. "
-                f"نصيحة MAYOS إنها متزيدش عن {MAX_ORGAN_MEAT_DAYS_PER_WEEK} يوم في الأسبوع، "
+                f"نصيحة MAYOS إنها متزيدش عن {limit_phrase}، "
                 "وتقدر تسجّل بروتين تاني في باقي الأيام. "
                 "لو عندك نقرس أو يوريك أسيد عالي أو كوليسترول عالي، اسأل دكتور الأول."
             )
@@ -1603,6 +1672,16 @@ def _plan_state_text(state_name: str, language: str) -> dict[str, Any]:
     from agent.assistant_graph import _NUTRITION_BUDGET_TEXT
 
     idx = 1 if _lang(language) == "ar" else 0
+    if state_name == "protein_cap":
+        return {
+            "response_content": (
+                "التبديل ده هيزوّد بروتين اليوم فوق الحد المسموح ليك، فمقدرش أحفظه. "
+                "راجع دكتورك الأول قبل ما تزوّد البروتين."
+                if idx == 1
+                else "This swap would take your daily protein over your protein limit, so I can't save it. "
+                "Check with your doctor before raising your protein."
+            )
+        }
     if state_name == "restrictions_changed":
         return {
             "response_content": (
@@ -1641,6 +1720,17 @@ def food_swap_reply(
 
     if action == "plan_unavailable":
         return _plan_state_text(str(metadata.get("plan_state") or "no_plan"), language)
+
+    if action == "whole_diet_question":
+        return {
+            "response_content": (
+                "عايز تبدّل أكلة واحدة (قول «بدل X بـ Y»)، ولا ترخّص الخطة (قول «خلي الأكل أرخص»)، "
+                "ولا تعمل خطة أكل جديدة (قول «اعمل خطة أكل جديدة»)؟"
+                if arabic
+                else "Do you want to swap one food (say \"swap X for Y\"), make the plan cheaper "
+                "(say \"make it cheaper\"), or build a new Nutrition plan (say \"rebuild my nutrition plan\")?"
+            )
+        }
 
     if action == "clarify_food":
         return {
@@ -1843,19 +1933,19 @@ def budget_followup_reply(
                 "response_content": text,
                 "reply_actions": choice_actions(offer_id, action_tuples, offer_kind="food_swap_question"),
             }
-        # No options: never mention buttons.
+        # No options: never mention buttons; distinct opening (#5).
         if unpriced:
             shown = "، ".join(unpriced[:3]) if arabic else ", ".join(unpriced[:3])
             text = (
-                f"{_BUDGET_THIRD_HEAD_AR} لسه فيه أكلات من غير سعر ({shown}) — حط سعرها في صفحة التغذية أو قولّي تبدّل أنهي أكلة بإيه."
+                f"{_BUDGET_THIRD_NONE_HEAD_AR} لسه فيه أكلات من غير سعر ({shown}) — حط سعرها في صفحة التغذية أو قولّي تبدّل أنهي أكلة بإيه."
                 if arabic
-                else f"{_BUDGET_THIRD_HEAD_EN} Set prices in Nutrition for your unpriced foods ({shown}), or tell me a specific food swap."
+                else f"{_BUDGET_THIRD_NONE_HEAD_EN} Set prices in Nutrition for your unpriced foods ({shown}), or tell me a specific food swap."
             )
         else:
             text = (
-                f"{_BUDGET_THIRD_HEAD_AR} عدّل أسعار الأكل في صفحة التغذية أو قولّي تبدّل أنهي أكلة بإيه."
+                f"{_BUDGET_THIRD_NONE_HEAD_AR} عدّل أسعار الأكل في صفحة التغذية أو قولّي تبدّل أنهي أكلة بإيه."
                 if arabic
-                else f"{_BUDGET_THIRD_HEAD_EN} Update your food prices in Nutrition or tell me a specific food swap."
+                else f"{_BUDGET_THIRD_NONE_HEAD_EN} Update your food prices in Nutrition or tell me a specific food swap."
             )
         return {"response_content": text}
 

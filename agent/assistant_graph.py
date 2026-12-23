@@ -3302,6 +3302,7 @@ def _clinical_turn_metadata(
         franco_detected
         and franco_swap_query is None
         and not _is_franco_food_log_request(query)
+        and not food_swap_chat.is_franco_food_swap_request(query)
         and not franco_understanding_enabled()
     ):
         return {"raw_query": query, "franco": True}
@@ -4929,7 +4930,9 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
             injuries_service.consume_pending_clarification(ledger, pending["id"])
         return {"intent": "clinical_intercept", "intent_metadata": clinical, "active_intents": []}
 
-    if franco_swap_query:
+    food_swap_route = food_swap_chat.route_food_swap(query, ledger, _store, active_program)
+
+    if franco_swap_query and food_swap_route is None:
         classified = _classify_single_clause(
             franco_swap_query, telemetry, messages, routing_context
         )
@@ -4984,7 +4987,6 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         if food_swap_answer is not None:
             return food_swap_answer
 
-    food_swap_route = food_swap_chat.route_food_swap(query, ledger, _store, active_program)
     if food_swap_route is not None:
         return food_swap_route
 

@@ -198,6 +198,44 @@ def _day_weights(ledger):
     return {"training_day": training_days, "rest_day": 7 - training_days}
 
 
+def _player_protein_cap(ledger):
+    """Daily protein cap (g) for kidney/liver conditions using nutrition profile weight, or None."""
+    from service import nutrition as nutrition_service
+
+    profile = ledger.get_nutrition_profile() if hasattr(ledger, "get_nutrition_profile") else None
+    if not profile:
+        return None
+    try:
+        weight_kg = float(profile.get("weight_kg") or 0.0)
+    except (TypeError, ValueError):
+        return None
+    if weight_kg <= 0:
+        return None
+    return nutrition_service.health_protein_cap(ledger, weight_kg)
+
+
+def _exceeds_protein_cap(before_prot, after_prot, cap):
+    if cap is None:
+        return False
+    if before_prot <= cap:
+        return after_prot > cap + 1e-6
+    return after_prot > before_prot + 1e-6
+
+
+def _variants_exceed_protein_cap(before_variants, after_variants, cap):
+    if cap is None:
+        return False, None
+    for day_type, before_v in before_variants.items():
+        after_v = after_variants.get(day_type)
+        if not after_v:
+            continue
+        before_p = float((before_v.get("totals") or {}).get("protein_g") or 0.0)
+        after_p = float((after_v.get("totals") or {}).get("protein_g") or 0.0)
+        if _exceeds_protein_cap(before_p, after_p, cap):
+            return True, round(after_p)
+    return False, None
+
+
 def _organ_meat_breaks_auto_limits(variants, day_weights, target_slots, candidate):
     """True if suggesting ``candidate`` for ``target_slots`` would exceed automatic organ-meat limits."""
     if not is_organ_meat(candidate):
@@ -319,6 +357,7 @@ def cheapest_allowed_for_part(
         variants = resolved.get("variants") if resolved["state"] == "ready" else {}
     if day_weights is None:
         day_weights = _day_weights(ledger)
+    protein_cap = _player_protein_cap(ledger)
 
     staples = [
         food for food in reviewed_staples(ledger)
@@ -334,6 +373,24 @@ def cheapest_allowed_for_part(
             preview = swap_meal(meal, role, food)
         except ValueError:
             continue
+        if protein_cap is not None and variants:
+            cap_broken = False
+            for variant in variants.values():
+                v_meal = next((m for m in variant.get("meals", []) if m["slot"] == meal["slot"]), None)
+                if v_meal is None:
+                    continue
+                try:
+                    swapped_v_meal = swap_meal(v_meal, role, food)
+                except ValueError:
+                    cap_broken = True
+                    break
+                before_p = float((variant.get("totals") or {}).get("protein_g") or 0.0)
+                after_p = before_p + float(swapped_v_meal["totals"]["protein_g"]) - float(v_meal["totals"]["protein_g"])
+                if _exceeds_protein_cap(before_p, after_p, protein_cap):
+                    cap_broken = True
+                    break
+            if cap_broken:
+                continue
         portion = next((item for item in preview["foods"] if item["role"] == role), None)
         if portion is None:
             continue
@@ -509,6 +566,13 @@ def preview_chat_swaps(ledger, store, swaps):
     except ValueError as exc:
         return {"state": "invalid", "error": str(exc)}
 
+    protein_cap = _player_protein_cap(ledger)
+    exceeds_cap, after_prot_g = _variants_exceed_protein_cap(
+        variants, after_payload["variants"], protein_cap
+    )
+    if exceeds_cap:
+        return {"state": "protein_cap", "cap_g": protein_cap, "after_protein_g": after_prot_g}
+
     after_cost = food_budget.weekly_food_cost(
         ledger, store, active=active, payload=after_payload
     )
@@ -622,6 +686,12 @@ def apply_chat_swaps(ledger, store, plan_version_id, swaps):
             )
         except ValueError as exc:
             return {"state": "invalid", "error": str(exc)}
+        protein_cap = _player_protein_cap(ledger)
+        exceeds_cap, after_prot_g = _variants_exceed_protein_cap(
+            resolved["variants"], after_payload["variants"], protein_cap
+        )
+        if exceeds_cap:
+            return {"state": "protein_cap", "cap_g": protein_cap, "after_protein_g": after_prot_g}
         version_id = _save_player_meals(ledger, active, after_payload)
     return {"state": "applied", "plan_version_id": version_id, "payload": after_payload}
 
@@ -674,6 +744,7 @@ def budget_relax_options(ledger, store, limit=3):
 
     staples = reviewed_staples(ledger)
     staple_prices = food_budget.resolved_prices(ledger, store, [str(s["id"]) for s in staples])
+    protein_cap = _player_protein_cap(ledger)
 
     options = []
     for fid in expensive_ids:
@@ -739,10 +810,12 @@ def budget_relax_options(ledger, store, limit=3):
                         cand_weekly += part_cost * weight
                 if not valid:
                     break
-                # Skip when a day's calories or protein moves more than 15%.
+                # Skip when a day's calories or protein moves more than 15%,
+                # or when it would exceed a saved kidney/liver protein cap.
                 if (
                     abs(after_kcal - before_kcal) / max(before_kcal, 1.0) > 0.15
                     or abs(after_prot - before_prot) / max(before_prot, 1.0) > 0.15
+                    or _exceeds_protein_cap(before_prot, after_prot, protein_cap)
                 ):
                     valid = False
                     break
