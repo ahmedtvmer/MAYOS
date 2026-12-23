@@ -541,6 +541,17 @@ void main() {
           i++) {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
+      // State flips before async session and token cleanup finishes.
+      for (int i = 0;
+          i < 100 &&
+              (await tokens.read() != null ||
+                  await container
+                          .read(savedPlayerDataStoreProvider)
+                          .session('account-alice') !=
+                      null);
+          i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
 
       expect(container.read(authControllerProvider).status,
           AuthStatus.unauthenticated);

@@ -56,6 +56,12 @@ jobs:
 
       - name: Install System Dependencies
         run: |
+          # Drop preinstalled Microsoft apt sources so 403s from packages.microsoft.com do not break apt-get update.
+          for f in /etc/apt/sources.list.d/*; do
+            if [ -f "$f" ] && sudo grep -Fq "packages.microsoft.com" "$f"; then
+              sudo rm -f "$f"
+            fi
+          done
           for attempt in 1 2 3; do
             if sudo apt-get update && sudo apt-get install -y libgomp1 sqlite3; then
               exit 0
@@ -159,6 +165,12 @@ jobs:
 
       - name: Install System Dependencies
         run: |
+          # Drop preinstalled Microsoft apt sources so 403s from packages.microsoft.com do not break apt-get update.
+          for f in /etc/apt/sources.list.d/*; do
+            if [ -f "$f" ] && sudo grep -Fq "packages.microsoft.com" "$f"; then
+              sudo rm -f "$f"
+            fi
+          done
           for attempt in 1 2 3; do
             if sudo apt-get update && sudo apt-get install -y libgomp1 sqlite3; then
               exit 0
