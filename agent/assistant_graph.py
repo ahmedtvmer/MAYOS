@@ -1433,6 +1433,13 @@ def _clinical_candidate_metadata(
         and not has_deterministic_clinical_signal(candidate)
     ):
         return None
+    if (
+        food_swap_chat.is_franco_food_swap_request(candidate)
+        and not has_deterministic_clinical_signal(candidate)
+        and not is_franco_clinical_franco_message(candidate)
+        and food_swap_chat.franco_food_swap_reason_is_benign(candidate)
+    ):
+        return None
     is_clinical, clinical_score = evaluate_clinical_semantic_guard(
         _without_program_exercise_names(candidate, routing_context), threshold=0.70
     )

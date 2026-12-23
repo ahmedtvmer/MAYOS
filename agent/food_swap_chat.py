@@ -243,6 +243,15 @@ _PLAIN_EN_FOOD_WORDS: frozenset[str] = frozenset({
     "oil", "salad", "beans", "lentils", "peanuts", "nuts", "fruit",
 })
 
+# Closed list of benign trailing-reason words for Franco food-swap semantic-guard exemption (#1151).
+_FRANCO_BENIGN_REASON_WORDS: frozenset[str] = frozenset({
+    "3ashan", "3shan", "ashan", "3alashan", "la2en", "la2an", "because", "so",
+    "el", "il", "da", "dah", "di", "shwaya", "awy", "aktar", "a2al", "yeb2a", "tkon",
+    "nerakhas", "arkhas", "rakhis", "rekhis", "rekhees", "ghali", "ghaly",
+    "8ali", "8aly", "se3r", "se3ro", "floos", "felos", "diet", "el-diet",
+    "akl", "protein", "macros", "calories", "cheaper", "cheap", "price", "expensive",
+})
+
 # Part B: follow-up / disagreement after the unchanged budget reply.
 _RE_BUDGET_FOLLOWUP_EN = re.compile(
     r"\b(?:let'?s\s+think(?:\s+together)?|think\s+together|think\s+with\s+me|"
@@ -808,6 +817,20 @@ def is_franco_food_swap_request(query: str) -> bool:
     if _is_non_food_swap_side(source) or _is_non_food_swap_side(target):
         return False
     return _phrase_has_known_food_word(source) and _phrase_has_known_food_word(target)
+
+
+def franco_food_swap_reason_is_benign(query: str) -> bool:
+    """True when the trailing reason (if any) uses only the closed list of benign
+    reason connectors, fillers, and cost/diet words. Any unknown word returns False.
+    """
+    raw = str(query or "").strip()
+    match = _RE_TRAILING_REASON.search(raw)
+    if match is None:
+        return True
+    reason = match.group(0).strip(" ,،;.!?؟")
+    words = [w.strip(" ,،;.!?؟\"'«»").casefold() for w in reason.split()]
+    words = [w for w in words if w]
+    return all(w in _FRANCO_BENIGN_REASON_WORDS for w in words)
 
 
 def is_food_naming_arabic_request(query: str) -> bool:

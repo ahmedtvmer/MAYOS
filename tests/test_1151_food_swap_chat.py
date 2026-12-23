@@ -1089,6 +1089,26 @@ def test_franco_symptom_still_clinical_intercept_and_ordinary_franco_refused(swa
     assert state_ord["intent"] == "clinical_intercept"
 
 
+def test_franco_food_swap_semantic_guard_exemption(swap_store, monkeypatch):
+    import agent.assistant_graph as assistant_graph
+
+    monkeypatch.setattr(
+        assistant_graph, "evaluate_clinical_semantic_guard", lambda *_args, **_kwargs: (True, 0.9)
+    )
+
+    state_ok, _ = _ask(
+        swap_store, monkeypatch, "badel el beid bel awanes 3ashan nerakhas el diet"
+    )
+    assert state_ok["intent"] == "food_swap"
+
+    for msg in (
+        "badel el beid bel awanes 3ashan ana ta3ban awy",
+        "badel el beid bel awanes because my knee feels weird",
+    ):
+        state_clin, _ = _ask(swap_store, monkeypatch, msg)
+        assert state_clin["intent"] == "clinical_intercept"
+
+
 def test_chicken_legs_is_not_blocked_as_muscle_word(program_store, tmp_path, monkeypatch):
     # #7: "chicken legs" has a poultry word so it is allowed as a food swap.
     sources = [
