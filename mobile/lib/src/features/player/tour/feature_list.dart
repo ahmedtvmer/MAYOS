@@ -364,10 +364,10 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     id: 'budget_nutrition',
     titleEn: 'Make your Nutrition plan cheaper',
     sentenceEn:
-        'Ask the assistant for a cheaper plan: it swaps foods for what you actually pay, keeps your calories and macros, and shows the weekly saving before anything changes.',
+        'Ask the assistant for a cheaper plan or to swap one food for another in chat: it uses your prices, keeps your calories and macros, and shows the change before anything saves.',
     titleAr: 'خلّي خطة الأكل أرخص',
     sentenceAr:
-        'اطلب من المساعد خطة أرخص: بيبدّل الأكلات بأسعارك الحقيقية، ويحافظ على سعراتك وماكروزك، وبيوريك التوفير في الأسبوع قبل أي تغيير.',
+        'اطلب من المساعد خطة أرخص أو تبديل أكلة بأكلة تانية في الشات: بيستخدم أسعارك، ويحافظ على سعراتك وماكروزك، وبيوريك التغيير قبل أي حفظ.',
     target: 'whats_new_edit_program_chat',
     location: TourRouteLocation(chatPath),
     release: 13,

@@ -8,11 +8,12 @@ generation-2 collections only scan newly allocated objects.
 from __future__ import annotations
 
 import gc
-import logging
 import os
 import time
 
-logger = logging.getLogger(__name__)
+from utils.logger import MayosLogger
+
+logger = MayosLogger().get_logger(__name__)
 
 _DISABLED_VALUES = frozenset({"0", "false", "off", "no"})
 

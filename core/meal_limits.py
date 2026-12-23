@@ -21,6 +21,8 @@ ORGAN_MEAT_IDS = LIVER_IDS | {"2706165"}
 
 MAX_ORGAN_MEAT_MEALS_PER_DAY = 1
 MAX_LIVER_DAYS_PER_WEEK = 2
+#: Chat-only weekly advisory for organ meats (liver and gizzards together, #1151).
+MAX_ORGAN_MEAT_DAYS_PER_WEEK = 2
 
 
 def is_organ_meat(food: dict[str, Any]) -> bool:

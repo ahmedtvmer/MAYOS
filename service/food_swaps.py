@@ -1,10 +1,19 @@
 """Permanent Player-authored Food swaps; Food log writes never enter this path."""
 
+import copy
 import json
 from dataclasses import dataclass
+from datetime import date
 
+from core.food_search import food_match_rank, normalize_food_query
 from core.food_swap import swap_day, swap_meal, swap_role_fits
 from core.meal_generator import role_matches
+from core.meal_limits import (
+    MAX_ORGAN_MEAT_DAYS_PER_WEEK,
+    MAX_ORGAN_MEAT_MEALS_PER_DAY,
+    is_liver,
+    is_organ_meat,
+)
 from core.meal_setup import restriction_reasons
 from database.ledger.nutrition_meals import (
     _swaps,
@@ -143,3 +152,670 @@ def make_swap(ledger, command):
         _replace_variants(payload, command, replacement)
         version_id = _save_player_meals(ledger, active, payload)
     return {"plan_version_id": version_id}
+
+
+# --- chat food swaps and relaxed budget options (#1151) -----------------------
+
+
+def _resolved_plan_state(ledger):
+    active = ledger.get_active_nutrition_plan()
+    if active is None:
+        return {"state": "no_plan"}
+    active = active if isinstance(active, dict) else dict(active)
+    if active.get("author") != "Player":
+        return {"state": "coach"}
+    payload = json.loads(active["meals_json"]) if active.get("meals_json") else None
+    if not meal_switch_enabled(ledger, active, payload):
+        return {"state": "meals"}
+    if not payload or not payload.get("enabled"):
+        payload = generate_variants(
+            ledger, json.loads(active["targets_json"]), payload or {}
+        )
+    day_types = list(payload.get("generation_requests") or {})
+    if not day_types:
+        return {"state": "meals"}
+    variants = {
+        day_type: resolve_variant(ledger, active, payload, day_type)
+        for day_type in day_types
+    }
+    if any(variant.get("status") != "ready" for variant in variants.values()):
+        return {"state": "meals"}
+    if any(not meals_still_allowed(ledger, variant.get("meals", [])) for variant in variants.values()):
+        return {"state": "restrictions_changed"}
+    restrictions = ledger.get_meal_setup()["restrictions"]
+    return {
+        "state": "ready",
+        "active": active,
+        "payload": payload,
+        "variants": variants,
+        "restrictions": restrictions,
+    }
+
+
+def _day_weights(ledger):
+    schedule = ledger.get_schedule_effective_on(ledger.ledger_id, date.today().isoformat())
+    training_days = len(schedule["weekdays"]) if schedule else 0
+    return {"training_day": training_days, "rest_day": 7 - training_days}
+
+
+def _organ_meat_breaks_auto_limits(variants, day_weights, target_slots, candidate):
+    """True if suggesting ``candidate`` for ``target_slots`` would exceed automatic organ-meat limits."""
+    if not is_organ_meat(candidate):
+        return False
+    slot_set = set(target_slots)
+    organ_days = 0
+    for day_type, variant in variants.items():
+        organ_meals = {
+            meal["slot"]
+            for meal in variant.get("meals", [])
+            if meal["slot"] in slot_set
+            or any(is_organ_meat(food) for food in meal.get("foods", []))
+        }
+        if len(organ_meals) > MAX_ORGAN_MEAT_MEALS_PER_DAY:
+            return True
+        if organ_meals:
+            organ_days += int(day_weights.get(day_type, 0))
+    return organ_days > MAX_ORGAN_MEAT_DAYS_PER_WEEK
+
+
+def plan_foods(ledger):
+    """Distinct foods in the Player's active planned meals with catalog metadata."""
+    resolved = _resolved_plan_state(ledger)
+    if resolved["state"] != "ready":
+        return {"state": resolved["state"]}
+    variants = resolved["variants"]
+    by_id = {}
+    order = []
+    for day_type, variant in variants.items():
+        for meal in variant.get("meals", []):
+            slot = meal["slot"]
+            for food in meal.get("foods", []):
+                food_id = str(food["id"])
+                entry = by_id.get(food_id)
+                if entry is None:
+                    catalog = library_food(ledger, food_id) or {}
+                    entry = {
+                        "id": food_id,
+                        "name": str(catalog.get("name") or food.get("name") or food_id),
+                        "arabic_name": catalog.get("arabic_name") or food.get("arabic_name"),
+                        "aliases_en": list(catalog.get("aliases_en") or []),
+                        "aliases_ar": list(catalog.get("aliases_ar") or []),
+                        "occurrences": [],
+                        "_occ_index": {},
+                    }
+                    by_id[food_id] = entry
+                    order.append(food_id)
+                key = (slot, food["role"])
+                occ = entry["_occ_index"].get(key)
+                if occ is None:
+                    occ = {"slot": slot, "role": food["role"], "day_types": []}
+                    entry["_occ_index"][key] = occ
+                    entry["occurrences"].append(occ)
+                if day_type not in occ["day_types"]:
+                    occ["day_types"].append(day_type)
+    foods = []
+    for food_id in order:
+        entry = by_id[food_id]
+        entry.pop("_occ_index", None)
+        foods.append(entry)
+    return {
+        "state": "ready",
+        "plan_id": resolved["active"]["id"],
+        "restrictions": resolved["restrictions"],
+        "variants": variants,
+        "foods": foods,
+    }
+
+
+def singular_english(text):
+    words = []
+    for word in text.split():
+        if word.endswith("ies") and len(word) > 4:
+            words.append(word[:-3] + "y")
+        elif word.endswith("es") and len(word) > 4 and word[:-2].endswith(("sh", "ch", "s", "x", "z", "o")):
+            words.append(word[:-2])
+        elif word.endswith("s") and not word.endswith("ss") and len(word) > 3:
+            words.append(word[:-1])
+        else:
+            words.append(word)
+    return " ".join(words)
+
+
+def _candidate_match_rank(food, query):
+    normalized = normalize_food_query(query)
+    if not normalized:
+        return 4
+    names = [normalize_food_query(food.get("name") or "")]
+    if food.get("arabic_name"):
+        names.append(normalize_food_query(food["arabic_name"]))
+    aliases = [
+        normalize_food_query(alias)
+        for alias in (*(food.get("aliases_en") or ()), *(food.get("aliases_ar") or ()))
+        if alias
+    ]
+    rank = food_match_rank(names, aliases, normalized)
+    if rank is not None:
+        return rank
+    singular = singular_english(normalized)
+    if singular != normalized:
+        rank = food_match_rank(names, aliases, singular)
+        if rank is not None:
+            return rank
+    return 4
+
+
+def cheapest_allowed_for_part(
+    ledger, store, meal, role, exclude_id, restrictions, limit=3, *, variants=None, day_weights=None
+):
+    """Up to ``limit`` allowed reviewed staples for ``(meal, role)``, cheapest first.
+
+    MAYOS suggestions must fit the meal's Staple role (``role_matches``) and
+    must not break automatic organ-meat limits (meals/day or days/week).
+    """
+    from service import food_budget
+
+    if variants is None:
+        resolved = _resolved_plan_state(ledger)
+        variants = resolved.get("variants") if resolved["state"] == "ready" else {}
+    if day_weights is None:
+        day_weights = _day_weights(ledger)
+
+    staples = [
+        food for food in reviewed_staples(ledger)
+        if str(food["id"]) != str(exclude_id)
+        and swap_allowed(food, restrictions)
+        and role_matches(food, meal["slot"], role)
+        and not _organ_meat_breaks_auto_limits(variants, day_weights, [meal["slot"]], food)
+    ]
+    prices = food_budget.resolved_prices(ledger, store, [str(food["id"]) for food in staples])
+    scored = []
+    for food in staples:
+        try:
+            preview = swap_meal(meal, role, food)
+        except ValueError:
+            continue
+        portion = next((item for item in preview["foods"] if item["role"] == role), None)
+        if portion is None:
+            continue
+        price = prices.get(str(food["id"]))
+        cost = (
+            food_budget.food_cost(portion["grams"], price, food.get("portion_grams"))
+            if price else None
+        )
+        scored.append((
+            cost is None,
+            cost if cost is not None else float("inf"),
+            str(food.get("name") or "").casefold(),
+            str(food["id"]),
+            {
+                "id": str(food["id"]),
+                "name": food["name"],
+                "arabic_name": food.get("arabic_name"),
+                "grams": portion["grams"],
+                "cost": cost,
+                "price": price,
+            },
+        ))
+    scored.sort(key=lambda item: item[:4])
+    return [item[4] for item in scored[:limit]]
+
+
+def resolve_target_candidates(
+    ledger, store, source_id, role, meal, target_query, restrictions,
+    fallback_queries=(), priority_queries=(), variants=None,
+):
+    """Search the Food library for a swap target for ``(meal, role)``.
+
+    Prefers a priced, reviewed staple; returns ``clear``, ``ambiguous`` (up to 3),
+    or ``disallowed`` with a reason and up to 3 cheapest allowed alternatives.
+    ``priority_queries`` (e.g. Franco aliases) are tried before prefix/substring
+    matches on ``target_query`` so ``moz`` resolves to banana, not mozzarella.
+    """
+    from service import food_budget
+
+    queries = [
+        q for q in (*priority_queries, target_query, *fallback_queries)
+        if str(q or "").strip()
+    ]
+    searched = []
+    used_query = target_query
+    for candidate_query in queries:
+        hits = store.search_food_library(candidate_query, limit=50)
+        if hits:
+            searched = hits
+            used_query = candidate_query
+            break
+
+    allowed_and_fits = []
+    for food in searched:
+        if str(food["id"]) == str(source_id):
+            continue
+        if not (swap_allowed(food, restrictions) and swap_role_fits(food, role)):
+            continue
+        try:
+            swap_meal(meal, role, food)
+        except ValueError:
+            continue
+        allowed_and_fits.append(food)
+
+    if not allowed_and_fits:
+        others = [food for food in searched if str(food["id"]) != str(source_id)]
+        if not searched:
+            reason = "not_found"
+        elif not others:
+            reason = "same_food"
+        elif any(
+            swap_role_fits(food, role)
+            and bool(set(restriction_reasons(food, restrictions)) - {"disliked"})
+            for food in others
+        ):
+            reason = "restricted"
+        elif any(swap_role_fits(food, role) for food in others):
+            reason = "unavailable"
+        else:
+            reason = "wrong_part"
+        alternatives = cheapest_allowed_for_part(
+            ledger, store, meal, role, source_id, restrictions, limit=3, variants=variants
+        )
+        return {"status": "disallowed", "reason": reason, "alternatives": alternatives}
+
+    prices = food_budget.resolved_prices(
+        ledger, store, [str(food["id"]) for food in allowed_and_fits]
+    )
+    ranked = []
+    for food in allowed_and_fits:
+        rank = _candidate_match_rank(food, used_query)
+        is_reviewed_staple = bool(food.get("staple_roles")) and bool(food.get("reviewed"))
+        price = prices.get(str(food["id"]))
+        is_priced = price is not None
+        score = (rank, not is_reviewed_staple, not is_priced)
+        ranked.append((score, price["price_egp"] if price else float("inf"), str(food["name"]).casefold(), str(food["id"]), food))
+
+    best_score = min(item[0] for item in ranked)
+    tied = [item for item in ranked if item[0] == best_score]
+    tied.sort(key=lambda item: (item[1], item[2], item[3]))
+    if len(tied) == 1:
+        return {"status": "clear", "food": tied[0][4]}
+    return {"status": "ambiguous", "candidates": [item[4] for item in tied[:3]]}
+
+
+def _apply_swaps_to_payload(ledger, active, payload, variants, restrictions, swaps):
+    """Apply one or more ``(slot, role, food_id)`` swaps onto a deep-copied payload.
+
+    Shared by both ``preview_chat_swaps`` and ``apply_chat_swaps`` so the saved
+    plan cannot differ from the previewed plan.
+    """
+    updated_payload = copy.deepcopy(payload)
+    updated_payload["variants"] = copy.deepcopy(variants)
+    day_types = list(variants.keys())
+    first_day_type = day_types[0]
+
+    for item in swaps:
+        slot = item["slot"]
+        role = item["role"]
+        food_id = str(item["food_id"])
+        replacement = library_food(ledger, food_id)
+        if not swap_allowed(replacement, restrictions):
+            raise ValueError("This food is restricted, hidden, or is not a reviewed Staple food.")
+        if not swap_role_fits(replacement, role):
+            raise ValueError(SWAP_PART_MESSAGES.get(role, "Choose a food for this part of the meal."))
+        meal = _target_meal(updated_payload["variants"][first_day_type], SwapTarget(active["id"], first_day_type, slot, role))
+        current = next(food for food in meal["foods"] if food["role"] == role)
+        if str(current["id"]) == food_id:
+            raise ValueError("Choose a different food for the Food swap.")
+        command = SwapCommand(
+            target=SwapTarget(active["id"], first_day_type, slot, role),
+            food_id=food_id,
+        )
+        _replace_variants(updated_payload, command, replacement)
+    return updated_payload
+
+
+def _organ_meat_over_limit(variants, replacement_foods):
+    if not any(is_organ_meat(food) for food in replacement_foods):
+        return False
+    for variant in variants.values():
+        organ_meals = sum(
+            1 for meal in variant.get("meals", [])
+            if any(is_organ_meat(food) for food in meal.get("foods", []))
+        )
+        if organ_meals > MAX_ORGAN_MEAT_MEALS_PER_DAY:
+            return True
+    return False
+
+
+def preview_chat_swaps(ledger, store, swaps):
+    """Preview one or more food swaps using the exact save code path (#1151)."""
+    from service import food_budget
+
+    resolved = _resolved_plan_state(ledger)
+    if resolved["state"] != "ready":
+        return {"state": resolved["state"]}
+    active = resolved["active"]
+    payload = resolved["payload"]
+    variants = resolved["variants"]
+    restrictions = resolved["restrictions"]
+
+    before_payload = copy.deepcopy(payload)
+    before_payload["variants"] = copy.deepcopy(variants)
+    before_cost = food_budget.weekly_food_cost(
+        ledger, store, active=active, payload=before_payload
+    )
+
+    try:
+        after_payload = _apply_swaps_to_payload(
+            ledger, active, payload, variants, restrictions, swaps
+        )
+    except ValueError as exc:
+        return {"state": "invalid", "error": str(exc)}
+
+    after_cost = food_budget.weekly_food_cost(
+        ledger, store, active=active, payload=after_payload
+    )
+
+    meal_changes = []
+    involved_foods = {}
+    replacement_foods = []
+    for item in swaps:
+        slot = item["slot"]
+        role = item["role"]
+        replacement = library_food(ledger, item["food_id"])
+        if replacement:
+            replacement_foods.append(replacement)
+        for day_type in variants:
+            before_meal = next(m for m in variants[day_type]["meals"] if m["slot"] == slot)
+            after_meal = next(m for m in after_payload["variants"][day_type]["meals"] if m["slot"] == slot)
+            old_food = next(f for f in before_meal["foods"] if f["role"] == role)
+            new_food = next(f for f in after_meal["foods"] if f["role"] == role)
+            involved_foods[str(old_food["id"])] = old_food
+            involved_foods[str(new_food["id"])] = new_food
+            meal_changes.append({
+                "day_type": day_type,
+                "slot": slot,
+                "role": role,
+                "old_id": str(old_food["id"]),
+                "old_name": old_food.get("name"),
+                "old_arabic_name": old_food.get("arabic_name"),
+                "old_grams": old_food.get("grams"),
+                "new_id": str(new_food["id"]),
+                "new_name": new_food.get("name"),
+                "new_arabic_name": new_food.get("arabic_name"),
+                "new_grams": new_food.get("grams"),
+            })
+
+    prices = food_budget.resolved_prices(ledger, store, list(involved_foods.keys()))
+    missing_prices = []
+    for food_id, food in involved_foods.items():
+        price = prices.get(food_id)
+        cost = (
+            food_budget.food_cost(food.get("grams"), price, food.get("portion_grams"))
+            if price else None
+        )
+        if cost is None:
+            missing_prices.append({
+                "id": food_id,
+                "name": str(food.get("name") or food_id),
+                "arabic_name": food.get("arabic_name"),
+            })
+
+    day_totals = {}
+    for day_type in variants:
+        before_tot = variants[day_type].get("totals") or {}
+        after_tot = after_payload["variants"][day_type].get("totals") or {}
+        day_totals[day_type] = {
+            "before": {
+                "calories": round(float(before_tot.get("calories") or 0.0)),
+                "protein_g": round(float(before_tot.get("protein_g") or 0.0)),
+            },
+            "after": {
+                "calories": round(float(after_tot.get("calories") or 0.0)),
+                "protein_g": round(float(after_tot.get("protein_g") or 0.0)),
+            },
+        }
+
+    brings_organ = any(is_organ_meat(food) for food in replacement_foods)
+    brings_liver = any(is_liver(food) for food in replacement_foods)
+    organ_days = 0
+    if brings_organ:
+        day_weights = _day_weights(ledger)
+        organ_days = sum(
+            day_weights.get(dt, 0)
+            for dt, variant in after_payload["variants"].items()
+            if any(
+                is_organ_meat(food)
+                for meal in variant.get("meals", [])
+                for food in meal.get("foods", [])
+            )
+        )
+
+    return {
+        "state": "ready",
+        "plan_id": active["id"],
+        "day_types": list(variants.keys()),
+        "meal_changes": meal_changes,
+        "day_totals": day_totals,
+        "before_weekly": before_cost.get("weekly"),
+        "after_weekly": after_cost.get("weekly"),
+        "cost_delta_available": len(missing_prices) == 0 and before_cost.get("state") == "ready" and after_cost.get("state") == "ready",
+        "missing_prices": missing_prices,
+        "organ_meat_over_limit": _organ_meat_over_limit(after_payload["variants"], replacement_foods),
+        "organ_meat_days_per_week": organ_days,
+        "organ_meat_over_days": brings_organ and organ_days > MAX_ORGAN_MEAT_DAYS_PER_WEEK,
+        "organ_meat_is_liver": brings_liver,
+        "payload": after_payload,
+    }
+
+
+def apply_chat_swaps(ledger, store, plan_version_id, swaps):
+    """Save all chosen chat food swaps in one ledger transaction (#1151)."""
+    with ledger.ledger_transaction(immediate=True):
+        resolved = _resolved_plan_state(ledger)
+        if resolved["state"] != "ready":
+            return {"state": resolved["state"]}
+        active = resolved["active"]
+        if str(active["id"]) != str(plan_version_id):
+            return {"state": "stale"}
+        try:
+            after_payload = _apply_swaps_to_payload(
+                ledger, active, resolved["payload"], resolved["variants"],
+                resolved["restrictions"], swaps,
+            )
+        except ValueError as exc:
+            return {"state": "invalid", "error": str(exc)}
+        version_id = _save_player_meals(ledger, active, after_payload)
+    return {"state": "applied", "plan_version_id": version_id, "payload": after_payload}
+
+
+def budget_relax_options(ledger, store, limit=3):
+    """Top expensive priced plan foods and the cheapest allowed swap for each (#1151 Part B).
+
+    Unlike ``food_budget.budget_preview``, this does not reject candidates whose
+    macros drift slightly, so the Player can see concrete trade-offs and choose.
+    """
+    from service import food_budget
+
+    resolved = _resolved_plan_state(ledger)
+    if resolved["state"] != "ready":
+        return {"state": resolved["state"]}
+    active = resolved["active"]
+    payload = resolved["payload"]
+    variants = resolved["variants"]
+    restrictions = resolved["restrictions"]
+
+    cost = food_budget.weekly_food_cost(ledger, store, active=active, payload=payload)
+    if cost["state"] != "ready":
+        return {
+            "state": "none",
+            "plan_id": active["id"],
+            "options": [],
+            "unpriced": cost.get("unpriced", []),
+            "unpriced_ar": cost.get("unpriced_ar", []),
+        }
+
+    training_days = int(cost.get("training_days") or 0)
+    rest_days = int(cost.get("rest_days") or 0)
+    day_weights = {"training_day": training_days, "rest_day": rest_days}
+
+    weekly_by_food = {}
+    for day_type, day_info in (cost.get("day_costs") or {}).items():
+        weight = day_weights.get(day_type, 0)
+        if weight <= 0:
+            continue
+        for line in day_info.get("lines") or []:
+            fid = str(line["food_id"])
+            weekly_by_food[fid] = round(weekly_by_food.get(fid, 0.0) + float(line["cost"]) * weight, 2)
+
+    pf = plan_foods(ledger)
+    foods_by_id = {food["id"]: food for food in pf.get("foods", [])}
+    expensive_ids = sorted(
+        (fid for fid in weekly_by_food if fid in foods_by_id),
+        key=lambda fid: (-weekly_by_food[fid], foods_by_id[fid]["name"].casefold(), fid),
+    )[:limit]
+
+    staples = reviewed_staples(ledger)
+    staple_prices = food_budget.resolved_prices(ledger, store, [str(s["id"]) for s in staples])
+
+    options = []
+    for fid in expensive_ids:
+        source_food = foods_by_id[fid]
+        occurrences = source_food["occurrences"]
+        if not occurrences:
+            continue
+        roles = {occ["role"] for occ in occurrences}
+        if len(roles) != 1:
+            role = occurrences[0]["role"]
+            target_occs = [occ for occ in occurrences if occ["role"] == role]
+        else:
+            role = next(iter(roles))
+            target_occs = occurrences
+        target_slots = [occ["slot"] for occ in target_occs]
+        slot_set = set(target_slots)
+
+        # Rank candidates in memory using one swap_meal per candidate and meal
+        # on the already-resolved variants (no preview_chat_swaps in this loop).
+        ranked_candidates = []
+        for candidate in staples:
+            cid = str(candidate["id"])
+            if cid == fid:
+                continue
+            if not swap_allowed(candidate, restrictions):
+                continue
+            if not all(role_matches(candidate, occ["slot"], occ["role"]) for occ in target_occs):
+                continue
+            cand_price = staple_prices.get(cid)
+            if cand_price is None:
+                continue
+            if _organ_meat_breaks_auto_limits(variants, day_weights, target_slots, candidate):
+                continue
+
+            cand_weekly = 0.0
+            valid = True
+            for day_type, variant in variants.items():
+                weight = day_weights.get(day_type, 0)
+                before_kcal = float((variant.get("totals") or {}).get("calories") or 0.0)
+                before_prot = float((variant.get("totals") or {}).get("protein_g") or 0.0)
+                after_kcal = before_kcal
+                after_prot = before_prot
+
+                for meal in variant.get("meals", []):
+                    if meal["slot"] not in slot_set:
+                        continue
+                    try:
+                        swapped_meal = swap_meal(meal, role, candidate)
+                    except ValueError:
+                        valid = False
+                        break
+                    after_kcal += float(swapped_meal["totals"]["calories"]) - float(meal["totals"]["calories"])
+                    after_prot += float(swapped_meal["totals"]["protein_g"]) - float(meal["totals"]["protein_g"])
+                    if weight > 0:
+                        portion = next((f for f in swapped_meal["foods"] if f["role"] == role), None)
+                        part_cost = (
+                            food_budget.food_cost(portion["grams"], cand_price, candidate.get("portion_grams"))
+                            if portion else None
+                        )
+                        if part_cost is None:
+                            valid = False
+                            break
+                        cand_weekly += part_cost * weight
+                if not valid:
+                    break
+                # Skip when a day's calories or protein moves more than 15%.
+                if (
+                    abs(after_kcal - before_kcal) / max(before_kcal, 1.0) > 0.15
+                    or abs(after_prot - before_prot) / max(before_prot, 1.0) > 0.15
+                ):
+                    valid = False
+                    break
+
+            if not valid:
+                continue
+            est_saving = round(weekly_by_food[fid] - cand_weekly, 2)
+            if est_saving > 0.01:
+                ranked_candidates.append((-est_saving, str(candidate["name"]).casefold(), cid, candidate))
+
+        ranked_candidates.sort(key=lambda item: item[:3])
+        best_preview = None
+        best_target = None
+        best_saving = 0.0
+        for _neg, _name, cid, candidate in ranked_candidates:
+            swaps = [{"slot": occ["slot"], "role": occ["role"], "food_id": cid} for occ in target_occs]
+            preview = preview_chat_swaps(ledger, store, swaps)
+            if preview["state"] != "ready" or not preview.get("cost_delta_available"):
+                continue
+            saving = round(float(preview["before_weekly"]) - float(preview["after_weekly"]), 2)
+            if saving <= 0.01:
+                continue
+            drift_ok = True
+            for totals in (preview.get("day_totals") or {}).values():
+                bk = float(totals["before"]["calories"] or 0.0)
+                ak = float(totals["after"]["calories"] or 0.0)
+                bp = float(totals["before"]["protein_g"] or 0.0)
+                ap = float(totals["after"]["protein_g"] or 0.0)
+                if (
+                    abs(ak - bk) / max(bk, 1.0) > 0.15
+                    or abs(ap - bp) / max(bp, 1.0) > 0.15
+                ):
+                    drift_ok = False
+                    break
+            if not drift_ok:
+                continue
+            best_preview = preview
+            best_target = candidate
+            best_saving = saving
+            break
+
+        if best_preview is None or best_target is None:
+            continue
+
+        # Pick a representative day for resulting calories/protein display.
+        rep_day = (
+            "training_day"
+            if training_days > 0 and "training_day" in best_preview["day_totals"]
+            else "rest_day"
+            if "rest_day" in best_preview["day_totals"]
+            else next(iter(best_preview["day_totals"]))
+        )
+        options.append({
+            "source_id": fid,
+            "source_name": source_food["name"],
+            "source_arabic_name": source_food.get("arabic_name"),
+            "source_weekly_cost": weekly_by_food[fid],
+            "target_id": str(best_target["id"]),
+            "target_name": best_target["name"],
+            "target_arabic_name": best_target.get("arabic_name"),
+            "role": role,
+            "slots": [{"slot": occ["slot"], "role": occ["role"]} for occ in target_occs],
+            "before_weekly": best_preview["before_weekly"],
+            "after_weekly": best_preview["after_weekly"],
+            "saving": best_saving,
+            "day_totals": best_preview["day_totals"],
+            "rep_day": rep_day,
+        })
+
+    return {
+        "state": "options" if options else "none",
+        "plan_id": active["id"],
+        "options": options,
+        "unpriced": cost.get("unpriced", []),
+        "unpriced_ar": cost.get("unpriced_ar", []),
+    }
