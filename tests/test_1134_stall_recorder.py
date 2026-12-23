@@ -778,12 +778,14 @@ def test_linux_cpu_burning_thread_is_first_in_cpu_by_thread(capture_stall_logs):
         slow_request_threshold_seconds=10.0,
         stall_cooldown_seconds=60.0,
     )
+    stop_burning = threading.Event()
 
     def burn_cpu() -> None:
-        deadline = time.monotonic() + 1.5
+        deadline = time.monotonic() + 10.0
         acc = 1
-        while time.monotonic() < deadline:
-            acc = (acc * 1664525 + 1013904223) & 0xFFFFFFFF
+        while not stop_burning.is_set() and time.monotonic() < deadline:
+            for _ in range(1000):
+                acc = (acc * 1664525 + 1013904223) & 0xFFFFFFFF
 
     app = _make_app(recorder)
 
@@ -791,7 +793,7 @@ def test_linux_cpu_burning_thread_is_first_in_cpu_by_thread(capture_stall_logs):
     async def burn_cpu_route():
         burner = threading.Thread(target=burn_cpu, name="cpu-burner-test", daemon=True)
         burner.start()
-        burner.join(timeout=4.0)
+        burner.join(timeout=12.0)
         return {"ok": True}
 
     with TestClient(app) as client:
@@ -801,12 +803,14 @@ def test_linux_cpu_burning_thread_is_first_in_cpu_by_thread(capture_stall_logs):
             daemon=True,
         )
         req_thread.start()
-
-        assert capture_stall_logs.wait_for(
-            lambda msgs: any("cpu_by_thread=" in m for m in msgs),
-            timeout=5.0,
-        )
-        req_thread.join(timeout=5.0)
+        try:
+            assert capture_stall_logs.wait_for(
+                lambda msgs: any("cpu_by_thread=" in m for m in msgs),
+                timeout=8.0,
+            )
+        finally:
+            stop_burning.set()
+            req_thread.join(timeout=12.0)
         assert len(response_holder) == 1
         assert response_holder[0].status_code == 200
 
@@ -814,6 +818,89 @@ def test_linux_cpu_burning_thread_is_first_in_cpu_by_thread(capture_stall_logs):
     assert matching
     header = matching[0].splitlines()[0]
     assert "cpu_by_thread=[cpu-burner-test " in header
+
+
+def test_entry_reports_cpu_ended_threads_for_unaccounted_cpu(monkeypatch):
+    proc_cpu = [11.50]
+    recorder = StallRecorder(
+        enabled=True,
+        clock=lambda: 200.0,
+        process_clock=lambda: proc_cpu[0],
+    )
+    recorder._last_healthy_cpu = 10.00
+    recorder._last_healthy_thread_cpu = {
+        3001: 0.20,  # Exited before the current sample.
+        3002: 1.00,
+        3003: 0.50,
+    }
+    fake_current: dict[int, float] | None = {
+        3002: 1.26,  # delta 0.26s (>= 0.05s)
+        3003: 0.54,  # delta 0.04s (< 0.05s, still counted in living total = 0.30s)
+    }
+    monkeypatch.setattr(recorder, "_safe_read_thread_cpu", lambda: fake_current)
+    monkeypatch.setattr(
+        stall_recorder_module.threading,
+        "enumerate",
+        lambda: [
+            types.SimpleNamespace(ident=4002, native_id=3002, name="worker_live"),
+            types.SimpleNamespace(ident=4003, native_id=3003, name="worker_quiet"),
+        ],
+    )
+    monkeypatch.setattr(recorder, "_capture_stacks", lambda: ([], 0, 0))
+
+    # Process CPU 1.50s, living threads 0.30s -> remainder 1.20s printed after cpu_by_thread.
+    header = recorder._format_entry(
+        kind="loop_stall",
+        duration_label="elapsed",
+        duration=1.33,
+        now=200.0,
+        skipped=0,
+    ).splitlines()[0]
+    assert "cpu_by_thread=[worker_live 0.26s]" in header
+    assert "cpu_ended_threads=1.20s" in header
+    assert (
+        header.index("cpu_by_thread=")
+        < header.index("cpu_ended_threads=")
+        < header.index("in_flight=")
+    )
+
+    # Remainder of 0.10s (below 0.20s threshold) prints nothing.
+    proc_cpu[0] = 10.40
+    header_small_rest = recorder._format_entry(
+        kind="loop_stall",
+        duration_label="elapsed",
+        duration=1.33,
+        now=200.0,
+        skipped=0,
+    ).splitlines()[0]
+    assert "cpu_by_thread=[worker_live 0.26s]" in header_small_rest
+    assert "cpu_ended_threads=" not in header_small_rest
+
+    # Without current sample, nothing is printed.
+    proc_cpu[0] = 11.50
+    fake_current = None
+    header_no_curr = recorder._format_entry(
+        kind="loop_stall",
+        duration_label="elapsed",
+        duration=1.33,
+        now=200.0,
+        skipped=0,
+    ).splitlines()[0]
+    assert "cpu_by_thread=" not in header_no_curr
+    assert "cpu_ended_threads=" not in header_no_curr
+
+    # Without baseline sample, nothing is printed.
+    fake_current = {3002: 1.26, 3003: 0.54}
+    recorder._last_healthy_thread_cpu = None
+    header_no_prev = recorder._format_entry(
+        kind="loop_stall",
+        duration_label="elapsed",
+        duration=1.33,
+        now=200.0,
+        skipped=0,
+    ).splitlines()[0]
+    assert "cpu_by_thread=" not in header_no_prev
+    assert "cpu_ended_threads=" not in header_no_prev
 
 
 def test_gc_callback_header_fields_threshold_baseline_and_lifecycle():

@@ -720,7 +720,9 @@ lists up to five threads that used at least 0.05 s of CPU since the last
 healthy baseline (highest first, with unknown threads shown as `native` and
 each matching stack annotated with `cpu=...s`), and `gc=... gc_runs=...
 gc_longest=.../genN` appears when Python garbage collection spent at least
-0.05 s over that window. Read them together: one thread with nearly all of the
+0.05 s over that window. If threads that exited before sampling account for at
+least 0.20 s of process CPU, `cpu_ended_threads=...s` reports that remainder
+right after `cpu_by_thread`. Read them together: one thread with nearly all of the
 pause means its stack names the cause, `gc` close to the pause means garbage
 collection, and both small alongside high `host_iowait` points to the disk.
 Rate limits cap loop stalls

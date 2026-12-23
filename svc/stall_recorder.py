@@ -29,6 +29,7 @@ _APP_ROOT_LOWER = _APP_ROOT.lower()
 _IS_WINDOWS = os.name == "nt"
 _PROC_TASK_ROOT = "/proc/self/task"
 _THREAD_CPU_THRESHOLD_SECONDS = 0.05
+_ENDED_THREADS_CPU_THRESHOLD_SECONDS = 0.20
 _MAX_CPU_THREADS = 5
 _GC_THRESHOLD_SECONDS = 0.05
 
@@ -182,19 +183,25 @@ def _read_thread_cpu_times(
     return result
 
 
-def _thread_cpu_deltas(
+def _thread_cpu_breakdown(
     prev: dict[int, float] | None,
     curr: dict[int, float] | None,
-) -> dict[int, float]:
-    """Return OS tid -> CPU seconds delta for threads at or above the threshold."""
+    process_cpu_delta: float,
+) -> tuple[dict[int, float], float | None]:
+    """Return (deltas >= threshold, unaccounted ended-threads CPU >= 0.20s or None)."""
     if prev is None or curr is None:
-        return {}
+        return {}, None
     deltas: dict[int, float] = {}
+    living_total = 0.0
     for tid, curr_sec in curr.items():
-        delta = curr_sec - prev.get(tid, 0.0)
+        delta = max(0.0, curr_sec - prev.get(tid, 0.0))
+        living_total += delta
         if delta >= _THREAD_CPU_THRESHOLD_SECONDS:
             deltas[tid] = delta
-    return deltas
+    ended_cpu = process_cpu_delta - living_total
+    if ended_cpu >= _ENDED_THREADS_CPU_THRESHOLD_SECONDS:
+        return deltas, ended_cpu
+    return deltas, None
 
 
 def _is_idle_worker(frames: list[tuple[str, str, int]]) -> bool:
@@ -365,8 +372,8 @@ class StallRecorder:
         self._last_heartbeat = now
         self._last_wake = now
         self._last_healthy_cpu = self._process_clock()
-        self._last_healthy_stat = self._safe_read_proc_stat()
         self._last_healthy_thread_cpu = self._safe_read_thread_cpu()
+        self._last_healthy_stat = self._safe_read_proc_stat()
         self._last_healthy_gc_seconds = self._gc_total_seconds
         self._last_healthy_gc_runs = self._gc_total_runs
         self._stall_started_at: float | None = None
@@ -566,8 +573,8 @@ class StallRecorder:
 
     def _refresh_healthy_baseline(self) -> None:
         self._last_healthy_cpu = self._process_clock()
-        self._last_healthy_stat = self._safe_read_proc_stat()
         self._last_healthy_thread_cpu = self._safe_read_thread_cpu()
+        self._last_healthy_stat = self._safe_read_proc_stat()
         self._last_healthy_gc_seconds = self._gc_total_seconds
         self._last_healthy_gc_runs = self._gc_total_runs
         self._gc_longest_seconds = 0.0
@@ -714,9 +721,16 @@ class StallRecorder:
         also_slow: int = 0,
     ) -> str:
         cpu_delta = max(0.0, self._process_clock() - self._last_healthy_cpu)
-        shares = _proc_stat_shares(self._last_healthy_stat, self._safe_read_proc_stat())
         curr_thread_cpu = self._safe_read_thread_cpu()
-        thread_cpu_deltas = _thread_cpu_deltas(self._last_healthy_thread_cpu, curr_thread_cpu)
+        shares = _proc_stat_shares(self._last_healthy_stat, self._safe_read_proc_stat())
+        try:
+            thread_cpu_deltas, ended_threads_cpu = _thread_cpu_breakdown(
+                self._last_healthy_thread_cpu,
+                curr_thread_cpu,
+                cpu_delta,
+            )
+        except Exception:
+            thread_cpu_deltas, ended_threads_cpu = {}, None
         gc_summary = self._snapshot_gc()
 
         native_names: dict[int, str] = {}
@@ -755,6 +769,8 @@ class StallRecorder:
                 for delta, name, _ in ranked[:_MAX_CPU_THREADS]
             ]
             parts.append("cpu_by_thread=[" + ", ".join(top_threads) + "]")
+        if ended_threads_cpu is not None:
+            parts.append(f"cpu_ended_threads={ended_threads_cpu:.2f}s")
         if gc_summary is not None:
             gc_seconds, gc_runs, gc_longest, gc_longest_gen = gc_summary
             parts.append(f"gc={gc_seconds:.2f}s")
