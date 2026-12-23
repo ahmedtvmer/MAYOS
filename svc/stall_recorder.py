@@ -8,6 +8,7 @@ thread stacks (file, line, function only) as WARNING records.
 from __future__ import annotations
 
 import asyncio
+import gc
 import itertools
 import logging
 import os
@@ -26,6 +27,23 @@ _HTTP_METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPT
 _APP_ROOT = str(Path(__file__).resolve().parents[1]).replace("\\", "/").rstrip("/") + "/"
 _APP_ROOT_LOWER = _APP_ROOT.lower()
 _IS_WINDOWS = os.name == "nt"
+_PROC_TASK_ROOT = "/proc/self/task"
+_THREAD_CPU_THRESHOLD_SECONDS = 0.05
+_MAX_CPU_THREADS = 5
+_GC_THRESHOLD_SECONDS = 0.05
+
+
+def _get_clk_tck() -> float:
+    try:
+        tck = os.sysconf("SC_CLK_TCK")
+        if tck > 0:
+            return float(tck)
+    except (AttributeError, ValueError, OSError):
+        pass
+    return 100.0
+
+
+_CLK_TCK = _get_clk_tck()
 
 
 def is_stall_recorder_enabled() -> bool:
@@ -126,6 +144,57 @@ def _proc_stat_shares(
     steal_pct = max(0.0, 100.0 * (curr.steal - prev.steal) / delta_total)
     iowait_pct = max(0.0, 100.0 * (curr.iowait - prev.iowait) / delta_total)
     return steal_pct, iowait_pct
+
+
+def _read_thread_cpu_times(
+    task_root: str | os.PathLike[str] | None = None,
+    clk_tck: float = _CLK_TCK,
+) -> dict[int, float] | None:
+    """Read per-thread CPU seconds from Linux /proc/self/task; None if unreadable."""
+    root = _PROC_TASK_ROOT if task_root is None else os.fspath(task_root)
+    try:
+        entries = os.listdir(root)
+    except OSError:
+        return None
+    result: dict[int, float] = {}
+    for entry in entries:
+        try:
+            tid = int(entry)
+        except ValueError:
+            continue
+        try:
+            with open(os.path.join(root, entry, "stat"), "rb") as handle:
+                data = handle.read()
+        except OSError:
+            continue
+        rparen = data.rfind(b")")
+        if rparen == -1:
+            continue
+        parts = data[rparen + 1 :].split()
+        if len(parts) < 13:
+            continue
+        try:
+            utime = int(parts[11])
+            stime = int(parts[12])
+        except ValueError:
+            continue
+        result[tid] = (utime + stime) / clk_tck
+    return result
+
+
+def _thread_cpu_deltas(
+    prev: dict[int, float] | None,
+    curr: dict[int, float] | None,
+) -> dict[int, float]:
+    """Return OS tid -> CPU seconds delta for threads at or above the threshold."""
+    if prev is None or curr is None:
+        return {}
+    deltas: dict[int, float] = {}
+    for tid, curr_sec in curr.items():
+        delta = curr_sec - prev.get(tid, 0.0)
+        if delta >= _THREAD_CPU_THRESHOLD_SECONDS:
+            deltas[tid] = delta
+    return deltas
 
 
 def _is_idle_worker(frames: list[tuple[str, str, int]]) -> bool:
@@ -252,6 +321,7 @@ class StallRecorder:
         stop_timeout_seconds: float = 2.0,
         clock: Callable[[], float] = time.monotonic,
         process_clock: Callable[[], float] = time.process_time,
+        proc_task_root: str | os.PathLike[str] | None = None,
         logger_instance: logging.Logger | None = None,
     ) -> None:
         self._enabled_override = enabled
@@ -266,6 +336,7 @@ class StallRecorder:
         self._stop_timeout = stop_timeout_seconds
         self._clock = clock
         self._process_clock = process_clock
+        self._proc_task_root = proc_task_root
         self._logger = logger_instance or logger
 
         self._stall_budget = _SharedBudget(
@@ -283,11 +354,21 @@ class StallRecorder:
         self._id_counter = itertools.count(1)
         self._in_flight: dict[int, _InFlightRequest] = {}
 
+        self._gc_total_seconds = 0.0
+        self._gc_total_runs = 0
+        self._gc_longest_seconds = 0.0
+        self._gc_longest_gen = 0
+        self._gc_start: float | None = None
+        self._gc_cb = self._gc_callback
+
         now = self._clock()
         self._last_heartbeat = now
         self._last_wake = now
         self._last_healthy_cpu = self._process_clock()
-        self._last_healthy_stat = _read_proc_stat()
+        self._last_healthy_stat = self._safe_read_proc_stat()
+        self._last_healthy_thread_cpu = self._safe_read_thread_cpu()
+        self._last_healthy_gc_seconds = self._gc_total_seconds
+        self._last_healthy_gc_runs = self._gc_total_runs
         self._stall_started_at: float | None = None
         self._stall_logged = False
 
@@ -329,11 +410,14 @@ class StallRecorder:
         self._loop_thread_id = threading.get_ident()
         self._last_heartbeat = now
         self._last_wake = now
-        self._last_healthy_cpu = self._process_clock()
-        self._last_healthy_stat = _read_proc_stat()
+        self._gc_start = None
+        self._refresh_healthy_baseline()
         self._stall_started_at = None
         self._stall_logged = False
         self._stop_event.clear()
+
+        if self._gc_cb not in gc.callbacks:
+            gc.callbacks.append(self._gc_cb)
 
         self._heartbeat_task = asyncio.create_task(
             self._heartbeat_loop(),
@@ -347,6 +431,12 @@ class StallRecorder:
         self._watcher_thread.start()
 
     async def stop(self) -> None:
+        try:
+            gc.callbacks.remove(self._gc_cb)
+        except ValueError:
+            pass
+        self._gc_start = None
+
         task = self._heartbeat_task
         self._heartbeat_task = None
         if task is not None:
@@ -429,9 +519,59 @@ class StallRecorder:
 
         self._check_slow_requests(now)
 
+    def _gc_callback(self, phase: str, info: dict[str, Any]) -> None:
+        try:
+            if phase == "start":
+                self._gc_start = self._clock()
+            elif phase == "stop":
+                start = self._gc_start
+                if start is None:
+                    return
+                self._gc_start = None
+                elapsed = self._clock() - start
+                if elapsed < 0.0:
+                    elapsed = 0.0
+                self._gc_total_seconds += elapsed
+                self._gc_total_runs += 1
+                if elapsed > self._gc_longest_seconds:
+                    self._gc_longest_seconds = elapsed
+                    gen = info.get("generation")
+                    self._gc_longest_gen = gen if isinstance(gen, int) else -1
+        except Exception:
+            pass
+
+    def _safe_read_proc_stat(self) -> _ProcStatSample | None:
+        try:
+            return _read_proc_stat()
+        except Exception:
+            return None
+
+    def _safe_read_thread_cpu(self) -> dict[int, float] | None:
+        try:
+            return _read_thread_cpu_times(self._proc_task_root)
+        except Exception:
+            return None
+
+    def _snapshot_gc(self) -> tuple[float, int, float, int] | None:
+        try:
+            gc_seconds = max(0.0, self._gc_total_seconds - self._last_healthy_gc_seconds)
+            if gc_seconds < _GC_THRESHOLD_SECONDS:
+                return None
+            gc_runs = max(0, self._gc_total_runs - self._last_healthy_gc_runs)
+            gc_longest = max(0.0, self._gc_longest_seconds)
+            gc_longest_gen = self._gc_longest_gen
+            return gc_seconds, gc_runs, gc_longest, gc_longest_gen
+        except Exception:
+            return None
+
     def _refresh_healthy_baseline(self) -> None:
         self._last_healthy_cpu = self._process_clock()
-        self._last_healthy_stat = _read_proc_stat()
+        self._last_healthy_stat = self._safe_read_proc_stat()
+        self._last_healthy_thread_cpu = self._safe_read_thread_cpu()
+        self._last_healthy_gc_seconds = self._gc_total_seconds
+        self._last_healthy_gc_runs = self._gc_total_runs
+        self._gc_longest_seconds = 0.0
+        self._gc_longest_gen = 0
 
     def _check_slow_requests(self, now: float) -> None:
         due: list[tuple[float, str, str]] = []
@@ -524,7 +664,7 @@ class StallRecorder:
         ]
         return total, listed
 
-    def _capture_stacks(self) -> tuple[list[tuple[str, bool, list[str]]], int, int]:
+    def _capture_stacks(self) -> tuple[list[tuple[int, str, bool, list[str]]], int, int]:
         raw_frames = sys._current_frames()
         thread_names = {
             t.ident: t.name for t in threading.enumerate() if t.ident is not None
@@ -559,7 +699,7 @@ class StallRecorder:
 
         active.sort(key=lambda item: (not item[2], item[1], item[0]))
         truncated = max(0, len(active) - self._max_threads)
-        kept = [(name, is_loop, lines) for _, name, is_loop, lines in active[: self._max_threads]]
+        kept = active[: self._max_threads]
         return kept, idle_count, truncated
 
     def _format_entry(
@@ -574,7 +714,20 @@ class StallRecorder:
         also_slow: int = 0,
     ) -> str:
         cpu_delta = max(0.0, self._process_clock() - self._last_healthy_cpu)
-        shares = _proc_stat_shares(self._last_healthy_stat, _read_proc_stat())
+        shares = _proc_stat_shares(self._last_healthy_stat, self._safe_read_proc_stat())
+        curr_thread_cpu = self._safe_read_thread_cpu()
+        thread_cpu_deltas = _thread_cpu_deltas(self._last_healthy_thread_cpu, curr_thread_cpu)
+        gc_summary = self._snapshot_gc()
+
+        native_names: dict[int, str] = {}
+        ident_to_native: dict[int, int] = {}
+        if thread_cpu_deltas:
+            for t in threading.enumerate():
+                if t.native_id is not None:
+                    native_names[t.native_id] = t.name
+                    if t.ident is not None:
+                        ident_to_native[t.ident] = t.native_id
+
         in_flight_count, in_flight_list = self._snapshot_in_flight(now)
         threads, idle_count, truncated_threads = self._capture_stacks()
 
@@ -589,6 +742,24 @@ class StallRecorder:
             steal_pct, iowait_pct = shares
             parts.append(f"host_steal={steal_pct:.1f}%")
             parts.append(f"host_iowait={iowait_pct:.1f}%")
+        if thread_cpu_deltas:
+            ranked = sorted(
+                (
+                    (delta, native_names.get(native_tid, "native"), native_tid)
+                    for native_tid, delta in thread_cpu_deltas.items()
+                ),
+                key=lambda item: (-item[0], item[1], item[2]),
+            )
+            top_threads = [
+                f"{name} {delta:.2f}s"
+                for delta, name, _ in ranked[:_MAX_CPU_THREADS]
+            ]
+            parts.append("cpu_by_thread=[" + ", ".join(top_threads) + "]")
+        if gc_summary is not None:
+            gc_seconds, gc_runs, gc_longest, gc_longest_gen = gc_summary
+            parts.append(f"gc={gc_seconds:.2f}s")
+            parts.append(f"gc_runs={gc_runs}")
+            parts.append(f"gc_longest={gc_longest:.2f}s/gen{gc_longest_gen}")
         parts.append(f"in_flight={in_flight_count}")
         if in_flight_list:
             parts.append("[" + ", ".join(in_flight_list) + "]")
@@ -599,9 +770,14 @@ class StallRecorder:
             parts.append(f"skipped={skipped}")
 
         lines = [" ".join(parts)]
-        for name, is_loop, frame_lines in threads:
+        for tid, name, is_loop, frame_lines in threads:
             role = " (event_loop)" if is_loop else ""
-            lines.append(f'  thread="{name}"{role}:')
+            native_tid = ident_to_native.get(tid)
+            thread_cpu = (
+                thread_cpu_deltas.get(native_tid) if native_tid is not None else None
+            )
+            cpu_part = f" cpu={thread_cpu:.2f}s" if thread_cpu is not None else ""
+            lines.append(f'  thread="{name}"{role}{cpu_part}:')
             for frame_line in frame_lines:
                 lines.append(f"    {frame_line}")
         return "\n".join(lines)

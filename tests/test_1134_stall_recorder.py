@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import logging
+import sys
 import threading
+import time
+import types
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -638,3 +642,285 @@ def test_reporting_error_does_not_reach_request_or_stop_watcher(
 
         monkeypatch.setattr(recorder, "begin_request", broken_begin)
         assert client.get("/fast").status_code == 200
+
+
+def _write_fake_task_stat(
+    task_root: Any,
+    tid: int,
+    comm: str,
+    utime: int,
+    stime: int,
+) -> None:
+    tid_dir = task_root / str(tid)
+    tid_dir.mkdir(parents=True, exist_ok=True)
+    # Fields: pid (comm) state ppid..cmajflt(10 fields) utime stime ...
+    content = (
+        f"{tid} ({comm}) R 1 2 3 4 5 6 7 8 9 10 {utime} {stime} 0 0 20 0 1 0 100\n"
+    )
+    (tid_dir / "stat").write_text(content, encoding="utf-8")
+
+
+def test_read_thread_cpu_times_parses_stat_and_handles_edge_cases(tmp_path):
+    task_dir = tmp_path / "task"
+    _write_fake_task_stat(task_dir, 101, "worker-1", utime=120, stime=30)
+    _write_fake_task_stat(task_dir, 102, "pool ) worker (2)", utime=200, stime=50)
+    # Thread directory exists during listdir, but stat vanishes before open().
+    (task_dir / "103").mkdir(parents=True)
+    # Non-numeric entry is ignored.
+    (task_dir / "not-a-tid").mkdir(parents=True)
+
+    result = stall_recorder_module._read_thread_cpu_times(task_dir, clk_tck=100.0)
+    assert result == {
+        101: pytest.approx(1.50),
+        102: pytest.approx(2.50),
+    }
+
+    assert (
+        stall_recorder_module._read_thread_cpu_times(tmp_path / "unreadable-root")
+        is None
+    )
+
+
+def test_entry_formats_cpu_by_thread_and_stack_cpu_annotations(monkeypatch):
+    recorder = StallRecorder(
+        enabled=True,
+        clock=lambda: 100.0,
+        process_clock=lambda: 5.0,
+    )
+    recorder._loop_thread_id = 1001
+    recorder._last_healthy_cpu = 2.0
+    recorder._last_healthy_thread_cpu = {
+        2001: 1.00,
+        2002: 0.50,
+        # 2003 intentionally absent from baseline (new thread counts from 0).
+        2004: 2.00,
+        2005: 0.00,
+        2006: 0.00,
+        2007: 1.00,
+        9999: 0.10,  # Unknown native thread (not in threading.enumerate()).
+    }
+
+    fake_current = {
+        2001: 2.43,  # delta 1.43s (uvloop_1, event_loop)
+        2002: 1.10,  # delta 0.60s (worker_high)
+        2003: 0.80,  # delta 0.80s (new_thread)
+        2004: 2.30,  # delta 0.30s (worker_mid)
+        2005: 0.12,  # delta 0.12s (worker_low, 6th -> excluded from top 5)
+        2006: 0.06,  # delta 0.06s (worker_sixth, 7th -> excluded from top 5, kept on stack)
+        2007: 1.04,  # delta 0.04s (worker_below, below 0.05s threshold)
+        9999: 1.00,  # delta 0.90s (native)
+    }
+    monkeypatch.setattr(recorder, "_safe_read_thread_cpu", lambda: fake_current)
+
+    fake_threads = [
+        types.SimpleNamespace(ident=1001, native_id=2001, name="uvloop_1"),
+        types.SimpleNamespace(ident=1002, native_id=2002, name="worker_high"),
+        types.SimpleNamespace(ident=1003, native_id=2003, name="new_thread"),
+        types.SimpleNamespace(ident=1004, native_id=2004, name="worker_mid"),
+        types.SimpleNamespace(ident=1005, native_id=2005, name="worker_low"),
+        types.SimpleNamespace(ident=1006, native_id=2006, name="worker_sixth"),
+        types.SimpleNamespace(ident=1007, native_id=2007, name="worker_below"),
+    ]
+    monkeypatch.setattr(stall_recorder_module.threading, "enumerate", lambda: fake_threads)
+    monkeypatch.setattr(
+        recorder,
+        "_capture_stacks",
+        lambda: (
+            [
+                (1001, "uvloop_1", True, ["svc/app.py:10:handler"]),
+                (1002, "worker_high", False, ["svc/work.py:20:run"]),
+                (1006, "worker_sixth", False, ["svc/work.py:30:run"]),
+                (1007, "worker_below", False, ["svc/work.py:40:idle"]),
+            ],
+            0,
+            0,
+        ),
+    )
+
+    entry = recorder._format_entry(
+        kind="process pause",
+        duration_label="lateness",
+        duration=1.52,
+        now=100.0,
+        skipped=0,
+    )
+    lines = entry.splitlines()
+    header = lines[0]
+
+    expected_cpu_field = (
+        "cpu_by_thread=["
+        "uvloop_1 1.43s, "
+        "native 0.90s, "
+        "new_thread 0.80s, "
+        "worker_high 0.60s, "
+        "worker_mid 0.30s"
+        "]"
+    )
+    assert expected_cpu_field in header
+    assert header.index("cpu_by_thread=") < header.index("in_flight=")
+    assert "worker_low" not in header
+    assert "worker_sixth" not in header
+    assert "worker_below" not in header
+
+    assert '  thread="uvloop_1" (event_loop) cpu=1.43s:' in lines
+    assert '  thread="worker_high" cpu=0.60s:' in lines
+    assert '  thread="worker_sixth" cpu=0.06s:' in lines
+    assert '  thread="worker_below":' in lines
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux /proc/self/task only")
+def test_linux_cpu_burning_thread_is_first_in_cpu_by_thread(capture_stall_logs):
+    recorder = StallRecorder(
+        enabled=True,
+        tick_seconds=0.05,
+        stall_threshold_seconds=1.0,
+        pause_threshold_seconds=1.0,
+        slow_request_threshold_seconds=10.0,
+        stall_cooldown_seconds=60.0,
+    )
+
+    def burn_cpu() -> None:
+        deadline = time.monotonic() + 1.5
+        acc = 1
+        while time.monotonic() < deadline:
+            acc = (acc * 1664525 + 1013904223) & 0xFFFFFFFF
+
+    app = _make_app(recorder)
+
+    @app.get("/burn-cpu")
+    async def burn_cpu_route():
+        burner = threading.Thread(target=burn_cpu, name="cpu-burner-test", daemon=True)
+        burner.start()
+        burner.join(timeout=4.0)
+        return {"ok": True}
+
+    with TestClient(app) as client:
+        response_holder: list[Any] = []
+        req_thread = threading.Thread(
+            target=lambda: response_holder.append(client.get("/burn-cpu")),
+            daemon=True,
+        )
+        req_thread.start()
+
+        assert capture_stall_logs.wait_for(
+            lambda msgs: any("cpu_by_thread=" in m for m in msgs),
+            timeout=5.0,
+        )
+        req_thread.join(timeout=5.0)
+        assert len(response_holder) == 1
+        assert response_holder[0].status_code == 200
+
+    matching = [m for m in capture_stall_logs.messages() if "cpu_by_thread=" in m]
+    assert matching
+    header = matching[0].splitlines()[0]
+    assert "cpu_by_thread=[cpu-burner-test " in header
+
+
+def test_gc_callback_header_fields_threshold_baseline_and_lifecycle():
+    now = [500.0]
+    recorder = StallRecorder(
+        enabled=True,
+        clock=lambda: now[0],
+        process_clock=lambda: 1.0,
+    )
+
+    # Below 0.05s threshold: nothing printed.
+    recorder._gc_callback("start", {"generation": 0})
+    now[0] += 0.03
+    recorder._gc_callback("stop", {"generation": 0})
+    header_below = recorder._format_entry(
+        kind="process pause",
+        duration_label="lateness",
+        duration=1.2,
+        now=now[0],
+        skipped=0,
+    ).splitlines()[0]
+    assert "gc=" not in header_below
+    assert "gc_runs=" not in header_below
+    assert "gc_longest=" not in header_below
+
+    # Cross threshold with total 0.24s, 3 runs, longest 0.20s in gen2.
+    recorder._gc_callback("start", {"generation": 2})
+    now[0] += 0.20
+    recorder._gc_callback("stop", {"generation": 2})
+    recorder._gc_callback("start", {"generation": 1})
+    now[0] += 0.01
+    recorder._gc_callback("stop", {"generation": 1})
+
+    header_above = recorder._format_entry(
+        kind="process pause",
+        duration_label="lateness",
+        duration=1.2,
+        now=now[0],
+        skipped=0,
+    ).splitlines()[0]
+    assert "gc=0.24s gc_runs=3 gc_longest=0.20s/gen2" in header_above
+    assert header_above.index("gc=") < header_above.index("in_flight=")
+
+    # Next healthy baseline clears the GC counters.
+    recorder._refresh_healthy_baseline()
+    header_cleared = recorder._format_entry(
+        kind="process pause",
+        duration_label="lateness",
+        duration=1.2,
+        now=now[0],
+        skipped=0,
+    ).splitlines()[0]
+    assert "gc=" not in header_cleared
+    assert "gc_runs=" not in header_cleared
+    assert "gc_longest=" not in header_cleared
+
+    # Callback lifecycle: present once after two start() calls, gone after stop(),
+    # never registered when disabled.
+    async def check_lifecycle() -> None:
+        live = StallRecorder(enabled=True, tick_seconds=0.05)
+        assert live._gc_cb not in gc.callbacks
+        try:
+            await live.start()
+            assert gc.callbacks.count(live._gc_cb) == 1
+            await live.start()
+            assert gc.callbacks.count(live._gc_cb) == 1
+        finally:
+            await live.stop()
+        assert live._gc_cb not in gc.callbacks
+
+        disabled = StallRecorder(enabled=False, tick_seconds=0.05)
+        try:
+            await disabled.start()
+            assert disabled._gc_cb not in gc.callbacks
+        finally:
+            await disabled.stop()
+        assert disabled._gc_cb not in gc.callbacks
+
+    asyncio.run(check_lifecycle())
+
+
+def test_sampling_error_still_produces_entry(capture_stall_logs, monkeypatch):
+    now = [3000.0]
+    recorder = StallRecorder(
+        enabled=True,
+        tick_seconds=0.25,
+        stall_threshold_seconds=1.0,
+        pause_threshold_seconds=1.0,
+        clock=lambda: now[0],
+    )
+
+    def broken_thread_cpu(_task_root: Any = None, _clk_tck: float = 100.0) -> dict[int, float]:
+        raise RuntimeError("simulated /proc/self/task read failure")
+
+    def broken_proc_stat() -> Any:
+        raise RuntimeError("simulated /proc/stat read failure")
+
+    monkeypatch.setattr(stall_recorder_module, "_read_thread_cpu_times", broken_thread_cpu)
+    monkeypatch.setattr(stall_recorder_module, "_read_proc_stat", broken_proc_stat)
+
+    now[0] += 2.0
+    recorder.check_once()
+
+    entries = [m for m in capture_stall_logs.messages() if "kind=process pause " in m]
+    assert len(entries) == 1
+    header = entries[0].splitlines()[0]
+    assert "process_cpu=" in header
+    assert "in_flight=" in header
+    assert "cpu_by_thread=" not in header
+    assert "host_steal=" not in header
