@@ -17,18 +17,78 @@ class FoodSwapTarget {
   };
 }
 
+class FoodSwapAdjustedFood {
+  const FoodSwapAdjustedFood({
+    required this.role,
+    required this.foodId,
+    required this.name,
+    this.arabicName,
+    required this.gramsBefore,
+    required this.gramsAfter,
+  });
+
+  static FoodSwapAdjustedFood? maybeFromJson(dynamic raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    final String? name = _nonBlank(raw['name']);
+    final String? arabicName = _nonBlank(raw['arabic_name']);
+    if (name == null && arabicName == null) return null;
+    final num? before = raw['grams_before'] as num?;
+    final num? after = raw['grams_after'] as num?;
+    if (before == null || after == null) return null;
+    return FoodSwapAdjustedFood(
+      role: raw['role'] as String? ?? '',
+      foodId: raw['food_id'] as String? ?? '',
+      name: name ?? arabicName!,
+      arabicName: arabicName,
+      gramsBefore: before.toDouble(),
+      gramsAfter: after.toDouble(),
+    );
+  }
+
+  static String? _nonBlank(dynamic value) {
+    if (value is! String) return null;
+    final String trimmed = value.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  final String role;
+  final String foodId;
+  final String name;
+  final String? arabicName;
+  final double gramsBefore;
+  final double gramsAfter;
+
+  String displayName(bool arabic) => arabic ? arabicName ?? name : name;
+}
+
 class FoodSwapCandidate {
-  const FoodSwapCandidate({required this.food, required this.allowed,
-    this.grams, this.calories, this.protein, this.price});
+  const FoodSwapCandidate({
+    required this.food,
+    required this.allowed,
+    this.grams,
+    this.calories,
+    this.protein,
+    this.adjustedFoods = const <FoodSwapAdjustedFood>[],
+    this.price,
+  });
   factory FoodSwapCandidate.fromJson(Map<String, dynamic> json) {
     final Map<String, dynamic>? totals = json['totals'] as Map<String, dynamic>?;
     final bool allowed = json['allowed'] as bool;
+    final List<dynamic>? rawAdjusted = json['adjusted_foods'] as List<dynamic>?;
+    final List<FoodSwapAdjustedFood> adjustedFoods = rawAdjusted == null
+        ? const <FoodSwapAdjustedFood>[]
+        : List<FoodSwapAdjustedFood>.unmodifiable(
+            rawAdjusted
+                .map(FoodSwapAdjustedFood.maybeFromJson)
+                .whereType<FoodSwapAdjustedFood>(),
+          );
     return FoodSwapCandidate(
       food: FoodLibraryItem.fromJson(json['food'] as Map<String, dynamic>),
       allowed: allowed,
       grams: allowed ? (json['grams'] as num).toDouble() : null,
       calories: allowed ? (totals!['calories'] as num).toDouble() : null,
       protein: allowed ? (totals!['protein_g'] as num).toDouble() : null,
+      adjustedFoods: adjustedFoods,
       price: FoodPrice.maybe(json['price']),
     );
   }
@@ -37,6 +97,7 @@ class FoodSwapCandidate {
   final double? grams;
   final double? calories;
   final double? protein;
+  final List<FoodSwapAdjustedFood> adjustedFoods;
   /// The resolved price, labeled like the weekly cost (#999); null when unpriced.
   final FoodPrice? price;
 }
