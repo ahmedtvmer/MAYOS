@@ -13,10 +13,13 @@ from agent import low_budget_chat
 from agent.assistant_graph import _route_player_turn
 from agent.player_prompt import recent_history_messages
 from core.meal_combinations import (
+    ANIMAL_PROTEIN_GROUPS,
     RELAXED_ANIMAL_MODE,
+    food_groups,
     load_meal_combinations,
     meal_satisfies_animal_mode,
     one_meal_slot_modes,
+    swap_breaks_animal_rule,
 )
 from core.meal_generator import generate_meals
 from database.ledger.nutrition_meals import _variant_requests, generate_variants, resolve_variant
@@ -274,11 +277,21 @@ def test_last_animal_meal_cannot_be_swapped_away(budget_store):
         if mode not in ("off", "plant_fallback") and slots != [slot]
     )
     # Taking animal protein out of every meal breaks the day.
+    # The cheapest breakfast can carry its egg as a side, so go by food group, not by role.
     vegetables = [
-        {**meal, "foods": [food for food in meal["foods"] if food["role"] != "protein"]} for meal in variant["meals"]
+        {**meal, "foods": [food for food in meal["foods"] if not food_groups(rules, food) & ANIMAL_PROTEIN_GROUPS]}
+        for meal in variant["meals"]
     ]
     assert meal_rules.lost_the_animal_meal(ledger, {**variant, "meals": vegetables}, rules=rules)
     assert nutrition.variants_break_meal_rules(ledger, {"training_day": {**variant, "meals": vegetables}})
+
+    if len(slots) == 1:
+        held = next(meal for meal in variant["meals"] if meal["slot"] == slots[0])
+        animal_roles = [food["role"] for food in held["foods"] if food_groups(rules, food) & ANIMAL_PROTEIN_GROUPS]
+        assert animal_roles
+        lentils = str(rules["groups"]["lentils"][0])
+        if len(animal_roles) == 1:
+            assert swap_breaks_animal_rule(rules, held, animal_roles[0], lentils, effective[slots[0]])
 
     if len(slots) == 1 and slots[0] in ("lunch", "dinner"):
         active = ledger.get_active_nutrition_plan()
