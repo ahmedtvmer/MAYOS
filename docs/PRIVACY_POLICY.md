@@ -218,6 +218,14 @@ finished). Only counts are stored — never message text, weights, meals, or
 exercise names. Entries are removed automatically after **365 days** and are
 deleted when you delete your account.
 
+### Players' food prices
+
+The price you set for a food, with those of at least four other Players, may set
+the typical price MAYOS shows; nobody sees your price or your name; removing
+your price or deleting your account takes it out.
+
+السعر اللي بتحدده لأي أكلة، مع أسعار أربعة لاعبين تانيين على الأقل، ممكن يحدد السعر المعتاد اللي مايوس بيعرضه؛ محدش بيشوف سعرك ولا اسمك؛ لو شلت سعرك أو مسحت حسابك بيتشال.
+
 ### MAYOS access
 
 MAYOS can read all of your data through an admin-only page: your account
@@ -649,6 +657,10 @@ policy. When we change what the service collects or how it is used — for
 example by enabling product analytics or adding a new AI feature — we will
 update this page and bump the version before the change takes effect.
 
+- **1.26 (2026-12-24)**: added Players' food prices (the price you set for a
+  food, with those of at least four other Players, may set the typical price
+  MAYOS shows; nobody sees your price or your name; removing your price or
+  deleting your account takes it out).
 - **1.25 (2026-12-22)**: added daily activity counts (whether you visited on a
   UTC day and how many times you used core features, with no message text,
   weights, meals, or exercise names), kept for 365 days and deleted with your

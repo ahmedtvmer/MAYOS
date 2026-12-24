@@ -289,6 +289,10 @@
       "kind": "method",
       "signature": "(self, cache_key: 'str') -> 'list[dict[str, Any]] | None'"
     },
+    "get_player_food_prices_last_synced_day": {
+      "kind": "method",
+      "signature": "(self) -> 'str | None'"
+    },
     "get_product_email_consent": {
       "kind": "method",
       "signature": "(self, account_id: str) -> tuple[bool, str | None]"
@@ -417,6 +421,10 @@
       "kind": "method",
       "signature": "(self, now_iso: str, recent_since_iso: str, account_id: str | None = None) -> list[dict[str, typing.Any]]"
     },
+    "list_eligible_player_food_prices": {
+      "kind": "method",
+      "signature": "(self, food_ids: 'Iterable[str]', *, since_iso: 'str') -> 'list[dict[str, Any]]'"
+    },
     "list_linked_sign_in_providers": {
       "kind": "method",
       "signature": "(self, account_id: str) -> list[str]"
@@ -525,6 +533,10 @@
       "kind": "method",
       "signature": "(self, cutoff: str) -> int"
     },
+    "prune_inactive_player_food_prices": {
+      "kind": "method",
+      "signature": "(self) -> 'int'"
+    },
     "prune_reset_tokens": {
       "kind": "method",
       "signature": "(self, now_iso: str) -> int"
@@ -596,6 +608,10 @@
     "reopen_program_request": {
       "kind": "method",
       "signature": "(self, request_id: str, now_iso: str) -> dict[str, typing.Any]"
+    },
+    "replace_account_food_prices": {
+      "kind": "method",
+      "signature": "(self, account_id: 'str', rows: 'Iterable[tuple[str, float, str, str]]', *, is_cairo: 'bool') -> 'None'"
     },
     "replay_deletions": {
       "kind": "method",
@@ -681,6 +697,10 @@
       "kind": "method",
       "signature": "(self, account_id: str, capability: str, plan: str, status: str = 'active') -> None"
     },
+    "set_player_food_prices_last_synced_day": {
+      "kind": "method",
+      "signature": "(self, utc_day: 'str') -> 'None'"
+    },
     "set_product_email_consent": {
       "kind": "method",
       "signature": "(self, account_id: str, allowed: bool) -> bool"
@@ -716,6 +736,10 @@
     "summarize_model_usage": {
       "kind": "method",
       "signature": "(self, start_iso: str, end_iso: str | None = None) -> list[dict[str, typing.Any]]"
+    },
+    "sync_account_food_price_rows": {
+      "kind": "method",
+      "signature": "(self, account_id: 'str', *, upserts: 'Iterable[tuple[str, float, str, str]]' = (), deletes: 'Iterable[str]' = (), is_cairo: 'bool' = False) -> 'None'"
     },
     "update_coach_alert_details": {
       "kind": "method",

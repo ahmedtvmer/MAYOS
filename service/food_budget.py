@@ -44,6 +44,7 @@ from database.ledger.nutrition_meals import (
 from database.ledger.nutrition_swap_foods import swap_allowed
 from service import meal_rules
 from service.meals import _save_player_meals
+from service.players_prices import resolve_players_prices
 
 #: A swap must save at least this much per week to be worth a change (#978).
 MIN_SWAP_SAVING_EGP = 5.0
@@ -56,10 +57,11 @@ DAY_TYPES = ("training_day", "rest_day")
 
 
 def resolved_prices(ledger: Any, store: Any, food_ids: list[str]) -> dict[str, dict[str, Any]]:
-    """The price per food, Player override first, MAYOS list second (#978, #1157)."""
+    """The price per food: Player override first, Players' price second, MAYOS list third (#978, #1157, #1158)."""
     wanted = [str(food_id) for food_id in food_ids if food_id]
     if not wanted:
         return {}
+    unique_wanted = list(dict.fromkeys(wanted))
     overrides = (
         {
             str(override["food_id"]): override
@@ -71,11 +73,17 @@ def resolved_prices(ledger: Any, store: Any, food_ids: list[str]) -> dict[str, d
     mayos = {}
     if store is not None:
         try:
-            mayos = store.mayos_food_prices(wanted)
+            mayos = store.mayos_food_prices(unique_wanted)
         except Exception:
             mayos = {}
+    need_players = [food_id for food_id in unique_wanted if food_id not in overrides]
+    players = (
+        resolve_players_prices(store, need_players, mayos_prices=mayos)
+        if store is not None and need_players
+        else {}
+    )
     prices = {}
-    for food_id in dict.fromkeys(wanted):
+    for food_id in unique_wanted:
         override = overrides.get(food_id)
         if override is not None:
             updated_at = str(override.get("updated_at") or "").strip()
@@ -92,6 +100,7 @@ def resolved_prices(ledger: Any, store: Any, food_ids: list[str]) -> dict[str, d
                     "price_egp": round(plan_price_from_bought(raw_price, buying_entry), 2),
                     "unit": "kg",
                     "label": "your price",
+                    "price_source": "own",
                     "checked_on": updated_at[:10] if len(updated_at) >= 10 else None,
                     "source": None,
                     "stale": False,
@@ -105,6 +114,7 @@ def resolved_prices(ledger: Any, store: Any, food_ids: list[str]) -> dict[str, d
                     "price_egp": raw_price,
                     "unit": raw_unit,
                     "label": "your price",
+                    "price_source": "own",
                     "checked_on": updated_at[:10] if len(updated_at) >= 10 else None,
                     "source": None,
                     "stale": False,
@@ -113,12 +123,17 @@ def resolved_prices(ledger: Any, store: Any, food_ids: list[str]) -> dict[str, d
                     "needs_basis_check": needs_basis_check(food_id, basis, raw_unit),
                 }
             continue
+        players_entry = players.get(food_id)
+        if players_entry is not None:
+            prices[food_id] = players_entry
+            continue
         listed = mayos.get(food_id)
         if listed is not None:
             prices[food_id] = {
                 "price_egp": float(listed["price_egp"]),
                 "unit": str(listed["unit"]),
                 "label": "MAYOS list",
+                "price_source": "mayos",
                 "checked_on": listed["checked_on"],
                 "source": listed["source"],
                 "stale": bool(listed.get("stale")),
@@ -184,7 +199,7 @@ def shown_price(
     result = dict(price)
     buying_entry = get_food_buying(str(food_id))
 
-    if result.get("label") == "your price":
+    if result.get("label") in ("your price", "Players' price"):
         if (
             result.get("basis") == "bought"
             and result.get("bought_price_egp") is not None
@@ -300,6 +315,26 @@ def food_price_detail(ledger: Any, store: Any, food_id: str) -> dict[str, Any]:
             "stale": bool(listed.get("stale")),
         }
 
+    players_entry = (
+        resolve_players_prices(
+            store,
+            [cleaned_id],
+            mayos_prices={cleaned_id: listed} if listed is not None else {},
+        ).get(cleaned_id)
+        if store is not None
+        else None
+    )
+    players_price: dict[str, Any] | None = None
+    if players_entry is not None:
+        players_price = {
+            "price_egp": float(players_entry["bought_price_egp"]),
+            "plan_price_egp": float(players_entry["price_egp"]),
+            "unit": str(players_entry["bought_unit"]),
+            "basis": "bought",
+            "players_count": int(players_entry["players_count"]),
+            "checked_on": players_entry.get("checked_on"),
+        }
+
     return {
         "food_id": cleaned_id,
         "buy_name_en": buy_name_en,
@@ -308,6 +343,7 @@ def food_price_detail(ledger: Any, store: Any, food_id: str) -> dict[str, Any]:
         "buy_unit": buy_unit,
         "bought_per_plan_gram": factor,
         "your_price": your_price,
+        "players_price": players_price,
         "mayos_price": mayos_price,
     }
 
@@ -338,6 +374,7 @@ def _priced_food_matches(
         price = shown_price(food_id, raw_price)
         assert price is not None
         is_player = price["label"] == "your price"
+        is_players = price["label"] == "Players' price"
         display_unit = price["unit"]
         entry: dict[str, Any] = {
             "food_id": food_id,
@@ -356,13 +393,25 @@ def _priced_food_matches(
                 else {}
             ),
             "label": price["label"],
-            "label_ar": "سعرك" if is_player else "قايمة MAYOS",
+            "price_source": price.get("price_source"),
+            "label_ar": (
+                "سعرك" if is_player else ("سعر اللاعبين" if is_players else "قايمة MAYOS")
+            ),
+            **(
+                {"players_count": price["players_count"]}
+                if is_players and price.get("players_count") is not None
+                else {}
+            ),
             "checked_on": price["checked_on"],
-            "source": "your price" if is_player else price["source"],
+            "source": "your price" if is_player else (None if is_players else price["source"]),
             "stale": bool(price.get("stale")),
         }
         matched.append(entry)
-    matched.sort(key=lambda item: 0 if item["label"] == "your price" else 1)
+    matched.sort(
+        key=lambda item: (
+            0 if item["label"] == "your price" else (1 if item["label"] == "Players' price" else 2)
+        )
+    )
     return matched
 
 
@@ -400,8 +449,8 @@ def lookup_food_price(
         "prices": matched[:limit],
         "note": (
             "Answer from these prices directly and do NOT call web_search for them. "
-            "Label each price with its source ('your price' / 'سعرك' or 'MAYOS list' / 'قايمة MAYOS') "
-            "and date (checked_on). Whenever price_for / price_for_ar is present, state it "
+            "Label each price with its source ('your price' / 'سعرك', 'Players\\' price' / 'سعر اللاعبين', "
+            "or 'MAYOS list' / 'قايمة MAYOS') and date (checked_on). Whenever price_for / price_for_ar is present, state it "
             "(e.g. 'per kg, as you buy it' or 'per kg, weight after cooking'). "
             "If stale is true, mention that the price may be out of date. "
             "If the Player's word fits several of these foods (e.g. beef and chicken liver), "
@@ -426,9 +475,14 @@ def food_cost(grams: float, price: dict[str, Any], portion_grams: Any = None) ->
 
 
 def _price_note(price: dict[str, Any]) -> str:
-    """The label a cost line always shows (#978): whose price, and how fresh."""
-    if price["label"] == "your price":
+    """The label a cost line always shows (#978, #1158): whose price, and how fresh."""
+    if price.get("label") == "your price":
         return "your price"
+    if price.get("label") == "Players' price":
+        count = price.get("players_count")
+        count_part = f" ({count})" if count else ""
+        date_part = f", {price['checked_on']}" if price.get("checked_on") else ""
+        return f"Players' price{count_part}{date_part}"
     date_part = f", {price['checked_on']}" if price.get("checked_on") else ""
     return f"MAYOS list{date_part}"
 
@@ -454,7 +508,13 @@ def _variant_cost(
                 "food_id": food["id"], "name": food.get("name"),
                 "arabic_name": food.get("arabic_name"),
                 "grams": food.get("grams"), "cost": cost,
-                "label": price["label"], "checked_on": price.get("checked_on"),
+                "label": price["label"], "price_source": price.get("price_source"),
+                **(
+                    {"players_count": price["players_count"]}
+                    if price.get("players_count") is not None
+                    else {}
+                ),
+                "checked_on": price.get("checked_on"),
                 "price_note": _price_note(price), "stale": bool(price.get("stale")),
             }
         )

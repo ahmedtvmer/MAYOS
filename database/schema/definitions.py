@@ -912,6 +912,28 @@ class SchemaMixin:
                     account_id TEXT PRIMARY KEY
                 );
 
+                -- Crowdsourced Player shop prices per food (ADR 132, #1158).
+                -- Mirrors eligible bought-basis overrides from live ledgers so
+                -- computing the Players' median price never opens other ledgers.
+                -- Removed with the account on deletion.
+                CREATE TABLE IF NOT EXISTS player_food_prices (
+                    account_id TEXT NOT NULL,
+                    food_id TEXT NOT NULL,
+                    price_egp REAL NOT NULL CHECK (price_egp > 0),
+                    unit TEXT NOT NULL CHECK (unit IN ('kg', 'unit')),
+                    set_at TEXT NOT NULL,
+                    is_cairo INTEGER NOT NULL DEFAULT 0 CHECK (is_cairo IN (0, 1)),
+                    PRIMARY KEY (account_id, food_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_player_food_prices_food
+                    ON player_food_prices(food_id, set_at);
+
+                -- Daily sweep watermark for player_food_prices repair (#1158).
+                CREATE TABLE IF NOT EXISTS player_food_prices_sync_state (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    last_synced_day TEXT NOT NULL
+                );
+
                 -- Catalog-side episode state for the progression alerts (ADR 032,
                 -- ticket #33). ``subject`` is '' for the systemic deload signal and
                 -- the exercise id for performance regression, so a commit that does

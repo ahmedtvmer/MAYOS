@@ -196,23 +196,41 @@ async def read_food_price(
 @router.put("/food-prices/{food_id}")
 async def set_food_price(body: FoodPriceIn,
                          food_id: str,
-                         ledger: Annotated[Any, Depends(get_ledger)]):
-    try:
-        return await asyncio.to_thread(
-            ledger.upsert_food_price_override,
+                         player: Annotated[Any, Depends(get_verified_player)],
+                         ledger: Annotated[Any, Depends(get_ledger)],
+                         db: Annotated[Any, Depends(get_db)]):
+    from service import players_prices
+
+    def _run():
+        saved = ledger.upsert_food_price_override(
             food_id,
             body.price_egp,
             unit=body.unit,
             basis=body.basis,
         )
+        players_prices.sync_player_price_change(db, account_id_of(player), ledger, food_id)
+        return saved
+
+    try:
+        return await asyncio.to_thread(_run)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from None
 
 
 @router.delete("/food-prices/{food_id}")
 async def delete_food_price(food_id: str,
-                            ledger: Annotated[Any, Depends(get_ledger)]):
-    deleted = await asyncio.to_thread(ledger.delete_food_price_override, food_id)
+                            player: Annotated[Any, Depends(get_verified_player)],
+                            ledger: Annotated[Any, Depends(get_ledger)],
+                            db: Annotated[Any, Depends(get_db)]):
+    from service import players_prices
+
+    def _run():
+        deleted = ledger.delete_food_price_override(food_id)
+        if deleted:
+            players_prices.sync_player_price_change(db, account_id_of(player), ledger, food_id)
+        return deleted
+
+    deleted = await asyncio.to_thread(_run)
     if not deleted:
         raise HTTPException(status_code=404, detail="No price set for this food.")
     return {"deleted": True}
