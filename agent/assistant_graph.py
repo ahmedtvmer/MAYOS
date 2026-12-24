@@ -9068,8 +9068,11 @@ _RE_BLOCKED_FOOD_PLAN_AR_OBJECT = re.compile(
     r"خطه\s+(?:ال)?(?:اكل|تغذيه|دايت)|نظام(?:ي)?\s+(?:ال)?(?:غذائي|اكل|تغذيه|دايت)|(?:^|\s)(?:ال)?دايت(?:\s|$)"
 )
 _RE_BLOCKED_FOOD_PLAN_FRANCO = re.compile(
-    r"\b(?:e3m[ei]l(?:l?[iy])?|a3m[ei]l(?:l?[iy])?|3mel(?:l?[iy])?|"
-    r"ghay+ar(?:l?[iy])?|8ay+ar(?:l?[iy])?|zabat(?:l?[iy])?|gadd?ed(?:l?[iy])?)\s+"
+    r"\b(?:[ea]?3m[ei]?l(?:l?[iy])?|"
+    r"(?:gh|8)a?y+a?r(?:l?[iy])?|"
+    r"za?ba?t(?:l?[iy])?|"
+    r"gadd?ed(?:l?[iy])?|"
+    r"3a(?:y[ei]?z|w[ei]?z)a?)\s+"
     r"(?:(?:el|il)\s+)?"
     r"(?:(?:nezam|nizam|nezaam)\s+(?:(?:el|il)\s+)?(?:akl|akil|akle|diet|gheza2[iy]|ghaza2[iy])|"
     r"khot+(?:a|et)\s+(?:(?:el|il)\s+)?(?:akl|akil|diet)|"
@@ -9077,7 +9080,7 @@ _RE_BLOCKED_FOOD_PLAN_FRANCO = re.compile(
     re.IGNORECASE,
 )
 _RE_BLOCKED_FOOD_PLAN_FRANCO_BLOCK = re.compile(
-    r"\b(?:mat3melsh|msh\s+3ayez|mesh\s+3ayez|mish\s+3ayez|balash|leh|ezay|izay|eh)\b",
+    r"\b(?:mat3m[ei]?lsh|(?:msh|mesh|mish)\s+3a(?:y[ei]?z|w[ei]?z)a?|balash|leh|ezay|izay|eh)\b",
     re.IGNORECASE,
 )
 _RE_FRANCO_REQUEST_QUESTION = re.compile(r"^\s*(?:momken|mumkin|yenfa3|te2dar)\b", re.IGNORECASE)

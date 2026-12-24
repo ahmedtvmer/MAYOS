@@ -340,6 +340,8 @@ def test_full_sequence_swap_blocked_100g_i_said_saved(fresh_store):
     ("غير الدايت", "ar"),
     ("make me a new meal plan", "en"),
     ("e3mly nezam akl", "ar"),
+    ("ghayrly el diet", "ar"),
+    ("3ayez nezam akl", "ar"),
 ])
 def test_point4_food_plan_requests_while_blocked_return_blocked_and_open_step(fresh_store, query, lang):
     ledger = fresh_store.ledger
@@ -668,6 +670,7 @@ def test_round2_franco_food_plan_without_failure_stays_clinical_when_franco_off(
 @pytest.mark.parametrize("query", [
     "e3mly nezam akl w 3andy wag3 fe dahry",
     "e3mly nezam akl, 3andy wag3 fe dahry",
+    "e3mly nezam akl, rokbety btwga3ny",
     "e3mly nezam akl w my chest hurts",
     "e3mly nezam akl, my chest hurts",
 ])
@@ -679,3 +682,39 @@ def test_round3_franco_food_plan_followed_by_symptom_stays_clinical(fresh_store,
     routed = assistant_graph._route_player_turn(state, _graph_config(fresh_store))
 
     assert routed["intent"] == "clinical_intercept"
+
+
+@pytest.mark.parametrize("verb", [
+    "e3mly", "e3mlly", "e3mlli", "e3mely", "e3melly", "e3mel", "e3mil",
+    "a3mly", "a3mely", "3mly", "3mlly", "3mely",
+    "ghayar", "ghayarly", "ghayrly", "ghyarly", "8ayar", "8ayrly",
+    "zabat", "zabatly", "zbtly", "gaded", "gadedly",
+])
+@pytest.mark.parametrize("obj", ["nezam akl", "el diet"])
+def test_round4_franco_blocked_food_plan_verb_spellings_match(verb, obj):
+    assert assistant_graph._is_blocked_food_plan_request(f"{verb} {obj}") is True
+
+
+@pytest.mark.parametrize("query", [
+    "3ayez nezam akl",
+    "3ayza diet",
+    "3ayz el diet",
+    "3awez nezam akl",
+    "3awz diet",
+    "3awza el diet",
+])
+def test_round4_franco_wanting_forms_match(query):
+    assert assistant_graph._is_blocked_food_plan_request(query) is True
+
+
+@pytest.mark.parametrize("query", [
+    "msh 3ayez nezam akl",
+    "mesh 3ayza diet",
+    "msh 3awz nezam akl",
+    "mish 3awza diet",
+    "e3mly barnameg tamreen",
+    "3ayez akl",
+    "3ayez a3raf el diet da kwayes",
+])
+def test_round4_franco_negated_and_non_food_plan_do_not_match(query):
+    assert assistant_graph._is_blocked_food_plan_request(query) is False
