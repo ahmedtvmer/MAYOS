@@ -44,18 +44,27 @@ class _TrainingDaysSheetState extends ConsumerState<TrainingDaysSheet> {
 
   Future<void> _save() async {
     if (_saving || _selected.isEmpty) return;
+    final Future<String> timezoneFuture = ref.read(deviceTimezoneProvider);
+    final ApiClient api = ref.read(apiClientProvider);
+    final StateController<int> nutritionRevision =
+        ref.read(playerNutritionRevisionProvider.notifier);
+    final List<int> weekdays = _selected.toList()..sort();
     setState(() {
       _saving = true;
       _error = null;
     });
     try {
-      final String timezone = await ref.read(deviceTimezoneProvider);
-      final List<int> weekdays = _selected.toList()..sort();
-      await ref.read(apiClientProvider).setTrainingSchedule(
-            weekdays: weekdays,
-            timezone: timezone,
-          );
-      if (!mounted) return;
+      final String timezone = await timezoneFuture;
+      await api.setTrainingSchedule(
+        weekdays: weekdays,
+        timezone: timezone,
+      );
+      if (!mounted) {
+        if (nutritionRevision.mounted) {
+          nutritionRevision.state++;
+        }
+        return;
+      }
       Navigator.of(context).pop(true);
     } on ApiException catch (error) {
       if (!mounted) return;

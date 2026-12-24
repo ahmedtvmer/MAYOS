@@ -999,6 +999,74 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'closing training-days sheet while saving still reloads meals without throwing',
+    (WidgetTester tester) async {
+      final FakeMayosApi fake = _fakePlayer(
+        dayType: 'rest_day',
+        scheduledDayType: 'rest_day',
+        hasTrainingSchedule: false,
+        trainingDaysPromptSeen: true,
+      );
+
+      Completer<void>? gate = Completer<void>();
+      final _GatedAdapter gatedAdapter = _GatedAdapter(
+        fake.adapter,
+        shouldGate: (RequestOptions options) =>
+            options.path == '/profile/schedule' && options.method == 'PUT',
+        gate: () => gate,
+      );
+
+      await tester.pumpWidget(
+        _app(
+          fake,
+          'en',
+          Brightness.dark,
+          const NutritionTab(),
+          adapterOverride: gatedAdapter,
+          extraOverrides: <Override>[
+            deviceTimezoneProvider.overrideWithValue(
+              Future<String>.value('Africa/Cairo'),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('day_type_no_days_note')), findsOneWidget);
+      await tester.ensureVisible(
+        find.byKey(const Key('day_type_set_days_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('day_type_set_days_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('training_day_chip_6')));
+      await tester.pumpAndSettle();
+
+      final int mealsLoadsBefore = fake.plannedMealsRequests;
+
+      // Tap Save while PUT /profile/schedule is held back.
+      await tester.tap(find.byKey(const Key('training_days_save')));
+      await tester.pump();
+
+      // Dismiss the sheet before the save request completes.
+      Navigator.of(tester.element(find.byType(TrainingDaysSheet))).pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(TrainingDaysSheet), findsNothing);
+
+      // Release the save request: no exception and meals reload without the note.
+      gate.complete();
+      gate = null;
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(fake.scheduleVersions.first['weekdays'], <int>[6]);
+      expect(fake.plannedMealsRequests, greaterThan(mealsLoadsBefore));
+      expect(find.byKey(const Key('day_type_no_days_note')), findsNothing);
+    },
+  );
 }
 
 FakeMayosApi _fakePlayer({
