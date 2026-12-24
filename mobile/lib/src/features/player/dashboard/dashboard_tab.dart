@@ -30,11 +30,11 @@ import '../auth/auth_controller.dart';
 import '../workout/workout_share_card.dart';
 import '../workout/active_workout_prompt.dart';
 import 'home_planning.dart';
+import 'home_question_card.dart';
 import 'needs_attention_card.dart';
 import 'training_paused_card.dart';
 import '../../shared/app_update_banner.dart';
 import '../../shared/install_prompt.dart';
-import '../../settings/push_settings_card.dart';
 import '../exercise/exercise_detail_screen.dart';
 import '../tour/tour_targets.dart';
 import '../xp/xp_widgets.dart';
@@ -659,9 +659,13 @@ class _HomeBody extends StatelessWidget {
           const NeedsAttentionCard(),
           // Training paused on doctor's orders (#1038); nothing while training is on.
           const TrainingPausedCard(),
-          // Reminders: shown only while they are available, off and not
-          // dismissed (the card decides).
-          PushSettingsCard(compact: true, hasTrained: latest != null),
+          // Notifications or product emails: at most one question card on Home
+          // after the first finished workout (#1199).
+          HomeQuestionCard(
+            hasTrained: latest != null,
+            schedule: data.schedule,
+            latestSession: latest,
+          ),
           // Rank, XP and Weekly streak, directly above the session (#796).
           if (trainingStatus case final TrainingStatus status
               when status.rank != null) ...<Widget>[

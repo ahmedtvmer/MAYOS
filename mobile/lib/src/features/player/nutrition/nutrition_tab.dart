@@ -487,6 +487,40 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
                               subtitle: Text(copy.activityExample(activity))))),
               ])));
 
+  static const List<String> _conditionKeys = <String>[
+    'blood_pressure',
+    'diabetes',
+    'kidney',
+    'kidney_failure',
+    'liver',
+    'liver_failure',
+    'anemia',
+    'other',
+  ];
+
+  static const Map<String, String> _exclusiveConditionPairs = <String, String>{
+    'kidney': 'kidney_failure',
+    'kidney_failure': 'kidney',
+    'liver': 'liver_failure',
+    'liver_failure': 'liver',
+  };
+
+  bool get _hasFailureCondition =>
+      _conditions.contains('kidney_failure') ||
+      _conditions.contains('liver_failure');
+
+  void _toggleCondition(String key, bool selected) {
+    setState(() {
+      if (selected) {
+        _conditions.add(key);
+        final String? opposite = _exclusiveConditionPairs[key];
+        if (opposite != null) _conditions.remove(opposite);
+      } else {
+        _conditions.remove(key);
+      }
+    });
+  }
+
   Widget _healthCheck(NutritionCopy copy) => NutritionCard(
           child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -513,23 +547,35 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
               Padding(
                 key: const Key('nutrition_condition_choices'),
                 padding: const EdgeInsets.only(bottom: MayosSpacing.sm),
-                child: Wrap(
-                  spacing: MayosSpacing.xs,
-                  runSpacing: MayosSpacing.xs,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
-                    for (final String key in <String>[
-                      'blood_pressure', 'diabetes', 'kidney', 'liver', 'anemia', 'other',
-                    ])
-                      FilterChip(
-                        key: Key('nutrition_condition_$key'),
-                        label: Text(copy.conditionName(key)),
-                        selected: _conditions.contains(key),
-                        onSelected: _saving
-                            ? null
-                            : (bool on) => setState(() => on
-                                ? _conditions.add(key)
-                                : _conditions.remove(key)),
+                    Wrap(
+                      spacing: MayosSpacing.xs,
+                      runSpacing: MayosSpacing.xs,
+                      children: <Widget>[
+                        for (final String key in _conditionKeys)
+                          FilterChip(
+                            key: Key('nutrition_condition_$key'),
+                            label: Text(
+                              copy.conditionName(key),
+                              softWrap: true,
+                            ),
+                            selected: _conditions.contains(key),
+                            onSelected: _saving
+                                ? null
+                                : (bool on) => _toggleCondition(key, on),
+                          ),
+                      ],
+                    ),
+                    if (_hasFailureCondition) ...<Widget>[
+                      const SizedBox(height: MayosSpacing.xs),
+                      Text(
+                        key: const Key('nutrition_failure_protein_note'),
+                        copy.failureProteinNote,
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
+                    ],
                   ],
                 ),
               ),
@@ -615,9 +661,12 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
                   FilledButton(
                     key: const Key('nutrition_blocked_action'),
                     onPressed: () => _openBlockedChat(
-                      prefill: reason == 'plan_above_doctor_number'
-                          ? copy.rebuildPlanChatPrefill
-                          : null,
+                      prefill: switch (reason) {
+                        'doctor_number_missing' => copy.doctorNumberChatPrefill,
+                        'plan_above_doctor_number' =>
+                          copy.rebuildPlanChatPrefill,
+                        _ => null,
+                      },
                     ),
                     child: Text(actionLabel, textAlign: TextAlign.center),
                   ),

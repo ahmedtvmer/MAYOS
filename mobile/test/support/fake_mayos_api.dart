@@ -140,6 +140,15 @@ class FakeMayosApi {
   /// Push preferences served at /push; null keeps /push unknown (404), so
   /// only tests that opt in see the Android reminder prompt.
   Map<String, dynamic>? pushPreferences;
+  bool pushEnabled = false;
+  bool fcmEnabled = false;
+  bool pushSubscribed = false;
+  String? pushPublicKey;
+  bool pushSaveFails = false;
+  final List<Map<String, dynamic>> savedPushSubscriptions =
+      <Map<String, dynamic>>[];
+  final List<Map<String, dynamic>> registeredFcmTokens =
+      <Map<String, dynamic>>[];
   final Map<String, int> waterGlassesByDay = <String, int>{};
   final Map<String, Map<String, dynamic>> foodLogPlannedMeals = <String, Map<String, dynamic>>{};
   bool waterChangeFails = false;
@@ -1621,11 +1630,30 @@ class FakeMayosApi {
         final Map<String, dynamic>? prefs = pushPreferences;
         if (prefs == null) return const FakeResponse(404, <String, dynamic>{'detail': 'Not found.'});
         return FakeResponse(200, <String, dynamic>{
-          'enabled': false, 'fcm_enabled': false, 'subscribed': false, 'public_key': null,
+          'enabled': pushEnabled,
+          'fcm_enabled': fcmEnabled,
+          'subscribed': pushSubscribed,
+          'public_key': pushPublicKey,
           'preferences': prefs,
         });
+      case '/push/subscriptions':
+        if (pushSaveFails) {
+          return const FakeResponse(503, <String, dynamic>{'detail': 'offline'});
+        }
+        savedPushSubscriptions.add(Map<String, dynamic>.from(request.body));
+        pushSubscribed = true;
+        return const FakeResponse(200, <String, dynamic>{'ok': true});
+      case '/push/fcm-tokens':
+        if (pushSaveFails) {
+          return const FakeResponse(503, <String, dynamic>{'detail': 'offline'});
+        }
+        registeredFcmTokens.add(Map<String, dynamic>.from(request.body));
+        return const FakeResponse(200, <String, dynamic>{'ok': true});
       case '/push/preferences':
         if (pushPreferences == null) return const FakeResponse(404, <String, dynamic>{'detail': 'Not found.'});
+        if (pushSaveFails) {
+          return const FakeResponse(503, <String, dynamic>{'detail': 'offline'});
+        }
         pushPreferences = Map<String, dynamic>.from(request.body);
         return FakeResponse(200, pushPreferences!);
       case '/nudges/tomorrow':

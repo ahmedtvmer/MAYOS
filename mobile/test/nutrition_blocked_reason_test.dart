@@ -257,7 +257,7 @@ void main() {
       final InMemoryChatCacheStore chatStore = InMemoryChatCacheStore();
       await chatStore.writeDisclosureAccepted('account-nutrition-player');
 
-      // A. doctor_number_missing -> opens chat with empty composer, sends nothing.
+      // A. doctor_number_missing -> opens chat with doctor number prefill, cursor at end, sends nothing.
       final FakeMayosApi missingFake = _fake()
         ..nutritionState = <String, dynamic>{
           'state': 'blocked',
@@ -278,7 +278,11 @@ void main() {
       await _pumpUntilFound(tester, find.byKey(const Key('chat_composer')));
       TextField composer() =>
           tester.widget<TextField>(find.byKey(const Key('chat_composer')));
-      expect(composer().controller!.text, isEmpty);
+      expect(composer().controller!.text, copy.doctorNumberChatPrefill);
+      expect(
+        composer().controller!.selection,
+        TextSelection.collapsed(offset: copy.doctorNumberChatPrefill.length),
+      );
       expect(missingFake.chatHistory, isEmpty);
 
       // B. plan_above_doctor_number -> opens chat with rebuild prefill, sends nothing,

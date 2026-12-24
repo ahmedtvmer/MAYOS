@@ -35,6 +35,16 @@ class SignupInstallCopy {
       ? 'افتح ميوس من شاشتك الرئيسية وأنشئ حسابك'
       : 'Open MAYOS from your home screen and create your account';
 
+  String get homeTitle => _ar
+      ? 'ضيف مايوس على الشاشة الرئيسية'
+      : 'Add MAYOS to your Home Screen';
+  String get homeWhy => _ar
+      ? 'على الآيفون، التذكيرات بتوصل بس من التطبيق المتضاف. هتسجّل دخولك فيه مرة واحدة.'
+      : 'On iPhone, reminders only work from the installed app. Log in once there.';
+  String get openAndLogIn => _ar
+      ? 'افتح مايوس من الشاشة الرئيسية وسجّل دخولك'
+      : 'Open MAYOS from your home screen and log in';
+
   String get inAppTitle =>
       _ar ? 'افتح ميوس في Safari لتثبيته' : 'Open MAYOS in Safari to install it';
   String get inAppWhy => _ar
