@@ -86,6 +86,8 @@ def day_comparison(ledger, today):
     """Compare training-day and rest-day targets and per-slot carbs for Player plans."""
     if nutrition.screening_blocks_targets(ledger):
         raise ValueError("Nutrition targets are unavailable while health screening blocks targets.")
+    if nutrition.needs_doctor_protein(ledger) or nutrition.plan_exceeds_doctor_protein(ledger):
+        raise ValueError(nutrition.blocked_message(ledger, "en"))
     active = ledger.get_active_nutrition_plan()
     if active is None:
         raise ValueError("An active Nutrition plan is required.")
@@ -142,6 +144,8 @@ def _unavailable_message(variant):
 
 def enable(ledger, today):
     with ledger.ledger_transaction(immediate=True):
+        if nutrition.needs_doctor_protein(ledger) or nutrition.plan_exceeds_doctor_protein(ledger):
+            raise ValueError(nutrition.blocked_message(ledger, "en"))
         state = read(ledger, today)
         if state.get("enabled"):
             if ledger.get_nutrition_meal_preference() is None:
@@ -179,6 +183,8 @@ def disable(ledger, today):
 
 
 def refresh_setup(ledger):
+    if nutrition.targets_blocked(ledger):
+        return
     active = ledger.get_active_nutrition_plan()
     if active is None or active["author"] != "Player":
         return
@@ -218,6 +224,8 @@ def _entry(food, meal, today):
 
 def log_meal(ledger, command):
     with ledger.ledger_transaction(immediate=True):
+        if nutrition.needs_doctor_protein(ledger) or nutrition.plan_exceeds_doctor_protein(ledger):
+            raise ValueError(nutrition.blocked_message(ledger, "en"))
         state = read(ledger, command.today)
         if (command.entry_date != command.today or state.get("plan_version_id") != command.plan_version_id):
             raise ValueError("The day or Nutrition plan changed. Refresh meals and try again.")

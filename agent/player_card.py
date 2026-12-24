@@ -383,7 +383,14 @@ def _nutrition(ledger: Any, today: date) -> str:
     if state.get("state") == "under_18":
         targets_text = "no automatic targets (Player is under 18)"
     elif state.get("state") == "blocked":
-        targets_text = "targets withheld by the health screening"
+        if not nutrition.screening_blocks_targets(ledger) and nutrition.needs_doctor_protein(ledger):
+            targets_text = "targets withheld until the Player gives their doctor's daily protein number"
+        elif not nutrition.screening_blocks_targets(ledger) and nutrition.coach_plan_exceeds_doctor_protein(ledger):
+            targets_text = "targets withheld until the Coach updates the plan to the doctor's daily protein number"
+        elif not nutrition.screening_blocks_targets(ledger) and nutrition.plan_exceeds_doctor_protein(ledger):
+            targets_text = "targets withheld until the Nutrition plan is rebuilt to the doctor's daily protein number"
+        else:
+            targets_text = "targets withheld by the health screening"
     elif targets:
         targets_text = (
             f"targets {targets.get('calories'):g} kcal, protein {targets.get('protein_g'):g} g,"

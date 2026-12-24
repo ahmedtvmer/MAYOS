@@ -123,6 +123,10 @@ def _player_draft(ledger, content, catalog):
 
 
 def _apply_to_ledger(ledger, assignment_id, content, body):
+    from service import nutrition as nutrition_service
+
+    if nutrition_service.targets_blocked(ledger):
+        raise ValueError(nutrition_service.blocked_message(ledger, "en"))
     record = nutrition_drafts.read_draft(ledger, assignment_id)
     if record is not None and record["revision"] != body["revision"]:
         raise drafts.DraftConflict("A Nutrition draft already exists or changed. Review it before replacing it.")

@@ -1648,7 +1648,7 @@ def _start_or_ask_meals(
             ]
             preview = food_swaps_service.preview_chat_swaps(ledger, store, swaps)
             if preview["state"] != "ready":
-                return _plan_state_text(preview["state"], language)
+                return _plan_state_text(preview["state"], language, ledger=ledger)
             return _offer_response(ledger, preview, swaps, language)
         # Source food is not in the requested meal: say so and ask among meals that have it.
         allowed_occs = [
@@ -1665,7 +1665,7 @@ def _start_or_ask_meals(
         swaps = [{"slot": occurrences[0]["slot"], "role": occurrences[0]["role"], "food_id": str(target_food["id"])}]
         preview = food_swaps_service.preview_chat_swaps(ledger, store, swaps)
         if preview["state"] != "ready":
-            return _plan_state_text(preview["state"], language)
+            return _plan_state_text(preview["state"], language, ledger=ledger)
         return _offer_response(ledger, preview, swaps, language)
 
     allowed_occs = [
@@ -1737,10 +1737,15 @@ def _continue_with_source(
     )
 
 
-def _plan_state_text(state_name: str, language: str) -> dict[str, Any]:
+def _plan_state_text(state_name: str, language: str, ledger: Any = None) -> dict[str, Any]:
     from agent.assistant_graph import _NUTRITION_BUDGET_TEXT
 
-    idx = 1 if _lang(language) == "ar" else 0
+    lang = _lang(language)
+    idx = 1 if lang == "ar" else 0
+    if state_name == "blocked":
+        if ledger is not None:
+            return {"response_content": nutrition_service.blocked_message(ledger, lang)}
+        return {"response_content": nutrition_service._message("blocked_doctor_protein", lang)}
     if state_name == "protein_cap":
         return {
             "response_content": (
@@ -1788,7 +1793,7 @@ def food_swap_reply(
     action = metadata.get("action")
 
     if action == "plan_unavailable":
-        return _plan_state_text(str(metadata.get("plan_state") or "no_plan"), language)
+        return _plan_state_text(str(metadata.get("plan_state") or "no_plan"), language, ledger=ledger)
 
     if action == "whole_diet_question":
         return {
@@ -1841,14 +1846,14 @@ def food_swap_reply(
                     else "Your Nutrition plan changed after I showed that swap, so nothing was saved. Ask again to see it on your current plan."
                 )
             }
-        return _plan_state_text(result["state"], language)
+        return _plan_state_text(result["state"], language, ledger=ledger)
 
     if action == "question_reply":
         mode = metadata.get("mode")
         chosen = metadata.get("chosen") or {}
         pf = food_swaps_service.plan_foods(ledger)
         if pf["state"] != "ready":
-            return _plan_state_text(pf["state"], language)
+            return _plan_state_text(pf["state"], language, ledger=ledger)
         if str(pf["plan_id"]) != str(metadata.get("plan_id")):
             return {
                 "response_content": (
@@ -1865,7 +1870,7 @@ def food_swap_reply(
             ]
             preview = food_swaps_service.preview_chat_swaps(ledger, store, swaps)
             if preview["state"] != "ready":
-                return _plan_state_text(preview["state"], language)
+                return _plan_state_text(preview["state"], language, ledger=ledger)
             return _offer_response(ledger, preview, swaps, language)
 
         if mode == "choose_source":
@@ -1888,7 +1893,7 @@ def food_swap_reply(
             ]
             preview = food_swaps_service.preview_chat_swaps(ledger, store, swaps)
             if preview["state"] != "ready":
-                return _plan_state_text(preview["state"], language)
+                return _plan_state_text(preview["state"], language, ledger=ledger)
             return _offer_response(ledger, preview, swaps, language)
 
         if mode == "choose_target":
@@ -1911,7 +1916,7 @@ def food_swap_reply(
     # action == "request"
     pf = food_swaps_service.plan_foods(ledger)
     if pf["state"] != "ready":
-        return _plan_state_text(pf["state"], language)
+        return _plan_state_text(pf["state"], language, ledger=ledger)
 
     source_phrase = str(metadata.get("source_phrase") or "")
     target_phrase = str(metadata.get("target_phrase") or "")
@@ -1974,6 +1979,8 @@ def budget_followup_reply(
     """Concrete relaxed-macro swap options after an ``unchanged`` budget reply (#1151 Part B)."""
     arabic = _lang(language) == "ar"
     result = food_swaps_service.budget_relax_options(ledger, store, limit=3)
+    if result.get("state") == "blocked":
+        return _plan_state_text("blocked", language, ledger=ledger)
 
     unpriced = (result.get("unpriced_ar") or result.get("unpriced")) if arabic else result.get("unpriced")
     unpriced = [str(name) for name in (unpriced or []) if name]

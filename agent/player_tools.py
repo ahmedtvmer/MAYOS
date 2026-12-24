@@ -27,7 +27,7 @@ from core.muscle_volume import (
 from service.injuries import render_public_injury_record
 from service.nutrition import (
     assistant_projection,
-    screening_blocks_targets,
+    targets_blocked,
     targets_for_day as nutrition_targets_for_day,
 )
 from service.nutrition_assistant_meals import meal_page
@@ -442,7 +442,7 @@ def _read_saved_nutrition_targets(ledger: Any, args: PlayerNutritionArgs, today:
         )
     except ValueError:
         return _invalid_recent_date(today)
-    if screening_blocks_targets(ledger):
+    if targets_blocked(ledger):
         # A positive screening withholds every day's targets; say so instead
         # of "no_data", as the unscoped read does (#757).
         return {"status": "blocked", "start_date": start.isoformat(),

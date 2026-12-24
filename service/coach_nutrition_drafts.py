@@ -166,6 +166,8 @@ def search(ledger, query):
 
 
 def publish(ledger, assignment_id, body):
+    if nutrition.targets_blocked(ledger):
+        raise ValueError(nutrition.blocked_message(ledger, "en"))
     record = _record(ledger, assignment_id)
     if record["revision"] != body["revision"]:
         raise DraftConflict("The draft changed. Review it before publishing.")

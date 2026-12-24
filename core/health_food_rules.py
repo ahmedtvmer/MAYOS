@@ -5,7 +5,8 @@
 * diabetes: added sugar and sweet drinks leave meal suggestions.
 * anemia: tea and coffee leave meals (kept away from iron-rich meals), and
   iron-rich foods are preferred where a choice exists.
-* kidney, liver: no food filter; protein is capped in the targets instead.
+* kidney, liver, kidney_failure, liver_failure: no food filter; protein is
+  capped in the targets (or withheld until the doctor's number arrives).
 
 Matching reads the food's category and its English and Arabic names. These
 are food-choice filters only: no salt or sugar numbers (Thomas, 2026-12-16).

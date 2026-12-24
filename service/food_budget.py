@@ -277,6 +277,10 @@ def weekly_food_cost(
     ``active``/``payload`` override the ledger read, so a preview can price a
     modified payload without writing anything.
     """
+    from service import nutrition as nutrition_service
+
+    if nutrition_service.targets_blocked(ledger) or nutrition_service.plan_exceeds_doctor_protein(ledger):
+        return {"state": "blocked"}
     if active is None or payload is None:
         active, payload = _active_payload(ledger)
     if active is None or payload is None:
@@ -556,6 +560,10 @@ def budget_preview(ledger: Any, store: Any, weekly_budget: float | None = None) 
         if not kept:
             continue
         updated = swap_day(variant, kept)
+        from service import nutrition as nutrition_service
+
+        if nutrition_service.meals_exceed_doctor_protein(ledger, updated):
+            continue
         for replacement in kept:
             payload.setdefault("deferred_swaps", {}).setdefault(day_type, []).append(replacement)
             if day_type in payload.get("variants", {}):

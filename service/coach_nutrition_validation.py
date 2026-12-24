@@ -14,7 +14,9 @@ def target_validation(ledger, draft):
     if not draft["targets"]:
         raise ValueError("Set Nutrition targets.")
     fields = {"daily": "targets", "training_day": "training_day_targets", "rest_day": "rest_day_targets"}
-    normalized = {day: nutrition._validate_coach_target(fields[day], target, profile, baseline)
+    max_protein_g = nutrition.failure_doctor_protein_limit(ledger)
+    normalized = {day: nutrition._validate_coach_target(fields[day], target, profile, baseline,
+                                                        max_protein_g=max_protein_g)
                   for day, target in draft["targets"].items()}
     return normalized, baseline.calorie_floor
 

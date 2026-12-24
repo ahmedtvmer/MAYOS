@@ -78,6 +78,7 @@ def graph(monkeypatch):
     module._record_telemetry_event = MagicMock()
     # The isolated graph receives its ledger/store explicitly on each call's config.
     module.db = MagicMock()
+    module.db.get_nutrition_screening.return_value = None
     # Locked catalog reads yield the (mocked) shared connection, mirroring DatabaseManager.catalog_locked.
     module.db.catalog_locked.return_value.__enter__.return_value = module.db.catalog_conn
     return module

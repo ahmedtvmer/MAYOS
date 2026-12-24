@@ -48,6 +48,24 @@ MESSAGES = {
                  "لا يحدد ميوس أهدافًا غذائية تلقائية لمن هم دون 18 عامًا."),
     "blocked": ("MAYOS will not set calorie targets. Please speak with a registered dietitian.",
                 "لن يحدد ميوس أهداف السعرات. يُرجى التحدث إلى اختصاصي تغذية مسجل."),
+    "blocked_doctor_protein": (
+        "MAYOS needs your doctor's daily protein number before setting targets or meals. "
+        "Send it in chat, and speak with your doctor or dietitian.",
+        "MAYOS محتاج رقم البروتين اليومي من دكتورك قبل ما يحدد أهداف أو وجبات. "
+        "ابعته في الشات، وتابع مع دكتورك أو أخصائي التغذية.",
+    ),
+    "blocked_coach_protein": (
+        "Your Coach needs to update your Nutrition plan to your doctor's daily protein number "
+        "before MAYOS can show it. If you no longer have a Coach, ask in chat to rebuild your Nutrition plan.",
+        "مدربك محتاج يحدّث خطة الأكل على رقم البروتين اليومي من دكتورك قبل ما MAYOS يعرضها. "
+        "ولو مبقاش عندك مدرب، اطلب في الشات إعادة بناء خطة الأكل.",
+    ),
+    "blocked_player_protein": (
+        "Your current Nutrition plan is above your doctor's daily protein number. "
+        "Ask in chat to rebuild your Nutrition plan.",
+        "خطة أكلك الحالية أعلى من رقم البروتين اليومي من دكتورك. "
+        "اطلب في الشات إعادة بناء خطة الأكل.",
+    ),
 }
 
 
@@ -142,6 +160,12 @@ def coach_read(ledger: Any, today: date, assignment_id: str, days: int = 14) -> 
         "coach" if state.get("author") == "Coach"
         and state.get("authority_assignment_id") == assignment_id else "player"
     )
+    if state.get("state") == "blocked" and coach_plan_exceeds_doctor_protein(ledger):
+        limit = failure_doctor_protein_limit(ledger)
+        state["message"] = (
+            f"The current Nutrition plan is above the Player's doctor daily protein limit of {limit} g. "
+            f"Update the plan to {limit} g or under."
+        )
     state.pop("authority_assignment_id", None)
     state.pop("screening", None)
     profile = ledger.get_nutrition_profile()
@@ -239,7 +263,9 @@ def save_coach_targets(
     _require_coach_authority_confirmation(ledger, body, assignment_id)
     targets_by_day = _targets_by_day(body)
     baseline = _coach_target_baseline(ledger, profile, goal, activity)
-    targets_by_day = _validate_coach_targets(targets_by_day, profile, baseline)
+    targets_by_day = _validate_coach_targets(
+        targets_by_day, profile, baseline, max_protein_g=failure_doctor_protein_limit(ledger)
+    )
     selected = targets_by_day.get("targets") or targets_by_day.get("training_day_targets")
     with ledger.ledger_transaction():
         ledger.save_nutrition_plan(NutritionPlanVersion(
@@ -256,9 +282,8 @@ def _coach_profile(ledger: Any, goal: str) -> dict[str, Any]:
     profile = ledger.get_nutrition_profile()
     if profile is None or not _profile_is_complete(profile):
         raise ValueError("Complete the Player's Training profile before setting Nutrition targets.")
-    screening = ledger.get_nutrition_screening()
-    if screening and any(json.loads(screening[0]).values()):
-        raise ValueError(_message("blocked", "en"))
+    if targets_blocked(ledger):
+        raise ValueError(blocked_message(ledger, "en"))
     if int(profile["age"]) < 18 and goal == "lose":
         raise ValueError("Players under 18 may only have Maintain or Gain targets.")
     return profile
@@ -301,20 +326,26 @@ def _coach_target_baseline(ledger: Any, profile: dict[str, Any], goal: str,
 
 
 def _validate_coach_targets(targets_by_day: dict[str, Any], profile: dict[str, Any],
-                            baseline: NutritionTargets) -> dict[str, dict[str, int]]:
+                            baseline: NutritionTargets, *,
+                            max_protein_g: int | None = None) -> dict[str, dict[str, int]]:
     return {
-        day_type: _validate_coach_target(day_type, target, profile, baseline)
+        day_type: _validate_coach_target(day_type, target, profile, baseline, max_protein_g=max_protein_g)
         for day_type, target in targets_by_day.items()
     }
 
 
 def _validate_coach_target(day_type: str, target: Any, profile: dict[str, Any],
-                           baseline: NutritionTargets) -> dict[str, int]:
+                           baseline: NutritionTargets, *,
+                           max_protein_g: int | None = None) -> dict[str, int]:
     if not isinstance(target, dict):
         raise ValueError(f"Targets for {day_type} must include calories and Macros.")
     calories = _coach_target_amount(target, "calories", day_type, minimum=1)
     macros = [_coach_target_amount(target, field, day_type, minimum=0)
               for field in ("protein_g", "carbs_g", "fat_g")]
+    if max_protein_g is not None and macros[0] > max_protein_g:
+        raise ValueError(
+            f"Protein for {day_type} must not exceed the doctor's daily protein limit of {max_protein_g} g."
+        )
     if calories < baseline.calorie_floor:
         raise ValueError(f"Calories must meet the Calorie floor of {int(baseline.calorie_floor)} kcal for {day_type}.")
     macro_calories = 4 * macros[0] + 4 * macros[1] + 9 * macros[2]
@@ -391,17 +422,42 @@ def _save_setup(ledger: Any, body: dict[str, Any], today: date) -> dict[str, Any
     sex = body["sex"]
     activity = body["daily_activity"]
     answers = {key: bool(body["screening"][key]) for key in SCREENING_KEYS}
-    # Picked conditions get the cautious plan, saved like a chat condition (#1061).
-    for condition in body["screening"].get("conditions") or []:
-        if condition in HEALTH_NUTRITION_CONDITIONS:
+    # Picked conditions get the cautious plan, saved like a chat condition (#1061, #1161).
+    picked = [c for c in (body["screening"].get("conditions") or []) if c in HEALTH_NUTRITION_CONDITIONS]
+    language = body.get("language", "en")
+    for condition in picked:
+        if condition in _FAILURE_PAIR:
+            mild_key = _FAILURE_PAIR[condition]
+            mild_row = ledger.get_health_condition(mild_key)
+            carried = (
+                int(mild_row["doctor_protein_g"])
+                if mild_row and mild_row.get("status") == "saved" and mild_row.get("doctor_protein_g")
+                else None
+            )
+            if mild_row is not None:
+                ledger.delete_health_condition(mild_key)
+            existing_failure = ledger.get_health_condition(condition)
+            protein_g = (existing_failure.get("doctor_protein_g") if existing_failure else None) or carried
             ledger.upsert_health_condition(condition, status="saved", offer_id=None, step=None,
-                                           language=body.get("language", "en"))
-    if any(answers.values()):
+                                           language=language, doctor_protein_g=protein_g)
+        elif condition in _MILD_TO_FAILURE:
+            failure_key = _MILD_TO_FAILURE[condition]
+            if failure_key in picked:
+                continue
+            failure_row = ledger.get_health_condition(failure_key)
+            if failure_row and failure_row.get("status") == "saved":
+                continue
+            ledger.upsert_health_condition(condition, status="saved", offer_id=None, step=None,
+                                           language=language)
+        else:
+            ledger.upsert_health_condition(condition, status="saved", offer_id=None, step=None,
+                                           language=language)
+    if any(answers.values()) or needs_doctor_protein(ledger):
         ledger.save_nutrition_setup(NutritionSetup(
             sex=sex, daily_activity=activity, screening=answers, plan=None,
         ))
         return {"state": "blocked", "targets": None,
-                "message": _message("blocked", body.get("language", "en"))}
+                "message": blocked_message(ledger, language)}
     if int(training_profile["age"]) < 18:
         return {"state": "under_18", "targets": None,
                 "message": _message("under_18", body.get("language", "en"))}
@@ -417,6 +473,10 @@ def _profile_is_complete(training_profile: dict[str, Any] | None) -> bool:
 
 def _save_first_plan(ledger: Any, training_profile: dict[str, Any], setup_request: NutritionSetup,
                      today: date) -> dict[str, Any]:
+    if targets_blocked(ledger):
+        ledger.save_nutrition_setup(NutritionSetup(setup_request.sex, setup_request.daily_activity,
+                                                   setup_request.screening, None))
+        return read(ledger, today=today)
     weight = training_profile["weight_kg"]
     goal, reason = resolve_goal(training_profile.get("current_goal"), training_profile.get("long_term_goal"),
                                 float(weight), training_profile.get("target_weight_kg"))
@@ -435,12 +495,33 @@ def read(
 ) -> dict[str, Any]:
     screening = ledger.get_nutrition_screening()
     answers = json.loads(screening[0]) if screening else None
-    if answers and any(answers.values()):
+    if targets_blocked(ledger):
         blocked_state = {"state": "blocked", "targets": None, "screening": answers,
-                         "message": _message("blocked", language)}
+                         "message": blocked_message(ledger, language)}
         blocked_state.update(_adherence_state(ledger, today))
         return blocked_state
     active_plan = ledger.get_active_nutrition_plan()
+    if active_plan is not None and plan_exceeds_doctor_protein(ledger, active_plan):
+        if active_plan["author"] == "Coach":
+            blocked_state = {
+                "state": "blocked",
+                "targets": None,
+                "screening": answers,
+                "author": active_plan["author"],
+                "authority_assignment_id": active_plan["authority_assignment_id"],
+                "goal": active_plan["goal"],
+                "daily_activity": active_plan["daily_activity"],
+                "message": _message("blocked_coach_protein", language),
+            }
+        else:
+            blocked_state = {
+                "state": "blocked",
+                "targets": None,
+                "screening": answers,
+                "message": _message("blocked_player_protein", language),
+            }
+        blocked_state.update(_adherence_state(ledger, today))
+        return blocked_state
     if active_plan is None:
         nutrition_state = _read_without_plan(ledger, answers, language)
     else:
@@ -468,7 +549,11 @@ def read(
     note = health_note(ledger, language)
     if note and nutrition_state.get("state") == "ready":
         nutrition_state["health_note"] = note
-    if nutrition_state.get("meals") and not meals_still_allowed(ledger, nutrition_state["meals"]):
+    if nutrition_state.get("meals") and (
+        not meals_still_allowed(ledger, nutrition_state["meals"])
+        or (active_plan is not None and active_plan["author"] == "Player"
+            and meals_exceed_doctor_protein(ledger, nutrition_state["meals"]))
+    ):
         nutrition_state["meals"] = []
     if nutrition_state.get("state") == "ready":
         _apply_cardio_day_adjustment(ledger, nutrition_state, today)
@@ -552,6 +637,8 @@ def evaluate_pace_check(ledger: Any, today: date) -> dict[str, Any] | None:
 def decide_pace_proposal(ledger: Any, command: PaceProposalDecision) -> dict[str, Any]:
     if command.decision not in ("accepted", "kept"):
         raise ValueError("Decision must be accepted or kept.")
+    if targets_blocked(ledger):
+        raise ValueError(blocked_message(ledger, "en"))
     proposal = ledger.get_nutrition_pace_proposal()
     if (proposal is None or int(proposal["id"]) != command.proposal_id
             or proposal["status"] not in ("pending", "stale")
@@ -609,14 +696,21 @@ def _accept_pace_proposal(ledger: Any, proposal: dict[str, Any],
             updated = _recompute_macros(day_targets, calories, weight)
             updated = _with_rate_metadata(updated, context, calories)
             targets[key] = updated
+    coach_authored = command.actor_role == "coach"
+    coach_protein_limit = failure_doctor_protein_limit(ledger) if coach_authored else None
     for day_targets in targets.values():
+        if not coach_authored:
+            _apply_health_protein_cap(ledger, day_targets, weight)
+        elif coach_protein_limit is not None and int(day_targets["protein_g"]) > coach_protein_limit:
+            raise ValueError(
+                f"Protein must not exceed the doctor's daily protein limit of {coach_protein_limit} g."
+            )
         calories = int(day_targets["calories"])
         if calories < floor:
             raise ValueError(f"Pace proposal is below the current Calorie floor of {floor} kcal.")
         macro_calories = int(day_targets["protein_g"]) * 4 + int(day_targets["carbs_g"]) * 4 + int(day_targets["fat_g"]) * 9
         if abs(macro_calories - calories) > calories * 0.05:
             raise ValueError("Pace proposal Macros do not match the calorie target within 5%.")
-    coach_authored = command.actor_role == "coach"
     ledger.save_nutrition_plan(NutritionPlanVersion(
         goal=payload["goal"], reason={"code": "pace_check", "proposal_id": command.proposal_id},
         intensity=payload["intensity"], daily_activity=active["daily_activity"],
@@ -690,9 +784,10 @@ def log_adherence(ledger: Any, value: str, today: date,
     entry_date = entry_date or today
     if entry_date not in (today, today - timedelta(days=1)):
         raise ValueError("Nutrition adherence can only be answered for today and yesterday.")
-    screening = ledger.get_nutrition_screening()
-    if screening is not None and any(json.loads(screening[0]).values()):
+    if screening_blocks_targets(ledger):
         raise ValueError("Nutrition adherence is unavailable while health screening blocks targets.")
+    if needs_doctor_protein(ledger):
+        raise ValueError(blocked_message(ledger, "en"))
     if ledger.get_active_nutrition_plan() is None:
         raise ValueError("An active Nutrition plan is required before recording adherence.")
     updated_at = ledger.upsert_nutrition_adherence(entry_date.isoformat(), value)
@@ -705,11 +800,12 @@ def preview(ledger: Any, goal: str, intensity: str, today: date) -> dict[str, An
         return {"state": "incomplete", "targets": None, "reach_target_date": None}
     if int(profile["age"]) < 18:
         return {"state": "under_18", "targets": None, "reach_target_date": None}
+    if targets_blocked(ledger):
+        return {"state": "blocked", "targets": None, "reach_target_date": None,
+                "message": blocked_message(ledger, "en")}
     screening = ledger.get_nutrition_screening()
     if not profile.get("sex_confirmed") or screening is None:
         return {"state": "setup_required", "targets": None, "reach_target_date": None}
-    if any(json.loads(screening[0]).values()):
-        return {"state": "blocked", "targets": None, "reach_target_date": None}
     sex = profile.get("gender") or "male"
     activity = profile.get("daily_activity") or "mostly_sitting"
     targets = _calculate_for(ledger, profile, sex, activity, goal, intensity)
@@ -748,6 +844,8 @@ def save_goal(ledger: Any, goal: str, intensity: str, today: date,
         return read(ledger, today=today)
     if not requires_screening and screening_row is None:
         raise ValueError("Complete the health screening before changing Nutrition targets.")
+    if targets_blocked(ledger):
+        return read(ledger, today=today)
     expected_intensity = None if goal == "maintain" else intensity
     if active["goal"] == goal and active["intensity"] == expected_intensity:
         return read(ledger, today=today)
@@ -776,7 +874,14 @@ def dismiss_goal_offer(ledger: Any, today: date) -> dict[str, Any]:
     return read(ledger, today=today)
 
 
-HEALTH_NUTRITION_CONDITIONS = ("blood_pressure", "diabetes", "kidney", "liver", "anemia")
+FAILURE_PROTEIN_CONDITIONS = ("kidney_failure", "liver_failure")
+_FAILURE_PAIR = {"kidney_failure": "kidney", "liver_failure": "liver"}
+_MILD_TO_FAILURE = {"kidney": "kidney_failure", "liver": "liver_failure"}
+PROTEIN_CAP_CONDITIONS = ("kidney", "liver", "kidney_failure", "liver_failure")
+HEALTH_NUTRITION_CONDITIONS = (
+    "blood_pressure", "diabetes", "kidney", "liver",
+    "kidney_failure", "liver_failure", "anemia",
+)
 #: Kidney or liver: protein no higher than general guidance unless the doctor gave a limit (#1061).
 GENERAL_PROTEIN_G_PER_KG = 1.0
 HEALTH_NOTE = (
@@ -790,13 +895,126 @@ def _saved_conditions(ledger: Any) -> list[dict[str, Any]]:
     return list(reader()) if callable(reader) else []
 
 
+def needs_doctor_protein(ledger: Any) -> bool:
+    """True when kidney_failure or liver_failure is saved without a doctor's daily protein number."""
+    return any(
+        row["condition"] in FAILURE_PROTEIN_CONDITIONS and not row.get("doctor_protein_g")
+        for row in _saved_conditions(ledger)
+    )
+
+
+def failure_doctor_protein_limit(ledger: Any) -> int | None:
+    """The doctor's daily protein number (g) for saved kidney_failure/liver_failure, or None."""
+    nums = [
+        int(row["doctor_protein_g"])
+        for row in _saved_conditions(ledger)
+        if row["condition"] in FAILURE_PROTEIN_CONDITIONS and row.get("doctor_protein_g")
+    ]
+    return min(nums) if nums else None
+
+
+def targets_blocked(ledger: Any) -> bool:
+    """True when health screening or a missing doctor's protein number withholds targets."""
+    return screening_blocks_targets(ledger) or needs_doctor_protein(ledger)
+
+
+def blocked_message(ledger: Any, language: str = "en") -> str:
+    """The fixed blocked message; health screening wins if both apply."""
+    if screening_blocks_targets(ledger):
+        return _message("blocked", language)
+    if needs_doctor_protein(ledger):
+        return _message("blocked_doctor_protein", language)
+    active = ledger.get_active_nutrition_plan()
+    if active is not None and plan_exceeds_doctor_protein(ledger, active):
+        key = "blocked_coach_protein" if active["author"] == "Coach" else "blocked_player_protein"
+        return _message(key, language)
+    return _message("blocked", language)
+
+
+def _plan_protein_values(targets_json: str | dict[str, Any]) -> list[float]:
+    targets = json.loads(targets_json) if isinstance(targets_json, str) else targets_json
+    if not isinstance(targets, dict):
+        return []
+    is_day_map = any(key in targets for key in ("daily", "training_day", "rest_day"))
+    entries = (
+        [v for k, v in targets.items() if k in ("daily", "training_day", "rest_day") and isinstance(v, dict)]
+        if is_day_map else [targets]
+    )
+    return [float(entry["protein_g"]) for entry in entries if entry.get("protein_g") is not None]
+
+
+def plan_exceeds_doctor_protein(ledger: Any, plan: Any | None = None) -> bool:
+    """True when a failure condition has a doctor's protein number and the plan exceeds it on any day type."""
+    limit = failure_doctor_protein_limit(ledger)
+    if limit is None:
+        return False
+    target_plan = plan if plan is not None else ledger.get_active_nutrition_plan()
+    if target_plan is None:
+        return False
+    return any(protein > limit for protein in _plan_protein_values(target_plan["targets_json"]))
+
+
+def coach_plan_exceeds_doctor_protein(ledger: Any, plan: Any | None = None) -> bool:
+    """True when a failure condition has a doctor's protein number and the Coach plan exceeds it on any day type."""
+    target_plan = plan if plan is not None else ledger.get_active_nutrition_plan()
+    return bool(target_plan is not None and target_plan["author"] == "Coach"
+                and plan_exceeds_doctor_protein(ledger, target_plan))
+
+
+def _meals_total_protein(variant_or_meals: Any) -> float | None:
+    if isinstance(variant_or_meals, dict):
+        if variant_or_meals.get("status") != "ready":
+            return None
+        totals = variant_or_meals.get("totals")
+        if isinstance(totals, dict) and totals.get("protein_g") is not None:
+            return float(totals["protein_g"])
+        meals = variant_or_meals.get("meals") or []
+    elif isinstance(variant_or_meals, list):
+        meals = variant_or_meals
+    else:
+        return None
+    if not meals:
+        return None
+    total = 0.0
+    for meal in meals:
+        totals = meal.get("totals") if isinstance(meal, dict) else None
+        if isinstance(totals, dict) and totals.get("protein_g") is not None:
+            total += float(totals["protein_g"])
+        elif isinstance(meal, dict):
+            for food in meal.get("foods") or []:
+                macros = food.get("macros") or {}
+                if macros.get("protein_g") is not None:
+                    total += float(macros["protein_g"])
+                else:
+                    per_100 = (food.get("nutrients_per_100g") or {}).get("protein_g")
+                    grams = food.get("grams")
+                    if per_100 is not None and grams is not None:
+                        total += float(per_100) * float(grams) / 100.0
+    return total
+
+
+def meals_exceed_doctor_protein(ledger: Any, variant_or_meals: Any) -> bool:
+    """True when a failure condition has a doctor's protein number and the day's meals exceed it by > 5%."""
+    limit = failure_doctor_protein_limit(ledger)
+    if limit is None:
+        return False
+    total_protein = _meals_total_protein(variant_or_meals)
+    if total_protein is None:
+        return False
+    return total_protein > limit * 1.05 + 1e-9
+
+
 def health_protein_cap(ledger: Any, weight_kg: float) -> int | None:
     """The daily protein ceiling for kidney or liver conditions, or None."""
-    rows = [row for row in _saved_conditions(ledger) if row["condition"] in ("kidney", "liver")]
+    rows = [row for row in _saved_conditions(ledger) if row["condition"] in PROTEIN_CAP_CONDITIONS]
     if not rows:
         return None
     doctor = [int(row["doctor_protein_g"]) for row in rows if row.get("doctor_protein_g")]
-    return min(doctor) if doctor else round(weight_kg * GENERAL_PROTEIN_G_PER_KG)
+    if doctor:
+        return min(doctor)
+    if any(row["condition"] in FAILURE_PROTEIN_CONDITIONS for row in rows):
+        return None
+    return round(weight_kg * GENERAL_PROTEIN_G_PER_KG)
 
 
 def _apply_health_protein_cap(ledger: Any, targets: dict[str, Any], weight_kg: float) -> None:
@@ -816,10 +1034,29 @@ def health_note(ledger: Any, language: str) -> str | None:
     return HEALTH_NOTE[1] if str(language or "").startswith("ar") else HEALTH_NOTE[0]
 
 
+def _build_first_plan_after_unblock(ledger: Any, today: date) -> bool:
+    """Build the Player's first plan when setup was saved blocked and is now unblocked (#1161)."""
+    profile = ledger.get_nutrition_profile()
+    screening = ledger.get_nutrition_screening()
+    if (not _profile_is_complete(profile) or int(profile["age"]) < 18
+            or not profile.get("sex_confirmed") or screening is None):
+        return False
+    answers = json.loads(screening[0])
+    sex = profile.get("gender") or "male"
+    activity = profile.get("daily_activity") or "mostly_sitting"
+    with ledger.ledger_transaction():
+        _save_first_plan(ledger, profile, NutritionSetup(sex, activity, answers, plan=None), today)
+    return True
+
+
 def reapply_health_rules(ledger: Any, today: date) -> bool:
     """A newly saved condition rebuilds the Player's own plan at the same goal and pace."""
+    if targets_blocked(ledger):
+        return False
     active = ledger.get_active_nutrition_plan()
-    if active is None or active["authority_assignment_id"]:
+    if active is None:
+        return _build_first_plan_after_unblock(ledger, today)
+    if active["authority_assignment_id"]:
         return False
     result = preview(ledger, active["goal"], active["intensity"] or "moderate", today)
     if result["state"] != "ready":
@@ -887,10 +1124,13 @@ def screening_blocks_targets(ledger: Any) -> bool:
 
 
 def _selected_day_state(ledger: Any, entry_date: date) -> tuple[Any, dict[str, Any]] | None:
-    if screening_blocks_targets(ledger):
+    if targets_blocked(ledger):
         return None
     plan = ledger.get_nutrition_plan_before(_nutrition_day_end(ledger, entry_date))
     if plan is None:
+        return None
+    active = ledger.get_active_nutrition_plan()
+    if active is not None and plan["id"] == active["id"] and plan_exceeds_doctor_protein(ledger, plan):
         return None
     state = _read_active_plan(plan, None, _is_training_day(ledger, entry_date))
     options = state.get("target_options") or {}
@@ -912,6 +1152,8 @@ def _read_saved_plan_meals(ledger: Any, plan: Any, state: dict[str, Any], entry_
     if variant is None:
         return
     if plan["author"] == "Player":
+        if meals_exceed_doctor_protein(ledger, variant):
+            return
         variant = apply_today_swaps(
             ledger, variant, entry_date, state["target_day_type"], check_restrictions=False
         )
@@ -1024,6 +1266,8 @@ def set_day_type(ledger: Any, today: date, entry_date: date, day_type: str) -> N
     with ledger.ledger_transaction(immediate=True):
         if screening_blocks_targets(ledger):
             raise ValueError("Nutrition day type cannot be changed while health screening blocks targets.")
+        if needs_doctor_protein(ledger):
+            raise ValueError(blocked_message(ledger, "en"))
         if ledger.get_active_nutrition_plan() is None:
             raise ValueError("An active Nutrition plan is required before changing the day type.")
         if day_type == scheduled_day_type(ledger, entry_date):
@@ -1040,10 +1284,10 @@ def clear_day_type(ledger: Any, today: date, entry_date: date) -> None:
 
 
 def update_activity(ledger: Any, activity: str, today: date | None = None) -> dict[str, Any]:
+    today = today or date.today()
     training_profile = ledger.get_nutrition_profile()
     active_plan = ledger.get_active_nutrition_plan()
-    screening = ledger.get_nutrition_screening()
-    if screening and any(json.loads(screening[0]).values()):
+    if targets_blocked(ledger):
         return read(ledger, today=today)
     if not _profile_is_complete(training_profile) or active_plan is None:
         return read(ledger, today=today)
@@ -1089,8 +1333,12 @@ def rebuild_preview(ledger: Any) -> dict[str, Any]:
     ``state`` is ``ready`` (with ``before``, ``after`` and the active ``plan_id``),
     ``unchanged``, ``no_plan``, or a setup state from ``MESSAGES``.
     """
-    if screening_blocks_targets(ledger):
-        return {"state": "blocked"}
+    if targets_blocked(ledger):
+        return {
+            "state": "blocked",
+            "blocked_reason": "screening" if screening_blocks_targets(ledger) else "doctor_protein",
+            "message": blocked_message(ledger, "en"),
+        }
     active_plan = ledger.get_active_nutrition_plan()
     if active_plan is None:
         return {"state": "no_plan"}
@@ -1099,9 +1347,13 @@ def rebuild_preview(ledger: Any) -> dict[str, Any]:
         return {"state": "incomplete"}
     if int(profile["age"]) < 18:
         return {"state": "under_18"}
-    before = json.loads(active_plan["targets_json"])
+    raw_before = json.loads(active_plan["targets_json"])
+    if any(key in raw_before for key in ("daily", "training_day", "rest_day")):
+        before = raw_before.get("daily") or raw_before.get("training_day") or raw_before.get("rest_day") or {}
+    else:
+        before = raw_before
     after = _recalculate_activity_targets(ledger, profile, active_plan, active_plan["daily_activity"])
-    if all(before.get(field) == after.get(field) for field in REBUILD_TARGET_FIELDS):
+    if active_plan["author"] != "Coach" and all(before.get(field) == after.get(field) for field in REBUILD_TARGET_FIELDS):
         return {"state": "unchanged", "plan_id": active_plan["id"]}
     return {"state": "ready", "plan_id": active_plan["id"],
             "before": {field: before.get(field) for field in REBUILD_TARGET_FIELDS},
@@ -1135,6 +1387,8 @@ def rebuild(ledger: Any, plan_id: Any) -> dict[str, Any]:
             "meals": bool(meals and meals.get("enabled"))}
 
 
-def rebuild_setup_message(state: str, language: str) -> str | None:
+def rebuild_setup_message(state: str, language: str, blocked_reason: str | None = None) -> str | None:
     """The fixed setup reply for a rebuild that cannot run, if one applies."""
+    if state == "blocked" and blocked_reason == "doctor_protein":
+        return _message("blocked_doctor_protein", language)
     return _message(state, language) if state in MESSAGES else None

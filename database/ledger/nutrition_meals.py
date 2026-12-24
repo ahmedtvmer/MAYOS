@@ -210,15 +210,34 @@ def generate_variants(ledger, targets, previous):
             "generation_requests": {day_type: asdict(request) for day_type, request in requests.items()}}
 
 
+def _enforce_doctor_protein_meal_limit(ledger, plan, variant):
+    if plan["author"] != "Player" or variant.get("status") != "ready":
+        return variant
+    from service import nutrition as nutrition_service
+
+    if nutrition_service.meals_exceed_doctor_protein(ledger, variant):
+        return {"status": "unavailable", "reason": "protein_limit", "meals": []}
+    return variant
+
+
 def resolve_variant(ledger, plan, payload, day_type):
     saved = payload.get("variants", {}).get(day_type)
     if saved is not None:
-        return saved
+        return _enforce_doctor_protein_meal_limit(ledger, plan, saved)
     pinned_request = _pinned_variant_cache_request(plan, payload, day_type)
     if pinned_request is None:
         return {"status": "unavailable", "reason": "staples", "meals": []}
     cache_key, request, replacements = pinned_request
-    return _resolved_generation(ledger, cache_key, request, replacements)
+    variant = _resolved_generation(ledger, cache_key, request, replacements)
+    checked = _enforce_doctor_protein_meal_limit(ledger, plan, variant)
+    if replacements and checked.get("reason") == "protein_limit":
+        base_fingerprint = _variant_fingerprint(request, [])
+        base_cache_key = NutritionMealGenerationCacheKey(
+            cache_key.entry_date, cache_key.plan_version_id, base_fingerprint, cache_key.variant,
+        )
+        base_variant = _resolved_generation(ledger, base_cache_key, request, [])
+        return _enforce_doctor_protein_meal_limit(ledger, plan, base_variant)
+    return checked
 
 
 def save_meal_version(ledger, active, payload):
@@ -239,8 +258,12 @@ def _needs_meal_materialization(ledger, plan, day_type):
 
 
 def materialize_plan_meals(ledger, plan, day_type):
+    from service import nutrition as nutrition_service
+
     # Query-only callers resolve frozen inputs in memory; the next writable read saves them.
-    if ledger.conn.execute("PRAGMA query_only").fetchone()[0] \
+    if nutrition_service.targets_blocked(ledger) \
+            or nutrition_service.plan_exceeds_doctor_protein(ledger, plan) \
+            or ledger.conn.execute("PRAGMA query_only").fetchone()[0] \
             or not _needs_meal_materialization(ledger, plan, day_type):
         return plan
     with ledger.ledger_transaction(immediate=True):
@@ -285,7 +308,8 @@ def cached_variants_for_plan(ledger, plan, entry_date, day_type):
     setup = ledger.get_meal_setup()
     food_identity, staples = _food_cache_identity(ledger)
     cache = _VariantCache(ledger, plan["id"], str(entry_date), setup, food_identity, staples)
-    variants = {day_type: cache.get_or_generate(day_type, targets[day_type])}
+    variant = _enforce_doctor_protein_meal_limit(ledger, plan, cache.get_or_generate(day_type, targets[day_type]))
+    variants = {day_type: variant}
     return {"enabled": True, "variants": variants, "swaps": {}, "targets_changed": False}
 
 
