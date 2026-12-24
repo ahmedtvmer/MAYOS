@@ -2751,6 +2751,34 @@ class ApiClient {
       'The service returned invalid Nutrition meals.');
   }
 
+  Future<PlannedMeals> setNutritionDayType(String date, String dayType) async {
+    final response = await _send(() => _dio.put<dynamic>(
+      '/nutrition/day-type',
+      data: <String, dynamic>{'date': date, 'day_type': dayType},
+    ));
+    return _parseBody(response.data, PlannedMeals.fromJson,
+      'The service returned invalid Nutrition meals.');
+  }
+
+  Future<PlannedMeals> clearNutritionDayType(String date) async {
+    final response = await _send(() => _dio.delete<dynamic>(
+      '/nutrition/day-type',
+      queryParameters: <String, dynamic>{'date': date},
+    ));
+    return _parseBody(response.data, PlannedMeals.fromJson,
+      'The service returned invalid Nutrition meals.');
+  }
+
+  Future<NutritionDayComparison> nutritionDayComparison() async {
+    final response = await _send(() => _dio.get<dynamic>('/nutrition/day-comparison'));
+    return _parseBody(response.data, NutritionDayComparison.fromJson,
+      'The service returned invalid day comparison data.');
+  }
+
+  Future<void> markTrainingDaysPromptSeen() async {
+    await _send(() => _dio.post<dynamic>('/nutrition/training-days-prompt/seen'));
+  }
+
   Future<FoodSwapCandidates> foodSwapCandidates(FoodSwapTarget target, String query) async {
     final response = await _send(() => _dio.get<dynamic>('/nutrition/meals/swap-candidates',
       queryParameters: <String, dynamic>{...target.toJson(), 'q': query}));

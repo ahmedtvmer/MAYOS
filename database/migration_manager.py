@@ -20,7 +20,7 @@ from utils.equipment_access import (
 logger = MayosLogger().get_logger(__name__)
 
 # Current target schema version for all user ledgers
-CURRENT_LEDGER_SCHEMA_VERSION: int = 79
+CURRENT_LEDGER_SCHEMA_VERSION: int = 80
 
 MEAL_SETUP_DDL: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS meal_setup ("
@@ -1723,6 +1723,14 @@ def _migrate_v78_to_v79(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+def _migrate_v79_to_v80(conn: sqlite3.Connection) -> None:
+    """Adds Nutrition day-type overrides and the training-days prompt flag (#1155)."""
+    from database.ledger.nutrition_day_type import NUTRITION_DAY_TYPE_DDL
+
+    for statement in NUTRITION_DAY_TYPE_DDL:
+        conn.execute(statement)
+
+
 def get_ledger_schema_version(conn: sqlite3.Connection) -> int:
     """Reads the current user_version PRAGMA from the SQLite connection."""
     cursor = conn.cursor()
@@ -1898,6 +1906,7 @@ MIGRATION_REGISTRY: dict[int, MigrationCallable] = {
     76: _migrate_v76_to_v77,
     77: _migrate_v77_to_v78,
     78: _migrate_v78_to_v79,
+    79: _migrate_v79_to_v80,
 }
 
 

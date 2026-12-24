@@ -102,6 +102,25 @@ def _variant_requests(ledger, targets, previous):
     return requests, swaps
 
 
+def variant_generation_requests(ledger, plan) -> dict[str, MealGenerationInput]:
+    """Return the pinned MealGenerationInput per day type, or build them without saving."""
+    payload = json.loads(plan["meals_json"]) if plan["meals_json"] else None
+    targets = json.loads(plan["targets_json"])
+    use_pinned = bool(payload and payload.get("enabled") and meal_switch_enabled(ledger, plan, payload))
+    pinned = payload.get("generation_requests") or {} if use_pinned else {}
+    fallback_requests = None
+    requests: dict[str, MealGenerationInput] = {}
+    for day_type in ("training_day", "rest_day"):
+        frozen = pinned.get(day_type)
+        if frozen is not None:
+            requests[day_type] = MealGenerationInput(**frozen)
+        else:
+            if fallback_requests is None:
+                fallback_requests, _ = _variant_requests(ledger, targets, payload or {})
+            requests[day_type] = fallback_requests[day_type]
+    return requests
+
+
 def _variant_fingerprint(request, replacements):
     content = json.dumps({"version": MEAL_GENERATION_CACHE_VERSION, "request": asdict(request),
                           "replacements": replacements},

@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 19;
+const int currentFeatureRelease = 20;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -63,6 +63,19 @@ List<String> validateFeatureEntries(
 }
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
+  FeatureEntry(
+    id: 'nutrition_day_switch',
+    titleEn: 'Change today to a rest or training day',
+    sentenceEn:
+        'Plans changed? One tap on the Nutrition tab gives you the right meals and water for today; your training schedule stays the same.',
+    titleAr: 'غيّر النهارده ليوم راحة أو تدريب',
+    sentenceAr:
+        'يومك اتغير؟ دوسة واحدة في التغذية تديك وجبات وماية النهارده الصح؛ وجدول تمرينك زي ما هو.',
+    target: 'nutrition_day_switch',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 20,
+    audience: 'lifter',
+  ),
   FeatureEntry(
     id: 'bodyweight_full_coverage',
     titleEn: 'Bodyweight programs train every muscle',

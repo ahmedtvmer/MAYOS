@@ -44,6 +44,7 @@ from database.ledger.injury_followup import LedgerInjuryFollowupMixin
 from database.ledger.physique_notes import LedgerPhysiqueNotesMixin
 from database.ledger.health_conditions import LedgerHealthConditionsMixin
 from database.ledger.chat_consent import LedgerChatConsentMixin
+from database.ledger.nutrition_day_type import LedgerNutritionDayTypeMixin
 from database.ledger.training_program import LedgerTrainingProgramMixin
 from database.ledger.volume_reviews import LedgerVolumeReviewsMixin
 from database.ledger.workouts import LedgerWorkoutsMixin
@@ -75,6 +76,7 @@ class TrainingLedger(
     LedgerPhysiqueNotesMixin,
     LedgerHealthConditionsMixin,
     LedgerChatConsentMixin,
+    LedgerNutritionDayTypeMixin,
 ):
     """One player's ledger: a single connection plus the ledger operations on it."""
 
