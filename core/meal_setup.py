@@ -20,6 +20,11 @@ NON_VEGETARIAN_CATEGORIES = frozenset({
     "frankfurters", "sausages", "chicken, whole pieces", "chicken patties, nuggets and tenders",
     "other poultry", "fish and shellfish", "fish, finfish", "shrimp", "other seafood",
     "meat mixed dishes", "poultry mixed dishes", "seafood mixed dishes",
+    "beef, excludes ground", "ground beef", "liver and organ meats",
+    "lamb, goat, game", "turkey, duck, other poultry", "burgers",
+    "chicken fillet sandwiches", "deli and cured meat sandwiches",
+    "frankfurter sandwiches", "meat and bbq sandwiches",
+    "seafood sandwiches", "baby food: meat and dinners",
 })
 SLOT_MINUTES = {"breakfast": 8 * 60, "morning_snack": 10 * 60,
                 "lunch": 13 * 60, "afternoon_snack": 16 * 60, "dinner": 20 * 60}
@@ -44,7 +49,9 @@ def restriction_reasons(food, restrictions):
     allergens = food.get("allergens", []) if food.get("allergens_reviewed", False) else []
     reasons = [tag for tag in ALLERGENS
                if tag in restrictions["allergies"] and tag in allergens]
-    if restrictions["vegetarian"] and not food.get("vegetarian", True):
+    if restrictions["vegetarian"] and (
+        not food.get("vegetarian", True) or not vegetarian_category(food.get("category"))
+    ):
         reasons.append("vegetarian")
     if food["id"] in restrictions["dislikes"]:
         reasons.append("disliked")
