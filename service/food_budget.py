@@ -560,6 +560,10 @@ def budget_preview(ledger: Any, store: Any, weekly_budget: float | None = None) 
         if not kept:
             continue
         updated = swap_day(variant, kept)
+        from service import nutrition as nutrition_service
+
+        if nutrition_service.meals_exceed_doctor_protein(ledger, updated):
+            continue
         for replacement in kept:
             payload.setdefault("deferred_swaps", {}).setdefault(day_type, []).append(replacement)
             if day_type in payload.get("variants", {}):

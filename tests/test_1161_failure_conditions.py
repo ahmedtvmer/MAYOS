@@ -970,3 +970,156 @@ def test_both_failure_conditions_answer_once_and_unblock(fresh_store):
     assert ledger.get_health_condition("kidney_failure")["step"] is None
     assert ledger.get_health_condition("liver_failure")["step"] is None
     assert not nutrition.needs_doctor_protein(ledger)
+
+
+# --- Round 4 correction tests (swaps, candidates, deferred swaps, budget) ----
+
+
+def _seed_swap_catalog(store, tmp_path):
+    from database.food_library.builder import NUTRIENTS
+    from database.food_library.seeding import FoodLibraryPaths, seed_food_library
+    from tests.test_food_log_api import _csv
+
+    paths = FoodLibraryPaths(*(
+        tmp_path / name
+        for name in ("s_foods.csv", "s_portions.csv", "s_curation.csv", "s_recipes.csv", "s_allergens.csv")
+    ))
+    sources = [
+        {"id": "protein", "name": "Areesh", "protein_g": 20.0, "fat_g": 6.0, "energy_kcal": 134.0},
+        {"id": "safe_alt", "name": "Safe protein", "protein_g": 20.0, "fat_g": 6.0, "energy_kcal": 134.0},
+        {"id": "carb", "name": "Rice", "carbohydrate_g": 50.0, "protein_g": 0.0, "energy_kcal": 200.0},
+        {"id": "high_prot_carb", "name": "High protein lentils", "carbohydrate_g": 50.0, "protein_g": 25.0, "energy_kcal": 300.0},
+        {"id": "fat", "name": "Olive oil", "fat_g": 100.0, "energy_kcal": 900.0},
+    ]
+    _csv(paths.foods, ["id", "name", "category", "source", *NUTRIENTS], [
+        {**dict.fromkeys(NUTRIENTS, 0), "category": "Food", "source": "SR Legacy", **row}
+        for row in sources
+    ])
+    curation = []
+    for row in sources:
+        role = (
+            "protein" if row["id"] in ("protein", "safe_alt")
+            else "carb" if row["id"] in ("carb", "high_prot_carb")
+            else "vegetable_fat"
+        )
+        entry = {
+            "id": row["id"], "display_name": row["name"], "reviewed": "true", "hidden": "false",
+            "staple_roles": role, "portion_label": "", "portion_grams": "",
+        }
+        if row["id"] == "fat":
+            entry.update(portion_label="local portion", portion_grams=1)
+        curation.append(entry)
+    _csv(paths.curation, ["id", "display_name", "reviewed", "hidden", "staple_roles", "portion_label", "portion_grams"], curation)
+    _csv(paths.portions, ["food_id", "label", "gram_weight"], [])
+    _csv(paths.recipes, ["id", "display_name", "ingredient_fdc_id", "grams"], [])
+    _csv(paths.allergens, ["id", "allergens", "reviewed"], [])
+    with store.catalog_locked() as connection:
+        seed_food_library(connection, paths)
+
+
+def _setup_doctor_limited_meals(store, tmp_path, *, doctor_protein_g=60):
+    _seed_swap_catalog(store, tmp_path)
+    ledger = store.ledger
+    ledger.upsert_health_condition("kidney_failure", status="saved", doctor_protein_g=doctor_protein_g)
+    assert _setup_player_plan(ledger)["state"] == "ready"
+    meals_state = meals.read(ledger, TODAY)
+    assert meals_state["status"] == "ready"
+    return ledger, meals_state
+
+
+def test_make_swap_rejects_food_over_doctor_protein_and_allows_safe_swap(fresh_store, tmp_path):
+    ledger, meals_state = _setup_doctor_limited_meals(fresh_store, tmp_path, doctor_protein_g=60)
+    plan_id = meals_state["plan_version_id"]
+    day_type = meals_state["day_type"]
+    plans_before = _plan_count(ledger)
+
+    # Swapping breakfast carb (Rice) for high_prot_carb pushes day protein well over 60 g (+5%).
+    with pytest.raises(ValueError, match="doctor's protein limit"):
+        food_swaps.make_swap(
+            ledger,
+            food_swaps.SwapCommand(
+                food_swaps.SwapTarget(plan_id, day_type, "breakfast", "carb"),
+                "high_prot_carb",
+            ),
+        )
+    assert _plan_count(ledger) == plans_before
+    assert meals.read(ledger, TODAY)["status"] == "ready"
+
+    # A swap within the doctor's number still saves.
+    swapped = food_swaps.make_swap(
+        ledger,
+        food_swaps.SwapCommand(
+            food_swaps.SwapTarget(plan_id, day_type, "breakfast", "protein"),
+            "safe_alt",
+        ),
+    )
+    assert swapped["plan_version_id"] > plan_id
+    after = meals.read(ledger, TODAY)
+    assert after["status"] == "ready"
+    breakfast = next(m for m in after["meals"] if m["slot"] == "breakfast")
+    assert any(f["id"] == "safe_alt" for f in breakfast["foods"])
+
+
+def test_candidates_hides_over_limit_food_for_failure_and_allows_without_failure(fresh_store, tmp_path):
+    ledger, meals_state = _setup_doctor_limited_meals(fresh_store, tmp_path, doctor_protein_g=60)
+    target = food_swaps.SwapTarget(meals_state["plan_version_id"], meals_state["day_type"], "breakfast", "carb")
+
+    limited = food_swaps.candidates(fresh_store, ledger, target, "lentils")
+    assert "high_prot_carb" not in [opt["food"]["id"] for opt in limited["staples"]]
+    search_hit = next((opt for opt in limited["search"] if opt["food"]["id"] == "high_prot_carb"), None)
+    assert search_hit is not None
+    assert search_hit["allowed"] is False
+    assert search_hit["grams"] is None
+    assert search_hit["totals"] is None
+
+    # Without a failure condition, the same food is offered as allowed.
+    ledger.delete_health_condition("kidney_failure")
+    normal = food_swaps.candidates(fresh_store, ledger, target, "lentils")
+    assert "high_prot_carb" in [opt["food"]["id"] for opt in normal["staples"]]
+    search_normal = next((opt for opt in normal["search"] if opt["food"]["id"] == "high_prot_carb"), None)
+    assert search_normal is not None and search_normal["allowed"] is True
+
+
+def test_deferred_swap_over_doctor_protein_falls_back_to_original_day(fresh_store, tmp_path):
+    import json as _json
+    from database.ledger.nutrition_swap_foods import library_food
+
+    ledger, meals_state = _setup_doctor_limited_meals(fresh_store, tmp_path, doctor_protein_g=60)
+    active = ledger.get_active_nutrition_plan()
+    payload = _json.loads(active["meals_json"])
+    other_day = "training_day" if meals_state["day_type"] == "rest_day" else "rest_day"
+    payload.get("variants", {}).pop(other_day, None)
+    payload.setdefault("deferred_swaps", {})[other_day] = [{
+        "slot": "breakfast",
+        "role": "carb",
+        "food": library_food(ledger, "high_prot_carb"),
+    }]
+
+    resolved = resolve_variant(ledger, active, payload, other_day)
+    assert resolved["status"] == "ready"
+    assert not nutrition.meals_exceed_doctor_protein(ledger, resolved)
+    breakfast = next(m for m in resolved["meals"] if m["slot"] == "breakfast")
+    assert any(f["id"] == "carb" for f in breakfast["foods"])
+    assert not any(f["id"] == "high_prot_carb" for f in breakfast["foods"])
+
+
+def test_budget_preview_skips_day_whose_swaps_exceed_doctor_protein(fresh_store, tmp_path, monkeypatch):
+    from database.ledger.nutrition_swap_foods import library_food
+
+    ledger, _meals_state = _setup_doctor_limited_meals(fresh_store, tmp_path, doctor_protein_g=60)
+    for food_id, price in (("protein", 100.0), ("safe_alt", 100.0), ("carb", 200.0), ("high_prot_carb", 20.0), ("fat", 50.0)):
+        ledger.upsert_food_price_override(food_id, price, unit="kg")
+
+    high_prot_carb = library_food(ledger, "high_prot_carb")
+    monkeypatch.setattr(
+        food_budget,
+        "_cheaper_swaps_for_variant",
+        lambda *_args, **_kwargs: [{
+            "slot": "breakfast",
+            "role": "carb",
+            "food": high_prot_carb,
+            "replaces": {"id": "carb", "name": "Rice", "arabic_name": None},
+        }],
+    )
+    preview = food_budget.budget_preview(ledger, fresh_store)
+    assert preview["state"] == "unchanged"

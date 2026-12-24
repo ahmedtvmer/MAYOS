@@ -228,9 +228,16 @@ def resolve_variant(ledger, plan, payload, day_type):
     if pinned_request is None:
         return {"status": "unavailable", "reason": "staples", "meals": []}
     cache_key, request, replacements = pinned_request
-    return _enforce_doctor_protein_meal_limit(
-        ledger, plan, _resolved_generation(ledger, cache_key, request, replacements)
-    )
+    variant = _resolved_generation(ledger, cache_key, request, replacements)
+    checked = _enforce_doctor_protein_meal_limit(ledger, plan, variant)
+    if replacements and checked.get("reason") == "protein_limit":
+        base_fingerprint = _variant_fingerprint(request, [])
+        base_cache_key = NutritionMealGenerationCacheKey(
+            cache_key.entry_date, cache_key.plan_version_id, base_fingerprint, cache_key.variant,
+        )
+        base_variant = _resolved_generation(ledger, base_cache_key, request, [])
+        return _enforce_doctor_protein_meal_limit(ledger, plan, base_variant)
+    return checked
 
 
 def save_meal_version(ledger, active, payload):

@@ -91,7 +91,42 @@ def _next_staples(staples, meal, role):
     return [food for food in ordered[index + 1:] + ordered[:index + 1] if food["id"] != current]
 
 
-def _candidate(food, meal, role, restrictions):
+def _variants_exceed_doctor_protein(ledger, variants):
+    from service import nutrition as nutrition_service
+
+    return any(
+        variant.get("status") == "ready"
+        and nutrition_service.meals_exceed_doctor_protein(ledger, variant)
+        for variant in variants.values()
+    )
+
+
+def _candidate_exceeds_doctor_protein(ledger, variants, slot, role, food, preview, target_day_type):
+    from service import nutrition as nutrition_service
+
+    for day_type, variant in variants.items():
+        if variant.get("status") != "ready":
+            continue
+        day_meal = next((m for m in variant.get("meals", []) if m["slot"] == slot), None)
+        if day_meal is None:
+            continue
+        if day_type == target_day_type:
+            swapped_meal = preview
+        else:
+            try:
+                swapped_meal = swap_meal(day_meal, role, food)
+            except ValueError:
+                return True
+        day_protein = float((variant.get("totals") or {}).get("protein_g") or 0.0)
+        old_meal_protein = float((day_meal.get("totals") or {}).get("protein_g") or 0.0)
+        new_meal_protein = float((swapped_meal.get("totals") or {}).get("protein_g") or 0.0)
+        after_variant = {"status": "ready", "totals": {"protein_g": day_protein - old_meal_protein + new_meal_protein}}
+        if nutrition_service.meals_exceed_doctor_protein(ledger, after_variant):
+            return True
+    return False
+
+
+def _candidate(food, meal, role, restrictions, *, ledger=None, variants=None, target_day_type=None):
     reasons = restriction_reasons(food, restrictions)
     preview = None
     if swap_allowed(food, restrictions):
@@ -101,22 +136,40 @@ def _candidate(food, meal, role, restrictions):
             # Incomplete catalog nutrients are visible in search but cannot
             # produce a safe, finite portion preview or a plan snapshot.
             pass
+    if (preview is not None and variants
+            and _candidate_exceeds_doctor_protein(
+                ledger, variants, meal["slot"], role, food, preview, target_day_type
+            )):
+        preview = None
     portion = next((food for food in preview["foods"] if food["role"] == role), None) if preview else None
     return {"food": {**food, "restriction_reasons": reasons}, "allowed": preview is not None,
             "grams": portion["grams"] if portion else None, "totals": preview["totals"] if preview else None}
 
 
 def candidates(db, ledger, target, query):
+    from service import nutrition as nutrition_service
+
     with ledger.ledger_transaction():
-        _active, _payload, meal = _context(ledger, target)
+        _active, payload, meal = _context(ledger, target)
         restrictions = ledger.get_meal_setup()["restrictions"]
-        staples = [_candidate(food, meal, target.role, restrictions)
-                   for food in _next_staples(reviewed_staples(ledger), meal, target.role)
-                   if not restriction_reasons(food, restrictions)]
+        check_variants = (
+            payload.get("variants")
+            if nutrition_service.failure_doctor_protein_limit(ledger) is not None
+            else None
+        )
+        staples = [
+            _candidate(food, meal, target.role, restrictions,
+                       ledger=ledger, variants=check_variants, target_day_type=target.day_type)
+            for food in _next_staples(reviewed_staples(ledger), meal, target.role)
+            if not restriction_reasons(food, restrictions)
+        ]
         current = next(food["id"] for food in meal["foods"] if food["role"] == target.role)
         searched = db.search_food_library(query) if query.strip() else []
-        search = [_candidate(food, meal, target.role, restrictions)
-                  for food in searched if food["id"] != current and swap_role_fits(food, target.role)]
+        search = [
+            _candidate(food, meal, target.role, restrictions,
+                       ledger=ledger, variants=check_variants, target_day_type=target.day_type)
+            for food in searched if food["id"] != current and swap_role_fits(food, target.role)
+        ]
     staples = [food for food in staples if food["allowed"]]
     # Each option carries its resolved price, labeled the way the weekly cost is (#999).
     from service.food_budget import resolved_prices
@@ -154,6 +207,10 @@ def make_swap(ledger, command):
         if current["id"] == command.food_id:
             raise ValueError("Choose a different food for the Food swap.")
         _replace_variants(payload, command, replacement)
+        if _variants_exceed_doctor_protein(ledger, payload["variants"]):
+            raise ValueError(
+                "This food would take the day over your doctor's protein limit. Choose a different food."
+            )
         version_id = _save_player_meals(ledger, active, payload)
     return {"plan_version_id": version_id}
 
