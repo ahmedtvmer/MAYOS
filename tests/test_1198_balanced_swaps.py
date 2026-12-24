@@ -201,6 +201,7 @@ def test_property_over_generated_plans_never_worse_and_low_median_beans_to_chick
                         limits=day_limits,
                         before_training_rules=True,
                         animal_protein_rule=True,
+                        meal_amount_limits=True,
                     )
                     variant = generate_meals(req)
                     if variant.get("status") != "ready":
@@ -236,7 +237,9 @@ def test_property_over_generated_plans_never_worse_and_low_median_beans_to_chick
                                     assert any(abs(after_f["grams"] - g) <= 1e-6 for g in rep_allowed)
                                     continue
                                 detail = by_id.get(str(before_f["id"]))
-                                allowed, merged = _other_food_amounts(before_f, detail, float(before_f["grams"]))
+                                allowed, merged = _other_food_amounts(
+                                    before_f, detail, float(before_f["grams"]), meal_amount_limits=True,
+                                )
                                 assert any(abs(after_f["grams"] - g) <= 1e-6 for g in allowed)
                                 if merged is None or not _is_up_or_down_other(merged):
                                     assert after_f["grams"] <= before_f["grams"] + 1e-6

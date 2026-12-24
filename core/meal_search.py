@@ -6,7 +6,8 @@ from math import floor
 
 import numpy as np
 
-from core.meal_portions import portion_grid, portion_limits
+from core.meal_limits import meal_amount_limit_grams
+from core.meal_portions import portion_bounds_with_cap, portion_grid, portion_limits
 
 TOLERANCES = (.02, .05, .10, .10)
 FOODS_PER_ROLE = 4
@@ -105,22 +106,30 @@ def _retain_diversity(ordered, targets, limit, *, keep_low_protein=False, protei
     return sorted(selected.values(), key=lambda candidate: _rank(candidate, targets))
 
 
-def _practical_foods(foods, nutrient_keys):
+def _practical_foods(foods, nutrient_keys, *, meal_amount_limits=False):
     practical = {}
     for order, food in enumerate(foods):
         nutrients = [food["nutrients"].get(key) for key in nutrient_keys]
         if (any(amount is None or not np.isfinite(amount) or amount < 0 for amount in nutrients)
                 or not any(nutrients)):
             continue
-        grid = portion_grid(food)
+        effective = food
+        if meal_amount_limits:
+            cap = meal_amount_limit_grams(food)
+            if cap is not None:
+                bounded = portion_bounds_with_cap(food, cap)
+                if bounded is None:
+                    continue
+                effective = {**food, "min_grams": bounded[0], "max_grams": bounded[1]}
+        grid = portion_grid(effective)
         if grid is not None:
             lower, upper, step = grid
-            midpoint = sum(portion_limits(food)) / 2
-            if food.get("_optional_zero"):
+            midpoint = sum(portion_limits(effective)) / 2
+            if effective.get("_optional_zero"):
                 lower = 0.0
                 midpoint = upper / 2
             key = (tuple(nutrients), (lower, upper, step), midpoint)
-            practical.setdefault(key, PortionFood(food, order, tuple(amount / 100 for amount in nutrients),
+            practical.setdefault(key, PortionFood(effective, order, tuple(amount / 100 for amount in nutrients),
                                                    lower, upper, step, midpoint))
     return list(practical.values())
 
@@ -187,11 +196,36 @@ def _nearby_amounts(option, optimum):
                    for index in range(nearest - 2, nearest + 3)})
 
 
-def _portion_neighborhood(item, optimum, *, keep_low_protein=False):
-    nearby = [_nearby_amounts(option, grams) for option, grams in zip(item, optimum)]
+def _duplicate_meal_caps(item):
+    if len(item) <= 1:
+        return {}
+    by_id = {}
+    for idx, option in enumerate(item):
+        by_id.setdefault(str(option.food["id"]), []).append(idx)
+    caps = {}
+    for fid, idxs in by_id.items():
+        if len(idxs) > 1:
+            cap = meal_amount_limit_grams(fid)
+            if cap is not None:
+                caps[fid] = (idxs, float(cap))
+    return caps
+
+
+def _portion_neighborhood(item, optimum, *, keep_low_protein=False, meal_amount_limits=False):
+    dup_caps = _duplicate_meal_caps(item) if meal_amount_limits else {}
+    eff_optimum = optimum
+    if dup_caps:
+        eff_optimum = np.array(optimum, dtype=float, copy=True)
+        for idxs, cap in dup_caps.values():
+            total = sum(float(eff_optimum[i]) for i in idxs)
+            if total > cap and total > 0:
+                scale = cap / total
+                for i in idxs:
+                    eff_optimum[i] *= scale
+    nearby = [_nearby_amounts(option, grams) for option, grams in zip(item, eff_optimum)]
     portions = set(product(*nearby))
     snapped = tuple(min(amounts, key=lambda amount: (abs(amount - grams), amount))
-                    for amounts, grams in zip(nearby, optimum))
+                    for amounts, grams in zip(nearby, eff_optimum))
     # Endpoints preserve nutrient extremes without enumerating each portion step.
     for role, option in enumerate(item):
         for endpoint in (option.lower, option.upper):
@@ -209,10 +243,15 @@ def _portion_neighborhood(item, optimum, *, keep_low_protein=False):
         )
         portions.add(low_prot_high_cal)
         portions.add(low_prot_mid_cal)
+    if dup_caps:
+        portions = {
+            combo for combo in portions
+            if all(sum(combo[i] for i in idxs) <= cap + 1e-6 for idxs, cap in dup_caps.values())
+        }
     return sorted(portions)
 
 
-def _portion_arrays(tuples, targets, *, keep_low_protein=False, max_tuples=None):
+def _portion_arrays(tuples, targets, *, keep_low_protein=False, max_tuples=None, meal_amount_limits=False):
     vectors, optima = _continuous_portions(tuples, targets)
     if max_tuples is not None and len(tuples) > max_tuples:
         opt_totals = (vectors * optima[:, :, None]).sum(axis=1)
@@ -229,7 +268,12 @@ def _portion_arrays(tuples, targets, *, keep_low_protein=False, max_tuples=None)
         optima = optima[keep]
     amounts, totals, normalities, tuple_indices = [], [], [], []
     for index, (item, vector, optimum) in enumerate(zip(tuples, vectors, optima)):
-        portions = np.asarray(_portion_neighborhood(item, optimum, keep_low_protein=keep_low_protein))
+        neighborhood = _portion_neighborhood(
+            item, optimum, keep_low_protein=keep_low_protein, meal_amount_limits=meal_amount_limits,
+        )
+        if not neighborhood:
+            continue
+        portions = np.asarray(neighborhood)
         midpoints = np.asarray([option.midpoint for option in item])
         amounts.extend(portions)
         totals.extend(portions @ vector)
@@ -258,11 +302,15 @@ def _retained_indices(totals, normalities, targets, limit=MEAL_CANDIDATES, *, ke
 
 
 def _meal_candidates(
-    tuples, targets, limit=MEAL_CANDIDATES, *, keep_low_protein=False, order_prefix=(), max_tuples=None,
+    tuples, targets, limit=MEAL_CANDIDATES, *, keep_low_protein=False, order_prefix=(),
+    max_tuples=None, meal_amount_limits=False,
 ):
     tuples, portions, totals, normalities, tuple_indices = _portion_arrays(
         tuples, targets, keep_low_protein=keep_low_protein, max_tuples=max_tuples,
+        meal_amount_limits=meal_amount_limits,
     )
+    if len(portions) == 0:
+        return []
     candidates = []
     for index in _retained_indices(totals, normalities, targets, limit=limit, keep_low_protein=keep_low_protein):
         item, grams = tuples[tuple_indices[index]], portions[index]
@@ -287,11 +335,17 @@ def meal_candidates(
     keep_low_protein=False,
     order_prefix=(),
     max_tuples=None,
+    meal_amount_limits=False,
 ):
     targets = np.asarray(targets)
     nutrients = part_nutrients if part_nutrients is not None else (1, 2, 3)
     options = [
-        _select_foods(_practical_foods(foods, nutrient_keys), targets, nutrient, keep_low_protein=keep_low_protein)
+        _select_foods(
+            _practical_foods(foods, nutrient_keys, meal_amount_limits=meal_amount_limits),
+            targets,
+            nutrient,
+            keep_low_protein=keep_low_protein,
+        )
         for foods, nutrient in zip(choices, nutrients)
     ]
     if not all(options):
@@ -303,6 +357,7 @@ def meal_candidates(
         keep_low_protein=keep_low_protein,
         order_prefix=order_prefix,
         max_tuples=max_tuples,
+        meal_amount_limits=meal_amount_limits,
     )
 
 

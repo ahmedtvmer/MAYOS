@@ -98,6 +98,24 @@ def portion_amounts(food):
                  for unit in range(first, last + 1))
 
 
+def portion_bounds_with_cap(food, cap):
+    """Return ``(lower, upper)`` clamped to ``cap`` while keeping practical steps (#1195)."""
+    lower, upper = portion_limits(food)
+    step = portion_step(food)
+    if (not all(isfinite(value) for value in (lower, upper, step, cap))
+            or cap <= 0 or step <= 0):
+        return None
+    upper = min(upper, float(cap))
+    last_step = floor(upper / step + 1e-9) * step
+    if last_step <= 0:
+        return None
+    if lower > last_step + 1e-9:
+        lower = min(last_step, step)
+    if lower <= 0 or upper < lower:
+        return None
+    return lower, upper
+
+
 def portion_normality(food, grams):
     lower, upper = portion_limits(food)
     normal = (lower + upper) / 2
