@@ -24,6 +24,7 @@ from core.food_buying import (
 )
 from core.food_search import normalize_food_query
 from core.food_swap import replacement_portion, swap_day
+from core.meal_combinations import meal_matches_combination, meal_satisfies_animal_mode
 from core.meal_generator import ROLES, TARGET_KEYS, meal_totals, role_matches
 from core.meal_limits import (
     MAX_ORGAN_MEAT_MEALS_PER_DAY,
@@ -627,7 +628,18 @@ def _cheaper_swaps_for_variant(
 
     active_day_type = day_type or "day"
     vegetarian = meal_rules.vegetarian_combos_allowed(setup)
+    animal_mode_by_slot: dict[str, str] = {}
     if rules is not None:
+        relaxed = bool(variant.get("animal_protein_relaxed"))
+        for meal in variant["meals"]:
+            slot = meal["slot"]
+            animal_mode_by_slot[slot] = (
+                "off"
+                if relaxed
+                else meal_rules.animal_protein_mode_for(
+                    ledger, slot, setup=setup, restrictions=restrictions, staples=staples, rules=rules,
+                )
+            )
         working_variants: dict[str, dict[str, Any]] = (
             dict(all_variants) if all_variants is not None else {active_day_type: variant}
         )
@@ -658,6 +670,17 @@ def _cheaper_swaps_for_variant(
         meal["slot"]: {} for meal in variant["meals"]
     }
 
+    def _cheaper_meal_valid(slot: str, foods: list[dict[str, Any]]) -> bool:
+        if rules is None:
+            return True
+        mode = animal_mode_by_slot.get(slot, "off")
+        return (
+            meal_satisfies_animal_mode(rules, slot, foods, mode)
+            and meal_matches_combination(
+                rules, slot, foods, vegetarian=vegetarian, animal_mode=mode,
+            )
+        )
+
     for _pass in range(MAX_SWAP_PASSES):
         ranked: list[tuple[float, str, str, str, dict[str, Any], dict[str, Any], float, dict[str, float]]] = []
 
@@ -678,7 +701,15 @@ def _cheaper_swaps_for_variant(
                 if current_cost is None:
                     continue  # an unpriced food's saving can't be proven
 
-                bt_kind = meal_rules.before_training_kind_for(setup, day_type, slot) if setup else None
+                bt_kind = (
+                    meal_rules.before_training_kind_for(
+                        setup, day_type, slot,
+                        ledger=ledger, staples=staples, rules=rules,
+                        animal_mode=animal_mode_by_slot.get(slot, "off"),
+                    )
+                    if setup
+                    else None
+                )
                 for candidate in candidates_by_part[(slot, role)]:
                     if candidate["id"] == current["id"]:
                         continue
@@ -686,8 +717,16 @@ def _cheaper_swaps_for_variant(
                         rules, meal, role, candidate,
                         before_training_kind=bt_kind,
                         vegetarian=vegetarian,
+                        animal_mode=animal_mode_by_slot.get(slot, "off"),
                     ):
                         continue
+                    if rules is not None:
+                        trial_foods = [
+                            {"id": candidate["id"], "role": role} if food["role"] == role else food
+                            for food in meal["foods"]
+                        ]
+                        if not _cheaper_meal_valid(slot, trial_foods):
+                            continue
                     candidate_id = str(candidate["id"])
                     cache_key = (role, candidate_id)
                     if cache_key not in cache:
@@ -728,11 +767,20 @@ def _cheaper_swaps_for_variant(
             if rules is not None:
                 if slot in dirty_slots:
                     current_meal = next(m for m in current_day["meals"] if m["slot"] == slot)
-                    bt_kind = meal_rules.before_training_kind_for(setup, day_type, slot) if setup else None
+                    bt_kind = (
+                        meal_rules.before_training_kind_for(
+                            setup, day_type, slot,
+                            ledger=ledger, staples=staples, rules=rules,
+                            animal_mode=animal_mode_by_slot.get(slot, "off"),
+                        )
+                        if setup
+                        else None
+                    )
                     if not meal_rules.suggestion_fits(
                         rules, current_meal, role, candidate,
                         before_training_kind=bt_kind,
                         vegetarian=vegetarian,
+                        animal_mode=animal_mode_by_slot.get(slot, "off"),
                     ):
                         continue
             else:
@@ -766,6 +814,8 @@ def _cheaper_swaps_for_variant(
                 continue
 
             updated_meal = next(meal for meal in updated["meals"] if meal["slot"] == slot)
+            if rules is not None and not _cheaper_meal_valid(slot, updated_meal["foods"]):
+                continue
             swapped_food = next(food for food in updated_meal["foods"] if food["role"] == role)
             real_cost = food_cost(
                 swapped_food.get("grams"),

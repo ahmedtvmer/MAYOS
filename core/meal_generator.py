@@ -3,11 +3,14 @@
 Score realistic portions, then choose meals together against daily targets.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from math import floor, isfinite
 
 from core.meal_combinations import (
+    animal_protein_slot_mode,
+    before_training_exclusions_apply,
     before_training_max_cooking_fat_g,
+    combo_allowed_for_animal_mode,
     food_allowed_before_training,
     food_groups,
     slot_allowed_for_combination,
@@ -41,11 +44,18 @@ TARGET_KEYS = ("calories", "protein_g", "carbs_g", "fat_g")
 NUTRIENT_KEYS = ("energy_kcal", "protein_g", "carbohydrate_g", "fat_g")
 ROLES = ("protein", "carb", "vegetable_fat")
 _FAT_EXTRA_GROUPS = frozenset({"oil", "ghee", "nuts", "peanut_butter", "tahini", "halawa", "labneh"})
+_PROTEIN_EXTRA_GROUPS = frozenset({"boiled_eggs", "eggs_cooked", "yogurt"})
+_SIDE_LEGUME_GROUPS = frozenset({"lentils", "white_beans"})
 _COOKING_FAT_GROUPS = frozenset({"oil", "ghee"})
 _REPEAT_COUNTED_GROUPS = frozenset({"banana", "dates", "fruit_other", "nuts", "peanut_butter"})
 BANANA_IDS = frozenset({"173944"})
 #: At most 2 bananas per meal in automatic plans (#1159).
 MAX_BANANA_GRAMS_PER_MEAL = 240
+#: Eggs beside another protein (role "") are 1..2 eggs in 50 g steps (#1191).
+MAX_SIDE_EGG_GRAMS_PER_MEAL = 100
+SIDE_EGG_STEP_GRAMS = 50
+#: Beans or lentils beside an animal protein (role "") are at most 150 g (#1191).
+MAX_SIDE_LEGUME_GRAMS_PER_MEAL = 150
 _COMBO_MAX_TUPLES = 8
 _COMBO_CANDIDATES = 8
 _SLOT_CANDIDATES = 24
@@ -69,6 +79,9 @@ class MealGenerationInput:
     protein_ceiling_g: float | None = None
     # Before-training meal rules (#1176). None/False reproduces pre-#1176 behaviour.
     before_training_rules: bool | None = None
+    # Animal protein in every main meal; eggs at breakfast (#1191).
+    # None/False reproduces pre-#1191 behaviour.
+    animal_protein_rule: bool | None = None
 
 
 def _carb_weights(request):
@@ -337,7 +350,8 @@ def _limit_excludes_food(food, limits):
 
 
 def _adjusted_food(
-    food, role, limits, protein_ceiling_g, *, cooking_fat_cap_g=None, is_cooking_fat=False,
+    food, role, limits, protein_ceiling_g, *,
+    cooking_fat_cap_g=None, is_cooking_fat=False, is_side_legume=False,
 ):
     tagged = {**food, "role": role, "swapped": bool(food.get("swapped"))}
     lower, upper = portion_limits(tagged)
@@ -346,6 +360,19 @@ def _adjusted_food(
         lower = 50
         changed = True
     if not tagged["swapped"]:
+        if role == "" and is_whole_egg(tagged):
+            # 1 to 2 eggs (50..100 g) in 50 g steps beside another protein (#1191).
+            lower = WHOLE_EGG_GRAMS
+            upper = min(upper, MAX_SIDE_EGG_GRAMS_PER_MEAL)
+            tagged["step_grams"] = SIDE_EGG_STEP_GRAMS
+            changed = True
+        if role == "" and is_side_legume:
+            if upper > MAX_SIDE_LEGUME_GRAMS_PER_MEAL:
+                upper = MAX_SIDE_LEGUME_GRAMS_PER_MEAL
+                changed = True
+            if lower > upper:
+                lower = upper
+                changed = True
         if is_cooking_fat and cooking_fat_cap_g is not None:
             if cooking_fat_cap_g < upper:
                 upper = cooking_fat_cap_g
@@ -387,7 +414,11 @@ def _part_nutrient_index(part):
     if role == "vegetable_fat":
         return 3
     groups = set(part.get("groups") or ())
-    return 3 if groups and groups <= _FAT_EXTRA_GROUPS else 2
+    if groups and groups <= _FAT_EXTRA_GROUPS:
+        return 3
+    if groups and groups <= _PROTEIN_EXTRA_GROUPS:
+        return 1
+    return 2
 
 
 def _slot_swaps(request, slot):
@@ -437,7 +468,7 @@ def _slot_combo_kind(slot):
 
 def _combo_slot_candidates(
     request, slot, share, limits, allowed_by_id, unlimit_by_id, occasional_ids,
-    *, before_kind=None,
+    *, before_kind=None, animal_mode="off", apply_bt_exclusions=True,
 ):
     rules = request.rules
     groups_map = rules.get("groups") or {}
@@ -451,10 +482,13 @@ def _combo_slot_candidates(
     cooking_fat_ids = frozenset(
         str(fid) for g in _COOKING_FAT_GROUPS for fid in groups_map.get(g, ())
     )
+    side_legume_ids = frozenset(
+        str(fid) for g in _SIDE_LEGUME_GROUPS for fid in groups_map.get(g, ())
+    )
     cooking_fat_cap_g = (
         before_training_max_cooking_fat_g(rules) if before_kind is not None else None
     )
-    if before_kind is not None:
+    if before_kind is not None and apply_bt_exclusions:
         slot_allowed_by_id = {
             fid: food
             for fid, food in allowed_by_id.items()
@@ -482,12 +516,16 @@ def _combo_slot_candidates(
             slot_cooking_fat = {**adj, "_optional_zero": True}
             break
 
+    allow_veg_only = (
+        bool(request.before_training_rules) or bool(request.animal_protein_rule)
+    ) and is_vegetarian
     slot_combos = [
         (combo_index, combo)
         for combo_index, combo in enumerate(rules.get("combinations") or ())
         if slot_allowed_for_combination(slot, combo.get("slots") or ())
-        and ((bool(request.before_training_rules) and is_vegetarian) or not combo.get("vegetarian_only"))
+        and (allow_veg_only or not combo.get("vegetarian_only"))
         and (before_kind == "snack" or not combo.get("before_training_only"))
+        and combo_allowed_for_animal_mode(combo, slot, animal_mode)
         and all(
             role in {
                 p.get("role")
@@ -557,6 +595,7 @@ def _combo_slot_candidates(
                         food, role, limits, ceiling,
                         cooking_fat_cap_g=cooking_fat_cap_g,
                         is_cooking_fat=str(food["id"]) in cooking_fat_ids,
+                        is_side_legume=str(food["id"]) in side_legume_ids,
                     )) is not None
                 ]
             if not part_foods:
@@ -595,6 +634,7 @@ def _combo_slot_candidates(
                         food, role, limits, ceiling,
                         cooking_fat_cap_g=cooking_fat_cap_g,
                         is_cooking_fat=str(food["id"]) in cooking_fat_ids,
+                        is_side_legume=str(food["id"]) in side_legume_ids,
                     )) is not None
                 ]
                 if extra_foods:
@@ -775,9 +815,31 @@ def _generate_meals_with_rules(request, targets, shares):
             if window is not None and slot == window.before_slot
             else None
         )
+        slot_animal_mode = animal_protein_slot_mode(
+            request.rules,
+            slot,
+            request.staples,
+            restrictions,
+            enabled=bool(request.animal_protein_rule),
+        )
+        apply_bt_exclusions = (
+            before_training_exclusions_apply(
+                request.rules,
+                slot,
+                slot_bt_kind,
+                request.staples,
+                restrictions,
+                animal_mode=slot_animal_mode,
+                allow_vegetarian_only=bool(request.before_training_rules) or bool(request.animal_protein_rule),
+            )
+            if slot_bt_kind is not None
+            else False
+        )
         cache_key = (
             _slot_combo_kind(slot),
             slot_bt_kind,
+            apply_bt_exclusions,
+            slot_animal_mode,
             tuple(round(share[key], 6) for key in TARGET_KEYS),
             tuple(sorted((role, str(fid)) for role, fid in swaps.items() if role in ROLES and fid)),
         )
@@ -785,6 +847,8 @@ def _generate_meals_with_rules(request, targets, shares):
             slot_cache[cache_key] = _combo_slot_candidates(
                 request, slot, share, limits, allowed_by_id, unlimit_by_id, occasional_ids,
                 before_kind=slot_bt_kind,
+                animal_mode=slot_animal_mode,
+                apply_bt_exclusions=apply_bt_exclusions,
             )
         return slot_cache[cache_key]
 
@@ -828,6 +892,11 @@ def _generate_meals_with_rules(request, targets, shares):
 
     selected, fail_reason = _run_pass(shares)
     if selected is None:
+        if request.animal_protein_rule:
+            relaxed_request = replace(request, animal_protein_rule=False)
+            relaxed_result = _generate_meals_with_rules(relaxed_request, targets, shares)
+            if relaxed_result.get("status") == "ready":
+                return {**relaxed_result, "animal_protein_relaxed": True}
         return {"status": "unavailable", "reason": fail_reason or "limits", "meals": []}
 
     gap1, _ = fit_error(selected.totals, day_targets_tuple)

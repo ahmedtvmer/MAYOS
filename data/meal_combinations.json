@@ -98,6 +98,7 @@
     {
       "id": "1_foul_bread_tahini",
       "slots": ["breakfast", "dinner"],
+      "before_animal_rule": true,
       "parts": [
         {"groups": ["foul"], "role": "protein"},
         {"groups": ["bread"], "role": "carb"},
@@ -107,6 +108,7 @@
     {
       "id": "2_foul_bread_oil",
       "slots": ["breakfast", "dinner"],
+      "before_animal_rule": true,
       "parts": [
         {"groups": ["foul"], "role": "protein"},
         {"groups": ["bread"], "role": "carb"},
@@ -125,6 +127,7 @@
     {
       "id": "4_cottage_feta_bread_veg",
       "slots": ["breakfast", "dinner"],
+      "before_animal_rule": true,
       "parts": [
         {"groups": ["cottage_cheese", "feta"], "role": "protein"},
         {"groups": ["bread"], "role": "carb"},
@@ -134,6 +137,7 @@
     {
       "id": "5_cheddar_mozzarella_bread_veg",
       "slots": ["breakfast", "dinner"],
+      "before_animal_rule": true,
       "parts": [
         {"groups": ["cheddar_mozzarella"], "role": "protein"},
         {"groups": ["bread"], "role": "carb"},
@@ -152,6 +156,7 @@
     {
       "id": "7_falafel_bread_salad_tahini",
       "slots": ["breakfast", "dinner"],
+      "before_animal_rule": true,
       "parts": [
         {"groups": ["falafel"], "role": "protein"},
         {"groups": ["bread"], "role": "carb"},
@@ -161,6 +166,7 @@
     {
       "id": "8_oats_milk_banana_nuts",
       "slots": ["breakfast"],
+      "before_animal_rule": true,
       "parts": [
         {"groups": ["milk"], "role": "protein"},
         {"groups": ["oats"], "role": "carb"},
@@ -171,6 +177,7 @@
     {
       "id": "9_oats_yogurt_fruit_nuts",
       "slots": ["breakfast"],
+      "before_animal_rule": true,
       "parts": [
         {"groups": ["yogurt"], "role": "protein"},
         {"groups": ["oats"], "role": "carb"},
@@ -181,6 +188,7 @@
     {
       "id": "10_cottage_feta_bread_halawa",
       "slots": ["breakfast"],
+      "before_animal_rule": true,
       "parts": [
         {"groups": ["cottage_cheese", "feta"], "role": "protein"},
         {"groups": ["bread"], "role": "carb"},
@@ -370,6 +378,7 @@
     {
       "id": "26_lentils_carb_salad",
       "slots": ["main"],
+      "before_animal_rule": true,
       "parts": [
         {"groups": ["lentils"], "role": "protein"},
         {"groups": ["rice", "bread"], "role": "carb"},
@@ -382,6 +391,7 @@
     {
       "id": "27_white_beans_rice_salad",
       "slots": ["main"],
+      "before_animal_rule": true,
       "parts": [
         {"groups": ["white_beans"], "role": "protein"},
         {"groups": ["rice"], "role": "carb"},
@@ -484,6 +494,203 @@
       "before_training_only": true,
       "parts": [
         {"groups": ["banana", "dates", "fruit_other"], "role": "carb"}
+      ]
+    },
+    {
+      "id": "39_foul_eggs_bread_tahini",
+      "slots": ["breakfast", "dinner"],
+      "animal_rule_only": true,
+      "parts": [
+        {"groups": ["foul"], "role": "protein"},
+        {"groups": ["bread"], "role": "carb"},
+        {"groups": ["tahini"], "role": "vegetable_fat"},
+        {"groups": ["boiled_eggs", "eggs_cooked"], "role": ""}
+      ]
+    },
+    {
+      "id": "40_foul_eggs_bread_oil",
+      "slots": ["breakfast", "dinner"],
+      "animal_rule_only": true,
+      "parts": [
+        {"groups": ["foul"], "role": "protein"},
+        {"groups": ["bread"], "role": "carb"},
+        {"groups": ["oil"], "role": "vegetable_fat"},
+        {"groups": ["boiled_eggs", "eggs_cooked"], "role": ""}
+      ]
+    },
+    {
+      "id": "41_falafel_eggs_bread_salad_tahini",
+      "slots": ["breakfast", "dinner"],
+      "animal_rule_only": true,
+      "parts": [
+        {"groups": ["falafel"], "role": "protein"},
+        {"groups": ["bread"], "role": "carb"},
+        {"groups": ["tomato", "cucumber", "arugula", "bell_pepper", "salad_other", "tahini"], "role": "vegetable_fat"},
+        {"groups": ["boiled_eggs", "eggs_cooked"], "role": ""}
+      ]
+    },
+    {
+      "id": "42_cottage_feta_eggs_bread_veg",
+      "slots": ["breakfast"],
+      "animal_rule_only": true,
+      "parts": [
+        {"groups": ["cottage_cheese", "feta"], "role": "protein"},
+        {"groups": ["bread"], "role": "carb"},
+        {"groups": ["cucumber", "tomato", "arugula"], "role": "vegetable_fat"},
+        {"groups": ["boiled_eggs", "eggs_cooked"], "role": ""}
+      ]
+    },
+    {
+      "id": "43_cottage_feta_bread_veg_dinner",
+      "slots": ["dinner"],
+      "animal_rule_only": true,
+      "parts": [
+        {"groups": ["cottage_cheese", "feta"], "role": "protein"},
+        {"groups": ["bread"], "role": "carb"},
+        {"groups": ["cucumber", "tomato", "arugula"], "role": "vegetable_fat"}
+      ]
+    },
+    {
+      "id": "44_cheddar_mozzarella_eggs_bread_veg",
+      "slots": ["breakfast"],
+      "animal_rule_only": true,
+      "parts": [
+        {"groups": ["cheddar_mozzarella"], "role": "protein"},
+        {"groups": ["bread"], "role": "carb"},
+        {"groups": ["cucumber", "tomato"], "role": "vegetable_fat"},
+        {"groups": ["boiled_eggs", "eggs_cooked"], "role": ""}
+      ]
+    },
+    {
+      "id": "45_cheddar_mozzarella_bread_veg_dinner",
+      "slots": ["dinner"],
+      "animal_rule_only": true,
+      "parts": [
+        {"groups": ["cheddar_mozzarella"], "role": "protein"},
+        {"groups": ["bread"], "role": "carb"},
+        {"groups": ["cucumber", "tomato"], "role": "vegetable_fat"}
+      ]
+    },
+    {
+      "id": "46_cottage_feta_eggs_bread_halawa",
+      "slots": ["breakfast"],
+      "animal_rule_only": true,
+      "parts": [
+        {"groups": ["cottage_cheese", "feta"], "role": "protein"},
+        {"groups": ["bread"], "role": "carb"},
+        {"groups": ["halawa"], "role": "vegetable_fat"},
+        {"groups": ["boiled_eggs", "eggs_cooked"], "role": ""}
+      ]
+    },
+    {
+      "id": "47_oats_milk_banana_nuts_eggs",
+      "slots": ["breakfast"],
+      "animal_rule_only": true,
+      "parts": [
+        {"groups": ["milk"], "role": "protein"},
+        {"groups": ["oats"], "role": "carb"},
+        {"groups": ["nuts", "peanut_butter"], "role": "vegetable_fat"},
+        {"groups": ["banana"], "role": ""},
+        {"groups": ["boiled_eggs", "eggs_cooked"], "role": ""}
+      ]
+    },
+    {
+      "id": "48_oats_yogurt_fruit_nuts_eggs",
+      "slots": ["breakfast"],
+      "animal_rule_only": true,
+      "parts": [
+        {"groups": ["yogurt"], "role": "protein"},
+        {"groups": ["oats"], "role": "carb"},
+        {"groups": ["nuts"], "role": "vegetable_fat"},
+        {"groups": ["banana", "dates", "fruit_other"], "role": ""},
+        {"groups": ["boiled_eggs", "eggs_cooked"], "role": ""}
+      ]
+    },
+    {
+      "id": "49_beef_white_beans_rice_salad",
+      "slots": ["main"],
+      "animal_rule_only": true,
+      "parts": [
+        {"groups": ["beef"], "role": "protein"},
+        {"groups": ["rice"], "role": "carb"},
+        {"groups": ["tomato", "cucumber", "arugula", "bell_pepper", "salad_other"], "role": "vegetable_fat"},
+        {"groups": ["white_beans"], "role": ""}
+      ],
+      "extra": [
+        {"groups": ["oil", "ghee"], "role": ""}
+      ]
+    },
+    {
+      "id": "50_chicken_white_beans_rice_salad",
+      "slots": ["main"],
+      "animal_rule_only": true,
+      "parts": [
+        {"groups": ["chicken"], "role": "protein"},
+        {"groups": ["rice"], "role": "carb"},
+        {"groups": ["tomato", "cucumber", "arugula", "bell_pepper", "salad_other"], "role": "vegetable_fat"},
+        {"groups": ["white_beans"], "role": ""}
+      ],
+      "extra": [
+        {"groups": ["oil", "ghee"], "role": ""}
+      ]
+    },
+    {
+      "id": "51_chicken_lentils_carb_salad",
+      "slots": ["main"],
+      "animal_rule_only": true,
+      "parts": [
+        {"groups": ["chicken"], "role": "protein"},
+        {"groups": ["rice", "bread"], "role": "carb"},
+        {"groups": ["onion", "tomato", "cucumber", "arugula", "bell_pepper", "salad_other"], "role": "vegetable_fat"},
+        {"groups": ["lentils"], "role": ""}
+      ],
+      "extra": [
+        {"groups": ["oil", "ghee"], "role": ""}
+      ]
+    },
+    {
+      "id": "52_lentils_carb_salad_eggs",
+      "slots": ["lunch"],
+      "animal_rule_only": true,
+      "vegetarian_only": true,
+      "parts": [
+        {"groups": ["lentils"], "role": "protein"},
+        {"groups": ["rice", "bread"], "role": "carb"},
+        {"groups": ["onion", "tomato", "cucumber", "arugula", "bell_pepper", "salad_other"], "role": "vegetable_fat"},
+        {"groups": ["boiled_eggs", "eggs_cooked"], "role": ""}
+      ],
+      "extra": [
+        {"groups": ["oil", "ghee"], "role": ""}
+      ]
+    },
+    {
+      "id": "53_lentils_carb_salad_yogurt",
+      "slots": ["lunch"],
+      "animal_rule_only": true,
+      "vegetarian_only": true,
+      "parts": [
+        {"groups": ["lentils"], "role": "protein"},
+        {"groups": ["rice", "bread"], "role": "carb"},
+        {"groups": ["onion", "tomato", "cucumber", "arugula", "bell_pepper", "salad_other"], "role": "vegetable_fat"},
+        {"groups": ["yogurt"], "role": ""}
+      ],
+      "extra": [
+        {"groups": ["oil", "ghee"], "role": ""}
+      ]
+    },
+    {
+      "id": "54_white_beans_rice_salad_eggs",
+      "slots": ["lunch"],
+      "animal_rule_only": true,
+      "vegetarian_only": true,
+      "parts": [
+        {"groups": ["white_beans"], "role": "protein"},
+        {"groups": ["rice"], "role": "carb"},
+        {"groups": ["tomato", "cucumber", "arugula", "bell_pepper", "salad_other"], "role": "vegetable_fat"},
+        {"groups": ["boiled_eggs", "eggs_cooked"], "role": ""}
+      ],
+      "extra": [
+        {"groups": ["oil", "ghee"], "role": ""}
       ]
     }
   ]

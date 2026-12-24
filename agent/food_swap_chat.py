@@ -2061,7 +2061,7 @@ def _start_or_ask_meals(
             ]
             preview = food_swaps_service.preview_chat_swaps(ledger, store, swaps)
             if preview["state"] != "ready":
-                return _plan_state_text(preview["state"], language, ledger=ledger)
+                return _plan_state_text(preview["state"], language, ledger=ledger, preview=preview)
             return _offer_response(ledger, preview, swaps, language)
         # Source food is not in the requested meal: say so and ask among meals that have it.
         allowed_occs = [
@@ -2078,7 +2078,7 @@ def _start_or_ask_meals(
         swaps = [{"slot": occurrences[0]["slot"], "role": occurrences[0]["role"], "food_id": str(target_food["id"])}]
         preview = food_swaps_service.preview_chat_swaps(ledger, store, swaps)
         if preview["state"] != "ready":
-            return _plan_state_text(preview["state"], language, ledger=ledger)
+            return _plan_state_text(preview["state"], language, ledger=ledger, preview=preview)
         return _offer_response(ledger, preview, swaps, language)
 
     allowed_occs = [
@@ -2165,12 +2165,18 @@ def _continue_with_source(
     )
 
 
-def _plan_state_text(state_name: str, language: str, ledger: Any = None) -> dict[str, Any]:
+def _plan_state_text(
+    state_name: str, language: str, ledger: Any = None, *, preview: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     from agent.assistant_graph import _NUTRITION_BUDGET_TEXT, _offer_nutrition_rebuild_for_doctor_protein
     from service import health_conditions
 
     lang = _lang(language)
     idx = 1 if lang == "ar" else 0
+    if isinstance(preview, dict) and preview.get("reason") == "animal_rule":
+        text = preview.get("error_ar") if idx == 1 else preview.get("error")
+        if text:
+            return {"response_content": str(text)}
     if state_name == "blocked":
         if ledger is not None:
             if not nutrition_service.screening_blocks_targets(ledger) and nutrition_service.needs_doctor_protein(ledger):
@@ -2281,7 +2287,7 @@ def food_swap_reply(
                     else "Your Nutrition plan changed after I showed that swap, so nothing was saved. Ask again to see it on your current plan."
                 )
             }
-        return _plan_state_text(result["state"], language, ledger=ledger)
+        return _plan_state_text(result["state"], language, ledger=ledger, preview=result)
 
     if action == "typed_target_reply":
         pf = food_swaps_service.plan_foods(ledger)
@@ -2411,7 +2417,7 @@ def food_swap_reply(
             ]
             preview = food_swaps_service.preview_chat_swaps(ledger, store, swaps)
             if preview["state"] != "ready":
-                return _plan_state_text(preview["state"], language, ledger=ledger)
+                return _plan_state_text(preview["state"], language, ledger=ledger, preview=preview)
             return _offer_response(ledger, preview, swaps, language)
 
         if mode == "choose_source":
@@ -2434,7 +2440,7 @@ def food_swap_reply(
             ]
             preview = food_swaps_service.preview_chat_swaps(ledger, store, swaps)
             if preview["state"] != "ready":
-                return _plan_state_text(preview["state"], language, ledger=ledger)
+                return _plan_state_text(preview["state"], language, ledger=ledger, preview=preview)
             return _offer_response(ledger, preview, swaps, language)
 
         if mode == "choose_target":

@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import csv
 import json
+from collections.abc import Mapping
 from functools import lru_cache
 from math import isfinite
 from pathlib import Path
 from typing import Any
+
+from core.meal_setup import restriction_reasons
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 COMBINATIONS_PATH = DATA_DIR / "meal_combinations.json"
@@ -15,6 +18,17 @@ CURATION_PATH = DATA_DIR / "food_curation.csv"
 
 VALID_SLOTS = frozenset({"breakfast", "main", "lunch", "dinner", "snack"})
 VALID_ROLES = frozenset({"protein", "carb", "vegetable_fat", ""})
+MAIN_SLOTS = frozenset({"breakfast", "lunch", "dinner"})
+EGG_GROUPS = frozenset({"boiled_eggs", "eggs_cooked", "egg_whites"})
+DAIRY_GROUPS = frozenset({
+    "milk", "yogurt", "cottage_cheese", "feta", "cheddar_mozzarella", "labneh",
+})
+MEAT_POULTRY_FISH_GROUPS = frozenset({
+    "chicken", "beef", "minced_beef", "liver", "gizzards",
+    "canned_tuna", "cooked_tuna", "sardines", "oily_fish_main",
+    "white_fish", "shellfish", "poultry_other",
+})
+ANIMAL_PROTEIN_GROUPS = EGG_GROUPS | DAIRY_GROUPS | MEAT_POULTRY_FISH_GROUPS
 
 
 def _curated_foods(curation_path: Path = CURATION_PATH) -> dict[str, dict[str, str]]:
@@ -105,6 +119,18 @@ def validate_meal_combinations(
             raise ValueError(
                 f"Combination {combo_id!r} 'before_training_only' must be a boolean."
             )
+        if "animal_rule_only" in combo and not isinstance(combo["animal_rule_only"], bool):
+            raise ValueError(
+                f"Combination {combo_id!r} 'animal_rule_only' must be a boolean."
+            )
+        if "before_animal_rule" in combo and not isinstance(combo["before_animal_rule"], bool):
+            raise ValueError(
+                f"Combination {combo_id!r} 'before_animal_rule' must be a boolean."
+            )
+        if combo.get("animal_rule_only") and combo.get("before_animal_rule"):
+            raise ValueError(
+                f"Combination {combo_id!r} cannot set both 'animal_rule_only' and 'before_animal_rule'."
+            )
 
         parts = combo.get("parts")
         extras = combo.get("extra", [])
@@ -136,6 +162,13 @@ def validate_meal_combinations(
             if left in combo_groups and right in combo_groups:
                 raise ValueError(
                     f"Combination {combo_id!r} violates never_together pair ({left!r}, {right!r})."
+                )
+        if "breakfast" in slots:
+            forbidden_breakfast = sorted(combo_groups & MEAT_POULTRY_FISH_GROUPS)
+            if forbidden_breakfast:
+                raise ValueError(
+                    f"Breakfast combination {combo_id!r} must not contain meat, chicken, or fish: "
+                    f"{forbidden_breakfast}."
                 )
 
     unused = sorted(set(groups) - used_groups)
@@ -383,6 +416,223 @@ def _combo_accepts_candidate_for_role(
     return False
 
 
+def _combo_required_groups(combo: dict[str, Any]) -> frozenset[str]:
+    return frozenset(
+        str(g)
+        for part in (combo.get("parts") or ())
+        for g in (part.get("groups") or ())
+    )
+
+
+def combo_allowed_for_animal_mode(
+    combo: dict[str, Any],
+    slot: str,
+    mode: str,
+) -> bool:
+    """True when ``combo`` is eligible for ``slot`` under animal-protein ``mode`` (#1191)."""
+    if mode == "off" or slot not in MAIN_SLOTS:
+        return not combo.get("animal_rule_only")
+    if mode == "eggs":
+        return not combo.get("before_animal_rule")
+    if mode == "dairy":
+        req = _combo_required_groups(combo)
+        return (
+            not combo.get("animal_rule_only")
+            and bool(req & DAIRY_GROUPS)
+            and not bool(req & EGG_GROUPS)
+        )
+    if mode == "animal":
+        return not combo.get("before_animal_rule")
+    if mode == "plant_fallback":
+        return not combo.get("animal_rule_only")
+    return not combo.get("animal_rule_only")
+
+
+def animal_protein_slot_mode(
+    rules: dict[str, Any] | None,
+    slot: str,
+    staples: list[dict[str, Any]],
+    restrictions: Mapping[str, Any] | None,
+    *,
+    enabled: bool,
+) -> str:
+    """Decide the animal-protein rule mode for ``(slot, staples, restrictions)`` (#1191).
+
+    Fallback is chosen only when the Player's own restrictions (allergies, dislikes,
+    vegetarian) leave no combination for that slot:
+    - breakfast: ``"eggs"`` -> ``"dairy"`` -> ``"plant_fallback"``
+    - lunch / dinner: ``"animal"`` -> ``"plant_fallback"``
+    - snacks or disabled: ``"off"``
+    """
+    if not enabled or not rules or slot not in MAIN_SLOTS:
+        return "off"
+    restr = dict(restrictions or {})
+    dislikes = {str(fid) for fid in (restr.get("dislikes") or ())}
+    is_vegetarian = bool(restr.get("vegetarian"))
+    available_ids = {
+        str(food["id"])
+        for food in staples
+        if food.get("reviewed")
+        and not food.get("hidden", False)
+        and str(food["id"]) not in dislikes
+        and not (set(restriction_reasons(food, restr)) - {"disliked"})
+    }
+    groups_map = rules.get("groups") or {}
+
+    def _has_combo(mode: str) -> bool:
+        for combo in rules.get("combinations") or ():
+            if not slot_allowed_for_combination(slot, combo.get("slots") or ()):
+                continue
+            if combo.get("vegetarian_only") and not is_vegetarian:
+                continue
+            if combo.get("before_training_only"):
+                continue
+            if not combo_allowed_for_animal_mode(combo, slot, mode):
+                continue
+            if all(
+                any(
+                    str(fid) in available_ids
+                    for g in (part.get("groups") or ())
+                    for fid in groups_map.get(g, ())
+                )
+                for part in (combo.get("parts") or ())
+            ):
+                return True
+        return False
+
+    if slot == "breakfast":
+        if _has_combo("eggs"):
+            return "eggs"
+        if _has_combo("dairy"):
+            return "dairy"
+        return "plant_fallback"
+    if _has_combo("animal"):
+        return "animal"
+    return "plant_fallback"
+
+
+def before_training_exclusions_apply(
+    rules: dict[str, Any] | None,
+    slot: str,
+    before_kind: str | None,
+    staples: list[dict[str, Any]],
+    restrictions: Mapping[str, Any] | None,
+    *,
+    animal_mode: str = "off",
+    allow_vegetarian_only: bool = False,
+) -> bool:
+    """True when before-training food/group exclusions leave at least one combo for ``slot`` (#1191).
+
+    When the Player's own restrictions (allergies, dislikes, vegetarian) leave no
+    combination in the before-training slot once before-training exclusions are
+    applied, return False so that slot falls back to its normal foods (still keeping
+    the before-training cooking-fat cap).
+    """
+    if not rules or before_kind is None:
+        return False
+    restr = dict(restrictions or {})
+    dislikes = {str(fid) for fid in (restr.get("dislikes") or ())}
+    is_vegetarian = bool(restr.get("vegetarian"))
+    available_ids = {
+        str(food["id"])
+        for food in staples
+        if food.get("reviewed")
+        and not food.get("hidden", False)
+        and str(food["id"]) not in dislikes
+        and not (set(restriction_reasons(food, restr)) - {"disliked"})
+        and food_allowed_before_training(rules, str(food["id"]), before_kind)
+    }
+    groups_map = rules.get("groups") or {}
+    for combo in rules.get("combinations") or ():
+        if not slot_allowed_for_combination(slot, combo.get("slots") or ()):
+            continue
+        if combo.get("vegetarian_only") and not (allow_vegetarian_only and is_vegetarian):
+            continue
+        if combo.get("before_training_only") and before_kind != "snack":
+            continue
+        if not combo_allowed_for_animal_mode(combo, slot, animal_mode):
+            continue
+        if all(
+            any(
+                str(fid) in available_ids
+                for g in (part.get("groups") or ())
+                for fid in groups_map.get(g, ())
+            )
+            for part in (combo.get("parts") or ())
+        ):
+            return True
+    return False
+
+
+def meal_satisfies_animal_mode(
+    rules: dict[str, Any],
+    slot: str,
+    foods: list[dict[str, Any]],
+    mode: str,
+) -> bool:
+    """True when ``foods`` in ``slot`` satisfies the animal-protein ``mode`` (#1191)."""
+    if mode in ("off", "plant_fallback") or slot not in MAIN_SLOTS:
+        return True
+    all_groups: set[str] = set()
+    for food in foods:
+        all_groups.update(food_groups(rules, food))
+    if slot == "breakfast":
+        if all_groups & MEAT_POULTRY_FISH_GROUPS:
+            return False
+        if mode == "eggs":
+            return bool(all_groups & EGG_GROUPS)
+        if mode == "dairy":
+            return bool(all_groups & (DAIRY_GROUPS | EGG_GROUPS))
+    if mode == "animal":
+        return bool(all_groups & ANIMAL_PROTEIN_GROUPS)
+    return True
+
+
+def swap_breaks_animal_rule(
+    rules: dict[str, Any] | None,
+    meal: Mapping[str, Any],
+    role: str,
+    replacement: dict[str, Any] | str,
+    animal_mode: str,
+    *,
+    allow_ungrouped: bool = False,
+) -> bool:
+    """True when replacing ``role`` in ``meal`` with ``replacement`` breaks the animal-protein rule (#1191).
+
+    Refuses when:
+    - adding meat, chicken, or fish to breakfast;
+    - removing the last animal protein of a main meal or the eggs/dairy of a breakfast;
+    - replacing ``role == "protein"`` on a meal that already broke the rule with a food
+      that still does not satisfy ``animal_mode``.
+
+    When ``allow_ungrouped=True`` (explicit Player swaps in app/chat, #1185), a
+    replacement outside every group in ``rules`` is allowed.
+    """
+    if rules is None or animal_mode in ("off", "plant_fallback"):
+        return False
+    slot = str(meal.get("slot") or "")
+    if slot not in MAIN_SLOTS:
+        return False
+    foods = list(meal.get("foods") or ())
+    rep_id = str(replacement["id"]) if isinstance(replacement, dict) else str(replacement)
+    rep_groups = food_groups(rules, rep_id)
+    if allow_ungrouped and not rep_groups:
+        return False
+    if slot == "breakfast" and (rep_groups & MEAT_POULTRY_FISH_GROUPS):
+        return True
+    after_foods = [
+        {"id": rep_id, "role": role} if (f.get("role") or "") == role else f
+        for f in foods
+    ]
+    if not any((f.get("role") or "") == role for f in foods):
+        after_foods.append({"id": rep_id, "role": role})
+    if meal_satisfies_animal_mode(rules, slot, after_foods, animal_mode):
+        return False
+    if meal_satisfies_animal_mode(rules, slot, foods, animal_mode):
+        return True
+    return role == "protein"
+
+
 def meal_matches_combination(
     rules: dict[str, Any],
     slot: str,
@@ -390,11 +640,14 @@ def meal_matches_combination(
     *,
     strict: bool = False,
     vegetarian: bool | None = None,
+    animal_mode: str | None = None,
 ) -> bool:
     """True when ``foods`` matches at least one combination allowed in ``slot``."""
     food_to_groups, _ = _rules_index(rules)
     for combo in rules.get("combinations") or ():
         if vegetarian is False and combo.get("vegetarian_only"):
+            continue
+        if animal_mode is not None and not combo_allowed_for_animal_mode(combo, slot, animal_mode):
             continue
         if slot_allowed_for_combination(slot, combo.get("slots") or ()):
             if _foods_match_combo(combo, foods, food_to_groups, strict=strict):
@@ -410,8 +663,9 @@ def suggestion_fits_meal(
     *,
     before_training_kind: str | None = None,
     vegetarian: bool | None = None,
+    animal_mode: str = "off",
 ) -> bool:
-    """True when suggesting ``candidate`` for ``(meal, role)`` follows the meal rules (#1159, #1176).
+    """True when suggesting ``candidate`` for ``(meal, role)`` follows the meal rules (#1159, #1176, #1191).
 
     Combinations flagged ``vegetarian_only`` count only when ``vegetarian is True``;
     ``False`` and ``None`` (unknown) exclude them.
@@ -425,6 +679,17 @@ def suggestion_fits_meal(
         return False
     if before_training_kind is not None and not food_allowed_before_training(rules, cand_id, before_training_kind):
         return False
+    if slot == "breakfast" and (cand_groups & MEAT_POULTRY_FISH_GROUPS):
+        return False
+    if swap_breaks_animal_rule(rules, meal, role, cand_id, animal_mode, allow_ungrouped=False):
+        return False
+
+    replaced = [
+        {"id": cand_id, "role": role} if (food.get("role") or "") == role else food
+        for food in foods
+    ]
+    if not any((food.get("role") or "") == role for food in foods):
+        replaced.append({"id": cand_id, "role": role})
 
     slot_combos = [
         combo
@@ -432,18 +697,30 @@ def suggestion_fits_meal(
         if slot_allowed_for_combination(slot, combo.get("slots") or ())
         and (vegetarian is True or not combo.get("vegetarian_only"))
         and (before_training_kind == "snack" or not combo.get("before_training_only"))
+        and combo_allowed_for_animal_mode(combo, slot, animal_mode)
     ]
     if any(_foods_match_combo(combo, foods, food_to_groups) for combo in slot_combos):
-        replaced = [
-            {"id": cand_id, "role": role} if (food.get("role") or "") == role else food
-            for food in foods
-        ]
-        if not any((food.get("role") or "") == role for food in foods):
-            replaced.append({"id": cand_id, "role": role})
         return any(
             _combo_accepts_candidate_for_role(combo, role, cand_groups)
             and _foods_match_combo(combo, replaced, food_to_groups)
             for combo in slot_combos
+        )
+
+    # Pre-#1191 approved meal (e.g. a before_animal_rule combination): keep the
+    # meal within an approved combination instead of falling back to the
+    # pre-part-A lighter check (which could produce an unapproved meal).
+    all_slot_combos = [
+        combo
+        for combo in (rules.get("combinations") or ())
+        if slot_allowed_for_combination(slot, combo.get("slots") or ())
+        and (vegetarian is True or not combo.get("vegetarian_only"))
+        and (before_training_kind == "snack" or not combo.get("before_training_only"))
+    ]
+    if any(_foods_match_combo(combo, foods, food_to_groups) for combo in all_slot_combos):
+        return any(
+            _combo_accepts_candidate_for_role(combo, role, cand_groups)
+            and _foods_match_combo(combo, replaced, food_to_groups)
+            for combo in all_slot_combos
         )
 
     # Lighter check for meals from plans made before part A: candidate must appear

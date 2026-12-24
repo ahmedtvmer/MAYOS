@@ -7,7 +7,12 @@ from datetime import date
 from typing import Any
 
 from core.food_swap import swap_meal
-from core.meal_combinations import suggestion_fits_meal
+from core.meal_combinations import (
+    animal_protein_slot_mode,
+    before_training_exclusions_apply,
+    suggestion_fits_meal,
+    swap_breaks_animal_rule as _swap_breaks_animal_rule,
+)
 from core.meal_setup import training_meal_window
 from core.meal_limits import (
     MAX_CANNED_TUNA_DAYS_PER_WEEK,
@@ -29,6 +34,7 @@ from core.meal_limits import (
 )
 from database.ledger.nutrition_meals import (
     active_meal_rules,
+    animal_protein_meals_enabled,
     before_training_meals_enabled,
     reviewed_staples,
 )
@@ -62,8 +68,12 @@ def before_training_kind_for(
     slot: str,
     *,
     enabled: bool | None = None,
+    ledger: Any = None,
+    staples: list[dict[str, Any]] | None = None,
+    rules: dict[str, Any] | None = None,
+    animal_mode: str | None = None,
 ) -> str | None:
-    """Return the before-training kind for ``(setup, day_type, slot)``, or None (#1176)."""
+    """Return the before-training kind for ``(setup, day_type, slot)``, or None (#1176, #1191)."""
     if not setup or not day_type:
         return None
     if enabled is False:
@@ -71,7 +81,30 @@ def before_training_kind_for(
     if enabled is None and not before_training_meals_enabled():
         return None
     window = training_meal_window(setup, day_type)
-    return window.before_kind if window.before_slot == slot else None
+    if window.before_slot != slot or window.before_kind is None:
+        return None
+    if staples is not None or ledger is not None:
+        eff_staples = staples if staples is not None else reviewed_staples(ledger)
+        eff_rules = rules if rules is not None else (active_meal_rules(eff_staples) if eff_staples else None)
+        if eff_rules is not None:
+            eff_animal_mode = (
+                animal_mode
+                if animal_mode is not None
+                else animal_protein_mode_for(
+                    ledger, slot, setup=setup, staples=eff_staples, rules=eff_rules,
+                )
+            )
+            if not before_training_exclusions_apply(
+                eff_rules,
+                slot,
+                window.before_kind,
+                eff_staples,
+                setup.get("restrictions"),
+                animal_mode=eff_animal_mode,
+                allow_vegetarian_only=vegetarian_combos_allowed(setup),
+            ):
+                return None
+    return window.before_kind
 
 
 def vegetarian_combos_allowed(
@@ -79,14 +112,99 @@ def vegetarian_combos_allowed(
     *,
     enabled: bool | None = None,
 ) -> bool:
-    """Return whether vegetarian-only combinations may be suggested for ``setup`` (#1176)."""
+    """Return whether vegetarian-only combinations may be suggested for ``setup`` (#1176, #1191)."""
     if not setup:
         return False
     if enabled is False:
         return False
-    if enabled is None and not before_training_meals_enabled():
+    if enabled is None and not (before_training_meals_enabled() or animal_protein_meals_enabled()):
         return False
     return bool((setup.get("restrictions") or {}).get("vegetarian"))
+
+
+def animal_protein_mode_for(
+    ledger: Any,
+    slot: str,
+    *,
+    setup: Mapping[str, Any] | None = None,
+    restrictions: Mapping[str, Any] | None = None,
+    staples: list[dict[str, Any]] | None = None,
+    rules: dict[str, Any] | None = None,
+    enabled: bool | None = None,
+) -> str:
+    """Return the animal-protein rule mode for ``(ledger, slot)``, including fallback (#1191)."""
+    if enabled is False:
+        return "off"
+    if enabled is None and not animal_protein_meals_enabled():
+        return "off"
+    if staples is None:
+        staples = reviewed_staples(ledger) if ledger is not None else []
+    if rules is None:
+        rules = active_meal_rules(staples) if staples else None
+    if rules is None:
+        return "off"
+    if restrictions is None:
+        if setup is None and ledger is not None and hasattr(ledger, "get_meal_setup"):
+            setup = ledger.get_meal_setup()
+        restrictions = (setup or {}).get("restrictions") or {}
+    return animal_protein_slot_mode(
+        rules, slot, staples, restrictions, enabled=True,
+    )
+
+
+def swap_breaks_animal_rule(
+    rules: dict[str, Any] | None,
+    meal: Mapping[str, Any],
+    role: str,
+    replacement: dict[str, Any] | str,
+    animal_mode: str,
+    *,
+    allow_ungrouped: bool = False,
+) -> bool:
+    """Shared check for whether swapping ``role`` in ``meal`` breaks the animal-protein rule (#1191)."""
+    return _swap_breaks_animal_rule(
+        rules, meal, role, replacement, animal_mode, allow_ungrouped=allow_ungrouped,
+    )
+
+
+def animal_rule_swap_error(slot: str, animal_mode: str, language: str = "en") -> str:
+    """Actionable refusal when a swap would break the animal-protein rule (#1191)."""
+    is_ar = str(language or "").strip().lower().startswith("ar")
+    if slot == "breakfast":
+        if animal_mode == "dairy":
+            return (
+                "الفطار لازم يكون فيه ألبان ومينفعش يكون فيه لحمة أو فراخ أو سمك. "
+                "اختار لبن أو زبادي أو جبنة."
+                if is_ar
+                else "Breakfast needs dairy and cannot include meat, chicken, or fish. "
+                "Choose milk, yogurt, or cheese."
+            )
+        return (
+            "الفطار لازم يكون فيه بيض ومينفعش يكون فيه لحمة أو فراخ أو سمك. "
+            "اختار بيض."
+            if is_ar
+            else "Breakfast needs eggs and cannot include meat, chicken, or fish. "
+            "Choose eggs."
+        )
+    return (
+        "الغدا والعشا لازم يكون فيهم بروتين حيواني. "
+        "اختار لحمة أو فراخ أو سمك أو بيض أو ألبان."
+        if is_ar
+        else "Lunch and dinner need an animal protein. "
+        "Choose meat, chicken, fish, eggs, or dairy."
+    )
+
+
+class AnimalRuleSwapError(ValueError):
+    """Refused swap that would remove required animal protein or breakfast eggs (#1191)."""
+
+    def __init__(self, slot: str, animal_mode: str) -> None:
+        self.slot = slot
+        self.animal_mode = animal_mode
+        super().__init__(animal_rule_swap_error(slot, animal_mode, "en"))
+
+    def message(self, language: str = "en") -> str:
+        return animal_rule_swap_error(self.slot, self.animal_mode, language)
 
 
 def suggestion_fits(
@@ -97,6 +215,7 @@ def suggestion_fits(
     *,
     before_training_kind: str | None = None,
     vegetarian: bool | None = None,
+    animal_mode: str = "off",
 ) -> bool:
     """True when ``candidate`` fits ``(meal, role)`` under ``rules`` (always True if None)."""
     if rules is None:
@@ -105,6 +224,7 @@ def suggestion_fits(
         rules, meal, role, candidate,
         before_training_kind=before_training_kind,
         vegetarian=vegetarian,
+        animal_mode=animal_mode,
     )
 
 

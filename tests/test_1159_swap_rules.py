@@ -183,6 +183,7 @@ def _seed_combo_store(
                 if k not in (
                     "role", "arabic_name", "aliases_en", "aliases_ar",
                     "portion_label", "portion_grams", "reviewed", "hidden",
+                    "allergens",
                 )
             },
         }
@@ -212,7 +213,23 @@ def _seed_combo_store(
     )
     _csv(paths.portions, ["food_id", "label", "gram_weight"], [])
     _csv(paths.recipes, ["id", "display_name", "ingredient_fdc_id", "grams"], [])
-    _csv(paths.allergens, ["id", "allergens", "reviewed"], [])
+    _csv(
+        paths.allergens,
+        ["id", "allergens", "reviewed"],
+        [
+            {
+                "id": row["id"],
+                "allergens": (
+                    ";".join(row["allergens"])
+                    if isinstance(row["allergens"], (list, tuple, set))
+                    else str(row["allergens"])
+                ),
+                "reviewed": "true",
+            }
+            for row in rows
+            if row.get("allergens")
+        ],
+    )
     with store.catalog_locked() as connection:
         seed_food_library(connection, paths)
 
