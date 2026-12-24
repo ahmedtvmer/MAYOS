@@ -188,6 +188,37 @@ class NutritionCopy {
   String stop(String goalValue, String pace) => '${goal(goalValue)} · ${isArabic ? <String, String>{'light': 'خفيف', 'moderate': 'متوسط', 'aggressive': 'قوي'}[pace] : pace[0].toUpperCase() + pace.substring(1)}';
   String get dietitian => isArabic ? 'لن يحدد ميوس أهدافًا غذائية. يُرجى التحدث إلى اختصاصي تغذية مسجل.' : 'MAYOS will not set calorie targets. Please speak with a registered dietitian.';
   String get under18 => isArabic ? 'لا يحدد ميوس أهدافًا غذائية تلقائية لمن هم دون 18 عامًا.' : 'MAYOS does not set automatic Nutrition targets for players under 18.';
+  String? blockedTitle(String? reason) => switch (reason) {
+        'doctor_number_missing' => isArabic
+            ? 'محتاجين رقم البروتين من دكتورك'
+            : "Your doctor's protein number is needed",
+        'plan_above_doctor_number' => isArabic
+            ? 'خطة الأكل محتاجة تحديث'
+            : 'Your food plan needs an update',
+        'coach_plan_above_doctor_number' => isArabic
+            ? 'مدربك محتاج يحدّث خطتك'
+            : 'Your Coach needs to update your plan',
+        _ => null,
+      };
+  String? blockedBody(String? reason) => switch (reason) {
+        'doctor_number_missing' => isArabic
+            ? 'ابعت رقم البروتين اليومي اللي قاله دكتورك في الشات، وMAYOS هيظبط أهدافك ووجباتك.'
+            : "Send your doctor's daily protein number in chat, and MAYOS will set your targets and meals.",
+        'plan_above_doctor_number' => isArabic
+            ? 'البروتين في خطتك الحالية أعلى من رقم دكتورك، فوقفناها عشان سلامتك.'
+            : "Your current plan has more protein than your doctor's number, so it's paused for your safety.",
+        'coach_plan_above_doctor_number' => isArabic
+            ? 'البروتين في الخطة أعلى من رقم دكتورك، فوقفناها عشان سلامتك. اطلب من مدربك يحدّثها.'
+            : "The plan has more protein than your doctor's number, so it's paused for your safety. Ask your Coach to update it.",
+        _ => null,
+      };
+  String? blockedActionLabel(String? reason) => switch (reason) {
+        'doctor_number_missing' => isArabic ? 'ابعته في الشات' : 'Send it in chat',
+        'plan_above_doctor_number' => isArabic ? 'حدّث خطتي' : 'Update my plan',
+        _ => null,
+      };
+  String get rebuildPlanChatPrefill =>
+      isArabic ? 'اعمل خطة أكل جديدة' : 'Rebuild my nutrition plan';
   String get incomplete => isArabic ? 'أكمل الملف التدريبي قبل إعداد الأهداف الغذائية.' : 'Complete your Training profile before setting Nutrition targets.';
   String get coachSetByPlayer => isArabic ? 'حدده اللاعب' : 'Set by player';
   String get coachSetByYou => isArabic ? 'حددته أنت' : 'Set by you';

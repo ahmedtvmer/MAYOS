@@ -6920,6 +6920,7 @@ class FakeMayosApi {
       'protein_g': 'protein_g', 'carbohydrate_g': 'carbs_g', 'fat_g': 'fat_g'};
     final DateTime today = DateTime.parse(foodLogToday);
     final DateTime selected = DateTime.parse(date);
+    final String? state = nutritionState['state'] as String?;
     return FakeResponse(200, <String, dynamic>{'date': date, 'today': foodLogToday,
       'editable': selected == today || selected == DateTime(today.year, today.month, today.day - 1),
       'entries': entries, 'totals': totals, 'targets': targets,
@@ -6933,6 +6934,12 @@ class FakeMayosApi {
         for (final String key in targetKeys.keys)
           key: (targets[targetKeys[key]] as num? ?? 0) - (totals[key] as num),
       },
+      if (selected == today && (state == 'blocked' || state == 'under_18'))
+        'nutrition_state': state,
+      if (selected == today &&
+          state == 'blocked' &&
+          nutritionState['blocked_reason'] != null)
+        'blocked_reason': nutritionState['blocked_reason'],
     });
   }
 

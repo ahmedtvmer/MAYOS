@@ -457,6 +457,7 @@ def _save_setup(ledger: Any, body: dict[str, Any], today: date) -> dict[str, Any
             sex=sex, daily_activity=activity, screening=answers, plan=None,
         ))
         return {"state": "blocked", "targets": None,
+                "blocked_reason": blocked_reason(ledger),
                 "message": blocked_message(ledger, language)}
     if int(training_profile["age"]) < 18:
         return {"state": "under_18", "targets": None,
@@ -497,28 +498,32 @@ def read(
     answers = json.loads(screening[0]) if screening else None
     if targets_blocked(ledger):
         blocked_state = {"state": "blocked", "targets": None, "screening": answers,
+                         "blocked_reason": blocked_reason(ledger),
                          "message": blocked_message(ledger, language)}
         blocked_state.update(_adherence_state(ledger, today))
         return blocked_state
     active_plan = ledger.get_active_nutrition_plan()
     if active_plan is not None and plan_exceeds_doctor_protein(ledger, active_plan):
+        reason = blocked_reason(ledger, active_plan)
         if active_plan["author"] == "Coach":
             blocked_state = {
                 "state": "blocked",
                 "targets": None,
                 "screening": answers,
+                "blocked_reason": reason,
                 "author": active_plan["author"],
                 "authority_assignment_id": active_plan["authority_assignment_id"],
                 "goal": active_plan["goal"],
                 "daily_activity": active_plan["daily_activity"],
-                "message": _message("blocked_coach_protein", language),
+                "message": blocked_message(ledger, language, active_plan),
             }
         else:
             blocked_state = {
                 "state": "blocked",
                 "targets": None,
                 "screening": answers,
-                "message": _message("blocked_player_protein", language),
+                "blocked_reason": reason,
+                "message": blocked_message(ledger, language, active_plan),
             }
         blocked_state.update(_adherence_state(ledger, today))
         return blocked_state
@@ -802,6 +807,7 @@ def preview(ledger: Any, goal: str, intensity: str, today: date) -> dict[str, An
         return {"state": "under_18", "targets": None, "reach_target_date": None}
     if targets_blocked(ledger):
         return {"state": "blocked", "targets": None, "reach_target_date": None,
+                "blocked_reason": blocked_reason(ledger),
                 "message": blocked_message(ledger, "en")}
     screening = ledger.get_nutrition_screening()
     if not profile.get("sex_confirmed") or screening is None:
@@ -918,17 +924,31 @@ def targets_blocked(ledger: Any) -> bool:
     return screening_blocks_targets(ledger) or needs_doctor_protein(ledger)
 
 
-def blocked_message(ledger: Any, language: str = "en") -> str:
-    """The fixed blocked message; health screening wins if both apply."""
+_BLOCKED_REASON_MESSAGES = {
+    "screening": "blocked",
+    "doctor_number_missing": "blocked_doctor_protein",
+    "coach_plan_above_doctor_number": "blocked_coach_protein",
+    "plan_above_doctor_number": "blocked_player_protein",
+}
+
+
+def blocked_reason(ledger: Any, plan: Any | None = None) -> str | None:
+    """Why targets are currently blocked, in the same precedence order as blocked_message."""
     if screening_blocks_targets(ledger):
-        return _message("blocked", language)
+        return "screening"
     if needs_doctor_protein(ledger):
-        return _message("blocked_doctor_protein", language)
-    active = ledger.get_active_nutrition_plan()
+        return "doctor_number_missing"
+    active = plan if plan is not None else ledger.get_active_nutrition_plan()
     if active is not None and plan_exceeds_doctor_protein(ledger, active):
-        key = "blocked_coach_protein" if active["author"] == "Coach" else "blocked_player_protein"
-        return _message(key, language)
-    return _message("blocked", language)
+        return "coach_plan_above_doctor_number" if active["author"] == "Coach" else "plan_above_doctor_number"
+    return None
+
+
+def blocked_message(ledger: Any, language: str = "en", plan: Any | None = None) -> str:
+    """The fixed blocked message; health screening wins if both apply."""
+    reason = blocked_reason(ledger, plan)
+    key = _BLOCKED_REASON_MESSAGES.get(reason, "blocked")
+    return _message(key, language)
 
 
 def _plan_protein_values(targets_json: str | dict[str, Any]) -> list[float]:
