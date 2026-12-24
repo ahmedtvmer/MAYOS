@@ -663,3 +663,19 @@ def test_round2_franco_food_plan_without_failure_stays_clinical_when_franco_off(
 
     assert routed["intent"] == "clinical_intercept"
     assert routed["intent_metadata"].get("franco") is True
+
+
+@pytest.mark.parametrize("query", [
+    "e3mly nezam akl w 3andy wag3 fe dahry",
+    "e3mly nezam akl, 3andy wag3 fe dahry",
+    "e3mly nezam akl w my chest hurts",
+    "e3mly nezam akl, my chest hurts",
+])
+def test_round3_franco_food_plan_followed_by_symptom_stays_clinical(fresh_store, query):
+    ledger = fresh_store.ledger
+    _seed_missing_failure(ledger, language="ar")
+    state = _graph_state(query, display_language="ar")
+
+    routed = assistant_graph._route_player_turn(state, _graph_config(fresh_store))
+
+    assert routed["intent"] == "clinical_intercept"
