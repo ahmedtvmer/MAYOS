@@ -7,9 +7,10 @@ Owner rules (Thomas, 2026-12-03/04; samples page approved 2026-12-04):
   lift, a stall, food off target and the weight trend stay in the app.
 * No blame: no count of missed days, never "missed" or "failed". Every nudge
   carries a way forward as buttons.
-* At most 3 nudges in 7 days (1 once the lifter went quieter). Reminders the
-  lifter turned on don't count.
-* After a nudge, the next one waits for two good-news pushes.
+* At most 3 nudges in 7 days (1 once the lifter went quieter), and at most
+  one nudge (workout or food) per local day of the lifter. Reminders the
+  lifter turned on don't count (owner decision 2026-12-24, #1196: the
+  two-good-news-pushes wait was dropped).
 * Three nudges in a row with nothing done: halve (cap 1) and say so in the app.
 * Voices: Gentle (default), Buddy, Strict. Strict starts a 2-week trial; good
   news and Coach updates read the same in every voice.
@@ -19,7 +20,7 @@ Copy is lock-screen safe: no weights, body numbers or health details.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Any
 
 GENTLE = "gentle"
@@ -45,10 +46,13 @@ GOOD_NEWS = ("record_synced", "week_complete", "rank_reached", "back_after_break
 NUDGE_CAP = 3
 QUIET_NUDGE_CAP = 1
 NUDGE_WINDOW = timedelta(days=7)
-GOOD_NEWS_BEFORE_NUDGE = 2
 IGNORED_IN_A_ROW = 3
-# A workout nudge goes this long after the lifter's usual training time.
+# A workout nudge goes this long after the lifter's usual training time,
+# or 1 hour before Sleep hours start (never earlier than 30 min after usual time).
 NUDGE_AFTER_TRAINING = timedelta(hours=2)
+WORKOUT_NUDGE_BEFORE_SLEEP = timedelta(hours=1)
+WORKOUT_NUDGE_MIN_AFTER_TRAINING = timedelta(minutes=30)
+WORKOUT_NUDGE_WINDOW = timedelta(hours=1)
 # The food nudge goes this long before Sleep hours start.
 FOOD_NUDGE_BEFORE_SLEEP = timedelta(hours=2)
 COMEBACK_XP = 50
@@ -329,24 +333,30 @@ def shield_used(language: str, weeks: int) -> tuple[str, str]:
 # --- When a nudge may go ------------------------------------------------------------
 
 
-def nudge_allowed(events: list[dict[str, Any]], now: datetime, *, quiet: bool) -> bool:
+def nudge_allowed(
+    events: list[dict[str, Any]],
+    now: datetime,
+    *,
+    quiet: bool,
+    zone: tzinfo | None = None,
+) -> bool:
     """``events``: this account's push events, each with ``template_id`` and ``created_at``.
 
-    At most 3 (quiet: 1) nudges in the last 7 days; after a nudge, two good-news
-    pushes must have gone out before the next. A first nudge needs no good news.
+    At most 3 (quiet: 1) nudges in the last 7 days, and at most one nudge
+    (workout or food) per local day of the lifter.
     """
-    def at(event: dict[str, Any]) -> datetime:
-        return datetime.fromisoformat(str(event["created_at"]))
+    tz = zone or now.tzinfo or UTC
 
-    nudges = sorted((event for event in events if event.get("template_id") in NUDGES), key=at)
+    def at(event: dict[str, Any]) -> datetime:
+        parsed = datetime.fromisoformat(str(event["created_at"]))
+        return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
+
+    nudges = [event for event in events if event.get("template_id") in NUDGES]
     recent = [event for event in nudges if now - at(event) < NUDGE_WINDOW]
     if len(recent) >= (QUIET_NUDGE_CAP if quiet else NUDGE_CAP):
         return False
-    if not nudges:
-        return True
-    last = at(nudges[-1])
-    good_news = sum(1 for event in events if event.get("template_id") in GOOD_NEWS and at(event) > last)
-    return good_news >= GOOD_NEWS_BEFORE_NUDGE
+    today = now.astimezone(tz).date()
+    return not any(at(event).astimezone(tz).date() == today for event in nudges)
 
 
 def ignored_in_a_row(nudges: list[dict[str, Any]], acted: Any) -> bool:
