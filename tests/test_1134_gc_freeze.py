@@ -74,7 +74,7 @@ def test_freeze_long_lived_objects_disabled_is_noop(monkeypatch, caplog):
     monkeypatch.setenv("MAYOS_GC_FREEZE", "false")
     calls = _patch_gc(monkeypatch)
 
-    with caplog.at_level(logging.INFO, logger="svc.gc_tuning"):
+    with caplog.at_level(logging.INFO, logger="mayos.svc.gc_tuning"):
         freeze_long_lived_objects(collect=True, stage="startup")
 
     assert calls == []
@@ -86,7 +86,7 @@ def test_freeze_long_lived_objects_collect_true_and_false(monkeypatch, caplog):
     monkeypatch.delenv("MAYOS_GC_FREEZE", raising=False)
     calls = _patch_gc(monkeypatch, frozen_count=4242)
 
-    with caplog.at_level(logging.INFO, logger="svc.gc_tuning"):
+    with caplog.at_level(logging.INFO, logger="mayos.svc.gc_tuning"):
         freeze_long_lived_objects(collect=True, stage="startup")
         freeze_long_lived_objects(collect=False, stage="warmup")
 
@@ -94,7 +94,7 @@ def test_freeze_long_lived_objects_collect_true_and_false(monkeypatch, caplog):
     info_messages = [
         record.getMessage()
         for record in caplog.records
-        if record.name == "svc.gc_tuning" and record.levelno == logging.INFO
+        if record.name == "mayos.svc.gc_tuning" and record.levelno == logging.INFO
     ]
     assert len(info_messages) == 2
     assert "stage=startup" in info_messages[0]
@@ -115,17 +115,49 @@ def test_freeze_long_lived_objects_swallows_and_logs_exception(monkeypatch, capl
 
     monkeypatch.setattr(gc_tuning.gc, "freeze", broken_freeze)
 
-    with caplog.at_level(logging.ERROR, logger="svc.gc_tuning"):
+    with caplog.at_level(logging.ERROR, logger="mayos.svc.gc_tuning"):
         freeze_long_lived_objects(collect=True, stage="startup")
 
     error_records = [
         record
         for record in caplog.records
-        if record.name == "svc.gc_tuning" and record.levelno == logging.ERROR
+        if record.name == "mayos.svc.gc_tuning" and record.levelno == logging.ERROR
     ]
     assert len(error_records) == 1
     assert "stage=startup" in error_records[0].getMessage()
     assert error_records[0].exc_info is not None
+
+
+def test_freeze_info_emitted_at_logger_own_configured_level(monkeypatch):
+    monkeypatch.delenv("SKIP_LLM_LOAD", raising=False)
+    monkeypatch.delenv("MAYOS_GC_FREEZE", raising=False)
+    _patch_gc(monkeypatch, frozen_count=777)
+
+    records: list[logging.LogRecord] = []
+
+    class _CaptureHandler(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    assert gc_tuning.logger.name == "mayos.svc.gc_tuning"
+    assert gc_tuning.logger.isEnabledFor(logging.INFO)
+
+    handler = _CaptureHandler()
+    gc_tuning.logger.addHandler(handler)
+    try:
+        freeze_long_lived_objects(collect=False, stage="startup")
+    finally:
+        gc_tuning.logger.removeHandler(handler)
+
+    info_messages = [
+        record.getMessage()
+        for record in records
+        if record.name == "mayos.svc.gc_tuning" and record.levelno == logging.INFO
+    ]
+    assert len(info_messages) == 1
+    assert "GC freeze complete" in info_messages[0]
+    assert "stage=startup" in info_messages[0]
+    assert "777" in info_messages[0]
 
 
 def test_periodic_loop_sets_first_run_done_on_success_and_only_once(monkeypatch):

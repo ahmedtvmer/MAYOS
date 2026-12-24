@@ -222,12 +222,28 @@ def _variant_cost(
         lines.append(
             {
                 "food_id": food["id"], "name": food.get("name"),
+                "arabic_name": food.get("arabic_name"),
                 "grams": food.get("grams"), "cost": cost,
                 "label": price["label"], "checked_on": price.get("checked_on"),
                 "price_note": _price_note(price), "stale": bool(price.get("stale")),
             }
         )
     return round(total, 2), lines, unpriced
+
+
+def _variant_unpriced_arabic(
+    ledger: Any, store: Any, variant: dict[str, Any]
+) -> list[str]:
+    """Unpriced food names in a variant, preferring arabic_name when available (#1151)."""
+    foods = [food for meal in variant.get("meals", []) for food in meal["foods"]]
+    prices = resolved_prices(ledger, store, [food["id"] for food in foods])
+    names: list[str] = []
+    for food in foods:
+        price = prices.get(food["id"])
+        cost = food_cost(food.get("grams"), price, food.get("portion_grams")) if price else None
+        if cost is None:
+            names.append(str(food.get("arabic_name") or food.get("name") or food["id"]))
+    return names
 
 
 # --- the weekly cost -----------------------------------------------------------
@@ -278,10 +294,12 @@ def weekly_food_cost(
     training_days = len(schedule["weekdays"]) if schedule else 0
     day_costs = {}
     unpriced: list[str] = []
+    unpriced_ar: list[str] = []
     for day_type, variant in variants.items():
         total, lines, names = _variant_cost(ledger, store, variant)
         day_costs[day_type] = {"cost": total, "lines": lines}
         unpriced.extend(names)
+        unpriced_ar.extend(_variant_unpriced_arabic(ledger, store, variant))
     training = day_costs.get("training_day", {"cost": 0.0})["cost"]
     rest = day_costs.get("rest_day", {"cost": 0.0})["cost"]
     weekly = round(training_days * training + (7 - training_days) * rest, 2)
@@ -294,6 +312,7 @@ def weekly_food_cost(
         "day_costs": day_costs,
         "weekly": weekly,
         "unpriced": sorted(set(unpriced)),
+        "unpriced_ar": sorted(set(unpriced_ar)),
     }
 
 
@@ -449,7 +468,11 @@ def _cheaper_swaps_for_variant(
 
             swap = {
                 "slot": slot, "role": role, "food": candidate,
-                "replaces": {"id": current["id"], "name": current.get("name")},
+                "replaces": {
+                    "id": current["id"],
+                    "name": current.get("name"),
+                    "arabic_name": current.get("arabic_name"),
+                },
             }
 
             if slot not in dirty_slots:
@@ -544,7 +567,9 @@ def budget_preview(ledger: Any, store: Any, weekly_budget: float | None = None) 
                 {
                     "day_type": day_type, "slot": replacement["slot"], "role": replacement["role"],
                     "food_id": replacement["food"]["id"], "food_name": replacement["food"].get("name"),
+                    "food_arabic_name": replacement["food"].get("arabic_name"),
                     "replaces_name": (replacement.get("replaces") or {}).get("name"),
+                    "replaces_arabic_name": (replacement.get("replaces") or {}).get("arabic_name"),
                     "price_note": _price_note(prices.get(replacement["food"]["id"], {})),
                     "stale": bool((prices.get(replacement["food"]["id"]) or {}).get("stale")),
                     "day_cost": day_cost,
@@ -561,6 +586,7 @@ def budget_preview(ledger: Any, store: Any, weekly_budget: float | None = None) 
         return {
             "state": "unchanged", "plan_id": cost["plan_id"], "weekly": old_weekly,
             "unpriced": cost.get("unpriced", []),
+            "unpriced_ar": cost.get("unpriced_ar", []),
         }
     budget_note = None
     if weekly_budget is not None and weekly_budget > 0:
@@ -576,6 +602,7 @@ def budget_preview(ledger: Any, store: Any, weekly_budget: float | None = None) 
         "saving": saving,
         "swaps": swap_notes,
         "unpriced": cost["unpriced"],
+        "unpriced_ar": cost.get("unpriced_ar", []),
         "budget": weekly_budget,
         "budget_note": budget_note,
         "payload": payload,

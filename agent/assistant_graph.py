@@ -112,7 +112,7 @@ from agent.player_tools import (
 )
 from agent.context_router import RoutedContext, is_add_food_to_plan_question, route_player_context
 from agent.photo_proposals import build_photo_proposal_tools, just_saved_food_reply
-from agent import identify_item, physique_notes, reps_preference_chat
+from agent import food_swap_chat, identify_item, physique_notes, reps_preference_chat
 from agent.ask_choice import build_ask_choice_tool, choice_reply_actions
 from agent.reply_actions import (
     OFFER_DECISION_RE,
@@ -1406,7 +1406,11 @@ def _clinical_candidate_metadata(
     routing_context: _SwapRoutingContext | None = None,
 ) -> dict[str, Any] | None:
     if is_franco_arabic(candidate) and (
-        (not franco_understanding_enabled() and not _is_franco_food_log_request(candidate))
+        (
+            not franco_understanding_enabled()
+            and not _is_franco_food_log_request(candidate)
+            and not food_swap_chat.is_franco_food_swap_request(candidate)
+        )
         or is_franco_clinical_franco_message(candidate)
         # Mixed English-Franco with a symptom word is always clinical (ADR 083).
         or has_deterministic_clinical_signal(candidate)
@@ -1427,6 +1431,13 @@ def _clinical_candidate_metadata(
         and routing_context.allow_catalog_swap_exemption
         and _is_validated_catalog_swap(candidate, routing_context)
         and not has_deterministic_clinical_signal(candidate)
+    ):
+        return None
+    if (
+        food_swap_chat.is_franco_food_swap_request(candidate)
+        and not has_deterministic_clinical_signal(candidate)
+        and not is_franco_clinical_franco_message(candidate)
+        and food_swap_chat.franco_food_swap_reason_is_benign(candidate)
     ):
         return None
     is_clinical, clinical_score = evaluate_clinical_semantic_guard(
@@ -1999,6 +2010,8 @@ _RE_ARABIC_BODY_DAY_STRUCTURE = re.compile(
 def _is_program_change_request(query: str) -> bool:
     """True for a directive to change the Training program, in either language (#860)."""
     if ARABIC_SCRIPT_RE.search(query):
+        if food_swap_chat.is_food_naming_arabic_request(query):
+            return False
         normalized = RE_ARABIC_DIACRITICS.sub("", query)
         return bool(
             _arabic_program_change_is_directive(query)
@@ -3300,6 +3313,7 @@ def _clinical_turn_metadata(
         franco_detected
         and franco_swap_query is None
         and not _is_franco_food_log_request(query)
+        and not food_swap_chat.is_franco_food_swap_request(query)
         and not franco_understanding_enabled()
     ):
         return {"raw_query": query, "franco": True}
@@ -4927,7 +4941,9 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
             injuries_service.consume_pending_clarification(ledger, pending["id"])
         return {"intent": "clinical_intercept", "intent_metadata": clinical, "active_intents": []}
 
-    if franco_swap_query:
+    food_swap_route = food_swap_chat.route_food_swap(query, ledger, _store, active_program)
+
+    if franco_swap_query and food_swap_route is None:
         classified = _classify_single_clause(
             franco_swap_query, telemetry, messages, routing_context
         )
@@ -4976,12 +4992,32 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         budget_answer = _pending_nutrition_budget_route(query, messages, ledger)
         if budget_answer is not None:
             return budget_answer
+        food_swap_answer = food_swap_chat.pending_route(
+            query, messages, ledger, _program_rebuild_answer
+        )
+        if food_swap_answer is not None:
+            return food_swap_answer
 
+    if food_swap_route is not None:
+        return food_swap_route
+
+    prev_assistant = _latest_assistant_text(messages)
     budget_request = _is_nutrition_budget_request(query)
     if budget_request:
+        budget_meta: dict[str, Any] = {"weekly_budget": _budget_amount(query)}
+        stage = food_swap_chat.budget_followup_stage(prev_assistant)
+        if stage is not None:
+            budget_meta["budget_followup"] = stage
         return {
             "intent": "nutrition_budget",
-            "intent_metadata": {"weekly_budget": _budget_amount(query)},
+            "intent_metadata": budget_meta,
+        }
+
+    budget_followup = food_swap_chat.is_budget_unchanged_followup(query, prev_assistant)
+    if budget_followup is not None:
+        return {
+            "intent": "nutrition_budget",
+            "intent_metadata": {"budget_followup": budget_followup},
         }
 
     if _is_nutrition_cost_question(query):
@@ -9231,7 +9267,11 @@ def _nutrition_budget_state_text(
             f"تكلفتها حوالي {_egp(result['weekly'])} جنيه في الأسبوع."
             if arabic else f"It costs about {_egp(result['weekly'])} EGP a week."
         )
-        text = " ".join(part for part in (text, cost, _unpriced_note(result.get("unpriced"), language)) if part)
+        unpriced_names = (
+            (result.get("unpriced_ar") or result.get("unpriced"))
+            if arabic else result.get("unpriced")
+        )
+        text = " ".join(part for part in (text, cost, _unpriced_note(unpriced_names, language)) if part)
     return text
 
 
@@ -9271,7 +9311,11 @@ def _nutrition_weekly_cost_text(cost: dict[str, Any], language: str) -> str:
         if arabic else f"Your Nutrition plan costs about {weekly} EGP a week{split}."
     )
     tail = "عايزها أرخص؟ قول «خلي الأكل أرخص»." if arabic else "Want it cheaper? Say: make it cheaper."
-    return " ".join(part for part in (head, _unpriced_note(cost.get("unpriced"), language), tail) if part)
+    unpriced_names = (
+        (cost.get("unpriced_ar") or cost.get("unpriced"))
+        if arabic else cost.get("unpriced")
+    )
+    return " ".join(part for part in (head, _unpriced_note(unpriced_names, language), tail) if part)
 
 
 def _nutrition_budget_preview_text(preview: dict[str, Any], language: str) -> str:
@@ -9288,14 +9332,21 @@ def _nutrition_budget_preview_text(preview: dict[str, Any], language: str) -> st
             if not arabic else \
             swap["price_note"].replace("MAYOS list", "قايمة MAYOS") + \
             (" (ممكن تكون قديمة)" if swap.get("stale") else "")
-        replaces = swap.get("replaces_name") or ""
+        replaces = (
+            swap.get("replaces_arabic_name") or swap.get("replaces_name") or ""
+            if arabic else (swap.get("replaces_name") or "")
+        )
+        target_name = (
+            swap.get("food_arabic_name") or swap["food_name"]
+            if arabic else swap["food_name"]
+        )
         if arabic:
             lines.append(
-                f"• {day} — {slot} ({part}): بدّل «{replaces}» بـ «{swap['food_name']}» ({note})"
+                f"• {day} — {slot} ({part}): بدّل «{replaces}» بـ «{target_name}» ({note})"
             )
         else:
             lines.append(
-                f"- {day}, {slot} ({part}): {replaces} → {swap['food_name']} ({note})"
+                f"- {day}, {slot} ({part}): {replaces} → {target_name} ({note})"
             )
     body = "\n".join(lines)
     before, after = _egp(preview["before"]["weekly"]), _egp(preview["after"]["weekly"])
@@ -9328,7 +9379,11 @@ def _nutrition_budget_preview_text(preview: dict[str, Any], language: str) -> st
                 "دي جوه ميزانيتك." if arabic else f"It's within your {preview['budget']:.0f} EGP budget."
             )
     if preview.get("unpriced"):
-        names = "، ".join(preview["unpriced"][:4])
+        unpriced_list = (
+            (preview.get("unpriced_ar") or preview["unpriced"])
+            if arabic else preview["unpriced"]
+        )
+        names = "، ".join(unpriced_list[:4]) if arabic else ", ".join(unpriced_list[:4])
         notes.append(
             f"مفيش سعر لسه لـ: {names} — مش محسوبة في التكلفة."
             if arabic else
@@ -9371,8 +9426,15 @@ def nutrition_budget_node(state: AssistantState, config: dict[str, Any] | None =
         if result["state"] == "applied":
             return {**_response(_nutrition_budget_applied_text(result, language)), "nutrition_updated": True}
         return _response(_nutrition_budget_state_text(result["state"], language, result))
+    followup_mode = metadata.get("budget_followup")
+    if followup_mode in {"third", "fourth"}:
+        reply = food_swap_chat.budget_followup_reply(ledger, store, language, stage=followup_mode)
+        return _response(reply["response_content"], reply_actions=reply.get("reply_actions"))
     preview = food_budget.budget_preview(ledger, store, metadata.get("weekly_budget"))
     if preview["state"] != "ready":
+        if preview["state"] == "unchanged" and followup_mode == "options":
+            reply = food_swap_chat.budget_followup_reply(ledger, store, language, stage="options")
+            return _response(reply["response_content"], reply_actions=reply.get("reply_actions"))
         return _response(_nutrition_budget_state_text(preview["state"], language, preview))
     offer_text = finalize_coach_output(_nutrition_budget_preview_text(preview, language))
     offer_id = ledger.set_pending_nutrition_budget(
@@ -9390,6 +9452,21 @@ def nutrition_budget_node(state: AssistantState, config: dict[str, Any] | None =
             no_ar="لا",
         ),
     )
+
+
+def food_swap_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Handles chat food swaps deterministically (#1151)."""
+    ledger, store = _graph_context(config)
+    metadata = state.get("intent_metadata") or {}
+    query = _get_message_text(state["messages"][-1]) if state.get("messages") else ""
+    language = metadata.get("language") or resolve_reply_language(query, state.get("display_language", "en"))
+    reply = food_swap_chat.food_swap_reply(
+        metadata, ledger, store, state.get("player_account_id"), language
+    )
+    out = _response(reply["response_content"], reply_actions=reply.get("reply_actions"))
+    if reply.get("nutrition_updated"):
+        out["nutrition_updated"] = True
+    return out
 
 
 def deload_choice_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -10689,6 +10766,7 @@ builder.add_node("coach_controlled", _safe_node(coach_controlled_node))
 builder.add_node("change_help", _safe_node(change_help_node))
 builder.add_node("nutrition_rebuild", _safe_node(nutrition_rebuild_node))
 builder.add_node("nutrition_budget", _safe_node(nutrition_budget_node))
+builder.add_node("food_swap", _safe_node(food_swap_node))
 builder.add_node("generation", _safe_node(generation_node))
 
 builder.set_entry_point("hydrate_context")
@@ -10722,6 +10800,7 @@ builder.add_conditional_edges(
         "change_help": "change_help",
         "nutrition_rebuild": "nutrition_rebuild",
         "nutrition_budget": "nutrition_budget",
+        "food_swap": "food_swap",
         "coaching_qa": "generation",
     },
 )
@@ -10732,7 +10811,7 @@ for node in [
     "catalog_search", "injury_area_clarification", "injury_status_update",
     "injury_physician_followup", "injury_doctor_permission", "exercise_clearance_update", "exercise_clearance_disambiguation",
     "assistant_preference_delete_confirmed",
-    "composite_intent", "coach_controlled", "change_help", "nutrition_rebuild", "nutrition_budget", "generation",
+    "composite_intent", "coach_controlled", "change_help", "nutrition_rebuild", "nutrition_budget", "food_swap", "generation",
 ]:
     builder.add_edge(node, END)
 
@@ -10956,6 +11035,7 @@ def stream_assistant_turn(
             "change_help": change_help_node,
             "nutrition_rebuild": nutrition_rebuild_node,
             "nutrition_budget": nutrition_budget_node,
+            "food_swap": food_swap_node,
         }
         if intent == "exercise_history":
             result = exercise_history_node(state, config)

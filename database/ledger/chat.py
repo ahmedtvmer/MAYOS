@@ -295,6 +295,26 @@ class LedgerChatMixin:
     def clear_pending_nutrition_budget(self) -> None:
         self._clear_pending_rebuild("nutrition_budget")
 
+    def set_pending_food_swap(self, swap: dict[str, Any], offer_text: str) -> str:
+        """Chat showed a food swap preview and waits for yes or no (#1151)."""
+        return self._set_pending_rebuild("food_swap", swap, offer_text)
+
+    def get_pending_food_swap(self) -> dict[str, Any] | None:
+        return self._get_pending_rebuild("food_swap")
+
+    def clear_pending_food_swap(self) -> None:
+        self._clear_pending_rebuild("food_swap")
+
+    def set_pending_food_swap_question(self, question: dict[str, Any], question_text: str) -> str:
+        """Chat asked a food swap choice question and waits for a reply (#1151)."""
+        return self._set_pending_rebuild("food_swap_question", question, question_text)
+
+    def get_pending_food_swap_question(self) -> dict[str, Any] | None:
+        return self._get_pending_rebuild("food_swap_question")
+
+    def clear_pending_food_swap_question(self) -> None:
+        self._clear_pending_rebuild("food_swap_question")
+
     def set_pending_chat_change(self, change: dict[str, Any], offer_text: str) -> str:
         """Chat offered a Program change and waits for a one-word yes or no (#933)."""
         return self._set_pending_rebuild(
@@ -311,7 +331,8 @@ class LedgerChatMixin:
         row = self.conn.execute(
             "SELECT muscles_json, offer_id, kind, offer_text, created_at "
             "FROM assistant_goal_weak_point_pending WHERE id = 1 AND kind NOT IN "
-            "('swap_question', 'program_rebuild', 'nutrition_rebuild', 'nutrition_budget')"
+            "('swap_question', 'program_rebuild', 'nutrition_rebuild', 'nutrition_budget', "
+            "'food_swap', 'food_swap_question')"
         ).fetchone()
         if row is None:
             return None
