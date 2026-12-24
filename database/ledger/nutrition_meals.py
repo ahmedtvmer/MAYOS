@@ -25,12 +25,17 @@ from database.food_library.lookup import _food
 from database.ledger.nutrition import NutritionMealGenerationCacheKey, NutritionPlanVersion
 from database.ledger.nutrition_swap_foods import library_food, swap_allowed
 
-MEAL_GENERATION_CACHE_VERSION = 7  # 7: carried-over swaps checked against meal rules (#1185); 6: meal combinations, weekly limits, protein ceiling (#1159); 5: organ-meat limits (2026-12-07); 4: Staple allergens (#967)
+MEAL_GENERATION_CACHE_VERSION = 8  # 8: before-training meal rules (#1176); 7: carried-over swaps checked against meal rules (#1185); 6: meal combinations, weekly limits, protein ceiling (#1159); 5: organ-meat limits (2026-12-07); 4: Staple allergens (#967)
 
 
 def meal_combinations_enabled() -> bool:
     """Default-on kill switch for the approved meal combinations builder (#1159)."""
     return os.getenv("MEAL_COMBINATIONS_ENABLED", "1").strip().lower() not in {"0", "false", "off", "no"}
+
+
+def before_training_meals_enabled() -> bool:
+    """Default-on kill switch for before-training meal rules (#1176)."""
+    return os.getenv("BEFORE_TRAINING_MEALS_ENABLED", "1").strip().lower() not in {"0", "false", "off", "no"}
 
 if TYPE_CHECKING:
     from database.ledger.handle import TrainingLedger
@@ -138,6 +143,7 @@ def _variant_requests(ledger, targets, previous):
     staples = reviewed_staples(ledger)
     selected_targets = _variant_targets(targets)
     rules, allowances, protein_ceiling_g = _rules_and_limits_for_ledger(ledger, setup, staples)
+    before_training_rules = before_training_meals_enabled() if rules is not None else None
     requests = {}
     swaps = {}
     for day_type in ("training_day", "rest_day"):
@@ -148,6 +154,7 @@ def _variant_requests(ledger, targets, previous):
             rules=rules,
             limits=allowances[day_type] if allowances is not None else None,
             protein_ceiling_g=protein_ceiling_g,
+            before_training_rules=before_training_rules,
         )
     return requests, swaps
 
@@ -233,11 +240,13 @@ def _food_cache_identity(ledger):
 def _meal_cache_fingerprint(
     targets, setup, training_day, food_identity, liver_ok=True,
     *, rules_enabled=False, limits=None, protein_ceiling_g=None,
+    before_training_rules=None,
 ):
     content = json.dumps({"version": MEAL_GENERATION_CACHE_VERSION, "targets": targets, "setup": setup,
                           "training_day": training_day, "food_identity": food_identity, "liver": liver_ok,
                           "rules_enabled": rules_enabled, "limits": limits,
-                          "protein_ceiling_g": protein_ceiling_g},
+                          "protein_ceiling_g": protein_ceiling_g,
+                          "before_training_rules": before_training_rules},
                          sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
@@ -259,9 +268,11 @@ class _VariantCache:
             self.ledger, self.setup, self.staples,
         )
         day_limits = allowances[day_type] if allowances is not None else None
+        before_training_rules = before_training_meals_enabled() if rules is not None else None
         fingerprint = _meal_cache_fingerprint(
             targets, self.setup, day_type == "training_day", self.food_identity, liver_ok,
             rules_enabled=rules is not None, limits=day_limits, protein_ceiling_g=protein_ceiling_g,
+            before_training_rules=before_training_rules,
         )
         cache_key = NutritionMealGenerationCacheKey(
             self.entry_date, self.plan_version_id, fingerprint, day_type,
@@ -272,6 +283,7 @@ class _VariantCache:
         request = MealGenerationInput(
             targets=targets, setup=self.setup, training_day=day_type == "training_day", staples=self.staples,
             liver_allowed=liver_ok, rules=rules, limits=day_limits, protein_ceiling_g=protein_ceiling_g,
+            before_training_rules=before_training_rules,
         )
         generation_key = _variant_generation_key(self.ledger, self.entry_date, day_type, fingerprint)
         variant = generate_meals_bounded(request, generation_key)

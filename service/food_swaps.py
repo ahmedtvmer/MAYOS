@@ -184,14 +184,20 @@ def _candidate(
     }
 
 
-def _fits_all_variants(rules, variants, slot, role, food):
-    for variant in variants.values():
+def _fits_all_variants(rules, variants, slot, role, food, *, setup=None):
+    vegetarian = bool((setup.get("restrictions") or {}).get("vegetarian")) if setup else None
+    for day_type, variant in variants.items():
         if variant.get("status") != "ready":
             continue
         day_meal = next((m for m in variant.get("meals", []) if m["slot"] == slot), None)
         if day_meal is None or not any(f.get("role") == role for f in day_meal.get("foods", [])):
             continue
-        if not meal_rules.suggestion_fits(rules, day_meal, role, food):
+        bt_kind = meal_rules.before_training_kind_for(setup, day_type, slot) if setup else None
+        if not meal_rules.suggestion_fits(
+            rules, day_meal, role, food,
+            before_training_kind=bt_kind,
+            vegetarian=vegetarian,
+        ):
             return False
     return True
 
@@ -239,13 +245,14 @@ def candidates(db, ledger, target, query, *, scope="always", today=None):
 
         if nutrition_service.failure_doctor_protein_limit(ledger) is None:
             check_variants = None
-        restrictions = ledger.get_meal_setup()["restrictions"]
+        setup = ledger.get_meal_setup()
+        restrictions = setup["restrictions"]
 
         raw_staples = _next_staples(all_staples, meal, target.role, restrictions)
         if rules is not None:
             raw_staples = [
                 food for food in raw_staples
-                if _fits_all_variants(rules, rule_variants, target.slot, target.role, food)
+                if _fits_all_variants(rules, rule_variants, target.slot, target.role, food, setup=setup)
             ]
 
         staples = []
@@ -631,16 +638,23 @@ def cheapest_allowed_for_part(
         all_staples, meal["slot"], role, exclude_id, restrictions,
         allow_disliked=True,
     )
+    setup = ledger.get_meal_setup() if hasattr(ledger, "get_meal_setup") else None
     if rules is not None:
         if variants:
             staples = [
                 food for food in staples
-                if _fits_all_variants(rules, variants, meal["slot"], role, food)
+                if _fits_all_variants(rules, variants, meal["slot"], role, food, setup=setup)
             ]
         else:
+            bt_kind = meal_rules.before_training_kind_for(setup, "training_day", meal["slot"])
+            vegetarian = bool((restrictions or {}).get("vegetarian"))
             staples = [
                 food for food in staples
-                if meal_rules.suggestion_fits(rules, meal, role, food)
+                if meal_rules.suggestion_fits(
+                    rules, meal, role, food,
+                    before_training_kind=bt_kind,
+                    vegetarian=vegetarian,
+                )
             ]
     else:
         staples = [
@@ -1226,6 +1240,7 @@ def budget_relax_options(ledger, store, limit=3):
     )[:limit]
 
     staples = reviewed_staples(ledger)
+    setup = ledger.get_meal_setup()
     rules = meal_rules.rules_for(ledger, staples)
     _ctx_w, sex, conditions = meal_rules.player_limit_context(ledger)
     before_excess = (
@@ -1268,7 +1283,7 @@ def budget_relax_options(ledger, store, limit=3):
                 continue
             if rules is not None:
                 if not all(
-                    _fits_all_variants(rules, variants, occ["slot"], occ["role"], candidate)
+                    _fits_all_variants(rules, variants, occ["slot"], occ["role"], candidate, setup=setup)
                     for occ in target_occs
                 ):
                     continue

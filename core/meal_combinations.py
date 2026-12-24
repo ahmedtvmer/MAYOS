@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import json
 from functools import lru_cache
+from math import isfinite
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +13,7 @@ DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 COMBINATIONS_PATH = DATA_DIR / "meal_combinations.json"
 CURATION_PATH = DATA_DIR / "food_curation.csv"
 
-VALID_SLOTS = frozenset({"breakfast", "main", "dinner", "snack"})
+VALID_SLOTS = frozenset({"breakfast", "main", "lunch", "dinner", "snack"})
 VALID_ROLES = frozenset({"protein", "carb", "vegetable_fat", ""})
 
 
@@ -96,6 +97,11 @@ def validate_meal_combinations(
         if not isinstance(slots, list) or not slots or not set(slots) <= VALID_SLOTS:
             raise ValueError(f"Combination {combo_id!r} has invalid slots: {slots!r}")
 
+        if "vegetarian_only" in combo and not isinstance(combo["vegetarian_only"], bool):
+            raise ValueError(
+                f"Combination {combo_id!r} 'vegetarian_only' must be a boolean."
+            )
+
         parts = combo.get("parts")
         extras = combo.get("extra", [])
         if not isinstance(parts, list) or not parts:
@@ -132,6 +138,45 @@ def validate_meal_combinations(
     if unused:
         raise ValueError(f"Unused groups in meal_combinations.json: {unused}")
 
+    before_training = data.get("before_training")
+    if not isinstance(before_training, dict):
+        raise ValueError("meal_combinations.json must define 'before_training' as an object.")
+    for key, allow_empty in (
+        ("excluded_groups", False),
+        ("snack_allowed_groups", False),
+        ("snack_excluded_groups", True),
+    ):
+        val = before_training.get(key)
+        if not isinstance(val, list) or (not allow_empty and not val):
+            raise ValueError(f"before_training.{key} must be a {'non-empty ' if not allow_empty else ''}list.")
+        for group_name in val:
+            if str(group_name) not in groups:
+                raise ValueError(f"before_training.{key} references unknown group: {group_name!r}")
+    overlap = set(str(g) for g in before_training["snack_allowed_groups"]) & set(
+        str(g) for g in before_training["snack_excluded_groups"]
+    )
+    if overlap:
+        raise ValueError(f"before_training snack allowed and excluded groups overlap: {sorted(overlap)}")
+
+    excluded_foods = before_training.get("excluded_foods")
+    if not isinstance(excluded_foods, list):
+        raise ValueError("before_training.excluded_foods must be a list.")
+    for food_id in excluded_foods:
+        fid = str(food_id)
+        if fid not in grouped_ids:
+            raise ValueError(f"before_training.excluded_foods references ungrouped food id {fid!r}.")
+        if curated is not None and fid not in curated:
+            raise ValueError(f"before_training.excluded_foods references unknown food id {fid!r}.")
+
+    max_fat = before_training.get("max_cooking_fat_g")
+    if (
+        isinstance(max_fat, bool)
+        or not isinstance(max_fat, (int, float))
+        or not isfinite(max_fat)
+        or max_fat < 0
+    ):
+        raise ValueError(f"before_training.max_cooking_fat_g must be a non-negative number: {max_fat!r}")
+
     return data
 
 
@@ -148,7 +193,7 @@ def slot_allowed_for_combination(slot: str, combo_slots: list[str] | tuple[str, 
     if slot == "breakfast":
         return "breakfast" in combo_slots
     if slot == "lunch":
-        return "main" in combo_slots
+        return "main" in combo_slots or "lunch" in combo_slots
     if slot == "dinner":
         return "main" in combo_slots or "dinner" in combo_slots
     if slot.endswith("_snack") or slot == "snack":
@@ -213,6 +258,44 @@ def never_alone_ids(rules: dict[str, Any] | None) -> frozenset[str]:
     if not rules:
         return frozenset()
     return frozenset(str(fid) for fid in (rules.get("never_alone") or ()))
+
+
+def before_training_max_cooking_fat_g(rules: dict[str, Any] | None) -> float | None:
+    """Return the cooking fat cap (grams) for before-training slots, or None."""
+    if not rules:
+        return None
+    bt = rules.get("before_training")
+    if not isinstance(bt, dict) or bt.get("max_cooking_fat_g") is None:
+        return None
+    return float(bt["max_cooking_fat_g"])
+
+
+def food_allowed_before_training(
+    rules: dict[str, Any] | None,
+    food: dict[str, Any] | str,
+    before_kind: str | None,
+) -> bool:
+    """True when ``food`` is allowed in a before-training slot of ``before_kind`` (#1176)."""
+    if not rules or before_kind is None:
+        return True
+    bt = rules.get("before_training")
+    if not isinstance(bt, dict):
+        return True
+    fid = str(food["id"]) if isinstance(food, dict) else str(food)
+    excluded_foods = {str(x) for x in (bt.get("excluded_foods") or ())}
+    if fid in excluded_foods:
+        return False
+    fg = food_groups(rules, fid)
+    if before_kind in ("main", "light"):
+        excluded_groups = {str(g) for g in (bt.get("excluded_groups") or ())}
+        return not (fg & excluded_groups)
+    if before_kind == "snack":
+        excluded_groups = {str(g) for g in (bt.get("snack_excluded_groups") or ())}
+        if fg & excluded_groups:
+            return False
+        allowed_groups = {str(g) for g in (bt.get("snack_allowed_groups") or ())}
+        return bool(fg & allowed_groups) if fg else True
+    return True
 
 
 def _match_empty_role_foods(
@@ -302,10 +385,13 @@ def meal_matches_combination(
     foods: list[dict[str, Any]],
     *,
     strict: bool = False,
+    vegetarian: bool | None = None,
 ) -> bool:
     """True when ``foods`` matches at least one combination allowed in ``slot``."""
     food_to_groups, _ = _rules_index(rules)
     for combo in rules.get("combinations") or ():
+        if vegetarian is False and combo.get("vegetarian_only"):
+            continue
         if slot_allowed_for_combination(slot, combo.get("slots") or ()):
             if _foods_match_combo(combo, foods, food_to_groups, strict=strict):
                 return True
@@ -317,8 +403,11 @@ def suggestion_fits_meal(
     meal: dict[str, Any],
     role: str,
     candidate: dict[str, Any] | str,
+    *,
+    before_training_kind: str | None = None,
+    vegetarian: bool | None = None,
 ) -> bool:
-    """True when suggesting ``candidate`` for ``(meal, role)`` follows the meal rules (#1159)."""
+    """True when suggesting ``candidate`` for ``(meal, role)`` follows the meal rules (#1159, #1176)."""
     slot = meal["slot"]
     foods = meal.get("foods") or []
     cand_id = str(candidate["id"]) if isinstance(candidate, dict) else str(candidate)
@@ -326,11 +415,14 @@ def suggestion_fits_meal(
     cand_groups = food_to_groups.get(cand_id, frozenset())
     if not cand_groups:
         return False
+    if before_training_kind is not None and not food_allowed_before_training(rules, cand_id, before_training_kind):
+        return False
 
     slot_combos = [
         combo
         for combo in (rules.get("combinations") or ())
         if slot_allowed_for_combination(slot, combo.get("slots") or ())
+        and (vegetarian is not False or not combo.get("vegetarian_only"))
     ]
     if any(_foods_match_combo(combo, foods, food_to_groups) for combo in slot_combos):
         replaced = [

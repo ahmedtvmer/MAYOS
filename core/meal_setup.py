@@ -1,5 +1,7 @@
 """Meal slot layouts and Food restriction matching, independent of storage."""
 
+from dataclasses import dataclass
+
 ALLERGENS = (
     "milk", "eggs", "wheat_gluten", "peanuts", "tree_nuts", "fish",
     "shellfish", "sesame", "soy",
@@ -28,6 +30,51 @@ NON_VEGETARIAN_CATEGORIES = frozenset({
 })
 SLOT_MINUTES = {"breakfast": 8 * 60, "morning_snack": 10 * 60,
                 "lunch": 13 * 60, "afternoon_snack": 16 * 60, "dinner": 20 * 60}
+TRAINING_MINUTES = {"morning": 9 * 60, "afternoon": 15 * 60, "evening": 18 * 60}
+_MAIN_SLOTS = frozenset({"breakfast", "lunch", "dinner"})
+
+
+@dataclass(frozen=True)
+class TrainingMealWindow:
+    """Before- and after-training meal slots for a training day (#1176)."""
+
+    before_slot: str | None
+    before_kind: str | None  # "main" | "light" | "snack" | None
+    after_slot: str | None
+
+
+def training_meal_window(setup: dict, day_type: bool | str) -> TrainingMealWindow:
+    """Return the before-training slot (with kind) and first after-training slot.
+
+    ``day_type`` accepts ``True``/``False`` or ``"training_day"``/``"rest_day"``.
+    - ``main``: last main meal 2 to 3 hours before training (afternoon -> lunch).
+    - ``light``: breakfast 1 hour before training (morning).
+    - ``snack``: a snack slot that is the last slot before training (evening
+      with 4 or 5 meals -> afternoon_snack).
+    - ``None``: rest days, and evening with 3 meals (or 2 meals).
+    """
+    is_training = day_type if isinstance(day_type, bool) else day_type == "training_day"
+    if not is_training:
+        return TrainingMealWindow(None, None, None)
+    slots = MEAL_LAYOUTS.get(setup.get("meal_count"))
+    training_time = setup.get("training_time")
+    if not slots or training_time not in TRAINING_MINUTES:
+        return TrainingMealWindow(None, None, None)
+    minutes = TRAINING_MINUTES[training_time]
+    before = [slot for slot in slots if SLOT_MINUTES[slot] <= minutes]
+    after = [slot for slot in slots if SLOT_MINUTES[slot] > minutes]
+    after_slot = after[0] if after else None
+    if not before:
+        return TrainingMealWindow(None, None, after_slot)
+    last = before[-1]
+    gap = minutes - SLOT_MINUTES[last]
+    if last.endswith("_snack"):
+        return TrainingMealWindow(last, "snack", after_slot)
+    if last == "breakfast" and gap == 60:
+        return TrainingMealWindow(last, "light", after_slot)
+    if last in _MAIN_SLOTS and 120 <= gap <= 180:
+        return TrainingMealWindow(last, "main", after_slot)
+    return TrainingMealWindow(None, None, after_slot)
 
 
 def vegetarian_category(category):
