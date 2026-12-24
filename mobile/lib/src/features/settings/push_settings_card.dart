@@ -52,13 +52,16 @@ class _PushSettingsCardState extends ConsumerState<PushSettingsCard> {
       _device = pushDeviceState();
       final String deviceId = _device['device_id'] as String;
       final cached = ref.read(pushStatusCacheProvider);
-      final Map<String, dynamic> status =
-          !refresh && cached != null && cached.deviceId == deviceId
-              ? cached.status
-              : await ref.read(apiClientProvider).pushStatus(deviceId);
+      final bool cacheHit =
+          !refresh && cached != null && cached.deviceId == deviceId;
+      final Map<String, dynamic> status = cacheHit
+          ? cached.status
+          : await ref.read(apiClientProvider).pushStatus(deviceId);
       if (!_ownsAccount) return;
-      ref.read(pushStatusCacheProvider.notifier).state =
-          (deviceId: deviceId, status: status);
+      if (!cacheHit) {
+        ref.read(pushStatusCacheProvider.notifier).state =
+            (deviceId: deviceId, status: status);
+      }
       setState(() {
         _status = status;
         _failed = false;
@@ -94,6 +97,8 @@ class _PushSettingsCardState extends ConsumerState<PushSettingsCard> {
   }
 
   Future<void> _disable() async {
+    final HomeQuestionStore questionStore = ref.read(homeQuestionStoreProvider);
+    final String? accountId = _accountId;
     setState(() {
       _busy = true;
       _failed = false;
@@ -103,10 +108,10 @@ class _PushSettingsCardState extends ConsumerState<PushSettingsCard> {
           .read(apiClientProvider)
           .deletePushSubscription(_device['device_id'] as String);
       await disablePushDevice();
-      if (_accountId != null) {
-        unawaited(ref
-            .read(homeQuestionStoreProvider)
-            .markNotificationsDone(_accountId!));
+      if (accountId != null) {
+        runHomeQuestionStoreWrite(
+          () => questionStore.markNotificationsDone(accountId),
+        );
       }
       await _load(refresh: true);
     } on Object {
@@ -389,13 +394,16 @@ class _AndroidReminderSettingsCardState
     if (!mounted) return;
     try {
       final cached = ref.read(pushStatusCacheProvider);
-      final Map<String, dynamic> status =
-          !refresh && cached != null && cached.deviceId == _deviceId
-              ? cached.status
-              : await ref.read(apiClientProvider).pushStatus(_deviceId);
+      final bool cacheHit =
+          !refresh && cached != null && cached.deviceId == _deviceId;
+      final Map<String, dynamic> status = cacheHit
+          ? cached.status
+          : await ref.read(apiClientProvider).pushStatus(_deviceId);
       if (!mounted) return;
-      ref.read(pushStatusCacheProvider.notifier).state =
-          (deviceId: _deviceId, status: status);
+      if (!cacheHit) {
+        ref.read(pushStatusCacheProvider.notifier).state =
+            (deviceId: _deviceId, status: status);
+      }
       setState(() {
         _prefs = Map<String, dynamic>.from(status['preferences'] as Map);
         _failed = false;
@@ -408,6 +416,7 @@ class _AndroidReminderSettingsCardState
   Future<void> _save(String key, Object value) async {
     final Map<String, dynamic> prefs = Map<String, dynamic>.from(_prefs!);
     prefs[key] = value;
+    final HomeQuestionStore questionStore = ref.read(homeQuestionStoreProvider);
     setState(() {
       _busy = true;
       _failed = false;
@@ -419,9 +428,9 @@ class _AndroidReminderSettingsCardState
       final reminderSync = ref.read(localReminderSyncProvider);
       await ref.read(apiClientProvider).savePushPreferences(prefs);
       if (key == 'workout_reminders' && value == false && accountId != null) {
-        unawaited(ref
-            .read(homeQuestionStoreProvider)
-            .markNotificationsDone(accountId));
+        runHomeQuestionStoreWrite(
+          () => questionStore.markNotificationsDone(accountId),
+        );
       }
       await _load(refresh: true);
       if (auth.sameAccountAs(accountId)) {

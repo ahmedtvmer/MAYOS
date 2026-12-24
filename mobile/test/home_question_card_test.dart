@@ -49,9 +49,13 @@ class _MemoryPushDeviceIdStore implements PushDeviceIdStore {
 }
 
 class _FakeLocalScheduler implements LocalReminderScheduler {
-  _FakeLocalScheduler({this.grantPermission = true});
+  _FakeLocalScheduler({
+    this.grantPermission = true,
+    this.onPermissionGranted,
+  });
 
   bool grantPermission;
+  final VoidCallback? onPermissionGranted;
   int permissionRequests = 0;
   int replaceAllCalls = 0;
 
@@ -61,6 +65,7 @@ class _FakeLocalScheduler implements LocalReminderScheduler {
   @override
   Future<bool> requestPermission() async {
     permissionRequests += 1;
+    if (grantPermission) onPermissionGranted?.call();
     return grantPermission;
   }
 
@@ -77,15 +82,24 @@ class _FakeLocalScheduler implements LocalReminderScheduler {
 }
 
 class _FakePushGateway implements PushMessagingGateway {
-  _FakePushGateway({this.permitted = false});
+  _FakePushGateway({
+    this.permitted = false,
+    this.throwOnHasPermission = false,
+  });
 
   bool permitted;
+  final bool throwOnHasPermission;
 
   @override
   bool get isSupported => true;
 
   @override
-  Future<bool> hasPermission() async => permitted;
+  Future<bool> hasPermission() async {
+    if (throwOnHasPermission) {
+      throw StateError('Firebase unavailable');
+    }
+    return permitted;
+  }
 
   @override
   Future<bool> requestPermission() async => permitted;
@@ -101,6 +115,16 @@ class _FakePushGateway implements PushMessagingGateway {
 
   @override
   Stream<String> get openedLocations => const Stream<String>.empty();
+}
+
+class _ThrowingHomeQuestionStore extends HomeQuestionStore {
+  _ThrowingHomeQuestionStore()
+      : super(isWeb: false, browser: _MemoryBrowserStore());
+
+  @override
+  Future<void> markProductEmailDone(String accountId) async {
+    throw StateError('keystore unavailable');
+  }
 }
 
 class _FakeWebBridge implements WebPushDeviceBridge {
@@ -170,6 +194,7 @@ FakeMayosApi _signedInApi({
   bool trained = true,
   bool productEmailsOptedIn = false,
   bool pushEnabled = true,
+  bool fcmEnabled = false,
   bool pushSubscribed = false,
   Map<String, dynamic>? pushPrefs,
   List<int>? scheduleWeekdays,
@@ -186,6 +211,7 @@ FakeMayosApi _signedInApi({
     ..whatsNewSeenRelease = currentFeatureRelease
     ..productEmailsOptedIn = productEmailsOptedIn
     ..pushEnabled = pushEnabled
+    ..fcmEnabled = fcmEnabled
     ..pushSubscribed = pushSubscribed
     ..pushPublicKey = pushEnabled ? 'vapid-public-key' : null
     ..pushPreferences = pushPrefs ?? _defaultPushPrefs()
@@ -294,11 +320,14 @@ void main() {
       testWidgets('can_turn_on -> just_turned_on with planned day ($lang)',
           (tester) async {
         final FakeAnalyticsClient analytics = FakeAnalyticsClient();
-        final _FakeLocalScheduler scheduler = _FakeLocalScheduler();
-        final _FakePushGateway gateway = _FakePushGateway(permitted: true);
+        final _FakePushGateway gateway = _FakePushGateway(permitted: false);
+        final _FakeLocalScheduler scheduler = _FakeLocalScheduler(
+          onPermissionGranted: () => gateway.permitted = true,
+        );
         // 2026-12-24 is Thursday; next scheduled weekday is Friday (5).
         final FakeMayosApi api = _signedInApi(
           language: lang,
+          fcmEnabled: true,
           scheduleWeekdays: <int>[5, 7],
           pushPrefs: _defaultPushPrefs(reminderTime: '18:30'),
         );
@@ -608,7 +637,13 @@ void main() {
         );
         expect(yesBtn, isA<OutlinedButton>());
         expect(noBtn, isA<OutlinedButton>());
-        expect(find.byType(FilledButton), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byKey(HomeQuestionCard.cardKey),
+            matching: find.byType(FilledButton),
+          ),
+          findsNothing,
+        );
         expect(
           analytics.events.where((e) => e['event'] == 'product_email_card_shown'),
           hasLength(1),
@@ -1175,6 +1210,92 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.byKey(HomeQuestionCard.cardKey), findsNothing);
+    });
+
+    testWidgets('Android permission check throwing still shows the card',
+        (tester) async {
+      final FakeMayosApi api = _signedInApi(productEmailsOptedIn: true);
+      await _startOneApp(
+        tester,
+        api,
+        extraOverrides: <Override>[
+          localReminderSchedulerProvider
+              .overrideWithValue(_FakeLocalScheduler()),
+          pushMessagingGatewayProvider.overrideWithValue(
+            _FakePushGateway(throwOnHasPermission: true),
+          ),
+        ],
+      );
+      await _pumpUntil(
+        tester,
+        () => find.byKey(HomeQuestionCard.cardKey).evaluate().isNotEmpty,
+      );
+      expect(find.text('Let MAYOS remind you'), findsOneWidget);
+    });
+
+    testWidgets('opening notification Settings with filled cache raises no error',
+        (tester) async {
+      final FakeMayosApi api = _signedInApi(productEmailsOptedIn: true);
+      final ProviderContainer container = await _startOneApp(
+        tester,
+        api,
+        extraOverrides: <Override>[
+          localReminderSchedulerProvider
+              .overrideWithValue(_FakeLocalScheduler()),
+          pushMessagingGatewayProvider
+              .overrideWithValue(_FakePushGateway(permitted: false)),
+        ],
+      );
+      await _pumpUntil(
+        tester,
+        () => find.byKey(HomeQuestionCard.cardKey).evaluate().isNotEmpty,
+      );
+      expect(container.read(pushStatusCacheProvider), isNotNull);
+
+      container.read(routerProvider).push(playerNotificationsPath);
+      await tester.pumpAndSettle();
+      final Finder expandButton = find.byKey(NotificationSettingsFold.changeKey);
+      await _pumpUntil(tester, () => expandButton.evaluate().isNotEmpty);
+      await tester.tap(expandButton);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byKey(const Key('android_workout_reminders_switch')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('storage failure while turning product emails off in Settings finishes cleanly',
+        (tester) async {
+      final FakeMayosApi api = _signedInApi(
+        productEmailsOptedIn: true,
+        pushPrefs: _defaultPushPrefs(workoutReminders: true),
+      );
+      final ProviderContainer container = await _startOneApp(
+        tester,
+        api,
+        extraOverrides: <Override>[
+          localReminderSchedulerProvider
+              .overrideWithValue(_FakeLocalScheduler()),
+          pushMessagingGatewayProvider
+              .overrideWithValue(_FakePushGateway(permitted: true)),
+          homeQuestionStoreProvider
+              .overrideWithValue(_ThrowingHomeQuestionStore()),
+        ],
+      );
+      container.read(routerProvider).push(settingsPath);
+      await tester.pumpAndSettle();
+      final Finder toggle = find.byKey(const Key('product_emails_opt_in'));
+      await tester.ensureVisible(toggle);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(api.productEmailsOptedIn, isFalse);
+      final SwitchListTile tile = tester.widget<SwitchListTile>(toggle);
+      expect(tile.value, isFalse);
+      expect(tile.onChanged, isNotNull);
     });
 
     testWidgets('turning notifications on in Settings hides mounted Home card',

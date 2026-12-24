@@ -173,12 +173,15 @@ class _HomeQuestionCardState extends ConsumerState<HomeQuestionCard>
             final String deviceId =
                 (loadedDevice['device_id'] as String?) ?? 'web';
             final cached = ref.read(pushStatusCacheProvider);
-            loadedStatus = cached != null && cached.deviceId == deviceId
+            final bool cacheHit = cached != null && cached.deviceId == deviceId;
+            loadedStatus = cacheHit
                 ? cached.status
                 : await ref.read(apiClientProvider).pushStatus(deviceId);
             if (!_ownsAccount(accountId, generation)) return;
-            ref.read(pushStatusCacheProvider.notifier).state =
-                (deviceId: deviceId, status: loadedStatus);
+            if (!cacheHit) {
+              ref.read(pushStatusCacheProvider.notifier).state =
+                  (deviceId: deviceId, status: loadedStatus);
+            }
             if (loadedStatus['preferences'] is Map) {
               loadedPrefs =
                   Map<String, dynamic>.from(loadedStatus['preferences'] as Map);
@@ -197,18 +200,28 @@ class _HomeQuestionCardState extends ConsumerState<HomeQuestionCard>
           }
         } else if (ref.read(localReminderSchedulerProvider).isSupported) {
           final cached = ref.read(pushStatusCacheProvider);
-          loadedStatus = cached != null && cached.deviceId == _androidDeviceId
+          final bool cacheHit =
+              cached != null && cached.deviceId == _androidDeviceId;
+          loadedStatus = cacheHit
               ? cached.status
               : await ref.read(apiClientProvider).pushStatus(_androidDeviceId);
           if (!_ownsAccount(accountId, generation)) return;
-          ref.read(pushStatusCacheProvider.notifier).state =
-              (deviceId: _androidDeviceId, status: loadedStatus);
+          if (!cacheHit) {
+            ref.read(pushStatusCacheProvider.notifier).state =
+                (deviceId: _androidDeviceId, status: loadedStatus);
+          }
           if (loadedStatus['preferences'] is Map) {
             loadedPrefs =
                 Map<String, dynamic>.from(loadedStatus['preferences'] as Map);
           }
-          final bool hasPermission =
-              await ref.read(pushMessagingGatewayProvider).hasPermission();
+          bool hasPermission = false;
+          try {
+            hasPermission =
+                await ref.read(pushMessagingGatewayProvider).hasPermission();
+          } on Object {
+            // Unknown permission (e.g. Firebase unavailable) means not allowed.
+            hasPermission = false;
+          }
           if (!_ownsAccount(accountId, generation)) return;
           final bool androidOn =
               loadedPrefs != null &&
@@ -546,9 +559,10 @@ class _HomeQuestionCardState extends ConsumerState<HomeQuestionCard>
       if (_reportedKey == key) return;
       _reportedKey = key;
       final DateTime now = ref.read(clockProvider)();
-      unawaited(ref
-          .read(homeQuestionStoreProvider)
-          .recordNotificationsShownDay(accountId, now));
+      final HomeQuestionStore store = ref.read(homeQuestionStoreProvider);
+      runHomeQuestionStoreWrite(
+        () => store.recordNotificationsShownDay(accountId, now),
+      );
       ref.read(analyticsClientProvider).notificationsCardShown(state: wireState);
       return;
     }
@@ -556,9 +570,10 @@ class _HomeQuestionCardState extends ConsumerState<HomeQuestionCard>
     if (_reportedKey == key) return;
     _reportedKey = key;
     final DateTime now = ref.read(clockProvider)();
-    unawaited(ref
-        .read(homeQuestionStoreProvider)
-        .recordProductEmailShownDay(accountId, now));
+    final HomeQuestionStore store = ref.read(homeQuestionStoreProvider);
+    runHomeQuestionStoreWrite(
+      () => store.recordProductEmailShownDay(accountId, now),
+    );
     ref.read(analyticsClientProvider).productEmailCardShown();
   }
 

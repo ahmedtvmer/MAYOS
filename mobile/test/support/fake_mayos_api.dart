@@ -141,6 +141,7 @@ class FakeMayosApi {
   /// only tests that opt in see the Android reminder prompt.
   Map<String, dynamic>? pushPreferences;
   bool pushEnabled = false;
+  bool fcmEnabled = false;
   bool pushSubscribed = false;
   String? pushPublicKey;
   bool pushSaveFails = false;
@@ -1599,7 +1600,7 @@ class FakeMayosApi {
         if (prefs == null) return const FakeResponse(404, <String, dynamic>{'detail': 'Not found.'});
         return FakeResponse(200, <String, dynamic>{
           'enabled': pushEnabled,
-          'fcm_enabled': false,
+          'fcm_enabled': fcmEnabled,
           'subscribed': pushSubscribed,
           'public_key': pushPublicKey,
           'preferences': prefs,

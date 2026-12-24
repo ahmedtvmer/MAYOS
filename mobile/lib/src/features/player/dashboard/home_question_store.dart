@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -263,3 +264,15 @@ final Provider<HomeQuestionStore> homeQuestionStoreProvider =
     browser: ref.watch(browserKeyValueStoreProvider),
   );
 });
+
+/// Runs a best-effort device-storage write without waiting and swallows both
+/// synchronous and asynchronous storage errors.
+void runHomeQuestionStoreWrite(Future<void> Function() write) {
+  unawaited(() async {
+    try {
+      await write();
+    } on Object {
+      // Best-effort device persistence must never surface unhandled errors.
+    }
+  }());
+}

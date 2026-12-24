@@ -58,15 +58,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   Future<void> _setProductEmails(bool value) async {
     final String? accountId =
         ref.read(authControllerProvider).session?.account.accountId;
+    final HomeQuestionStore questionStore = ref.read(homeQuestionStoreProvider);
     setState(() => _savingProductEmails = true);
     try {
       final bool confirmed = await ref
           .read(authControllerProvider.notifier)
           .setProductEmailConsent(value);
       if (!confirmed && accountId != null) {
-        await ref
-            .read(homeQuestionStoreProvider)
-            .markProductEmailDone(accountId);
+        runHomeQuestionStoreWrite(
+          () => questionStore.markProductEmailDone(accountId),
+        );
       }
       if (mounted) setState(() => _productEmailsOptedIn = confirmed);
     } on ApiException {
