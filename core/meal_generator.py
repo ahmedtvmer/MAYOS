@@ -6,7 +6,7 @@ Score realistic portions, then choose meals together against daily targets.
 from dataclasses import dataclass, field
 from math import floor, isfinite
 
-from core.meal_combinations import slot_allowed_for_combination
+from core.meal_combinations import food_groups, slot_allowed_for_combination
 from core.meal_limits import (
     MAX_ORGAN_MEAT_MEALS_PER_DAY,
     MAX_RED_MEAT_GRAMS_PER_WEEK,
@@ -377,16 +377,39 @@ def _combo_slot_candidates(
             slot_cooking_fat = {**adj, "_optional_zero": True}
             break
 
+    slot_combos = [
+        (combo_index, combo)
+        for combo_index, combo in enumerate(rules.get("combinations") or ())
+        if slot_allowed_for_combination(slot, combo.get("slots") or ())
+        and all(
+            role in {
+                p.get("role")
+                for p in (*(combo.get("parts") or ()), *(combo.get("extra") or ()))
+                if p.get("role")
+            }
+            for role in swaps
+        )
+    ]
+    for role, swapped_food in swaps.items():
+        swapped_groups = food_groups(rules, swapped_food)
+        if not swapped_groups:
+            continue
+        matching = [
+            (combo_index, combo)
+            for combo_index, combo in slot_combos
+            if any(
+                p.get("role") == role and bool(swapped_groups & set(p.get("groups") or ()))
+                for p in (*(combo.get("parts") or ()), *(combo.get("extra") or ()))
+            )
+        ]
+        if matching:
+            slot_combos = matching
+
     pooled = []
     had_unrestricted_combo = False
-    for combo_index, combo in enumerate(rules.get("combinations") or ()):
-        if not slot_allowed_for_combination(slot, combo.get("slots") or ()):
-            continue
+    for combo_index, combo in slot_combos:
         parts = combo.get("parts") or ()
         extras = combo.get("extra") or ()
-        combo_roles = {p.get("role") for p in (*parts, *extras) if p.get("role")}
-        if any(role not in combo_roles for role in swaps):
-            continue
 
         # Check if this combo had foods before weekly limits (for unavailable reason).
         if all(

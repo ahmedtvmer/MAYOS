@@ -24,7 +24,10 @@ def limit_category(food):
     label = (food.get("portion_label") or "").casefold()
     if re.search(r"\beggs?\b", name) and not re.search(r"\b(whites?|noodles?|pasta)\b", name):
         return "eggs"
-    if re.search(r"\b(bread|pita|baladi|loaf)\b", name + " " + label):
+    text = name + " " + label
+    if re.search(r"\b(bread|pita|loaf)\b", text) or (
+        re.search(r"\bbaladi\b", text) and not re.search(r"\bcheese\b", name)
+    ):
         return "bread"
     if (any(word in category for word in ("meat", "poultry", "fish", "beef", "lamb"))
             or re.search(r"\b(chicken|turkey|beef|lamb|fish|tuna|salmon|sardines?|tilapia|shrimp|mackerel)\b", name)):
