@@ -289,7 +289,26 @@ def _not_saved_reply(key: str, language: str) -> str:
 
 _ALL_NUMBERS_RE = re.compile(r"\d+(?:[.,]\d+)?")
 _RANGE_RE = re.compile(
-    r"\d+(?:[.,]\d+)?\s*(?:-|–|—|\bto\b|\bor\b|لـ?|ل|إلى|الى|أو|او)\s*\d+(?:[.,]\d+)?",
+    r"(?:"
+    r"\d+(?:[.,]\d+)?\s*(?:-|–|—|\bto\b|\bor\b|لـ?|ل|إلى|الى|أو|او)\s*\d+(?:[.,]\d+)?|"
+    r"\bbetween\s+\d+(?:[.,]\d+)?(?:\s*(?:g|gm|gms|gram|grams))?\s+and\s+\d+(?:[.,]\d+)?|"
+    r"(?:ما\s*)?بين\s+\d+(?:[.,]\d+)?(?:\s*(?:جرام|جم|غرام))?\s*و\s*\d+(?:[.,]\d+)?"
+    r")",
+    re.IGNORECASE,
+)
+_CEILING_BEFORE_NUMBER_RE = re.compile(
+    r"(?:"
+    r"\b(?:no\s+more\s+than|not\s+more\s+than|never\s+more\s+than|at\s+most|max(?:imum)?|"
+    r"(?:don['’]?t|do\s+not|never)\s+(?:go\s+over|exceed)|"
+    r"(?:shouldn['’]?t|should\s+not|can['’]?t|cannot|mustn['’]?t|must\s+not)\s+(?:go\s+over|exceed)|"
+    r"(?:not|never)\s+over)\b"
+    r"|(?:^|(?<=[\s،,.;:!?()\-]))(?:"
+    r"مش\s*[أا]ك[تث]ر\s*من|"
+    r"(?:ما\s*|م|لا\s*)?[يت]?زيدش\s*عن|لا\s*[يت]زيد\s*عن|"
+    r"بالك[تث]ير|"
+    r"ب?حد\s*[أا]قصى"
+    r")(?![\u0600-\u06ff])"
+    r")(?=\s+(?:(?:about|around|roughly|تقريبا|تقريبًا|حوالي)\s+)?\d)",
     re.IGNORECASE,
 )
 _PROTEIN_GRAM_NUMBER_RE = re.compile(
@@ -343,8 +362,8 @@ _NO_NUMBER_YET_RE = re.compile(
     re.IGNORECASE,
 )
 _GRAMS_ONLY_RE = re.compile(
-    r"^\s*(?:around|about|roughly|maybe|تقريبا|تقريبًا|حوالي|من)?\s*"
-    r"\d+(?:[.,]\d+)?(?:\s*(?:-|–|to|or|لـ?|ل|إلى|الى|أو|او)\s*\d+(?:[.,]\d+)?)?\s*"
+    r"^\s*(?:around|about|roughly|maybe|between|تقريبا|تقريبًا|حوالي|من|(?:ما\s*)?بين)?\s*"
+    r"\d+(?:[.,]\d+)?(?:\s*(?:-|–|—|\bto\b|\bor\b|\band\b|لـ?|ل|إلى|الى|أو|او|و)\s*\d+(?:[.,]\d+)?)?\s*"
     r"(?:g|gm|gms|gram|grams|جرام|جم|غرام)?"
     r"(?:\s*(?:a\s+day|per\s+day|daily|/\s*day|في\s+اليوم|ف\s+اليوم|يوميا|يوميًا))?\s*[.!]?\s*$",
     re.IGNORECASE,
@@ -397,6 +416,7 @@ def _parse_failure_protein(
         return "not_an_answer", None
     if _QUESTION_RE.search(normalized):
         return "not_an_answer", None
+    cleaned = _CEILING_BEFORE_NUMBER_RE.sub("", normalized)
     if answering_question:
         if _PER_KILO_RE.search(normalized):
             return "per_kilo", None
@@ -404,12 +424,12 @@ def _parse_failure_protein(
             return "per_meal", None
         if _FOOD_OR_WORKOUT_LOG_RE.search(normalized):
             return "not_an_answer", None
-        is_grams_answer = bool(_GRAMS_ONLY_RE.fullmatch(normalized))
+        is_grams_answer = bool(_GRAMS_ONLY_RE.fullmatch(cleaned.strip()))
         names_protein = bool(_PROTEIN_WORD_RE.search(normalized))
         doctor_said = bool(_DOCTOR_OR_PRONOUN_SAID_RE.search(normalized))
         if not (is_grams_answer or names_protein or doctor_said):
             return "not_an_answer", None
-        if _NEGATED_OR_JUDGED_RE.search(normalized):
+        if _NEGATED_OR_JUDGED_RE.search(cleaned):
             return "unclear_number", None
         return _extract_single_number(normalized, numbers)
 
@@ -422,7 +442,7 @@ def _parse_failure_protein(
         # without the word "protein" asks again instead of silently ignoring or saving.
         if (not already_saved and has_doctor and len(normalized) <= 80
                 and len(numbers) == 1 and not _FOOD_OR_WORKOUT_LOG_RE.search(normalized)
-                and not _NEGATED_OR_JUDGED_RE.search(normalized)):
+                and not _NEGATED_OR_JUDGED_RE.search(cleaned)):
             return "ask_again", None
         return "not_an_answer", None
     if already_saved:
@@ -437,7 +457,7 @@ def _parse_failure_protein(
         return "per_meal", None
     if _FOOD_OR_WORKOUT_LOG_RE.search(normalized):
         return "not_an_answer", None
-    if _NEGATED_OR_JUDGED_RE.search(normalized):
+    if _NEGATED_OR_JUDGED_RE.search(cleaned):
         return "unclear_number", None
     return _extract_single_number(normalized, numbers)
 
@@ -490,6 +510,24 @@ def _pending(ledger: Any) -> dict[str, Any] | None:
     return max(rows, key=lambda row: str(row.get("updated_at") or "")) if rows else None
 
 
+def _saved_failure_keys(ledger: Any) -> list[str]:
+    return [
+        row["condition"]
+        for row in ledger.list_health_conditions()
+        if row["condition"] in FAILURE_CONDITIONS
+    ]
+
+
+def _set_failure_limit_step(ledger: Any, keys: list[str], language: str) -> None:
+    for key in keys:
+        ledger.upsert_health_condition(key, step="failure_limit", offer_id=None, language=language)
+
+
+def _clear_failure_limit_step(ledger: Any, keys: list[str]) -> None:
+    for key in keys:
+        ledger.upsert_health_condition(key, step=None, offer_id=None)
+
+
 def _answer_pending(ledger: Any, row: dict[str, Any], query: str) -> dict[str, Any] | None:
     key, language = row["condition"], _lang(row.get("language"))
     if key in LIMIT_CONDITIONS and row.get("step") in ("limit", "limit_value"):
@@ -498,9 +536,10 @@ def _answer_pending(ledger: Any, row: dict[str, Any], query: str) -> dict[str, A
             ledger.upsert_health_condition(key, step=None, offer_id=None)
             return _offer(ledger, upgrade_key, language, step=None, text=_consent_question(upgrade_key, language))
     if row.get("step") == "failure_limit":
+        failure_keys = list(dict.fromkeys([key, *_saved_failure_keys(ledger)]))
         outcome, grams = _parse_failure_protein(query, answering_question=True)
         if outcome == "no_number_yet":
-            ledger.upsert_health_condition(key, step=None, offer_id=None)
+            _clear_failure_limit_step(ledger, failure_keys)
             return {"content": _failure_no_number_reply(language), "reply_actions": []}
         if outcome == "per_kilo":
             return {"content": _failure_per_kilo_reply(language), "reply_actions": []}
@@ -513,8 +552,8 @@ def _answer_pending(ledger: Any, row: dict[str, Any], query: str) -> dict[str, A
         if outcome == "out_of_range":
             return {"content": _failure_out_of_range_reply(language), "reply_actions": []}
         if outcome == "ok" and grams is not None:
-            return _save_failure_number(ledger, [key], grams, language)
-        ledger.upsert_health_condition(key, step=None, offer_id=None)
+            return _save_failure_number(ledger, failure_keys, grams, language)
+        _clear_failure_limit_step(ledger, failure_keys)
         return None
     if row.get("step") == "limit_value":
         match = _NUMBER_RE.search(str(query or "").translate(_ARABIC_DIGITS))
@@ -582,27 +621,31 @@ def _answer_later_failure_protein(ledger: Any, query: str, language: str) -> dic
     ]
     if not saved_failures:
         return None
+    failure_keys = [row["condition"] for row in saved_failures]
     already_saved = any(bool(row.get("doctor_protein_g")) for row in saved_failures)
     outcome, grams = _parse_failure_protein(query, answering_question=False, already_saved=already_saved)
     if outcome == "not_an_answer":
         return None
     if outcome == "ask_again":
-        for row in saved_failures:
-            if not row.get("doctor_protein_g"):
-                ledger.upsert_health_condition(row["condition"], step="failure_limit", offer_id=None, language=language)
+        _set_failure_limit_step(ledger, failure_keys, language)
         return {"content": _failure_limit_question(language), "reply_actions": []}
     if outcome == "per_kilo":
+        _set_failure_limit_step(ledger, failure_keys, language)
         return {"content": _failure_per_kilo_reply(language), "reply_actions": []}
     if outcome == "per_meal":
+        _set_failure_limit_step(ledger, failure_keys, language)
         return {"content": _failure_per_meal_reply(language), "reply_actions": []}
     if outcome == "unclear_number":
+        _set_failure_limit_step(ledger, failure_keys, language)
         return {"content": _failure_unclear_number_reply(language), "reply_actions": []}
     if outcome == "range":
+        _set_failure_limit_step(ledger, failure_keys, language)
         return {"content": _failure_range_reply(language), "reply_actions": []}
     if outcome == "out_of_range":
+        _set_failure_limit_step(ledger, failure_keys, language)
         return {"content": _failure_out_of_range_reply(language), "reply_actions": []}
     if outcome == "ok" and grams is not None:
-        return _save_failure_number(ledger, [row["condition"] for row in saved_failures], grams, language)
+        return _save_failure_number(ledger, failure_keys, grams, language)
     return None
 
 

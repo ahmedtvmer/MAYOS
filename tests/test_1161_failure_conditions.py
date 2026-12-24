@@ -4,6 +4,7 @@ and planned meals until the Player enters their doctor's daily protein number.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from datetime import UTC, date, datetime, timedelta
 
@@ -294,11 +295,16 @@ def test_blocked_state_across_readers_writers_and_unblock(fresh_store):
     ledger.insert_food_log_entry({
         "id": "entry-1",
         "entry_date": TODAY.isoformat(),
-        "kind": "custom",
+        "kind": "quick_add",
+        "food_id": None,
         "name": "Rice",
-        "grams": 100.0,
-        "quantity": 100.0,
-        "unit": "grams",
+        "arabic_name": None,
+        "grams": None,
+        "unit": None,
+        "quantity": None,
+        "portion_label": None,
+        "portion_grams": None,
+        "nutrients_per_100g": None,
         "nutrients": {"energy_kcal": 130.0, "protein_g": 2.7, "carbohydrate_g": 28.0, "fat_g": 0.3},
         "meal_label": "lunch",
         "logged_time": "13:00",
@@ -741,18 +747,22 @@ def test_doctor_number_without_protein_word_later_asks_again_instead_of_saving(f
     assert row["step"] == "failure_limit"
 
 
-def test_player_plan_above_doctor_number_after_failed_rebuild_stays_blocked_and_past_days_show(fresh_store):
+def test_player_plan_above_doctor_number_after_failed_rebuild_stays_blocked_and_past_days_show(
+    fresh_store, monkeypatch
+):
     ledger = fresh_store.ledger
     yesterday = TODAY - timedelta(days=1)
-    # Create an older plan dated yesterday, then a newer active plan dated today.
-    assert _setup_player_plan(ledger)["state"] == "ready"
-    old_plan = ledger.get_active_nutrition_plan()
     old_created = (datetime.combine(yesterday, datetime.min.time(), tzinfo=UTC) + timedelta(hours=10)).isoformat()
-    with ledger.ledger_transaction():
-        ledger.conn.execute(
-            "UPDATE nutrition_plan_versions SET created_at = ? WHERE id = ?",
-            (old_created, old_plan["id"]),
-        )
+    # Create an older plan dated yesterday by setting created_at on insert (plan versions are immutable).
+    original_save = ledger.save_nutrition_plan
+    monkeypatch.setattr(
+        ledger,
+        "save_nutrition_plan",
+        lambda plan: original_save(dataclasses.replace(plan, created_at=old_created)),
+    )
+    assert _setup_player_plan(ledger)["state"] == "ready"
+    monkeypatch.undo()
+    old_plan = ledger.get_active_nutrition_plan()
     # Save a newer active Player plan (e.g. activity change) still with high protein.
     nutrition.update_activity(ledger, "on_feet", TODAY)
     active_plan = ledger.get_active_nutrition_plan()
@@ -829,3 +839,135 @@ def test_hidden_coach_plan_keeps_authority_and_rebuilds_after_ended_assignment(f
     assert unblocked["state"] == "ready"
     assert unblocked["author"] == "Player"
     assert unblocked["targets"]["protein_g"] == 60
+
+
+# --- Round 2 correction tests (points 1-4, 7) --------------------------------
+
+
+@pytest.mark.parametrize("answering_question", [True, False])
+@pytest.mark.parametrize("message", [
+    "my doctor said between 50 and 60 g protein",
+    "doctor said between 50 and 60 g protein",
+    "الدكتور قال بين ٥٠ و ٦٠ جرام بروتين",
+    "الدكتور قال ما بين ٥٠ و٦٠ جرام بروتين",
+])
+def test_between_ranges_return_range_in_both_paths(answering_question, message):
+    assert hc._parse_failure_protein(message, answering_question=answering_question) == ("range", None)
+
+
+@pytest.mark.parametrize("message", [
+    "between 50 and 60",
+    "between 50 and 60 g",
+    "بين ٥٠ و ٦٠",
+    "ما بين ٥٠ و٦٠ جرام",
+])
+def test_bare_between_ranges_right_after_question_return_range(message):
+    assert hc._parse_failure_protein(message, answering_question=True) == ("range", None)
+
+
+@pytest.mark.parametrize("answering_question", [True, False])
+def test_protein_grams_with_other_unit_still_saves_60(answering_question):
+    assert hc._parse_failure_protein(
+        "my doctor said 60 g of protein and 2 liters of water",
+        answering_question=answering_question,
+    ) == ("ok", 60)
+
+
+@pytest.mark.parametrize(("direct_msg", "later_msg"), [
+    ("no more than 60 g protein", "my doctor said no more than 60 g protein"),
+    ("not more than 60", "my doctor said not more than 60 g protein"),
+    ("at most 60", "my doctor said at most 60 g protein"),
+    ("max 60", "my doctor said max 60 g protein"),
+    ("don't go over 60", "my doctor said don't go over 60 g protein"),
+    ("not over 60", "my doctor said not over 60 g protein"),
+    ("never more than 60", "my doctor said never more than 60 g protein"),
+    ("shouldn't exceed 60", "my doctor said shouldn't exceed 60 g protein"),
+    ("مش اكتر من ٦٠", "الدكتور قال مش اكتر من ٦٠ جرام بروتين"),
+    ("مش أكتر من ٦٠", "الدكتور قال مش أكتر من ٦٠ جرام بروتين"),
+    ("ما يزيدش عن ٦٠", "الدكتور قال ما يزيدش عن ٦٠ جرام بروتين"),
+    ("مزيدش عن ٦٠", "الدكتور قال مزيدش عن ٦٠ جرام بروتين"),
+    ("ميزيدش عن ٦٠", "الدكتور قال ميزيدش عن ٦٠ جرام بروتين"),
+    ("بالكتير ٦٠", "الدكتور قال بالكتير ٦٠ جرام بروتين"),
+    ("بحد أقصى ٦٠", "الدكتور قال بحد أقصى ٦٠ جرام بروتين"),
+])
+def test_ceiling_wordings_save_60_in_both_paths(direct_msg, later_msg):
+    assert hc._parse_failure_protein(direct_msg, answering_question=True) == ("ok", 60)
+    assert hc._parse_failure_protein(later_msg, answering_question=False) == ("ok", 60)
+
+
+@pytest.mark.parametrize("answering_question", [True, False])
+@pytest.mark.parametrize("message", [
+    "my doctor said 60 g protein is too much",
+    "my doctor said I don't need 150 g protein",
+    "my doctor said at least 60 g protein",
+    "my doctor said no more than 60 g protein is too low",
+    "my doctor said I eat less than 60 g protein",
+])
+def test_negated_or_judged_stay_unclear_in_both_paths(answering_question, message):
+    assert hc._parse_failure_protein(message, answering_question=answering_question) == ("unclear_number", None)
+
+
+def test_ceiling_still_respects_other_guards():
+    assert hc._parse_failure_protein("is no more than 60 g protein okay?", answering_question=False) == ("not_an_answer", None)
+    assert hc._parse_failure_protein("no more than 60 g protein", answering_question=False) == ("not_an_answer", None)
+    assert hc._parse_failure_protein("my doctor said no more than 0.8 g protein per kilo", answering_question=False) == ("per_kilo", None)
+    assert hc._parse_failure_protein("my doctor said no more than 30 g protein per meal", answering_question=False) == ("per_meal", None)
+    assert hc._parse_failure_protein("my doctor said no more than 5 g protein", answering_question=False) == ("out_of_range", None)
+    assert hc._parse_failure_protein("my breakfast has no more than 40 g protein", answering_question=True) == ("not_an_answer", None)
+
+
+def test_later_range_then_bare_number_saves_when_missing_and_when_already_saved(fresh_store):
+    ledger = fresh_store.ledger
+    ledger.upsert_health_condition("kidney_failure", status="saved", step=None, doctor_protein_g=None, language="en")
+
+    rng = hc.handle_turn(
+        None, ledger, "doctor said between 50 and 60 g protein",
+        language="en", player_account_id=None,
+    )
+    assert "one" in rng["content"].lower()
+    row = ledger.get_health_condition("kidney_failure")
+    assert row["doctor_protein_g"] is None and row["step"] == "failure_limit"
+
+    saved = hc.handle_turn(None, ledger, "60", language="en", player_account_id=None)
+    assert saved["nutrition_changed"] is True
+    assert ledger.get_health_condition("kidney_failure")["doctor_protein_g"] == 60
+    assert ledger.get_health_condition("kidney_failure")["step"] is None
+
+    # Same flow when 70 was already saved: 70 stays saved until "60" is accepted.
+    ledger.upsert_health_condition("kidney_failure", status="saved", step=None, doctor_protein_g=70, language="en")
+    rng2 = hc.handle_turn(
+        None, ledger, "doctor said between 50 and 60 g protein",
+        language="en", player_account_id=None,
+    )
+    assert "one" in rng2["content"].lower()
+    row2 = ledger.get_health_condition("kidney_failure")
+    assert row2["doctor_protein_g"] == 70 and row2["step"] == "failure_limit"
+
+    saved2 = hc.handle_turn(None, ledger, "60", language="en", player_account_id=None)
+    assert saved2["nutrition_changed"] is True
+    assert ledger.get_health_condition("kidney_failure")["doctor_protein_g"] == 60
+    assert ledger.get_health_condition("kidney_failure")["step"] is None
+
+
+def test_both_failure_conditions_answer_once_and_unblock(fresh_store):
+    ledger = fresh_store.ledger
+    ledger.upsert_health_condition("kidney_failure", status="saved", step="failure_limit", doctor_protein_g=None, language="en")
+    ledger.upsert_health_condition("liver_failure", status="saved", step="failure_limit", doctor_protein_g=None, language="en")
+    assert nutrition.needs_doctor_protein(ledger)
+
+    # First verify no_number_yet clears step on both rows.
+    no_yet = hc.handle_turn(None, ledger, "not yet", language="en", player_account_id=None)
+    assert no_yet is not None
+    assert ledger.get_health_condition("kidney_failure")["step"] is None
+    assert ledger.get_health_condition("liver_failure")["step"] is None
+
+    # Re-open step on one row, answer "60" once -> both rows get 60 and Player is unblocked.
+    ledger.upsert_health_condition("kidney_failure", step="failure_limit")
+    ledger.upsert_health_condition("liver_failure", step="failure_limit")
+    reply = hc.handle_turn(None, ledger, "60", language="en", player_account_id=None)
+    assert reply["nutrition_changed"] is True
+    assert ledger.get_health_condition("kidney_failure")["doctor_protein_g"] == 60
+    assert ledger.get_health_condition("liver_failure")["doctor_protein_g"] == 60
+    assert ledger.get_health_condition("kidney_failure")["step"] is None
+    assert ledger.get_health_condition("liver_failure")["step"] is None
+    assert not nutrition.needs_doctor_protein(ledger)
