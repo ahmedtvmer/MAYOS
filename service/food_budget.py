@@ -581,6 +581,7 @@ def _cheaper_swaps_for_variant(
     day_weights: dict[str, int] | None = None,
     sex: str | None = None,
     conditions: Iterable[str] = (),
+    setup: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Multi-pass greedy re-picks: same part, allowed, priced, cheaper, and within fit (#1150).
 
@@ -625,6 +626,7 @@ def _cheaper_swaps_for_variant(
             ]
 
     active_day_type = day_type or "day"
+    vegetarian = meal_rules.vegetarian_combos_allowed(setup)
     if rules is not None:
         working_variants: dict[str, dict[str, Any]] = (
             dict(all_variants) if all_variants is not None else {active_day_type: variant}
@@ -676,10 +678,15 @@ def _cheaper_swaps_for_variant(
                 if current_cost is None:
                     continue  # an unpriced food's saving can't be proven
 
+                bt_kind = meal_rules.before_training_kind_for(setup, day_type, slot) if setup else None
                 for candidate in candidates_by_part[(slot, role)]:
                     if candidate["id"] == current["id"]:
                         continue
-                    if rules is not None and not meal_rules.suggestion_fits(rules, meal, role, candidate):
+                    if rules is not None and not meal_rules.suggestion_fits(
+                        rules, meal, role, candidate,
+                        before_training_kind=bt_kind,
+                        vegetarian=vegetarian,
+                    ):
                         continue
                     candidate_id = str(candidate["id"])
                     cache_key = (role, candidate_id)
@@ -721,7 +728,12 @@ def _cheaper_swaps_for_variant(
             if rules is not None:
                 if slot in dirty_slots:
                     current_meal = next(m for m in current_day["meals"] if m["slot"] == slot)
-                    if not meal_rules.suggestion_fits(rules, current_meal, role, candidate):
+                    bt_kind = meal_rules.before_training_kind_for(setup, day_type, slot) if setup else None
+                    if not meal_rules.suggestion_fits(
+                        rules, current_meal, role, candidate,
+                        before_training_kind=bt_kind,
+                        vegetarian=vegetarian,
+                    ):
                         continue
             else:
                 organ_meals = {organ_slot for organ_slot, _organ_role in counted_organ_parts}
@@ -800,7 +812,8 @@ def budget_preview(ledger: Any, store: Any, weekly_budget: float | None = None) 
     if active is None or payload is None:  # cleared between the two reads
         return {"state": "no_plan"}
 
-    restrictions = ledger.get_meal_setup()["restrictions"]
+    setup = ledger.get_meal_setup()
+    restrictions = setup["restrictions"]
     staples = reviewed_staples(ledger)
     rules = meal_rules.rules_for(ledger, staples)
     day_weights = {"training_day": cost["training_days"], "rest_day": cost["rest_days"]}
@@ -834,6 +847,7 @@ def budget_preview(ledger: Any, store: Any, weekly_budget: float | None = None) 
             day_weights=day_weights,
             sex=sex,
             conditions=conditions,
+            setup=setup,
         )
         if not kept:
             continue

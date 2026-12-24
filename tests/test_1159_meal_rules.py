@@ -84,6 +84,9 @@ EXPECTED_COMBINATION_IDS = {
     "33_boiled_eggs_fruit",
     "34_cottage_cheese_fruit",
     "35_fruit_nuts",
+    "36_eggs_potato_salad",
+    "37_cottage_cheese_potato_salad",
+    "38_fruit_before_training",
 }
 
 FORBIDDEN_LEFT_OUT_IDS = {

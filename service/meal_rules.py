@@ -8,6 +8,7 @@ from typing import Any
 
 from core.food_swap import swap_meal
 from core.meal_combinations import suggestion_fits_meal
+from core.meal_setup import training_meal_window
 from core.meal_limits import (
     MAX_CANNED_TUNA_DAYS_PER_WEEK,
     MAX_OILY_FISH_PORTIONS_FEMALE,
@@ -26,7 +27,11 @@ from core.meal_limits import (
     is_red_meat,
     is_whole_egg,
 )
-from database.ledger.nutrition_meals import active_meal_rules, reviewed_staples
+from database.ledger.nutrition_meals import (
+    active_meal_rules,
+    before_training_meals_enabled,
+    reviewed_staples,
+)
 
 PER_DAY_LIMIT_KEYS = ("organ_meat_meals", "whole_eggs")
 ALL_LIMIT_KEYS = (
@@ -51,16 +56,56 @@ def rules_for(ledger: Any, staples: list[dict[str, Any]] | None = None) -> dict[
     return active_meal_rules(staples)
 
 
+def before_training_kind_for(
+    setup: Mapping[str, Any] | None,
+    day_type: str | None,
+    slot: str,
+    *,
+    enabled: bool | None = None,
+) -> str | None:
+    """Return the before-training kind for ``(setup, day_type, slot)``, or None (#1176)."""
+    if not setup or not day_type:
+        return None
+    if enabled is False:
+        return None
+    if enabled is None and not before_training_meals_enabled():
+        return None
+    window = training_meal_window(setup, day_type)
+    return window.before_kind if window.before_slot == slot else None
+
+
+def vegetarian_combos_allowed(
+    setup: Mapping[str, Any] | None,
+    *,
+    enabled: bool | None = None,
+) -> bool:
+    """Return whether vegetarian-only combinations may be suggested for ``setup`` (#1176)."""
+    if not setup:
+        return False
+    if enabled is False:
+        return False
+    if enabled is None and not before_training_meals_enabled():
+        return False
+    return bool((setup.get("restrictions") or {}).get("vegetarian"))
+
+
 def suggestion_fits(
     rules: dict[str, Any] | None,
     meal: dict[str, Any],
     role: str,
     candidate: dict[str, Any] | str,
+    *,
+    before_training_kind: str | None = None,
+    vegetarian: bool | None = None,
 ) -> bool:
     """True when ``candidate`` fits ``(meal, role)`` under ``rules`` (always True if None)."""
     if rules is None:
         return True
-    return suggestion_fits_meal(rules, meal, role, candidate)
+    return suggestion_fits_meal(
+        rules, meal, role, candidate,
+        before_training_kind=before_training_kind,
+        vegetarian=vegetarian,
+    )
 
 
 def player_limit_context(ledger: Any) -> tuple[dict[str, int], str | None, tuple[str, ...]]:

@@ -6,7 +6,12 @@ Score realistic portions, then choose meals together against daily targets.
 from dataclasses import dataclass, field
 from math import floor, isfinite
 
-from core.meal_combinations import food_groups, slot_allowed_for_combination
+from core.meal_combinations import (
+    before_training_max_cooking_fat_g,
+    food_allowed_before_training,
+    food_groups,
+    slot_allowed_for_combination,
+)
 from core.meal_limits import (
     MAX_ORGAN_MEAT_MEALS_PER_DAY,
     MAX_RED_MEAT_GRAMS_PER_WEEK,
@@ -24,12 +29,17 @@ from core.meal_limits import (
 from core.meal_parts import food_part
 from core.meal_portions import portion_limits, portion_step as portion_step
 from core.meal_search import TOLERANCES, _shortlist, choose_day, fit_error, meal_candidates
-from core.meal_setup import MEAL_LAYOUTS, SLOT_MINUTES, restriction_reasons
+from core.meal_setup import (
+    MEAL_LAYOUTS,
+    SLOT_MINUTES,
+    TRAINING_MINUTES,
+    restriction_reasons,
+    training_meal_window,
+)
 
 TARGET_KEYS = ("calories", "protein_g", "carbs_g", "fat_g")
 NUTRIENT_KEYS = ("energy_kcal", "protein_g", "carbohydrate_g", "fat_g")
 ROLES = ("protein", "carb", "vegetable_fat")
-TRAINING_MINUTES = {"morning": 9 * 60, "afternoon": 15 * 60, "evening": 18 * 60}
 _FAT_EXTRA_GROUPS = frozenset({"oil", "ghee", "nuts", "peanut_butter", "tahini", "halawa", "labneh"})
 _COOKING_FAT_GROUPS = frozenset({"oil", "ghee"})
 _REPEAT_COUNTED_GROUPS = frozenset({"banana", "dates", "fruit_other", "nuts", "peanut_butter"})
@@ -57,17 +67,26 @@ class MealGenerationInput:
     rules: dict | None = None
     limits: dict | None = None
     protein_ceiling_g: float | None = None
+    # Before-training meal rules (#1176). None/False reproduces pre-#1176 behaviour.
+    before_training_rules: bool | None = None
 
 
 def _carb_weights(request):
     slots = MEAL_LAYOUTS[request.setup["meal_count"]]
     weights = dict.fromkeys(slots, 1)
     if request.training_day:
-        minutes = TRAINING_MINUTES[request.setup["training_time"]]
-        before = [slot for slot in slots if SLOT_MINUTES[slot] <= minutes]
-        after = [slot for slot in slots if SLOT_MINUTES[slot] > minutes]
-        for slot in (before[-1:] + after[:1]):
-            weights[slot] = 1.5
+        if request.before_training_rules:
+            window = training_meal_window(request.setup, request.training_day)
+            if window.before_slot is not None and window.before_kind in ("main", "snack"):
+                weights[window.before_slot] = 1.5
+            if window.after_slot is not None:
+                weights[window.after_slot] = 1.5
+        else:
+            minutes = TRAINING_MINUTES[request.setup["training_time"]]
+            before = [slot for slot in slots if SLOT_MINUTES[slot] <= minutes]
+            after = [slot for slot in slots if SLOT_MINUTES[slot] > minutes]
+            for slot in (before[-1:] + after[:1]):
+                weights[slot] = 1.5
     return weights
 
 
@@ -76,6 +95,57 @@ def slot_targets(request, targets):
     weights = _carb_weights(request)
     macro_calories = (4 * targets["protein_g"] + 4 * targets["carbs_g"]
                       + 9 * targets["fat_g"])
+    if request.before_training_rules and request.training_day and len(slots) > 1:
+        window = training_meal_window(request.setup, request.training_day)
+        if window.before_kind == "light" and window.before_slot in slots:
+            n = len(slots)
+            light_cal = 0.7 * (targets["calories"] / n)
+            light_macro_cal = 0.7 * (macro_calories / n)
+            light_prot = min(
+                targets["protein_g"],
+                0.5 * (targets["protein_g"] / n),
+                light_macro_cal * 0.25 / 4,
+            )
+            light_fat = min(
+                targets["fat_g"],
+                0.35 * (targets["fat_g"] / n),
+                light_macro_cal * 0.15 / 9,
+            )
+            light_carbs = min(
+                targets["carbs_g"],
+                max(0.0, (light_macro_cal - 4 * light_prot - 9 * light_fat) / 4),
+            )
+            rem_light_cal = max(0.0, light_macro_cal - 4 * light_prot - 4 * light_carbs)
+            light_fat = min(targets["fat_g"], rem_light_cal / 9)
+
+            other_slots = [slot for slot in slots if slot != window.before_slot]
+            other_n = len(other_slots)
+            rem_cal = targets["calories"] - light_cal
+            rem_prot = targets["protein_g"] - light_prot
+            rem_carbs = targets["carbs_g"] - light_carbs
+            rem_fat = targets["fat_g"] - light_fat
+            rem_macro_cal = 4 * rem_prot + 4 * rem_carbs + 9 * rem_fat
+            other_weight_sum = sum(weights[slot] for slot in other_slots)
+
+            by_slot = {
+                window.before_slot: {
+                    "protein_g": light_prot,
+                    "carbs_g": light_carbs,
+                    "fat_g": light_fat,
+                    "calories": light_cal,
+                }
+            }
+            for slot in other_slots:
+                slot_prot = rem_prot / other_n
+                slot_carbs = rem_carbs * weights[slot] / other_weight_sum
+                slot_fat = (rem_macro_cal / other_n - 4 * slot_prot - 4 * slot_carbs) / 9
+                by_slot[slot] = {
+                    "protein_g": slot_prot,
+                    "carbs_g": slot_carbs,
+                    "fat_g": slot_fat,
+                    "calories": rem_cal / other_n,
+                }
+            return {slot: by_slot[slot] for slot in slots}
     return {slot: {
         "protein_g": targets["protein_g"] / len(slots),
         "carbs_g": targets["carbs_g"] * weights[slot] / sum(weights.values()),
@@ -266,7 +336,9 @@ def _limit_excludes_food(food, limits):
     return False
 
 
-def _adjusted_food(food, role, limits, protein_ceiling_g):
+def _adjusted_food(
+    food, role, limits, protein_ceiling_g, *, cooking_fat_cap_g=None, is_cooking_fat=False,
+):
     tagged = {**food, "role": role, "swapped": bool(food.get("swapped"))}
     lower, upper = portion_limits(tagged)
     changed = False
@@ -274,6 +346,13 @@ def _adjusted_food(food, role, limits, protein_ceiling_g):
         lower = 50
         changed = True
     if not tagged["swapped"]:
+        if is_cooking_fat and cooking_fat_cap_g is not None:
+            if cooking_fat_cap_g < upper:
+                upper = cooking_fat_cap_g
+                changed = True
+            if lower > upper:
+                lower = upper
+                changed = True
         if str(tagged["id"]) in BANANA_IDS and upper > MAX_BANANA_GRAMS_PER_MEAL:
             upper = MAX_BANANA_GRAMS_PER_MEAL
             changed = True
@@ -358,21 +437,47 @@ def _slot_combo_kind(slot):
 
 def _combo_slot_candidates(
     request, slot, share, limits, allowed_by_id, unlimit_by_id, occasional_ids,
+    *, before_kind=None,
 ):
     rules = request.rules
     groups_map = rules.get("groups") or {}
     restrictions = request.setup["restrictions"]
+    is_vegetarian = bool(restrictions.get("vegetarian"))
     anemia = "anemia" in (restrictions.get("health_conditions") or ())
     swaps = _slot_swaps(request, slot)
     ceiling = request.protein_ceiling_g
     targets = tuple(share[key] for key in TARGET_KEYS)
 
+    cooking_fat_ids = frozenset(
+        str(fid) for g in _COOKING_FAT_GROUPS for fid in groups_map.get(g, ())
+    )
+    cooking_fat_cap_g = (
+        before_training_max_cooking_fat_g(rules) if before_kind is not None else None
+    )
+    if before_kind is not None:
+        slot_allowed_by_id = {
+            fid: food
+            for fid, food in allowed_by_id.items()
+            if food_allowed_before_training(rules, fid, before_kind)
+        }
+        slot_unlimit_by_id = {
+            fid: food
+            for fid, food in unlimit_by_id.items()
+            if food_allowed_before_training(rules, fid, before_kind)
+        }
+    else:
+        slot_allowed_by_id = allowed_by_id
+        slot_unlimit_by_id = unlimit_by_id
+
     # Pick one cooking fat deterministically per slot so cooked main meals are
-    # searched once with an optional 0..15 g cooking-fat part instead of twice.
-    cooking_fat_raw = _group_foods(("oil", "ghee"), groups_map, allowed_by_id, False)
+    # searched once with an optional 0..15 g (or 0..5 g before training) cooking-fat part.
+    cooking_fat_raw = _group_foods(("oil", "ghee"), groups_map, slot_allowed_by_id, False)
     slot_cooking_fat = None
     for fat in cooking_fat_raw:
-        adj = _adjusted_food(fat, "", limits, ceiling)
+        adj = _adjusted_food(
+            fat, "", limits, ceiling,
+            cooking_fat_cap_g=cooking_fat_cap_g, is_cooking_fat=True,
+        )
         if adj is not None:
             slot_cooking_fat = {**adj, "_optional_zero": True}
             break
@@ -381,6 +486,8 @@ def _combo_slot_candidates(
         (combo_index, combo)
         for combo_index, combo in enumerate(rules.get("combinations") or ())
         if slot_allowed_for_combination(slot, combo.get("slots") or ())
+        and ((bool(request.before_training_rules) and is_vegetarian) or not combo.get("vegetarian_only"))
+        and (before_kind == "snack" or not combo.get("before_training_only"))
         and all(
             role in {
                 p.get("role")
@@ -407,14 +514,26 @@ def _combo_slot_candidates(
 
     pooled = []
     had_unrestricted_combo = False
+    had_non_bt_combo = False
     for combo_index, combo in slot_combos:
         parts = combo.get("parts") or ()
         extras = combo.get("extra") or ()
 
+        if before_kind is not None and not had_non_bt_combo:
+            if all(
+                (part.get("role") in swaps) or any(
+                    str(fid) in allowed_by_id
+                    for g in part.get("groups") or ()
+                    for fid in groups_map.get(g, ())
+                )
+                for part in parts
+            ):
+                had_non_bt_combo = True
+
         # Check if this combo had foods before weekly limits (for unavailable reason).
         if all(
             (part.get("role") in swaps) or any(
-                str(fid) in unlimit_by_id
+                str(fid) in slot_unlimit_by_id
                 for g in part.get("groups") or ()
                 for fid in groups_map.get(g, ())
             )
@@ -431,10 +550,14 @@ def _combo_slot_candidates(
                 adj = _adjusted_food(swaps[role], role, limits, ceiling)
                 part_foods = [adj] if adj is not None else []
             else:
-                raw = _group_foods(part.get("groups") or (), groups_map, allowed_by_id, anemia)
+                raw = _group_foods(part.get("groups") or (), groups_map, slot_allowed_by_id, anemia)
                 part_foods = [
                     adj for food in raw
-                    if (adj := _adjusted_food(food, role, limits, ceiling)) is not None
+                    if (adj := _adjusted_food(
+                        food, role, limits, ceiling,
+                        cooking_fat_cap_g=cooking_fat_cap_g,
+                        is_cooking_fat=str(food["id"]) in cooking_fat_ids,
+                    )) is not None
                 ]
             if not part_foods:
                 valid = False
@@ -465,10 +588,14 @@ def _combo_slot_candidates(
                     for choices, nutrients in variants
                 ]
             else:
-                raw = _group_foods(extra.get("groups") or (), groups_map, allowed_by_id, anemia)
+                raw = _group_foods(extra.get("groups") or (), groups_map, slot_allowed_by_id, anemia)
                 extra_foods = [
                     adj for food in raw
-                    if (adj := _adjusted_food(food, role, limits, ceiling)) is not None
+                    if (adj := _adjusted_food(
+                        food, role, limits, ceiling,
+                        cooking_fat_cap_g=cooking_fat_cap_g,
+                        is_cooking_fat=str(food["id"]) in cooking_fat_ids,
+                    )) is not None
                 ]
                 if extra_foods:
                     extra_n = _part_nutrient_index(extra)
@@ -491,7 +618,11 @@ def _combo_slot_candidates(
             pooled.extend(cands)
 
     if not pooled:
-        return [], ("limits" if had_unrestricted_combo else "staples")
+        if had_unrestricted_combo:
+            return [], "limits"
+        if before_kind is not None and had_non_bt_combo:
+            return [], "before_training"
+        return [], "staples"
 
     def _meal_is_everyday(candidate):
         return not any(
@@ -550,8 +681,13 @@ def _same_lunch_dinner_protein(state, slots):
     return lunch_prot is not None and lunch_prot == dinner_prot
 
 
-def _day_tie_penalty(state, slots, occasional_ids, repeat_ids):
+def _day_tie_penalty(state, slots, occasional_ids, repeat_ids, *, bt_snack_slot=None):
     same_ld = 1 if _same_lunch_dinner_protein(state, slots) else 0
+    fruit_only_bt_snack = 0
+    if bt_snack_slot is not None and bt_snack_slot in slots:
+        bt_meal = state.choices[slots.index(bt_snack_slot)]
+        if not any(food.get("role") == "protein" for food, _grams in bt_meal.choices):
+            fruit_only_bt_snack = 1
     occasional_count = sum(
         1
         for meal in state.choices
@@ -568,12 +704,17 @@ def _day_tie_penalty(state, slots, occasional_ids, repeat_ids):
         for fid in seen_in_meal:
             appearances[fid] = appearances.get(fid, 0) + 1
     repeated_count = sum(count - 1 for count in appearances.values() if count > 1)
-    return (same_ld, occasional_count, repeated_count)
+    return (same_ld, fruit_only_bt_snack, occasional_count, repeated_count)
 
 
-def _second_pass_shares(shares, targets, selected, protein_ceiling_g):
+def _second_pass_shares(shares, targets, selected, protein_ceiling_g, *, fixed_slots=()):
     slots = list(shares.keys())
-    adjustable = [slot for slot in slots if slot in ("breakfast", "lunch", "dinner")]
+    adjustable = [
+        slot for slot in slots
+        if slot in ("breakfast", "lunch", "dinner") and slot not in fixed_slots
+    ]
+    if not adjustable:
+        adjustable = [slot for slot in slots if slot in ("breakfast", "lunch", "dinner")]
     if not adjustable:
         return None
     missing = {
@@ -620,18 +761,30 @@ def _generate_meals_with_rules(request, targets, shares):
         fid: food for fid, food in unlimit_by_id.items() if not _limit_excludes_food(food, limits)
     }
 
+    window = (
+        training_meal_window(request.setup, request.training_day)
+        if request.before_training_rules
+        else None
+    )
     slot_cache = {}
 
     def _build_slot(slot, share):
         swaps = request.swaps.get(slot) or {}
+        slot_bt_kind = (
+            window.before_kind
+            if window is not None and slot == window.before_slot
+            else None
+        )
         cache_key = (
             _slot_combo_kind(slot),
+            slot_bt_kind,
             tuple(round(share[key], 6) for key in TARGET_KEYS),
             tuple(sorted((role, str(fid)) for role, fid in swaps.items() if role in ROLES and fid)),
         )
         if cache_key not in slot_cache:
             slot_cache[cache_key] = _combo_slot_candidates(
                 request, slot, share, limits, allowed_by_id, unlimit_by_id, occasional_ids,
+                before_kind=slot_bt_kind,
             )
         return slot_cache[cache_key]
 
@@ -645,8 +798,16 @@ def _generate_meals_with_rules(request, targets, shares):
             for food, _grams in meal.choices
         )
 
+    bt_snack_slot = (
+        window.before_slot
+        if window is not None and window.before_kind == "snack"
+        else None
+    )
+
     def _tie_penalty(state):
-        return _day_tie_penalty(state, slots, occasional_ids, repeat_ids)
+        return _day_tie_penalty(
+            state, slots, occasional_ids, repeat_ids, bt_snack_slot=bt_snack_slot,
+        )
 
     def _run_pass(search_shares):
         slot_candidates = []
@@ -671,7 +832,14 @@ def _generate_meals_with_rules(request, targets, shares):
 
     gap1, _ = fit_error(selected.totals, day_targets_tuple)
     if gap1 > 0.0:
-        adjusted_shares = _second_pass_shares(shares, targets, selected, request.protein_ceiling_g)
+        fixed_slots = (
+            (window.before_slot,)
+            if window is not None and window.before_kind == "light" and window.before_slot
+            else ()
+        )
+        adjusted_shares = _second_pass_shares(
+            shares, targets, selected, request.protein_ceiling_g, fixed_slots=fixed_slots,
+        )
         if adjusted_shares is not None:
             second, _ = _run_pass(adjusted_shares)
             if second is not None:
