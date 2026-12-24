@@ -27,7 +27,6 @@ from core.muscle_volume import (
 from service.injuries import render_public_injury_record
 from service.nutrition import (
     assistant_projection,
-    screening_blocks_targets,
     targets_blocked,
     targets_for_day as nutrition_targets_for_day,
 )

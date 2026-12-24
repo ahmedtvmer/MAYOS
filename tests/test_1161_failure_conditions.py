@@ -5,7 +5,6 @@ and planned meals until the Player enters their doctor's daily protein number.
 from __future__ import annotations
 
 import dataclasses
-import json
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
