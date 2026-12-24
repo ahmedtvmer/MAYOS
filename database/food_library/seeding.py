@@ -7,6 +7,7 @@ from pathlib import Path
 
 from database.food_library.builder import (
     ALLERGEN_PATH, CURATION_PATH, FOOD_PATH, NUTRIENTS, PORTION_PATH, PRICE_PATH, RECIPE_PATH,
+    VEGAN_PATH,
     build_food_library, build_food_prices,
 )
 from utils.logger import MayosLogger
@@ -22,6 +23,7 @@ class FoodLibraryPaths:
     recipes: Path = RECIPE_PATH
     allergens: Path = ALLERGEN_PATH
     prices: Path = PRICE_PATH
+    vegan: Path = VEGAN_PATH
 
 
 FOOD_LIBRARY_META_DDL = """CREATE TABLE IF NOT EXISTS food_library_meta (
@@ -59,7 +61,7 @@ def food_library_input_hash(paths: FoodLibraryPaths) -> str | None:
     """
     digest = hashlib.sha256()
     for path in (
-        paths.foods, paths.portions, paths.curation, paths.recipes, paths.allergens, paths.prices,
+        paths.foods, paths.portions, paths.curation, paths.recipes, paths.allergens, paths.prices, paths.vegan,
     ):
         try:
             digest.update(Path(path).read_bytes())
@@ -96,7 +98,7 @@ def refresh_catalog_food_library(connection) -> bool:
     if input_hash is None:
         missing = next(
             (str(path) for path in (
-                paths.foods, paths.portions, paths.curation, paths.recipes, paths.allergens, paths.prices,
+                paths.foods, paths.portions, paths.curation, paths.recipes, paths.allergens, paths.prices, paths.vegan,
             )
              if not Path(path).is_file()),
             str(paths.foods),
@@ -159,6 +161,7 @@ def ensure_food_search_schema(connection):
     for name, definition in (
         ("category", "TEXT NOT NULL DEFAULT ''"),
         ("vegetarian", "INTEGER NOT NULL DEFAULT 1"),
+        ("vegan", "INTEGER"),
         ("allergens_json", "TEXT NOT NULL DEFAULT '[]'"),
         ("allergens_reviewed", "INTEGER NOT NULL DEFAULT 0"),
         ("staple_order", "INTEGER NOT NULL DEFAULT 0"),
@@ -195,10 +198,10 @@ def _upsert_food_rows(connection, rows):
     connection.executemany("""INSERT INTO foods
         (id,name,source_name,arabic_name,nutrients_json,portions_json,aliases_en_json,
          aliases_ar_json,staple_roles_json,hidden,reviewed,portion_label,portion_grams,ingredients_json,
-         category,vegetarian,allergens_json,allergens_reviewed,staple_order,min_grams,max_grams)
+         category,vegetarian,vegan,allergens_json,allergens_reviewed,staple_order,min_grams,max_grams)
         VALUES (:id,:name,:source_name,:arabic_name,:nutrients_json,:portions_json,:aliases_en_json,
          :aliases_ar_json,:staple_roles_json,:hidden,:reviewed,:portion_label,:portion_grams,:ingredients_json,
-         :category,:vegetarian,:allergens_json,:allergens_reviewed,:staple_order,:min_grams,:max_grams)
+         :category,:vegetarian,:vegan,:allergens_json,:allergens_reviewed,:staple_order,:min_grams,:max_grams)
         ON CONFLICT(id) DO UPDATE SET name=excluded.name, source_name=excluded.source_name,
          arabic_name=excluded.arabic_name,nutrients_json=excluded.nutrients_json,
          portions_json=excluded.portions_json,aliases_en_json=excluded.aliases_en_json,
@@ -206,6 +209,7 @@ def _upsert_food_rows(connection, rows):
          hidden=excluded.hidden,reviewed=excluded.reviewed,portion_label=excluded.portion_label,
          portion_grams=excluded.portion_grams,ingredients_json=excluded.ingredients_json,
          category=excluded.category,vegetarian=excluded.vegetarian,
+         vegan=excluded.vegan,
          allergens_json=excluded.allergens_json,allergens_reviewed=excluded.allergens_reviewed,
          staple_order=excluded.staple_order,
          min_grams=excluded.min_grams,max_grams=excluded.max_grams""",
@@ -213,7 +217,7 @@ def _upsert_food_rows(connection, rows):
 
 
 def seed_food_library(connection, paths=FoodLibraryPaths()):
-    rows = build_food_library(paths.foods, paths.portions, paths.curation, paths.recipes, paths.allergens)
+    rows = build_food_library(paths.foods, paths.portions, paths.curation, paths.recipes, paths.allergens, paths.vegan)
     _create_food_table(connection)
     _upsert_food_rows(connection, rows)
     _seed_food_prices(connection, paths.prices)

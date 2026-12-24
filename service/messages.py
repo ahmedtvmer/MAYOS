@@ -223,6 +223,7 @@ ERROR_MESSAGE_PARAM_ALLOWLISTS = {
     "food_swap.main_meal_needs_animal_protein.v1": frozenset(),
     "food_swap.last_animal_meal.v1": frozenset(),
     "food_swap.breakfast_no_meat.v1": frozenset(),
+    "food_swap.not_for_breakfast.v1": frozenset(),
     "food_swap.doctor_protein_limit.v1": frozenset(),
     "food_swap.plan_changed.v1": frozenset(),
     "food_swap.day_type_changed.v1": frozenset(),

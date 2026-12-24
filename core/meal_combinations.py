@@ -84,6 +84,10 @@ def validate_meal_combinations(
                 if row.get("hidden", "").strip().lower() == "true":
                     raise ValueError(f"Group {group_name!r} references hidden food id {fid!r}.")
 
+    never_breakfast = data.get("never_breakfast", [])
+    if not isinstance(never_breakfast, list) or not set(map(str, never_breakfast)) <= set(groups):
+        raise ValueError("meal_combinations.json 'never_breakfast' must list known groups.")
+
     for food_id in never_alone:
         fid = str(food_id)
         if fid in grouped_ids:
@@ -166,6 +170,8 @@ def validate_meal_combinations(
                     f"Combination {combo_id!r} violates never_together pair ({left!r}, {right!r})."
                 )
         if "breakfast" in slots:
+            if combo_groups & set(map(str, never_breakfast)):
+                raise ValueError(f"Breakfast combination {combo_id!r} uses a never_breakfast group.")
             forbidden_breakfast = sorted(combo_groups & MEAT_POULTRY_FISH_GROUPS)
             if forbidden_breakfast:
                 raise ValueError(
@@ -698,6 +704,14 @@ def meal_matches_combination(
             if _foods_match_combo(combo, foods, food_to_groups, strict=strict):
                 return True
     return False
+
+
+def never_at_breakfast(food: dict[str, Any] | str, slot: str | None) -> bool:
+    """True when ``food`` is never a breakfast food, even as the Player's own swap (#1177)."""
+    if slot != "breakfast":
+        return False
+    rules = load_meal_combinations()
+    return bool(food_groups(rules, food) & set(rules.get("never_breakfast") or ()))
 
 
 def suggestion_fits_meal(

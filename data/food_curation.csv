@@ -245,7 +245,7 @@ id,display_name,arabic_name,aliases_en,aliases_ar,hidden,staple_roles,portion_la
 2709226,Cantaloupe,كانتالوب,cantaloupe|melon,كانتالوب|شمام,,snack_carb,,,true,150,300
 2709265,Plum,برقوق,plum,برقوق,,snack_carb,,,true,,
 2709791,Arugula,جرجير,rocket|arugula,جرجير,,vegetable_fat,,,true,30,100
-mayos:koshari,Koshari,كشري,kushari|koshary,كشري|كشرى,,,plate,350,true,,
+mayos:koshari,Koshari,كشري,kushari|koshary,كشري|كشرى,,main_protein,plate,350,true,250,600
 mayos:ful_medames,Ful medames with oil,فول مدمس بالزيت,foul|fool|foul medames,فول|فول مدمس|فول بالزيت,,,plate,200,true,,
 mayos:taameya,Ta'meya,طعمية,falafel|tameya,طعمية|فلافل,,,piece,30,true,,
 mayos:chicken_shawerma,Chicken shawerma sandwich,ساندويتش شاورما فراخ,shawarma|chicken shawarma,شاورما|شاورما فراخ|شاورمة,,,sandwich,200,true,,
@@ -274,3 +274,5 @@ mayos:labneh,Labneh,لبنة,labne|labna|strained yogurt,لبنة|لبنه,,brea
 mayos:belila_sada,Belila sada,بليلة سادة,belila|balila|beleela|belila sada|plain belila,بليلة|بليله|بليلة سادة|بليله ساده,,,bowl,200,true,,
 mayos:belila_full_fat_milk,Belila with full-fat milk,بليلة بلبن كامل الدسم,belila with milk|balila with milk|belila bel laban,بليلة باللبن|بليلة بلبن|بليله باللبن|بليلة بلبن كامل الدسم,,,bowl,300,true,,
 mayos:belila_skim_milk,Belila with skim milk,بليلة بلبن خالي الدسم,belila with skim milk|belila with zero fat milk|belila light,بليلة بلبن خالي الدسم|بليلة بلبن سكيم|بليلة بلبن لايت|بليلة باللبن الخالي الدسم,,,bowl,300,true,,
+mayos:cooked_soya,Cooked soya mince,مفروم صويا مطبوخ,soya|soy mince|soya mince|soya chunks|textured soy protein,صويا|فول صويا|لحمة صويا|مفروم صويا,,main_protein,,,true,100,200
+172448,Firm tofu,توفو,tofu|bean curd,توفو|تو فو,,breakfast_protein|main_protein,,,true,75,200

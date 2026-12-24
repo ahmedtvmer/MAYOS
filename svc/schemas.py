@@ -1390,6 +1390,8 @@ class FoodRestrictionsIn(BaseModel):
                             "fish", "shellfish", "sesame", "soy"]] = Field(default_factory=list, max_length=9)
     dislikes: list[str] = Field(default_factory=list, max_length=200)
     vegetarian: bool = False
+    #: Missing from older apps, which keep the saved choice (#1177).
+    vegan: bool | None = None
 
     @model_validator(mode="after")
     def normalize_restrictions(self):

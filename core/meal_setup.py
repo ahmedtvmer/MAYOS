@@ -119,6 +119,9 @@ def restriction_reasons(food, restrictions):
         not food.get("vegetarian", True) or not vegetarian_category(food.get("category"))
     ):
         reasons.append("vegetarian")
+    # Vegan needs a reviewed answer: a food nobody checked is never offered (#1177).
+    elif restrictions.get("vegan") and food.get("vegan") is not True:
+        reasons.append("vegan" if food.get("vegan") is False else "vegan_unreviewed")
     if food["id"] in restrictions["dislikes"]:
         reasons.append("disliked")
     # Saved health conditions (#1061): food-choice filters only.

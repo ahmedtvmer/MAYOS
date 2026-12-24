@@ -551,6 +551,11 @@ void main() {
         'لازم وجبة واحدة على الأقل في اليوم يكون فيها بروتين حيواني، ودي الوجبة الوحيدة. اختار بروتين حيواني تاني يناسبها.',
       ),
       (
+        'food_swap.not_for_breakfast.v1',
+        'This food is not for breakfast. Choose another food.',
+        'الأكلة دي مش للفطار. اختار أكلة تانية.',
+      ),
+      (
         'food_swap.breakfast_no_meat.v1',
         'Breakfast cannot include meat, chicken, or fish. Choose another food.',
         'الفطار مينفعش يكون فيه لحمة أو فراخ أو سمك. اختار أكلة تانية.',

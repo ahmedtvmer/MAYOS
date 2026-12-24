@@ -65,16 +65,21 @@
     ],
     "peanut_butter": ["2262072"],
     "halawa": ["mayos:halawa"],
-    "labneh": ["mayos:labneh"]
+    "labneh": ["mayos:labneh"],
+    "chickpeas": ["2707418", "2644288"],
+    "tofu": ["172448"],
+    "soya": ["mayos:cooked_soya"],
+    "koshary": ["mayos:koshari"]
   },
   "occasional": ["poultry_other", "shellfish"],
   "before_training": {
-    "excluded_groups": ["foul", "falafel", "lentils", "white_beans", "onion"],
+    "excluded_groups": ["foul", "falafel", "lentils", "white_beans", "onion", "chickpeas", "soya", "koshary"],
     "excluded_foods": ["2707156", "2706322"],
     "snack_allowed_groups": ["banana", "dates", "fruit_other", "yogurt", "milk"],
     "snack_excluded_groups": ["nuts", "peanut_butter", "boiled_eggs", "eggs_cooked", "egg_whites"],
     "max_cooking_fat_g": 5
   },
+  "never_breakfast": ["koshary"],
   "never_alone": ["789951", "169715", "2003589", "174928", "169697"],
   "never_together": [
     ["oats", "gizzards"],
@@ -691,6 +696,106 @@
       ],
       "extra": [
         {"groups": ["oil", "ghee"], "role": ""}
+      ]
+    },
+    {
+      "id": "55_tofu_bread_veg",
+      "slots": ["breakfast", "dinner"],
+      "vegetarian_only": true,
+      "before_animal_rule": true,
+      "parts": [
+        {"groups": ["tofu"], "role": "protein"},
+        {"groups": ["bread"], "role": "carb"},
+        {"groups": ["tomato", "cucumber", "arugula", "bell_pepper"], "role": "vegetable_fat"}
+      ],
+      "extra": [
+        {"groups": ["oil"], "role": ""}
+      ]
+    },
+    {
+      "id": "56_chickpeas_bread_tahini",
+      "slots": ["breakfast", "dinner"],
+      "vegetarian_only": true,
+      "before_animal_rule": true,
+      "parts": [
+        {"groups": ["chickpeas"], "role": "protein"},
+        {"groups": ["bread"], "role": "carb"},
+        {"groups": ["tahini"], "role": "vegetable_fat"}
+      ]
+    },
+    {
+      "id": "57_soya_carb_veg",
+      "slots": ["main"],
+      "vegetarian_only": true,
+      "before_animal_rule": true,
+      "parts": [
+        {"groups": ["soya"], "role": "protein"},
+        {"groups": ["rice", "pasta", "potato", "bread"], "role": "carb"},
+        {"groups": ["tomato", "cucumber", "arugula", "bell_pepper", "salad_other", "okra", "peas", "peppers_onions", "cooked_veg_other"], "role": "vegetable_fat"}
+      ],
+      "extra": [
+        {"groups": ["oil"], "role": ""}
+      ]
+    },
+    {
+      "id": "58_tofu_carb_veg",
+      "slots": ["main"],
+      "vegetarian_only": true,
+      "before_animal_rule": true,
+      "parts": [
+        {"groups": ["tofu"], "role": "protein"},
+        {"groups": ["rice", "pasta", "potato"], "role": "carb"},
+        {"groups": ["tomato", "cucumber", "arugula", "bell_pepper", "salad_other", "okra", "peas", "peppers_onions", "cooked_veg_other"], "role": "vegetable_fat"}
+      ],
+      "extra": [
+        {"groups": ["oil"], "role": ""}
+      ]
+    },
+    {
+      "id": "59_chickpeas_carb_salad",
+      "slots": ["main"],
+      "vegetarian_only": true,
+      "before_animal_rule": true,
+      "parts": [
+        {"groups": ["chickpeas"], "role": "protein"},
+        {"groups": ["rice", "bulgur_couscous", "bread"], "role": "carb"},
+        {"groups": ["onion", "tomato", "cucumber", "arugula", "bell_pepper", "salad_other"], "role": "vegetable_fat"}
+      ],
+      "extra": [
+        {"groups": ["oil"], "role": ""}
+      ]
+    },
+    {
+      "id": "60_koshary_salad",
+      "slots": ["lunch"],
+      "vegetarian_only": true,
+      "before_animal_rule": true,
+      "parts": [
+        {"groups": ["koshary"], "role": "protein"},
+        {"groups": ["tomato", "cucumber", "arugula", "bell_pepper", "salad_other"], "role": "vegetable_fat"}
+      ]
+    },
+    {
+      "id": "61_chickpeas_vegetables",
+      "slots": ["snack"],
+      "vegetarian_only": true,
+      "parts": [
+        {"groups": ["chickpeas"], "role": "protein"},
+        {"groups": ["tomato", "cucumber"], "role": "vegetable_fat"}
+      ]
+    },
+    {
+      "id": "62_foul_tofu_potato_veg",
+      "slots": ["breakfast", "dinner"],
+      "vegetarian_only": true,
+      "before_animal_rule": true,
+      "parts": [
+        {"groups": ["foul", "tofu"], "role": "protein"},
+        {"groups": ["potato"], "role": "carb"},
+        {"groups": ["tomato", "cucumber", "arugula", "bell_pepper"], "role": "vegetable_fat"}
+      ],
+      "extra": [
+        {"groups": ["oil"], "role": ""}
       ]
     }
   ]

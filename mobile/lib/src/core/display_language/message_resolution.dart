@@ -323,6 +323,7 @@ const Map<String, Set<String>> _paramKeys = <String, Set<String>>{
   'food_swap.meals_unavailable.v1': <String>{},
   'food_swap.last_animal_meal.v1': <String>{},
   'food_swap.breakfast_no_meat.v1': <String>{},
+  'food_swap.not_for_breakfast.v1': <String>{},
   'nutrition_budget.pro_required.v1': <String>{},
   'nutrition_budget.coach_plan.v1': <String>{},
   'nutrition_budget.no_plan.v1': <String>{},

@@ -297,7 +297,30 @@ def animal_rule_swap_message_code(slot: str, animal_mode: str) -> str:
     return "food_swap.main_meal_needs_animal_protein.v1"
 
 
-class AnimalRuleSwapError(ValueError):
+class MealRuleSwapError(ValueError):
+    """A swap refused by a meal rule, with its reason in both languages."""
+
+    message_code: str
+
+    def message(self, language: str = "en") -> str:
+        raise NotImplementedError
+
+
+class NotForBreakfastError(MealRuleSwapError):
+    """Refused swap that would put a lunch dish such as koshary at breakfast (#1177)."""
+
+    message_code = "food_swap.not_for_breakfast.v1"
+
+    def __init__(self) -> None:
+        super().__init__(self.message("en"))
+
+    def message(self, language: str = "en") -> str:
+        if str(language or "").strip().lower().startswith("ar"):
+            return "الأكلة دي مش للفطار. اختار أكلة تانية."
+        return "This food is not for breakfast. Choose another food."
+
+
+class AnimalRuleSwapError(MealRuleSwapError):
     """Refused swap that would remove required animal protein or breakfast eggs (#1191)."""
 
     def __init__(self, slot: str, animal_mode: str, *, one_meal: bool = False) -> None:

@@ -248,3 +248,5 @@ mayos:labneh,milk,true
 mayos:belila_sada,wheat_gluten,true
 mayos:belila_full_fat_milk,wheat_gluten;milk,true
 mayos:belila_skim_milk,wheat_gluten;milk,true
+mayos:cooked_soya,soy,true
+172448,soy,true

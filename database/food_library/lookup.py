@@ -37,6 +37,8 @@ def _food(row):
         food[field] = json.loads(food.pop(f"{field}_json") or "[]")
     food["reviewed"] = bool(food["reviewed"])
     food["vegetarian"] = bool(food["vegetarian"])
+    # None: nobody checked this food for animal products (#1177).
+    food["vegan"] = None if food.get("vegan") is None else bool(food["vegan"])
     food["allergens_reviewed"] = bool(food["allergens_reviewed"])
     if not food["allergens_reviewed"]:
         food["allergens"] = []

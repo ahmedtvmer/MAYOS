@@ -12,6 +12,7 @@ from typing import Any
 
 import numpy as np
 
+from core.meal_combinations import never_at_breakfast
 from core.meal_generator import (
     BANANA_IDS,
     MAX_BANANA_GRAMS_PER_MEAL,
@@ -63,14 +64,15 @@ def _role_family(tag):
     return next((tag[len(prefix):] for prefix in _ROLE_PREFIXES if tag.startswith(prefix)), tag)
 
 
-def swap_role_fits(food, role):
+def swap_role_fits(food, role, slot=None):
     """A swap replaces a meal part with the same part (#966).
 
     Staple foods carry their part in their Staple roles. Other foods count for
     the part supplying most of their calories; low-energy vegetables count for
-    vegetable/fat. Foods with an empty role cannot be swapped (#1159).
+    vegetable/fat. Foods with an empty role cannot be swapped (#1159). Koshary
+    never fits breakfast, so callers pass the meal's ``slot`` (#1177).
     """
-    if role not in _SWAPPABLE_ROLES:
+    if role not in _SWAPPABLE_ROLES or never_at_breakfast(food, slot):
         return False
     if food.get("staple_roles"):
         return role in {_role_family(tag) for tag in food["staple_roles"]}

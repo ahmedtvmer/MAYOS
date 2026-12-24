@@ -176,6 +176,10 @@ _GROUP_NUTRIENTS = {
     "nuts": {"energy_kcal": 579, "protein_g": 21.2, "carbohydrate_g": 21.6, "fat_g": 49.9},
     "peanut_butter": {"energy_kcal": 588, "protein_g": 25.1, "carbohydrate_g": 20.0, "fat_g": 50.4},
     "halawa": {"energy_kcal": 516, "protein_g": 12.0, "carbohydrate_g": 54.0, "fat_g": 28.0},
+    "chickpeas": {"energy_kcal": 164, "protein_g": 8.9, "carbohydrate_g": 27.4, "fat_g": 2.6},
+    "tofu": {"energy_kcal": 78, "protein_g": 9.0, "carbohydrate_g": 2.9, "fat_g": 4.2},
+    "soya": {"energy_kcal": 122, "protein_g": 17.0, "carbohydrate_g": 11.0, "fat_g": 1.1},
+    "koshary": {"energy_kcal": 158, "protein_g": 5.6, "carbohydrate_g": 28.4, "fat_g": 2.4},
     "labneh": {"energy_kcal": 150, "protein_g": 7.0, "carbohydrate_g": 4.0, "fat_g": 12.0},
 }
 
