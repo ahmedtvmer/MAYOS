@@ -40,6 +40,22 @@ DOCTOR_PROTEIN_LIMIT_MESSAGE = (
 )
 
 
+class FoodSwapError(ValueError):
+    """Refused swap carrying a stable structured message code (#1191)."""
+
+    def __init__(self, message: str, message_code: str) -> None:
+        self.message_code = message_code
+        super().__init__(message)
+
+
+class FoodSwapPermissionError(PermissionError):
+    """Forbidden swap carrying a stable structured message code (#1191)."""
+
+    def __init__(self, message: str, message_code: str) -> None:
+        self.message_code = message_code
+        super().__init__(message)
+
+
 @dataclass(frozen=True)
 class SwapTarget:
     plan_version_id: int
@@ -68,12 +84,18 @@ def _context(ledger, target):
         raise ValueError(nutrition_service.blocked_message(ledger, "en"))
     active = ledger.get_active_nutrition_plan()
     if active is None or active["author"] != "Player":
-        raise PermissionError("Food swaps require your own Nutrition plan and Nutrition authority.")
+        raise FoodSwapPermissionError(
+            "Food swaps require your own Nutrition plan and Nutrition authority.",
+            "food_swap.not_own_plan.v1",
+        )
     if active["id"] != target.plan_version_id:
-        raise ValueError("The Nutrition plan changed. Refresh meals and try again.")
+        raise FoodSwapError(
+            "The Nutrition plan changed. Refresh meals and try again.",
+            "food_swap.plan_changed.v1",
+        )
     payload = json.loads(active["meals_json"]) if active["meals_json"] else None
     if not meal_switch_enabled(ledger, active, payload):
-        raise ValueError("Meals aren't available yet.")
+        raise FoodSwapError("Meals aren't available yet.", "food_swap.meals_unavailable.v1")
     if not payload or not payload.get("enabled"):
         payload = generate_variants(
             ledger,
@@ -82,11 +104,14 @@ def _context(ledger, target):
         )
     variant = resolve_variant(ledger, active, payload, target.day_type)
     if variant.get("status") != "ready":
-        raise ValueError("Meals aren't available yet.")
+        raise FoodSwapError("Meals aren't available yet.", "food_swap.meals_unavailable.v1")
     payload.setdefault("variants", {})[target.day_type] = variant
     meal = _target_meal(variant, target)
     if not meals_still_allowed(ledger, variant["meals"]):
-        raise ValueError("Food restrictions or the Food library changed. Refresh meals and try again.")
+        raise FoodSwapError(
+            "Food restrictions or the Food library changed. Refresh meals and try again.",
+            "food_swap.restrictions_or_library_changed.v1",
+        )
     return active, payload, meal
 
 
@@ -370,7 +395,10 @@ def _replace_variants(payload, command, replacement, *, food_details=None):
             command.target.role] = replacement["id"]
     for day_type, variant in payload["variants"].items():
         if variant["status"] != "ready":
-            raise ValueError("Meals must be available for training and rest days before swapping.")
+            raise FoodSwapError(
+                "Meals must be available for training and rest days before swapping.",
+                "food_swap.meals_unavailable.v1",
+            )
         _target_meal(variant, command.target)
         updated = swap_day(
             variant,
@@ -387,12 +415,21 @@ def make_swap(ledger, command):
         replacement = library_food(ledger, command.food_id)
         setup = ledger.get_meal_setup()
         if not swap_allowed(replacement, setup["restrictions"]):
-            raise ValueError("This food is restricted, hidden, or is not a reviewed Staple food.")
+            raise FoodSwapError(
+                "This food is restricted, hidden, or is not a reviewed Staple food.",
+                "food_swap.food_not_allowed.v1",
+            )
         if not swap_role_fits(replacement, command.target.role):
-            raise ValueError(SWAP_PART_MESSAGES.get(command.target.role, "Choose a food for this part of the meal."))
+            raise FoodSwapError(
+                SWAP_PART_MESSAGES.get(command.target.role, "Choose a food for this part of the meal."),
+                "food_swap.wrong_meal_part.v1",
+            )
         current = next(food for food in meal["foods"] if food["role"] == command.target.role)
         if current["id"] == command.food_id:
-            raise ValueError("Choose a different food for the Food swap.")
+            raise FoodSwapError(
+                "Choose a different food for the Food swap.",
+                "food_swap.same_food.v1",
+            )
         all_staples = reviewed_staples(ledger)
         rules = meal_rules.rules_for(ledger, all_staples)
         if rules is not None:
@@ -411,7 +448,7 @@ def make_swap(ledger, command):
                         raise meal_rules.AnimalRuleSwapError(command.target.slot, animal_mode)
         _replace_variants(payload, command, replacement, food_details=all_staples)
         if _variants_exceed_doctor_protein(ledger, payload["variants"]):
-            raise ValueError(DOCTOR_PROTEIN_LIMIT_MESSAGE)
+            raise FoodSwapError(DOCTOR_PROTEIN_LIMIT_MESSAGE, "food_swap.doctor_protein_limit.v1")
         version_id = _save_player_meals(ledger, active, payload)
         today = player_local_date(ledger, str(ledger.ledger_id))
         ledger.delete_nutrition_today_swap_for_date(
@@ -424,18 +461,33 @@ def make_today_swap(ledger, command, today):
     with ledger.ledger_transaction(immediate=True):
         active, payload, meal = _context(ledger, command.target)
         if command.entry_date != today:
-            raise ValueError("Today's swap can only be made for today.")
+            raise FoodSwapError(
+                "Today's swap can only be made for today.",
+                "food_swap.only_for_today.v1",
+            )
         if command.target.day_type != nutrition_service.day_type_for_day(ledger, today):
-            raise ValueError("The day type changed. Refresh meals and try again.")
+            raise FoodSwapError(
+                "The day type changed. Refresh meals and try again.",
+                "food_swap.day_type_changed.v1",
+            )
         replacement = library_food(ledger, command.food_id)
         setup = ledger.get_meal_setup()
         if not swap_allowed(replacement, setup["restrictions"]):
-            raise ValueError("This food is restricted, hidden, or is not a reviewed Staple food.")
+            raise FoodSwapError(
+                "This food is restricted, hidden, or is not a reviewed Staple food.",
+                "food_swap.food_not_allowed.v1",
+            )
         if not swap_role_fits(replacement, command.target.role):
-            raise ValueError(SWAP_PART_MESSAGES.get(command.target.role, "Choose a food for this part of the meal."))
+            raise FoodSwapError(
+                SWAP_PART_MESSAGES.get(command.target.role, "Choose a food for this part of the meal."),
+                "food_swap.wrong_meal_part.v1",
+            )
         current = next(food for food in meal["foods"] if food["role"] == command.target.role)
         if str(current["id"]) == str(command.food_id):
-            raise ValueError("Choose a different food for the Food swap.")
+            raise FoodSwapError(
+                "Choose a different food for the Food swap.",
+                "food_swap.same_food.v1",
+            )
         all_staples = reviewed_staples(ledger)
         rules = meal_rules.rules_for(ledger, all_staples)
         variant = payload["variants"][command.target.day_type]
@@ -483,7 +535,7 @@ def make_today_swap(ledger, command, today):
             command.target.day_type,
             check_restrictions=True,
         ):
-            raise ValueError(DOCTOR_PROTEIN_LIMIT_MESSAGE)
+            raise FoodSwapError(DOCTOR_PROTEIN_LIMIT_MESSAGE, "food_swap.doctor_protein_limit.v1")
     return {"plan_version_id": active["id"]}
 
 
@@ -491,9 +543,15 @@ def undo_today_swap(ledger, today, entry_date, day_type, slot, role):
     with ledger.ledger_transaction(immediate=True):
         active = ledger.get_active_nutrition_plan()
         if active is None or active["author"] != "Player":
-            raise PermissionError("Food swaps require your own Nutrition plan and Nutrition authority.")
+            raise FoodSwapPermissionError(
+                "Food swaps require your own Nutrition plan and Nutrition authority.",
+                "food_swap.not_own_plan.v1",
+            )
         if entry_date != today:
-            raise ValueError("Today's swap can only be undone for today.")
+            raise FoodSwapError(
+                "Today's swap can only be undone for today.",
+                "food_swap.only_for_today.v1",
+            )
         ledger.delete_nutrition_today_swap(entry_date, day_type, slot, role)
     return {"plan_version_id": active["id"]}
 

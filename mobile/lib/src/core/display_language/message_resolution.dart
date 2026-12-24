@@ -308,6 +308,19 @@ const Map<String, Set<String>> _paramKeys = <String, Set<String>>{
   'coach.roster_ai_pro_required.v1': <String>{},
   'media.unavailable.v1': <String>{},
   'media.not_found.v1': <String>{},
+  'food_swap.breakfast_needs_eggs.v1': <String>{},
+  'food_swap.breakfast_needs_dairy.v1': <String>{},
+  'food_swap.main_meal_needs_animal_protein.v1': <String>{},
+  'food_swap.doctor_protein_limit.v1': <String>{},
+  'food_swap.plan_changed.v1': <String>{},
+  'food_swap.day_type_changed.v1': <String>{},
+  'food_swap.restrictions_or_library_changed.v1': <String>{},
+  'food_swap.food_not_allowed.v1': <String>{},
+  'food_swap.wrong_meal_part.v1': <String>{},
+  'food_swap.same_food.v1': <String>{},
+  'food_swap.only_for_today.v1': <String>{},
+  'food_swap.not_own_plan.v1': <String>{},
+  'food_swap.meals_unavailable.v1': <String>{},
 };
 
 final Map<String, _MessageTemplate> _templates = <String, _MessageTemplate>{
@@ -416,7 +429,8 @@ bool _isSpecificErrorCode(String code) =>
     code.startsWith('coach.') ||
     code.startsWith('media.') ||
     code.startsWith('recovery.') ||
-    code.startsWith('coach_invite.');
+    code.startsWith('coach_invite.') ||
+    code.startsWith('food_swap.');
 
 String? _specificError(
   String code,
