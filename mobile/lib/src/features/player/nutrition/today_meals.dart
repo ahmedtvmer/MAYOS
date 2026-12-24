@@ -479,6 +479,8 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
             ? copy.targetsNeeded
             : plan.reason == 'coach'
             ? copy.coachTargetsOnly
+            : plan.reason == 'protein_limit'
+            ? copy.proteinLimit
             : plan.reason == 'staples' &&
                   plan.missingSlot != null &&
                   plan.missingRole != null
