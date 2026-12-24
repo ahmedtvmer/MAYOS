@@ -706,6 +706,23 @@ def suggestion_fits_meal(
             for combo in slot_combos
         )
 
+    # Pre-#1191 approved meal (e.g. a before_animal_rule combination): keep the
+    # meal within an approved combination instead of falling back to the
+    # pre-part-A lighter check (which could produce an unapproved meal).
+    all_slot_combos = [
+        combo
+        for combo in (rules.get("combinations") or ())
+        if slot_allowed_for_combination(slot, combo.get("slots") or ())
+        and (vegetarian is True or not combo.get("vegetarian_only"))
+        and (before_training_kind == "snack" or not combo.get("before_training_only"))
+    ]
+    if any(_foods_match_combo(combo, foods, food_to_groups) for combo in all_slot_combos):
+        return any(
+            _combo_accepts_candidate_for_role(combo, role, cand_groups)
+            and _foods_match_combo(combo, replaced, food_to_groups)
+            for combo in all_slot_combos
+        )
+
     # Lighter check for meals from plans made before part A: candidate must appear
     # in some combination for this slot and role, with no never_together pair against
     # the meal's other foods.

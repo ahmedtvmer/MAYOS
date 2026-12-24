@@ -24,6 +24,7 @@ from core.food_buying import (
 )
 from core.food_search import normalize_food_query
 from core.food_swap import replacement_portion, swap_day
+from core.meal_combinations import meal_matches_combination, meal_satisfies_animal_mode
 from core.meal_generator import ROLES, TARGET_KEYS, meal_totals, role_matches
 from core.meal_limits import (
     MAX_ORGAN_MEAT_MEALS_PER_DAY,
@@ -669,6 +670,17 @@ def _cheaper_swaps_for_variant(
         meal["slot"]: {} for meal in variant["meals"]
     }
 
+    def _cheaper_meal_valid(slot: str, foods: list[dict[str, Any]]) -> bool:
+        if rules is None:
+            return True
+        mode = animal_mode_by_slot.get(slot, "off")
+        return (
+            meal_satisfies_animal_mode(rules, slot, foods, mode)
+            and meal_matches_combination(
+                rules, slot, foods, vegetarian=vegetarian, animal_mode=mode,
+            )
+        )
+
     for _pass in range(MAX_SWAP_PASSES):
         ranked: list[tuple[float, str, str, str, dict[str, Any], dict[str, Any], float, dict[str, float]]] = []
 
@@ -708,6 +720,13 @@ def _cheaper_swaps_for_variant(
                         animal_mode=animal_mode_by_slot.get(slot, "off"),
                     ):
                         continue
+                    if rules is not None:
+                        trial_foods = [
+                            {"id": candidate["id"], "role": role} if food["role"] == role else food
+                            for food in meal["foods"]
+                        ]
+                        if not _cheaper_meal_valid(slot, trial_foods):
+                            continue
                     candidate_id = str(candidate["id"])
                     cache_key = (role, candidate_id)
                     if cache_key not in cache:
@@ -795,6 +814,8 @@ def _cheaper_swaps_for_variant(
                 continue
 
             updated_meal = next(meal for meal in updated["meals"] if meal["slot"] == slot)
+            if rules is not None and not _cheaper_meal_valid(slot, updated_meal["foods"]):
+                continue
             swapped_food = next(food for food in updated_meal["foods"] if food["role"] == role)
             real_cost = food_cost(
                 swapped_food.get("grams"),

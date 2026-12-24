@@ -124,7 +124,12 @@ def _assert_no_allergens(variant: dict, staples_by_id: dict[str, dict], allergie
 
 
 def _extended_sources() -> list[dict]:
-    base = _combo_catalog_sources()
+    base = [dict(row) for row in _combo_catalog_sources()]
+    for row in base:
+        if row["id"] in (BOILED_EGGS, EGG_WHITES):
+            row.setdefault("allergens", ["eggs"])
+        elif row["id"] == "2705385":  # Whole milk
+            row.setdefault("allergens", ["milk"])
     existing_ids = {row["id"] for row in base}
     extras = [
         {
@@ -424,9 +429,6 @@ def test_eggs_and_milk_allergy_morning_training_saved_plan_and_suggestions_agree
     program_store, tmp_path,
 ):
     sources = _extended_sources()
-    for row in sources:
-        if row["id"] in (BOILED_EGGS, EGG_WHITES):
-            row["allergens"] = ["eggs"]
     store = _seed_combo_store(program_store, tmp_path, sources=sources, weekdays=[0, 2, 4])
     ledger = store.ledger
     setup = _setup(3, "morning", allergies=["eggs", "milk"])
@@ -682,14 +684,14 @@ def test_pre_rule_saved_meal_still_allows_carb_and_veg_suggestions_but_refuses_p
     old_bf = {
         "slot": "breakfast",
         "foods": [
-            {"id": FOUL, "role": "protein"},
+            {"id": FALAFEL, "role": "protein"},
             {"id": BREAD, "role": "carb"},
-            {"id": TAHINI, "role": "vegetable_fat"},
+            {"id": TOMATO, "role": "vegetable_fat"},
         ],
     }
     assert suggestion_fits_meal(rules, old_bf, "carb", other_bread, animal_mode="eggs") is True
-    assert suggestion_fits_meal(rules, old_bf, "vegetable_fat", TOMATO, animal_mode="eggs") is True
-    assert suggestion_fits_meal(rules, old_bf, "protein", FALAFEL, animal_mode="eggs") is False
+    assert suggestion_fits_meal(rules, old_bf, "vegetable_fat", CUCUMBER, animal_mode="eggs") is True
+    assert suggestion_fits_meal(rules, old_bf, "protein", FOUL, animal_mode="eggs") is False
     assert suggestion_fits_meal(rules, old_bf, "protein", BOILED_EGGS, animal_mode="eggs") is True
 
     old_lunch = {
