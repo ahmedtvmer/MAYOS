@@ -265,7 +265,7 @@ jobs:
           fi
 
       - name: Download Part Results
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           pattern: test-part-*-results
           path: test-results
