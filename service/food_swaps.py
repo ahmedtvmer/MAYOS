@@ -24,7 +24,7 @@ from database.ledger.nutrition_meals import (
     reviewed_staples,
 )
 from database.ledger.nutrition_swap_foods import library_food, swap_allowed
-from service import nutrition as nutrition_service
+from service import meal_rules, nutrition as nutrition_service
 from service.meals import _save_player_meals
 from service.today_swaps import apply_today_swaps, today_swaps_exceed_doctor_protein
 from service.weight_history import player_local_date
@@ -155,7 +155,10 @@ def _candidate_exceeds_doctor_protein(ledger, variants, slot, role, food, previe
     return False
 
 
-def _candidate(food, meal, role, restrictions, *, ledger=None, variants=None, target_day_type=None):
+def _candidate(
+    food, meal, role, restrictions, *, ledger=None, variants=None, target_day_type=None,
+    limit_warning=None,
+):
     reasons = restriction_reasons(food, restrictions)
     preview = None
     if swap_allowed(food, restrictions):
@@ -171,16 +174,37 @@ def _candidate(food, meal, role, restrictions, *, ledger=None, variants=None, ta
             )):
         preview = None
     portion = next((food for food in preview["foods"] if food["role"] == role), None) if preview else None
-    return {"food": {**food, "restriction_reasons": reasons}, "allowed": preview is not None,
-            "grams": portion["grams"] if portion else None, "totals": preview["totals"] if preview else None}
+    return {
+        "food": {**food, "restriction_reasons": reasons},
+        "allowed": preview is not None,
+        "grams": portion["grams"] if portion else None,
+        "totals": preview["totals"] if preview else None,
+        "limit_warning": limit_warning,
+        "_preview": preview,
+    }
+
+
+def _fits_all_variants(rules, variants, slot, role, food):
+    for variant in variants.values():
+        if variant.get("status") != "ready":
+            continue
+        day_meal = next((m for m in variant.get("meals", []) if m["slot"] == slot), None)
+        if day_meal is None or not any(f.get("role") == role for f in day_meal.get("foods", [])):
+            continue
+        if not meal_rules.suggestion_fits(rules, day_meal, role, food):
+            return False
+    return True
 
 
 def candidates(db, ledger, target, query, *, scope="always", today=None):
     from service import nutrition as nutrition_service
 
     with ledger.ledger_transaction():
-        _active, payload, meal = _context(ledger, target)
+        active, payload, meal = _context(ledger, target)
+        all_staples = reviewed_staples(ledger)
+        rules = meal_rules.rules_for(ledger, all_staples)
         check_variants = payload["variants"]
+        rule_variants = payload["variants"]
         if scope == "today":
             entry_date = today or player_local_date(ledger, str(ledger.ledger_id))
             overlaid = apply_today_swaps(
@@ -193,22 +217,84 @@ def candidates(db, ledger, target, query, *, scope="always", today=None):
             )
             meal = _target_meal(overlaid, target)
             check_variants = {target.day_type: overlaid}
+            rule_variants = {target.day_type: overlaid}
+            rule_day_weights = {target.day_type: 1}
+            _w, sex, conditions = meal_rules.player_limit_context(ledger)
+            per_day_only = True
+        else:
+            if rules is not None:
+                rule_variants = dict(payload["variants"])
+                for day_type in payload.get("generation_requests") or ():
+                    if day_type not in rule_variants:
+                        resolved = resolve_variant(ledger, active, payload, day_type)
+                        if resolved.get("status") == "ready":
+                            rule_variants[day_type] = resolved
+                rule_variants = {
+                    dt: v for dt, v in rule_variants.items() if v.get("status") == "ready"
+                }
+                rule_day_weights, sex, conditions = meal_rules.player_limit_context(ledger)
+            else:
+                rule_day_weights, sex, conditions = {}, None, ()
+            per_day_only = False
+
         if nutrition_service.failure_doctor_protein_limit(ledger) is None:
             check_variants = None
         restrictions = ledger.get_meal_setup()["restrictions"]
-        staples = [
-            _candidate(food, meal, target.role, restrictions,
-                       ledger=ledger, variants=check_variants, target_day_type=target.day_type)
-            for food in _next_staples(reviewed_staples(ledger), meal, target.role, restrictions)
-        ]
+
+        raw_staples = _next_staples(all_staples, meal, target.role, restrictions)
+        if rules is not None:
+            raw_staples = [
+                food for food in raw_staples
+                if _fits_all_variants(rules, rule_variants, target.slot, target.role, food)
+            ]
+
+        staples = []
+        for food in raw_staples:
+            option = _candidate(
+                food, meal, target.role, restrictions,
+                ledger=ledger, variants=check_variants, target_day_type=target.day_type,
+            )
+            preview = option.pop("_preview")
+            if not option["allowed"]:
+                continue
+            if rules is not None:
+                after_variants = meal_rules.swapped_variants_for_check(
+                    rule_variants, target.slot, target.role, food,
+                    precomputed={target.day_type: preview} if preview is not None else None,
+                )
+                if after_variants is None:
+                    continue
+                warnings = meal_rules.limit_warnings_for_change(
+                    rule_variants, after_variants, rule_day_weights, sex, conditions,
+                    per_day_only=per_day_only,
+                )
+                if warnings:
+                    continue
+            staples.append(option)
+
         current = next(food["id"] for food in meal["foods"] if food["role"] == target.role)
         searched = db.search_food_library(query) if query.strip() else []
-        search = [
-            _candidate(food, meal, target.role, restrictions,
-                       ledger=ledger, variants=check_variants, target_day_type=target.day_type)
-            for food in searched if food["id"] != current and swap_role_fits(food, target.role)
-        ]
-    staples = [food for food in staples if food["allowed"]]
+        search = []
+        for food in searched:
+            if food["id"] == current or not swap_role_fits(food, target.role):
+                continue
+            option = _candidate(
+                food, meal, target.role, restrictions,
+                ledger=ledger, variants=check_variants, target_day_type=target.day_type,
+            )
+            preview = option.pop("_preview")
+            if rules is not None and option["allowed"] and preview is not None:
+                after_variants = meal_rules.swapped_variants_for_check(
+                    rule_variants, target.slot, target.role, food,
+                    precomputed={target.day_type: preview},
+                )
+                if after_variants is not None:
+                    warnings = meal_rules.limit_warnings_for_change(
+                        rule_variants, after_variants, rule_day_weights, sex, conditions,
+                        per_day_only=per_day_only,
+                    )
+                    option["limit_warning"] = warnings[0] if warnings else None
+            search.append(option)
     # Each option carries its resolved price, labeled the way the weekly cost is (#999).
     from service.food_budget import resolved_prices
 
@@ -525,20 +611,41 @@ def cheapest_allowed_for_part(
     """
     from service import food_budget
 
+    all_staples = reviewed_staples(ledger)
+    rules = meal_rules.rules_for(ledger, all_staples)
     if variants is None:
         resolved = _resolved_plan_state(ledger)
         variants = resolved.get("variants") if resolved["state"] == "ready" else {}
+    ctx_weights, sex, conditions = meal_rules.player_limit_context(ledger)
     if day_weights is None:
-        day_weights = _day_weights(ledger)
+        day_weights = ctx_weights
     protein_cap = _player_protein_cap(ledger)
+    before_excess = (
+        meal_rules.limit_excess(variants, day_weights, sex, conditions)
+        if rules is not None and variants
+        else None
+    )
 
-    staples = [
-        food for food in suggested_staples_for_part(
-            reviewed_staples(ledger), meal["slot"], role, exclude_id, restrictions,
-            allow_disliked=True,
-        )
-        if not _organ_meat_breaks_auto_limits(variants, day_weights, [meal["slot"]], food)
-    ]
+    staples = suggested_staples_for_part(
+        all_staples, meal["slot"], role, exclude_id, restrictions,
+        allow_disliked=True,
+    )
+    if rules is not None:
+        if variants:
+            staples = [
+                food for food in staples
+                if _fits_all_variants(rules, variants, meal["slot"], role, food)
+            ]
+        else:
+            staples = [
+                food for food in staples
+                if meal_rules.suggestion_fits(rules, meal, role, food)
+            ]
+    else:
+        staples = [
+            food for food in staples
+            if not _organ_meat_breaks_auto_limits(variants, day_weights, [meal["slot"]], food)
+        ]
     prices = food_budget.resolved_prices(ledger, store, [str(food["id"]) for food in staples])
     scored = []
     for food in staples:
@@ -546,24 +653,20 @@ def cheapest_allowed_for_part(
             preview = swap_meal(meal, role, food)
         except ValueError:
             continue
-        if protein_cap is not None and variants:
-            cap_broken = False
-            for variant in variants.values():
-                v_meal = next((m for m in variant.get("meals", []) if m["slot"] == meal["slot"]), None)
-                if v_meal is None:
-                    continue
-                try:
-                    swapped_v_meal = swap_meal(v_meal, role, food)
-                except ValueError:
-                    cap_broken = True
-                    break
-                before_p = float((variant.get("totals") or {}).get("protein_g") or 0.0)
-                after_p = before_p + float(swapped_v_meal["totals"]["protein_g"]) - float(v_meal["totals"]["protein_g"])
-                if _exceeds_protein_cap(before_p, after_p, protein_cap):
-                    cap_broken = True
-                    break
-            if cap_broken:
+        if variants and (protein_cap is not None or before_excess is not None):
+            after_variants = meal_rules.swapped_variants_for_check(
+                variants, meal["slot"], role, food,
+            )
+            if after_variants is None:
                 continue
+            if protein_cap is not None:
+                cap_broken, _ = _variants_exceed_protein_cap(variants, after_variants, protein_cap)
+                if cap_broken:
+                    continue
+            if before_excess is not None:
+                after_excess = meal_rules.limit_excess(after_variants, day_weights, sex, conditions)
+                if meal_rules.excess_increased(before_excess, after_excess):
+                    continue
         portion = next((item for item in preview["foods"] if item["role"] == role), None)
         if portion is None:
             continue
@@ -590,18 +693,187 @@ def cheapest_allowed_for_part(
     return [item[4] for item in scored[:limit]]
 
 
+_CLOSEST_FILLER_WORDS = frozenset({
+    # Arabic fillers
+    "علي", "من", "في", "عن", "مع", "مش", "بس", "او", "ولا", "اللي", "ده", "دي", "دا",
+    "جدا", "اوي", "شويه", "حاجه", "تاني", "تانيه", "غير", "بدل", "عايز", "عاوز",
+    "خلي", "خليها", "خليه", "طب", "طيب", "يعني", "كده", "مثل", "زي", "بتاع", "بتاعه",
+    "بالظبط", "ممكن", "ينفع", "اكل", "اكله", "وجبه",
+    # English fillers
+    "the", "and", "for", "with", "from", "some", "any", "more", "less", "very",
+    "just", "only", "not", "but", "this", "that", "into", "instead", "want", "make",
+    "use", "have", "has", "had", "can", "could", "would", "should", "like", "please",
+    "pls", "plz", "food", "meal", "eat", "dish", "something", "anything", "other",
+    "another",
+    # Franco fillers
+    "bas", "mesh", "mish", "msh", "3ayez", "3awz", "khaliha", "tab", "tayeb",
+    "ya3ni", "keda", "zay", "bta3", "haga", "7aga", "tani", "tany", "gheir", "gher",
+    "badal", "badel", "akl", "akil",
+})
+
+
+def _shown_food_name_key(food, language="en"):
+    if str(language or "").startswith("ar"):
+        raw = str(food.get("arabic_name") or food.get("name") or food.get("id") or "")
+    else:
+        raw = str(food.get("name") or food.get("id") or "")
+    return normalize_food_query(raw) or raw.strip().casefold()
+
+
+def _dedupe_by_shown_name(foods, language="en"):
+    seen = set()
+    unique = []
+    for food in foods:
+        key = _shown_food_name_key(food, language)
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(food)
+    return unique
+
+
+def _closest_search_words(phrase):
+    norm = normalize_food_query(phrase)
+    if not norm:
+        return []
+    words = []
+    seen = set()
+    for token in norm.split():
+        if len(token) < 3 or token in _CLOSEST_FILLER_WORDS:
+            continue
+        bare = token[2:] if token.startswith("ال") and len(token) >= 5 else token
+        if bare in _CLOSEST_FILLER_WORDS:
+            continue
+        if token not in seen:
+            seen.add(token)
+            words.append(token)
+    return words
+
+
+def _candidate_usable_for_part(food, source_id, role, meal, restrictions):
+    if str(food["id"]) == str(source_id):
+        return False
+    if not (swap_allowed(food, restrictions) and swap_role_fits(food, role)):
+        return False
+    try:
+        swap_meal(meal, role, food)
+    except ValueError:
+        return False
+    return True
+
+
+def closest_target_candidates(
+    ledger, store, source_id, role, meal, phrase, restrictions, *,
+    language="en", word_alias_lookup=None, priority_food_ids=(), limit=3,
+):
+    """Word-by-word closest allowed targets when the full phrase isn't found (#1171).
+
+    Ranks by matched phrase word count, reviewed staples first, priced first,
+    then name; deduplicates identical shown names in ``language``; and ensures
+    the up to ``limit`` choices cover distinct matched words when possible.
+    """
+    from service import food_budget
+
+    words = _closest_search_words(phrase)
+    foods_by_id = {}
+    matched_words_by_id = {}
+
+    for fid in priority_food_ids:
+        food = library_food(ledger, str(fid))
+        if food and _candidate_usable_for_part(food, source_id, role, meal, restrictions):
+            key = str(food["id"])
+            foods_by_id[key] = food
+            matched_words_by_id.setdefault(key, set()).add(f"__priority__:{key}")
+
+    for word in words:
+        search_terms = []
+        if callable(word_alias_lookup):
+            mapped = word_alias_lookup(word)
+            if mapped:
+                search_terms.extend(mapped)
+        search_terms.append(word)
+        singular = singular_english(word)
+        if singular and singular != word:
+            search_terms.append(singular)
+        for term in dict.fromkeys(t for t in search_terms if str(t or "").strip()):
+            for food in store.search_food_library(term, limit=50):
+                if not _candidate_usable_for_part(food, source_id, role, meal, restrictions):
+                    continue
+                fid = str(food["id"])
+                foods_by_id.setdefault(fid, food)
+                matched_words_by_id.setdefault(fid, set()).add(word)
+
+    if not foods_by_id:
+        return []
+
+    prices = food_budget.resolved_prices(ledger, store, list(foods_by_id.keys()))
+    ranked = sorted(
+        foods_by_id.values(),
+        key=lambda food: (
+            -len(matched_words_by_id[str(food["id"])]),
+            not (bool(food.get("staple_roles")) and bool(food.get("reviewed"))),
+            prices.get(str(food["id"])) is None,
+            str(food.get("name") or "").casefold(),
+            str(food["id"]),
+        ),
+    )
+    deduped = _dedupe_by_shown_name(ranked, language)
+    if len(deduped) <= limit:
+        return deduped
+
+    selected = [deduped[0]]
+    selected_ids = {str(deduped[0]["id"])}
+    covered = set(matched_words_by_id[str(deduped[0]["id"])])
+
+    while len(selected) < limit:
+        next_covering = next(
+            (
+                food for food in deduped
+                if str(food["id"]) not in selected_ids
+                and (matched_words_by_id[str(food["id"])] - covered)
+            ),
+            None,
+        )
+        if next_covering is None:
+            break
+        selected.append(next_covering)
+        selected_ids.add(str(next_covering["id"]))
+        covered |= matched_words_by_id[str(next_covering["id"])]
+
+    for food in deduped:
+        if len(selected) >= limit:
+            break
+        if str(food["id"]) not in selected_ids:
+            selected.append(food)
+            selected_ids.add(str(food["id"]))
+
+    return selected
+
+
 def resolve_target_candidates(
     ledger, store, source_id, role, meal, target_query, restrictions,
-    fallback_queries=(), priority_queries=(), variants=None,
+    fallback_queries=(), priority_queries=(), variants=None, *,
+    language="en", priority_food_ids=(), word_alias_lookup=None,
 ):
     """Search the Food library for a swap target for ``(meal, role)``.
 
     Prefers a priced, reviewed staple; returns ``clear``, ``ambiguous`` (up to 3),
-    or ``disallowed`` with a reason and up to 3 cheapest allowed alternatives.
-    ``priority_queries`` (e.g. Franco aliases) are tried before prefix/substring
-    matches on ``target_query`` so ``moz`` resolves to banana, not mozzarella.
+    ``closest`` (up to 3), or ``disallowed`` with a reason and up to 3 cheapest
+    allowed alternatives. ``priority_queries`` (e.g. Franco aliases) are tried
+    before prefix/substring matches on ``target_query`` so ``moz`` resolves to
+    banana, not mozzarella. ``priority_food_ids`` resolve directly when present
+    and usable (e.g. «بانيه» -> skinless chicken breast ``2705956``).
     """
     from service import food_budget
+
+    priority_foods_found = []
+    for fid in priority_food_ids:
+        food = library_food(ledger, str(fid))
+        if food is None:
+            continue
+        priority_foods_found.append(food)
+        if _candidate_usable_for_part(food, source_id, role, meal, restrictions):
+            return {"status": "clear", "food": food}
 
     queries = [
         q for q in (*priority_queries, target_query, *fallback_queries)
@@ -616,17 +888,21 @@ def resolve_target_candidates(
             used_query = candidate_query
             break
 
-    allowed_and_fits = []
-    for food in searched:
-        if str(food["id"]) == str(source_id):
-            continue
-        if not (swap_allowed(food, restrictions) and swap_role_fits(food, role)):
-            continue
-        try:
-            swap_meal(meal, role, food)
-        except ValueError:
-            continue
-        allowed_and_fits.append(food)
+    if not searched and not priority_foods_found:
+        closest = closest_target_candidates(
+            ledger, store, source_id, role, meal, target_query, restrictions,
+            language=language, word_alias_lookup=word_alias_lookup, limit=3,
+        )
+        if closest:
+            return {"status": "closest", "candidates": closest}
+
+    if not searched and priority_foods_found:
+        searched = priority_foods_found
+
+    allowed_and_fits = [
+        food for food in searched
+        if _candidate_usable_for_part(food, source_id, role, meal, restrictions)
+    ]
 
     if not allowed_and_fits:
         others = [food for food in searched if str(food["id"]) != str(source_id)]
@@ -664,9 +940,10 @@ def resolve_target_candidates(
     best_score = min(item[0] for item in ranked)
     tied = [item for item in ranked if item[0] == best_score]
     tied.sort(key=lambda item: (item[1], item[2], item[3]))
-    if len(tied) == 1:
-        return {"status": "clear", "food": tied[0][4]}
-    return {"status": "ambiguous", "candidates": [item[4] for item in tied[:3]]}
+    deduped = _dedupe_by_shown_name([item[4] for item in tied], language)
+    if len(deduped) == 1:
+        return {"status": "clear", "food": deduped[0]}
+    return {"status": "ambiguous", "candidates": deduped[:3]}
 
 
 def _apply_swaps_to_payload(ledger, active, payload, variants, restrictions, swaps):
@@ -844,6 +1121,15 @@ def preview_chat_swaps(ledger, store, swaps):
             )
         )
 
+    rules = meal_rules.rules_for(ledger)
+    if rules is not None:
+        ctx_weights, sex, conditions = meal_rules.player_limit_context(ledger)
+        limit_warnings = meal_rules.limit_warnings_for_change(
+            variants, after_payload["variants"], ctx_weights, sex, conditions,
+        )
+    else:
+        limit_warnings = []
+
     return {
         "state": "ready",
         "plan_id": active["id"],
@@ -858,6 +1144,7 @@ def preview_chat_swaps(ledger, store, swaps):
         "organ_meat_days_per_week": organ_days,
         "organ_meat_over_days": brings_organ and organ_days > MAX_ORGAN_MEAT_DAYS_PER_WEEK,
         "organ_meat_is_liver": brings_liver,
+        "limit_warnings": limit_warnings,
         "payload": after_payload,
     }
 
@@ -938,6 +1225,13 @@ def budget_relax_options(ledger, store, limit=3):
     )[:limit]
 
     staples = reviewed_staples(ledger)
+    rules = meal_rules.rules_for(ledger, staples)
+    _ctx_w, sex, conditions = meal_rules.player_limit_context(ledger)
+    before_excess = (
+        meal_rules.limit_excess(variants, day_weights, sex, conditions)
+        if rules is not None
+        else None
+    )
     staple_prices = food_budget.resolved_prices(ledger, store, [str(s["id"]) for s in staples])
     protein_cap = _player_protein_cap(ledger)
 
@@ -971,26 +1265,38 @@ def budget_relax_options(ledger, store, limit=3):
             cand_price = staple_prices.get(cid)
             if cand_price is None:
                 continue
-            if _organ_meat_breaks_auto_limits(variants, day_weights, target_slots, candidate):
+            if rules is not None:
+                if not all(
+                    _fits_all_variants(rules, variants, occ["slot"], occ["role"], candidate)
+                    for occ in target_occs
+                ):
+                    continue
+            elif _organ_meat_breaks_auto_limits(variants, day_weights, target_slots, candidate):
                 continue
 
             cand_weekly = 0.0
             valid = True
+            after_variants = {} if before_excess is not None else None
             for day_type, variant in variants.items():
                 weight = day_weights.get(day_type, 0)
                 before_kcal = float((variant.get("totals") or {}).get("calories") or 0.0)
                 before_prot = float((variant.get("totals") or {}).get("protein_g") or 0.0)
                 after_kcal = before_kcal
                 after_prot = before_prot
+                new_meals = [] if after_variants is not None else None
 
                 for meal in variant.get("meals", []):
                     if meal["slot"] not in slot_set:
+                        if new_meals is not None:
+                            new_meals.append(meal)
                         continue
                     try:
                         swapped_meal = swap_meal(meal, role, candidate)
                     except ValueError:
                         valid = False
                         break
+                    if new_meals is not None:
+                        new_meals.append(swapped_meal)
                     after_kcal += float(swapped_meal["totals"]["calories"]) - float(meal["totals"]["calories"])
                     after_prot += float(swapped_meal["totals"]["protein_g"]) - float(meal["totals"]["protein_g"])
                     if weight > 0:
@@ -1005,6 +1311,8 @@ def budget_relax_options(ledger, store, limit=3):
                         cand_weekly += part_cost * weight
                 if not valid:
                     break
+                if after_variants is not None:
+                    after_variants[day_type] = {**variant, "meals": new_meals}
                 # Skip when a day's calories or protein moves more than 15%,
                 # or when it would exceed a saved kidney/liver protein cap.
                 if (
@@ -1017,6 +1325,10 @@ def budget_relax_options(ledger, store, limit=3):
 
             if not valid:
                 continue
+            if before_excess is not None and after_variants is not None:
+                after_excess = meal_rules.limit_excess(after_variants, day_weights, sex, conditions)
+                if meal_rules.excess_increased(before_excess, after_excess):
+                    continue
             est_saving = round(weekly_by_food[fid] - cand_weekly, 2)
             if est_saving > 0.01:
                 ranked_candidates.append((-est_saving, str(candidate["name"]).casefold(), cid, candidate))

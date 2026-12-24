@@ -95,12 +95,20 @@ def _liver_allowed(ledger, day_type):
     return liver_allowed(day_type_days_per_week(ledger, day_type))
 
 
-def _rules_and_limits_for_ledger(ledger, setup, staples):
-    """Return ``(rules, allowances_by_day_type, protein_ceiling_g)`` when enabled (#1159)."""
+def active_meal_rules(staples):
+    """Return loaded meal combination rules when enabled and supported by ``staples`` (#1159)."""
     if not meal_combinations_enabled():
-        return None, None, None
+        return None
     rules = load_meal_combinations()
     if not catalog_supports_combinations(staples, rules):
+        return None
+    return rules
+
+
+def _rules_and_limits_for_ledger(ledger, setup, staples):
+    """Return ``(rules, allowances_by_day_type, protein_ceiling_g)`` when enabled (#1159)."""
+    rules = active_meal_rules(staples)
+    if rules is None:
         return None, None, None
     from service import nutrition as nutrition_service
 

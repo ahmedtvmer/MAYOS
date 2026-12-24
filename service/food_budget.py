@@ -12,6 +12,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+from collections.abc import Iterable
 from datetime import date
 from typing import Any
 
@@ -34,6 +35,7 @@ from database.ledger.nutrition_meals import (
     reviewed_staples,
 )
 from database.ledger.nutrition_swap_foods import swap_allowed
+from service import meal_rules
 from service.meals import _save_player_meals
 
 #: A swap must save at least this much per week to be worth a change (#978).
@@ -345,6 +347,13 @@ def _day_fit_gap(day: dict[str, Any], targets: dict[str, float]) -> float:
 def _cheaper_swaps_for_variant(
     ledger: Any, store: Any, variant: dict[str, Any], prices: dict[str, dict[str, Any]],
     staples: list[dict[str, Any]], restrictions: dict[str, Any], liver_ok: bool = True,
+    *,
+    rules: dict[str, Any] | None = None,
+    all_variants: dict[str, dict[str, Any]] | None = None,
+    day_type: str | None = None,
+    day_weights: dict[str, int] | None = None,
+    sex: str | None = None,
+    conditions: Iterable[str] = (),
 ) -> list[dict[str, Any]]:
     """Multi-pass greedy re-picks: same part, allowed, priced, cheaper, and within fit (#1150).
 
@@ -352,8 +361,9 @@ def _cheaper_swaps_for_variant(
     cheaper food that breaks macro fit never blocks a fitting alternative or
     throws away later swaps. Re-passes unswapped parts while a pass accepts
     something, because accepted swaps change the remaining macro room.
-    Organ meats keep their limits (core/meal_limits.py): at most one meal a
-    day, and liver only on a menu that repeats at most two days a week.
+    When ``rules`` is set (#1159), every swap must also pass ``suggestion_fits``
+    and keep both menus within the weekly and daily limits in ``core/meal_limits.py``.
+    When ``rules`` is None, organ meats keep their pre-#1159 limits.
     """
     if variant.get("status") != "ready" or not variant.get("meals"):
         return []
@@ -364,11 +374,11 @@ def _cheaper_swaps_for_variant(
     baseline = _day_fit_gap(variant, targets)
     min_saving = MIN_SWAP_SAVING_EGP / 2
 
-    # Filter staples by restrictions, liver rule, and price once up front before any portion work.
+    # Filter staples by restrictions, price, and (when rules are off) liver once up front.
     eligible_staples = [
         candidate for candidate in staples
         if swap_allowed(candidate, restrictions)
-        and not (is_liver(candidate) and not liver_ok)
+        and (rules is not None or not (is_liver(candidate) and not liver_ok))
         and prices.get(candidate["id"]) is not None
         and (
             prices[candidate["id"]]["unit"] == "kg"
@@ -387,15 +397,28 @@ def _cheaper_swaps_for_variant(
                 if role_matches(candidate, slot, role)
             ]
 
-    # Track plan- and budget-chosen organ meats by (slot, role); swap_day marks
-    # replacement foods with swapped=True, so counted_organ_meat alone would not
-    # see organ meats swapped in during earlier steps or passes.
-    counted_organ_parts: set[tuple[str, str]] = {
-        (meal["slot"], food["role"])
-        for meal in variant["meals"]
-        for food in meal.get("foods", [])
-        if counted_organ_meat([food])
-    }
+    active_day_type = day_type or "day"
+    if rules is not None:
+        working_variants: dict[str, dict[str, Any]] = (
+            dict(all_variants) if all_variants is not None else {active_day_type: variant}
+        )
+        working_variants[active_day_type] = variant
+        effective_weights = day_weights if day_weights is not None else {active_day_type: 1}
+        current_excess = meal_rules.limit_excess(working_variants, effective_weights, sex, conditions)
+        counted_organ_parts: set[tuple[str, str]] = set()
+    else:
+        working_variants = {}
+        effective_weights = {}
+        current_excess = {}
+        # Track plan- and budget-chosen organ meats by (slot, role); swap_day marks
+        # replacement foods with swapped=True, so counted_organ_meat alone would not
+        # see organ meats swapped in during earlier steps or passes.
+        counted_organ_parts = {
+            (meal["slot"], food["role"])
+            for meal in variant["meals"]
+            for food in meal.get("foods", [])
+            if counted_organ_meat([food])
+        }
 
     current_day = variant
     accepted_swaps: list[dict[str, Any]] = []
@@ -428,6 +451,8 @@ def _cheaper_swaps_for_variant(
 
                 for candidate in candidates_by_part[(slot, role)]:
                     if candidate["id"] == current["id"]:
+                        continue
+                    if rules is not None and not meal_rules.suggestion_fits(rules, meal, role, candidate):
                         continue
                     candidate_id = str(candidate["id"])
                     cache_key = (role, candidate_id)
@@ -466,9 +491,15 @@ def _cheaper_swaps_for_variant(
         for _neg_saving, slot, role, _candidate_id, candidate, current, current_cost, new_meal_totals in ranked:
             if (slot, role) in swapped_parts:
                 continue
-            organ_meals = {organ_slot for organ_slot, _organ_role in counted_organ_parts}
-            if is_organ_meat(candidate) and len(organ_meals - {slot}) >= MAX_ORGAN_MEAT_MEALS_PER_DAY:
-                continue
+            if rules is not None:
+                if slot in dirty_slots:
+                    current_meal = next(m for m in current_day["meals"] if m["slot"] == slot)
+                    if not meal_rules.suggestion_fits(rules, current_meal, role, candidate):
+                        continue
+            else:
+                organ_meals = {organ_slot for organ_slot, _organ_role in counted_organ_parts}
+                if is_organ_meat(candidate) and len(organ_meals - {slot}) >= MAX_ORGAN_MEAT_MEALS_PER_DAY:
+                    continue
 
             swap = {
                 "slot": slot, "role": role, "food": candidate,
@@ -507,15 +538,24 @@ def _cheaper_swaps_for_variant(
             if _day_fit_gap(updated, targets) > baseline + 1e-9:
                 continue
 
+            if rules is not None:
+                trial_variants = {**working_variants, active_day_type: updated}
+                trial_excess = meal_rules.limit_excess(trial_variants, effective_weights, sex, conditions)
+                if meal_rules.excess_increased(current_excess, trial_excess):
+                    continue
+                working_variants[active_day_type] = updated
+                current_excess = trial_excess
+            else:
+                if is_organ_meat(candidate):
+                    counted_organ_parts.add((slot, role))
+                else:
+                    counted_organ_parts.discard((slot, role))
+
             current_day = updated
             accepted_swaps.append(swap)
             swapped_parts.add((slot, role))
             dirty_slots.add(slot)
             slot_cache[slot].clear()
-            if is_organ_meat(candidate):
-                counted_organ_parts.add((slot, role))
-            else:
-                counted_organ_parts.discard((slot, role))
             accepted_in_pass = True
 
         if not accepted_in_pass:
@@ -535,6 +575,9 @@ def budget_preview(ledger: Any, store: Any, weekly_budget: float | None = None) 
 
     restrictions = ledger.get_meal_setup()["restrictions"]
     staples = reviewed_staples(ledger)
+    rules = meal_rules.rules_for(ledger, staples)
+    day_weights = {"training_day": cost["training_days"], "rest_day": cost["rest_days"]}
+    _ctx_weights, sex, conditions = meal_rules.player_limit_context(ledger)
     variant_food_ids = [
         line["food_id"]
         for day in cost["day_costs"].values()
@@ -546,16 +589,24 @@ def budget_preview(ledger: Any, store: Any, weekly_budget: float | None = None) 
     )
 
     payload = copy.deepcopy(payload)
-    swap_notes: list[dict[str, Any]] = []
-    for day_type, variant in {
+    resolved_variants = {
         day_type: resolve_variant(ledger, active, payload, day_type)
         for day_type in cost["day_costs"]
-    }.items():
+    }
+    working_variants = copy.deepcopy(resolved_variants) if rules is not None else None
+    swap_notes: list[dict[str, Any]] = []
+    for day_type, variant in resolved_variants.items():
         if variant.get("status") != "ready":
             continue
         days = cost["training_days"] if day_type == "training_day" else cost["rest_days"]
         kept = _cheaper_swaps_for_variant(
             ledger, store, variant, prices, staples, restrictions, liver_ok=liver_allowed(days),
+            rules=rules,
+            all_variants=working_variants,
+            day_type=day_type,
+            day_weights=day_weights,
+            sex=sex,
+            conditions=conditions,
         )
         if not kept:
             continue
@@ -564,6 +615,8 @@ def budget_preview(ledger: Any, store: Any, weekly_budget: float | None = None) 
 
         if nutrition_service.meals_exceed_doctor_protein(ledger, updated):
             continue
+        if working_variants is not None:
+            working_variants[day_type] = updated
         for replacement in kept:
             payload.setdefault("deferred_swaps", {}).setdefault(day_type, []).append(replacement)
             if day_type in payload.get("variants", {}):
