@@ -37,6 +37,7 @@ from database.ledger.physique_notes import PHYSIQUE_NOTES_DDL
 from database.ledger.health_conditions import HEALTH_CONDITIONS_DDL
 from database.ledger.chat_consent import CHAT_CONSENT_DDL
 from database.ledger.nutrition_day_type import NUTRITION_DAY_TYPE_DDL
+from database.ledger.nutrition_today_swaps import NUTRITION_TODAY_SWAPS_DDL
 from database.ledger.xp import XP_DDL
 from database.ledger.push import PUSH_INTENTS_DDL
 from database.migration_manager import DELOAD_CHOICES_DDL
@@ -491,6 +492,7 @@ class SchemaMixin:
                 *HEALTH_CONDITIONS_DDL,
                 *CHAT_CONSENT_DDL,
                 *NUTRITION_DAY_TYPE_DDL,
+                *NUTRITION_TODAY_SWAPS_DDL,
             )
         ))
         ensure_revision_schema(

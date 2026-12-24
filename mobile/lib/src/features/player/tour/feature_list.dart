@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'nutrition_today_swap',
+    titleEn: 'Swap a food for today only',
+    sentenceEn:
+        'Out of chicken? Swap it just for today, and tomorrow your plan is back as it was.',
+    titleAr: 'بدّل أكلة النهارده بس',
+    sentenceAr:
+        'الفراخ خلصت؟ بدّلها النهارده بس، وبكرة خطتك ترجع زي ما كانت.',
+    target: 'nutrition_today_swap',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'nutrition_day_switch',
     titleEn: 'Change today to a rest or training day',
     sentenceEn:

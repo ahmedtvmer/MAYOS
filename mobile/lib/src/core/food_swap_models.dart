@@ -2,6 +2,9 @@ import 'food_log_models.dart';
 import 'food_profile_models.dart';
 import 'planned_meals_models.dart';
 
+/// How long a Player food swap applies (#1156).
+enum FoodSwapScope { today, always }
+
 class FoodSwapTarget {
   const FoodSwapTarget({required this.plan, required this.slot, required this.role});
   final PlannedMeals plan;

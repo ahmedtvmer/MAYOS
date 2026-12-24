@@ -2779,16 +2779,58 @@ class ApiClient {
     await _send(() => _dio.post<dynamic>('/nutrition/training-days-prompt/seen'));
   }
 
-  Future<FoodSwapCandidates> foodSwapCandidates(FoodSwapTarget target, String query) async {
-    final response = await _send(() => _dio.get<dynamic>('/nutrition/meals/swap-candidates',
-      queryParameters: <String, dynamic>{...target.toJson(), 'q': query}));
-    return _parseBody(response.data, FoodSwapCandidates.fromJson,
-      'The service returned invalid Food swap candidates.');
+  Future<FoodSwapCandidates> foodSwapCandidates(
+    FoodSwapTarget target,
+    String query, {
+    FoodSwapScope scope = FoodSwapScope.always,
+  }) async {
+    final response = await _send(
+      () => _dio.get<dynamic>(
+        '/nutrition/meals/swap-candidates',
+        queryParameters: <String, dynamic>{
+          ...target.toJson(),
+          'q': query,
+          'scope': scope.name,
+        },
+      ),
+    );
+    return _parseBody(
+      response.data,
+      FoodSwapCandidates.fromJson,
+      'The service returned invalid Food swap candidates.',
+    );
   }
 
-  Future<void> swapPlannedFood(FoodSwapTarget target, String foodId) async {
-    await _send(() => _dio.post<dynamic>('/nutrition/meals/swap',
-      data: <String, dynamic>{...target.toJson(), 'food_id': foodId}));
+  Future<void> swapPlannedFood(
+    FoodSwapTarget target,
+    String foodId, {
+    FoodSwapScope scope = FoodSwapScope.always,
+  }) async {
+    await _send(
+      () => _dio.post<dynamic>(
+        '/nutrition/meals/swap',
+        data: <String, dynamic>{
+          ...target.toJson(),
+          'food_id': foodId,
+          'scope': scope.name,
+          if (scope == FoodSwapScope.today) 'entry_date': target.plan.date,
+        },
+      ),
+    );
+  }
+
+  Future<void> undoTodaySwap(FoodSwapTarget target) async {
+    await _send(
+      () => _dio.delete<dynamic>(
+        '/nutrition/meals/swap',
+        queryParameters: <String, dynamic>{
+          'entry_date': target.plan.date,
+          'day_type': target.plan.dayType,
+          'slot': target.slot,
+          'role': target.role,
+        },
+      ),
+    );
   }
 
   Future<MealSetupState> saveMealSetup(MealSetupState setup) async {

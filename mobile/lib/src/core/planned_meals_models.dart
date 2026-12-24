@@ -224,6 +224,28 @@ class PlannedMeal {
   final double calories;
 }
 
+class PlannedFoodTodaySwap {
+  const PlannedFoodTodaySwap({
+    required this.originalId,
+    required this.originalName,
+    this.originalArabicName,
+  });
+
+  factory PlannedFoodTodaySwap.fromJson(Map<String, dynamic> json) =>
+      PlannedFoodTodaySwap(
+        originalId: json['original_id'] as String? ?? '',
+        originalName: json['original_name'] as String? ?? '',
+        originalArabicName: json['original_arabic_name'] as String?,
+      );
+
+  final String originalId;
+  final String originalName;
+  final String? originalArabicName;
+
+  String displayName(bool isArabic) =>
+      isArabic ? (originalArabicName ?? originalName) : originalName;
+}
+
 class PlannedFood {
   const PlannedFood({
     required this.name,
@@ -235,6 +257,7 @@ class PlannedFood {
     this.role = '',
     this.part = '',
     this.macros = const PlannedMacros(),
+    this.todaySwap,
   });
   factory PlannedFood.fromJson(Map<String, dynamic> json) => PlannedFood(
     name: json['name'] as String,
@@ -248,6 +271,11 @@ class PlannedFood {
     macros: PlannedMacros.fromJson(
       json['macros'] as Map<String, dynamic>? ?? <String, dynamic>{},
     ),
+    todaySwap: json['today_swap'] is Map
+        ? PlannedFoodTodaySwap.fromJson(
+            Map<String, dynamic>.from(json['today_swap'] as Map),
+          )
+        : null,
   );
   final String name;
   final String id;
@@ -260,4 +288,5 @@ class PlannedFood {
   final String? portionLabel;
   final double? portionGrams;
   final PlannedMacros macros;
+  final PlannedFoodTodaySwap? todaySwap;
 }

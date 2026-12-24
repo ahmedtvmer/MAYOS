@@ -24,7 +24,10 @@ from database.ledger.nutrition_meals import (
     reviewed_staples,
 )
 from database.ledger.nutrition_swap_foods import library_food, swap_allowed
+from service import nutrition as nutrition_service
 from service.meals import _save_player_meals
+from service.today_swaps import apply_today_swaps
+from service.weight_history import player_local_date
 
 
 SWAP_PART_MESSAGES = {
@@ -46,6 +49,13 @@ class SwapTarget:
 class SwapCommand:
     target: SwapTarget
     food_id: str
+
+
+@dataclass(frozen=True)
+class TodaySwapCommand:
+    target: SwapTarget
+    food_id: str
+    entry_date: date
 
 
 def _context(ledger, target):
@@ -80,11 +90,25 @@ def _target_meal(variant, target):
     return meal
 
 
-def _next_staples(staples, meal, role):
+def suggested_staples_for_part(
+    staples, slot, role, exclude_id, restrictions, *, allow_disliked=False
+):
+    """Reviewed Staple foods that may be suggested for ``(slot, role)``."""
+    return [
+        food for food in staples
+        if str(food["id"]) != str(exclude_id)
+        and role_matches(food, slot, role)
+        and swap_allowed(food, restrictions)
+        and (allow_disliked or not restriction_reasons(food, restrictions))
+    ]
+
+
+def _next_staples(staples, meal, role, restrictions):
     current = next(food["id"] for food in meal["foods"] if food["role"] == role)
     ordered = [food for food in staples if role_matches(food, meal["slot"], role)]
     index = next((index for index, food in enumerate(ordered) if food["id"] == current), -1)
-    return [food for food in ordered[index + 1:] + ordered[:index + 1] if food["id"] != current]
+    rotated = ordered[index + 1:] + ordered[:index + 1]
+    return suggested_staples_for_part(rotated, meal["slot"], role, current, restrictions)
 
 
 def _candidate(food, meal, role, restrictions):
@@ -102,13 +126,23 @@ def _candidate(food, meal, role, restrictions):
             "grams": portion["grams"] if portion else None, "totals": preview["totals"] if preview else None}
 
 
-def candidates(db, ledger, target, query):
+def candidates(db, ledger, target, query, *, scope="always", today=None):
     with ledger.ledger_transaction():
-        _active, _payload, meal = _context(ledger, target)
+        _active, payload, meal = _context(ledger, target)
+        if scope == "today":
+            entry_date = today or player_local_date(ledger, str(ledger.ledger_id))
+            overlaid = apply_today_swaps(
+                ledger,
+                payload["variants"][target.day_type],
+                entry_date,
+                target.day_type,
+                check_restrictions=True,
+                exclude_part=(target.slot, target.role),
+            )
+            meal = _target_meal(overlaid, target)
         restrictions = ledger.get_meal_setup()["restrictions"]
         staples = [_candidate(food, meal, target.role, restrictions)
-                   for food in _next_staples(reviewed_staples(ledger), meal, target.role)
-                   if not restriction_reasons(food, restrictions)]
+                   for food in _next_staples(reviewed_staples(ledger), meal, target.role, restrictions)]
         current = next(food["id"] for food in meal["foods"] if food["role"] == target.role)
         searched = db.search_food_library(query) if query.strip() else []
         search = [_candidate(food, meal, target.role, restrictions)
@@ -151,7 +185,49 @@ def make_swap(ledger, command):
             raise ValueError("Choose a different food for the Food swap.")
         _replace_variants(payload, command, replacement)
         version_id = _save_player_meals(ledger, active, payload)
+        today = player_local_date(ledger, str(ledger.ledger_id))
+        ledger.delete_nutrition_today_swap_for_date(
+            today, command.target.slot, command.target.role
+        )
     return {"plan_version_id": version_id}
+
+
+def make_today_swap(ledger, command, today):
+    with ledger.ledger_transaction(immediate=True):
+        active, _payload, meal = _context(ledger, command.target)
+        if command.entry_date != today:
+            raise ValueError("Today's swap can only be made for today.")
+        if command.target.day_type != nutrition_service.day_type_for_day(ledger, today):
+            raise ValueError("The day type changed. Refresh meals and try again.")
+        replacement = library_food(ledger, command.food_id)
+        if not swap_allowed(replacement, ledger.get_meal_setup()["restrictions"]):
+            raise ValueError("This food is restricted, hidden, or is not a reviewed Staple food.")
+        if not swap_role_fits(replacement, command.target.role):
+            raise ValueError(SWAP_PART_MESSAGES.get(command.target.role, "Choose a food for this part of the meal."))
+        current = next(food for food in meal["foods"] if food["role"] == command.target.role)
+        if str(current["id"]) == str(command.food_id):
+            raise ValueError("Choose a different food for the Food swap.")
+        swap_meal(meal, command.target.role, replacement)
+        ledger.save_nutrition_today_swap(
+            command.entry_date,
+            command.target.day_type,
+            command.target.slot,
+            command.target.role,
+            str(current["id"]),
+            replacement,
+        )
+    return {"plan_version_id": active["id"]}
+
+
+def undo_today_swap(ledger, today, entry_date, day_type, slot, role):
+    with ledger.ledger_transaction(immediate=True):
+        active = ledger.get_active_nutrition_plan()
+        if active is None or active["author"] != "Player":
+            raise PermissionError("Food swaps require your own Nutrition plan and Nutrition authority.")
+        if entry_date != today:
+            raise ValueError("Today's swap can only be undone for today.")
+        ledger.delete_nutrition_today_swap(entry_date, day_type, slot, role)
+    return {"plan_version_id": active["id"]}
 
 
 # --- chat food swaps and relaxed budget options (#1151) -----------------------
@@ -360,11 +436,11 @@ def cheapest_allowed_for_part(
     protein_cap = _player_protein_cap(ledger)
 
     staples = [
-        food for food in reviewed_staples(ledger)
-        if str(food["id"]) != str(exclude_id)
-        and swap_allowed(food, restrictions)
-        and role_matches(food, meal["slot"], role)
-        and not _organ_meat_breaks_auto_limits(variants, day_weights, [meal["slot"]], food)
+        food for food in suggested_staples_for_part(
+            reviewed_staples(ledger), meal["slot"], role, exclude_id, restrictions,
+            allow_disliked=True,
+        )
+        if not _organ_meat_breaks_auto_limits(variants, day_weights, [meal["slot"]], food)
     ]
     prices = food_budget.resolved_prices(ledger, store, [str(food["id"]) for food in staples])
     scored = []
@@ -712,6 +788,9 @@ def apply_chat_swaps(ledger, store, plan_version_id, swaps):
         if exceeds_cap:
             return {"state": "protein_cap", "cap_g": protein_cap, "after_protein_g": after_prot_g}
         version_id = _save_player_meals(ledger, active, after_payload)
+        today = player_local_date(ledger, str(ledger.ledger_id))
+        for item in swaps:
+            ledger.delete_nutrition_today_swap_for_date(today, item["slot"], item["role"])
     return {"state": "applied", "plan_version_id": version_id, "payload": after_payload}
 
 
