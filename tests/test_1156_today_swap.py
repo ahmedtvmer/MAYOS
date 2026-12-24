@@ -12,7 +12,7 @@ from database.migration_manager import (
     get_ledger_schema_version,
     set_ledger_schema_version,
 )
-from service import food_swaps
+from service import analytics, food_swaps
 from service.weight_history import player_local_date as real_player_local_date
 from svc.routers import food_log as food_log_router
 from svc.routers import food_swaps as food_swaps_router
@@ -185,7 +185,12 @@ def test_today_swap_updates_reads_and_log_without_new_plan_version_and_undo_rest
     # Analytics event keeps its name with a date/slot/role/food domain_key.
     events = [e for e in recording_analytics.events if e["event"] == "nutrition_food_swapped"]
     assert len(events) == 1
-    assert f"today-swap:{today.isoformat()}:breakfast:protein:lean_chicken" in events[0]["domain_key"]
+    expected_domain_key = (
+        f"{ledger_id}:today-swap:{today.isoformat()}:breakfast:protein:lean_chicken"
+    )
+    assert events[0]["uuid"] == analytics.deterministic_event_uuid(
+        "nutrition_food_swapped", expected_domain_key
+    )
 
     # Undo restores everything; a second undo is fine.
     undone = _undo_today_swap(client, headers, today, before["day_type"])
@@ -213,8 +218,8 @@ def test_midnight_in_cairo_clears_next_day_rejects_yesterday_and_keeps_history(
         name="Cairo protein",
         nutrients={"energy_kcal": 115.0, "protein_g": 23.0, "carbohydrate_g": 0.0, "fat_g": 2.0},
         staple_roles=["protein"],
-        min_grams=140,
-        max_grams=140,
+        min_grams=150,
+        max_grams=150,
     )
 
     # 2026-11-16 21:30 UTC == 2026-11-16 23:30 Africa/Cairo.
@@ -224,7 +229,8 @@ def test_midnight_in_cairo_clears_next_day_rejects_yesterday_and_keeps_history(
     monkeypatch.setattr(food_swaps_router, "player_local_date", fake_today)
     monkeypatch.setattr(food_log_router, "player_local_date", fake_today)
 
-    plan = _enable(client, headers)
+    _enable(client, headers)
+    plan = client.get("/nutrition/meals", headers=headers).json()
     with db.open_ledger(ledger_id) as ledger:
         _backdate_active_nutrition_plan(ledger, date(2026, 11, 15))
 
@@ -247,9 +253,11 @@ def test_midnight_in_cairo_clears_next_day_rejects_yesterday_and_keeps_history(
     assert stale_undo.status_code == 409
 
     # Past day in the Food log still shows the swapped food and totals.
-    past_log = client.get("/nutrition/food-log", headers=headers, params={"date": "2026-11-16"})
+    past_log = client.get("/nutrition/food-log", headers=headers, params={"day": "2026-11-16"})
     assert past_log.status_code == 200, past_log.text
-    planned = past_log.json()["planned_meals"]
+    past_log_body = past_log.json()
+    assert past_log_body["date"] == "2026-11-16"
+    planned = past_log_body["planned_meals"]
     assert planned is not None
     assert planned["meals"][0]["foods"][0]["id"] == "cairo_protein"
     assert planned["meals"][0]["foods"][0]["today_swap"]["original_id"] == "protein"
@@ -418,7 +426,8 @@ def test_new_restriction_blocks_today_overlay_on_today_but_past_day_keeps_it(
     monkeypatch.setattr(food_swaps_router, "player_local_date", fake_today)
     monkeypatch.setattr(food_log_router, "player_local_date", fake_today)
 
-    plan = _enable(client, headers)
+    _enable(client, headers)
+    plan = client.get("/nutrition/meals", headers=headers).json()
     with db.open_ledger(ledger_id) as ledger:
         _backdate_active_nutrition_plan(ledger, date(2026, 11, 15))
 
@@ -454,7 +463,10 @@ def test_new_restriction_blocks_today_overlay_on_today_but_past_day_keeps_it(
 
     # Past day (next day): keeps the swapped "alternative" food that was shown that day.
     current_now = datetime(2026, 11, 17, 12, 0, tzinfo=UTC)
-    past_log = client.get("/nutrition/food-log", headers=headers, params={"date": "2026-11-16"}).json()
+    past_log_res = client.get("/nutrition/food-log", headers=headers, params={"day": "2026-11-16"})
+    assert past_log_res.status_code == 200, past_log_res.text
+    past_log = past_log_res.json()
+    assert past_log["date"] == "2026-11-16"
     past_breakfast = {f["role"]: f for f in past_log["planned_meals"]["meals"][0]["foods"]}
     assert past_breakfast["protein"]["id"] == "alternative"
     assert past_breakfast["protein"]["today_swap"]["original_id"] == "protein"
@@ -604,7 +616,7 @@ def test_v80_to_v81_migration_keeps_existing_data_and_matches_fresh_schema(meals
         assert fresh_ddl
 
         # Seed existing data, drop the new table, and downgrade version to v80.
-        ledger.change_water_glasses(today, 2)
+        ledger.change_water_glasses(today, 1)
         ledger.set_nutrition_day_type(today, "training_day")
         conn.execute("DROP TABLE nutrition_today_swaps")
         set_ledger_schema_version(conn, 80)
@@ -613,7 +625,7 @@ def test_v80_to_v81_migration_keeps_existing_data_and_matches_fresh_schema(meals
         apply_lazy_migrations(conn, "v80-upgrade", tmp_path / "ledgers", tmp_path / "backups")
 
         assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 81
-        assert ledger.get_water_glasses(today) == 2
+        assert ledger.get_water_glasses(today) == 1
         assert ledger.get_nutrition_day_type(today) == "training_day"
         migrated_ddl = conn.execute(
             "SELECT sql FROM sqlite_master WHERE type='table' AND name='nutrition_today_swaps'"

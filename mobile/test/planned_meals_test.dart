@@ -891,7 +891,7 @@ void main() {
     testWidgets('$language Swap lists search results above the Staples', (
       WidgetTester tester,
     ) async {
-      tester.view.physicalSize = const Size(360, 900);
+      tester.view.physicalSize = const Size(390, 1200);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);

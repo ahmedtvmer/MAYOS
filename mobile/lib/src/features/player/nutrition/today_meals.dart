@@ -14,6 +14,7 @@ import '../../../core/food_log_models.dart';
 import '../../../core/food_swap_models.dart';
 import '../../../core/planned_meals_models.dart';
 import '../../../core/theme/mayos_spacing.dart';
+import '../../../core/theme/mayos_theme.dart';
 import '../../../providers.dart';
 import 'day_comparison_sheet.dart';
 import 'day_type_switch.dart';
@@ -287,7 +288,7 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
       slot: meal.slot,
       role: food.role,
     );
-    final bool? saved = await showModalBottomSheet<bool>(
+    final FoodSwapScope? scope = await showModalBottomSheet<FoodSwapScope>(
       context: context,
       isScrollControlled: true,
       isDismissible: false,
@@ -295,15 +296,52 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
       builder: (_) => FoodSwapSheet(target: target),
     );
     if (!mounted) return;
-    if (saved == true) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(copy.saved)));
+    if (scope != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            scope == FoodSwapScope.today ? copy.savedToday : copy.saved,
+          ),
+        ),
+      );
     }
     await _load();
   }
 
+  Future<void> _undoTodaySwap(PlannedMeal meal, PlannedFood food) async {
+    final PlannedMeals? plan = _plan;
+    if (_busy || plan == null || plan.date == null || plan.dayType == null) {
+      return;
+    }
+    final FoodSwapCopy copy = FoodSwapCopy(ref.read(displayLanguageProvider));
+    final FoodSwapTarget target = FoodSwapTarget(
+      plan: plan,
+      slot: meal.slot,
+      role: food.role,
+    );
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref.read(apiClientProvider).undoTodaySwap(target);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(copy.undone)),
+      );
+      await _load();
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = displayCopyOf(context).failureMessage(apiFailureMessage(error));
+        _busy = false;
+      });
+      await _load(preserveError: true);
+    }
+  }
+
   Future<void> _openProfile(PlannedMeal meal, PlannedFood food) async {
-    final bool swapped = await openFoodProfile(
+    final FoodSwapScope? scope = await openFoodProfile(
       context,
       foodId: food.id,
       plannedGrams: food.grams,
@@ -311,9 +349,15 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
           ? FoodSwapTarget(plan: _plan!, slot: meal.slot, role: food.role)
           : null,
     );
-    if (!mounted || !swapped) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(FoodSwapCopy(ref.read(displayLanguageProvider)).saved)));
+    if (!mounted || scope == null) return;
+    final FoodSwapCopy copy = FoodSwapCopy(ref.read(displayLanguageProvider));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          scope == FoodSwapScope.today ? copy.savedToday : copy.saved,
+        ),
+      ),
+    );
     await _load();
   }
 
@@ -592,10 +636,21 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     PlannedMeals plan,
     PlannedMealsCopy copy,
   ) sync* {
+    bool taggedSwapTour = false;
     for (final PlannedMeal meal in plan.meals) {
       yield _mealSummaryRow(meal, copy);
       for (final (int index, PlannedFood food) in meal.foods.indexed) {
-        yield _foodRow(meal, food, index, copy);
+        final bool isSwapOrUndo =
+            _canUndoTodaySwap(meal, food) || _canSwapFood(meal, food);
+        final bool wrapSwapTour = isSwapOrUndo && !taggedSwapTour;
+        if (wrapSwapTour) taggedSwapTour = true;
+        yield _foodRow(
+          meal,
+          food,
+          index,
+          copy,
+          wrapSwapTourTarget: wrapSwapTour,
+        );
       }
     }
   }
@@ -615,8 +670,9 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     PlannedMeal meal,
     PlannedFood food,
     int index,
-    PlannedMealsCopy copy,
-  ) => _MealTableRow(
+    PlannedMealsCopy copy, {
+    bool wrapSwapTourTarget = false,
+  }) => _MealTableRow(
     id: 'food_${meal.slot}_$index',
     food: _foodCell(meal, food, copy),
     values: <String>[
@@ -625,7 +681,13 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     ],
     // Swap sits under the amount, so the name keeps the food column (Thomas,
     // 2026-12-07).
-    amountAction: _foodActionFor(meal, food, index, copy),
+    amountAction: _foodActionFor(
+      meal,
+      food,
+      index,
+      copy,
+      wrapSwapTourTarget: wrapSwapTourTarget,
+    ),
     kind: _MealTableRowKind.food,
     muted: _isLogged(meal),
   );
@@ -712,23 +774,58 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
 
   Widget _foodCell(PlannedMeal meal, PlannedFood food, PlannedMealsCopy copy) {
     // The name takes the whole cell width with its part tag under it; the
-    // swap button is in the amount column (Thomas, 2026-12-07).
+    // swap or undo button is in the amount column (Thomas, 2026-12-07).
     final String label = copy.partLabel(food.part);
     final Widget name = _foodName(meal, food, copy);
-    if (label.isEmpty) return name;
+    final PlannedFoodTodaySwap? todaySwap = food.todaySwap;
+    if (label.isEmpty && todaySwap == null) return name;
+    final FoodSwapCopy swapCopy = FoodSwapCopy(copy.language);
+    final MayosThemeExtension c = MayosTheme.of(context);
+    final TextTheme text = Theme.of(context).textTheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         name,
-        const SizedBox(height: 2),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: MealPartTag(part: food.part, label: label),
+        if (label.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 2),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: MealPartTag(part: food.part, label: label),
+            ),
           ),
-        ),
+        ],
+        if (todaySwap != null) ...<Widget>[
+          const SizedBox(height: 4),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Container(
+              key: Key('today_swap_badge_${meal.slot}_${food.role}'),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: c.selectedSurface,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                widget.pastPlan != null
+                    ? swapCopy.thatDayOnly
+                    : swapCopy.todayOnly,
+                style: text.labelSmall?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: c.textPrimary,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            swapCopy.insteadOf(todaySwap.displayName(copy.arabic)),
+            key: Key('today_swap_original_${meal.slot}_${food.role}'),
+            style: text.bodySmall?.copyWith(color: c.textSecondary),
+          ),
+        ],
       ],
     );
   }
@@ -840,15 +937,37 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     PlannedMeal meal,
     PlannedFood food,
     int foodIndex,
-    PlannedMealsCopy copy,
-  ) {
+    PlannedMealsCopy copy, {
+    bool wrapSwapTourTarget = false,
+  }) {
+    if (_canUndoTodaySwap(meal, food)) {
+      final FoodSwapCopy swapCopy = FoodSwapCopy(copy.language);
+      final String currentName =
+          copy.arabic ? (food.arabicName ?? food.name) : food.name;
+      final String originalName = food.todaySwap!.displayName(copy.arabic);
+      final Widget button = _foodAction(
+        key: Key('undo_today_swap_${meal.slot}_${food.role}'),
+        tooltip: swapCopy.undoSwapLabel(
+          currentFood: currentName,
+          originalFood: originalName,
+        ),
+        icon: Icons.undo,
+        onPressed: _busy ? null : () => _undoTodaySwap(meal, food),
+      );
+      return wrapSwapTourTarget
+          ? TourTarget(id: 'nutrition_today_swap', child: button)
+          : button;
+    }
     if (_canSwapFood(meal, food)) {
-      return _foodAction(
+      final Widget button = _foodAction(
         key: Key('swap_${meal.slot}_${food.role}'),
         tooltip: FoodSwapCopy(copy.language).swap,
         icon: Icons.swap_horiz,
         onPressed: _busy ? null : () => _swap(meal, food),
       );
+      return wrapSwapTourTarget
+          ? TourTarget(id: 'nutrition_today_swap', child: button)
+          : button;
     }
     if (_canRequestFoodSwap(meal)) {
       return _foodAction(
@@ -861,12 +980,21 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     return null;
   }
 
+  bool _canUndoTodaySwap(PlannedMeal meal, PlannedFood food) =>
+      !_isLogged(meal) &&
+      widget.pastPlan == null &&
+      _plan!.canSwap &&
+      _plan!.author == 'Player' &&
+      food.role.isNotEmpty &&
+      food.todaySwap != null;
+
   bool _canSwapFood(PlannedMeal meal, PlannedFood food) =>
       !_isLogged(meal) &&
       widget.pastPlan == null &&
       _plan!.canSwap &&
       _plan!.author == 'Player' &&
-      food.role.isNotEmpty;
+      food.role.isNotEmpty &&
+      food.todaySwap == null;
 
   bool _canRequestFoodSwap(PlannedMeal meal) =>
       !_isLogged(meal) && widget.pastPlan == null && _plan!.canRequestSwap;

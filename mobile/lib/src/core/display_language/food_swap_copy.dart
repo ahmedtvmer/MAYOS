@@ -12,9 +12,26 @@ class FoodSwapCopy extends MealSetupCopy {
   String optionAmount(double grams, double kcal) => isArabic
       ? '${grams.toStringAsFixed(1)} جم · ${kcal.round()} سعرة'
       : '${grams.toStringAsFixed(1)} g · ${kcal.round()} kcal';
-  String get permanent => isArabic
-      ? 'يغيّر هذا الطعام في هذه الوجبة في خطتك لأيام التدريب والراحة. تسجيل ما تأكله لا يغيّر الخطة.'
-      : 'Changes this food in this Meal slot in your plan for training and rest days. Logging what you eat does not change the plan.';
+  String get scopeQuestion =>
+      isArabic ? 'التبديل ده لإمتى؟' : 'How long is this swap for?';
+  String get todayOnly => isArabic ? 'النهارده بس' : 'Today only';
+  String get always => isArabic ? 'على طول' : 'Always';
+  String get thatDayOnly => isArabic ? 'اليوم ده بس' : 'That day only';
+  String todayScopeNote(String food) => isArabic
+      ? 'خطتك زي ما هي. من بكرة الوجبة ترجع لـ $food.'
+      : 'Your plan stays the same. Tomorrow this meal goes back to $food.';
+  String get alwaysScopeNote => isArabic
+      ? 'بيتغير في خطتك في أيام التدريب والراحة.'
+      : 'Changes your plan on training and rest days.';
+  String get saveToday => isArabic ? 'بدّل النهارده بس' : 'Swap for today';
+  String get saveAlways => isArabic ? 'احفظ في خطتي' : 'Save in my plan';
+  String insteadOf(String food) => isArabic ? 'بدل $food' : 'Instead of $food';
+  String undoSwapLabel({
+    required String currentFood,
+    required String originalFood,
+  }) => isArabic ? 'رجّع $originalFood' : 'Undo swap of $currentFood';
+  String get savedToday => isArabic ? 'اتبدل النهارده بس.' : 'Swapped for today only.';
+  String get undone => isArabic ? 'رجع الأكل الأصلي.' : 'The original food is back.';
   String get nextStaples =>
       isArabic ? 'الأطعمة الأساسية التالية' : 'Next Staple foods';
   String get searchResults => isArabic ? 'نتائج البحث' : 'Search results';
@@ -30,7 +47,6 @@ class FoodSwapCopy extends MealSetupCopy {
   String get unavailableSwap => isArabic
       ? 'لا يمكن استخدام هذا الطعام في تبديل الطعام في الخطة.'
       : 'This food cannot be used for a Food swap.';
-  String get saveSwap => isArabic ? 'حفظ التبديل في الخطة' : 'Save Food swap';
   String get saved =>
       isArabic ? 'حُفظ تبديل الطعام في خطتك.' : 'Food swap saved in your plan.';
   String preview(double grams, double calories, double protein) => isArabic

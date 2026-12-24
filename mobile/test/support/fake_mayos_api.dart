@@ -173,8 +173,13 @@ class FakeMayosApi {
     'staples': <dynamic>[],
     'search': <dynamic>[],
   };
+  final List<Map<String, dynamic>> foodSwapCandidateQueries =
+      <Map<String, dynamic>>[];
   List<Map<String, dynamic>> generatedMeals = <Map<String, dynamic>>[];
   Map<String, dynamic>? lastFoodSwapRequest;
+  String? lastFoodSwapScope;
+  Map<String, dynamic>? lastTodaySwapUndoQuery;
+  bool undoTodaySwapFails = false;
   /// Food profiles by food id for `GET /nutrition/foods/{id}/profile` (#999).
   Map<String, Map<String, dynamic>> foodProfiles = <String, Map<String, dynamic>>{};
   final List<String> foodProfileRequests = <String>[];
@@ -1343,10 +1348,34 @@ class FakeMayosApi {
         }
         return const FakeResponse(204);
       case '/nutrition/meals/swap-candidates':
+        foodSwapCandidateQueries.add(Map<String, dynamic>.from(request.query));
         return FakeResponse(200, foodSwapCandidatesState);
       case '/nutrition/meals/swap':
+        if (request.method == 'DELETE') {
+          lastTodaySwapUndoQuery = Map<String, dynamic>.from(request.query);
+          if (undoTodaySwapFails) {
+            return const FakeResponse(
+              503,
+              <String, dynamic>{'detail': 'Could not undo Food swap.'},
+            );
+          }
+          return FakeResponse(
+            200,
+            <String, dynamic>{
+              'plan_version_id': plannedMealsState['plan_version_id'] ?? 2,
+            },
+          );
+        }
         lastFoodSwapRequest = Map<String, dynamic>.from(request.body);
-        return FakeResponse(201, <String, dynamic>{'plan_version_id': 3});
+        lastFoodSwapScope = request.body['scope'] as String?;
+        return FakeResponse(
+          201,
+          <String, dynamic>{
+            'plan_version_id': request.body['scope'] == 'today'
+                ? (plannedMealsState['plan_version_id'] ?? 2)
+                : 3,
+          },
+        );
       case '/nutrition/meals/enable':
         if (foodWriteFails) return const FakeResponse(503, <String, dynamic>{'detail': 'Could not update meals.'});
         if (plannedMealsState['author'] == 'Coach') return const FakeResponse(403,
