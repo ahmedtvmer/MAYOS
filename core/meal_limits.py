@@ -11,6 +11,7 @@ menu that runs on at most two days a week. A food the Player picked himself
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -31,6 +32,22 @@ OILY_FISH_IDS = frozenset({
 CANNED_TUNA_IDS = frozenset({"2706311", "334194"})
 #: Whole eggs (boiled, scrambled, fried; egg whites are not counted).
 WHOLE_EGG_IDS = frozenset({"2707154", "172187", "2707156"})
+#: Slice/portion cheeses (data/food_curation.csv & data/meal_combinations.json, #1195).
+#: Excludes cottage cheese (173417, 328841, 172179), labneh (mayos:labneh), yogurt, and milk.
+CHEESE_IDS = frozenset({
+    "2705714",  # Feta cheese
+    "2705709",  # Cheddar cheese
+    "328637",   # Cheddar cheese (roumy alias; unreviewed but swappable via search)
+    "2705723",  # Part-skim mozzarella
+    "2705724",  # Reduced-sodium mozzarella
+    "2705728",  # Grated Parmesan cheese
+    "173418",   # Cream cheese
+    "323444",   # Ricotta cheese
+})
+#: Raw onion only (excludes cooked peppers and onions, 2710010, #1195).
+RAW_ONION_IDS = frozenset({"170000"})
+#: Cooked oats only (excludes dry/raw oats: 2346396, 2346397, 2708489, #1195).
+COOKED_OATS_IDS = frozenset({"173905", "2708383"})
 
 MAX_ORGAN_MEAT_MEALS_PER_DAY = 1
 MAX_LIVER_DAYS_PER_WEEK = 2
@@ -45,6 +62,31 @@ MAX_WHOLE_EGGS_PER_DAY = 4
 #: Lower daily whole-egg limit for diabetes or heart disease (#1159).
 MAX_WHOLE_EGGS_PER_DAY_LOWER = 1
 WHOLE_EGG_GRAMS = 50
+#: Per-meal gram maximums for automatic plans and swaps (#1195).
+MAX_CHEESE_GRAMS_PER_MEAL = 80
+MAX_RAW_ONION_GRAMS_PER_MEAL = 50
+MAX_COOKED_OATS_GRAMS_PER_MEAL = 250
+
+
+def meal_amount_limits_enabled() -> bool:
+    """Default-on kill switch for per-meal amount maximums (#1195).
+
+    Controlled by ``MEAL_AMOUNT_LIMITS_ENABLED`` (set to ``0``, ``false``,
+    ``off``, or ``no`` to disable).
+    """
+    return os.getenv("MEAL_AMOUNT_LIMITS_ENABLED", "1").strip().lower() not in {"0", "false", "off", "no"}
+
+
+def meal_amount_limit_grams(food: Mapping[str, Any] | str) -> int | None:
+    """Return the per-meal gram maximum for ``food`` (#1195), or None."""
+    food_id = str(food.get("id")) if isinstance(food, Mapping) else str(food)
+    if food_id in CHEESE_IDS:
+        return MAX_CHEESE_GRAMS_PER_MEAL
+    if food_id in RAW_ONION_IDS:
+        return MAX_RAW_ONION_GRAMS_PER_MEAL
+    if food_id in COOKED_OATS_IDS:
+        return MAX_COOKED_OATS_GRAMS_PER_MEAL
+    return None
 
 
 def is_organ_meat(food: dict[str, Any]) -> bool:
