@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/display_language/day_type_copy.dart';
 import '../../../core/theme/mayos_spacing.dart';
 import '../../../core/theme/mayos_theme.dart';
+import '../../../core/ui/mayos_segment_button.dart';
 import '../tour/tour_targets.dart';
 
 /// Two-segment Training day / Rest day switch for today's Planned meals (#1155).
@@ -73,7 +74,7 @@ class DayTypeSwitch extends StatelessWidget {
               child: Row(
                 children: <Widget>[
                   Expanded(
-                    child: _SegmentButton(
+                    child: MayosSegmentButton(
                       key: const Key('day_type_segment_training'),
                       label: copy.trainingDay,
                       selected: isTraining,
@@ -85,7 +86,7 @@ class DayTypeSwitch extends StatelessWidget {
                   ),
                   const SizedBox(width: 4),
                   Expanded(
-                    child: _SegmentButton(
+                    child: MayosSegmentButton(
                       key: const Key('day_type_segment_rest'),
                       label: copy.restDay,
                       selected: !isTraining,
@@ -231,79 +232,6 @@ class DayTypeSwitch extends StatelessWidget {
           ),
         ],
       ],
-    );
-  }
-}
-
-class _SegmentButton extends StatelessWidget {
-  const _SegmentButton({
-    required this.label,
-    required this.selected,
-    required this.enabled,
-    required this.onTap,
-    super.key,
-  });
-
-  final String label;
-  final bool selected;
-  final bool enabled;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final MayosThemeExtension c = MayosTheme.of(context);
-    final Color foreground = selected
-        ? c.onAccent
-        : (enabled ? c.textPrimary : c.textDisabled);
-
-    return Semantics(
-      button: true,
-      selected: selected,
-      enabled: enabled,
-      label: label,
-      onTap: onTap,
-      excludeSemantics: true,
-      child: Material(
-        color: selected ? c.accent : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: MayosSpacing.sm,
-                vertical: MayosSpacing.xs,
-              ),
-              child: Center(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      if (selected) ...<Widget>[
-                        Icon(Icons.check, size: 16, color: foreground),
-                        const SizedBox(width: 6),
-                      ],
-                      Text(
-                        label,
-                        maxLines: 1,
-                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                          color: foreground,
-                          fontWeight: selected
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

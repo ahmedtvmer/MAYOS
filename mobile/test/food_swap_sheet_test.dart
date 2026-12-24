@@ -37,9 +37,20 @@ void main() {
             findsOneWidget);
         expect(find.text(copy.cancel), findsOneWidget);
         expect(find.byType(Radio<String>), findsOneWidget);
-        expect(find.text(copy.permanent), findsOneWidget);
+        expect(find.text(copy.scopeQuestion), findsOneWidget);
+        expect(
+            find.text(copy.todayScopeNote(
+                language == 'ar' ? 'جبن قريش' : 'Areesh')),
+            findsOneWidget);
+        expect(find.text(copy.saveToday), findsOneWidget);
+        // Choose Always for the permanent plan swap.
+        await tester.tap(find.byKey(const Key('food_swap_scope_always')));
+        await tester.pumpAndSettle();
+        expect(find.text(copy.alwaysScopeNote), findsOneWidget);
+        expect(find.text(copy.saveAlways), findsOneWidget);
         expect(find.text(copy.preview(150, 500, 40)), findsOneWidget);
-        expect(Directionality.of(tester.element(find.text(copy.permanent))),
+        expect(
+            Directionality.of(tester.element(find.text(copy.alwaysScopeNote))),
             language == 'ar' ? TextDirection.rtl : TextDirection.ltr);
         await tester.ensureVisible(
             find.byKey(const Key('food_swap_staple_alternative')));
@@ -54,7 +65,8 @@ void main() {
           'day_type': 'rest_day',
           'slot': 'breakfast',
           'role': 'protein',
-          'food_id': 'alternative'
+          'food_id': 'alternative',
+          'scope': 'always',
         });
         expect(
             find.textContaining(
@@ -100,6 +112,8 @@ void main() {
   testWidgets('search selection saves the searched food and refreshes the meal', (WidgetTester tester) async {
     final _SwapApi api = _SwapApi();
     await _open(tester, api, 'en');
+    await tester.tap(find.byKey(const Key('food_swap_scope_always')));
+    await tester.pumpAndSettle();
     await _showSwapControl(tester, find.byKey(const Key('food_swap_search')));
     await tester.enterText(find.byKey(const Key('food_swap_search')), 'new');
     await tester.pump(const Duration(milliseconds: 300));
@@ -109,8 +123,11 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const Key('save_food_swap')));
     await tester.pumpAndSettle();
-    expect(api.adapter.requests.singleWhere((FakeRequest request) =>
-      request.path == '/nutrition/meals/swap').body['food_id'], 'new');
+    final FakeRequest saved = api.adapter.requests.singleWhere(
+      (FakeRequest request) => request.path == '/nutrition/meals/swap',
+    );
+    expect(saved.body['food_id'], 'new');
+    expect(saved.body['scope'], 'always');
     expect(find.textContaining('new food'), findsOneWidget);
   });
 
@@ -118,6 +135,8 @@ void main() {
       (WidgetTester tester) async {
     final _SwapApi api = _SwapApi()..failSave = true;
     await _open(tester, api, 'en');
+    await tester.tap(find.byKey(const Key('food_swap_scope_always')));
+    await tester.pumpAndSettle();
     await _showSwapControl(tester, find.byKey(const Key('food_swap_staple_alternative')));
     await tester.tap(find.byKey(const Key('food_swap_staple_alternative')));
     await tester.pump();

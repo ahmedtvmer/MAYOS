@@ -401,6 +401,7 @@ void main() {
           find.text(language == 'ar' ? entry.titleAr : entry.titleEn),
           180,
           scrollable: find.byType(Scrollable).first,
+          maxScrolls: 200,
         );
         expect(find.text(language == 'ar' ? entry.titleAr : entry.titleEn), findsOneWidget, reason: entry.id);
       }
@@ -1558,7 +1559,12 @@ void main() {
       final Finder sheetList = find.descendant(
         of: find.byType(BottomSheet), matching: find.byType(Scrollable),
       ).first;
-      await tester.scrollUntilVisible(showMe, 400, scrollable: sheetList);
+      await tester.scrollUntilVisible(
+        showMe,
+        400,
+        scrollable: sheetList,
+        maxScrolls: 150,
+      );
       await tester.ensureVisible(showMe);
       await tester.pumpAndSettle();
       await tester.tap(showMe);

@@ -20,15 +20,16 @@ import 'food_swap_sheet.dart';
 import 'meal_part_tag.dart';
 import 'weekly_cost_card.dart';
 
-/// Opens the food profile; returns true when the Player swapped the food.
-Future<bool> openFoodProfile(
+/// Opens the food profile; returns the saved swap scope when the Player
+/// swapped the food, or null otherwise.
+Future<FoodSwapScope?> openFoodProfile(
   BuildContext context, {
   required String foodId,
   double? plannedGrams,
   FoodSwapTarget? swapTarget,
 }) async {
-  final bool? swapped = await Navigator.of(context).push<bool>(
-    MaterialPageRoute<bool>(
+  return Navigator.of(context).push<FoodSwapScope>(
+    MaterialPageRoute<FoodSwapScope>(
       builder: (_) => FoodProfileScreen(
         foodId: foodId,
         plannedGrams: plannedGrams,
@@ -36,7 +37,6 @@ Future<bool> openFoodProfile(
       ),
     ),
   );
-  return swapped == true;
 }
 
 /// One food's profile, built like the exercise profile (#999): the whole name,
@@ -114,14 +114,14 @@ class _FoodProfileScreenState extends ConsumerState<FoodProfileScreen> {
   }
 
   Future<void> _swap() async {
-    final bool? saved = await showModalBottomSheet<bool>(
+    final FoodSwapScope? scope = await showModalBottomSheet<FoodSwapScope>(
       context: context,
       isScrollControlled: true,
       isDismissible: false,
       enableDrag: false,
       builder: (_) => FoodSwapSheet(target: widget.swapTarget!),
     );
-    if (saved == true && mounted) Navigator.of(context).pop(true);
+    if (scope != null && mounted) Navigator.of(context).pop<FoodSwapScope>(scope);
   }
 
   @override

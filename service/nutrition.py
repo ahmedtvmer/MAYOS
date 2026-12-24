@@ -24,6 +24,7 @@ from database.ledger.nutrition_meals import (
 )
 from service import nutrition_pace_check
 from service.nutrition_assistant_meals import meal_context, plan_food_limits_context
+from service.today_swaps import apply_today_swaps
 
 
 SCREENING_KEYS = (
@@ -529,7 +530,7 @@ def read(
             ledger, active_plan, "training_day" if training_day else "rest_day",
         )
         nutrition_state = _read_active_plan(active_plan, answers, training_day)
-        _read_plan_meals(ledger, active_plan, nutrition_state)
+        _read_plan_meals(ledger, active_plan, nutrition_state, today)
         profile = ledger.get_nutrition_profile()
         if profile and _profile_is_complete(profile):
             _fill_fiber_water_defaults(nutrition_state, float(profile["weight_kg"]))
@@ -1112,7 +1113,7 @@ def state_for_day(ledger: Any, entry_date: date) -> dict[str, Any] | None:
     if selected is None:
         return None
     plan, state = selected
-    _read_saved_plan_meals(plan, state, ledger=ledger)
+    _read_saved_plan_meals(ledger, plan, state, entry_date)
     return state
 
 
@@ -1139,7 +1140,7 @@ def _selected_day_state(ledger: Any, entry_date: date) -> tuple[Any, dict[str, A
     return plan, state
 
 
-def _read_saved_plan_meals(plan: Any, state: dict[str, Any], *, ledger: Any = None) -> None:
+def _read_saved_plan_meals(ledger: Any, plan: Any, state: dict[str, Any], entry_date: date) -> None:
     payload = json.loads(plan["meals_json"]) if plan["meals_json"] else None
     state["meals_enabled"] = bool(payload and payload.get("enabled"))
     state["meals_targets_changed"] = bool(payload and payload.get("targets_changed", False))
@@ -1150,8 +1151,12 @@ def _read_saved_plan_meals(plan: Any, state: dict[str, Any], *, ledger: Any = No
     variant = payload.get("variants", {}).get(state["target_day_type"])
     if variant is None:
         return
-    if ledger is not None and plan["author"] == "Player" and meals_exceed_doctor_protein(ledger, variant):
-        return
+    if plan["author"] == "Player":
+        if meals_exceed_doctor_protein(ledger, variant):
+            return
+        variant = apply_today_swaps(
+            ledger, variant, entry_date, state["target_day_type"], check_restrictions=False
+        )
     state["meals"] = meals_with_food_macros(variant.get("meals", []))
     state["day_totals"] = _variant_day_totals(variant)
 
@@ -1179,7 +1184,7 @@ def cardio_adjustment_for_day(ledger: Any, entry_date: date) -> int:
     return int(selected[1].get("cardio_adjustment_kcal", 0)) if selected else 0
 
 
-def _read_plan_meals(ledger: Any, active_plan: Any, state: dict[str, Any]) -> None:
+def _read_plan_meals(ledger: Any, active_plan: Any, state: dict[str, Any], today: date) -> None:
     payload = json.loads(active_plan["meals_json"]) if active_plan["meals_json"] else None
     state["meals_enabled"] = meal_switch_enabled(ledger, active_plan, payload)
     state["meals_targets_changed"] = bool(payload and payload.get("targets_changed", False))
@@ -1189,6 +1194,10 @@ def _read_plan_meals(ledger: Any, active_plan: Any, state: dict[str, Any]) -> No
     if not payload or not payload.get("enabled"):
         payload = generate_variants(ledger, json.loads(active_plan["targets_json"]), payload or {})
     variant = resolve_variant(ledger, active_plan, payload, state["target_day_type"])
+    if active_plan["author"] == "Player":
+        variant = apply_today_swaps(
+            ledger, variant, today, state["target_day_type"], check_restrictions=True
+        )
     state["meals"] = meals_with_food_macros(variant.get("meals", []))
 
 
@@ -1243,6 +1252,10 @@ def _is_training_day(ledger: Any, day: date) -> bool:
     if chosen is not None:
         return chosen == "training_day"
     return _schedule_is_training_day(ledger, day)
+
+
+def day_type_for_day(ledger: Any, day: date) -> str:
+    return "training_day" if _is_training_day(ledger, day) else "rest_day"
 
 
 def set_day_type(ledger: Any, today: date, entry_date: date, day_type: str) -> None:

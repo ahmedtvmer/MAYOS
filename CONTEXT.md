@@ -567,6 +567,10 @@ _Arabic_: قيود غذائية
 A permanent change of one food in the Player's own Nutrition plan, made while they hold Nutrition authority. What a Player actually eats on a day goes in the Food log and never changes the plan.
 _Arabic_: تبديل طعام في الخطة
 
+**Today's swap**:
+A Player replaces one planned food for the current Player-local date only. The Nutrition plan does not change, and the original food is back the next day.
+_Arabic_: تبديل النهارده بس
+
 **Food swap request**:
 A Player's request for their Coach to replace a food in a Coach-authored Nutrition plan. The plan does not change until the Coach applies a replacement.
 _Arabic_: طلب تبديل طعام من المدرب
