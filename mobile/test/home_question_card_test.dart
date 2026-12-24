@@ -224,6 +224,7 @@ FakeMayosApi _signedInApi({
         'weekdays': scheduleWeekdays,
         'timezone': 'Africa/Cairo',
         'effective_from': '2026-12-01',
+        'created_at': '2026-12-01T00:00:00+00:00',
       },
     ];
     api.trainingPauses = <Map<String, dynamic>>[];
@@ -240,6 +241,7 @@ Future<ProviderContainer> _startOneApp(
   FakeAnalyticsClient? analytics,
   DateTime Function()? clock,
   _MemoryBrowserStore? browserStore,
+  _FakePushGateway? gateway,
   List<Override> extraOverrides = const <Override>[],
   ThemeMode initialTheme = ThemeMode.light,
   Size? surfaceSize,
@@ -274,6 +276,9 @@ Future<ProviderContainer> _startOneApp(
       themeModeStoreProvider
           .overrideWithValue(InMemoryThemeModeStore(initialTheme)),
       pushDeviceIdStoreProvider.overrideWithValue(_MemoryPushDeviceIdStore()),
+      // The real gateway calls Firebase, which never answers in a widget test.
+      pushMessagingGatewayProvider
+          .overrideWithValue(gateway ?? _FakePushGateway()),
       ...extraOverrides,
     ],
   );
@@ -336,9 +341,9 @@ void main() {
           api,
           analytics: analytics,
           clock: () => DateTime(2026, 12, 24, 10, 0),
+          gateway: gateway,
           extraOverrides: <Override>[
             localReminderSchedulerProvider.overrideWithValue(scheduler),
-            pushMessagingGatewayProvider.overrideWithValue(gateway),
           ],
         );
 
@@ -440,9 +445,9 @@ void main() {
         await _startOneApp(
           tester,
           api,
+          gateway: gateway,
           extraOverrides: <Override>[
             localReminderSchedulerProvider.overrideWithValue(scheduler),
-            pushMessagingGatewayProvider.overrideWithValue(gateway),
             openAppNotificationSettingsProvider.overrideWithValue(() async {
               settingsOpened += 1;
               return true;
@@ -610,11 +615,10 @@ void main() {
           tester,
           api,
           analytics: analytics,
+          gateway: _FakePushGateway(permitted: true),
           extraOverrides: <Override>[
             localReminderSchedulerProvider
                 .overrideWithValue(_FakeLocalScheduler()),
-            pushMessagingGatewayProvider
-                .overrideWithValue(_FakePushGateway(permitted: true)),
           ],
         );
         await _pumpUntil(
@@ -990,11 +994,10 @@ void main() {
         tester,
         api,
         analytics: analytics,
+        gateway: _FakePushGateway(permitted: true),
         extraOverrides: <Override>[
           localReminderSchedulerProvider
               .overrideWithValue(_FakeLocalScheduler()),
-          pushMessagingGatewayProvider
-              .overrideWithValue(_FakePushGateway(permitted: true)),
         ],
       );
       await _pumpUntil(
@@ -1021,11 +1024,10 @@ void main() {
         tester,
         api,
         analytics: analytics,
+        gateway: _FakePushGateway(permitted: true),
         extraOverrides: <Override>[
           localReminderSchedulerProvider
               .overrideWithValue(_FakeLocalScheduler()),
-          pushMessagingGatewayProvider
-              .overrideWithValue(_FakePushGateway(permitted: true)),
         ],
       );
       await _pumpUntil(
@@ -1050,11 +1052,10 @@ void main() {
       await _startOneApp(
         tester,
         api,
+        gateway: _FakePushGateway(permitted: true),
         extraOverrides: <Override>[
           localReminderSchedulerProvider
               .overrideWithValue(_FakeLocalScheduler()),
-          pushMessagingGatewayProvider
-              .overrideWithValue(_FakePushGateway(permitted: true)),
         ],
       );
       await _pumpUntil(
@@ -1112,11 +1113,10 @@ void main() {
       final ProviderContainer container = await _startOneApp(
         tester,
         api,
+        gateway: _FakePushGateway(permitted: true),
         extraOverrides: <Override>[
           localReminderSchedulerProvider
               .overrideWithValue(_FakeLocalScheduler()),
-          pushMessagingGatewayProvider
-              .overrideWithValue(_FakePushGateway(permitted: true)),
         ],
       );
       container.read(routerProvider).push(settingsPath);
@@ -1142,11 +1142,10 @@ void main() {
       final ProviderContainer container = await _startOneApp(
         tester,
         api,
+        gateway: _FakePushGateway(permitted: true),
         extraOverrides: <Override>[
           localReminderSchedulerProvider
               .overrideWithValue(_FakeLocalScheduler()),
-          pushMessagingGatewayProvider
-              .overrideWithValue(_FakePushGateway(permitted: true)),
         ],
       );
       container.read(routerProvider).push(playerNotificationsPath);
@@ -1178,11 +1177,10 @@ void main() {
       await _startOneApp(
         tester,
         api,
+        gateway: _FakePushGateway(permitted: false),
         extraOverrides: <Override>[
           localReminderSchedulerProvider
               .overrideWithValue(_FakeLocalScheduler()),
-          pushMessagingGatewayProvider
-              .overrideWithValue(_FakePushGateway(permitted: false)),
         ],
       );
       await _pumpUntil(
@@ -1201,11 +1199,10 @@ void main() {
       await _startOneApp(
         tester,
         api,
+        gateway: _FakePushGateway(permitted: true),
         extraOverrides: <Override>[
           localReminderSchedulerProvider
               .overrideWithValue(_FakeLocalScheduler()),
-          pushMessagingGatewayProvider
-              .overrideWithValue(_FakePushGateway(permitted: true)),
         ],
       );
       await tester.pump(const Duration(milliseconds: 200));
@@ -1218,12 +1215,10 @@ void main() {
       await _startOneApp(
         tester,
         api,
+        gateway: _FakePushGateway(throwOnHasPermission: true),
         extraOverrides: <Override>[
           localReminderSchedulerProvider
               .overrideWithValue(_FakeLocalScheduler()),
-          pushMessagingGatewayProvider.overrideWithValue(
-            _FakePushGateway(throwOnHasPermission: true),
-          ),
         ],
       );
       await _pumpUntil(
@@ -1239,11 +1234,10 @@ void main() {
       final ProviderContainer container = await _startOneApp(
         tester,
         api,
+        gateway: _FakePushGateway(permitted: false),
         extraOverrides: <Override>[
           localReminderSchedulerProvider
               .overrideWithValue(_FakeLocalScheduler()),
-          pushMessagingGatewayProvider
-              .overrideWithValue(_FakePushGateway(permitted: false)),
         ],
       );
       await _pumpUntil(
@@ -1275,11 +1269,10 @@ void main() {
       final ProviderContainer container = await _startOneApp(
         tester,
         api,
+        gateway: _FakePushGateway(permitted: true),
         extraOverrides: <Override>[
           localReminderSchedulerProvider
               .overrideWithValue(_FakeLocalScheduler()),
-          pushMessagingGatewayProvider
-              .overrideWithValue(_FakePushGateway(permitted: true)),
           homeQuestionStoreProvider
               .overrideWithValue(_ThrowingHomeQuestionStore()),
         ],
@@ -1306,9 +1299,9 @@ void main() {
       final ProviderContainer container = await _startOneApp(
         tester,
         api,
+        gateway: gateway,
         extraOverrides: <Override>[
           localReminderSchedulerProvider.overrideWithValue(scheduler),
-          pushMessagingGatewayProvider.overrideWithValue(gateway),
         ],
       );
       await _pumpUntil(
@@ -1347,11 +1340,10 @@ void main() {
       final ProviderContainer container = await _startOneApp(
         tester,
         api,
+        gateway: _FakePushGateway(permitted: true),
         extraOverrides: <Override>[
           localReminderSchedulerProvider
               .overrideWithValue(_FakeLocalScheduler()),
-          pushMessagingGatewayProvider
-              .overrideWithValue(_FakePushGateway(permitted: true)),
         ],
       );
       await _pumpUntil(

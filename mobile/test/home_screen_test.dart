@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:mayos_mobile/src/app.dart';
 import 'package:mayos_mobile/src/core/app_mode.dart';
 import 'package:mayos_mobile/src/core/active_workout.dart';
+import 'package:mayos_mobile/src/core/android_push.dart';
 import 'package:mayos_mobile/src/core/display_language/controller.dart';
 import 'package:mayos_mobile/src/core/api_client.dart';
 import 'package:mayos_mobile/src/core/chat_storage.dart';
@@ -2402,6 +2403,7 @@ void main() {
         ..pushPreferences = prefs();
       await _pumpHome(tester, fake, extraOverrides: <Override>[
         localReminderSchedulerProvider.overrideWithValue(scheduler),
+        pushMessagingGatewayProvider.overrideWithValue(_PromptGateway()),
       ]);
       await _pumpUntilFound(tester, find.byKey(HomeQuestionCard.cardKey));
       expect(find.text('Let MAYOS remind you'), findsOneWidget);
@@ -2421,6 +2423,7 @@ void main() {
         ..pushPreferences = prefs();
       final List<Override> overrides = <Override>[
         localReminderSchedulerProvider.overrideWithValue(_PromptScheduler()),
+        pushMessagingGatewayProvider.overrideWithValue(_PromptGateway()),
       ];
       await _pumpHome(tester, fake, extraOverrides: overrides);
       await _pumpUntilFound(tester, find.byKey(HomeQuestionCard.cardKey));
@@ -2439,6 +2442,7 @@ void main() {
       final FakeMayosApi fake = _signedInFake()..pushPreferences = prefs();
       await _pumpHome(tester, fake, extraOverrides: <Override>[
         localReminderSchedulerProvider.overrideWithValue(_PromptScheduler()),
+        pushMessagingGatewayProvider.overrideWithValue(_PromptGateway()),
       ]);
       await _pumpUntilFound(tester, find.byKey(DashboardTab.listKey));
       await tester.pump(const Duration(milliseconds: 200));
@@ -3037,6 +3041,23 @@ Finder _registeredTourTarget(ProviderContainer container, FeatureEntry entry) {
   return key == null ? find.text(entry.titleEn) : find.byKey(key);
 }
 
+
+class _PromptGateway implements PushMessagingGateway {
+  @override
+  bool get isSupported => true;
+  @override
+  Future<bool> hasPermission() async => false;
+  @override
+  Future<bool> requestPermission() async => true;
+  @override
+  Future<String?> token() async => null;
+  @override
+  Stream<String> get tokenRefreshes => const Stream<String>.empty();
+  @override
+  Future<void> deleteToken() async {}
+  @override
+  Stream<String> get openedLocations => const Stream<String>.empty();
+}
 
 class _PromptScheduler implements LocalReminderScheduler {
   int permissionRequests = 0;
