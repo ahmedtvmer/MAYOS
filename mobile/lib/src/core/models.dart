@@ -150,22 +150,44 @@ class WeeklyFoodCost {
   final List<WeeklyCostLine> lines;
 }
 
-/// The lifter's own price for one food; it overrides the MAYOS list (#978).
+/// The lifter's own price for one food; it overrides the MAYOS list (#978, #1157).
 class FoodPriceOverride {
-  const FoodPriceOverride({required this.foodId, required this.priceEgp,
-    required this.unit, this.updatedAt});
+  const FoodPriceOverride({
+    required this.foodId,
+    required this.priceEgp,
+    required this.unit,
+    this.updatedAt,
+    this.basis,
+    this.buyNameEn,
+    this.buyNameAr,
+    this.buyUnit,
+    this.boughtPerPlanGram,
+    this.needsBasisCheck,
+  });
 
   factory FoodPriceOverride.fromJson(Map<String, dynamic> json) => FoodPriceOverride(
     foodId: json['food_id'] as String? ?? '',
     priceEgp: (json['price_egp'] as num?)?.toDouble() ?? 0,
     unit: json['unit'] as String? ?? 'kg',
     updatedAt: json['updated_at'] as String?,
+    basis: json['basis'] as String?,
+    buyNameEn: json['buy_name_en'] as String?,
+    buyNameAr: json['buy_name_ar'] as String?,
+    buyUnit: json['buy_unit'] as String?,
+    boughtPerPlanGram: (json['bought_per_plan_gram'] as num?)?.toDouble(),
+    needsBasisCheck: json['needs_basis_check'] as bool?,
   );
 
   final String foodId;
   final double priceEgp;
   final String unit;
   final String? updatedAt;
+  final String? basis;
+  final String? buyNameEn;
+  final String? buyNameAr;
+  final String? buyUnit;
+  final double? boughtPerPlanGram;
+  final bool? needsBasisCheck;
 }
 
 class CoachNutritionState {

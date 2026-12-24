@@ -17,6 +17,7 @@ FEATURE_LABELS: tuple[tuple[str, str], ...] = (
     ("chat", "Chatted"),
     ("workout", "Logged a workout"),
     ("meal_plan_opened", "Opened a meal plan"),
+    ("shopping_list_opened", "Opened the shopping list"),
     ("meal_ticked", "Ticked a meal"),
     ("food_logged", "Logged food"),
     ("water_logged", "Logged water"),

@@ -7,7 +7,9 @@ import '../../../core/api_client.dart';
 import '../../../core/refetch_on_reconnect.dart';
 import '../../../core/display_language/controller.dart';
 import '../../../core/display_language/nutrition_copy.dart';
+import '../../../core/display_language/shopping_list_copy.dart';
 import '../../../core/models.dart';
+import '../../../core/shopping_list_models.dart';
 import '../../../core/food_log_models.dart';
 import '../../../core/theme/mayos_spacing.dart';
 import 'nutrition_check_in_card.dart';
@@ -21,6 +23,8 @@ import '../tour/tour_targets.dart';
 import 'nutrition_pace_dial.dart';
 import 'food_log_day_view.dart';
 import 'nutrition_targets_view.dart';
+import 'food_price_sheet.dart';
+import 'shopping_list_screen.dart';
 import 'weekly_cost_card.dart';
 import '../../../core/connectivity_message.dart';
 import '../../../core/display_language/copy_context.dart';
@@ -64,6 +68,9 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
   /// The plan's weekly food cost, best-effort: the tab renders without it (#978).
   WeeklyFoodCost? _cost;
 
+  /// The 7-day shopping list preview, best-effort: the tab renders without it (#1157).
+  ShoppingListData? _shoppingList;
+
   @override
   void initState() {
     super.initState();
@@ -86,7 +93,10 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
         });
       }
       // The tab may have closed while the plan loaded (Sentry MAYOS-APP-3).
-      if (mounted) unawaited(_loadCost());
+      if (mounted) {
+        unawaited(_loadCost());
+        unawaited(_loadShoppingList());
+      }
     } on ApiException catch (error) {
       if (mounted)
         setState(() {
@@ -109,14 +119,41 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
     }
   }
 
-  Future<void> _setFoodPrice(WeeklyCostLine line) async {
-    final NutritionCopy copy = NutritionCopy(ref.read(displayLanguageProvider));
-    await showFoodPriceEditor(
-      context, copy, line.name,
-      onSave: (double price, String unit) =>
-          ref.read(apiClientProvider).setFoodPrice(line.foodId, price, unit),
+  Future<void> _loadShoppingList() async {
+    if (!mounted) return;
+    try {
+      final ShoppingListData preview =
+          await ref.read(apiClientProvider).shoppingList(preview: true);
+      if (mounted) setState(() => _shoppingList = preview);
+    } on ApiException {
+      // Supplementary card: a failed load hides it and never breaks the tab (#1157).
+      if (mounted) setState(() => _shoppingList = null);
+    }
+  }
+
+  Future<void> _openShoppingList() async {
+    Future<void> pendingTicks = Future<void>.value();
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => ShoppingListScreen(
+          onPendingTicksChanged: (Future<void> queue) => pendingTicks = queue,
+        ),
+      ),
     );
-    if (mounted) await _loadCost();
+    await pendingTicks.catchError((Object _) {});
+    if (!mounted) return;
+    await Future.wait<void>(<Future<void>>[_loadShoppingList(), _loadCost()]);
+  }
+
+  Future<void> _setFoodPrice(WeeklyCostLine line) async {
+    final bool changed = await showFoodPriceSheet(
+      context,
+      foodId: line.foodId,
+      fallbackName: line.name,
+    );
+    if (changed && mounted) {
+      await Future.wait<void>(<Future<void>>[_loadCost(), _loadShoppingList()]);
+    }
   }
 
   Future<void> _save() async {
@@ -447,7 +484,9 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
       // in the meal table owns `food_profile` (#999).
       id: 'supplements',
       child: TourTarget(
-          id: 'nutrition_today_swap',
+          id: 'nutrition_shopping_list',
+          child: TourTarget(
+              id: 'nutrition_today_swap',
           child: TourTarget(
               id: 'nutrition_day_switch',
               child: TourTarget(
@@ -463,7 +502,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
                                   onPressed: _saving ? null : _save,
                                   child: Text(_saving
                                       ? copy.saving
-                                      : copy.showTargets)))))))));
+                                      : copy.showTargets))))))))));
 
   Widget _blocked(BuildContext context, NutritionCopy copy) => Center(
         child: Padding(
@@ -514,6 +553,15 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
                   SupplementsCard(
                       entryDate: day.date.toIso8601String().substring(0, 10),
                       onFoodLogChanged: refreshFoodLog),
+                ],
+                if (_shoppingList?.state == 'ready') ...<Widget>[
+                  const SizedBox(height: MayosSpacing.md),
+                  TourTarget(
+                      id: 'nutrition_shopping_list',
+                      child: ShoppingListCard(
+                          data: _shoppingList!,
+                          copy: ShoppingListCopy(ref.watch(displayLanguageProvider)),
+                          onTap: _openShoppingList)),
                 ],
               ],
             ),
@@ -585,6 +633,15 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
               padding: const EdgeInsets.only(top: MayosSpacing.sm),
               child: WeeklyCostCard(
                   cost: _cost!, copy: copy, onSetPrice: _setFoodPrice)),
+        if (_shoppingList?.state == 'ready')
+          Padding(
+              padding: const EdgeInsets.only(top: MayosSpacing.sm),
+              child: TourTarget(
+                  id: 'nutrition_shopping_list',
+                  child: ShoppingListCard(
+                      data: _shoppingList!,
+                      copy: ShoppingListCopy(ref.watch(displayLanguageProvider)),
+                      onTap: _openShoppingList))),
       ]));
 
   Future<void> _adjustGoal({String? initialGoal}) async {

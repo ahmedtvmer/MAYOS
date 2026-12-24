@@ -46,6 +46,7 @@ from database.ledger.health_conditions import LedgerHealthConditionsMixin
 from database.ledger.chat_consent import LedgerChatConsentMixin
 from database.ledger.nutrition_day_type import LedgerNutritionDayTypeMixin
 from database.ledger.nutrition_today_swaps import LedgerNutritionTodaySwapsMixin
+from database.ledger.shopping_list import LedgerShoppingListMixin
 from database.ledger.training_program import LedgerTrainingProgramMixin
 from database.ledger.volume_reviews import LedgerVolumeReviewsMixin
 from database.ledger.workouts import LedgerWorkoutsMixin
@@ -79,6 +80,7 @@ class TrainingLedger(
     LedgerChatConsentMixin,
     LedgerNutritionDayTypeMixin,
     LedgerNutritionTodaySwapsMixin,
+    LedgerShoppingListMixin,
 ):
     """One player's ledger: a single connection plus the ledger operations on it."""
 

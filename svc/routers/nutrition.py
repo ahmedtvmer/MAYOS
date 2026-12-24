@@ -21,6 +21,7 @@ from svc.schemas import (
     NutritionPaceProposalDecisionIn,
     NutritionSetupIn,
     LogPlannedMealIn,
+    ShoppingListTickIn,
 )
 
 router = APIRouter(prefix="/nutrition", tags=["nutrition"])
@@ -110,10 +111,86 @@ async def read_weekly_cost(player: Annotated[Any, Depends(get_verified_player)],
     return await asyncio.to_thread(food_budget.weekly_food_cost, ledger, db)
 
 
+@router.get("/shopping-list")
+async def read_shopping_list(
+    request: Request,
+    player: Annotated[Any, Depends(get_verified_player)],
+    ledger: Annotated[Any, Depends(get_ledger)],
+    db: Annotated[Any, Depends(get_db)],
+    preview: Annotated[bool, Query()] = False,
+):
+    """7-day Shopping list from the Player's Nutrition plan (#1157)."""
+    from service import shopping_list
+
+    def _run():
+        today = player_local_date(ledger, str(player))
+        return shopping_list.read_shopping_list(ledger, db, today, preview=preview)
+
+    result = await asyncio.to_thread(_run)
+    if preview or result.get("state") != "ready":
+        request.state.activity_skip = True
+    return result
+
+
+@router.put("/shopping-list/items")
+async def set_shopping_list_item(
+    body: ShoppingListTickIn,
+    player: Annotated[Any, Depends(get_verified_player)],
+    ledger: Annotated[Any, Depends(get_ledger)],
+    db: Annotated[Any, Depends(get_db)],
+):
+    """Tick or untick one item on the Shopping list (#1157)."""
+    from service import shopping_list
+
+    def _run():
+        today = player_local_date(ledger, str(player))
+        return shopping_list.set_shopping_list_item_tick(
+            ledger, db, today, body.key, body.ticked
+        )
+
+    try:
+        return await asyncio.to_thread(_run)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.post("/shopping-list/start")
+async def start_shopping_list(
+    player: Annotated[Any, Depends(get_verified_player)],
+    ledger: Annotated[Any, Depends(get_ledger)],
+    db: Annotated[Any, Depends(get_db)],
+):
+    """Start a fresh 7-day Shopping list at today and clear ticks (#1157)."""
+    from service import shopping_list
+
+    def _run():
+        today = player_local_date(ledger, str(player))
+        return shopping_list.start_new_shopping_list(ledger, db, today)
+
+    return await asyncio.to_thread(_run)
+
+
 @router.get("/food-prices")
 async def list_food_prices(ledger: Annotated[Any, Depends(get_ledger)]):
-    """The lifter's own food prices; each overrides the MAYOS list (#978)."""
-    return {"prices": await asyncio.to_thread(ledger.list_food_price_overrides)}
+    """The lifter's own food prices; each overrides the MAYOS list (#978, #1157)."""
+    from service import food_budget
+
+    return {"prices": await asyncio.to_thread(food_budget.list_player_food_prices, ledger)}
+
+
+@router.get("/food-prices/{food_id}")
+async def read_food_price(
+    food_id: str,
+    ledger: Annotated[Any, Depends(get_ledger)],
+    db: Annotated[Any, Depends(get_db)],
+):
+    """Price-sheet details for one food (#1157)."""
+    from service import food_budget
+
+    try:
+        return await asyncio.to_thread(food_budget.food_price_detail, ledger, db, food_id)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
 
 
 @router.put("/food-prices/{food_id}")
@@ -122,7 +199,11 @@ async def set_food_price(body: FoodPriceIn,
                          ledger: Annotated[Any, Depends(get_ledger)]):
     try:
         return await asyncio.to_thread(
-            ledger.upsert_food_price_override, food_id, body.price_egp, unit=body.unit
+            ledger.upsert_food_price_override,
+            food_id,
+            body.price_egp,
+            unit=body.unit,
+            basis=body.basis,
         )
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from None

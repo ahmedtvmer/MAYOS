@@ -10,6 +10,9 @@ class FoodPrice {
     this.checkedOn,
     this.source,
     this.stale = false,
+    this.basis,
+    this.buyNameEn,
+    this.buyNameAr,
   });
 
   factory FoodPrice.fromJson(Map<String, dynamic> json) => FoodPrice(
@@ -19,6 +22,9 @@ class FoodPrice {
         checkedOn: json['checked_on'] as String?,
         source: json['source'] as String?,
         stale: json['stale'] == true,
+        basis: json['basis'] as String?,
+        buyNameEn: json['buy_name_en'] as String?,
+        buyNameAr: json['buy_name_ar'] as String?,
       );
 
   static FoodPrice? maybe(Object? json) =>
@@ -30,8 +36,18 @@ class FoodPrice {
   final String? checkedOn;
   final String? source;
   final bool stale;
+  final String? basis;
+  final String? buyNameEn;
+  final String? buyNameAr;
 
   bool get isOwn => label == 'your price';
+
+  String? displayBuyName(bool isArabic) {
+    final String? preferred = isArabic ? buyNameAr : buyNameEn;
+    if (preferred != null && preferred.trim().isNotEmpty) return preferred;
+    final String? fallback = isArabic ? buyNameEn : buyNameAr;
+    return (fallback != null && fallback.trim().isNotEmpty) ? fallback : null;
+  }
 }
 
 class FoodPortion {

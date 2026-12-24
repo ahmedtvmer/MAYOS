@@ -1,0 +1,204 @@
+food_id,buy_name_en,buy_name_ar,category,buy_unit,bought_per_plan_gram,source,note
+2707154,Eggs,بيض,eggs,egg,0.020000,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,One large egg is 50 g without the shell.
+172187,Eggs,بيض,eggs,egg,0.021978,https://publikationen.bibliothek.kit.edu/9642002/1928,Scrambled egg keeps 91% of its weight; 50 g per egg.
+2707156,Eggs,بيض,eggs,egg,0.022989,https://publikationen.bibliothek.kit.edu/9642002/1928,Fried egg keeps 87% of its weight; 50 g per egg.
+173798,"Fava beans, dry",فول ناشف,grains,kg,0.319703,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,"1 kg dry gives 3.13 kg cooked (calculated from water content 16052/16053). Measured in Sweden: 2.45. You may prefer to show this as ready-cooked fava, since many people buy it cooked."
+173753,"Fava beans, dry",فول ناشف,grains,kg,0.319703,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,"1 kg dry gives 3.13 kg cooked (calculated from water content 16052/16053). Measured in Sweden: 2.45. You may prefer to show this as ready-cooked fava, since many people buy it cooked."
+2707367,"Fava beans, dry",فول ناشف,grains,kg,0.319703,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,"1 kg dry gives 3.13 kg cooked (calculated from water content 16052/16053). Measured in Sweden: 2.45. You may prefer to show this as ready-cooked fava, since many people buy it cooked."
+2707425,"Lentils, dry",عدس ناشف,grains,kg,0.330935,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 3.02 kg cooked (calculated from water content 16069/16070). Measured by Bognár: 2.73.
+2707426,"Canned lentils, drained",عدس معلب مصفّى,grains,kg,1,,Weight after draining.
+173756,"Chickpeas, dry",حمص ناشف,grains,kg,0.431001,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 2.32 kg cooked (calculated from water content 16056/16057).
+2707418,"Chickpeas, dry",حمص ناشف,grains,kg,0.431001,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 2.32 kg cooked (calculated from water content 16056/16057).
+2707355,"White beans, dry",فاصوليا بيضا ناشفة,grains,kg,0.416328,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 2.40 kg cooked (calculated from water content 16049/16050). Measured by Bognár: 2.50.
+173746,"White beans, dry",فاصوليا بيضا ناشفة,grains,kg,0.411718,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 2.43 kg cooked (calculated from water content 16037/16038). Measured by Bognár: 2.50.
+2707361,"Black beans, dry",فاصوليا سودا ناشفة,grains,kg,0.385030,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 2.60 kg cooked (calculated from water content 16014/16015).
+175237,"Black beans, dry",فاصوليا سودا ناشفة,grains,kg,0.385030,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 2.60 kg cooked (calculated from water content 16014/16015).
+2707381,"Kidney beans, dry",فاصوليا حمرا ناشفة,grains,kg,0.374618,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 2.67 kg cooked (calculated from water content 16027/16028). Measured by Bognár: 2.50.
+2707420,"Split peas, dry",بسلة ناشفة مجروشة,grains,kg,0.333880,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 3.00 kg cooked (calculated from water content 16085/16086). Measured by Bognár: 2.45.
+173784,"Split peas, dry",بسلة ناشفة مجروشة,grains,kg,0.333880,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 3.00 kg cooked (calculated from water content 16085/16086). Measured by Bognár: 2.45.
+169753,"White rice, dry",رز أبيض ناشف,grains,kg,0.357094,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 2.80 kg cooked (calculated from water content 20444/20445). Measured by Bognár: 2.98.
+168930,"White rice, dry",رز أبيض ناشف,grains,kg,0.360349,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 2.78 kg cooked (calculated from water content 20450/20451). Measured by Bognár: 3.19 for short grain.
+169704,"Brown rice, dry",رز بني ناشف,grains,kg,0.337075,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 2.97 kg cooked (calculated from water content 20036/20037). Measured by Bognár: 2.60.
+2346396,Rolled oats,شوفان ملفوف,grains,kg,1,,Bought and eaten as it is.
+2346397,Steel-cut oats,شوفان مقطع,grains,kg,1,,Bought and eaten as it is.
+2708357,"Pasta, dry",مكرونة ناشفة,grains,kg,0.420311,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 2.38 kg cooked (calculated from water content 20420/20421). Measured by Bognár: 2.10 without egg.
+168910,"Whole-wheat pasta, dry",مكرونة قمح كامل ناشفة,grains,kg,0.416167,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 2.40 kg cooked (calculated from water content 20124/20125). Measured by Bognár: 2.63 with egg.
+170287,"Bulgur, dry",برغل ناشف,grains,kg,0.244396,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 4.09 kg cooked (calculated from water content 20012/20013). Measured in Sweden: 2.79. The two sources differ a lot. The USDA figure matches the calories in the plan.
+2708441,"Couscous, dry",كسكسي ناشف,grains,kg,0.299978,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 3.33 kg cooked (calculated from water content 20028/20029).
+170285,"Pearl barley, dry",شعير لؤلؤي ناشف,grains,kg,0.347014,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 2.88 kg cooked (calculated from water content 20005/20006). Measured by Bognár: 2.50.
+169697,Whole-grain yellow cornmeal,دقيق ذرة أصفر كامل الحبة,grains,kg,1,,Bought and eaten as it is.
+2707730,Whole-wheat pita,خبز من القمح الكامل,grains,kg,1,,Bought and eaten as it is.
+174915,White pita bread,خبز أبيض,grains,kg,1,,Bought and eaten as it is.
+172688,Whole-wheat bread,خبز قمح كامل,grains,kg,1,,Bought and eaten as it is.
+2707598,White bread,خبز أبيض,grains,kg,1,,Bought and eaten as it is.
+2707709,Whole-wheat bread,خبز قمح كامل,grains,kg,1,,Bought and eaten as it is.
+168013,Multigrain bread,خبز متعدد الحبوب,grains,kg,1,,Bought and eaten as it is.
+172690,Homemade whole-wheat bread,خبز قمح كامل منزلي,grains,kg,1,,Bought and eaten as it is.
+170111,Potatoes,بطاطس,veg,kg,1.234568,https://publikationen.bibliothek.kit.edu/9642002/1928,"Baked with the skin, 81% is left."
+170093,Potatoes,بطاطس,veg,kg,1.234568,https://publikationen.bibliothek.kit.edu/9642002/1928,"Baked with the skin, 81% is left."
+170112,Potatoes,بطاطس,veg,kg,1.470588,https://publikationen.bibliothek.kit.edu/9642002/1928,"Baked, flesh only, 68% is left."
+170114,Potatoes,بطاطس,veg,kg,1.020408,https://publikationen.bibliothek.kit.edu/9642002/1928,"Boiled with the skin, 98% is left."
+170438,Potatoes,بطاطس,veg,kg,1.250000,https://publikationen.bibliothek.kit.edu/9642002/1928,"Boiled in the skin then peeled, 80% is left."
+170520,Potatoes,بطاطس,veg,kg,1.298701,https://livsmedelsverket.se/globalassets/publikationsdatabas/pm/2024/pm-2024-volymvikter-viktforandringsfaktorer-och-avfall.pdf,23% peel (Swedish Food Agency); boiling peeled potatoes changes nothing (Bognár).
+2705956,"Chicken breast fillet, raw",صدور فراخ مخلية نية,meat,kg,1.388889,https://www.ars.usda.gov/ARSUserFiles/80400525/Data/retn/USDA_CookingYields_MeatPoultry.pdf,Roasted breast: 72% of the bought weight is left to eat.
+2705955,Roasted chicken breast with skin,صدر دجاج مشوي بالجلد,meat,kg,,,No source for how much of a breast with bone and skin is left to eat.
+2706029,"Chicken legs with bone, raw",وراك فراخ بالعضم نية,meat,kg,2.083333,https://publikationen.bibliothek.kit.edu/9642002/1928,"Fried leg, meat with skin: 48% of the bought weight is left to eat. Measured on fried legs; the plan says roasted."
+2706030,"Chicken legs with bone, raw",وراك فراخ بالعضم نية,meat,kg,2.222222,https://publikationen.bibliothek.kit.edu/9642002/1928,"Fried leg, meat without skin: 45% of the bought weight is left to eat. Measured on fried legs; the plan says roasted."
+2706003,"Chicken legs with bone, raw",وراك فراخ بالعضم نية,meat,kg,2.222222,https://publikationen.bibliothek.kit.edu/9642002/1928,"Fried leg, meat without skin: 45% of the bought weight is left to eat. Measured on fried legs; the plan says roasted."
+2705833,"Sirloin steak, raw",ستيك بقري نيء,meat,kg,1.250000,https://www.ars.usda.gov/ARSUserFiles/80400525/Data/retn/USDA_CookingYields_MeatPoultry.pdf,Broiled top sirloin: 80% of the bought weight is left to eat.
+2705827,"Flank steak, raw",فلانك ستيك بقري نيء,meat,kg,1.234568,https://www.ars.usda.gov/ARSUserFiles/80400525/Data/retn/USDA_CookingYields_MeatPoultry.pdf,Broiled flank: 81% of the bought weight is left to eat.
+2705847,"Beef roast, raw",لحمة بقري روستو نية,meat,kg,1.388889,https://publikationen.bibliothek.kit.edu/9642002/1928,"Roast beef, medium: 72% of the bought weight is left to eat. Well done leaves 62%."
+2706153,"Beef liver, raw",كبدة بقري نية,meat,kg,1.369863,https://www.ars.usda.gov/ARSUserFiles/80400525/Data/retn/USDA_CookingYields_MeatPoultry.pdf,Pan-fried beef liver: 73% of the bought weight is left to eat.
+2706154,"Chicken liver, raw",كبدة فراخ نية,meat,kg,1.612903,https://www.ars.usda.gov/ARSUserFiles/80400525/Data/retn/USDA_CookingYields_MeatPoultry.pdf,Pan-fried chicken liver: 62% of the bought weight is left to eat. Bognár measured 82%.
+2706165,"Chicken gizzards, raw",قوانص فراخ نية,meat,kg,1.818182,https://www.ars.usda.gov/ARSUserFiles/80400525/Data/retn/USDA_CookingYields_MeatPoultry.pdf,Simmered gizzards: 55% of the bought weight is left to eat.
+174754,"Minced beef, raw",لحمة مفرومة نية,meat,kg,1.492537,https://www.ars.usda.gov/ARSUserFiles/80400525/Data/retn/USDA_CookingYields_MeatPoultry.pdf,"Fried mince, 12–22% fat: 67% of the bought weight is left to eat."
+169500,Roasted beef ribs,ريش بقري مشوية,meat,kg,,,No source for the bone in beef ribs.
+168679,"Roasted beef ribs, prime",ريش بقري مشوية,meat,kg,,,No source for the bone in beef ribs.
+2706311,"Canned tuna, drained",تونة معلبة مصفّاة,meat,kg,1,,Weight after draining.
+334194,"Canned tuna, drained",تونة معلبة مصفّاة,meat,kg,1,,Weight after draining.
+2706310,Cooked tuna,تونة مطبوخة,meat,kg,,,"No cooking yield found for tuna steak, calamari or whole sea bass."
+2706293,"Canned sardines, drained",سردين معلب مصفّى,meat,kg,1,,Weight after draining.
+175139,"Canned sardines, drained",سردين معلب مصفّى,meat,kg,1,,Weight after draining.
+175140,Canned sardines in tomato sauce,سردين معلب بصلصة الطماطم,meat,kg,1,,Weight with the sauce.
+2706287,"Salmon fillet, raw",فيليه سلمون نيء,meat,kg,1.098901,https://livsmedelsverket.se/globalassets/publikationsdatabas/pm/2024/pm-2024-volymvikter-viktforandringsfaktorer-och-avfall.pdf,"Pan-fried salmon fillet, 123 g to 112 g: 91% of the bought weight is left to eat."
+2706291,"Canned salmon, drained",سلمون معلب مصفّى,meat,kg,1,,Weight after draining.
+2706319,"Whole tilapia, raw",بلطي كامل نيء,meat,kg,3.378378,https://www.fao.org/4/t0219e/T0219E01.htm,"Flesh is 37% of the whole fish, and cooking keeps 80% (Bognár): 30% of the bought weight is left to eat."
+2706320,"Whole tilapia, raw",بلطي كامل نيء,meat,kg,3.378378,https://www.fao.org/4/t0219e/T0219E01.htm,"Flesh is 37% of the whole fish, and cooking keeps 80% (Bognár): 30% of the bought weight is left to eat."
+175124,"Whole mullet, raw",بوري كامل نيء,meat,kg,2.500000,https://www.fao.org/4/t0219e/T0219E01.htm,"Flesh is 50% of the whole fish, and cooking keeps 80% (Bognár): 40% of the bought weight is left to eat."
+173694,Cooked sea bass,قاروص مطبوخ,meat,kg,,,"No cooking yield found for tuna steak, calamari or whole sea bass."
+2706241,"Cod fillet, raw",فيليه قد نيء,meat,kg,1.250000,https://publikationen.bibliothek.kit.edu/9642002/1928,Fried or grilled cod fillet: 80% of the bought weight is left to eat.
+2706268,"Canned mackerel, drained",ماكريل معلب مصفّى,meat,kg,1,,Weight after draining.
+2706264,"Whole mackerel, raw",ماكريل كامل نيء,meat,kg,2.192982,https://www.fao.org/4/t0219e/T0219E01.htm,"Flesh is 57% of the whole fish, and cooking keeps 80% (Bognár): 46% of the bought weight is left to eat."
+2706322,"Whole tilapia, raw",بلطي كامل نيء,meat,kg,3.378378,https://www.fao.org/4/t0219e/T0219E01.htm,"Flesh is 37% of the whole fish, and cooking keeps 80% (Bognár): 30% of the bought weight is left to eat."
+2705385,Whole milk,حليب كامل الدسم,dairy,kg,1,,Bought and eaten as it is.
+2705387,Low-fat milk,حليب قليل الدسم,dairy,kg,1,,Bought and eaten as it is.
+171269,Skim milk,حليب خالي الدسم,dairy,kg,1,,Bought and eaten as it is.
+170886,Low-fat plain yogurt,زبادي سادة قليل الدسم,dairy,kg,1,,Bought and eaten as it is.
+2259793,Whole-milk plain yogurt,زبادي سادة كامل الدسم,dairy,kg,1,,Bought and eaten as it is.
+170887,Skim-milk plain yogurt,زبادي سادة خالي الدسم,dairy,kg,1,,Bought and eaten as it is.
+2705423,"Plain Greek yogurt, low fat",زبادي يوناني سادة قليل الدسم,dairy,kg,1,,Bought and eaten as it is.
+330137,Plain nonfat Greek yogurt,زبادي يوناني سادة خالي الدسم,dairy,kg,1,,Bought and eaten as it is.
+173417,"Low-fat cottage cheese, 1% fat",جبن قريش قليل الدسم,dairy,kg,1,,Bought and eaten as it is.
+328841,"Low-fat cottage cheese, 2% fat",جبن قريش قليل الدسم,dairy,kg,1,,Bought and eaten as it is.
+2705714,Feta cheese,جبن فيتا,dairy,kg,1,,Bought and eaten as it is.
+2705709,Cheddar cheese,جبن شيدر,dairy,kg,1,,Bought and eaten as it is.
+2705723,Part-skim mozzarella,جبن موزاريلا قليل الدسم,dairy,kg,1,,Bought and eaten as it is.
+2705728,Grated Parmesan cheese,جبن بارميزان مبشور,dairy,kg,1,,Bought and eaten as it is.
+173418,Cream cheese,جبن كريمي,dairy,kg,1,,Bought and eaten as it is.
+323444,Ricotta cheese,جبن ريكوتا,dairy,kg,1,,Bought and eaten as it is.
+2709719,Tomatoes,طماطم,veg,kg,1.098901,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,9% thrown away (core and stem ends).
+170000,Onions,بصل,veg,kg,1.111111,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,"10% thrown away (stem ends, sprouts and defects)."
+2709784,Cucumber,خيار,veg,kg,1.030928,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,3% thrown away (ends).
+169248,Iceberg lettuce,خس كابوتشا,veg,kg,1.052632,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,5% thrown away (core).
+168462,Spinach,سبانخ,veg,kg,1.388889,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,28% thrown away (large stems and roots).
+169228,Eggplant,باذنجان,veg,kg,1.234568,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,"19% thrown away (ends, parings and trimmings)."
+170393,Carrots,جزر,veg,kg,1.123596,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,"11% thrown away (crown, tops and scrapings)."
+170379,Broccoli,بروكلي,veg,kg,1.639344,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,39% thrown away (leaves and tough stalks with trimmings).
+169975,Cabbage,كرنب,veg,kg,1.250000,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,20% thrown away (outer leaves and core).
+2709769,Green beans,فاصوليا خضرا,veg,kg,1.136364,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,"12% thrown away (ends, strings, trimmings)."
+170098,Boiled okra,بامية مسلوقة,veg,kg,,,No measured cooking yield for okra.
+2709944,"Cooked okra, no added fat",بامية مطبوخة بدون دهون مضافة,veg,kg,,,No measured cooking yield for okra.
+169354,Cooked molokhia leaves,ملوخية مطبوخة,veg,kg,,,No measured cooking yield for molokhia; the water added changes the weight.
+2685568,Zucchini,كوسة,veg,kg,1.052632,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,5% thrown away (ends).
+2258588,Green bell pepper,فلفل أخضر حلو,veg,kg,1.219512,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,"18% thrown away (stem ends, seeds and core)."
+2258590,Red bell pepper,فلفل أحمر حلو,veg,kg,1.219512,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,"18% thrown away (stem ends, seed and core)."
+2709647,Cauliflower,قرنبيط,veg,kg,1.492537,https://livsmedelsverket.se/globalassets/publikationsdatabas/pm/2024/pm-2024-volymvikter-viktforandringsfaktorer-och-avfall.pdf,"33% thrown away (stem and leaves); boiling changes nothing (Bognár). USDA says 61% thrown away, for heads sold with all their leaves."
+2709872,Beets,بنجر,veg,kg,1.204819,https://publikationen.bibliothek.kit.edu/9642002/1928,"Boiled in the skin then peeled, 83% is left."
+2709834,Asparagus,هليون,veg,kg,1.063830,https://livsmedelsverket.se/globalassets/publikationsdatabas/pm/2024/pm-2024-volymvikter-viktforandringsfaktorer-och-avfall.pdf,6% thrown away; boiling changes nothing (Bognár). USDA says 47% thrown away.
+2709937,Mushrooms,مشروم,veg,kg,1.257229,https://publikationen.bibliothek.kit.edu/9642002/1928,3% thrown away (trimmings). Cooking keeps 82%.
+2709897,Cauliflower,قرنبيط,veg,kg,1.492537,https://livsmedelsverket.se/globalassets/publikationsdatabas/pm/2024/pm-2024-volymvikter-viktforandringsfaktorer-och-avfall.pdf,"33% thrown away (stem and leaves); boiling changes nothing (Bognár). USDA says 61% thrown away, for heads sold with all their leaves."
+2709881,Brussels sprouts,كرنب بروكسل,veg,kg,1.078749,https://publikationen.bibliothek.kit.edu/9642002/1928,10% thrown away (outer leaves). Boiling adds 3%.
+2710010,Cooked peppers and onions,فلفل وبصل مطبوخان,veg,kg,,,A mix of peppers and onions with no fixed shares.
+171688,Apples,تفاح,fruit,kg,1.111111,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,10% thrown away (core and stem).
+2709196,Dried apples,تفاح مجفف,fruit,kg,1,,Bought and eaten as it is.
+173944,Bananas,موز,fruit,kg,1.562500,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,36% thrown away (skin).
+2709171,Oranges,برتقال,fruit,kg,1.369863,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,27% thrown away (peel and seeds).
+168191,Medjool dates,تمر مجدول,fruit,kg,1.086957,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,8% thrown away (pits).
+2709237,Grapes,عنب,fruit,kg,1.041667,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,4% thrown away (stems).
+2709242,Mango,مانجا,fruit,kg,1.408451,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,29% thrown away (seeds and skin).
+2709270,Watermelon,بطيخ,fruit,kg,1.923077,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,"48% thrown away (rind, seeds, and cutting loss)."
+2709283,Strawberries,فراولة,fruit,kg,1.063830,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,6% thrown away (caps and stems).
+746773,Pears,كمترى,fruit,kg,1.111111,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,"10% thrown away (stem, core and seeds)."
+171697,Apricots,مشمش,fruit,kg,1.075269,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,7% thrown away (pits).
+2710815,Apricots,مشمش,fruit,kg,1.075269,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,7% thrown away (pits).
+2710824,Avocado,أفوكادو,fruit,kg,1.351351,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,26% thrown away (seed and skin).
+173946,Peaches,خوخ,fruit,kg,1.041667,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,4% thrown away (pit).
+2346393,Raw almonds,لوز نيء,nuts,kg,1,,Bought and eaten as it is.
+170158,"Dry-roasted almonds, unsalted",لوز محمص جاف بدون ملح,nuts,kg,1,,Bought and eaten as it is.
+2707518,"Dry-roasted peanuts, lightly salted",فول سوداني محمص خفيف الملح,nuts,kg,1,,Bought and eaten as it is.
+2707519,"Dry-roasted peanuts, unsalted",فول سوداني محمص بدون ملح,nuts,kg,1,,Bought and eaten as it is.
+169421,Dry-roasted cashews,كاجو محمص جاف,nuts,kg,1,,Bought and eaten as it is.
+170571,"Dry-roasted cashews, unsalted",كاجو محمص جاف بدون ملح,nuts,kg,1,,Bought and eaten as it is.
+170188,"Roasted pumpkin seeds, unsalted",بذور قرع محمصة بدون ملح,nuts,kg,1,,Bought and eaten as it is.
+168601,"Roasted pumpkin seeds, salted",بذور قرع محمصة بالملح,nuts,kg,1,,Bought and eaten as it is.
+170151,Roasted sesame seeds,سمسم محمص,nuts,kg,1,,Bought and eaten as it is.
+2707582,"Sunflower seeds, unsalted",بذور دوار الشمس بدون ملح,nuts,kg,1,,Bought and eaten as it is.
+2707583,"Sunflower seeds, salted",بذور دوار الشمس بالملح,nuts,kg,1,,Bought and eaten as it is.
+2707587,Tahini,طحينة,oils,kg,1,,Bought and eaten as it is.
+169410,"Tahini, raw sesame",طحينة سمسم,oils,kg,1,,Bought and eaten as it is.
+170189,"Tahini, roasted sesame",طحينة سمسم محمص,oils,kg,1,,Bought and eaten as it is.
+2262072,Peanut butter,زبدة فول سوداني,oils,kg,1,,Bought and eaten as it is.
+2710154,Butter,زبدة,oils,kg,1,,Bought and eaten as it is.
+2710186,Olive oil,زيت زيتون,oils,kg,1,,Bought and eaten as it is.
+2710188,Canola oil,زيت كانولا,oils,kg,1,,Bought and eaten as it is.
+2710183,Corn oil,زيت ذرة,oils,kg,1,,Bought and eaten as it is.
+2710168,Ghee,سمن,oils,kg,1,,Bought and eaten as it is.
+171314,Clarified butter (ghee),سمن مصفى,oils,kg,1,,Bought and eaten as it is.
+2710281,Honey,عسل,sweet,kg,1,,Bought and eaten as it is.
+169715,Semolina,سميد,grains,kg,1,,Bought and eaten as it is.
+2003589,Fine semolina,سميد ناعم,grains,kg,1,,Bought and eaten as it is.
+172455,Falafel,فلافل,grains,kg,1,,Bought and eaten as it is.
+2644288,"Canned chickpeas, drained",حمص معلب مصفّى,grains,kg,1,,Weight after draining.
+169383,Yellow bell pepper,فلفل أصفر حلو,veg,kg,1.219512,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,"18% thrown away (stem ends, seeds and core)."
+2709661,Carrots,جزر,veg,kg,1.123596,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,"11% thrown away (crown, tops and scrapings)."
+2709775,Red cabbage,كرنب أحمر,veg,kg,1.250000,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,20% thrown away (outer leaves and core).
+2685573,Cauliflower,قرنبيط,veg,kg,1.492537,https://livsmedelsverket.se/globalassets/publikationsdatabas/pm/2024/pm-2024-volymvikter-viktforandringsfaktorer-och-avfall.pdf,"33% thrown away (stem and leaves); boiling changes nothing (Bognár). USDA says 61% thrown away, for heads sold with all their leaves."
+170105,Frozen green peas,بسلة خضرا مجمدة,veg,kg,1.123596,https://publikationen.bibliothek.kit.edu/9642002/1928,Boiling keeps 89%.
+170017,Frozen green peas,بسلة خضرا مجمدة,veg,kg,1.123596,https://publikationen.bibliothek.kit.edu/9642002/1928,Boiling keeps 89%.
+2263891,Green grapes,عنب أخضر,fruit,kg,1.041667,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,4% thrown away (stems).
+2263890,Red grapes,عنب أحمر,fruit,kg,1.041667,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,4% thrown away (stems).
+321359,"Reduced-fat milk, 2%",حليب قليل الدسم بنسبة ٢٪,dairy,kg,1,,Bought and eaten as it is.
+2259794,Plain whole-milk Greek yogurt,زبادي يوناني سادة كامل الدسم,dairy,kg,1,,Bought and eaten as it is.
+2705724,Reduced-sodium mozzarella,جبن موزاريلا قليل الصوديوم,dairy,kg,1,,Bought and eaten as it is.
+172179,Creamed cottage cheese,جبن قريش كامل الدسم,dairy,kg,1,,Bought and eaten as it is.
+2705386,"Reduced-fat milk, 2%",حليب قليل الدسم بنسبة ٢٪,dairy,kg,1,,Bought and eaten as it is.
+174903,Prepared plain biscuit,بسكويت سادة,grains,kg,1,,Bought and eaten as it is.
+170034,Potatoes,بطاطس,veg,kg,1.298701,https://livsmedelsverket.se/globalassets/publikationsdatabas/pm/2024/pm-2024-volymvikter-viktforandringsfaktorer-och-avfall.pdf,23% peel (Swedish Food Agency); boiling peeled potatoes changes nothing (Bognár).
+789951,All-purpose wheat flour,دقيق قمح لجميع الاستخدامات,grains,kg,1,,Bought and eaten as it is.
+174928,Plain dry breadcrumbs,بقسماط جاف سادة,grains,kg,1,,Bought and eaten as it is.
+2709777,Cauliflower,قرنبيط,veg,kg,1.492537,https://livsmedelsverket.se/globalassets/publikationsdatabas/pm/2024/pm-2024-volymvikter-viktforandringsfaktorer-och-avfall.pdf,"33% thrown away (stem and leaves); boiling changes nothing (Bognár). USDA says 61% thrown away, for heads sold with all their leaves."
+170015,"Canned green peas, drained",بسلة خضرا معلبة مصفّاة,veg,kg,1,,Weight after draining.
+172421,"Lentils, dry",عدس ناشف,grains,kg,0.330935,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 3.02 kg cooked (calculated from water content 16069/16070). Measured by Bognár: 2.73.
+173905,"Oats, dry",شوفان ناشف,grains,kg,0.183827,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 5.44 kg cooked (calculated from water content 08120/08121). The price list used 5.8.
+171477,"Chicken breast fillet, raw",صدور فراخ مخلية نية,meat,kg,1.388889,https://www.ars.usda.gov/ARSUserFiles/80400525/Data/retn/USDA_CookingYields_MeatPoultry.pdf,Roasted breast: 72% of the bought weight is left to eat.
+171075,Roasted chicken breast with skin,صدر دجاج مشوي بالجلد,meat,kg,,,No source for how much of a breast with bone and skin is left to eat.
+172388,"Chicken legs with bone, raw",وراك فراخ بالعضم نية,meat,kg,2.222222,https://publikationen.bibliothek.kit.edu/9642002/1928,"Fried leg, meat without skin: 45% of the bought weight is left to eat. Measured on fried legs; the plan says roasted."
+173625,"Chicken legs with bone, raw",وراك فراخ بالعضم نية,meat,kg,2.083333,https://publikationen.bibliothek.kit.edu/9642002/1928,"Fried leg, meat with skin: 48% of the bought weight is left to eat. Measured on fried legs; the plan says roasted."
+172376,"Chicken legs with bone, raw",وراك فراخ بالعضم نية,meat,kg,2.083333,https://publikationen.bibliothek.kit.edu/9642002/1928,"Fried leg, meat with skin: 48% of the bought weight is left to eat. Measured on fried legs; the plan says roasted."
+171800,"Minced beef, raw",لحمة مفرومة نية,meat,kg,1.492537,https://www.ars.usda.gov/ARSUserFiles/80400525/Data/retn/USDA_CookingYields_MeatPoultry.pdf,"Fried mince, 12–22% fat: 67% of the bought weight is left to eat."
+171795,"Lean minced beef, raw",لحمة مفرومة قليلة الدهن نية,meat,kg,1.449275,https://www.ars.usda.gov/ARSUserFiles/80400525/Data/retn/USDA_CookingYields_MeatPoultry.pdf,"Fried mince, under 12% fat: 69% of the bought weight is left to eat."
+169252,Mushrooms,مشروم,veg,kg,1.257229,https://publikationen.bibliothek.kit.edu/9642002/1928,3% thrown away (trimmings). Cooking keeps 82%.
+2706363,"Shrimp in the shell, raw",جمبري بقشره نيء,meat,kg,2.278423,https://www.fao.org/4/t0219e/T0219E01.htm,"Flesh is 57% of whole shrimp, and boiling keeps 77% (fish figure, Bognár): 44% of the bought weight is left to eat. Weakest number here: Bognár measured only 35% for shrimp."
+2706333,Cooked calamari,كاليماري مطبوخ,meat,kg,,,"No cooking yield found for tuna steak, calamari or whole sea bass."
+2705849,"Beef cubes, raw",لحمة بقري مكعبات نية,meat,kg,1.666667,https://publikationen.bibliothek.kit.edu/9642002/1928,Boiled beef: 60% of the bought weight is left to eat.
+2705906,"Lamb chops with bone, raw",ريش ضاني نية,meat,kg,1.818182,https://publikationen.bibliothek.kit.edu/9642002/1928,Fried or grilled lamb chop: 55% of the bought weight is left to eat.
+2706111,"Roast turkey, dark meat, no skin",ديك رومي مشوي بدون جلد,meat,kg,,,"Only whole-turkey figures exist, not dark meat."
+2706138,"Whole duck, raw",بطة كاملة نية,meat,kg,2.631579,https://publikationen.bibliothek.kit.edu/9642002/1928,"Roast duck, meat without skin: 38% of the bought weight is left to eat."
+2705912,Cooked rabbit,أرانب مطبوخة,meat,kg,,,"Only a figure for hare was found, not rabbit."
+2707170,Eggs,بيض,eggs,egg,0.030303,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,"33 g of white per large egg, cooking loss not counted. The yolks are left over. Buys whole eggs for the whites only."
+2710794,Sweet potatoes,بطاطا,veg,kg,1.480585,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,28% thrown away (parings and trimmings). Baking loss calculated from water content.
+2709567,Taro,قلقاس,veg,kg,1.433686,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,14% thrown away (ends and skin). Cooking loss calculated from water content.
+2709783,Sweet corn,ذرة,veg,kg,,,"Fresh, frozen and canned corn differ too much."
+2708383,Oatmeal made with milk,شوفان باللبن,grains,kg,,,A mix of oats and milk.
+2709203,Dates,بلح,fruit,kg,1.111111,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,10% thrown away (pits).
+2709197,Dried apricots,مشمشية,fruit,kg,1,,Bought and eaten as it is.
+2710283,Molasses,عسل أسود,sweet,kg,1,,Bought and eaten as it is.
+2709238,Guava,جوافة,fruit,kg,1,,Counted as eaten with the skin. USDA counts the skin as waste (22%).
+2709235,Figs,تين,fruit,kg,1.010101,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1% thrown away (stems).
+2709267,Pomegranate,رمان,fruit,kg,1.785714,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,44% thrown away (skin and membrane).
+2709175,Tangerines,يوسفي,fruit,kg,1.351351,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,26% thrown away (peel and seeds).
+2709226,Cantaloupe,كانتالوب,fruit,kg,1.960784,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,"49% thrown away (9% cavity contents, 1% cutting loss, 39% rind)."
+2709265,Plums,برقوق,fruit,kg,1.063830,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,6% thrown away (pits).
+2709791,Arugula,جرجير,veg,kg,1.666667,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,"40% thrown away (roots, stems and yellowed leaves). Mostly roots and stems; it is usually bought by the bunch."
+mayos:halawa,Halawa,حلاوة طحينية,sweet,kg,1,,Bought and eaten as it is.
+mayos:labneh,Labneh,لبنة,dairy,kg,1,,Bought and eaten as it is.

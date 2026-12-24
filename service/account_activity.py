@@ -19,6 +19,7 @@ ACTIVITIES: frozenset[str] = frozenset(
         "chat",
         "workout",
         "meal_plan_opened",
+        "shopping_list_opened",
         "meal_ticked",
         "food_logged",
         "water_logged",

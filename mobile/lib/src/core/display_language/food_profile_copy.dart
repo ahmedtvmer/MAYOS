@@ -26,6 +26,9 @@ class FoodProfileCopy extends FoodSwapCopy {
   String priceValue(double egp, String unit) => isArabic
       ? '${_number(egp)} جنيه ${unit == 'unit' ? 'للوحدة' : 'للكيلو'}'
       : '${_number(egp)} EGP ${unit == 'unit' ? 'per unit' : 'per kg'}';
+  String priceAsBought(String buyName) => isArabic
+      ? 'سعر $buyName زي ما بتشتريه'
+      : 'Price of $buyName, as you buy it';
   String get noPrice => isArabic
       ? 'لا يوجد سعر لهذا الطعام بعد. حدد سعرك ليدخل في تكلفة الأسبوع.'
       : 'No price for this food yet. Set your price to count it in the weekly cost.';

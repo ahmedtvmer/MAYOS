@@ -184,6 +184,68 @@ class FakeMayosApi {
   Map<String, Map<String, dynamic>> foodProfiles = <String, Map<String, dynamic>>{};
   final List<String> foodProfileRequests = <String>[];
   final List<Map<String, dynamic>> foodPriceWrites = <Map<String, dynamic>>[];
+  final List<String> foodPriceDeleteWrites = <String>[];
+  Map<String, Map<String, dynamic>> foodPriceDetails = <String, Map<String, dynamic>>{};
+  final List<bool> shoppingListRequests = <bool>[];
+  final List<Map<String, dynamic>> shoppingListTickWrites = <Map<String, dynamic>>[];
+  int shoppingListStartCount = 0;
+  bool shoppingListFails = false;
+  bool shoppingListTickFails = false;
+  FakeResponse Function(String key, bool ticked)? shoppingListTickHandler;
+  Map<String, dynamic> shoppingListState = <String, dynamic>{
+    'state': 'ready',
+    'start_date': '2026-12-24',
+    'end_date': '2026-12-30',
+    'days': 7,
+    'missing_days': 0,
+    'total_egp': 1088.0,
+    'unpriced_count': 0,
+    'categories': <Map<String, dynamic>>[
+      <String, dynamic>{
+        'category': 'meat',
+        'items': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'key': 'buy:Chicken breast fillet, raw',
+            'name_en': 'Chicken breast fillet, raw',
+            'name_ar': 'صدور فراخ مخلية نية',
+            'category': 'meat',
+            'amount': 1600.0,
+            'unit': 'g',
+            'amount_basis': 'bought',
+            'plan_grams': 1200.0,
+            'cost_egp': 304.0,
+            'price_label': 'MAYOS list',
+            'needs_basis_check': false,
+            'food_ids': <String>['2705956'],
+            'ticked': false,
+          },
+        ],
+      },
+    ],
+    'unpriced_items': <Map<String, dynamic>>[],
+    'items': <Map<String, dynamic>>[
+      <String, dynamic>{
+        'key': 'buy:Chicken breast fillet, raw',
+        'name_en': 'Chicken breast fillet, raw',
+        'name_ar': 'صدور فراخ مخلية نية',
+        'category': 'meat',
+        'amount': 1600.0,
+        'unit': 'g',
+        'amount_basis': 'bought',
+        'plan_grams': 1200.0,
+        'cost_egp': 304.0,
+        'price_label': 'MAYOS list',
+        'needs_basis_check': false,
+        'food_ids': <String>['2705956'],
+        'ticked': false,
+      },
+    ],
+    'today_changes': <String, dynamic>{
+      'day_type_switched': false,
+      'day_type': 'rest_day',
+      'swaps': <Map<String, dynamic>>[],
+    },
+  };
   Map<String, dynamic>? lastPlannedMealLog;
   Map<String, dynamic> mealSetupState = <String, dynamic>{
     'meal_count': 3, 'training_time': 'evening',
@@ -819,10 +881,77 @@ class FakeMayosApi {
           ? const FakeResponse(404, <String, dynamic>{'detail': "This food isn't in the Food library."})
           : FakeResponse(200, profile);
     }
+    if (path == '/nutrition/shopping-list' && request.method == 'GET') {
+      final bool isPreview = '${request.query['preview']}' == 'true';
+      shoppingListRequests.add(isPreview);
+      if (shoppingListFails) {
+        return const FakeResponse(503, <String, dynamic>{'detail': 'Shopping list unavailable.'});
+      }
+      return FakeResponse(200, shoppingListState);
+    }
+    if (path == '/nutrition/shopping-list/items' && request.method == 'PUT') {
+      final String key = '${request.body['key']}';
+      final bool ticked = request.body['ticked'] == true;
+      shoppingListTickWrites.add(<String, dynamic>{'key': key, 'ticked': ticked});
+      if (shoppingListTickHandler != null) {
+        return shoppingListTickHandler!(key, ticked);
+      }
+      if (shoppingListTickFails) {
+        return const FakeResponse(503, <String, dynamic>{'detail': 'Could not save tick.'});
+      }
+      shoppingListState = _withShoppingTick(shoppingListState, key, ticked);
+      return FakeResponse(200, shoppingListState);
+    }
+    if (path == '/nutrition/shopping-list/start' && request.method == 'POST') {
+      shoppingListStartCount++;
+      shoppingListState = _clearShoppingTicks(shoppingListState);
+      return FakeResponse(200, shoppingListState);
+    }
+    if (path.startsWith('/nutrition/food-prices/') && request.method == 'GET') {
+      final String foodId = Uri.decodeComponent(path.substring('/nutrition/food-prices/'.length));
+      final Map<String, dynamic>? detail = foodPriceDetails[foodId];
+      if (detail != null) return FakeResponse(200, detail);
+      final Map<String, dynamic>? profile = foodProfiles[foodId];
+      if (profile != null) {
+        final Map<String, dynamic> food = profile['food'] as Map<String, dynamic>? ?? <String, dynamic>{};
+        return FakeResponse(200, <String, dynamic>{
+          'food_id': foodId,
+          'buy_name_en': food['name'] ?? foodId,
+          'buy_name_ar': food['arabic_name'] ?? food['name'] ?? foodId,
+          'category': null,
+          'buy_unit': null,
+          'bought_per_plan_gram': null,
+          'your_price': null,
+          'mayos_price': null,
+        });
+      }
+      return const FakeResponse(404, <String, dynamic>{'detail': 'Food not found.'});
+    }
+    if (path.startsWith('/nutrition/food-prices/') && request.method == 'DELETE') {
+      final String foodId = Uri.decodeComponent(path.substring('/nutrition/food-prices/'.length));
+      foodPriceDeleteWrites.add(foodId);
+      final Map<String, dynamic>? detail = foodPriceDetails[foodId];
+      if (detail != null) {
+        foodPriceDetails[foodId] = <String, dynamic>{...detail, 'your_price': null};
+      }
+      return const FakeResponse(200, <String, dynamic>{'deleted': true});
+    }
     if (path.startsWith('/nutrition/food-prices/') && request.method == 'PUT') {
       final String foodId = Uri.decodeComponent(path.substring('/nutrition/food-prices/'.length));
       final Map<String, dynamic> body = Map<String, dynamic>.from(request.body);
       foodPriceWrites.add(<String, dynamic>{'food_id': foodId, ...body});
+      final Map<String, dynamic>? detail = foodPriceDetails[foodId];
+      if (detail != null) {
+        foodPriceDetails[foodId] = <String, dynamic>{
+          ...detail,
+          'your_price': <String, dynamic>{
+            'price_egp': body['price_egp'],
+            'unit': body['unit'] ?? 'kg',
+            'basis': body['basis'] ?? 'plan',
+            'needs_basis_check': false,
+          },
+        };
+      }
       final Map<String, dynamic>? profile = foodProfiles[foodId];
       if (profile != null) {
         foodProfiles[foodId] = <String, dynamic>{...profile, 'price': <String, dynamic>{
@@ -6872,6 +7001,68 @@ class FakeMayosApi {
     };
     foodLogEntries.putIfAbsent(entry['entry_date'] as String, () => <Map<String, dynamic>>[]).add(entry);
     return FakeResponse(201, entry);
+  }
+
+  Map<String, dynamic> _withShoppingTick(
+    Map<String, dynamic> state,
+    String key,
+    bool ticked,
+  ) {
+    Map<String, dynamic> mapItem(Map<String, dynamic> item) =>
+        item['key'] == key ? <String, dynamic>{...item, 'ticked': ticked} : item;
+    return <String, dynamic>{
+      ...state,
+      'categories': (state['categories'] as List<dynamic>? ?? const <dynamic>[])
+          .whereType<Map<String, dynamic>>()
+          .map(
+            (Map<String, dynamic> group) => <String, dynamic>{
+              ...group,
+              'items': (group['items'] as List<dynamic>? ?? const <dynamic>[])
+                  .whereType<Map<String, dynamic>>()
+                  .map(mapItem)
+                  .toList(),
+            },
+          )
+          .toList(),
+      'unpriced_items':
+          (state['unpriced_items'] as List<dynamic>? ?? const <dynamic>[])
+              .whereType<Map<String, dynamic>>()
+              .map(mapItem)
+              .toList(),
+      'items': (state['items'] as List<dynamic>? ?? const <dynamic>[])
+          .whereType<Map<String, dynamic>>()
+          .map(mapItem)
+          .toList(),
+    };
+  }
+
+  Map<String, dynamic> _clearShoppingTicks(Map<String, dynamic> state) {
+    Map<String, dynamic> clearItem(Map<String, dynamic> item) =>
+        <String, dynamic>{...item, 'ticked': false};
+    return <String, dynamic>{
+      ...state,
+      'categories': (state['categories'] as List<dynamic>? ?? const <dynamic>[])
+          .whereType<Map<String, dynamic>>()
+          .map(
+            (Map<String, dynamic> group) => <String, dynamic>{
+              ...group,
+              'items': (group['items'] as List<dynamic>? ?? const <dynamic>[])
+                  .whereType<Map<String, dynamic>>()
+                  .map(clearItem)
+                  .toList(),
+            },
+          )
+          .toList(),
+      'unpriced_items':
+          (state['unpriced_items'] as List<dynamic>? ?? const <dynamic>[])
+              .whereType<Map<String, dynamic>>()
+              .map(clearItem)
+              .toList(),
+      'items': (state['items'] as List<dynamic>? ?? const <dynamic>[])
+          .whereType<Map<String, dynamic>>()
+          .map(clearItem)
+          .toList(),
+    };
   }
 
   bool _authorized(FakeRequest request) {
