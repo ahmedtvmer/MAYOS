@@ -4,6 +4,7 @@ Score realistic portions, then choose meals together against daily targets.
 """
 
 from dataclasses import dataclass, field, replace
+from functools import partial
 from math import floor, isfinite
 
 from core.cheapest_meals import (
@@ -1034,9 +1035,12 @@ def _generate_meals_with_rules(request, targets, shares, *, _allow_animal_relax=
             request.rules, slot, request.staples, restrictions, enabled=bool(request.animal_protein_rule),
         ) not in ("off", "plant_fallback")
 
-    def _run_cheapest_pass(search_shares):
-        """The cheapest day; with ``one_animal_meal`` one main meal carries the rule (#1192)."""
-        one_meal = bool(request.one_animal_meal and request.animal_protein_rule)
+    one_animal_meal = bool(
+        request.food_prices is not None and request.one_animal_meal and request.animal_protein_rule
+    )
+
+    def _run_cheapest_pass(search_shares, one_meal=one_animal_meal):
+        """The cheapest day; with ``one_meal`` one main meal carries the rule (#1192)."""
         slot_meals = []
         for slot in slots:
             meals, fail_reason = _build_slot(slot, search_shares[slot], relaxed=one_meal)
@@ -1055,6 +1059,14 @@ def _generate_meals_with_rules(request, targets, shares, *, _allow_animal_relax=
             tie_penalty=_tie_penalty,
         )
         return selected, reason
+
+    def _full_rule_day():
+        """Where the one-meal search starts: it keeps only cheaper days, so it never costs more (#1192)."""
+        full_pass = partial(_run_cheapest_pass, one_meal=False)
+        full, _reason = full_pass(shares)
+        if full is None:
+            return None
+        return _refined_cheapest_day(request, full, slots, day_targets_tuple, full_pass)
 
     def _run_pass(search_shares):
         if request.food_prices is not None:
@@ -1075,7 +1087,9 @@ def _generate_meals_with_rules(request, targets, shares, *, _allow_animal_relax=
             is_everyday=_state_is_everyday if occasional_ids else None,
         )
 
-    selected, fail_reason = _run_pass(shares)
+    selected, fail_reason = (_full_rule_day() if one_animal_meal else None), None
+    if selected is None:
+        selected, fail_reason = _run_pass(shares)
     if selected is None:
         if request.meal_amount_limits:
             relaxed_request = replace(request, meal_amount_limits=False)
@@ -1122,7 +1136,7 @@ def _generate_meals_with_rules(request, targets, shares, *, _allow_animal_relax=
     totals = {key: sum(meal["totals"][key] for meal in meals) for key in TARGET_KEYS}
     result = {"status": "ready", "meals": meals, "totals": totals,
               "gap_note": day_gap_note(totals, targets)}
-    if request.food_prices is not None and request.one_animal_meal and request.animal_protein_rule:
+    if one_animal_meal:
         result["one_animal_meal"] = True
     return result
 
