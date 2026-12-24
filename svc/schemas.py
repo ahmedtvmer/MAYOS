@@ -1304,8 +1304,11 @@ class NutritionScreeningIn(BaseModel):
     # True only for a condition outside the pick list (#1061): that still blocks targets.
     medical_condition: bool
     eating_disorder: bool
-    # Conditions the cautious plan follows (#1061); saved like a chat condition.
-    conditions: list[Literal["blood_pressure", "diabetes", "kidney", "liver", "anemia"]] = []
+    # Conditions the cautious plan follows (#1061, #1161); saved like a chat condition.
+    conditions: list[Literal[
+        "blood_pressure", "diabetes", "kidney", "liver",
+        "kidney_failure", "liver_failure", "anemia",
+    ]] = []
 
 
 class NutritionSetupIn(BaseModel):

@@ -277,6 +277,10 @@ def weekly_food_cost(
     ``active``/``payload`` override the ledger read, so a preview can price a
     modified payload without writing anything.
     """
+    from service import nutrition as nutrition_service
+
+    if nutrition_service.targets_blocked(ledger) or nutrition_service.plan_exceeds_doctor_protein(ledger):
+        return {"state": "blocked"}
     if active is None or payload is None:
         active, payload = _active_payload(ledger)
     if active is None or payload is None:

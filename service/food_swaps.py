@@ -49,6 +49,10 @@ class SwapCommand:
 
 
 def _context(ledger, target):
+    from service import nutrition as nutrition_service
+
+    if nutrition_service.targets_blocked(ledger) or nutrition_service.plan_exceeds_doctor_protein(ledger):
+        raise ValueError(nutrition_service.blocked_message(ledger, "en"))
     active = ledger.get_active_nutrition_plan()
     if active is None or active["author"] != "Player":
         raise PermissionError("Food swaps require your own Nutrition plan and Nutrition authority.")
@@ -158,6 +162,10 @@ def make_swap(ledger, command):
 
 
 def _resolved_plan_state(ledger):
+    from service import nutrition as nutrition_service
+
+    if nutrition_service.targets_blocked(ledger) or nutrition_service.plan_exceeds_doctor_protein(ledger):
+        return {"state": "blocked"}
     active = ledger.get_active_nutrition_plan()
     if active is None:
         return {"state": "no_plan"}

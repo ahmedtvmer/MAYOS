@@ -8905,6 +8905,12 @@ def _pending_nutrition_rebuild_route(
 
 
 _NUTRITION_REBUILD_TEXT = {
+    "blocked": (
+        "MAYOS needs your doctor's daily protein number before setting targets or meals. "
+        "Send it in chat, and speak with your doctor or dietitian.",
+        "MAYOS محتاج رقم البروتين اليومي من دكتورك قبل ما يحدد أهداف أو وجبات. "
+        "ابعته في الشات، وتابع مع دكتورك أو أخصائي التغذية.",
+    ),
     "coach": (
         "Your Coach controls your Nutrition plan, so I can't rebuild it. Ask your Coach to change it.",
         "الكوتش بتاعك هو اللي ماسك خطة الأكل، فمقدرش أعيد بناءها. اطلب منه يغيرها.",
@@ -8973,7 +8979,9 @@ def _nutrition_rebuilt_text(result: dict[str, Any], language: str) -> str:
 
 
 def _nutrition_rebuild_reply(state_name: str, result: dict[str, Any], language: str) -> str:
-    setup_message = nutrition_service.rebuild_setup_message(state_name, language)
+    setup_message = nutrition_service.rebuild_setup_message(
+        state_name, language, blocked_reason=result.get("blocked_reason")
+    )
     if setup_message is not None:
         return setup_message
     return _NUTRITION_REBUILD_TEXT[state_name][_language_index(language)]
@@ -9193,6 +9201,12 @@ def _pending_nutrition_budget_route(
 
 
 _NUTRITION_BUDGET_TEXT = {
+    "blocked": (
+        "MAYOS needs your doctor's daily protein number before setting targets or meals. "
+        "Send it in chat, and speak with your doctor or dietitian.",
+        "MAYOS محتاج رقم البروتين اليومي من دكتورك قبل ما يحدد أهداف أو وجبات. "
+        "ابعته في الشات، وتابع مع دكتورك أو أخصائي التغذية.",
+    ),
     "coach": (
         "Your Coach controls your Nutrition plan, so I can't change it. Ask your Coach to change it.",
         "الكوتش بتاعك هو اللي ماسك خطة الأكل، فمقدرش أغيّرها. اطلب منه يغيرها.",
@@ -9252,8 +9266,10 @@ def _egp(value: Any) -> str:
 
 
 def _nutrition_budget_state_text(
-    state_name: str, language: str, result: dict[str, Any] | None = None
+    state_name: str, language: str, result: dict[str, Any] | None = None, ledger: Any = None
 ) -> str:
+    if state_name == "blocked" and ledger is not None:
+        return nutrition_service.blocked_message(ledger, "ar" if language == "ar" else "en")
     if state_name == "no_plan":
         return _NUTRITION_BUDGET_TEXT["no_plan"][_language_index(language)]
     text = _NUTRITION_BUDGET_TEXT.get(
@@ -9289,10 +9305,10 @@ def _unpriced_note(names: Any, language: str) -> str:
     return f"Not counted, because they have no price yet: {shown}{rest}. Tap a food in Nutrition to set its price."
 
 
-def _nutrition_weekly_cost_text(cost: dict[str, Any], language: str) -> str:
+def _nutrition_weekly_cost_text(cost: dict[str, Any], language: str, ledger: Any = None) -> str:
     """What the Player's Nutrition plan costs a week, computed by code."""
     if cost["state"] != "ready":
-        return _nutrition_budget_state_text(cost["state"], language)
+        return _nutrition_budget_state_text(cost["state"], language, ledger=ledger)
     arabic = language == "ar"
     weekly = _egp(cost["weekly"])
     day_costs = cost.get("day_costs") or {}
@@ -9417,7 +9433,7 @@ def nutrition_budget_node(state: AssistantState, config: dict[str, Any] | None =
         ledger.clear_pending_nutrition_budget()
         return _response(_NUTRITION_BUDGET_TEXT["coach"][_language_index(language)])
     if metadata.get("cost_question"):
-        return _response(_nutrition_weekly_cost_text(food_budget.weekly_food_cost(ledger, store), language))
+        return _response(_nutrition_weekly_cost_text(food_budget.weekly_food_cost(ledger, store), language, ledger=ledger))
     if metadata.get("confirmed"):
         ledger.clear_pending_nutrition_budget()
         result = food_budget.apply_budget(
@@ -9425,7 +9441,7 @@ def nutrition_budget_node(state: AssistantState, config: dict[str, Any] | None =
         )
         if result["state"] == "applied":
             return {**_response(_nutrition_budget_applied_text(result, language)), "nutrition_updated": True}
-        return _response(_nutrition_budget_state_text(result["state"], language, result))
+        return _response(_nutrition_budget_state_text(result["state"], language, result, ledger=ledger))
     followup_mode = metadata.get("budget_followup")
     if followup_mode in {"third", "fourth"}:
         reply = food_swap_chat.budget_followup_reply(ledger, store, language, stage=followup_mode)
@@ -9435,7 +9451,7 @@ def nutrition_budget_node(state: AssistantState, config: dict[str, Any] | None =
         if preview["state"] == "unchanged" and followup_mode == "options":
             reply = food_swap_chat.budget_followup_reply(ledger, store, language, stage="options")
             return _response(reply["response_content"], reply_actions=reply.get("reply_actions"))
-        return _response(_nutrition_budget_state_text(preview["state"], language, preview))
+        return _response(_nutrition_budget_state_text(preview["state"], language, preview, ledger=ledger))
     offer_text = finalize_coach_output(_nutrition_budget_preview_text(preview, language))
     offer_id = ledger.set_pending_nutrition_budget(
         {"plan_id": preview["plan_id"], "language": language, "weekly_budget": preview.get("budget")},
