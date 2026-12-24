@@ -87,6 +87,22 @@ EXPECTED_COMBINATION_IDS = {
     "36_eggs_potato_salad",
     "37_cottage_cheese_potato_salad",
     "38_fruit_before_training",
+    "39_foul_eggs_bread_tahini",
+    "40_foul_eggs_bread_oil",
+    "41_falafel_eggs_bread_salad_tahini",
+    "42_cottage_feta_eggs_bread_veg",
+    "43_cottage_feta_bread_veg_dinner",
+    "44_cheddar_mozzarella_eggs_bread_veg",
+    "45_cheddar_mozzarella_bread_veg_dinner",
+    "46_cottage_feta_eggs_bread_halawa",
+    "47_oats_milk_banana_nuts_eggs",
+    "48_oats_yogurt_fruit_nuts_eggs",
+    "49_beef_white_beans_rice_salad",
+    "50_chicken_white_beans_rice_salad",
+    "51_chicken_lentils_carb_salad",
+    "52_lentils_carb_salad_eggs",
+    "53_lentils_carb_salad_yogurt",
+    "54_white_beans_rice_salad_eggs",
 }
 
 FORBIDDEN_LEFT_OUT_IDS = {
@@ -186,7 +202,11 @@ def _load_curated_staples() -> list[dict]:
         with ALLERGENS_PATH.open(newline="", encoding="utf-8-sig") as stream:
             for row in csv.DictReader(stream):
                 fid = (row.get("id") or "").strip()
-                tags = [t for t in (row.get("allergens") or "").split("|") if t]
+                tags = [
+                    t.strip()
+                    for t in (row.get("allergens") or "").replace(";", "|").split("|")
+                    if t.strip()
+                ]
                 reviewed = (row.get("reviewed") or "").strip().lower() == "true"
                 allergens_by_id[fid] = (tags, reviewed)
 
@@ -371,9 +391,17 @@ def test_real_curated_grid_matches_approved_combinations_and_never_together(
     )
     generated = generate_meals(request)
     assert generated["status"] == "ready", generated
+    staples_by_id = {str(s["id"]): s for s in staples}
+    restricted_allergens = set(restrictions.get("allergies") or ())
     for meal in generated["meals"]:
         assert _meal_matches_combination(meal["slot"], meal, rules), (meal["slot"], meal["foods"])
         assert not _meal_breaks_never_together(meal, rules), meal["foods"]
+        if restricted_allergens:
+            for food in meal["foods"]:
+                food_allergens = set(staples_by_id[str(food["id"])].get("allergens") or ())
+                assert not (food_allergens & restricted_allergens), (
+                    food["id"], food_allergens, restricted_allergens,
+                )
         # Unique non-empty roles per meal
         non_empty_roles = [f["role"] for f in meal["foods"] if f["role"]]
         assert len(non_empty_roles) == len(set(non_empty_roles))

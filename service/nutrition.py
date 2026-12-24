@@ -22,6 +22,7 @@ from database.ledger.nutrition_meals import (
     meal_switch_enabled,
     meals_still_allowed,
     resolve_variant,
+    reviewed_staples,
 )
 from service import nutrition_pace_check
 from service.nutrition_assistant_meals import meal_context, plan_food_limits_context
@@ -1415,17 +1416,30 @@ def variants_break_meal_rules(ledger: Any, variants: dict[str, Any]) -> bool:
     from core.meal_combinations import meal_matches_combination, never_alone_ids
     from service import meal_rules
 
-    rules = meal_rules.rules_for(ledger)
+    staples = reviewed_staples(ledger)
+    rules = meal_rules.rules_for(ledger, staples)
+    setup = ledger.get_meal_setup() if rules is not None and hasattr(ledger, "get_meal_setup") else None
+    animal_mode_by_slot: dict[str, str] = {}
     forbidden_alone = never_alone_ids(rules)
     for variant in ready_variants.values():
         if meals_exceed_doctor_protein(ledger, variant):
             return True
         if rules is not None:
+            relaxed = bool(variant.get("animal_protein_relaxed"))
             for meal in variant.get("meals") or ():
                 foods = meal.get("foods") or []
                 if forbidden_alone and any(str(f["id"]) in forbidden_alone for f in foods):
                     return True
-                if not meal_matches_combination(rules, meal["slot"], foods):
+                slot = meal["slot"]
+                if relaxed:
+                    animal_mode = "off"
+                else:
+                    if slot not in animal_mode_by_slot:
+                        animal_mode_by_slot[slot] = meal_rules.animal_protein_mode_for(
+                            ledger, slot, setup=setup, staples=staples, rules=rules,
+                        )
+                    animal_mode = animal_mode_by_slot[slot]
+                if not meal_matches_combination(rules, slot, foods, animal_mode=animal_mode):
                     return True
     day_weights, sex, conditions = meal_rules.player_limit_context(ledger)
     excess = meal_rules.limit_excess(ready_variants, day_weights, sex, conditions)

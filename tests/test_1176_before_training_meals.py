@@ -331,6 +331,8 @@ def test_real_data_grid_before_training_rules_and_tolerances(
 def test_restrictions_matrix_ready_whenever_old_plan_is_ready(allergies, vegetarian):
     rules = load_meal_combinations()
     staples = _load_curated_staples()
+    staples_by_id = {str(s["id"]): s for s in staples}
+    restricted = set(allergies)
     allowances = weekly_allowances(4, "male", ())
     targets = _targets(2200, 150)
 
@@ -350,6 +352,10 @@ def test_restrictions_matrix_ready_whenever_old_plan_is_ready(allergies, vegetar
             assert res_new["status"] == "ready", (
                 allergies, vegetarian, training_time, meal_count, res_new,
             )
+            for meal in res_new["meals"]:
+                for food in meal["foods"]:
+                    food_allergens = set(staples_by_id[str(food["id"])].get("allergens") or ())
+                    assert not (food_allergens & restricted), (food["id"], food_allergens, restricted)
 
 
 # --- 4c. Milk allergy evening fruit-only snack only in before-training slot ---
@@ -358,9 +364,15 @@ def test_restrictions_matrix_ready_whenever_old_plan_is_ready(allergies, vegetar
 def test_milk_allergy_evening_4_and_5_meals_fruit_only_before_training_and_not_elsewhere():
     rules = load_meal_combinations()
     staples = _load_curated_staples()
+    staples_by_id = {str(s["id"]): s for s in staples}
     allowances = weekly_allowances(4, "male", ())
     targets = _targets(2200, 150)
     fruit_groups = {"banana", "dates", "fruit_other"}
+
+    def _assert_no_milk(res):
+        for meal in res["meals"]:
+            for food in meal["foods"]:
+                assert "milk" not in (staples_by_id[str(food["id"])].get("allergens") or ()), food["id"]
 
     # Milk allergy + evening + 4 meals: ready, afternoon_snack is fruit-only.
     setup_4 = _setup(4, "evening", allergies=["milk"])
@@ -369,6 +381,7 @@ def test_milk_allergy_evening_4_and_5_meals_fruit_only_before_training_and_not_e
         rules=rules, limits=allowances["training_day"], before_training_rules=True,
     ))
     assert res_4["status"] == "ready"
+    _assert_no_milk(res_4)
     aft_snack = next(m for m in res_4["meals"] if m["slot"] == "afternoon_snack")
     assert len(aft_snack["foods"]) == 1
     assert food_groups(rules, aft_snack["foods"][0]) <= fruit_groups
@@ -381,6 +394,7 @@ def test_milk_allergy_evening_4_and_5_meals_fruit_only_before_training_and_not_e
         rules=rules, limits=allowances["training_day"], before_training_rules=True,
     ))
     assert res_5["status"] == "ready"
+    _assert_no_milk(res_5)
     morn_snack = next(m for m in res_5["meals"] if m["slot"] == "morning_snack")
     assert not (
         len(morn_snack["foods"]) == 1 and food_groups(rules, morn_snack["foods"][0]) <= fruit_groups
@@ -394,6 +408,7 @@ def test_milk_allergy_evening_4_and_5_meals_fruit_only_before_training_and_not_e
             rules=rules, limits=allowances["rest_day"], before_training_rules=True,
         ))
         assert rest_res["status"] == "ready"
+        _assert_no_milk(rest_res)
         for meal in rest_res["meals"]:
             if meal["slot"].endswith("_snack"):
                 assert not (
@@ -547,6 +562,8 @@ def test_unavailable_before_training_reason_never_breaks_rule():
     allowances = weekly_allowances(4, "male", ())
 
     # Dislike every non-bean/non-fried breakfast protein so only foul and falafel remain.
+    # Under #1191, when Player restrictions leave no combination in the before-training slot,
+    # that slot falls back to its normal foods (still keeping the before-training cooking-fat cap).
     non_bean_bf_proteins = {
         str(fid)
         for g in ("boiled_eggs", "eggs_cooked", "egg_whites", "cottage_cheese",
@@ -573,7 +590,12 @@ def test_unavailable_before_training_reason_never_breaks_rule():
         limits=allowances["training_day"],
         before_training_rules=True,
     ))
-    assert res == {"status": "unavailable", "reason": "before_training", "meals": []}
+    assert res["status"] == "ready"
+    bf = next(m for m in res["meals"] if m["slot"] == "breakfast")
+    assert all(str(f["id"]) not in non_bean_bf_proteins for f in bf["foods"])
+    for f in bf["foods"]:
+        if food_groups(rules, f) & {"oil", "ghee"}:
+            assert float(f["grams"]) <= before_training_max_cooking_fat_g(rules) + 1e-6
 
 
 # --- 8. Swap suggestions (app + chat) and cheaper plan follow rules -----------
@@ -775,6 +797,7 @@ def test_pinned_request_without_field_and_kill_switch_off_preserve_old_behavior(
             return {"gender": "male", "weight_kg": 80}
 
     monkeypatch.setattr("database.ledger.nutrition_meals.reviewed_staples", lambda _l: staples)
+    monkeypatch.setenv("ANIMAL_PROTEIN_MEALS_ENABLED", "0")
     requests_off, _ = _variant_requests(_StubLedger(), targets, {})
     assert requests_off["training_day"].before_training_rules is False
     assert generate_meals(requests_off["training_day"]) == res_old
@@ -825,10 +848,11 @@ def test_setting_off_vegetarian_equals_rules_without_combinations_36_to_38(monke
             assert res_off == res_old_rules
             assert res_none == res_old_rules
 
-    # Suggestions also respect BEFORE_TRAINING_MEALS_ENABLED=0.
+    # Suggestions also respect BEFORE_TRAINING_MEALS_ENABLED=0 (with #1191 off so 36/37 aren't enabled by it).
     from service import meal_rules
 
     veg_setup = _setup(4, "afternoon", vegetarian=True)
+    monkeypatch.setenv("ANIMAL_PROTEIN_MEALS_ENABLED", "0")
     monkeypatch.setenv("BEFORE_TRAINING_MEALS_ENABLED", "0")
     assert meal_rules.vegetarian_combos_allowed(veg_setup) is False
     assert meal_rules.before_training_kind_for(veg_setup, "training_day", "lunch") is None
@@ -837,7 +861,8 @@ def test_setting_off_vegetarian_equals_rules_without_combinations_36_to_38(monke
     assert meal_rules.before_training_kind_for(veg_setup, "training_day", "lunch") == "main"
 
 
-def test_plan_pinned_without_before_training_field_does_not_trigger_rebuild_offer(program_store, tmp_path):
+def test_plan_pinned_without_before_training_field_does_not_trigger_rebuild_offer(program_store, tmp_path, monkeypatch):
+    monkeypatch.setenv("ANIMAL_PROTEIN_MEALS_ENABLED", "0")
     sources = _extended_sources()
     store = _seed_combo_store(program_store, tmp_path, sources=sources, weekdays=[0, 2, 4])
     ledger = store.ledger

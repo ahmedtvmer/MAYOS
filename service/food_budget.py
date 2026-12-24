@@ -627,7 +627,18 @@ def _cheaper_swaps_for_variant(
 
     active_day_type = day_type or "day"
     vegetarian = meal_rules.vegetarian_combos_allowed(setup)
+    animal_mode_by_slot: dict[str, str] = {}
     if rules is not None:
+        relaxed = bool(variant.get("animal_protein_relaxed"))
+        for meal in variant["meals"]:
+            slot = meal["slot"]
+            animal_mode_by_slot[slot] = (
+                "off"
+                if relaxed
+                else meal_rules.animal_protein_mode_for(
+                    ledger, slot, setup=setup, restrictions=restrictions, staples=staples, rules=rules,
+                )
+            )
         working_variants: dict[str, dict[str, Any]] = (
             dict(all_variants) if all_variants is not None else {active_day_type: variant}
         )
@@ -678,7 +689,15 @@ def _cheaper_swaps_for_variant(
                 if current_cost is None:
                     continue  # an unpriced food's saving can't be proven
 
-                bt_kind = meal_rules.before_training_kind_for(setup, day_type, slot) if setup else None
+                bt_kind = (
+                    meal_rules.before_training_kind_for(
+                        setup, day_type, slot,
+                        ledger=ledger, staples=staples, rules=rules,
+                        animal_mode=animal_mode_by_slot.get(slot, "off"),
+                    )
+                    if setup
+                    else None
+                )
                 for candidate in candidates_by_part[(slot, role)]:
                     if candidate["id"] == current["id"]:
                         continue
@@ -686,6 +705,7 @@ def _cheaper_swaps_for_variant(
                         rules, meal, role, candidate,
                         before_training_kind=bt_kind,
                         vegetarian=vegetarian,
+                        animal_mode=animal_mode_by_slot.get(slot, "off"),
                     ):
                         continue
                     candidate_id = str(candidate["id"])
@@ -728,11 +748,20 @@ def _cheaper_swaps_for_variant(
             if rules is not None:
                 if slot in dirty_slots:
                     current_meal = next(m for m in current_day["meals"] if m["slot"] == slot)
-                    bt_kind = meal_rules.before_training_kind_for(setup, day_type, slot) if setup else None
+                    bt_kind = (
+                        meal_rules.before_training_kind_for(
+                            setup, day_type, slot,
+                            ledger=ledger, staples=staples, rules=rules,
+                            animal_mode=animal_mode_by_slot.get(slot, "off"),
+                        )
+                        if setup
+                        else None
+                    )
                     if not meal_rules.suggestion_fits(
                         rules, current_meal, role, candidate,
                         before_training_kind=bt_kind,
                         vegetarian=vegetarian,
+                        animal_mode=animal_mode_by_slot.get(slot, "off"),
                     ):
                         continue
             else:

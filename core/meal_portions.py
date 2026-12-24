@@ -58,6 +58,8 @@ def portion_limits(food):
 
 
 def portion_step(food):
+    if food.get("step_grams") is not None:
+        return float(food["step_grams"])
     portion = food.get("portion_grams")
     if portion is not None:
         return portion / 2 if limit_category(food) in COUNT_LIMITS else portion

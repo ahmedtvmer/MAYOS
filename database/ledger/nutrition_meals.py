@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from core.food_swap import swap_day, swap_meal
 from core.meal_combinations import (
+    animal_protein_slot_mode,
     catalog_supports_combinations,
     food_groups,
     load_meal_combinations,
@@ -25,7 +26,7 @@ from database.food_library.lookup import _food
 from database.ledger.nutrition import NutritionMealGenerationCacheKey, NutritionPlanVersion
 from database.ledger.nutrition_swap_foods import library_food, swap_allowed
 
-MEAL_GENERATION_CACHE_VERSION = 8  # 8: before-training meal rules (#1176); 7: carried-over swaps checked against meal rules (#1185); 6: meal combinations, weekly limits, protein ceiling (#1159); 5: organ-meat limits (2026-12-07); 4: Staple allergens (#967)
+MEAL_GENERATION_CACHE_VERSION = 9  # 9: animal protein in main meals and eggs at breakfast (#1191); 8: before-training meal rules (#1176); 7: carried-over swaps checked against meal rules (#1185); 6: meal combinations, weekly limits, protein ceiling (#1159); 5: organ-meat limits (2026-12-07); 4: Staple allergens (#967)
 
 
 def meal_combinations_enabled() -> bool:
@@ -36,6 +37,11 @@ def meal_combinations_enabled() -> bool:
 def before_training_meals_enabled() -> bool:
     """Default-on kill switch for before-training meal rules (#1176)."""
     return os.getenv("BEFORE_TRAINING_MEALS_ENABLED", "1").strip().lower() not in {"0", "false", "off", "no"}
+
+
+def animal_protein_meals_enabled() -> bool:
+    """Default-on kill switch for animal protein in main meals and eggs at breakfast (#1191)."""
+    return os.getenv("ANIMAL_PROTEIN_MEALS_ENABLED", "1").strip().lower() not in {"0", "false", "off", "no"}
 
 if TYPE_CHECKING:
     from database.ledger.handle import TrainingLedger
@@ -144,6 +150,7 @@ def _variant_requests(ledger, targets, previous):
     selected_targets = _variant_targets(targets)
     rules, allowances, protein_ceiling_g = _rules_and_limits_for_ledger(ledger, setup, staples)
     before_training_rules = before_training_meals_enabled() if rules is not None else None
+    animal_protein_rule = animal_protein_meals_enabled() if rules is not None else None
     requests = {}
     swaps = {}
     for day_type in ("training_day", "rest_day"):
@@ -155,6 +162,7 @@ def _variant_requests(ledger, targets, previous):
             limits=allowances[day_type] if allowances is not None else None,
             protein_ceiling_g=protein_ceiling_g,
             before_training_rules=before_training_rules,
+            animal_protein_rule=animal_protein_rule,
         )
     return requests, swaps
 
@@ -240,13 +248,14 @@ def _food_cache_identity(ledger):
 def _meal_cache_fingerprint(
     targets, setup, training_day, food_identity, liver_ok=True,
     *, rules_enabled=False, limits=None, protein_ceiling_g=None,
-    before_training_rules=None,
+    before_training_rules=None, animal_protein_rule=None,
 ):
     content = json.dumps({"version": MEAL_GENERATION_CACHE_VERSION, "targets": targets, "setup": setup,
                           "training_day": training_day, "food_identity": food_identity, "liver": liver_ok,
                           "rules_enabled": rules_enabled, "limits": limits,
                           "protein_ceiling_g": protein_ceiling_g,
-                          "before_training_rules": before_training_rules},
+                          "before_training_rules": before_training_rules,
+                          "animal_protein_rule": animal_protein_rule},
                          sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
@@ -269,10 +278,12 @@ class _VariantCache:
         )
         day_limits = allowances[day_type] if allowances is not None else None
         before_training_rules = before_training_meals_enabled() if rules is not None else None
+        animal_protein_rule = animal_protein_meals_enabled() if rules is not None else None
         fingerprint = _meal_cache_fingerprint(
             targets, self.setup, day_type == "training_day", self.food_identity, liver_ok,
             rules_enabled=rules is not None, limits=day_limits, protein_ceiling_g=protein_ceiling_g,
             before_training_rules=before_training_rules,
+            animal_protein_rule=animal_protein_rule,
         )
         cache_key = NutritionMealGenerationCacheKey(
             self.entry_date, self.plan_version_id, fingerprint, day_type,
@@ -284,6 +295,7 @@ class _VariantCache:
             targets=targets, setup=self.setup, training_day=day_type == "training_day", staples=self.staples,
             liver_allowed=liver_ok, rules=rules, limits=day_limits, protein_ceiling_g=protein_ceiling_g,
             before_training_rules=before_training_rules,
+            animal_protein_rule=animal_protein_rule,
         )
         generation_key = _variant_generation_key(self.ledger, self.entry_date, day_type, fingerprint)
         variant = generate_meals_bounded(request, generation_key)
@@ -376,11 +388,21 @@ def _is_personal_food(food: dict) -> bool:
     return food.get("kind") == "personal_food" or not food.get("staple_roles")
 
 
-def _meal_passes_combination(rules, slot, foods, *, strict: bool, personal_ids: frozenset[str]) -> bool:
+def _meal_passes_combination(
+    rules, slot, foods, *, strict: bool, personal_ids: frozenset[str], animal_mode: str | None = None,
+) -> bool:
     if strict:
         if any(str(f["id"]) not in personal_ids and not food_groups(rules, f) for f in foods):
             return False
-    return meal_matches_combination(rules, slot, foods)
+    return meal_matches_combination(rules, slot, foods, animal_mode=animal_mode)
+
+
+def _request_animal_mode(request: MealGenerationInput, slot: str, *, relaxed: bool = False) -> str:
+    if relaxed or not request.animal_protein_rule:
+        return "off"
+    return animal_protein_slot_mode(
+        request.rules, slot, request.staples, request.setup["restrictions"], enabled=True,
+    )
 
 
 def _has_never_alone_swap(request: MealGenerationInput, replacements) -> bool:
@@ -422,8 +444,10 @@ def _apply_carried_swaps_with_rules(
     meals: list[dict] = []
     kept_per_meal: list[list[tuple[str, dict]]] = []
 
+    relaxed = bool(base_variant.get("animal_protein_relaxed"))
     for base_meal in base_meals:
         slot = base_meal["slot"]
+        slot_animal_mode = _request_animal_mode(request, slot, relaxed=relaxed)
         slot_roles = by_slot.get(slot) or {}
         meal_roles = {f.get("role") for f in base_meal.get("foods") or () if f.get("role")}
         ordered = [
@@ -439,6 +463,7 @@ def _apply_carried_swaps_with_rules(
         all_applied = _try_apply_meal_swaps(base_meal, ordered)
         if all_applied is not None and _meal_passes_combination(
             rules, slot, all_applied["foods"], strict=strict, personal_ids=personal_ids,
+            animal_mode=slot_animal_mode,
         ):
             meals.append(all_applied)
             kept_per_meal.append(list(ordered))
@@ -450,6 +475,7 @@ def _apply_carried_swaps_with_rules(
             trial = _try_apply_meal_swaps(current, [(role, food)])
             if trial is not None and _meal_passes_combination(
                 rules, slot, trial["foods"], strict=strict, personal_ids=personal_ids,
+                animal_mode=slot_animal_mode,
             ):
                 current = trial
                 kept.append((role, food))
@@ -488,9 +514,11 @@ def _apply_carried_swaps_with_rules(
             for drop_idx in range(len(meal_kept) - 1, -1, -1):
                 remaining = meal_kept[:drop_idx] + meal_kept[drop_idx + 1:]
                 trial_meal = _try_apply_meal_swaps(base_meals[meal_idx], remaining)
+                slot_animal_mode = _request_animal_mode(request, base_meals[meal_idx]["slot"], relaxed=relaxed)
                 if trial_meal is None or not _meal_passes_combination(
                     rules, base_meals[meal_idx]["slot"], trial_meal["foods"],
                     strict=strict, personal_ids=personal_ids,
+                    animal_mode=slot_animal_mode,
                 ):
                     continue
                 trial_meals = meals[:meal_idx] + [trial_meal] + meals[meal_idx + 1:]
@@ -516,11 +544,16 @@ def _variant_follows_day_rules(
         return False
     rules = request.rules
     forbidden = never_alone_ids(rules)
+    relaxed = bool(variant.get("animal_protein_relaxed") or base_variant.get("animal_protein_relaxed"))
     for meal in variant["meals"]:
         foods = meal.get("foods") or []
         if forbidden and any(str(f["id"]) in forbidden for f in foods):
             return False
-        if not _meal_passes_combination(rules, meal["slot"], foods, strict=strict, personal_ids=personal_ids):
+        slot_animal_mode = _request_animal_mode(request, meal["slot"], relaxed=relaxed)
+        if not _meal_passes_combination(
+            rules, meal["slot"], foods, strict=strict, personal_ids=personal_ids,
+            animal_mode=slot_animal_mode,
+        ):
             return False
 
     from service import meal_rules, nutrition as nutrition_service
