@@ -590,18 +590,187 @@ def cheapest_allowed_for_part(
     return [item[4] for item in scored[:limit]]
 
 
+_CLOSEST_FILLER_WORDS = frozenset({
+    # Arabic fillers
+    "علي", "من", "في", "عن", "مع", "مش", "بس", "او", "ولا", "اللي", "ده", "دي", "دا",
+    "جدا", "اوي", "شويه", "حاجه", "تاني", "تانيه", "غير", "بدل", "عايز", "عاوز",
+    "خلي", "خليها", "خليه", "طب", "طيب", "يعني", "كده", "مثل", "زي", "بتاع", "بتاعه",
+    "بالظبط", "ممكن", "ينفع", "اكل", "اكله", "وجبه",
+    # English fillers
+    "the", "and", "for", "with", "from", "some", "any", "more", "less", "very",
+    "just", "only", "not", "but", "this", "that", "into", "instead", "want", "make",
+    "use", "have", "has", "had", "can", "could", "would", "should", "like", "please",
+    "pls", "plz", "food", "meal", "eat", "dish", "something", "anything", "other",
+    "another",
+    # Franco fillers
+    "bas", "mesh", "mish", "msh", "3ayez", "3awz", "khaliha", "tab", "tayeb",
+    "ya3ni", "keda", "zay", "bta3", "haga", "7aga", "tani", "tany", "gheir", "gher",
+    "badal", "badel", "akl", "akil",
+})
+
+
+def _shown_food_name_key(food, language="en"):
+    if str(language or "").startswith("ar"):
+        raw = str(food.get("arabic_name") or food.get("name") or food.get("id") or "")
+    else:
+        raw = str(food.get("name") or food.get("id") or "")
+    return normalize_food_query(raw) or raw.strip().casefold()
+
+
+def _dedupe_by_shown_name(foods, language="en"):
+    seen = set()
+    unique = []
+    for food in foods:
+        key = _shown_food_name_key(food, language)
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(food)
+    return unique
+
+
+def _closest_search_words(phrase):
+    norm = normalize_food_query(phrase)
+    if not norm:
+        return []
+    words = []
+    seen = set()
+    for token in norm.split():
+        if len(token) < 3 or token in _CLOSEST_FILLER_WORDS:
+            continue
+        bare = token[2:] if token.startswith("ال") and len(token) >= 5 else token
+        if bare in _CLOSEST_FILLER_WORDS:
+            continue
+        if token not in seen:
+            seen.add(token)
+            words.append(token)
+    return words
+
+
+def _candidate_usable_for_part(food, source_id, role, meal, restrictions):
+    if str(food["id"]) == str(source_id):
+        return False
+    if not (swap_allowed(food, restrictions) and swap_role_fits(food, role)):
+        return False
+    try:
+        swap_meal(meal, role, food)
+    except ValueError:
+        return False
+    return True
+
+
+def closest_target_candidates(
+    ledger, store, source_id, role, meal, phrase, restrictions, *,
+    language="en", word_alias_lookup=None, priority_food_ids=(), limit=3,
+):
+    """Word-by-word closest allowed targets when the full phrase isn't found (#1171).
+
+    Ranks by matched phrase word count, reviewed staples first, priced first,
+    then name; deduplicates identical shown names in ``language``; and ensures
+    the up to ``limit`` choices cover distinct matched words when possible.
+    """
+    from service import food_budget
+
+    words = _closest_search_words(phrase)
+    foods_by_id = {}
+    matched_words_by_id = {}
+
+    for fid in priority_food_ids:
+        food = library_food(ledger, str(fid))
+        if food and _candidate_usable_for_part(food, source_id, role, meal, restrictions):
+            key = str(food["id"])
+            foods_by_id[key] = food
+            matched_words_by_id.setdefault(key, set()).add(f"__priority__:{key}")
+
+    for word in words:
+        search_terms = []
+        if callable(word_alias_lookup):
+            mapped = word_alias_lookup(word)
+            if mapped:
+                search_terms.extend(mapped)
+        search_terms.append(word)
+        singular = singular_english(word)
+        if singular and singular != word:
+            search_terms.append(singular)
+        for term in dict.fromkeys(t for t in search_terms if str(t or "").strip()):
+            for food in store.search_food_library(term, limit=50):
+                if not _candidate_usable_for_part(food, source_id, role, meal, restrictions):
+                    continue
+                fid = str(food["id"])
+                foods_by_id.setdefault(fid, food)
+                matched_words_by_id.setdefault(fid, set()).add(word)
+
+    if not foods_by_id:
+        return []
+
+    prices = food_budget.resolved_prices(ledger, store, list(foods_by_id.keys()))
+    ranked = sorted(
+        foods_by_id.values(),
+        key=lambda food: (
+            -len(matched_words_by_id[str(food["id"])]),
+            not (bool(food.get("staple_roles")) and bool(food.get("reviewed"))),
+            prices.get(str(food["id"])) is None,
+            str(food.get("name") or "").casefold(),
+            str(food["id"]),
+        ),
+    )
+    deduped = _dedupe_by_shown_name(ranked, language)
+    if len(deduped) <= limit:
+        return deduped
+
+    selected = [deduped[0]]
+    selected_ids = {str(deduped[0]["id"])}
+    covered = set(matched_words_by_id[str(deduped[0]["id"])])
+
+    while len(selected) < limit:
+        next_covering = next(
+            (
+                food for food in deduped
+                if str(food["id"]) not in selected_ids
+                and (matched_words_by_id[str(food["id"])] - covered)
+            ),
+            None,
+        )
+        if next_covering is None:
+            break
+        selected.append(next_covering)
+        selected_ids.add(str(next_covering["id"]))
+        covered |= matched_words_by_id[str(next_covering["id"])]
+
+    for food in deduped:
+        if len(selected) >= limit:
+            break
+        if str(food["id"]) not in selected_ids:
+            selected.append(food)
+            selected_ids.add(str(food["id"]))
+
+    return selected
+
+
 def resolve_target_candidates(
     ledger, store, source_id, role, meal, target_query, restrictions,
-    fallback_queries=(), priority_queries=(), variants=None,
+    fallback_queries=(), priority_queries=(), variants=None, *,
+    language="en", priority_food_ids=(), word_alias_lookup=None,
 ):
     """Search the Food library for a swap target for ``(meal, role)``.
 
     Prefers a priced, reviewed staple; returns ``clear``, ``ambiguous`` (up to 3),
-    or ``disallowed`` with a reason and up to 3 cheapest allowed alternatives.
-    ``priority_queries`` (e.g. Franco aliases) are tried before prefix/substring
-    matches on ``target_query`` so ``moz`` resolves to banana, not mozzarella.
+    ``closest`` (up to 3), or ``disallowed`` with a reason and up to 3 cheapest
+    allowed alternatives. ``priority_queries`` (e.g. Franco aliases) are tried
+    before prefix/substring matches on ``target_query`` so ``moz`` resolves to
+    banana, not mozzarella. ``priority_food_ids`` resolve directly when present
+    and usable (e.g. «بانيه» -> skinless chicken breast ``2705956``).
     """
     from service import food_budget
+
+    priority_foods_found = []
+    for fid in priority_food_ids:
+        food = library_food(ledger, str(fid))
+        if food is None:
+            continue
+        priority_foods_found.append(food)
+        if _candidate_usable_for_part(food, source_id, role, meal, restrictions):
+            return {"status": "clear", "food": food}
 
     queries = [
         q for q in (*priority_queries, target_query, *fallback_queries)
@@ -616,17 +785,21 @@ def resolve_target_candidates(
             used_query = candidate_query
             break
 
-    allowed_and_fits = []
-    for food in searched:
-        if str(food["id"]) == str(source_id):
-            continue
-        if not (swap_allowed(food, restrictions) and swap_role_fits(food, role)):
-            continue
-        try:
-            swap_meal(meal, role, food)
-        except ValueError:
-            continue
-        allowed_and_fits.append(food)
+    if not searched and not priority_foods_found:
+        closest = closest_target_candidates(
+            ledger, store, source_id, role, meal, target_query, restrictions,
+            language=language, word_alias_lookup=word_alias_lookup, limit=3,
+        )
+        if closest:
+            return {"status": "closest", "candidates": closest}
+
+    if not searched and priority_foods_found:
+        searched = priority_foods_found
+
+    allowed_and_fits = [
+        food for food in searched
+        if _candidate_usable_for_part(food, source_id, role, meal, restrictions)
+    ]
 
     if not allowed_and_fits:
         others = [food for food in searched if str(food["id"]) != str(source_id)]
@@ -664,9 +837,10 @@ def resolve_target_candidates(
     best_score = min(item[0] for item in ranked)
     tied = [item for item in ranked if item[0] == best_score]
     tied.sort(key=lambda item: (item[1], item[2], item[3]))
-    if len(tied) == 1:
-        return {"status": "clear", "food": tied[0][4]}
-    return {"status": "ambiguous", "candidates": [item[4] for item in tied[:3]]}
+    deduped = _dedupe_by_shown_name([item[4] for item in tied], language)
+    if len(deduped) == 1:
+        return {"status": "clear", "food": deduped[0]}
+    return {"status": "ambiguous", "candidates": deduped[:3]}
 
 
 def _apply_swaps_to_payload(ledger, active, payload, variants, restrictions, swaps):

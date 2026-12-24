@@ -211,15 +211,15 @@ _RE_NON_FOOD_AR = re.compile(
     r"هدف|هدفي|سيتات|مجموعات|عدات|ساعة|الساعة|ميعاد|وقت"
     r")(?:\s|$|[.!?؟،,])"
 )
-# Bare «صدر» / «الصدر» (muscle) unless paired with poultry («فراخ»/«دجاج»/«رومي»).
+# Bare «صدر» / «الصدر» (muscle) unless paired with poultry («فراخ»/«دجاج»/«رومي»/«بانيه»).
 _RE_ARABIC_BARE_CHEST = re.compile(r"(?:^|\s)(?:ال)?صدر(?:\s|$|[.!?؟،,])")
-_RE_ARABIC_POULTRY = re.compile(r"(?:فراخ|دجاج|رومي)")
+_RE_ARABIC_POULTRY = re.compile(r"(?:فراخ|دجاج|رومي|بانيه|بانية)")
 
 # Arabic food/meal noun words (used when verifying a food/meal is what is being changed).
 _RE_ARABIC_FOOD_NOUN = (
     r"(?:ال)?(?:"
     r"اكل|أكل|اكله|أكلة|اكلات|أكلات|وجبه|وجبة|وجبات|فطار|غدا|غداء|عشا|عشاء|سناك|"
-    r"بيض|بياض|فراخ|دجاج|صدور|وراك|رز|أرز|ارز|مكرونه|مكرونة|قوانص|كبده|كبدة|لحمه|لحمة|سمك|تونه|تونة|"
+    r"بيض|بياض|فراخ|دجاج|صدور|وراك|بانيه|بانية|رز|أرز|ارز|مكرونه|مكرونة|قوانص|كبده|كبدة|لحمه|لحمة|سمك|تونه|تونة|"
     r"جبنه|جبنة|قريش|شوفان|بطاطس|بطاطا|عيش|خبز|فول|عدس|زبادي|لبن|حليب|موز|تفاح|زيت|سلطه|سلطة|"
     r"بروتين|كارب|نشويات|دهون"
     r")"
@@ -237,10 +237,11 @@ _RE_ARABIC_WHOLE_DIET = re.compile(
 
 # Plain English food words accepted by the pure Franco food-swap exemption (#2).
 _PLAIN_EN_FOOD_WORDS: frozenset[str] = frozenset({
-    "egg", "eggs", "chicken", "breast", "gizzard", "gizzards", "liver", "tuna",
-    "salmon", "fish", "beef", "meat", "turkey", "rice", "pasta", "oats", "oat",
-    "bread", "potato", "potatoes", "cheese", "milk", "yogurt", "banana", "apple",
-    "oil", "salad", "beans", "lentils", "peanuts", "nuts", "fruit",
+    "egg", "eggs", "chicken", "breast", "pane", "panee", "baneh", "banee",
+    "gizzard", "gizzards", "liver", "tuna", "salmon", "fish", "beef", "meat",
+    "turkey", "rice", "pasta", "oats", "oat", "bread", "potato", "potatoes",
+    "cheese", "milk", "yogurt", "banana", "apple", "oil", "salad", "beans",
+    "lentils", "peanuts", "nuts", "fruit",
 })
 
 # Closed list of benign trailing-reason words for Franco food-swap semantic-guard exemption (#1151).
@@ -295,6 +296,16 @@ _FRANCO_FOOD_ALIASES: dict[str, tuple[str, ...]] = {
     "ferekh": ("فراخ", "chicken"),
     "frah": ("فراخ", "chicken"),
     "sodor": ("صدور", "chicken breast"),
+    "sodoor": ("صدور", "chicken breast"),
+    "sudor": ("صدور", "chicken breast"),
+    "sedr": ("صدر فراخ", "chicken breast"),
+    "sadr": ("صدر فراخ", "chicken breast"),
+    "panee": ("صدور فراخ", "chicken breast"),
+    "pane": ("صدور فراخ", "chicken breast"),
+    "baneh": ("صدور فراخ", "chicken breast"),
+    "banee": ("صدور فراخ", "chicken breast"),
+    "panie": ("صدور فراخ", "chicken breast"),
+    "banie": ("صدور فراخ", "chicken breast"),
     "kebda": ("كبدة", "liver"),
     "kibda": ("كبدة", "liver"),
     "shofan": ("شوفان", "oats"),
@@ -325,6 +336,114 @@ _FRANCO_FOOD_ALIASES: dict[str, tuple[str, ...]] = {
     "zeit": ("زيت", "oil"),
     "zet": ("زيت", "oil"),
 }
+
+# Swap-only priority names (#1171): in Egypt, «بانيه» and chicken breast names
+# mean boneless, skinless chicken breast (2705956) when choosing a plan food,
+# unless the Player asks for fried/breaded pane (mayos:chicken_pane).
+# Food logging is untouched.
+_SKINLESS_CHICKEN_BREAST_ID = "2705956"
+_BREADED_CHICKEN_PANE_ID = "mayos:chicken_pane"
+_BREADED_MODIFIER_WORDS: frozenset[str] = frozenset({
+    "مقلي", "مقليه", "مقرمش", "مقرمشه", "بقسماط", "بالبقسماط",
+    "breaded", "fried", "crispy", "ma2li", "ma2ly", "maqli",
+})
+_PANE_INDICATOR_WORDS: frozenset[str] = frozenset({
+    "بانيه", "بانيهه", "panee", "pane", "baneh", "banee", "panie", "banie",
+})
+_BREAST_WORDS: frozenset[str] = frozenset({
+    "صدر", "صدور", "اصدر", "breast", "breasts",
+    "sodor", "sodoor", "sudor", "sedr", "sadr",
+})
+_CHICKEN_WORDS: frozenset[str] = frozenset({
+    "فراخ", "دجاج", "chicken", "chickens", "ferakh", "ferekh", "frah",
+})
+_SKINLESS_BONELESS_MODIFIERS: frozenset[str] = frozenset({
+    "boneless", "skinless", "fillet", "fillets",
+    "مخلي", "مخليه", "فيليه", "فليه",
+})
+_RE_SKINLESS_PHRASE_MODIFIER = re.compile(
+    r"(?:\b(?:without|no)\s+skin\b|(?:^|\s)(?:بدون|من\s+غير|بلا)\s+(?:ال)?جلد(?:\s|$))",
+    re.IGNORECASE,
+)
+
+# Leading filler words dropped from a typed food answer to choose_target / choose_source (#1171).
+_RE_LEADING_TYPED_ANSWER = re.compile(
+    r"^\s*(?:"
+    r"طب|طيب|تمام|ماشي|اوكي|أوكي|خلّ?يها|خلّ?يه|حط(?:لي|لها)?|"
+    r"عايز|عاوز|عايزة|عاوزة|محتاج|محتاجة|ممكن|ينفع|جرّ?ب|بدلها\s+بـ?|بدله\s+بـ?|بـ\s*|ب\s+|"
+    r"ok(?:ay)?|well|then|so|please|pls|plz|make\s+(?:it|that)|i\s+want|i'?d\s+like|i\s+would\s+like|"
+    r"let'?s\s+(?:use|do|try)|give\s+me|try|use|put|how\s+about|what\s+about|instead|"
+    r"tab|tayeb|tamam|mashi|mashy|khaliha|5aliha|khaleeha|khali|hot(?:li)?|7ot(?:li)?|"
+    r"3ayez|3awz|3ayza|3awza|momken|mumkin|gar+ab"
+    r")(?:\s*[،,]\s*|\s+)",
+    re.IGNORECASE,
+)
+
+# Clear cancellation words that close an open food swap question (#1171).
+_CANCEL_PHRASES: frozenset[str] = frozenset({
+    "no", "nope", "nah", "cancel", "never mind", "nevermind", "forget it", "stop", "nothing",
+    "la", "la2", "laa", "khalas", "5alas", "balash",
+    "mesh 3ayez", "mish 3ayez", "msh 3ayez", "mesh 3awz", "msh 3awz",
+    "لا", "لأ", "لاء", "الغي", "الغاء", "كنسل", "خلاص", "بلاش",
+    "مش عايز", "مش عاوز", "مش عايزه", "مش عاوزه", "سيبها", "سيبه",
+    "خليها زي ما هي", "مفيش داعي", "لا شكرا", "خلاص شكرا",
+})
+
+# General question starters that are NOT typed food answers (#1171).
+_RE_TYPED_ANSWER_GENERAL_QUESTION = re.compile(
+    r"[?؟]$"
+    r"|^\s*(?:how\s+(?:much|many|long|often|do|does|can|should)|why|when|where|who|what\s+(?:is|are|should|does)|is|are|does|should|can\s+i)\b"
+    r"|^\s*(?:ازاي|إزاي|ليه|هل|كام|كم|فين|امتى|إمتى|ايه|إيه)(?:\s|$)",
+    re.IGNORECASE,
+)
+
+# Negations that disqualify a typed food answer (e.g. "I don't have tuna") (#1171).
+_RE_TYPED_ANSWER_NEGATION = re.compile(
+    r"\b(?:don'?t|do\s+not|doesn'?t|does\s+not|haven'?t|no|not|without|never|"
+    r"msh|mesh|mish|m3ndeesh|ma3ndeesh|m3ndish|ma3ndish|balash)\b"
+    r"|(?:^|\s)(?:مش|من\s+غير|بلاش|معنديش|ما\s+عنديش|مفيش|مافيش|لا|لأ)(?:\s|$|[.!?؟،,])",
+    re.IGNORECASE,
+)
+
+# Point 3: questioning/complaining about a "not found" or "closest" reply (#1171).
+_RE_NOT_FOUND_COMPLAINT_AR = re.compile(
+    r"(?:معندكش|ما\s+عندكش|معندكوش|مش\s+عندك)"
+    r"|(?:متعرفش|ماتعرفش|مبتعرفش|متعرفوش)"
+    r"|(?:ازاي|إزاي)\s+(?:يعني\s+)?(?:معندكش|ما\s+عندكش|متعرفش|ماتعرفش|مفيش|مافيش|مش\s+موجود|ملقتش|مش\s+عندك)"
+    r"|(?:يعني\s+(?:ايه|إيه)|معقول(?:ه|ة)?)\s+(?:\S+\s+){0,2}"
+    r"(?:معندكش|ما\s+عندكش|متعرفش|ماتعرفش|مش\s+موجود|ملقتش|مش\s+لاقي|مش\s+عندك|مفيش|مافيش|الاسمين)"
+    r"|(?:مفيش|مافيش|مش\s+موجود|مش\s+لاقي|ملقتش)\s+(?:عندك|في\s+(?:ال)?مكتب[ةه])"
+)
+_RE_NOT_FOUND_COMPLAINT_EN = re.compile(
+    r"\b(?:you|mayos|(?:the|your)\s+(?:food\s+)?library)\s+"
+    r"(?:don'?t|do\s+not|doesn'?t|does\s+not|haven'?t)\s+(?:have|got|know)\b"
+    r"|^\s*(?:don'?t|do\s+not)\s+(?:have|know)\b.*\?"
+    r"|\bhow\s+come\b"
+    r"|\bhow\s+(?:do|can)\s+you\s+not\b"
+    r"|\b(?:you|mayos)\s+never\s+heard\s+of\b"
+    r"|^\s*never\s+heard\s+of\b"
+    r"|\bnot\s+in\s+(?:your|the)\s+(?:food\s+)?library\b",
+    re.IGNORECASE,
+)
+_RE_NOT_FOUND_COMPLAINT_FRANCO = re.compile(
+    r"\b(?:m3ndaksh|ma3ndaksh|m3ndksh|ma3ndksh|m3ndakch|msh\s+3andak|mesh\s+3andak|mish\s+3andak)\b"
+    r"|\b(?:mat3rafsh|mt3rfsh|mabta3rafsh)\b"
+    r"|\b(?:mafeesh|mafish|mfish)\s+(?:3andak|fel\s+library|f\s+el\s+library)\b"
+    r"|\b(?:ezay|ezai|izay|ma32ool|ma32ol|ya3ni\s+eh|ya3ny\s+eh)\s+(?:\w+\s+){0,2}"
+    r"(?:m3ndaksh|ma3ndaksh|m3ndksh|ma3ndksh|mat3rafsh|mt3rfsh|mafeesh|mafish|mfish|msh\s+3andak|mesh\s+3andak)\b",
+    re.IGNORECASE,
+)
+_COMPLAINT_NON_FOOD_WORDS: frozenset[str] = frozenset({
+    "ازاي", "يعني", "معندكش", "عندكش", "معندكوش", "متعرفش", "ماتعرفش", "عارف",
+    "مبتعرفش", "متعرفوش", "الاسمين", "الاسم", "اسم", "اسماء", "معقول", "معقوله",
+    "مفيش", "مافيش", "موجود", "موجوده", "ملقتش", "لاقي", "مكتبه", "المكتبه", "عندك",
+    "بجد", "غريبه", "ايه", "ليه",
+    "how", "come", "dont", "don't", "doesnt", "doesn't", "have", "know", "you",
+    "your", "really", "seriously", "library", "missing", "never", "heard", "both",
+    "names", "name", "what", "mean", "that",
+    "ezay", "ezai", "izay", "m3ndaksh", "ma3ndaksh", "m3ndksh", "ma3ndksh",
+    "mat3rafsh", "mt3rfsh", "mafeesh", "mafish", "ya3ni", "ya3ny", "3aref", "3andak",
+})
 
 _SLOT_LABELS = {
     "en": {
@@ -425,6 +544,63 @@ def _lookup_franco_alias(word: str) -> tuple[str, ...] | None:
         return hit
     norm = normalize_food_query(raw)
     return _FRANCO_FOOD_ALIASES.get(norm) if norm else None
+
+
+def _strip_al(word: str) -> str:
+    return word[2:] if word.startswith("ال") and len(word) >= 4 else word
+
+
+def _normalized_bare_tokens(phrase: str) -> list[str]:
+    norm = normalize_food_query(phrase)
+    tokens = []
+    for tok in norm.split():
+        if tok in {"el", "il"}:
+            continue
+        tokens.append(_strip_al(tok))
+    return tokens
+
+
+def _is_breaded_pane_phrase(phrase: str) -> bool:
+    tokens = _normalized_bare_tokens(phrase)
+    if not tokens:
+        return False
+    token_set = set(tokens)
+    has_breaded = bool(token_set & _BREADED_MODIFIER_WORDS)
+    if not has_breaded:
+        return False
+    return bool(token_set & _PANE_INDICATOR_WORDS) or "breaded" in token_set
+
+
+def _is_skinless_pane_phrase(phrase: str) -> bool:
+    if _is_breaded_pane_phrase(phrase):
+        return False
+    stripped = _RE_SKINLESS_PHRASE_MODIFIER.sub(" ", normalize_food_query(phrase))
+    tokens = _normalized_bare_tokens(stripped)
+    if not tokens:
+        return False
+    token_set = set(tokens)
+    allowed = _PANE_INDICATOR_WORDS | _BREAST_WORDS | _CHICKEN_WORDS | _SKINLESS_BONELESS_MODIFIERS
+    if not token_set <= allowed:
+        return False
+    has_pane = bool(token_set & _PANE_INDICATOR_WORDS)
+    has_breast_and_chicken = bool(token_set & _BREAST_WORDS) and bool(token_set & _CHICKEN_WORDS)
+    return has_pane or has_breast_and_chicken
+
+
+def _swap_priority_food_ids(phrase: str) -> tuple[str, ...]:
+    if _is_breaded_pane_phrase(phrase):
+        return (_BREADED_CHICKEN_PANE_ID,)
+    if _is_skinless_pane_phrase(phrase):
+        return (_SKINLESS_CHICKEN_BREAST_ID,)
+    return ()
+
+
+def _swap_priority_queries(phrase: str) -> list[str]:
+    if _is_breaded_pane_phrase(phrase):
+        return ["Chicken pane", "فراخ بانيه"]
+    if _is_skinless_pane_phrase(phrase):
+        return ["صدور فراخ", "chicken breast"]
+    return _franco_priority_queries(phrase)
 
 
 def _franco_priority_queries(phrase: str) -> list[str]:
@@ -741,7 +917,7 @@ def _library_has_food(phrase: str, store: Any, *, whole_word: bool = False) -> b
     if store is None or not callable(getattr(store, "search_food_library", None)):
         return False
     queries = [
-        q for q in (*_franco_priority_queries(phrase), phrase, *_fallback_queries(phrase))
+        q for q in (*_swap_priority_queries(phrase), phrase, *_fallback_queries(phrase))
         if str(q or "").strip()
     ]
     for q in queries:
@@ -753,6 +929,96 @@ def _library_has_food(phrase: str, store: Any, *, whole_word: bool = False) -> b
         if any(_food_whole_word_matches(food, q) for food in hits):
             return True
     return False
+
+
+def _is_cancel_reply(query: str, yes_no_parser: Any) -> bool:
+    raw = str(query or "").strip()
+    if not raw:
+        return False
+    if yes_no_parser is not None and yes_no_parser(raw) == "no":
+        return True
+    norm = normalize_food_query(raw)
+    lowered = raw.strip(" ,،;.!?؟\"'«»").casefold()
+    return norm in _CANCEL_PHRASES or lowered in _CANCEL_PHRASES
+
+
+def _clean_typed_food_answer(query: str) -> str:
+    text = _strip_trailing_reason(str(query or "").strip())
+    text = _RE_ARABIC_DIACRITICS.sub("", text)
+    for _ in range(4):
+        updated = _RE_LEADING_TYPED_ANSWER.sub("", text).strip(" ,،;.!?؟\"'«»")
+        if updated == text:
+            break
+        text = updated
+    return _clean_food_phrase(text)
+
+
+def _phrase_has_library_food_word(phrase: str, store: Any) -> bool:
+    if not phrase or store is None:
+        return False
+    if _swap_priority_food_ids(phrase):
+        return True
+    if _library_has_food(phrase, store, whole_word=True):
+        return True
+    for raw_token in phrase.split():
+        token = raw_token.strip(" ,،;.!?؟\"'«»()[]{}:")
+        if not token:
+            continue
+        mapped = _lookup_franco_alias(token)
+        if mapped:
+            if any(_library_has_food(alias, store, whole_word=True) for alias in mapped):
+                return True
+            continue
+        norm_tok = normalize_food_query(token)
+        if len(norm_tok) < 2:
+            continue
+        if _library_has_food(token, store, whole_word=True):
+            return True
+    return False
+
+
+def _is_not_found_complaint(query: str) -> bool:
+    raw = _RE_ARABIC_DIACRITICS.sub("", str(query or "").strip())
+    if not raw:
+        return False
+    norm = normalize_food_query(raw)
+    return bool(
+        _RE_NOT_FOUND_COMPLAINT_AR.search(raw)
+        or _RE_NOT_FOUND_COMPLAINT_AR.search(norm)
+        or _RE_NOT_FOUND_COMPLAINT_EN.search(raw)
+        or _RE_NOT_FOUND_COMPLAINT_FRANCO.search(raw)
+    )
+
+
+def _extract_complaint_food_words(text: str, store: Any) -> tuple[list[str], tuple[str, ...]]:
+    """Extract food words (and any swap-priority food ids) from a complaint or phrase."""
+    found_words: list[str] = []
+    priority_ids: list[str] = []
+    seen_words: set[str] = set()
+    for raw_token in str(text or "").split():
+        token = raw_token.strip(" ,،;.!?؟\"'«»()[]{}:")
+        if not token:
+            continue
+        norm_tok = normalize_food_query(token)
+        bare = _strip_al(norm_tok)
+        if not norm_tok or norm_tok in _COMPLAINT_NON_FOOD_WORDS or bare in _COMPLAINT_NON_FOOD_WORDS:
+            continue
+        pids = _swap_priority_food_ids(token)
+        if pids:
+            for pid in pids:
+                if pid not in priority_ids:
+                    priority_ids.append(pid)
+            if norm_tok not in seen_words:
+                seen_words.add(norm_tok)
+                found_words.append(token)
+            continue
+        if _lookup_franco_alias(token) is not None or (
+            len(norm_tok) >= 3 and _library_has_food(token, store, whole_word=True)
+        ):
+            if norm_tok not in seen_words:
+                seen_words.add(norm_tok)
+                found_words.append(token)
+    return found_words, tuple(priority_ids)
 
 
 def choose_swap_candidate(
@@ -1029,6 +1295,111 @@ def _match_question_choice(query: str, choices: list[dict[str, Any]]) -> dict[st
     return None
 
 
+def peek_matching_open_question(
+    messages: Sequence[BaseMessage],
+    ledger: Any,
+) -> dict[str, Any] | None:
+    """Return an active ``choose_target`` or ``choose_source`` question if it is the
+    latest assistant turn, without clearing it (#1171)."""
+    if ledger is None:
+        return None
+    pending_q = ledger.get_pending_food_swap_question()
+    if pending_q is None:
+        return None
+    if pending_q.get("mode") not in {"choose_target", "choose_source"}:
+        return None
+    latest_text = _latest_assistant_text(messages)
+    latest_actions = _latest_assistant_actions(messages)
+    matches_turn = (
+        latest_text.strip() == str(pending_q.get("offer_text") or "").strip()
+        or actions_have_offer_id(latest_actions, pending_q.get("offer_id"))
+    )
+    return dict(pending_q) if matches_turn else None
+
+
+def fallback_pending_question_route(
+    query: str,
+    pending_q: dict[str, Any] | None,
+    ledger: Any,
+    store: Any,
+) -> dict[str, Any] | None:
+    """Handle a typed answer or 'not found' complaint for an open ``choose_target``
+    or ``choose_source`` question only after every other route has passed (#1171)."""
+    if not pending_q or ledger is None or store is None:
+        return None
+    mode = pending_q.get("mode")
+    raw = str(query or "").strip()
+    if not raw:
+        return None
+
+    # Point 3: questioning/complaining about a "not found" or "closest" reply.
+    if (
+        mode == "choose_target"
+        and pending_q.get("reason") in {"not_found", "closest"}
+        and _is_not_found_complaint(raw)
+    ):
+        return {
+            "intent": "food_swap",
+            "intent_metadata": {
+                "action": "not_found_complaint",
+                "pending_q": pending_q,
+                "query": raw,
+                "language": pending_q.get("language"),
+            },
+        }
+
+    # Point 2: short typed food name (at most 6 words) answering choose_target / choose_source.
+    raw_words = [w for w in raw.split() if w.strip(" ,،;.!?؟\"'«»()[]{}:")]
+    if not (1 <= len(raw_words) <= 6):
+        return None
+    raw_no_diacritics = _RE_ARABIC_DIACRITICS.sub("", raw)
+    if _RE_TYPED_ANSWER_GENERAL_QUESTION.search(raw_no_diacritics):
+        return None
+
+    cleaned = _clean_typed_food_answer(raw)
+    if not cleaned or _is_non_food_swap_side(cleaned):
+        return None
+    if not _is_skinless_pane_phrase(cleaned) and _RE_TYPED_ANSWER_NEGATION.search(raw_no_diacritics):
+        return None
+
+    if mode == "choose_target":
+        if not _phrase_has_library_food_word(cleaned, store):
+            return None
+        return {
+            "intent": "food_swap",
+            "intent_metadata": {
+                "action": "typed_target_reply",
+                "plan_id": pending_q.get("plan_id"),
+                "source_id": pending_q.get("source_id"),
+                "slots": pending_q.get("slots"),
+                "requested_slot": pending_q.get("requested_slot"),
+                "target_phrase": cleaned,
+                "language": pending_q.get("language"),
+            },
+        }
+
+    if mode == "choose_source":
+        pf = food_swaps_service.plan_foods(ledger)
+        if pf["state"] != "ready":
+            return None
+        matched = match_plan_food(cleaned, pf.get("foods", []))
+        if len(matched) == 1:
+            return {
+                "intent": "food_swap",
+                "intent_metadata": {
+                    "action": "question_reply",
+                    "mode": "choose_source",
+                    "plan_id": pending_q.get("plan_id"),
+                    "target_phrase": pending_q.get("target_phrase"),
+                    "requested_slot": pending_q.get("requested_slot"),
+                    "chosen": {"food_id": matched[0]["id"]},
+                    "language": pending_q.get("language"),
+                },
+            }
+
+    return None
+
+
 def pending_route(
     query: str,
     messages: Sequence[BaseMessage],
@@ -1102,6 +1473,18 @@ def pending_route(
                     "chosen": chosen,
                     "language": pending_q.get("language"),
                 },
+            }
+        if matches_turn and _is_cancel_reply(query, yes_no_parser):
+            ledger.clear_pending_food_swap_question()
+            lang = _lang(pending_q.get("language"))
+            cancelled = (
+                "تمام، ألغيت تبديل الأكلة. مفيش حاجة اتغيرت."
+                if lang == "ar"
+                else "Okay, I cancelled the food swap. Nothing changed."
+            )
+            return {
+                "intent": "telemetry_intercept",
+                "intent_metadata": {"response_content": cancelled},
             }
         ledger.clear_pending_food_swap_question()
         return None
@@ -1544,6 +1927,8 @@ def _ask_choose_target(
     language: str,
     *,
     requested_slot: str | None = None,
+    target_phrase: str | None = None,
+    reason: str | None = None,
 ) -> dict[str, Any]:
     choices: list[dict[str, Any]] = []
     action_tuples: list[tuple[str, str, str]] = []
@@ -1569,6 +1954,8 @@ def _ask_choose_target(
             "mode": "choose_target",
             "plan_id": plan_id,
             "source_id": source_food["id"],
+            "target_phrase": target_phrase,
+            "reason": reason,
             "requested_slot": requested_slot,
             "slots": [{"slot": occ["slot"], "role": occ["role"]} for occ in occurrences],
             "language": language,
@@ -1705,14 +2092,29 @@ def _continue_with_source(
         target_phrase,
         pf["restrictions"],
         fallback_queries=_fallback_queries(target_phrase),
-        priority_queries=_franco_priority_queries(target_phrase),
+        priority_queries=_swap_priority_queries(target_phrase),
         variants=pf["variants"],
+        language=language,
+        priority_food_ids=_swap_priority_food_ids(target_phrase),
+        word_alias_lookup=_lookup_franco_alias,
     )
 
     if resolution["status"] == "clear":
         return _start_or_ask_meals(
             ledger, store, pf["plan_id"], source_food, resolution["food"],
             occurrences, pf["restrictions"], language, requested_slot=requested_slot,
+        )
+
+    if resolution["status"] == "closest":
+        cands = resolution["candidates"]
+        prompt = (
+            f"ملقتش «{target_phrase}» بالظبط. أقرب حاجات عندي:"
+            if arabic
+            else f'I couldn\'t find "{target_phrase}" exactly. The closest foods I have:'
+        )
+        return _ask_choose_target(
+            ledger, pf["plan_id"], source_food, occurrences, cands, prompt, language,
+            requested_slot=requested_slot, target_phrase=target_phrase, reason="closest",
         )
 
     if resolution["status"] == "ambiguous":
@@ -1724,7 +2126,7 @@ def _continue_with_source(
         )
         return _ask_choose_target(
             ledger, pf["plan_id"], source_food, occurrences, cands, prompt, language,
-            requested_slot=requested_slot,
+            requested_slot=requested_slot, target_phrase=target_phrase, reason="ambiguous",
         )
 
     alts = resolution.get("alternatives") or []
@@ -1733,7 +2135,7 @@ def _continue_with_source(
     )
     return _ask_choose_target(
         ledger, pf["plan_id"], source_food, occurrences, alts, prompt, language,
-        requested_slot=requested_slot,
+        requested_slot=requested_slot, target_phrase=target_phrase, reason=resolution["reason"],
     )
 
 
@@ -1847,6 +2249,112 @@ def food_swap_reply(
                 )
             }
         return _plan_state_text(result["state"], language, ledger=ledger)
+
+    if action == "typed_target_reply":
+        pf = food_swaps_service.plan_foods(ledger)
+        if pf["state"] != "ready":
+            return _plan_state_text(pf["state"], language, ledger=ledger)
+        if str(pf["plan_id"]) != str(metadata.get("plan_id")):
+            return {
+                "response_content": (
+                    "خطة الأكل اتغيرت بعد السؤال ده، فمفيش حاجة اتغيرت. اطلب التبديل تاني."
+                    if arabic
+                    else "Your Nutrition plan changed after that question, so nothing changed. Ask for the swap again."
+                )
+            }
+        source_id = str(metadata.get("source_id") or "")
+        source_food = next((f for f in pf["foods"] if f["id"] == source_id), None)
+        if source_food is None:
+            return _plan_state_text("invalid", language)
+        if metadata.get("slots"):
+            source_food = {**source_food, "occurrences": list(metadata["slots"])}
+        return _continue_with_source(
+            ledger, store, pf, source_food,
+            str(metadata.get("target_phrase") or ""),
+            metadata.get("requested_slot"),
+            language,
+        )
+
+    if action == "not_found_complaint":
+        pending_q = dict(metadata.get("pending_q") or {})
+        pf = food_swaps_service.plan_foods(ledger)
+        if pf["state"] != "ready":
+            return _plan_state_text(pf["state"], language, ledger=ledger)
+        if str(pf["plan_id"]) != str(pending_q.get("plan_id")):
+            return {
+                "response_content": (
+                    "خطة الأكل اتغيرت بعد السؤال ده، فمفيش حاجة اتغيرت. اطلب التبديل تاني."
+                    if arabic
+                    else "Your Nutrition plan changed after that question, so nothing changed. Ask for the swap again."
+                )
+            }
+        source_id = str(pending_q.get("source_id") or "")
+        source_food = next((f for f in pf["foods"] if f["id"] == source_id), None)
+        if source_food is None:
+            return _plan_state_text("invalid", language)
+        occurrences = list(pending_q.get("slots") or source_food["occurrences"])
+        requested_slot = pending_q.get("requested_slot")
+        first_occ = next(
+            (occ for occ in occurrences if requested_slot and occ["slot"] == requested_slot),
+            occurrences[0],
+        )
+        first_variant = next(iter(pf["variants"].values()))
+        first_meal = next(m for m in first_variant["meals"] if m["slot"] == first_occ["slot"])
+
+        complaint_query = str(metadata.get("query") or "")
+        stored_phrase = str(pending_q.get("target_phrase") or "")
+        msg_words, msg_pids = _extract_complaint_food_words(complaint_query, store)
+        stored_words, stored_pids = _extract_complaint_food_words(stored_phrase, store)
+        combined_words = list(dict.fromkeys([*msg_words, *stored_words]))
+        combined_pids = tuple(dict.fromkeys([*msg_pids, *stored_pids]))
+
+        if combined_words or combined_pids:
+            combined_phrase = " ".join(combined_words) if combined_words else stored_phrase
+            cands = food_swaps_service.closest_target_candidates(
+                ledger, store, source_food["id"], first_occ["role"], first_meal,
+                combined_phrase, pf["restrictions"],
+                language=language, word_alias_lookup=_lookup_franco_alias,
+                priority_food_ids=combined_pids, limit=3,
+            )
+            if cands:
+                shown_phrase = " ".join(msg_words) if msg_words else (stored_phrase or combined_phrase)
+                prompt = (
+                    f"ملقتش «{shown_phrase}» بالظبط. أقرب حاجات عندي:"
+                    if arabic
+                    else f'I couldn\'t find "{shown_phrase}" exactly. The closest foods I have:'
+                )
+                return _ask_choose_target(
+                    ledger, pf["plan_id"], source_food, occurrences, cands, prompt, language,
+                    requested_slot=requested_slot, target_phrase=shown_phrase, reason="closest",
+                )
+
+        # No food word found (or no closest hits): repeat the open question with its buttons.
+        prev_text = _finalize(str(pending_q.get("offer_text") or ""))
+        prev_choices = list(pending_q.get("choices") or [])
+        action_tuples = [
+            (
+                str(c.get("label_en") or c.get("food_id") or ""),
+                str(c.get("label_ar") or c.get("label_en") or c.get("food_id") or ""),
+                str(c.get("answer") or ""),
+            )
+            for c in prev_choices
+        ]
+        reopen_payload = {
+            "mode": "choose_target",
+            "plan_id": pending_q.get("plan_id"),
+            "source_id": pending_q.get("source_id"),
+            "target_phrase": pending_q.get("target_phrase"),
+            "reason": pending_q.get("reason"),
+            "requested_slot": pending_q.get("requested_slot"),
+            "slots": pending_q.get("slots"),
+            "language": pending_q.get("language") or language,
+            "choices": prev_choices,
+        }
+        offer_id = ledger.set_pending_food_swap_question(reopen_payload, prev_text)
+        return {
+            "response_content": prev_text,
+            "reply_actions": choice_actions(offer_id, action_tuples, offer_kind="food_swap_question"),
+        }
 
     if action == "question_reply":
         mode = metadata.get("mode")
