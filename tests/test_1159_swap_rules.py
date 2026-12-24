@@ -538,9 +538,10 @@ def test_cheaper_plan_respects_combinations_and_weekly_organ_meat_cap(program_st
     assert exc["organ_meat_meals"] == 0
 
 
-def test_cheaper_plan_returns_unchanged_when_only_cheaper_foods_break_rules(program_store, tmp_path):
+def test_cheaper_plan_returns_unchanged_when_only_cheaper_foods_break_rules(program_store, tmp_path, monkeypatch):
     # 4 training days, 3 rest days: neither menu fits organ meat (both > 2 days/week).
-    # Make chicken expensive and ONLY gizzards/liver/boiled_eggs cheaper -> none allowed at lunch!
+    # Make chicken expensive and ONLY gizzards/liver/boiled_eggs cheaper; every other
+    # rule-following food on the menu is priced so no rule-following swap saves money.
     prices = {
         CHICKEN: 220.0,
         BEEF: 400.0,
@@ -554,27 +555,37 @@ def test_cheaper_plan_returns_unchanged_when_only_cheaper_foods_break_rules(prog
         MILK: 40.0,
         RICE: 35.0,
         BREAD: 100.0,
-        OATS: 100.0,
+        OATS: 30.0,
         PASTA: 100.0,
         BANANA: 30.0,
         TOMATO: 20.0,
         CUCUMBER: 50.0,
         TAHINI: 200.0,
-        NUTS: 300.0,
+        NUTS: 100.0,
         OLIVE_OIL: 250.0,
     }
     store = _seed_combo_store(program_store, tmp_path, prices_by_id=prices, weekdays=(1, 2, 3, 4))
     ledger = store.ledger
 
+    breakfast = _make_full_meal("breakfast", [(MILK, "protein", 250), (OATS, "carb", 100), (NUTS, "vegetable_fat", 20), (BANANA, "", 120)])
     lunch = _make_full_meal("lunch", [(CHICKEN, "protein", 150), (RICE, "carb", 200), (TOMATO, "vegetable_fat", 150)])
+    dinner = _make_full_meal("dinner", [(CHICKEN, "protein", 150), (RICE, "carb", 200), (TOMATO, "vegetable_fat", 150)])
     _set_plan_variants(
         ledger,
         {
-            "training_day": _make_full_variant([lunch]),
-            "rest_day": _make_full_variant([lunch]),
+            "training_day": _make_full_variant([breakfast, lunch, dinner]),
+            "rest_day": _make_full_variant([breakfast, lunch, dinner]),
         },
     )
 
+    # Prove the rules are the reason: with rules off, the exact same store/prices pick gizzards.
+    monkeypatch.setenv("MEAL_COMBINATIONS_ENABLED", "0")
+    off_preview = food_budget.budget_preview(ledger, store)
+    assert off_preview["state"] == "ready"
+    assert any(s["food_id"] == GIZZARDS for s in off_preview["swaps"])
+
+    # With rules on, no rule-following swap is cheaper -> unchanged.
+    monkeypatch.setenv("MEAL_COMBINATIONS_ENABLED", "1")
     preview = food_budget.budget_preview(ledger, store)
     assert preview["state"] == "unchanged"
 
@@ -668,19 +679,21 @@ def test_setting_off_keeps_old_suggestions_and_cheaper_plan(program_store, tmp_p
         RICE: 35.0,
         TOMATO: 20.0,
         MILK: 40.0,
-        OATS: 80.0,
-        NUTS: 300.0,
+        OATS: 30.0,
+        NUTS: 100.0,
         BANANA: 30.0,
     }
     store = _seed_combo_store(program_store, tmp_path, prices_by_id=prices, weekdays=(1, 2, 3, 4))
     ledger = store.ledger
 
+    breakfast = _make_full_meal("breakfast", [(MILK, "protein", 250), (OATS, "carb", 100), (NUTS, "vegetable_fat", 20), (BANANA, "", 120)])
     lunch = _make_full_meal("lunch", [(CHICKEN, "protein", 150), (RICE, "carb", 200), (TOMATO, "vegetable_fat", 150)])
+    dinner = _make_full_meal("dinner", [(CHICKEN, "protein", 150), (RICE, "carb", 200), (TOMATO, "vegetable_fat", 150)])
     active = _set_plan_variants(
         ledger,
         {
-            "training_day": _make_full_variant([lunch]),
-            "rest_day": _make_full_variant([lunch]),
+            "training_day": _make_full_variant([breakfast, lunch, dinner]),
+            "rest_day": _make_full_variant([breakfast, lunch, dinner]),
         },
     )
 
