@@ -19,14 +19,18 @@ from core.meal_combinations import (
     never_alone_ids,
 )
 from core.meal_generator import ROLES, TARGET_KEYS, MealGenerationInput, _food_allowed, day_gap_note
-from core.meal_limits import liver_allowed, weekly_allowances
+from core.meal_limits import (
+    liver_allowed,
+    meal_amount_limits_enabled as _meal_amount_limits_enabled,
+    weekly_allowances,
+)
 from core.meal_setup import restriction_reasons
 from core.meal_execution import generate_meals_bounded
 from database.food_library.lookup import _food
 from database.ledger.nutrition import NutritionMealGenerationCacheKey, NutritionPlanVersion
 from database.ledger.nutrition_swap_foods import library_food, swap_allowed
 
-MEAL_GENERATION_CACHE_VERSION = 9  # 9: animal protein in main meals and eggs at breakfast (#1191); 8: before-training meal rules (#1176); 7: carried-over swaps checked against meal rules (#1185); 6: meal combinations, weekly limits, protein ceiling (#1159); 5: organ-meat limits (2026-12-07); 4: Staple allergens (#967)
+MEAL_GENERATION_CACHE_VERSION = 10  # 10: per-meal amount maximums for cheese, raw onion, and cooked oats (#1195); 9: animal protein in main meals and eggs at breakfast (#1191); 8: before-training meal rules (#1176); 7: carried-over swaps checked against meal rules (#1185); 6: meal combinations, weekly limits, protein ceiling (#1159); 5: organ-meat limits (2026-12-07); 4: Staple allergens (#967)
 
 
 def meal_combinations_enabled() -> bool:
@@ -42,6 +46,11 @@ def before_training_meals_enabled() -> bool:
 def animal_protein_meals_enabled() -> bool:
     """Default-on kill switch for animal protein in main meals and eggs at breakfast (#1191)."""
     return os.getenv("ANIMAL_PROTEIN_MEALS_ENABLED", "1").strip().lower() not in {"0", "false", "off", "no"}
+
+
+def meal_amount_limits_enabled() -> bool:
+    """Default-on kill switch for per-meal amount maximums (#1195; ``MEAL_AMOUNT_LIMITS_ENABLED``)."""
+    return _meal_amount_limits_enabled()
 
 if TYPE_CHECKING:
     from database.ledger.handle import TrainingLedger
@@ -151,6 +160,7 @@ def _variant_requests(ledger, targets, previous):
     rules, allowances, protein_ceiling_g = _rules_and_limits_for_ledger(ledger, setup, staples)
     before_training_rules = before_training_meals_enabled() if rules is not None else None
     animal_protein_rule = animal_protein_meals_enabled() if rules is not None else None
+    meal_amount_limits = meal_amount_limits_enabled()
     requests = {}
     swaps = {}
     for day_type in ("training_day", "rest_day"):
@@ -163,6 +173,7 @@ def _variant_requests(ledger, targets, previous):
             protein_ceiling_g=protein_ceiling_g,
             before_training_rules=before_training_rules,
             animal_protein_rule=animal_protein_rule,
+            meal_amount_limits=meal_amount_limits,
         )
     return requests, swaps
 
@@ -251,13 +262,15 @@ def _meal_cache_fingerprint(
     targets, setup, training_day, food_identity, liver_ok=True,
     *, rules_enabled=False, limits=None, protein_ceiling_g=None,
     before_training_rules=None, animal_protein_rule=None,
+    meal_amount_limits=None,
 ):
     content = json.dumps({"version": MEAL_GENERATION_CACHE_VERSION, "targets": targets, "setup": setup,
                           "training_day": training_day, "food_identity": food_identity, "liver": liver_ok,
                           "rules_enabled": rules_enabled, "limits": limits,
                           "protein_ceiling_g": protein_ceiling_g,
                           "before_training_rules": before_training_rules,
-                          "animal_protein_rule": animal_protein_rule},
+                          "animal_protein_rule": animal_protein_rule,
+                          "meal_amount_limits": meal_amount_limits},
                          sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
@@ -281,11 +294,13 @@ class _VariantCache:
         day_limits = allowances[day_type] if allowances is not None else None
         before_training_rules = before_training_meals_enabled() if rules is not None else None
         animal_protein_rule = animal_protein_meals_enabled() if rules is not None else None
+        meal_amount_limits = meal_amount_limits_enabled()
         fingerprint = _meal_cache_fingerprint(
             targets, self.setup, day_type == "training_day", self.food_identity, liver_ok,
             rules_enabled=rules is not None, limits=day_limits, protein_ceiling_g=protein_ceiling_g,
             before_training_rules=before_training_rules,
             animal_protein_rule=animal_protein_rule,
+            meal_amount_limits=meal_amount_limits,
         )
         cache_key = NutritionMealGenerationCacheKey(
             self.entry_date, self.plan_version_id, fingerprint, day_type,
@@ -298,6 +313,7 @@ class _VariantCache:
             liver_allowed=liver_ok, rules=rules, limits=day_limits, protein_ceiling_g=protein_ceiling_g,
             before_training_rules=before_training_rules,
             animal_protein_rule=animal_protein_rule,
+            meal_amount_limits=meal_amount_limits,
         )
         generation_key = _variant_generation_key(self.ledger, self.entry_date, day_type, fingerprint)
         variant = generate_meals_bounded(request, generation_key)
@@ -375,11 +391,14 @@ def _carried_swaps_for_day(request: MealGenerationInput, replacements):
     return by_slot
 
 
-def _try_apply_meal_swaps(base_meal, role_swaps, *, food_details=None):
+def _try_apply_meal_swaps(base_meal, role_swaps, *, food_details=None, meal_amount_limits=None):
     current = base_meal
     for role, food in role_swaps:
         try:
-            current = swap_meal(current, role, food, food_details=food_details, replay=True)
+            current = swap_meal(
+                current, role, food, food_details=food_details, replay=True,
+                meal_amount_limits=meal_amount_limits,
+            )
         except ValueError:
             return None
     return current
@@ -462,7 +481,10 @@ def _apply_carried_swaps_with_rules(
             kept_per_meal.append([])
             continue
 
-        all_applied = _try_apply_meal_swaps(base_meal, ordered, food_details=request.staples)
+        all_applied = _try_apply_meal_swaps(
+            base_meal, ordered, food_details=request.staples,
+            meal_amount_limits=bool(request.meal_amount_limits),
+        )
         if all_applied is not None and _meal_passes_combination(
             rules, slot, all_applied["foods"], strict=strict, personal_ids=personal_ids,
             animal_mode=slot_animal_mode,
@@ -474,7 +496,10 @@ def _apply_carried_swaps_with_rules(
         current = base_meal
         kept: list[tuple[str, dict]] = []
         for role, food in ordered:
-            trial = _try_apply_meal_swaps(current, [(role, food)], food_details=request.staples)
+            trial = _try_apply_meal_swaps(
+                current, [(role, food)], food_details=request.staples,
+                meal_amount_limits=bool(request.meal_amount_limits),
+            )
             if trial is not None and _meal_passes_combination(
                 rules, slot, trial["foods"], strict=strict, personal_ids=personal_ids,
                 animal_mode=slot_animal_mode,
@@ -517,6 +542,7 @@ def _apply_carried_swaps_with_rules(
                 remaining = meal_kept[:drop_idx] + meal_kept[drop_idx + 1:]
                 trial_meal = _try_apply_meal_swaps(
                     base_meals[meal_idx], remaining, food_details=request.staples,
+                    meal_amount_limits=bool(request.meal_amount_limits),
                 )
                 slot_animal_mode = _request_animal_mode(request, base_meals[meal_idx]["slot"], relaxed=relaxed)
                 if trial_meal is None or not _meal_passes_combination(
@@ -579,7 +605,11 @@ def _variant_follows_day_rules(
 def _generate_normal(ledger, entry_date, day_type, request, replacements):
     key = _variant_generation_key(ledger, entry_date, day_type, _variant_fingerprint(request, replacements))
     return swap_day(
-        generate_meals_bounded(request, key), replacements, food_details=request.staples, replay=True,
+        generate_meals_bounded(request, key),
+        replacements,
+        food_details=request.staples,
+        replay=True,
+        meal_amount_limits=bool(request.meal_amount_limits),
     )
 
 

@@ -6,6 +6,7 @@ import os
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from itertools import product
 from math import isfinite
 from typing import Any
 
@@ -21,8 +22,14 @@ from core.meal_generator import (
     meal_target_deviation,
     meal_totals,
 )
+from core.meal_limits import meal_amount_limit_grams, meal_amount_limits_enabled
 from core.meal_parts import VEGETABLE_MAX_KCAL_PER_100G  # one threshold for swaps and part labels
-from core.meal_portions import limit_category, portion_amounts, portion_normality
+from core.meal_portions import (
+    limit_category,
+    portion_amounts,
+    portion_bounds_with_cap,
+    portion_normality,
+)
 
 _ROLE_PREFIXES = ("breakfast_", "main_", "snack_")
 _SWAPPABLE_ROLES = frozenset({"protein", "carb", "vegetable_fat"})
@@ -83,7 +90,7 @@ def swap_role_fits(food, role):
     return max(calories, key=calories.get) == role and calories[role] > 0
 
 
-def replacement_portion(meal, role, replacement):
+def replacement_portion(meal, role, replacement, *, meal_amount_limits: bool | None = None):
     """Minimize squared relative meal calorie/protein error on practical units.
 
     Other foods stay fixed. Missing/invalid nutrients and zero-energy foods
@@ -91,20 +98,44 @@ def replacement_portion(meal, role, replacement):
     """
     if role not in _SWAPPABLE_ROLES:
         raise ValueError("This food cannot be swapped.")
+    use_meal_limits = (
+        meal_amount_limits_enabled() if meal_amount_limits is None else bool(meal_amount_limits)
+    )
     nutrients = [replacement["nutrients"].get(key) for key in NUTRIENT_KEYS]
-    replacement = {**replacement, "role": role}
-    amounts = portion_amounts(replacement)
+    tagged = {**replacement, "role": role}
+    if use_meal_limits:
+        cap = meal_amount_limit_grams(tagged)
+        if cap is not None:
+            bounded = portion_bounds_with_cap(tagged, cap)
+            if bounded is None:
+                raise ValueError(
+                    "This food needs complete nutrients and a practical portion before it can be swapped."
+                )
+            tagged = {**tagged, "min_grams": bounded[0], "max_grams": bounded[1]}
+    amounts = portion_amounts(tagged)
     if (any(amount is None or not isfinite(amount) or amount < 0 for amount in nutrients)
             or not amounts or nutrients[0] <= 0):
         raise ValueError("This food needs complete nutrients and a practical portion before it can be swapped.")
     others = [food for food in meal["foods"] if food["role"] != role]
+    if use_meal_limits:
+        cap = meal_amount_limit_grams(tagged)
+        if cap is not None:
+            swap_count = max(1, sum(1 for food in meal["foods"] if food["role"] == role))
+            other_same_g = sum(
+                float(food.get("grams") or 0.0)
+                for food in others
+                if str(food.get("id")) == str(tagged["id"])
+            )
+            amounts = tuple(g for g in amounts if g * swap_count + other_same_g <= cap + 1e-6)
+            if not amounts:
+                raise ValueError("This food exceeds the per-meal amount limit.")
     targets = meal_totals(meal["foods"])
     consumed = meal_totals(others)
     keys = ("calories", "protein_g")
     grams = min(amounts, key=lambda grams: (
         sum(((consumed[key] + amount * grams / 100 - targets[key]) / max(targets[key], 1)) ** 2
-            for key, amount in zip(keys, nutrients[:2])), portion_normality(replacement, grams), grams))
-    return _meal_food({**replacement, "swapped": True}, grams)
+            for key, amount in zip(keys, nutrients[:2])), portion_normality(tagged, grams), grams))
+    return _meal_food({**tagged, "swapped": True}, grams)
 
 
 def meal_balance_score(totals, reference_totals, changed_other_count: int = 0) -> float:
@@ -167,6 +198,8 @@ def _other_food_amounts(
     food: Mapping[str, Any],
     detail: Mapping[str, Any] | None,
     base_grams: float | None,
+    *,
+    meal_amount_limits: bool = False,
 ) -> tuple[tuple[float, ...], Mapping[str, Any] | None]:
     """Return sorted allowed amounts and merged metadata for an other food."""
     current = float(food["grams"])
@@ -178,6 +211,11 @@ def _other_food_amounts(
         "name": detail.get("name") or food.get("name") or "",
         "role": food.get("role") or "",
     }
+    cap = meal_amount_limit_grams(merged) if meal_amount_limits else None
+    if cap is not None:
+        bounded = portion_bounds_with_cap(merged, cap)
+        if bounded is not None:
+            merged = {**merged, "min_grams": bounded[0], "max_grams": bounded[1]}
     grid = portion_amounts(merged)
     if _is_up_or_down_other(merged):
         if str(food["id"]) in BANANA_IDS:
@@ -185,10 +223,13 @@ def _other_food_amounts(
         else:
             allowed = [float(g) for g in grid]
     else:
-        cap = float(base_grams) if base_grams is not None else current
-        allowed = [float(g) for g in grid if g <= cap + 1e-6]
+        down_cap = float(base_grams) if base_grams is not None else current
+        allowed = [float(g) for g in grid if g <= down_cap + 1e-6]
+    if cap is not None:
+        allowed = [g for g in allowed if g <= cap + 1e-6]
     if not any(abs(g - current) <= 1e-6 for g in allowed):
-        allowed.append(current)
+        if cap is None or current <= cap + 1e-6 or not allowed:
+            allowed.append(current)
     unique_sorted = tuple(sorted({round(g, 6) for g in allowed}))
     return unique_sorted, merged
 
@@ -267,12 +308,23 @@ def _matches_swap_base(
     return True
 
 
-def _validate_replacement(role: str, replacement: Mapping[str, Any]) -> tuple[dict[str, Any], tuple[float, ...], np.ndarray]:
+def _validate_replacement(
+    role: str, replacement: Mapping[str, Any], *, meal_amount_limits: bool = False,
+) -> tuple[dict[str, Any], tuple[float, ...], np.ndarray]:
     if role not in _SWAPPABLE_ROLES:
         raise ValueError("This food cannot be swapped.")
     nutrients_map = replacement.get("nutrients") or {}
     nutrients = [nutrients_map.get(key) for key in NUTRIENT_KEYS]
     tagged = {**replacement, "role": role}
+    if meal_amount_limits:
+        cap = meal_amount_limit_grams(tagged)
+        if cap is not None:
+            bounded = portion_bounds_with_cap(tagged, cap)
+            if bounded is None:
+                raise ValueError(
+                    "This food needs complete nutrients and a practical portion before it can be swapped."
+                )
+            tagged = {**tagged, "min_grams": bounded[0], "max_grams": bounded[1]}
     amounts = portion_amounts(tagged)
     if (
         any(amount is None or not isfinite(amount) or amount < 0 for amount in nutrients)
@@ -307,10 +359,14 @@ class MealSwapBalancer:
         food_details: Mapping[str, Any] | Iterable[Mapping[str, Any]] | None = None,
         *,
         replay: bool = False,
+        meal_amount_limits: bool | None = None,
     ) -> None:
         self.meal = meal
         self.role = role
         self.replay = bool(replay)
+        self.meal_amount_limits = (
+            meal_amount_limits_enabled() if meal_amount_limits is None else bool(meal_amount_limits)
+        )
         self.foods = list(meal.get("foods") or ())
         self.swap_indices = [i for i, f in enumerate(self.foods) if f.get("role") == role]
         self.details_map = _food_details_map(food_details)
@@ -327,6 +383,7 @@ class MealSwapBalancer:
         fixed_norm = 0.0
         var_others: list[_OtherFoodPlan] = []
         self.other_plans_by_idx: dict[int, _OtherFoodPlan] = {}
+        self.fixed_other_grams: dict[int, float] = {}
 
         for idx, food in enumerate(self.foods):
             if food.get("role") == role:
@@ -335,20 +392,29 @@ class MealSwapBalancer:
             vec = np.array([float(nutr[key]) / 100.0 for key in NUTRIENT_KEYS], dtype=np.float64)
             current = float(food["grams"])
             detail = self.details_map.get(str(food["id"]))
-            amounts, merged = _other_food_amounts(food, detail, base_grams[idx])
+            amounts, merged = _other_food_amounts(
+                food, detail, base_grams[idx], meal_amount_limits=self.meal_amount_limits,
+            )
             if len(amounts) == 1:
-                fixed_totals += vec * current
+                fixed_g = amounts[0]
+                fixed_totals += vec * fixed_g
                 if merged is not None:
-                    fixed_norm += float(portion_normality(merged, current))
+                    fixed_norm += float(portion_normality(merged, fixed_g))
+                self.fixed_other_grams[idx] = fixed_g
             else:
                 amounts_arr = np.array(amounts, dtype=np.float64)
                 norm_arr = np.array(
                     [float(portion_normality(merged, g)) if merged is not None else 0.0 for g in amounts],
                     dtype=np.float64,
                 )
-                curr_idx = min(range(len(amounts)), key=lambda i: abs(amounts[i] - current))
-                penalty_arr = np.full(len(amounts), ADJUSTED_FOOD_PENALTY, dtype=np.float64)
-                penalty_arr[curr_idx] = 0.0
+                curr_matches = [i for i, g in enumerate(amounts) if abs(g - current) <= 1e-6]
+                if curr_matches:
+                    curr_idx = curr_matches[0]
+                    penalty_arr = np.full(len(amounts), ADJUSTED_FOOD_PENALTY, dtype=np.float64)
+                    penalty_arr[curr_idx] = 0.0
+                else:
+                    curr_idx = min(range(len(amounts)), key=lambda i: abs(amounts[i] - current))
+                    penalty_arr = np.full(len(amounts), ADJUSTED_FOOD_PENALTY, dtype=np.float64)
                 a_val = float(np.dot(self.w_inv_denom_sq, vec * vec))
                 plan = _OtherFoodPlan(
                     meal_index=idx,
@@ -424,6 +490,8 @@ class MealSwapBalancer:
                     new_foods.append({**food, "grams": g})
                 else:
                     new_foods.append(food)
+            elif idx in self.fixed_other_grams and abs(self.fixed_other_grams[idx] - float(food["grams"])) > 1e-6:
+                new_foods.append({**food, "grams": self.fixed_other_grams[idx]})
             else:
                 new_foods.append(food)
         totals = meal_totals(new_foods)
@@ -488,7 +556,7 @@ class MealSwapBalancer:
         # Start 1: old method (other foods unchanged, best replacement amount)
         other_curr_totals = self.fixed_totals.copy()
         for p in self.var_others:
-            other_curr_totals += p.vec * p.current_grams
+            other_curr_totals += p.vec * float(p.amounts[p.curr_idx])
         tots = other_curr_totals[None, :] + rep_arr[:, None] * rep_vec[None, :]
         err = (tots - self.ref_vec[None, :]) * self.inv_denom[None, :]
         old_scores = (err * err) @ _SCORE_WEIGHTS
@@ -555,17 +623,99 @@ class MealSwapBalancer:
 
         # Ensure we never score worse than the old-method starting point.
         old_sc, old_nrm = _eval_state(best_old_k, [p.curr_idx for p in self.var_others])
-        old_og = {p.meal_index: p.current_grams for p in self.var_others}
+        old_og = {p.meal_index: float(p.amounts[p.curr_idx]) for p in self.var_others}
         old_key = self._tie_key(old_sc, old_nrm, float(rep_amounts[best_old_k]), old_og)
         if best_key is None or old_key < best_key:
             return float(rep_amounts[best_old_k]), old_og
         assert best_result is not None
         return best_result
 
+    def _duplicate_meal_caps(self, replacement_id: str) -> dict[str, float]:
+        if not self.meal_amount_limits:
+            return {}
+        counts: dict[str, int] = {}
+        for idx, food in enumerate(self.foods):
+            fid = replacement_id if idx in self.swap_indices else str(food["id"])
+            counts[fid] = counts.get(fid, 0) + 1
+        caps: dict[str, float] = {}
+        for fid, count in counts.items():
+            if count > 1:
+                cap = meal_amount_limit_grams(fid)
+                if cap is not None:
+                    caps[fid] = float(cap)
+        return caps
+
+    def _balance_with_duplicate_caps(
+        self,
+        tagged: dict[str, Any],
+        rep_amounts: tuple[float, ...],
+        eff_rep_vec: np.ndarray,
+        rep_norm: np.ndarray,
+        dup_caps: dict[str, float],
+    ) -> tuple[float, dict[int, float]]:
+        rep_id = str(tagged["id"])
+        rep_scale = len(self.swap_indices)
+        fixed_by_fid: dict[str, float] = {}
+        for idx, food in enumerate(self.foods):
+            if idx in self.swap_indices or idx in self.other_plans_by_idx:
+                continue
+            fid = str(food["id"])
+            if fid in dup_caps:
+                fixed_by_fid[fid] = fixed_by_fid.get(fid, 0.0) + self.fixed_other_grams.get(
+                    idx, float(food["grams"]),
+                )
+
+        var_fids = [str(self.foods[p.meal_index]["id"]) for p in self.var_others]
+        best_key: tuple | None = None
+        best_choice: tuple[float, dict[int, float]] | None = None
+
+        other_index_ranges = [range(len(p.amounts)) for p in self.var_others]
+        for k_i, rep_g in enumerate(rep_amounts):
+            if rep_id in dup_caps and rep_g * rep_scale + fixed_by_fid.get(rep_id, 0.0) > dup_caps[rep_id] + 1e-6:
+                continue
+            rep_tot = rep_g * eff_rep_vec
+            for o_idxs in product(*other_index_ranges):
+                sums = dict(fixed_by_fid)
+                if rep_id in dup_caps:
+                    sums[rep_id] = sums.get(rep_id, 0.0) + rep_g * rep_scale
+                valid = True
+                for p, fid, oi in zip(self.var_others, var_fids, o_idxs):
+                    if fid in dup_caps:
+                        sums[fid] = sums.get(fid, 0.0) + float(p.amounts[oi])
+                        if sums[fid] > dup_caps[fid] + 1e-6:
+                            valid = False
+                            break
+                if not valid or any(sums.get(fid, 0.0) > cap + 1e-6 for fid, cap in dup_caps.items()):
+                    continue
+                tot = self.fixed_totals + rep_tot
+                pen = 0.0
+                nrm = self.fixed_norm + float(rep_norm[k_i])
+                og: dict[int, float] = {}
+                for p, oi in zip(self.var_others, o_idxs):
+                    g = float(p.amounts[oi])
+                    tot = tot + g * p.vec
+                    pen += float(p.penalty_arr[oi])
+                    nrm += float(p.norm_arr[oi])
+                    og[p.meal_index] = g
+                rel = (tot - self.ref_vec) * self.inv_denom
+                sc = float(np.dot(rel * rel, _SCORE_WEIGHTS) + pen)
+                key = self._tie_key(sc, nrm, float(rep_g), og)
+                if best_key is None or key < best_key:
+                    best_key = key
+                    best_choice = (float(rep_g), og)
+
+        if best_choice is None:
+            raise ValueError("This food exceeds the per-meal amount limit.")
+        return best_choice
+
     def balance(self, replacement: Mapping[str, Any]) -> dict[str, Any]:
-        tagged, rep_amounts, rep_vec = _validate_replacement(self.role, replacement)
+        tagged, rep_amounts, rep_vec = _validate_replacement(
+            self.role, replacement, meal_amount_limits=self.meal_amount_limits,
+        )
         if not self.swap_indices:
-            portion = replacement_portion(self.meal, self.role, replacement)
+            portion = replacement_portion(
+                self.meal, self.role, replacement, meal_amount_limits=self.meal_amount_limits,
+            )
             foods = [portion if food["role"] == self.role else food for food in self.foods]
             totals = meal_totals(foods)
             return {
@@ -601,6 +751,13 @@ class MealSwapBalancer:
         rep_norm = np.array([float(portion_normality(tagged, g)) for g in rep_amounts], dtype=np.float64)
         rep_scale = len(self.swap_indices)
         eff_rep_vec = rep_vec * rep_scale
+
+        dup_caps = self._duplicate_meal_caps(str(tagged["id"]))
+        if dup_caps:
+            rep_g, og = self._balance_with_duplicate_caps(
+                tagged, rep_amounts, eff_rep_vec, rep_norm, dup_caps,
+            )
+            return self._assemble_meal(tagged, rep_g, og)
 
         if not self.var_others:
             tots = self.fixed_totals[None, :] + rep_arr[:, None] * eff_rep_vec[None, :]
@@ -708,9 +865,12 @@ def prepare_meal_balancer(
     food_details: Mapping[str, Any] | Iterable[Mapping[str, Any]] | None = None,
     *,
     replay: bool = False,
+    meal_amount_limits: bool | None = None,
 ) -> MealSwapBalancer:
     """Precompute meal balancing structures for reuse across many candidates."""
-    return MealSwapBalancer(meal, role, food_details, replay=replay)
+    return MealSwapBalancer(
+        meal, role, food_details, replay=replay, meal_amount_limits=meal_amount_limits,
+    )
 
 
 def swap_meal(
@@ -722,12 +882,15 @@ def swap_meal(
     balanced: bool | None = None,
     balancer: MealSwapBalancer | None = None,
     replay: bool = False,
+    meal_amount_limits: bool | None = None,
 ):
     if role not in _SWAPPABLE_ROLES:
         raise ValueError("This food cannot be swapped.")
     use_balanced = balanced_swaps_enabled() if balanced is None else bool(balanced)
     if not use_balanced:
-        portion = replacement_portion(meal, role, replacement)
+        portion = replacement_portion(
+            meal, role, replacement, meal_amount_limits=meal_amount_limits,
+        )
         foods = [portion if food["role"] == role else food for food in meal["foods"]]
         totals = meal_totals(foods)
         return {**meal, "foods": foods, "totals": totals,
@@ -735,7 +898,9 @@ def swap_meal(
     active_balancer = (
         balancer
         if balancer is not None
-        else MealSwapBalancer(meal, role, food_details, replay=replay)
+        else MealSwapBalancer(
+            meal, role, food_details, replay=replay, meal_amount_limits=meal_amount_limits,
+        )
     )
     return active_balancer.balance(replacement)
 
@@ -747,6 +912,7 @@ def swap_day(
     food_details=None,
     balanced: bool | None = None,
     replay: bool = False,
+    meal_amount_limits: bool | None = None,
 ):
     """Replay swaps in order, balancing meals when enabled and refreshing the day's gap."""
     if variant["status"] != "ready" or not replacements:
@@ -762,6 +928,7 @@ def swap_day(
                 food_details=details_map,
                 balanced=balanced,
                 replay=replay,
+                meal_amount_limits=meal_amount_limits,
             )
             if meal["slot"] == replacement["slot"]
             else meal
