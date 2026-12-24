@@ -281,6 +281,7 @@ void main() {
           'buy_name_ar': 'قوانص فراخ نية',
         },
       };
+      await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(_app(fake, language, const FoodProfileScreen(foodId: 'gizzards')));
       await tester.pumpAndSettle();
 
@@ -306,6 +307,7 @@ void main() {
         'stale': false,
       },
     };
+    await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(_app(oldFake, 'en', const FoodProfileScreen(foodId: 'legacy')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('food_profile_price_as_bought')), findsNothing);

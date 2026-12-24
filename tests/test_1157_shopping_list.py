@@ -55,15 +55,55 @@ def _seed_prices(db, rows: list[tuple[str, float, str]]):
         )
 
 
+def _with_nutrients_per_100g(food: dict) -> dict:
+    if "nutrients_per_100g" in food:
+        return food
+    grams = float(food.get("grams") or 100.0)
+    scale = 100.0 / grams if grams > 0 else 1.0
+    if any(k in food for k in ("energy_kcal", "protein_g", "carbohydrate_g", "fat_g")):
+        per_100g = {
+            "energy_kcal": round(float(food.get("energy_kcal", 0.0)) * scale, 2),
+            "protein_g": round(float(food.get("protein_g", 0.0)) * scale, 2),
+            "carbohydrate_g": round(float(food.get("carbohydrate_g", 0.0)) * scale, 2),
+            "fat_g": round(float(food.get("fat_g", 0.0)) * scale, 2),
+        }
+    else:
+        per_100g = {
+            "energy_kcal": 150.0,
+            "protein_g": 20.0,
+            "carbohydrate_g": 10.0,
+            "fat_g": 3.0,
+        }
+    return {**food, "nutrients_per_100g": per_100g}
+
+
 def _make_variant(foods: list[dict], *, slot: str = "lunch") -> dict:
-    totals = {"energy_kcal": 600, "protein_g": 45, "carbohydrate_g": 60, "fat_g": 15}
+    enriched = [_with_nutrients_per_100g(f) for f in foods]
+    totals = {
+        "calories": round(
+            sum(f["nutrients_per_100g"]["energy_kcal"] * float(f.get("grams") or 0.0) / 100.0 for f in enriched),
+            2,
+        ),
+        "protein_g": round(
+            sum(f["nutrients_per_100g"]["protein_g"] * float(f.get("grams") or 0.0) / 100.0 for f in enriched),
+            2,
+        ),
+        "carbs_g": round(
+            sum(f["nutrients_per_100g"]["carbohydrate_g"] * float(f.get("grams") or 0.0) / 100.0 for f in enriched),
+            2,
+        ),
+        "fat_g": round(
+            sum(f["nutrients_per_100g"]["fat_g"] * float(f.get("grams") or 0.0) / 100.0 for f in enriched),
+            2,
+        ),
+    }
     return {
         "status": "ready",
         "meals": [
             {
                 "slot": slot,
                 "name": slot.title(),
-                "foods": foods,
+                "foods": enriched,
                 "totals": dict(totals),
                 "targets": dict(totals),
             }
@@ -1184,9 +1224,15 @@ def test_states_blocked_no_plan_and_meals_off(meals_api):
     # Clear condition, set positive health screening -> blocked
     with db.open_ledger(ledger_id) as ledger:
         ledger.delete_health_condition("kidney_failure")
-        ledger.save_nutrition_screening(
+        answers = json.dumps(
             {"pregnant_or_breastfeeding": True, "medical_condition": False, "eating_disorder": False}
         )
+        ledger.conn.execute(
+            "INSERT INTO nutrition_screening(id, answers_json, answered_at) VALUES(1, ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET answers_json=excluded.answers_json, answered_at=excluded.answered_at",
+            (answers, datetime.now(UTC).isoformat()),
+        )
+        ledger.conn.commit()
     assert client.get("/nutrition/shopping-list", headers=headers).json() == {"state": "blocked"}
 
 
@@ -1461,14 +1507,16 @@ def test_shown_price_with_shipped_data_in_chat_profile_and_swaps(meals_api):
                     "name": "Roasted chicken breast with skin",
                     "role": "protein",
                     "grams": 150.0,
-                    "energy_kcal": 295.5,
-                    "protein_g": 45.0,
-                    "carbohydrate_g": 0.0,
-                    "fat_g": 11.7,
+                    "nutrients_per_100g": {
+                        "energy_kcal": 197.0,
+                        "protein_g": 30.0,
+                        "carbohydrate_g": 0.0,
+                        "fat_g": 7.8,
+                    },
                 }
             ],
-            "totals": {"energy_kcal": 295.5, "protein_g": 45.0, "carbohydrate_g": 0.0, "fat_g": 11.7},
-            "targets": {"energy_kcal": 295.5, "protein_g": 45.0, "carbohydrate_g": 0.0, "fat_g": 11.7},
+            "totals": {"calories": 295.5, "protein_g": 45.0, "carbs_g": 0.0, "fat_g": 11.7},
+            "targets": {"calories": 295.5, "protein_g": 45.0, "carbs_g": 0.0, "fat_g": 11.7},
         }
         options = food_swaps.cheapest_allowed_for_part(
             ledger, db, meal, "protein", "2705955", {"allergies": [], "dislikes": [], "vegetarian": False}, limit=10

@@ -50,6 +50,18 @@ FakeMayosApi _fake() => FakeMayosApi()
   ..issuedToken = 'shopping-token'
   ..tokenValid = true;
 
+Map<String, dynamic> _readyNutritionState() => <String, dynamic>{
+      'state': 'ready',
+      'goal': 'maintain',
+      'targets': <String, dynamic>{
+        'calories': 2000,
+        'protein_g': 150,
+        'carbs_g': 220,
+        'fat_g': 60,
+      },
+      'adherence_days': <Map<String, dynamic>>[],
+    };
+
 Map<String, dynamic> _item({
   required String key,
   required String nameEn,
@@ -244,7 +256,9 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
 
       // 1) Ready state -> card shown, preview=true used
-      final FakeMayosApi fake = _fake()..shoppingListState = _readyList();
+      final FakeMayosApi fake = _fake()
+        ..nutritionState = _readyNutritionState()
+        ..shoppingListState = _readyList();
       await tester.pumpWidget(_app(fake, 'en', const Scaffold(body: NutritionTab(targetsOnly: true))));
       await tester.pumpAndSettle();
 
@@ -262,17 +276,22 @@ void main() {
       expect(fake.shoppingListRequests, <bool>[true, false]);
       expect(find.byKey(const Key('shopping_list_date_range')), findsOneWidget);
 
-      // 2) Non-ready state -> card hidden
+      // 2) Non-ready state -> card hidden (even when Nutrition plan is ready)
       final FakeMayosApi hiddenFake = _fake()
+        ..nutritionState = _readyNutritionState()
         ..shoppingListState = <String, dynamic>{'state': 'meals'};
       await tester.pumpWidget(_app(hiddenFake, 'en', const Scaffold(body: NutritionTab(targetsOnly: true))));
       await tester.pumpAndSettle();
+      expect(hiddenFake.shoppingListRequests, <bool>[true]);
       expect(find.byKey(const Key('nutrition_shopping_list_card')), findsNothing);
 
       // 3) Failing load -> card hidden and tab still renders
-      final FakeMayosApi failFake = _fake()..shoppingListFails = true;
+      final FakeMayosApi failFake = _fake()
+        ..nutritionState = _readyNutritionState()
+        ..shoppingListFails = true;
       await tester.pumpWidget(_app(failFake, 'en', const Scaffold(body: NutritionTab(targetsOnly: true))));
       await tester.pumpAndSettle();
+      expect(failFake.shoppingListRequests, <bool>[true]);
       expect(find.byKey(const Key('nutrition_shopping_list_card')), findsNothing);
       expect(tester.takeException(), isNull);
     });
@@ -522,8 +541,8 @@ void main() {
 
       // Complete first request with only chicken ticked: eggs must stay ticked!
       firstGate.complete();
-      await tester.pump();
-      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(tickReqCount, 2);
       expect(find.text('2 of 2 bought'), findsOneWidget);
 
       secondGate.complete();
@@ -573,7 +592,9 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
 
       final Completer<void> tickGate = Completer<void>();
-      final FakeMayosApi fake = _fake()..shoppingListState = _readyList();
+      final FakeMayosApi fake = _fake()
+        ..nutritionState = _readyNutritionState()
+        ..shoppingListState = _readyList();
       fake.adapter.beforeRespond = (FakeRequest req) async {
         if (req.path == '/nutrition/shopping-list/items' && req.method == 'PUT') {
           await tickGate.future;
@@ -756,6 +777,8 @@ void main() {
       await tester.tap(find.byKey(const Key('shopping_list_confirm_start_new')));
       await tester.pumpAndSettle();
       expect(fake.shoppingListStartCount, 2);
+      final Finder progressLabel = find.byKey(const Key('shopping_list_progress_label'));
+      await tester.scrollUntilVisible(progressLabel, -200, scrollable: find.byType(Scrollable).first);
       expect(find.text('0 of 5 bought'), findsOneWidget);
     });
 
