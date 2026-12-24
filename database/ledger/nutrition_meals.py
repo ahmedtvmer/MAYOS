@@ -55,6 +55,38 @@ def training_snack_enabled() -> bool:
     return os.getenv("TRAINING_SNACK_ENABLED", "1").strip().lower() not in {"0", "false", "off", "no"}
 
 
+def built_under_older_rules(ledger, payload) -> bool:
+    """True when saved meals were pinned before a meal rule that is on today (#1159).
+
+    Only the pinned builder input counts: a Player's own swap may bend a rule
+    without making the plan an old one.
+    """
+    rules = active_meal_rules(reviewed_staples(ledger))
+    if rules is None:
+        return False
+    pinned = (payload or {}).get("generation_requests") or {}
+    if not pinned:
+        return True
+    switched_on = {
+        "before_training_rules": before_training_meals_enabled(),
+        "animal_protein_rule": animal_protein_meals_enabled(),
+        "meal_amount_limits": meal_amount_limits_enabled(),
+    }
+    return lacks_training_snack(ledger, payload) or any(
+        frozen.get("rules") != rules
+        or any(on and not frozen.get(name) for name, on in switched_on.items())
+        for frozen in pinned.values()
+    )
+
+
+def lacks_training_snack(ledger, payload) -> bool:
+    """True when pinned meals were built before the snack their Meal setup now gets (#1176)."""
+    frozen = ((payload or {}).get("generation_requests") or {}).get("training_day")
+    if not frozen or frozen.get("rules") is None or frozen.get("training_snack"):
+        return False
+    return bool(_training_snack(ledger.get_meal_setup(), "training_day", before_training_meals_enabled()))
+
+
 def _training_snack(setup, day_type, before_training_rules) -> bool | None:
     """Whether the builder adds the snack; None keeps the Meal setup's own slots."""
     if day_type != "training_day" or not before_training_rules or not training_snack_enabled():

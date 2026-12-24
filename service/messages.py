@@ -241,6 +241,8 @@ ERROR_MESSAGE_PARAM_ALLOWLISTS = {
     "nutrition_budget.no_prices.v1": frozenset(),
     "nutrition_budget.meals_unavailable.v1": frozenset(),
     "nutrition_budget.not_available.v1": frozenset(),
+    "meal_offer.changed.v1": frozenset(),
+    "meal_offer.unavailable.v1": frozenset(),
 }
 INTAKE_COPY_MESSAGE_PARAM_ALLOWLISTS: dict[str, frozenset[str]] = {}
 MESSAGE_PARAM_ALLOWLISTS = {

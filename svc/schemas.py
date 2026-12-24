@@ -1343,6 +1343,13 @@ class WeeklyBudgetIn(BaseModel):
     weekly_budget_egp: float | None = Field(ge=50, le=20_000, allow_inf_nan=False)
 
 
+class MealOfferAnswerIn(BaseModel):
+    """Yes or No to the better meals offer (#1159)."""
+    model_config = ConfigDict(extra="forbid")
+    accept: StrictBool
+    plan_version_id: int
+
+
 class LowBudgetIn(BaseModel):
     """Turn the Low budget button on or off (#1192)."""
     model_config = ConfigDict(extra="forbid")

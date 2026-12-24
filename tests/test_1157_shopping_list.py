@@ -1277,7 +1277,7 @@ def test_v81_to_v82_migration_preserves_prices_and_matches_fresh_schema(meals_ap
         apply_lazy_migrations(conn, "shopping-v82", tmp_path / "ledgers", tmp_path / "backups")
         apply_lazy_migrations(conn, "shopping-v82", tmp_path / "ledgers", tmp_path / "backups")
 
-        assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 84
+        assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 85
 
         for name, expected_sql in fresh_schemas.items():
             actual_sql = conn.execute(

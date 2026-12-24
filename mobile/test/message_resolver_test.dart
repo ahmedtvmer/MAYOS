@@ -595,6 +595,16 @@ void main() {
         "The food budget isn't available right now.",
         'ميزانية الأكل مش متاحة دلوقتي.',
       ),
+      (
+        'meal_offer.changed.v1',
+        'Your Nutrition plan changed. Refresh and try again.',
+        'خطة التغذية بتاعتك اتغيرت. حدّث الصفحة وجرّب تاني.',
+      ),
+      (
+        'meal_offer.unavailable.v1',
+        "New meals don't fit your targets and Food restrictions yet, so your meals stay as they are.",
+        'مفيش وجبات جديدة مناسبة لأهدافك وقيودك الغذائية دلوقتي، فوجباتك هتفضل زي ما هي.',
+      ),
     ];
 
     for (final (String code, String english, String arabic) in cases) {

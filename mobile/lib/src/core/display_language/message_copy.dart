@@ -61,6 +61,10 @@ const Map<String, String> _specificEnglishErrors = <String, String>{
       "MAYOS couldn't build these meals, so your plan stays as it was.",
   'nutrition_budget.not_available.v1':
       "The food budget isn't available right now.",
+  'meal_offer.changed.v1':
+      'Your Nutrition plan changed. Refresh and try again.',
+  'meal_offer.unavailable.v1':
+      "New meals don't fit your targets and Food restrictions yet, so your meals stay as they are.",
 };
 
 const Map<String, ({String english, String arabic})> _programImportMessages =
@@ -851,6 +855,10 @@ const Map<String, String> _specificArabicErrors = <String, String>{
       'مقدرناش نجهّز الوجبات دي، فخطتك زي ما هي.',
   'nutrition_budget.not_available.v1':
       'ميزانية الأكل مش متاحة دلوقتي.',
+  'meal_offer.changed.v1':
+      'خطة التغذية بتاعتك اتغيرت. حدّث الصفحة وجرّب تاني.',
+  'meal_offer.unavailable.v1':
+      'مفيش وجبات جديدة مناسبة لأهدافك وقيودك الغذائية دلوقتي، فوجباتك هتفضل زي ما هي.',
 };
 
 const String _limitPlaceholder = 'الحد المحدد';

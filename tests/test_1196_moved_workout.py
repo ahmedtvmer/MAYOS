@@ -454,7 +454,7 @@ def test_migration_v82_to_v83_keeps_existing_pauses_and_matches_fresh_schema(fre
         apply_lazy_migrations(conn, "mig-1196", tmp_path / "ledgers", tmp_path / "backups")
         apply_lazy_migrations(conn, "mig-1196", tmp_path / "ledgers", tmp_path / "backups")
 
-        assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 84
+        assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 85
         migrated_cols = conn.execute("PRAGMA table_info(training_pauses)").fetchall()
         assert migrated_cols == fresh_cols
 

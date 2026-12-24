@@ -331,6 +331,8 @@ const Map<String, Set<String>> _paramKeys = <String, Set<String>>{
   'nutrition_budget.no_prices.v1': <String>{},
   'nutrition_budget.meals_unavailable.v1': <String>{},
   'nutrition_budget.not_available.v1': <String>{},
+  'meal_offer.changed.v1': <String>{},
+  'meal_offer.unavailable.v1': <String>{},
 };
 
 final Map<String, _MessageTemplate> _templates = <String, _MessageTemplate>{
