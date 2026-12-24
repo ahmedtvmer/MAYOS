@@ -183,8 +183,12 @@ class _FoodSwapSheetState extends ConsumerState<FoodSwapSheet> {
         (screenHeight - keyboardHeight).clamp(0.0, screenHeight).toDouble();
     final double sheetHeight =
         (screenHeight * .85).clamp(0.0, availableHeight).toDouble();
+    final double rawTextScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final double textScale = rawTextScale < 1.0 ? 1.0 : rawTextScale;
+    final double effectiveSheetHeight = sheetHeight / textScale;
     final bool compact =
-        sheetHeight < 460 || (keyboardHeight > 0 && sheetHeight < 520);
+        effectiveSheetHeight < 460 ||
+        (keyboardHeight > 0 && effectiveSheetHeight < 520);
     final String scopeNote = _scope == FoodSwapScope.today
         ? copy.todayScopeNote(name)
         : copy.alwaysScopeNote;

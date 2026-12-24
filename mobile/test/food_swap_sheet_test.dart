@@ -392,120 +392,175 @@ void main() {
 
   testWidgets('no overflow at 320 px with text scale 2.0 and three adjusted foods',
       (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(320, 640);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    const FoodSwapCopy copy = FoodSwapCopy('en');
-    final _SwapApi api = _SwapApi()
-      ..customStaples = <Map<String, dynamic>>[
-        _candidate(
-          'alternative',
-          'Alternative protein',
-          adjustedFoods: <Map<String, dynamic>>[
-            <String, dynamic>{
-              'role': 'carb',
-              'food_id': 'rice',
-              'name': 'Steamed basmati rice',
-              'arabic_name': 'رز بسمتي',
-              'grams_before': 100,
-              'grams_after': 150,
-            },
-            <String, dynamic>{
-              'role': 'vegetable_fat',
-              'food_id': 'oil',
-              'name': 'Extra virgin olive oil',
-              'arabic_name': 'زيت زيتون بكر',
-              'grams_before': 12.5,
-              'grams_after': 5,
-            },
-            <String, dynamic>{
-              'role': 'vegetable_fat',
-              'food_id': 'salad',
-              'name': 'Mixed green salad',
-              'arabic_name': 'سلطة خضراء',
-              'grams_before': 150,
-              'grams_after': 200,
-            },
-          ],
-        ),
-      ];
-    final PlannedMeals plan = PlannedMeals.fromJson(<String, dynamic>{
-      'status': 'ready',
-      'date': '2026-11-08',
-      'day_type': 'rest_day',
-      'enabled': true,
-      'plan_version_id': 2,
-      'author': 'Player',
-      'can_swap': true,
-      'meals': <Map<String, dynamic>>[
-        <String, dynamic>{
-          'slot': 'breakfast',
-          'totals': <String, dynamic>{'calories': 500},
-          'foods': <Map<String, dynamic>>[
-            <String, dynamic>{
-              'id': 'protein',
-              'role': 'protein',
-              'grams': 150,
-              'name': 'Areesh',
-              'arabic_name': 'جبن قريش',
-            },
-          ],
-        },
-      ],
-    });
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: <Override>[
-          apiClientProvider.overrideWith((ref) {
-            final InMemoryTokenStore tokens = InMemoryTokenStore();
-            tokens.save('swap-token');
-            return ApiClient(
-              tokens: tokens,
-              baseUrl: 'http://test.local',
-              adapter: api.adapter,
-            );
-          }),
-          systemDisplayLanguageProvider.overrideWithValue('en'),
+    await _expectNoOverflowAtLargeText(
+      tester,
+      language: 'en',
+      size: const Size(320, 640),
+    );
+  });
+
+  testWidgets('ar no overflow at 320 px with text scale 2.0 and three adjusted foods',
+      (WidgetTester tester) async {
+    await _expectNoOverflowAtLargeText(
+      tester,
+      language: 'ar',
+      size: const Size(320, 640),
+    );
+  });
+
+  for (final String language in <String>['en', 'ar']) {
+    testWidgets(
+      '$language no overflow at 320x568 with text scale 2.0 and three adjusted foods',
+      (WidgetTester tester) async {
+        await _expectNoOverflowAtLargeText(
+          tester,
+          language: language,
+          size: const Size(320, 568),
+        );
+      },
+    );
+  }
+}
+
+Future<void> _expectNoOverflowAtLargeText(
+  WidgetTester tester, {
+  required String language,
+  required Size size,
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  final FoodSwapCopy copy = FoodSwapCopy(language);
+  final bool ar = language == 'ar';
+  final _SwapApi api = _SwapApi()
+    ..customStaples = <Map<String, dynamic>>[
+      _candidate(
+        'alternative',
+        'Alternative protein',
+        arabic: 'بديل البروتين',
+        adjustedFoods: <Map<String, dynamic>>[
+          <String, dynamic>{
+            'role': 'carb',
+            'food_id': 'rice',
+            'name': 'Steamed basmati rice',
+            'arabic_name': 'رز بسمتي',
+            'grams_before': 100,
+            'grams_after': 150,
+          },
+          <String, dynamic>{
+            'role': 'vegetable_fat',
+            'food_id': 'oil',
+            'name': 'Extra virgin olive oil',
+            'arabic_name': 'زيت زيتون بكر',
+            'grams_before': 12.5,
+            'grams_after': 5,
+          },
+          <String, dynamic>{
+            'role': 'vegetable_fat',
+            'food_id': 'salad',
+            'name': 'Mixed green salad',
+            'arabic_name': 'سلطة خضراء',
+            'grams_before': 150,
+            'grams_after': 200,
+          },
         ],
-        child: MaterialApp(
-          theme: MayosTheme.lightForLanguage('en'),
-          builder: (BuildContext context, Widget? child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              textScaler: const TextScaler.linear(2.0),
-            ),
-            child: child!,
+      ),
+    ];
+  final PlannedMeals plan = PlannedMeals.fromJson(<String, dynamic>{
+    'status': 'ready',
+    'date': '2026-11-08',
+    'day_type': 'rest_day',
+    'enabled': true,
+    'plan_version_id': 2,
+    'author': 'Player',
+    'can_swap': true,
+    'meals': <Map<String, dynamic>>[
+      <String, dynamic>{
+        'slot': 'breakfast',
+        'totals': <String, dynamic>{'calories': 500},
+        'foods': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'protein',
+            'role': 'protein',
+            'grams': 150,
+            'name': 'Areesh',
+            'arabic_name': 'جبن قريش',
+          },
+        ],
+      },
+    ],
+  });
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: <Override>[
+        apiClientProvider.overrideWith((ref) {
+          final InMemoryTokenStore tokens = InMemoryTokenStore();
+          tokens.save('swap-token');
+          return ApiClient(
+            tokens: tokens,
+            baseUrl: 'http://test.local',
+            adapter: api.adapter,
+          );
+        }),
+        systemDisplayLanguageProvider.overrideWithValue(language),
+      ],
+      child: MaterialApp(
+        theme: MayosTheme.lightForLanguage(language),
+        builder: (BuildContext context, Widget? child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: const TextScaler.linear(2.0),
           ),
-          home: Scaffold(
-            body: FoodSwapSheet(
-              target: FoodSwapTarget(
-                plan: plan,
-                slot: 'breakfast',
-                role: 'protein',
-              ),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: FoodSwapSheet(
+            target: FoodSwapTarget(
+              plan: plan,
+              slot: 'breakfast',
+              role: 'protein',
             ),
           ),
         ),
       ),
-    );
-    await tester.pumpAndSettle();
+    ),
+  );
+  await tester.pumpAndSettle();
 
-    await _showSwapControl(
-      tester,
-      find.byKey(const Key('food_swap_staple_alternative')),
-    );
-    await tester.tap(find.byKey(const Key('food_swap_staple_alternative')));
-    await tester.pumpAndSettle();
-    await _showSwapControl(
-      tester,
-      find.text('Mixed green salad: 150 g → 200 g'),
-    );
-    expect(find.text(copy.adjustedFoodsLabel), findsOneWidget);
-    expect(find.text('Steamed basmati rice: 100 g → 150 g'), findsOneWidget);
-    expect(find.text('Extra virgin olive oil: 12.5 g → 5 g'), findsOneWidget);
-    expect(find.text('Mixed green salad: 150 g → 200 g'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+  final double sheetHeight = tester.getSize(find.byType(FoodSwapSheet)).height;
+  final double listHeight =
+      tester.getSize(find.byKey(const Key('food_swap_options'))).height;
+  expect(listHeight, greaterThan(sheetHeight * 0.4));
+  expect(
+    tester.getSize(find.byKey(const Key('food_swap_scope_today'))).height,
+    greaterThanOrEqualTo(44),
+  );
+  expect(
+    tester.getSize(find.byKey(const Key('food_swap_scope_always'))).height,
+    greaterThanOrEqualTo(44),
+  );
+
+  await _showSwapControl(
+    tester,
+    find.byKey(const Key('food_swap_staple_alternative')),
+  );
+  await tester.tap(find.byKey(const Key('food_swap_staple_alternative')));
+  await tester.pumpAndSettle();
+  final String riceLine = ar
+      ? 'رز بسمتي: من 100 جم لـ 150 جم'
+      : 'Steamed basmati rice: 100 g → 150 g';
+  final String oilLine = ar
+      ? 'زيت زيتون بكر: من 12.5 جم لـ 5 جم'
+      : 'Extra virgin olive oil: 12.5 g → 5 g';
+  final String saladLine = ar
+      ? 'سلطة خضراء: من 150 جم لـ 200 جم'
+      : 'Mixed green salad: 150 g → 200 g';
+  await _showSwapControl(tester, find.text(saladLine));
+  expect(find.text(copy.adjustedFoodsLabel), findsOneWidget);
+  expect(find.text(riceLine), findsOneWidget);
+  expect(find.text(oilLine), findsOneWidget);
+  expect(find.text(saladLine), findsOneWidget);
+  expect(tester.takeException(), isNull);
 }
 
 Future<void> _showSwapControl(WidgetTester tester, Finder control) async {
