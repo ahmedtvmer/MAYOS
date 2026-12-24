@@ -16,7 +16,7 @@ CATEGORY_LIMITS = {
     "fruit": (150, 300),
 }
 #: Served dishes portioned finer than one whole plate (#1177).
-DISH_STEP_GRAMS = {"mayos:koshari": 50}
+DISH_STEP_GRAMS = {"mayos:koshari": 50, "mayos:cooked_soya": 25}
 COUNT_LIMITS = {"eggs": (2, 4), "bread": (.5, 2), "fruit": (1, 2)}
 
 
