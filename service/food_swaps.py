@@ -91,6 +91,8 @@ def _context(ledger, target):
 
 
 def _target_meal(variant, target):
+    if target.role not in SWAP_PART_MESSAGES:
+        raise ValueError("This food cannot be swapped.")
     meal = next((meal for meal in variant.get("meals", []) if meal["slot"] == target.slot), None)
     if meal is None or not any(food["role"] == target.role for food in meal["foods"]):
         raise ValueError("This food or Meal slot is unavailable.")
@@ -437,6 +439,8 @@ def plan_foods(ledger):
         for meal in variant.get("meals", []):
             slot = meal["slot"]
             for food in meal.get("foods", []):
+                if food.get("role") not in SWAP_PART_MESSAGES:
+                    continue
                 food_id = str(food["id"])
                 entry = by_id.get(food_id)
                 if entry is None:

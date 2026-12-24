@@ -6,16 +6,39 @@ Score realistic portions, then choose meals together against daily targets.
 from dataclasses import dataclass, field
 from math import floor, isfinite
 
-from core.meal_limits import MAX_ORGAN_MEAT_MEALS_PER_DAY, counted_organ_meat, is_liver
+from core.meal_combinations import slot_allowed_for_combination
+from core.meal_limits import (
+    MAX_ORGAN_MEAT_MEALS_PER_DAY,
+    MAX_RED_MEAT_GRAMS_PER_WEEK,
+    MAX_WHOLE_EGGS_PER_DAY,
+    OILY_FISH_PORTION_G,
+    WHOLE_EGG_GRAMS,
+    counted_organ_meat,
+    is_canned_tuna,
+    is_liver,
+    is_oily_fish,
+    is_organ_meat,
+    is_red_meat,
+    is_whole_egg,
+)
 from core.meal_parts import food_part
-from core.meal_portions import portion_step as portion_step
-from core.meal_search import TOLERANCES, choose_day, meal_candidates
+from core.meal_portions import portion_limits, portion_step as portion_step
+from core.meal_search import TOLERANCES, _shortlist, choose_day, fit_error, meal_candidates
 from core.meal_setup import MEAL_LAYOUTS, SLOT_MINUTES, restriction_reasons
 
 TARGET_KEYS = ("calories", "protein_g", "carbs_g", "fat_g")
 NUTRIENT_KEYS = ("energy_kcal", "protein_g", "carbohydrate_g", "fat_g")
 ROLES = ("protein", "carb", "vegetable_fat")
 TRAINING_MINUTES = {"morning": 9 * 60, "afternoon": 15 * 60, "evening": 18 * 60}
+_FAT_EXTRA_GROUPS = frozenset({"oil", "ghee", "nuts", "peanut_butter", "tahini", "halawa", "labneh"})
+_COOKING_FAT_GROUPS = frozenset({"oil", "ghee"})
+_REPEAT_COUNTED_GROUPS = frozenset({"banana", "dates", "fruit_other", "nuts", "peanut_butter"})
+BANANA_IDS = frozenset({"173944"})
+#: At most 2 bananas per meal in automatic plans (#1159).
+MAX_BANANA_GRAMS_PER_MEAL = 240
+_COMBO_MAX_TUPLES = 8
+_COMBO_CANDIDATES = 8
+_SLOT_CANDIDATES = 24
 
 
 @dataclass(frozen=True)
@@ -29,6 +52,11 @@ class MealGenerationInput:
     # False when this day menu repeats on more than two days a week, so liver
     # would pass its weekly limit (core/meal_limits.py, Thomas 2026-12-07).
     liver_allowed: bool = True
+    # Approved meal combinations, pinned weekly limits, and kidney/liver
+    # protein ceiling (#1159). None reproduces the pre-#1159 builder exactly.
+    rules: dict | None = None
+    limits: dict | None = None
+    protein_ceiling_g: float | None = None
 
 
 def _carb_weights(request):
@@ -211,6 +239,435 @@ def _day_candidates(request, shares):
     return candidates, None
 
 
+def _effective_limits(limits):
+    base = {
+        "organ_meat_meals_per_day": MAX_ORGAN_MEAT_MEALS_PER_DAY,
+        "red_meat_max_grams_per_day": MAX_RED_MEAT_GRAMS_PER_WEEK,
+        "oily_fish_max_grams_per_day": OILY_FISH_PORTION_G,
+        "canned_tuna_allowed": True,
+        "max_whole_eggs_per_day": MAX_WHOLE_EGGS_PER_DAY,
+    }
+    if limits:
+        base.update(limits)
+    return base
+
+
+def _limit_excludes_food(food, limits):
+    if limits["organ_meat_meals_per_day"] <= 0 and is_organ_meat(food):
+        return True
+    if limits["red_meat_max_grams_per_day"] <= 0 and is_red_meat(food):
+        return True
+    if limits["oily_fish_max_grams_per_day"] <= 0 and is_oily_fish(food):
+        return True
+    if not limits["canned_tuna_allowed"] and is_canned_tuna(food):
+        return True
+    if limits["max_whole_eggs_per_day"] <= 0 and is_whole_egg(food):
+        return True
+    return False
+
+
+def _adjusted_food(food, role, limits, protein_ceiling_g):
+    tagged = {**food, "role": role, "swapped": bool(food.get("swapped"))}
+    lower, upper = portion_limits(tagged)
+    changed = False
+    if protein_ceiling_g is not None and role == "protein" and lower > 50:
+        lower = 50
+        changed = True
+    if not tagged["swapped"]:
+        if str(tagged["id"]) in BANANA_IDS and upper > MAX_BANANA_GRAMS_PER_MEAL:
+            upper = MAX_BANANA_GRAMS_PER_MEAL
+            changed = True
+        if is_whole_egg(tagged):
+            egg_cap = limits["max_whole_eggs_per_day"] * WHOLE_EGG_GRAMS
+            if egg_cap < upper:
+                upper = egg_cap
+                changed = True
+            if lower > upper:
+                lower = upper
+                changed = True
+        if is_red_meat(tagged) and limits["red_meat_max_grams_per_day"] < upper:
+            upper = limits["red_meat_max_grams_per_day"]
+            changed = True
+        if is_oily_fish(tagged) and limits["oily_fish_max_grams_per_day"] < upper:
+            upper = limits["oily_fish_max_grams_per_day"]
+            changed = True
+    if upper < lower or upper <= 0:
+        return None
+    if changed:
+        tagged["min_grams"] = lower
+        tagged["max_grams"] = upper
+    return tagged
+
+
+def _part_nutrient_index(part):
+    role = part.get("role", "")
+    if role == "protein":
+        return 1
+    if role == "carb":
+        return 2
+    if role == "vegetable_fat":
+        return 3
+    groups = set(part.get("groups") or ())
+    return 3 if groups and groups <= _FAT_EXTRA_GROUPS else 2
+
+
+def _slot_swaps(request, slot):
+    restrictions = request.setup["restrictions"]
+    resolved = {}
+    for role, swap_id in (request.swaps.get(slot) or {}).items():
+        if role not in ROLES or not swap_id:
+            continue
+        swap = next(
+            (food for food in request.staples if str(food["id"]) == str(swap_id) and _food_allowed(food, restrictions)),
+            None,
+        )
+        if swap is None:
+            explicit = request.swap_foods.get(swap_id)
+            if explicit and _food_allowed(explicit, restrictions):
+                swap = explicit
+        if swap is not None:
+            resolved[role] = {**swap, "swapped": True}
+    return resolved
+
+
+def _group_foods(part_groups, groups_map, allowed_by_id, anemia):
+    seen = set()
+    foods = []
+    for group_name in part_groups:
+        for food_id in groups_map.get(group_name, ()):
+            fid = str(food_id)
+            if fid not in seen and fid in allowed_by_id:
+                seen.add(fid)
+                foods.append(allowed_by_id[fid])
+    if anemia:
+        from core.health_food_rules import iron_rich
+
+        foods = sorted(foods, key=lambda food: not iron_rich(food))
+    return foods
+
+
+def _slot_combo_kind(slot):
+    if slot == "breakfast":
+        return "breakfast"
+    if slot == "lunch":
+        return "main"
+    if slot == "dinner":
+        return "main_dinner"
+    return "snack"
+
+
+def _combo_slot_candidates(
+    request, slot, share, limits, allowed_by_id, unlimit_by_id, occasional_ids,
+):
+    rules = request.rules
+    groups_map = rules.get("groups") or {}
+    restrictions = request.setup["restrictions"]
+    anemia = "anemia" in (restrictions.get("health_conditions") or ())
+    swaps = _slot_swaps(request, slot)
+    ceiling = request.protein_ceiling_g
+    targets = tuple(share[key] for key in TARGET_KEYS)
+
+    # Pick one cooking fat deterministically per slot so cooked main meals are
+    # searched once with an optional 0..15 g cooking-fat part instead of twice.
+    cooking_fat_raw = _group_foods(("oil", "ghee"), groups_map, allowed_by_id, False)
+    slot_cooking_fat = None
+    for fat in cooking_fat_raw:
+        adj = _adjusted_food(fat, "", limits, ceiling)
+        if adj is not None:
+            slot_cooking_fat = {**adj, "_optional_zero": True}
+            break
+
+    pooled = []
+    had_unrestricted_combo = False
+    for combo_index, combo in enumerate(rules.get("combinations") or ()):
+        if not slot_allowed_for_combination(slot, combo.get("slots") or ()):
+            continue
+        parts = combo.get("parts") or ()
+        extras = combo.get("extra") or ()
+        combo_roles = {p.get("role") for p in (*parts, *extras) if p.get("role")}
+        if any(role not in combo_roles for role in swaps):
+            continue
+
+        # Check if this combo had foods before weekly limits (for unavailable reason).
+        if all(
+            (part.get("role") in swaps) or any(
+                str(fid) in unlimit_by_id
+                for g in part.get("groups") or ()
+                for fid in groups_map.get(g, ())
+            )
+            for part in parts
+        ):
+            had_unrestricted_combo = True
+
+        base_choices = []
+        base_nutrients = []
+        valid = True
+        for part in parts:
+            role = part.get("role", "")
+            if role in swaps:
+                adj = _adjusted_food(swaps[role], role, limits, ceiling)
+                part_foods = [adj] if adj is not None else []
+            else:
+                raw = _group_foods(part.get("groups") or (), groups_map, allowed_by_id, anemia)
+                part_foods = [
+                    adj for food in raw
+                    if (adj := _adjusted_food(food, role, limits, ceiling)) is not None
+                ]
+            if not part_foods:
+                valid = False
+                break
+            base_choices.append(part_foods)
+            base_nutrients.append(_part_nutrient_index(part))
+        if not valid:
+            continue
+
+        variants = [(base_choices, base_nutrients)]
+        for extra in extras:
+            role = extra.get("role", "")
+            extra_groups = set(extra.get("groups") or ())
+            if role == "" and extra_groups and extra_groups <= _COOKING_FAT_GROUPS:
+                if slot_cooking_fat is not None:
+                    variants = [
+                        (choices + [[slot_cooking_fat]], nutrients + [3])
+                        for choices, nutrients in variants
+                    ]
+                continue
+            if role in swaps:
+                adj = _adjusted_food(swaps[role], role, limits, ceiling)
+                if adj is None:
+                    variants = []
+                    break
+                variants = [
+                    (choices + [[adj]], nutrients + [_part_nutrient_index(extra)])
+                    for choices, nutrients in variants
+                ]
+            else:
+                raw = _group_foods(extra.get("groups") or (), groups_map, allowed_by_id, anemia)
+                extra_foods = [
+                    adj for food in raw
+                    if (adj := _adjusted_food(food, role, limits, ceiling)) is not None
+                ]
+                if extra_foods:
+                    extra_n = _part_nutrient_index(extra)
+                    variants = variants + [
+                        (choices + [extra_foods], nutrients + [extra_n])
+                        for choices, nutrients in variants
+                    ]
+
+        for var_index, (choices, nutrients) in enumerate(variants):
+            cands = meal_candidates(
+                choices,
+                targets,
+                NUTRIENT_KEYS,
+                part_nutrients=tuple(nutrients),
+                limit=_COMBO_CANDIDATES,
+                keep_low_protein=ceiling is not None,
+                order_prefix=(combo_index, var_index),
+                max_tuples=_COMBO_MAX_TUPLES,
+            )
+            pooled.extend(cands)
+
+    if not pooled:
+        return [], ("limits" if had_unrestricted_combo else "staples")
+
+    def _meal_is_everyday(candidate):
+        return not any(
+            str(food["id"]) in occasional_ids and not food.get("swapped")
+            for food, _grams in candidate.choices
+        )
+
+    return _shortlist(
+        pooled,
+        targets,
+        _SLOT_CANDIDATES,
+        keep_low_protein=ceiling is not None,
+        protein_diversity=slot in ("lunch", "dinner"),
+        is_everyday=_meal_is_everyday if occasional_ids else None,
+    ), None
+
+
+def _day_state_allowed(state, limits):
+    organ_meals = 0
+    red_meat_g = 0.0
+    oily_fish_g = 0.0
+    whole_egg_g = 0.0
+    for meal in state.choices:
+        meal_has_organ = False
+        for food, grams in meal.choices:
+            if food.get("swapped"):
+                continue
+            if is_organ_meat(food):
+                meal_has_organ = True
+            if is_red_meat(food):
+                red_meat_g += grams
+            if is_oily_fish(food):
+                oily_fish_g += grams
+            if is_whole_egg(food):
+                whole_egg_g += grams
+        if meal_has_organ:
+            organ_meals += 1
+    if organ_meals > limits["organ_meat_meals_per_day"]:
+        return False
+    if red_meat_g > limits["red_meat_max_grams_per_day"] + 1e-6:
+        return False
+    if oily_fish_g > limits["oily_fish_max_grams_per_day"] + 1e-6:
+        return False
+    if whole_egg_g > limits["max_whole_eggs_per_day"] * WHOLE_EGG_GRAMS + 1e-6:
+        return False
+    return True
+
+
+def _same_lunch_dinner_protein(state, slots):
+    if "lunch" not in slots or "dinner" not in slots:
+        return False
+    lunch_meal = state.choices[slots.index("lunch")]
+    dinner_meal = state.choices[slots.index("dinner")]
+    lunch_prot = next((str(food["id"]) for food, _g in lunch_meal.choices if food.get("role") == "protein"), None)
+    dinner_prot = next((str(food["id"]) for food, _g in dinner_meal.choices if food.get("role") == "protein"), None)
+    return lunch_prot is not None and lunch_prot == dinner_prot
+
+
+def _day_tie_penalty(state, slots, occasional_ids, repeat_ids):
+    same_ld = 1 if _same_lunch_dinner_protein(state, slots) else 0
+    occasional_count = sum(
+        1
+        for meal in state.choices
+        for food, _grams in meal.choices
+        if str(food["id"]) in occasional_ids and not food.get("swapped")
+    )
+    appearances = {}
+    for meal in state.choices:
+        seen_in_meal = set()
+        for food, _grams in meal.choices:
+            fid = str(food["id"])
+            if food.get("role") == "protein" or fid in repeat_ids:
+                seen_in_meal.add(fid)
+        for fid in seen_in_meal:
+            appearances[fid] = appearances.get(fid, 0) + 1
+    repeated_count = sum(count - 1 for count in appearances.values() if count > 1)
+    return (same_ld, occasional_count, repeated_count)
+
+
+def _second_pass_shares(shares, targets, selected, protein_ceiling_g):
+    slots = list(shares.keys())
+    adjustable = [slot for slot in slots if slot in ("breakfast", "lunch", "dinner")]
+    if not adjustable:
+        return None
+    missing = {
+        key: targets[key] - selected.totals[idx]
+        for idx, key in enumerate(TARGET_KEYS)
+    }
+    search_shares = {slot: dict(share) for slot, share in shares.items()}
+    for key in TARGET_KEYS:
+        total_adj = sum(shares[slot][key] for slot in adjustable)
+        for slot in adjustable:
+            weight = (shares[slot][key] / total_adj) if total_adj > 0 else (1.0 / len(adjustable))
+            search_shares[slot][key] = max(0.0, shares[slot][key] + missing[key] * weight)
+    if protein_ceiling_g is not None:
+        fixed_prot = sum(search_shares[slot]["protein_g"] for slot in slots if slot not in adjustable)
+        adj_prot = sum(search_shares[slot]["protein_g"] for slot in adjustable)
+        max_adj_prot = max(0.0, float(protein_ceiling_g) - fixed_prot)
+        if adj_prot > max_adj_prot and adj_prot > 0:
+            scale = max_adj_prot / adj_prot
+            for slot in adjustable:
+                search_shares[slot]["protein_g"] *= scale
+    return search_shares
+
+
+def _generate_meals_with_rules(request, targets, shares):
+    restrictions = request.setup["restrictions"]
+    limits = _effective_limits(request.limits)
+    groups_map = request.rules.get("groups") or {}
+    occasional_ids = frozenset(
+        str(fid)
+        for gname in (request.rules.get("occasional") or ())
+        for fid in groups_map.get(gname, ())
+    )
+    repeat_ids = frozenset(
+        str(fid)
+        for gname in _REPEAT_COUNTED_GROUPS
+        for fid in groups_map.get(gname, ())
+    )
+    unlimit_by_id = {
+        str(food["id"]): food
+        for food in request.staples
+        if _food_allowed(food, restrictions) and food["id"] not in restrictions["dislikes"]
+    }
+    allowed_by_id = {
+        fid: food for fid, food in unlimit_by_id.items() if not _limit_excludes_food(food, limits)
+    }
+
+    slot_cache = {}
+
+    def _build_slot(slot, share):
+        swaps = request.swaps.get(slot) or {}
+        cache_key = (
+            _slot_combo_kind(slot),
+            tuple(round(share[key], 6) for key in TARGET_KEYS),
+            tuple(sorted((role, str(fid)) for role, fid in swaps.items() if role in ROLES and fid)),
+        )
+        if cache_key not in slot_cache:
+            slot_cache[cache_key] = _combo_slot_candidates(
+                request, slot, share, limits, allowed_by_id, unlimit_by_id, occasional_ids,
+            )
+        return slot_cache[cache_key]
+
+    slots = list(shares.keys())
+    day_targets_tuple = tuple(targets[key] for key in TARGET_KEYS)
+
+    def _state_is_everyday(state):
+        return not any(
+            str(food["id"]) in occasional_ids and not food.get("swapped")
+            for meal in state.choices
+            for food, _grams in meal.choices
+        )
+
+    def _tie_penalty(state):
+        return _day_tie_penalty(state, slots, occasional_ids, repeat_ids)
+
+    def _run_pass(search_shares):
+        slot_candidates = []
+        for slot in slots:
+            cands, fail_reason = _build_slot(slot, search_shares[slot])
+            if not cands:
+                return None, fail_reason or "staples"
+            slot_candidates.append(cands)
+        return choose_day(
+            slot_candidates,
+            day_targets_tuple,
+            [tuple(search_shares[slot][key] for key in TARGET_KEYS) for slot in slots],
+            state_allowed=lambda state: _day_state_allowed(state, limits),
+            protein_ceiling=request.protein_ceiling_g,
+            tie_penalty=_tie_penalty,
+            is_everyday=_state_is_everyday if occasional_ids else None,
+        )
+
+    selected, fail_reason = _run_pass(shares)
+    if selected is None:
+        return {"status": "unavailable", "reason": fail_reason or "limits", "meals": []}
+
+    gap1, _ = fit_error(selected.totals, day_targets_tuple)
+    if gap1 > 0.0:
+        adjusted_shares = _second_pass_shares(shares, targets, selected, request.protein_ceiling_g)
+        if adjusted_shares is not None:
+            second, _ = _run_pass(adjusted_shares)
+            if second is not None:
+                def _cmp_key(cand):
+                    gap, rel_sq = fit_error(cand.totals, day_targets_tuple)
+                    pen = _tie_penalty(cand) if gap == 0.0 else ()
+                    return (gap, pen, rel_sq, cand.normality, cand.order)
+
+                if _cmp_key(second) < _cmp_key(selected):
+                    selected = second
+
+    meals = [_portioned_meal(slot, share, [food for food, _grams in candidate.choices],
+                            [grams for _food, grams in candidate.choices])
+             for (slot, share), candidate in zip(shares.items(), selected.choices)]
+    totals = {key: sum(meal["totals"][key] for meal in meals) for key in TARGET_KEYS}
+    return {"status": "ready", "meals": meals, "totals": totals,
+            "gap_note": day_gap_note(totals, targets)}
+
+
 def generate_meals(request):
     """Keep limits inviolable; evaluate fit on the day, never require a slot fit."""
     # A plan saved without every macro key (or with an empty map fallback) has no
@@ -224,6 +681,8 @@ def generate_meals(request):
         # not different staples (#753).
         return {"status": "unavailable", "reason": "targets", "meals": []}
     shares = slot_targets(request, targets)
+    if request.rules is not None:
+        return _generate_meals_with_rules(request, targets, shares)
     candidates, problem = _day_candidates(request, shares)
     if problem:
         reason, slot, role = problem

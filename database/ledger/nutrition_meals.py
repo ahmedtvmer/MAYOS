@@ -4,20 +4,27 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING
 
 from core.food_swap import swap_day
+from core.meal_combinations import catalog_supports_combinations, load_meal_combinations
 from core.meal_generator import MealGenerationInput
-from core.meal_limits import liver_allowed
+from core.meal_limits import liver_allowed, weekly_allowances
 from core.meal_setup import restriction_reasons
 from core.meal_execution import generate_meals_bounded
 from database.food_library.lookup import _food
 from database.ledger.nutrition import NutritionMealGenerationCacheKey, NutritionPlanVersion
 from database.ledger.nutrition_swap_foods import library_food, swap_allowed
 
-MEAL_GENERATION_CACHE_VERSION = 5  # 5: organ-meat limits (2026-12-07); 4: Staple allergens (#967)
+MEAL_GENERATION_CACHE_VERSION = 6  # 6: meal combinations, weekly limits, protein ceiling (#1159); 5: organ-meat limits (2026-12-07); 4: Staple allergens (#967)
+
+
+def meal_combinations_enabled() -> bool:
+    """Default-on kill switch for the approved meal combinations builder (#1159)."""
+    return os.getenv("MEAL_COMBINATIONS_ENABLED", "1").strip().lower() not in {"0", "false", "off", "no"}
 
 if TYPE_CHECKING:
     from database.ledger.handle import TrainingLedger
@@ -37,7 +44,8 @@ def reviewed_staples(ledger: TrainingLedger):
 
 
 def _swaps(variant):
-    return {meal["slot"]: {food["role"]: food["id"] for food in meal["foods"] if food.get("swapped")}
+    return {meal["slot"]: {food["role"]: food["id"] for food in meal["foods"]
+                           if food.get("swapped") and food.get("role")}
             for meal in variant.get("meals", [])}
 
 
@@ -87,10 +95,35 @@ def _liver_allowed(ledger, day_type):
     return liver_allowed(day_type_days_per_week(ledger, day_type))
 
 
+def _rules_and_limits_for_ledger(ledger, setup, staples):
+    """Return ``(rules, allowances_by_day_type, protein_ceiling_g)`` when enabled (#1159)."""
+    if not meal_combinations_enabled():
+        return None, None, None
+    rules = load_meal_combinations()
+    if not catalog_supports_combinations(staples, rules):
+        return None, None, None
+    from service import nutrition as nutrition_service
+
+    schedule = ledger.get_schedule_effective_on(ledger.ledger_id, date.today().isoformat())
+    training_days = len(schedule["weekdays"]) if schedule else 0
+    profile = ledger.get_nutrition_profile() or {}
+    sex = profile.get("gender")
+    conditions = setup.get("restrictions", {}).get("health_conditions") or ()
+    allowances = weekly_allowances(training_days, sex, conditions)
+    weight_kg = profile.get("weight_kg")
+    protein_ceiling_g = (
+        nutrition_service.health_protein_cap(ledger, float(weight_kg))
+        if weight_kg is not None
+        else nutrition_service.failure_doctor_protein_limit(ledger)
+    )
+    return rules, allowances, protein_ceiling_g
+
+
 def _variant_requests(ledger, targets, previous):
     setup = ledger.get_meal_setup()
     staples = reviewed_staples(ledger)
     selected_targets = _variant_targets(targets)
+    rules, allowances, protein_ceiling_g = _rules_and_limits_for_ledger(ledger, setup, staples)
     requests = {}
     swaps = {}
     for day_type in ("training_day", "rest_day"):
@@ -98,6 +131,9 @@ def _variant_requests(ledger, targets, previous):
         requests[day_type] = MealGenerationInput(
             targets=selected_targets[day_type], setup=setup, training_day=day_type == "training_day", staples=staples,
             swaps=swaps[day_type], swap_foods=swap_foods, liver_allowed=_liver_allowed(ledger, day_type),
+            rules=rules,
+            limits=allowances[day_type] if allowances is not None else None,
+            protein_ceiling_g=protein_ceiling_g,
         )
     return requests, swaps
 
@@ -164,9 +200,14 @@ def _food_cache_identity(ledger):
     return hashlib.sha256(content.encode("utf-8")).hexdigest(), staples
 
 
-def _meal_cache_fingerprint(targets, setup, training_day, food_identity, liver_ok=True):
+def _meal_cache_fingerprint(
+    targets, setup, training_day, food_identity, liver_ok=True,
+    *, rules_enabled=False, limits=None, protein_ceiling_g=None,
+):
     content = json.dumps({"version": MEAL_GENERATION_CACHE_VERSION, "targets": targets, "setup": setup,
-                          "training_day": training_day, "food_identity": food_identity, "liver": liver_ok},
+                          "training_day": training_day, "food_identity": food_identity, "liver": liver_ok,
+                          "rules_enabled": rules_enabled, "limits": limits,
+                          "protein_ceiling_g": protein_ceiling_g},
                          sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
@@ -182,8 +223,15 @@ class _VariantCache:
 
     def get_or_generate(self, day_type, targets):
         liver_ok = _liver_allowed(self.ledger, day_type)
+        if self.staples is None:
+            self.staples = reviewed_staples(self.ledger)
+        rules, allowances, protein_ceiling_g = _rules_and_limits_for_ledger(
+            self.ledger, self.setup, self.staples,
+        )
+        day_limits = allowances[day_type] if allowances is not None else None
         fingerprint = _meal_cache_fingerprint(
             targets, self.setup, day_type == "training_day", self.food_identity, liver_ok,
+            rules_enabled=rules is not None, limits=day_limits, protein_ceiling_g=protein_ceiling_g,
         )
         cache_key = NutritionMealGenerationCacheKey(
             self.entry_date, self.plan_version_id, fingerprint, day_type,
@@ -191,11 +239,9 @@ class _VariantCache:
         variant = self.ledger.get_nutrition_meal_generation_cache(cache_key)
         if variant is not None:
             return variant
-        if self.staples is None:
-            self.staples = reviewed_staples(self.ledger)
         request = MealGenerationInput(
             targets=targets, setup=self.setup, training_day=day_type == "training_day", staples=self.staples,
-            liver_allowed=liver_ok,
+            liver_allowed=liver_ok, rules=rules, limits=day_limits, protein_ceiling_g=protein_ceiling_g,
         )
         generation_key = _variant_generation_key(self.ledger, self.entry_date, day_type, fingerprint)
         variant = generate_meals_bounded(request, generation_key)

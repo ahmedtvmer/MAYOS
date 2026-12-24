@@ -1,0 +1,159 @@
+"""Approved meal combinations loader and validator (#1159)."""
+
+from __future__ import annotations
+
+import csv
+import json
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+COMBINATIONS_PATH = DATA_DIR / "meal_combinations.json"
+CURATION_PATH = DATA_DIR / "food_curation.csv"
+
+VALID_SLOTS = frozenset({"breakfast", "main", "dinner", "snack"})
+VALID_ROLES = frozenset({"protein", "carb", "vegetable_fat", ""})
+
+
+def _curated_foods(curation_path: Path = CURATION_PATH) -> dict[str, dict[str, str]]:
+    with curation_path.open(newline="", encoding="utf-8-sig") as stream:
+        return {
+            (row.get("id") or "").strip(): row
+            for row in csv.DictReader(stream)
+            if (row.get("id") or "").strip()
+        }
+
+
+def validate_meal_combinations(
+    data: dict[str, Any],
+    curation_path: Path | None = CURATION_PATH,
+) -> dict[str, Any]:
+    """Validate structure, curation ids, group usage, and never-together rules."""
+    groups = data.get("groups")
+    combinations = data.get("combinations")
+    never_together = data.get("never_together", [])
+    occasional = data.get("occasional", [])
+
+    if not isinstance(groups, dict) or not groups:
+        raise ValueError("meal_combinations.json must define non-empty 'groups'.")
+    if not isinstance(combinations, list) or not combinations:
+        raise ValueError("meal_combinations.json must define non-empty 'combinations'.")
+    if not isinstance(never_together, list):
+        raise ValueError("meal_combinations.json 'never_together' must be a list.")
+    if not isinstance(occasional, list):
+        raise ValueError("meal_combinations.json 'occasional' must be a list.")
+    for group_name in occasional:
+        if str(group_name) not in groups:
+            raise ValueError(f"occasional references unknown group: {group_name!r}")
+
+    curated = _curated_foods(curation_path) if curation_path is not None else None
+    for group_name, food_ids in groups.items():
+        if not isinstance(food_ids, list) or not food_ids:
+            raise ValueError(f"Group {group_name!r} must be a non-empty list of food ids.")
+        for food_id in food_ids:
+            fid = str(food_id)
+            if curated is not None:
+                row = curated.get(fid)
+                if row is None:
+                    raise ValueError(f"Group {group_name!r} references unknown food id {fid!r}.")
+                if row.get("reviewed", "").strip().lower() != "true":
+                    raise ValueError(f"Group {group_name!r} references unreviewed food id {fid!r}.")
+                if row.get("hidden", "").strip().lower() == "true":
+                    raise ValueError(f"Group {group_name!r} references hidden food id {fid!r}.")
+
+    forbidden_pairs: list[tuple[str, str]] = []
+    for pair in never_together:
+        if not isinstance(pair, list) or len(pair) != 2:
+            raise ValueError(f"Invalid never_together pair: {pair!r}")
+        left, right = str(pair[0]), str(pair[1])
+        if left not in groups or right not in groups:
+            raise ValueError(f"never_together references unknown group: {pair!r}")
+        forbidden_pairs.append((left, right))
+
+    seen_ids: set[str] = set()
+    used_groups: set[str] = set()
+
+    for combo in combinations:
+        combo_id = str(combo.get("id") or "").strip()
+        if not combo_id or combo_id in seen_ids:
+            raise ValueError(f"Duplicate or empty combination id: {combo_id!r}")
+        seen_ids.add(combo_id)
+
+        slots = combo.get("slots")
+        if not isinstance(slots, list) or not slots or not set(slots) <= VALID_SLOTS:
+            raise ValueError(f"Combination {combo_id!r} has invalid slots: {slots!r}")
+
+        parts = combo.get("parts")
+        extras = combo.get("extra", [])
+        if not isinstance(parts, list) or not parts:
+            raise ValueError(f"Combination {combo_id!r} must define non-empty 'parts'.")
+        if not isinstance(extras, list):
+            raise ValueError(f"Combination {combo_id!r} 'extra' must be a list.")
+
+        seen_roles: set[str] = set()
+        combo_groups: set[str] = set()
+        for part in (*parts, *extras):
+            role = part.get("role")
+            if role not in VALID_ROLES:
+                raise ValueError(f"Combination {combo_id!r} has invalid role {role!r}.")
+            if role:
+                if role in seen_roles:
+                    raise ValueError(f"Combination {combo_id!r} repeats role {role!r}.")
+                seen_roles.add(role)
+            part_groups = part.get("groups")
+            if not isinstance(part_groups, list) or not part_groups:
+                raise ValueError(f"Combination {combo_id!r} has empty part groups.")
+            for group_name in part_groups:
+                if group_name not in groups:
+                    raise ValueError(f"Combination {combo_id!r} references unknown group {group_name!r}.")
+                used_groups.add(group_name)
+                combo_groups.add(group_name)
+
+        for left, right in forbidden_pairs:
+            if left in combo_groups and right in combo_groups:
+                raise ValueError(
+                    f"Combination {combo_id!r} violates never_together pair ({left!r}, {right!r})."
+                )
+
+    unused = sorted(set(groups) - used_groups)
+    if unused:
+        raise ValueError(f"Unused groups in meal_combinations.json: {unused}")
+
+    return data
+
+
+@lru_cache(maxsize=1)
+def load_meal_combinations() -> dict[str, Any]:
+    """Load and validate ``data/meal_combinations.json`` once per process."""
+    with COMBINATIONS_PATH.open(encoding="utf-8") as stream:
+        data = json.load(stream)
+    return validate_meal_combinations(data, CURATION_PATH)
+
+
+def slot_allowed_for_combination(slot: str, combo_slots: list[str] | tuple[str, ...]) -> bool:
+    """True when ``combo_slots`` allows ``slot`` (main = lunch & dinner)."""
+    if slot == "breakfast":
+        return "breakfast" in combo_slots
+    if slot == "lunch":
+        return "main" in combo_slots
+    if slot == "dinner":
+        return "main" in combo_slots or "dinner" in combo_slots
+    if slot.endswith("_snack") or slot == "snack":
+        return "snack" in combo_slots
+    return slot in combo_slots
+
+
+def catalog_supports_combinations(staples: list[dict[str, Any]], rules: dict[str, Any]) -> bool:
+    """True when the catalog has reviewed staples covering at least one combination."""
+    available_ids = {str(food["id"]) for food in staples if food.get("reviewed") and not food.get("hidden", False)}
+    if not available_ids:
+        return False
+    groups = rules.get("groups") or {}
+    for combo in rules.get("combinations") or ():
+        if all(
+            any(str(fid) in available_ids for group_name in part["groups"] for fid in groups.get(group_name, ()))
+            for part in combo.get("parts") or ()
+        ):
+            return True
+    return False

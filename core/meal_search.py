@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from itertools import product
+from math import floor
 
 import numpy as np
 
@@ -43,7 +44,7 @@ def _rank(candidate, targets):
     return (*fit_error(candidate.totals, targets), candidate.normality, candidate.order)
 
 
-def _shortlist(candidates, targets, limit):
+def _shortlist(candidates, targets, limit, *, keep_low_protein=False, protein_diversity=False, is_everyday=None):
     best_by_totals = {}
     for candidate in candidates:
         key = tuple(round(amount, 8) for amount in candidate.totals)
@@ -51,10 +52,15 @@ def _shortlist(candidates, targets, limit):
         if previous is None or (candidate.normality, candidate.order) < (previous.normality, previous.order):
             best_by_totals[key] = candidate
     ordered = sorted(best_by_totals.values(), key=lambda candidate: _rank(candidate, targets))
-    return _retain_diversity(ordered, targets, limit)
+    return _retain_diversity(
+        ordered, targets, limit,
+        keep_low_protein=keep_low_protein,
+        protein_diversity=protein_diversity,
+        is_everyday=is_everyday,
+    )
 
 
-def _retain_diversity(ordered, targets, limit):
+def _retain_diversity(ordered, targets, limit, *, keep_low_protein=False, protein_diversity=False, is_everyday=None):
     selected = {candidate.order: candidate for candidate in ordered[:limit]}
     directions = set()
     extremes = {}
@@ -69,6 +75,33 @@ def _retain_diversity(ordered, targets, limit):
                                candidate if amount > high.totals[index] else high)
     for low, high in extremes.values():
         selected[low.order], selected[high.order] = low, high
+    if is_everyday is not None:
+        everyday = [candidate for candidate in ordered if is_everyday(candidate)]
+        for candidate in everyday[:limit]:
+            selected[candidate.order] = candidate
+        ev_directions = set()
+        for candidate in everyday:
+            direction = tuple(amount >= target for amount, target in zip(candidate.totals, targets))
+            if direction not in ev_directions:
+                selected[candidate.order] = candidate
+                ev_directions.add(direction)
+    if keep_low_protein:
+        low_prot = sorted(ordered, key=lambda c: (c.totals[1], _rank(c, targets)))
+        for candidate in low_prot[:max(4, limit // 2)]:
+            selected[candidate.order] = candidate
+    if protein_diversity:
+        seen_proteins = set()
+        ordered_for_prot = (
+            [c for c in ordered if is_everyday(c)] + [c for c in ordered if not is_everyday(c)]
+            if is_everyday is not None else ordered
+        )
+        for candidate in ordered_for_prot:
+            prot_id = next((food["id"] for food, _g in candidate.choices if food.get("role") == "protein"), None)
+            if prot_id is not None and prot_id not in seen_proteins:
+                selected[candidate.order] = candidate
+                seen_proteins.add(prot_id)
+                if len(seen_proteins) >= 6:
+                    break
     return sorted(selected.values(), key=lambda candidate: _rank(candidate, targets))
 
 
@@ -81,10 +114,14 @@ def _practical_foods(foods, nutrient_keys):
             continue
         grid = portion_grid(food)
         if grid is not None:
+            lower, upper, step = grid
             midpoint = sum(portion_limits(food)) / 2
-            key = (tuple(nutrients), grid, midpoint)
+            if food.get("_optional_zero"):
+                lower = 0.0
+                midpoint = upper / 2
+            key = (tuple(nutrients), (lower, upper, step), midpoint)
             practical.setdefault(key, PortionFood(food, order, tuple(amount / 100 for amount in nutrients),
-                                                   *grid, midpoint))
+                                                   lower, upper, step, midpoint))
     return list(practical.values())
 
 
@@ -96,7 +133,7 @@ def _food_fit(option, targets, nutrient):
     return relative[nutrient] ** 2 + sum(np.maximum(relative, 0) ** 2), option.order
 
 
-def _select_foods(options, targets, nutrient):
+def _select_foods(options, targets, nutrient, *, keep_low_protein=False):
     if len(options) <= FOODS_PER_ROLE:
         return options
     ranked = sorted(options, key=lambda option: _food_fit(option, targets, nutrient))
@@ -108,22 +145,29 @@ def _select_foods(options, targets, nutrient):
     for option in (min(options, key=lambda option: (fat_density(option), option.order)),
                    min(options, key=lambda option: (-fat_density(option), option.order))):
         selected[option.order] = option
+    if keep_low_protein:
+        # Keep the lowest-protein-at-min-portion and lowest-protein-per-kcal options.
+        low_min = min(options, key=lambda o: (o.nutrients[1] * o.lower, o.order))
+        low_density = min(options, key=lambda o: (o.nutrients[1] / max(o.nutrients[0], 1e-9), o.order))
+        selected[low_min.order] = low_min
+        selected[low_density.order] = low_density
     for option in ranked:
-        if len(selected) == FOODS_PER_ROLE:
+        if len(selected) >= FOODS_PER_ROLE:
             break
         selected[option.order] = option
     return sorted(selected.values(), key=lambda option: option.order)
 
 
-def _continuous_portions(triples, targets):
-    vectors = np.asarray([[option.nutrients for option in triple] for triple in triples])
-    lower = np.asarray([[option.lower for option in triple] for triple in triples])
-    upper = np.asarray([[option.upper for option in triple] for triple in triples])
+def _continuous_portions(tuples, targets):
+    n_parts = len(tuples[0])
+    vectors = np.asarray([[option.nutrients for option in item] for item in tuples])
+    lower = np.asarray([[option.lower for option in item] for item in tuples])
+    upper = np.asarray([[option.upper for option in item] for item in tuples])
     grams = (lower + upper) / 2
     scaled = vectors / (np.maximum(targets, 1) * TOLERANCES)
     residual = targets / (np.maximum(targets, 1) * TOLERANCES) - (scaled * grams[:, :, None]).sum(axis=1)
     for _ in range(PORTION_SWEEPS):
-        for role in range(3):
+        for role in range(n_parts):
             column = scaled[:, role]
             adjustment = (residual * column).sum(axis=1) / np.maximum((column ** 2).sum(axis=1), 1e-12)
             updated = np.clip(grams[:, role] + adjustment, lower[:, role], upper[:, role])
@@ -137,87 +181,197 @@ def _nearby_amounts(option, optimum):
     # Two steps on each side keep the ±2% day calorie band reachable: a single
     # 25 g (or 5 g oil) step moves a slot by more than that band, so one-step
     # neighborhoods can leave every retained meal just outside it.
-    unit = optimum / option.step
-    nearest = int(np.floor(unit + .5))
-    return sorted({round(float(np.clip(index * option.step, option.lower, option.upper)), 6)
+    lower, upper, step = option.lower, option.upper, option.step
+    nearest = floor(float(optimum) / step + .5)
+    return sorted({round(min(upper, max(lower, index * step)), 6)
                    for index in range(nearest - 2, nearest + 3)})
 
 
-def _portion_neighborhood(triple, optimum):
-    nearby = [_nearby_amounts(option, grams) for option, grams in zip(triple, optimum)]
+def _portion_neighborhood(item, optimum, *, keep_low_protein=False):
+    nearby = [_nearby_amounts(option, grams) for option, grams in zip(item, optimum)]
     portions = set(product(*nearby))
     snapped = tuple(min(amounts, key=lambda amount: (abs(amount - grams), amount))
                     for amounts, grams in zip(nearby, optimum))
     # Endpoints preserve nutrient extremes without enumerating each portion step.
-    for role, option in enumerate(triple):
+    for role, option in enumerate(item):
         for endpoint in (option.lower, option.upper):
             portions.add(snapped[:role] + (endpoint,) + snapped[role + 1:])
-    portions.update((tuple(option.lower for option in triple), tuple(option.upper for option in triple)))
+    portions.update((tuple(option.lower for option in item), tuple(option.upper for option in item)))
+    if keep_low_protein:
+        # Under a protein ceiling, also explore minimum protein with high-calorie non-protein parts.
+        low_prot_high_cal = tuple(
+            option.lower if option.food.get("role") == "protein" else option.upper
+            for option in item
+        )
+        low_prot_mid_cal = tuple(
+            option.lower if option.food.get("role") == "protein" else snapped[idx]
+            for idx, option in enumerate(item)
+        )
+        portions.add(low_prot_high_cal)
+        portions.add(low_prot_mid_cal)
     return sorted(portions)
 
 
-def _portion_arrays(triples, targets):
-    vectors, optima = _continuous_portions(triples, targets)
-    amounts, totals, normalities, triple_indices = [], [], [], []
-    for index, (triple, vector, optimum) in enumerate(zip(triples, vectors, optima)):
-        portions = np.asarray(_portion_neighborhood(triple, optimum))
-        midpoints = np.asarray([option.midpoint for option in triple])
+def _portion_arrays(tuples, targets, *, keep_low_protein=False, max_tuples=None):
+    vectors, optima = _continuous_portions(tuples, targets)
+    if max_tuples is not None and len(tuples) > max_tuples:
+        opt_totals = (vectors * optima[:, :, None]).sum(axis=1)
+        relative = np.abs(opt_totals - targets) / np.maximum(targets, 1)
+        gaps = np.maximum(relative - TOLERANCES - 1e-9, 0)
+        ranked = np.lexsort((np.arange(len(tuples)), (relative ** 2).sum(axis=1), (gaps ** 2).sum(axis=1)))
+        chosen = set(ranked[:max_tuples].tolist())
+        if keep_low_protein:
+            low_prot = np.lexsort(((gaps ** 2).sum(axis=1), opt_totals[:, 1]))
+            chosen.update(low_prot[:max(4, max_tuples // 2)].tolist())
+        keep = sorted(chosen)
+        tuples = [tuples[i] for i in keep]
+        vectors = vectors[keep]
+        optima = optima[keep]
+    amounts, totals, normalities, tuple_indices = [], [], [], []
+    for index, (item, vector, optimum) in enumerate(zip(tuples, vectors, optima)):
+        portions = np.asarray(_portion_neighborhood(item, optimum, keep_low_protein=keep_low_protein))
+        midpoints = np.asarray([option.midpoint for option in item])
         amounts.extend(portions)
         totals.extend(portions @ vector)
         normalities.extend((((portions - midpoints) / midpoints) ** 2).sum(axis=1))
-        triple_indices.extend([index] * len(portions))
-    return np.asarray(amounts), np.asarray(totals), np.asarray(normalities), triple_indices
+        tuple_indices.extend([index] * len(portions))
+    return tuples, np.asarray(amounts), np.asarray(totals), np.asarray(normalities), tuple_indices
 
 
-def _retained_indices(totals, normalities, targets):
+def _retained_indices(totals, normalities, targets, limit=MEAL_CANDIDATES, *, keep_low_protein=False):
     normal_order = np.lexsort((np.arange(len(totals)), normalities))
     _, distinct = np.unique(np.round(totals[normal_order], 8), axis=0, return_index=True)
     indices = normal_order[distinct]
     relative = np.abs(totals[indices] - targets) / np.maximum(targets, 1)
     gaps = np.maximum(relative - TOLERANCES - 1e-9, 0)
     ranked = indices[np.lexsort((indices, normalities[indices], (relative ** 2).sum(axis=1), (gaps ** 2).sum(axis=1)))]
-    selected = set(ranked[:MEAL_CANDIDATES].tolist())
+    selected = set(ranked[:limit].tolist())
     directions = ((totals >= targets) * (1 << np.arange(4))).sum(axis=1)
     for direction in np.unique(directions[ranked]):
         selected.add(int(ranked[directions[ranked] == direction][0]))
     selected.update(indices[np.argmin(totals[indices], axis=0)].tolist())
     selected.update(indices[np.argmax(totals[indices], axis=0)].tolist())
+    if keep_low_protein:
+        low_prot_order = indices[np.lexsort((normalities[indices], (gaps ** 2).sum(axis=1), totals[indices, 1]))]
+        selected.update(low_prot_order[:max(4, limit // 2)].tolist())
     return sorted(selected)
 
 
-def _meal_candidates(triples, targets):
-    portions, totals, normalities, triple_indices = _portion_arrays(triples, targets)
+def _meal_candidates(
+    tuples, targets, limit=MEAL_CANDIDATES, *, keep_low_protein=False, order_prefix=(), max_tuples=None,
+):
+    tuples, portions, totals, normalities, tuple_indices = _portion_arrays(
+        tuples, targets, keep_low_protein=keep_low_protein, max_tuples=max_tuples,
+    )
     candidates = []
-    for index in _retained_indices(totals, normalities, targets):
-        triple, grams = triples[triple_indices[index]], portions[index]
+    for index in _retained_indices(totals, normalities, targets, limit=limit, keep_low_protein=keep_low_protein):
+        item, grams = tuples[tuple_indices[index]], portions[index]
+        order = (*order_prefix, tuple(option.order for option in item), tuple(float(amount) for amount in grams))
+        choices = tuple(
+            (option.food, float(amount))
+            for option, amount in zip(item, grams)
+            if amount > 0
+        )
         candidates.append(Candidate(tuple(float(amount) for amount in totals[index]), float(normalities[index]),
-                                    (tuple(option.order for option in triple), tuple(float(amount) for amount in grams)),
-                                    tuple((option.food, float(amount)) for option, amount in zip(triple, grams))))
-    return _shortlist(candidates, targets, MEAL_CANDIDATES)
+                                    order, choices))
+    return _shortlist(candidates, targets, limit, keep_low_protein=keep_low_protein)
 
 
-def meal_candidates(choices, targets, nutrient_keys):
+def meal_candidates(
+    choices,
+    targets,
+    nutrient_keys,
+    *,
+    part_nutrients=None,
+    limit=MEAL_CANDIDATES,
+    keep_low_protein=False,
+    order_prefix=(),
+    max_tuples=None,
+):
     targets = np.asarray(targets)
-    options = [_select_foods(_practical_foods(foods, nutrient_keys), targets, nutrient)
-               for foods, nutrient in zip(choices, (1, 2, 3))]
+    nutrients = part_nutrients if part_nutrients is not None else (1, 2, 3)
+    options = [
+        _select_foods(_practical_foods(foods, nutrient_keys), targets, nutrient, keep_low_protein=keep_low_protein)
+        for foods, nutrient in zip(choices, nutrients)
+    ]
     if not all(options):
         return []
-    return _meal_candidates(list(product(*options)), targets)
+    return _meal_candidates(
+        list(product(*options)),
+        targets,
+        limit=limit,
+        keep_low_protein=keep_low_protein,
+        order_prefix=order_prefix,
+        max_tuples=max_tuples,
+    )
 
 
-def choose_day(candidates, targets, shares, counted=None, limit=None):
-    """Best day under the beam. With ``counted`` and ``limit``, at most ``limit``
-    meals of the day may be counted (organ meats, core/meal_limits.py); when no
-    day can keep the limit, the best day without it is used."""
+def choose_day(
+    candidates,
+    targets,
+    shares,
+    counted=None,
+    limit=None,
+    *,
+    state_allowed=None,
+    protein_ceiling=None,
+    tie_penalty=None,
+    is_everyday=None,
+):
+    """Best day under the beam.
+
+    Legacy mode (``state_allowed is None and protein_ceiling is None``): with
+    ``counted`` and ``limit``, at most ``limit`` meals of the day may be
+    counted (organ meats, core/meal_limits.py); when no day can keep the limit,
+    the best day without it is used.
+
+    Constrained mode (``state_allowed`` or ``protein_ceiling`` set): hard
+    constraints are never broken as a fallback. Returns ``(candidate, None)``
+    when a valid day exists, or ``(None, reason)`` where ``reason`` is
+    ``"protein_limit"`` or ``"limits"``.
+    """
+    constrained = state_allowed is not None or protein_ceiling is not None
     states = [Candidate((0.,) * 4, 0., (), ())]
     consumed_targets = [0.] * 4
-    for meals, share in zip(candidates, shares):
+    last_index = len(candidates) - 1
+    for step, (meals, share) in enumerate(zip(candidates, shares)):
         consumed_targets = [amount + target for amount, target in zip(consumed_targets, share)]
         combined = [Candidate(tuple(a + b for a, b in zip(state.totals, meal.totals)),
                               state.normality + meal.normality, state.order + (meal.order,), state.choices + (meal,))
                     for state in states for meal in meals]
-        if counted is not None and limit is not None:
-            kept = [state for state in combined if sum(1 for meal in state.choices if counted(meal)) <= limit]
-            combined = kept or combined
-        states = _shortlist(combined, consumed_targets, DAY_BEAM)
-    return min(states, key=lambda candidate: _rank(candidate, targets))
+        if not constrained:
+            if counted is not None and limit is not None:
+                kept = [state for state in combined if sum(1 for meal in state.choices if counted(meal)) <= limit]
+                combined = kept or combined
+            states = _shortlist(combined, consumed_targets, DAY_BEAM)
+            continue
+
+        # Constrained mode: hard pruning, never break limits as a fallback.
+        if state_allowed is not None:
+            combined = [state for state in combined if state_allowed(state)]
+            if not combined:
+                return None, "limits"
+        if protein_ceiling is not None:
+            combined = [state for state in combined if state.totals[1] <= protein_ceiling + 1e-6]
+            if not combined:
+                return None, "protein_limit"
+        if step == last_index:
+            states = combined
+        else:
+            states = _shortlist(
+                combined,
+                consumed_targets,
+                DAY_BEAM,
+                keep_low_protein=protein_ceiling is not None,
+                is_everyday=is_everyday,
+            )
+
+    if not constrained:
+        return min(states, key=lambda candidate: _rank(candidate, targets))
+
+    def _final_rank(candidate):
+        gap, rel_sq = fit_error(candidate.totals, targets)
+        penalty = tie_penalty(candidate) if (gap == 0.0 and tie_penalty is not None) else ()
+        return (gap, penalty, rel_sq, candidate.normality, candidate.order)
+
+    return min(states, key=_final_rank), None

@@ -9,6 +9,9 @@ from core.meal_portions import portion_amounts, portion_normality
 _ROLE_PREFIXES = ("breakfast_", "main_", "snack_")
 
 
+_SWAPPABLE_ROLES = frozenset({"protein", "carb", "vegetable_fat"})
+
+
 def _role_family(tag):
     return next((tag[len(prefix):] for prefix in _ROLE_PREFIXES if tag.startswith(prefix)), tag)
 
@@ -18,8 +21,10 @@ def swap_role_fits(food, role):
 
     Staple foods carry their part in their Staple roles. Other foods count for
     the part supplying most of their calories; low-energy vegetables count for
-    vegetable/fat.
+    vegetable/fat. Foods with an empty role cannot be swapped (#1159).
     """
+    if role not in _SWAPPABLE_ROLES:
+        return False
     if food.get("staple_roles"):
         return role in {_role_family(tag) for tag in food["staple_roles"]}
     nutrients = food.get("nutrients") or {}
@@ -44,6 +49,8 @@ def replacement_portion(meal, role, replacement):
     Other foods stay fixed. Missing/invalid nutrients and zero-energy foods
     cannot yield a usable replacement; ties prefer normal amounts, then smaller.
     """
+    if role not in _SWAPPABLE_ROLES:
+        raise ValueError("This food cannot be swapped.")
     nutrients = [replacement["nutrients"].get(key) for key in NUTRIENT_KEYS]
     replacement = {**replacement, "role": role}
     amounts = portion_amounts(replacement)
@@ -61,6 +68,8 @@ def replacement_portion(meal, role, replacement):
 
 
 def swap_meal(meal, role, replacement):
+    if role not in _SWAPPABLE_ROLES:
+        raise ValueError("This food cannot be swapped.")
     portion = replacement_portion(meal, role, replacement)
     foods = [portion if food["role"] == role else food for food in meal["foods"]]
     totals = meal_totals(foods)

@@ -18,11 +18,33 @@ from typing import Any
 LIVER_IDS = frozenset({"2706153", "2706154"})
 #: Every organ meat a plan may pick: the livers and chicken gizzards.
 ORGAN_MEAT_IDS = LIVER_IDS | {"2706165"}
+#: Beef and lamb cuts + minced beef (500 g cooked / week, WCRF).
+RED_MEAT_IDS = frozenset({
+    "2705833", "2705827", "2705847", "169500", "168679",
+    "2705849", "2705906", "174754", "171800", "171795",
+})
+#: Oily fish: sardines, salmon, mackerel (NHS: 4x140g men, 2x140g women).
+OILY_FISH_IDS = frozenset({
+    "2706293", "175139", "175140", "2706287", "2706291", "2706268", "2706264",
+})
+#: Canned tuna (FDA: at most 3 days/week).
+CANNED_TUNA_IDS = frozenset({"2706311", "334194"})
+#: Whole eggs (boiled, scrambled, fried; egg whites are not counted).
+WHOLE_EGG_IDS = frozenset({"2707154", "172187", "2707156"})
 
 MAX_ORGAN_MEAT_MEALS_PER_DAY = 1
 MAX_LIVER_DAYS_PER_WEEK = 2
-#: Chat-only weekly advisory for organ meats (liver and gizzards together, #1151).
+#: Weekly limit for organ meats (liver and gizzards together, #1151, #1159).
 MAX_ORGAN_MEAT_DAYS_PER_WEEK = 2
+MAX_RED_MEAT_GRAMS_PER_WEEK = 500
+OILY_FISH_PORTION_G = 140
+MAX_OILY_FISH_PORTIONS_MALE = 4
+MAX_OILY_FISH_PORTIONS_FEMALE = 2
+MAX_CANNED_TUNA_DAYS_PER_WEEK = 3
+MAX_WHOLE_EGGS_PER_DAY = 4
+#: Lower daily whole-egg limit for diabetes or heart disease (#1159).
+MAX_WHOLE_EGGS_PER_DAY_LOWER = 1
+WHOLE_EGG_GRAMS = 50
 
 
 def is_organ_meat(food: dict[str, Any]) -> bool:
@@ -33,6 +55,22 @@ def is_liver(food: dict[str, Any]) -> bool:
     return str(food.get("id")) in LIVER_IDS
 
 
+def is_red_meat(food: dict[str, Any]) -> bool:
+    return str(food.get("id")) in RED_MEAT_IDS
+
+
+def is_oily_fish(food: dict[str, Any]) -> bool:
+    return str(food.get("id")) in OILY_FISH_IDS
+
+
+def is_canned_tuna(food: dict[str, Any]) -> bool:
+    return str(food.get("id")) in CANNED_TUNA_IDS
+
+
+def is_whole_egg(food: dict[str, Any]) -> bool:
+    return str(food.get("id")) in WHOLE_EGG_IDS
+
+
 def liver_allowed(days_per_week: int) -> bool:
     """Liver may join a day menu that repeats on at most two days a week."""
     return 0 < days_per_week <= MAX_LIVER_DAYS_PER_WEEK
@@ -41,6 +79,71 @@ def liver_allowed(days_per_week: int) -> bool:
 def counted_organ_meat(foods: Iterable[dict[str, Any]]) -> bool:
     """True when a meal holds an organ meat the plan chose (not a Player swap)."""
     return any(is_organ_meat(food) and not food.get("swapped") for food in foods)
+
+
+def weekly_allowances(
+    training_days: int,
+    sex: str | None = None,
+    conditions: Iterable[str] = (),
+) -> dict[str, dict[str, Any]]:
+    """Split weekly food limits across training and rest menus before generation (#1159).
+
+    A menu repeating on ``d`` days uses ``d`` days, ``d`` portions, or ``d * grams``.
+    Totals over both menus never pass any weekly limit; single-menu groups are
+    assigned deterministically and spread across both menus for variety.
+    """
+    t = max(0, min(7, int(training_days)))
+    r = 7 - t
+    days = {"training_day": t, "rest_day": r}
+    is_female = str(sex or "").strip().casefold() == "female"
+    cond_set = {str(c).strip().casefold() for c in (conditions or ())}
+    whole_eggs = (
+        MAX_WHOLE_EGGS_PER_DAY_LOWER
+        if cond_set & {"diabetes", "heart_disease"}
+        else MAX_WHOLE_EGGS_PER_DAY
+    )
+
+    assigned_count = {"training_day": 0, "rest_day": 0}
+
+    def _pick_single_menu(max_days: int) -> str | None:
+        eligible = [dt for dt in ("training_day", "rest_day") if 0 < days[dt] <= max_days]
+        if not eligible:
+            return None
+        chosen = min(
+            eligible,
+            key=lambda dt: (assigned_count[dt], days[dt], 0 if dt == "training_day" else 1),
+        )
+        assigned_count[chosen] += 1
+        return chosen
+
+    organ_menu = _pick_single_menu(MAX_ORGAN_MEAT_DAYS_PER_WEEK)
+    tuna_menu = _pick_single_menu(MAX_CANNED_TUNA_DAYS_PER_WEEK)
+    oily_portions = MAX_OILY_FISH_PORTIONS_FEMALE if is_female else MAX_OILY_FISH_PORTIONS_MALE
+    oily_menu = _pick_single_menu(oily_portions)
+    red_meat_menu = _pick_single_menu(MAX_RED_MEAT_GRAMS_PER_WEEK // 100)
+
+    result: dict[str, dict[str, Any]] = {}
+    for day_type in ("training_day", "rest_day"):
+        d = days[day_type]
+        if d == 0:
+            result[day_type] = {
+                "days_per_week": 0,
+                "organ_meat_meals_per_day": MAX_ORGAN_MEAT_MEALS_PER_DAY,
+                "red_meat_max_grams_per_day": MAX_RED_MEAT_GRAMS_PER_WEEK,
+                "oily_fish_max_grams_per_day": OILY_FISH_PORTION_G,
+                "canned_tuna_allowed": True,
+                "max_whole_eggs_per_day": whole_eggs,
+            }
+            continue
+        result[day_type] = {
+            "days_per_week": d,
+            "organ_meat_meals_per_day": MAX_ORGAN_MEAT_MEALS_PER_DAY if organ_menu == day_type else 0,
+            "red_meat_max_grams_per_day": (MAX_RED_MEAT_GRAMS_PER_WEEK // d) if red_meat_menu == day_type else 0,
+            "oily_fish_max_grams_per_day": OILY_FISH_PORTION_G if oily_menu == day_type else 0,
+            "canned_tuna_allowed": tuna_menu == day_type,
+            "max_whole_eggs_per_day": whole_eggs,
+        }
+    return result
 
 
 def _limited_food_entries(
