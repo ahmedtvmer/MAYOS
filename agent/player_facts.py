@@ -32,6 +32,53 @@ _YES = {"yes", "yes please", "sure", "ok", "okay", "confirm", "save it", "rememb
 _NO = {"no", "no thanks", "cancel", "don't", "dont", "لا", "لأ", "لاء", "مش عايز", "مش عايزة",
        "مش عاوز", "متحفظش", "بلاش", "la", "la2", "laa", "mesh 3ayez", "msh 3ayez"}
 
+_KIDNEY_LIVER_CONDITIONS = frozenset({"kidney_failure", "liver_failure", "kidney", "liver"})
+_ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+_ARABIC_DIACRITICS_RE = re.compile(r"[\u064b-\u065f\u0670\u0640]")
+_PROTEIN_WORD_RE = re.compile(r"\bprotein\b|بروتين|بروتيين", re.IGNORECASE)
+_GRAMS_NUMBER_RE = re.compile(
+    r"\d+(?:[.,]\d+)?\s*(?:"
+    r"(?:g|gm|gms|grams?)(?![a-zA-Z])|"
+    r"(?<![\u0600-\u06ff])(?:جرامات|غرامات|جرام|غرام|جم)(?![\u0600-\u06ff])"
+    r")",
+    re.IGNORECASE,
+)
+_DOCTOR_SOURCE_RE = re.compile(
+    r"\b(?:doctor|dr\.?|doc|nephrologist|hepatologist|dietitian|dietician|nutritionist|physician|"
+    r"prescribed|recommended|advised|told|said|gave)\b|"
+    r"دكتور(?:ي|ة|تي)?|الدكتور(?:ة)?|طبيب|الطبيب|أخصائي|اخصائي|قال(?:لي|ي|تلي|ولي)?|حدد(?:لي|هولي)?|كتب(?:لي)?",
+    re.IGNORECASE,
+)
+_PROTEIN_LIMIT_RE = re.compile(
+    r"\b(?:limit(?:ed)?|cap(?:ped)?|max(?:imum)?|restrict(?:ed|ion)?|allowance|allowed|quota|"
+    r"no\s+more\s+than|at\s+most|per\s+day|a\s+day|daily|/\s*day|target|intake)\b|"
+    r"حد(?:\s+أقصى|\s+اقصى|\s+البروتين|ي)?|الحد|مسموح|بالكتير|أقصى|اقصى|في\s+اليوم|يوميا|تقليل|مقيد",
+    re.IGNORECASE,
+)
+
+
+def is_refused_protein_limit_fact(ledger: Any, fact: str) -> bool:
+    """True when ``fact`` states a doctor's protein amount or protein limit for a saved kidney/liver condition."""
+    reader = getattr(ledger, "list_health_conditions", None)
+    if not callable(reader):
+        return False
+    saved = {row["condition"] for row in reader() if row.get("condition")}
+    if not (saved & _KIDNEY_LIVER_CONDITIONS):
+        return False
+    normalized = _ARABIC_DIACRITICS_RE.sub("", unicodedata.normalize("NFKC", str(fact or ""))).translate(_ARABIC_DIGITS)
+    has_protein = bool(_PROTEIN_WORD_RE.search(normalized))
+    has_grams = bool(_GRAMS_NUMBER_RE.search(normalized))
+    if not (has_protein or has_grams):
+        return False
+    has_number = bool(re.search(r"\d", normalized))
+    has_doctor = bool(_DOCTOR_SOURCE_RE.search(normalized))
+    has_limit = bool(_PROTEIN_LIMIT_RE.search(normalized))
+    if has_protein and (has_limit or (has_number and has_doctor)):
+        return True
+    if has_grams and has_doctor:
+        return True
+    return False
+
 
 def offer_text(fact: str, language: str) -> str:
     if language == "ar":

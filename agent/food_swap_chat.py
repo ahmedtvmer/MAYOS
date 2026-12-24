@@ -2150,11 +2150,14 @@ def _continue_with_source(
 
 def _plan_state_text(state_name: str, language: str, ledger: Any = None) -> dict[str, Any]:
     from agent.assistant_graph import _NUTRITION_BUDGET_TEXT
+    from service import health_conditions
 
     lang = _lang(language)
     idx = 1 if lang == "ar" else 0
     if state_name == "blocked":
         if ledger is not None:
+            if not nutrition_service.screening_blocks_targets(ledger) and nutrition_service.needs_doctor_protein(ledger):
+                health_conditions.open_failure_limit_step(ledger, lang)
             return {"response_content": nutrition_service.blocked_message(ledger, lang)}
         return {"response_content": nutrition_service._message("blocked_doctor_protein", lang)}
     if state_name == "protein_cap":

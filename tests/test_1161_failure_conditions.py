@@ -222,12 +222,17 @@ def test_after_yes_asks_directly_and_handles_no_number_and_later_messages(fresh_
     for non_answer in [
         "I ate 30 g protein",
         "is 60 g protein okay?",
-        "my protein target is 150 g",
         "I trained 3 times",
-        "60 g",
     ]:
         assert hc.handle_turn(None, ledger, non_answer, language="en", player_account_id=None) is None
         assert ledger.get_health_condition("kidney_failure")["doctor_protein_g"] is None
+
+    # Bare amounts with no source ask Yes/No instead of saving (#1174):
+    for bare in ["my protein target is 150 g", "60 g"]:
+        confirm = hc.handle_turn(None, ledger, bare, language="en", player_account_id=None)
+        assert confirm is not None and confirm["reply_actions"]
+        assert ledger.get_health_condition("kidney_failure")["doctor_protein_g"] is None
+        ledger.upsert_health_condition("kidney_failure", step=None, offer_id=None)
 
     # Per-kilo and range later: ask for total grams / one number, save nothing.
     per_kilo = hc.handle_turn(None, ledger, "my doctor said 0.8 g protein per kilo", language="en", player_account_id=None)
@@ -734,7 +739,7 @@ def test_doctor_said_number_right_after_question_saves(fresh_store, msg, lang):
 
 @pytest.mark.parametrize(("msg", "lang"), [
     ("my doctor said 60", "en"),
-    ("الدكتور قالي ٦٠ جرام", "ar"),
+    ("الدكتور قالي ٦٠", "ar"),
 ])
 def test_doctor_number_without_protein_word_later_asks_again_instead_of_saving(fresh_store, msg, lang):
     ledger = fresh_store.ledger
@@ -908,7 +913,8 @@ def test_negated_or_judged_stay_unclear_in_both_paths(answering_question, messag
 
 def test_ceiling_still_respects_other_guards():
     assert hc._parse_failure_protein("is no more than 60 g protein okay?", answering_question=False) == ("not_an_answer", None)
-    assert hc._parse_failure_protein("no more than 60 g protein", answering_question=False) == ("not_an_answer", None)
+    assert hc._parse_failure_protein("no more than 60 g protein", answering_question=False) == ("confirm", 60)
+    assert hc._parse_failure_protein("no more than 60 g protein", answering_question=False, already_saved=True) == ("not_an_answer", None)
     assert hc._parse_failure_protein("my doctor said no more than 0.8 g protein per kilo", answering_question=False) == ("per_kilo", None)
     assert hc._parse_failure_protein("my doctor said no more than 30 g protein per meal", answering_question=False) == ("per_meal", None)
     assert hc._parse_failure_protein("my doctor said no more than 5 g protein", answering_question=False) == ("out_of_range", None)

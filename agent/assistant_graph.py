@@ -4866,10 +4866,11 @@ def _health_condition_turn(
     """A medical condition told in chat is answered in code (#1061)."""
     from service import health_conditions
 
+    language = resolve_reply_language(query, state.get("display_language", "en"))
     try:
         reply = health_conditions.handle_turn(
             store, ledger, query,
-            language=resolve_reply_language(query, state.get("display_language", "en")),
+            language=language,
             player_account_id=state.get("player_account_id"),
         )
     except Exception:  # noqa: BLE001 - a failed condition step must not fail the chat turn
@@ -4885,7 +4886,17 @@ def _health_condition_turn(
             nutrition_service.reapply_health_rules(ledger, _today_date.today())
         except Exception:  # noqa: BLE001
             logger.exception("Nutrition plan could not follow the saved condition")
-    metadata: dict[str, Any] = {"response_content": reply["content"]}
+    content = reply["content"]
+    if reply.get("doctor_protein_saved"):
+        if (
+            not nutrition_service.screening_blocks_targets(ledger)
+            and nutrition_service.plan_exceeds_doctor_protein(ledger)
+        ):
+            follow_lang = "ar" if str(reply.get("language") or language).startswith("ar") else "en"
+            note = nutrition_service.blocked_message(ledger, follow_lang)
+            if note and note not in content:
+                content = f"{content}\n\n{note}"
+    metadata: dict[str, Any] = {"response_content": content}
     if reply.get("reply_actions"):
         metadata["reply_actions"] = reply["reply_actions"]
     return {"intent": "telemetry_intercept", "intent_metadata": metadata, "active_intents": []}
@@ -4999,6 +5010,17 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         )
         if food_swap_answer is not None:
             return food_swap_answer
+
+    if (
+        ledger is not None
+        and nutrition_service.needs_doctor_protein(ledger)
+        and (
+            food_swap_route is None
+            or (food_swap_route.get("intent_metadata") or {}).get("action") == "whole_diet_question"
+        )
+        and _is_blocked_food_plan_request(query)
+    ):
+        return {"intent": "nutrition_rebuild", "intent_metadata": {}}
 
     if food_swap_route is not None:
         return food_swap_route
@@ -8997,11 +9019,65 @@ def _nutrition_rebuilt_text(result: dict[str, Any], language: str) -> str:
     return f"Rebuilt your Nutrition plan:\n{changes}{meals}"
 
 
-def _nutrition_rebuild_reply(state_name: str, result: dict[str, Any], language: str) -> str:
+_RE_BLOCKED_FOOD_PLAN_EN = re.compile(
+    r"\b(?:make|build|create|give|write|change|switch|update)\s+(?:me\s+)?(?:a\s+|my\s+|the\s+|our\s+)?"
+    r"(?:new\s+)?(?:meal|food|diet|nutrition|eating)\s+plan\b"
+    r"|\b(?:change|switch)\s+(?:my\s+|the\s+|our\s+)?(?:diet|meal\s+plan|food\s+plan)\b",
+    re.IGNORECASE,
+)
+_RE_BLOCKED_FOOD_PLAN_AR_OBJECT = re.compile(
+    r"خطه\s+(?:ال)?(?:اكل|تغذيه|دايت)|نظام(?:ي)?\s+(?:ال)?(?:غذائي|اكل|تغذيه|دايت)|(?:^|\s)(?:ال)?دايت(?:\s|$)"
+)
+_RE_BLOCKED_FOOD_PLAN_FRANCO = re.compile(
+    r"\b(?:e3m[ei]l(?:l?[iy])?|a3m[ei]l(?:l?[iy])?|3mel(?:l?[iy])?|"
+    r"ghay+ar(?:l?[iy])?|8ay+ar(?:l?[iy])?|zabat(?:l?[iy])?|gadd?ed(?:l?[iy])?)\s+"
+    r"(?:(?:el|il)\s+)?"
+    r"(?:(?:nezam|nizam|nezaam)\s+(?:(?:el|il)\s+)?(?:akl|akil|akle|diet|gheza2[iy]|ghaza2[iy])|"
+    r"khot+(?:a|et)\s+(?:(?:el|il)\s+)?(?:akl|akil|diet)|"
+    r"diet|dayet|meal\s+plan|food\s+plan)\b",
+    re.IGNORECASE,
+)
+_RE_BLOCKED_FOOD_PLAN_FRANCO_BLOCK = re.compile(
+    r"\b(?:mat3melsh|msh\s+3ayez|mesh\s+3ayez|mish\s+3ayez|balash|leh|ezay|izay|eh)\b",
+    re.IGNORECASE,
+)
+_RE_FRANCO_REQUEST_QUESTION = re.compile(r"^\s*(?:momken|mumkin|yenfa3|te2dar)\b", re.IGNORECASE)
+
+
+def _is_blocked_food_plan_request(query: str) -> bool:
+    """Food plan make/change/rebuild request while doctor's protein number is missing (#1174)."""
+    if _is_nutrition_rebuild_request(query):
+        return True
+    text = _normalize_nutrition_query(query)
+    if not text:
+        return False
+    asks = "?" in text or "؟" in text
+    if _RE_BLOCKED_FOOD_PLAN_EN.search(text):
+        if _RE_NUTRITION_REBUILD_EN_BLOCK.search(text):
+            return False
+        return not asks or bool(_RE_EN_REQUEST_QUESTION.search(text))
+    if _RE_BLOCKED_FOOD_PLAN_FRANCO.search(text):
+        if _RE_BLOCKED_FOOD_PLAN_FRANCO_BLOCK.search(text):
+            return False
+        return not asks or bool(_RE_FRANCO_REQUEST_QUESTION.search(text))
+    if not _RE_BLOCKED_FOOD_PLAN_AR_OBJECT.search(text) or _RE_NUTRITION_BLOCK_AR.search(text):
+        return False
+    if not (_RE_NUTRITION_STRONG_VERB_AR.search(text) or _RE_NUTRITION_WEAK_VERB_AR.search(text)):
+        return False
+    return not asks or bool(_RE_AR_REQUEST_QUESTION.search(text))
+
+
+def _nutrition_rebuild_reply(
+    state_name: str, result: dict[str, Any], language: str, ledger: Any = None
+) -> str:
     setup_message = nutrition_service.rebuild_setup_message(
         state_name, language, blocked_reason=result.get("blocked_reason")
     )
     if setup_message is not None:
+        if state_name == "blocked" and result.get("blocked_reason") == "doctor_protein" and ledger is not None:
+            from service import health_conditions
+
+            health_conditions.open_failure_limit_step(ledger, "ar" if language == "ar" else "en")
         return setup_message
     return _NUTRITION_REBUILD_TEXT[state_name][_language_index(language)]
 
@@ -9020,10 +9096,10 @@ def nutrition_rebuild_node(state: AssistantState, config: dict[str, Any] | None 
         result = nutrition_service.rebuild(ledger, metadata.get("plan_id"))
         if result["state"] == "rebuilt":
             return {**_response(_nutrition_rebuilt_text(result, language)), "nutrition_updated": True}
-        return _response(_nutrition_rebuild_reply(result["state"], result, language))
+        return _response(_nutrition_rebuild_reply(result["state"], result, language, ledger=ledger))
     preview = nutrition_service.rebuild_preview(ledger)
     if preview["state"] != "ready":
-        return _response(_nutrition_rebuild_reply(preview["state"], preview, language))
+        return _response(_nutrition_rebuild_reply(preview["state"], preview, language, ledger=ledger))
     offer_text = finalize_coach_output(_nutrition_rebuild_preview_text(preview, language))
     offer_id = ledger.set_pending_nutrition_rebuild(
         {"plan_id": preview["plan_id"], "language": language}, offer_text
@@ -9331,7 +9407,12 @@ def _nutrition_budget_state_text(
     state_name: str, language: str, result: dict[str, Any] | None = None, ledger: Any = None
 ) -> str:
     if state_name == "blocked" and ledger is not None:
-        return nutrition_service.blocked_message(ledger, "ar" if language == "ar" else "en")
+        lang = "ar" if language == "ar" else "en"
+        if not nutrition_service.screening_blocks_targets(ledger) and nutrition_service.needs_doctor_protein(ledger):
+            from service import health_conditions
+
+            health_conditions.open_failure_limit_step(ledger, lang)
+        return nutrition_service.blocked_message(ledger, lang)
     if state_name == "no_plan":
         return _NUTRITION_BUDGET_TEXT["no_plan"][_language_index(language)]
     text = _NUTRITION_BUDGET_TEXT.get(
