@@ -392,9 +392,46 @@ fi
 REMOTE
 }
 
+build_data_rsync_filters() {
+  local dockerignore="$repo_root/.dockerignore"
+  local raw_line line name
+  local -a files=()
+  [[ -f "$dockerignore" ]] || die "missing .dockerignore at $dockerignore"
+  while IFS= read -r raw_line || [[ -n "$raw_line" ]]; do
+    line="${raw_line%$'\r'}"
+    case "$line" in
+      '!data/'*)
+        name="${line#!data/}"
+        if [[ ! "$name" =~ ^[A-Za-z0-9._-]+$ || "$name" == "." || "$name" == ".." ]]; then
+          die "invalid !data/ rule in .dockerignore: $line"
+        fi
+        files+=("$name")
+        ;;
+    esac
+  done < "$dockerignore"
+  (( ${#files[@]} > 0 )) || die "no !data/ rules found in $dockerignore"
+  printf -- '%s\n' '--filter=+ /data/'
+  for name in "${files[@]}"; do
+    printf -- '--filter=+ /data/%s\n' "$name"
+  done
+  printf -- '%s\n' '--filter=- /data/***'
+}
+
 upload_build_input() {
   local destination="${1:-/opt/mayos/app}"
+  local filter_lines line name
+  local -a data_filters=()
   [[ "${server_pull_mode:-0}" == 1 ]] && return 0
+  filter_lines="$(build_data_rsync_filters)" || return 1
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    data_filters+=("$line")
+    if [[ "$line" == "--filter=+ /data/"* && "$line" != "--filter=+ /data/" ]]; then
+      name="${line#--filter=+ /data/}"
+      [[ -f "$repo_root/data/$name" ]] || die "required data file is missing: $repo_root/data/$name"
+    fi
+  done <<< "$filter_lines"
+  (( ${#data_filters[@]} > 0 )) || die "no rsync data filters were built"
   rsync -az --delete --delete-excluded -e ssh \
     --exclude='/.git/' --exclude='/.venv/' --exclude='/venv/' \
     --exclude='/mobile/' --exclude='/models/' --exclude='/node_modules/' \
@@ -405,12 +442,7 @@ upload_build_input() {
     --exclude='/.mypy_cache/' --exclude='/.tox/' --exclude='/__pycache__/' \
     --exclude='*.pyc' --exclude='*.pyo' --exclude='*.pyd' \
     --exclude='*.pem' --exclude='*.key' --exclude='*.p12' --exclude='*.jks' --exclude='*.keystore' \
-    --filter='+ /data/' --filter='+ /data/processed_exercises.csv' \
-    --filter='+ /data/exercise_curation.csv' \
-    --filter='+ /data/food_library.csv' --filter='+ /data/food_portions.csv' \
-    --filter='+ /data/food_curation.csv' --filter='+ /data/food_recipes.csv' \
-    --filter='+ /data/food_allergens.csv' --filter='+ /data/food_prices.csv' \
-    --filter='- /data/***' \
+    "${data_filters[@]}" \
     "$repo_root/" "$ssh_target:$destination/"
 }
 
