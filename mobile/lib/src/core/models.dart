@@ -28,6 +28,7 @@ const int maxProgramRequestReasonChars = 500;
 class NutritionPlanState {
   const NutritionPlanState({required this.state, this.goal, this.goalReason,
     this.intensity, this.dailyActivity, this.targets, this.message,
+    this.blockedReason,
     this.screening, this.sex, this.todayAdherence, this.todayWaterGlasses = 0,
     this.adherenceDays = const <Map<String, dynamic>>[],
     this.latestWeight, this.targetWeight, this.coachSeesAdherence = false,
@@ -49,6 +50,7 @@ class NutritionPlanState {
       dailyActivity: json['daily_activity'] as String?,
       targets: rawTargets is Map<String, dynamic> ? rawTargets : null,
       message: json['message'] as String?,
+      blockedReason: json['blocked_reason'] as String?,
       healthNote: json['health_note'] as String?,
       screening: rawScreening is Map<String, dynamic> ? rawScreening : null,
       sex: json['sex'] as String?,
@@ -76,6 +78,7 @@ class NutritionPlanState {
   final String? dailyActivity;
   final Map<String, dynamic>? targets;
   final String? message;
+  final String? blockedReason;
   final Map<String, dynamic>? screening;
   final String? sex;
   final String? todayAdherence;

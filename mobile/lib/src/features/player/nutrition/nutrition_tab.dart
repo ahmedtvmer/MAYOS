@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/api_client.dart';
 import '../../../core/refetch_on_reconnect.dart';
@@ -18,6 +19,7 @@ import '../../../core/display_language/supplements_copy.dart';
 import '../../settings/push_settings_card.dart';
 import 'nutrition_tile.dart';
 import '../../../providers.dart';
+import '../../../router.dart';
 import '../../nutrition/pace_proposal_card.dart';
 import '../tour/tour_targets.dart';
 import 'nutrition_pace_dial.dart';
@@ -504,14 +506,80 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
                                       ? copy.saving
                                       : copy.showTargets))))))))));
 
-  Widget _blocked(BuildContext context, NutritionCopy copy) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(
-              _plan?.state == 'under_18' ? copy.under18 : copy.dietitian,
-              textAlign: TextAlign.center),
-        ),
-      );
+  void _openBlockedChat({String? prefill}) {
+    if (prefill != null && prefill.isNotEmpty) {
+      ref.read(chatComposerPrefillProvider.notifier).state = prefill;
+    }
+    unawaited(context.push(chatPath));
+  }
+
+  Widget _blocked(BuildContext context, NutritionCopy copy) {
+    final String? reason =
+        _plan?.state == 'under_18' ? null : _plan?.blockedReason;
+    final String? title = copy.blockedTitle(reason);
+    final String? body = copy.blockedBody(reason);
+    final String? actionLabel = copy.blockedActionLabel(reason);
+    final Widget content = title != null && body != null
+        ? NutritionCard(
+            key: const Key('nutrition_blocked_card'),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Semantics(
+                  header: true,
+                  child: Text(
+                    title,
+                    style: Theme.of(context).textTheme.titleLarge,
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+                const SizedBox(height: MayosSpacing.sm),
+                Text(
+                  body,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                  textAlign: TextAlign.center,
+                ),
+                if (actionLabel != null) ...<Widget>[
+                  const SizedBox(height: MayosSpacing.md),
+                  FilledButton(
+                    key: const Key('nutrition_blocked_action'),
+                    onPressed: () => _openBlockedChat(
+                      prefill: reason == 'plan_above_doctor_number'
+                          ? copy.rebuildPlanChatPrefill
+                          : null,
+                    ),
+                    child: Text(actionLabel, textAlign: TextAlign.center),
+                  ),
+                ],
+              ],
+            ),
+          )
+        : Text(
+            _plan?.state == 'under_18' ? copy.under18 : copy.dietitian,
+            textAlign: TextAlign.center,
+          );
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final double minHeight = constraints.hasBoundedHeight
+            ? (constraints.maxHeight - MayosSpacing.lg * 2)
+                .clamp(0.0, double.infinity)
+            : 0.0;
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(MayosSpacing.lg),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: minHeight),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: content,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   Widget _targets(BuildContext context, NutritionCopy copy) {
     if (widget.targetsOnly) return _targetDetails(copy);

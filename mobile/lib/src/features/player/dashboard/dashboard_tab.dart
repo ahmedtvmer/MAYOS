@@ -13,6 +13,7 @@ import '../../../core/analytics_client.dart';
 import '../../../core/display_language/catalog.dart';
 import '../../../core/display_language/controller.dart';
 import '../../../core/display_language/copy_context.dart';
+import '../../../core/display_language/nutrition_copy.dart';
 import '../../../core/models.dart';
 import '../../../core/food_log_models.dart';
 import '../../../core/personal_records.dart';
@@ -928,7 +929,14 @@ class _NutritionTodayTile extends StatelessWidget {
             const SizedBox(height: MayosSpacing.xs),
             Text(copy.homeProtein(day.totals.protein, proteinTarget),
                 style: type.bodySecondary.copyWith(color: c.textSecondary)),
-          ] else ...<Widget>[
+          ] else if (day.nutritionState == 'blocked') ...<Widget>[
+            if (NutritionCopy(copy.languageCode).blockedTitle(day.blockedReason)
+                case final String blockedTitle) ...<Widget>[
+              const SizedBox(height: MayosSpacing.xxs),
+              Text(blockedTitle,
+                  style: type.bodySecondary.copyWith(color: c.textSecondary)),
+            ],
+          ] else if (day.nutritionState != 'under_18') ...<Widget>[
             const SizedBox(height: MayosSpacing.xxs),
             Text(copy.homeSetNutritionTargets,
                 style: type.bodySecondary.copyWith(color: c.textSecondary)),
