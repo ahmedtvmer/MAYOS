@@ -1423,13 +1423,19 @@ void main() {
       expect(find.byKey(HomeQuestionCard.cardKey), findsNothing);
 
       // Sign out Alice and sign in Bob in the same app.
-      await container.read(authControllerProvider.notifier).logout();
-      await tester.pumpAndSettle();
+      // The test clock only moves while pumping, so neither call is awaited.
+      bool signedOut = false;
+      unawaited(container
+          .read(authControllerProvider.notifier)
+          .logout()
+          .whenComplete(() => signedOut = true));
+      await _pumpUntil(tester, () => signedOut);
+      expect(signedOut, isTrue);
       api.currentUsername = 'bob';
       api.issuedToken = 'token-bob';
-      await container
+      unawaited(container
           .read(authControllerProvider.notifier)
-          .login(username: 'bob', password: 'password-123');
+          .login(username: 'bob', password: 'password-123'));
       await _pumpUntil(
         tester,
         () => find.byKey(HomeQuestionCard.cardKey).evaluate().isNotEmpty,
