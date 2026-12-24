@@ -26,6 +26,7 @@ import 'food_log_models.dart';
 import 'meal_setup_models.dart';
 import 'supplement_models.dart';
 import 'planned_meals_models.dart';
+import 'food_budget_models.dart';
 import 'food_swap_models.dart';
 import 'food_profile_models.dart';
 import 'saved_player_reads.dart';
@@ -2931,6 +2932,36 @@ class ApiClient {
     final response = await _send(() => _dio.get<dynamic>('/nutrition/weekly-cost'));
     return _parseBody(response.data, WeeklyFoodCost.fromJson,
         'The service returned invalid Nutrition cost data.');
+  }
+
+  /// The first read after a plan or price change works out the two lowest
+  /// costs, and the button rebuilds both days, so these wait longer (#1192).
+  static final Options _foodBudgetOptions =
+      Options(receiveTimeout: const Duration(seconds: 90));
+
+  Future<FoodBudget> foodBudget() async {
+    final response = await _send(() => _dio.get<dynamic>('/nutrition/budget',
+        options: _foodBudgetOptions));
+    return _parseBody(response.data, FoodBudget.fromJson,
+        'The service returned invalid Food budget data.');
+  }
+
+  /// Saves the weekly food budget; null removes it.
+  Future<FoodBudget> setWeeklyBudget(double? weeklyBudgetEgp) async {
+    final response = await _send(() => _dio.put<dynamic>('/nutrition/budget',
+        data: <String, dynamic>{'weekly_budget_egp': weeklyBudgetEgp},
+        options: _foodBudgetOptions));
+    return _parseBody(response.data, FoodBudget.fromJson,
+        'The service returned invalid Food budget data.');
+  }
+
+  Future<FoodBudget> setLowBudget(bool enabled) async {
+    final response = await _send(() => _dio.put<dynamic>(
+        '/nutrition/budget/low',
+        data: <String, dynamic>{'enabled': enabled},
+        options: _foodBudgetOptions));
+    return _parseBody(response.data, FoodBudget.fromJson,
+        'The service returned invalid Food budget data.');
   }
 
   Future<ShoppingListData> shoppingList({bool preview = false}) async {

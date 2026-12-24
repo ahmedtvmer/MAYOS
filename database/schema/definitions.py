@@ -26,6 +26,7 @@ from database.migration_manager import EQUIPMENT_ACCESS_DDL
 from database.migration_manager import CHECKPOINT_REVIEWS_DDL
 from database.ledger.nutrition_drafts import NUTRITION_DRAFTS_DDL
 from database.ledger.food_prices import FOOD_PRICE_OVERRIDES_DDL
+from database.ledger.nutrition_budget import NUTRITION_BUDGET_DDL
 from database.ledger.nutrition import (
     NUTRITION_MEAL_GENERATION_CACHE_DDL,
     NUTRITION_MEAL_PREFERENCE_DDL,
@@ -496,6 +497,7 @@ class SchemaMixin:
                 *NUTRITION_DAY_TYPE_DDL,
                 *NUTRITION_TODAY_SWAPS_DDL,
                 *SHOPPING_LIST_DDL,
+                *NUTRITION_BUDGET_DDL,
             )
         ))
         ensure_revision_schema(

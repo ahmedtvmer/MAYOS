@@ -1803,6 +1803,32 @@ def test_onboarding_step_viewed_is_a_client_event_with_allowlisted_identifiers()
     assert not contract.properties["step"].validate("left knee pain")
 
 
+def test_home_question_card_events_are_client_events_without_personal_data():
+    common = {"role", "platform", "app_version", "env"}
+    shown = analytics.EVENT_CATALOGUE["notifications_card_shown"]
+    turned_on = analytics.EVENT_CATALOGUE["notifications_card_turned_on"]
+    not_now = analytics.EVENT_CATALOGUE["notifications_card_not_now"]
+    email_shown = analytics.EVENT_CATALOGUE["product_email_card_shown"]
+    email_answered = analytics.EVENT_CATALOGUE["product_email_card_answered"]
+
+    assert {c.origin for c in (shown, turned_on, not_now, email_shown, email_answered)} == {"client"}
+    assert set(shown.properties) == common | {"state"}
+    assert set(turned_on.properties) == common
+    assert set(not_now.properties) == common
+    assert set(email_shown.properties) == common
+    assert set(email_answered.properties) == common | {"answer"}
+
+    for state in ("can_turn_on", "blocked", "needs_install"):
+        assert shown.properties["state"].validate(state)
+    assert not shown.properties["state"].validate("user@example.com")
+    assert not shown.properties["state"].validate("other")
+
+    for answer in ("yes", "no"):
+        assert email_answered.properties["answer"].validate(answer)
+    assert not email_answered.properties["answer"].validate("maybe")
+    assert not email_answered.properties["answer"].validate("user@example.com")
+
+
 def test_workout_sync_failure_reason_does_not_widen_invite_reason_code():
     assert analytics.PROPERTY_TYPES["sync_failure_reason"].validate("network")
     assert analytics.PROPERTY_TYPES["sync_failure_reason"].validate(

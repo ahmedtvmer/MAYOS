@@ -262,6 +262,36 @@ void main() {
     expect(PlannedMealsCopy('en').partLabel('protein'), 'Protein');
   });
 
+  testWidgets("the Players' price shows how many Players, and never a source line",
+      (WidgetTester tester) async {
+    _tallView(tester);
+    for (final (String language, String expected) in <(String, String)>[
+      ('en', "Players' price, 23 players"),
+      ('ar', 'سعر اللاعيبة، 23 لاعب'),
+    ]) {
+      final FakeMayosApi fake = _fake();
+      fake.foodProfiles['areesh'] = <String, dynamic>{
+        ..._areeshProfile(),
+        'price': <String, dynamic>{
+          'price_egp': 88.0,
+          'unit': 'kg',
+          'label': "Players' price",
+          'price_source': 'players',
+          'players_count': 23,
+          'checked_on': '2026-12-20',
+          'source': 'must not show',
+          'stale': false,
+        },
+      };
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(_app(fake, language, const FoodProfileScreen(foodId: 'areesh')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(find.byKey(const Key('food_profile_price_label'))).data,
+          expected);
+      expect(find.byKey(const Key('food_profile_price_source')), findsNothing);
+    }
+  });
+
   testWidgets('bought-basis price shows as-bought line in EN and AR; absent without fields',
       (WidgetTester tester) async {
     _tallView(tester);

@@ -112,7 +112,7 @@ from agent.player_tools import (
 )
 from agent.context_router import RoutedContext, is_add_food_to_plan_question, route_player_context
 from agent.photo_proposals import build_photo_proposal_tools, just_saved_food_reply
-from agent import food_swap_chat, identify_item, physique_notes, reps_preference_chat
+from agent import food_swap_chat, identify_item, low_budget_chat, physique_notes, reps_preference_chat
 from agent.ask_choice import build_ask_choice_tool, choice_reply_actions
 from agent.reply_actions import (
     OFFER_DECISION_RE,
@@ -158,6 +158,7 @@ from database.exercise_library.schema import exercise_library_visible_sql
 from service.exercise_context import describe_exercise, describe_exercises
 from service.inference_metrics import record_failure, record_first_token
 from database.exercise_library.names import near_miss_exercise_ids
+from service import low_budget as low_budget_service
 from service import nutrition as nutrition_service
 from service import off_topic
 from service import programs as programs_service
@@ -1405,7 +1406,7 @@ def _clinical_candidate_metadata(
     candidate: str,
     routing_context: _SwapRoutingContext | None = None,
     *,
-    open_food_question_answer: bool = False,
+    understood_franco: bool = False,
     blocked_food_plan_request: bool = False,
 ) -> dict[str, Any] | None:
     if is_franco_arabic(candidate) and (
@@ -1413,7 +1414,7 @@ def _clinical_candidate_metadata(
             not franco_understanding_enabled()
             and not _is_franco_food_log_request(candidate)
             and not food_swap_chat.is_franco_food_swap_request(candidate)
-            and not open_food_question_answer
+            and not understood_franco
             and not blocked_food_plan_request
         )
         or is_franco_clinical_franco_message(candidate)
@@ -3311,7 +3312,7 @@ def _clinical_turn_metadata(
     sub_intents=(),
     routing_context: _SwapRoutingContext | None = None,
     *,
-    open_food_question_answer: bool = False,
+    understood_franco: bool = False,
     blocked_food_plan_request: bool = False,
 ) -> dict[str, Any] | None:
     # Offer IDs are opaque: UUID groups can resemble Franco-Arabic words.
@@ -3330,7 +3331,7 @@ def _clinical_turn_metadata(
         and franco_swap_query is None
         and not _is_franco_food_log_request(query)
         and not food_swap_chat.is_franco_food_swap_request(query)
-        and not open_food_question_answer
+        and not understood_franco
         and not blocked_food_plan_request
         and not franco_understanding_enabled()
     ):
@@ -3360,7 +3361,7 @@ def _clinical_turn_metadata(
         clinical_metadata = _clinical_candidate_metadata(
             candidate,
             candidate_context,
-            open_food_question_answer=open_food_question_answer,
+            understood_franco=understood_franco,
             blocked_food_plan_request=blocked_food_plan_request,
         )
         if clinical_metadata is not None:
@@ -4983,10 +4984,14 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         and _is_nutrition_rebuild_request(query, allow_adjust=True)
     )
 
+    # A fixed reply answers it, so the "write in English or Arabic" refusal is not needed.
+    low_budget_on = low_budget_service.feature_enabled()
+    low_budget_question = low_budget_on and low_budget_chat.names_low_budget(_normalize_nutrition_query(query))
+
     clinical = _clinical_turn_metadata(
         query,
         routing_context=routing_context,
-        open_food_question_answer=open_food_question_answer,
+        understood_franco=open_food_question_answer or low_budget_question,
         blocked_food_plan_request=blocked_food_plan_request,
     )
     if clinical is not None:
@@ -5061,6 +5066,14 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         if food_swap_answer is not None:
             return food_swap_answer
 
+    prev_assistant = _latest_assistant_text(messages)
+    nutrition_text = _normalize_nutrition_query(query)
+    if low_budget_on and (
+        low_budget_question
+        or low_budget_chat.follows_up(nutrition_text, prev_assistant)
+    ):
+        return low_budget_chat.route(_tool_reply_language(state))
+
     if (
         _plan_held_back_for_doctor_protein(ledger)
         and (
@@ -5074,7 +5087,6 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
     if food_swap_route is not None:
         return food_swap_route
 
-    prev_assistant = _latest_assistant_text(messages)
     budget_request = _is_nutrition_budget_request(query)
     if budget_request:
         budget_meta: dict[str, Any] = {"weekly_budget": _budget_amount(query)}
@@ -5095,6 +5107,9 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
 
     if _is_nutrition_cost_question(query):
         return {"intent": "nutrition_budget", "intent_metadata": {"cost_question": True}}
+
+    if low_budget_on and low_budget_chat.asks_saved_budget(nutrition_text):
+        return low_budget_chat.route(_tool_reply_language(state))
 
     if _is_nutrition_rebuild_request(query):
         return {"intent": "nutrition_rebuild", "intent_metadata": {}}

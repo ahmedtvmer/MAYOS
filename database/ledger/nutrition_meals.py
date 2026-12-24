@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING
 
@@ -13,10 +13,12 @@ from core.food_swap import balanced_swaps_enabled, swap_day, swap_meal
 from core.meal_combinations import (
     animal_protein_slot_mode,
     catalog_supports_combinations,
+    day_has_animal_meal,
     food_groups,
     load_meal_combinations,
     meal_matches_combination,
     never_alone_ids,
+    one_meal_slot_modes,
 )
 from core.meal_generator import ROLES, TARGET_KEYS, MealGenerationInput, _food_allowed, day_gap_note
 from core.meal_limits import (
@@ -153,7 +155,8 @@ def _rules_and_limits_for_ledger(ledger, setup, staples):
     return rules, allowances, protein_ceiling_g
 
 
-def _variant_requests(ledger, targets, previous):
+def _variant_requests(ledger, targets, previous, *, low_budget=True, budget_choice=None):
+    """Pinned builder inputs per day type; ``low_budget=False`` for a Coach's plan (#1192)."""
     setup = ledger.get_meal_setup()
     staples = reviewed_staples(ledger)
     selected_targets = _variant_targets(targets)
@@ -175,6 +178,12 @@ def _variant_requests(ledger, targets, previous):
             animal_protein_rule=animal_protein_rule,
             meal_amount_limits=meal_amount_limits,
         )
+    if low_budget:
+        from service.low_budget import builder_fields
+
+        fields = builder_fields(ledger, lambda: requests, choice=budget_choice)
+        if fields:
+            requests = {day_type: replace(request, **fields) for day_type, request in requests.items()}
     return requests, swaps
 
 
@@ -262,7 +271,7 @@ def _meal_cache_fingerprint(
     targets, setup, training_day, food_identity, liver_ok=True,
     *, rules_enabled=False, limits=None, protein_ceiling_g=None,
     before_training_rules=None, animal_protein_rule=None,
-    meal_amount_limits=None,
+    meal_amount_limits=None, budget_fields=None,
 ):
     content = json.dumps({"version": MEAL_GENERATION_CACHE_VERSION, "targets": targets, "setup": setup,
                           "training_day": training_day, "food_identity": food_identity, "liver": liver_ok,
@@ -270,7 +279,8 @@ def _meal_cache_fingerprint(
                           "protein_ceiling_g": protein_ceiling_g,
                           "before_training_rules": before_training_rules,
                           "animal_protein_rule": animal_protein_rule,
-                          "meal_amount_limits": meal_amount_limits},
+                          "meal_amount_limits": meal_amount_limits,
+                          **({"budget_fields": budget_fields} if budget_fields else {})},
                          sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
@@ -283,6 +293,8 @@ class _VariantCache:
     setup: dict
     food_identity: str
     staples: list[dict] | None
+    # Low budget builder fields (#1192); empty for the normal builder.
+    budget_fields: dict = field(default_factory=dict)
 
     def get_or_generate(self, day_type, targets):
         liver_ok = _liver_allowed(self.ledger, day_type)
@@ -301,6 +313,7 @@ class _VariantCache:
             before_training_rules=before_training_rules,
             animal_protein_rule=animal_protein_rule,
             meal_amount_limits=meal_amount_limits,
+            budget_fields=self.budget_fields,
         )
         cache_key = NutritionMealGenerationCacheKey(
             self.entry_date, self.plan_version_id, fingerprint, day_type,
@@ -314,6 +327,7 @@ class _VariantCache:
             before_training_rules=before_training_rules,
             animal_protein_rule=animal_protein_rule,
             meal_amount_limits=meal_amount_limits,
+            **self.budget_fields,
         )
         generation_key = _variant_generation_key(self.ledger, self.entry_date, day_type, fingerprint)
         variant = generate_meals_bounded(request, generation_key)
@@ -321,8 +335,12 @@ class _VariantCache:
         return variant
 
 
-def _swaps_from_before_rules(previous, swaps):
-    """Mark day types whose carried-over swaps came from a payload without rules (#1185)."""
+def _swaps_from_before_rules(previous, swaps, requests):
+    """Mark day types whose carried-over swaps were made under weaker rules.
+
+    That is a payload without rules (#1185), or the one-meal rule of the Low
+    budget option when the new meals follow the full rule (#1192).
+    """
     prev_requests = (previous or {}).get("generation_requests") or {}
     prev_variants = (previous or {}).get("variants") or {}
     prev_marks = (previous or {}).get("swaps_from_before_rules") or {}
@@ -332,17 +350,33 @@ def _swaps_from_before_rules(previous, swaps):
             continue
         prev_frozen = prev_requests.get(day_type)
         prev_built = bool((prev_variants.get(day_type) or {}).get("meals"))
-        if prev_frozen is None or prev_frozen.get("rules") is None or (prev_marks.get(day_type) and not prev_built):
+        leaves_one_meal_rule = (
+            prev_frozen is not None
+            and prev_frozen.get("one_animal_meal")
+            and not requests[day_type].one_animal_meal
+        )
+        if (
+            prev_frozen is None
+            or prev_frozen.get("rules") is None
+            or leaves_one_meal_rule
+            or (prev_marks.get(day_type) and not prev_built)
+        ):
             marked[day_type] = True
     return marked
 
 
-def generate_variants(ledger, targets, previous):
-    """Pin inputs now; solve each day type only when a reader requests it."""
-    requests, swaps = _variant_requests(ledger, targets, previous)
+def generate_variants(ledger, targets, previous, *, low_budget=True, budget_choice=None):
+    """Pin inputs now; solve each day type only when a reader requests it.
+
+    The Player's Low budget choice is followed here, so every rebuild keeps it
+    (#1192). ``budget_choice`` stands in for a choice that is not saved yet.
+    """
+    requests, swaps = _variant_requests(
+        ledger, targets, previous, low_budget=low_budget, budget_choice=budget_choice,
+    )
     payload = {"enabled": True, "variants": {}, "swaps": swaps, "targets_changed": False,
                "generation_requests": {day_type: asdict(request) for day_type, request in requests.items()}}
-    marked = _swaps_from_before_rules(previous, swaps)
+    marked = _swaps_from_before_rules(previous, swaps, requests)
     if marked:
         payload["swaps_from_before_rules"] = marked
     return payload
@@ -426,6 +460,22 @@ def _request_animal_mode(request: MealGenerationInput, slot: str, *, relaxed: bo
     )
 
 
+def _animal_modes(request: MealGenerationInput, meals, *, relaxed: bool = False) -> dict[str, str]:
+    """The animal-protein mode of each meal, following the one-meal rule when it is in force (#1192)."""
+    modes = {meal["slot"]: _request_animal_mode(request, meal["slot"], relaxed=relaxed) for meal in meals}
+    if request.one_animal_meal and not relaxed:
+        return one_meal_slot_modes(request.rules, meals, modes)
+    return modes
+
+
+def _lost_the_animal_meal(request: MealGenerationInput, meals, *, relaxed: bool = False) -> bool:
+    """True when a day under the one-meal rule has no animal protein meal left (#1192)."""
+    if relaxed or not request.one_animal_meal:
+        return False
+    modes = {meal["slot"]: _request_animal_mode(request, meal["slot"]) for meal in meals}
+    return not day_has_animal_meal(request.rules, meals, modes)
+
+
 def _has_never_alone_swap(request: MealGenerationInput, replacements) -> bool:
     forbidden = never_alone_ids(request.rules)
     if not forbidden:
@@ -466,9 +516,10 @@ def _apply_carried_swaps_with_rules(
     kept_per_meal: list[list[tuple[str, dict]]] = []
 
     relaxed = bool(base_variant.get("animal_protein_relaxed"))
+    animal_modes = _animal_modes(request, base_meals, relaxed=relaxed)
     for base_meal in base_meals:
         slot = base_meal["slot"]
-        slot_animal_mode = _request_animal_mode(request, slot, relaxed=relaxed)
+        slot_animal_mode = animal_modes[slot]
         slot_roles = by_slot.get(slot) or {}
         meal_roles = {f.get("role") for f in base_meal.get("foods") or () if f.get("role")}
         ordered = [
@@ -521,6 +572,8 @@ def _apply_carried_swaps_with_rules(
     base_protein = float((base_variant.get("totals") or {}).get("protein_g") or 0.0)
 
     def _breaks_day(variant):
+        if _lost_the_animal_meal(request, variant["meals"], relaxed=relaxed):
+            return True
         if check_doctor and nutrition_service.meals_exceed_doctor_protein(ledger, variant):
             return True
         if ceiling is not None:
@@ -544,7 +597,7 @@ def _apply_carried_swaps_with_rules(
                     base_meals[meal_idx], remaining, food_details=request.staples,
                     meal_amount_limits=bool(request.meal_amount_limits),
                 )
-                slot_animal_mode = _request_animal_mode(request, base_meals[meal_idx]["slot"], relaxed=relaxed)
+                slot_animal_mode = animal_modes[base_meals[meal_idx]["slot"]]
                 if trial_meal is None or not _meal_passes_combination(
                     rules, base_meals[meal_idx]["slot"], trial_meal["foods"],
                     strict=strict, personal_ids=personal_ids,
@@ -575,11 +628,14 @@ def _variant_follows_day_rules(
     rules = request.rules
     forbidden = never_alone_ids(rules)
     relaxed = bool(variant.get("animal_protein_relaxed") or base_variant.get("animal_protein_relaxed"))
+    if _lost_the_animal_meal(request, variant["meals"], relaxed=relaxed):
+        return False
+    animal_modes = _animal_modes(request, variant["meals"], relaxed=relaxed)
     for meal in variant["meals"]:
         foods = meal.get("foods") or []
         if forbidden and any(str(f["id"]) in forbidden for f in foods):
             return False
-        slot_animal_mode = _request_animal_mode(request, meal["slot"], relaxed=relaxed)
+        slot_animal_mode = animal_modes[meal["slot"]]
         if not _meal_passes_combination(
             rules, meal["slot"], foods, strict=strict, personal_ids=personal_ids,
             animal_mode=slot_animal_mode,
@@ -834,7 +890,16 @@ def cached_variants_for_plan(ledger, plan, entry_date, day_type):
     targets = _variant_targets(json.loads(plan["targets_json"]))
     setup = ledger.get_meal_setup()
     food_identity, staples = _food_cache_identity(ledger)
-    cache = _VariantCache(ledger, plan["id"], str(entry_date), setup, food_identity, staples)
+    budget_fields = {}
+    if plan["author"] == "Player":
+        from service.low_budget import builder_fields
+
+        budget_fields = builder_fields(
+            ledger, lambda: _variant_requests(ledger, targets, {}, low_budget=False)[0],
+        )
+    cache = _VariantCache(
+        ledger, plan["id"], str(entry_date), setup, food_identity, staples, budget_fields=budget_fields,
+    )
     variant = _enforce_doctor_protein_meal_limit(ledger, plan, cache.get_or_generate(day_type, targets[day_type]))
     variants = {day_type: variant}
     return {"enabled": True, "variants": variants, "swaps": {}, "targets_changed": False}
@@ -916,7 +981,7 @@ def meals_for_version(ledger, plan):
                                       lambda day_type, _frozen, _date: resolve_variant(ledger, active, previous, day_type))
     if not meal_switch_enabled(ledger, active, previous):
         return None
-    payload = generate_variants(ledger, plan.targets, previous or {})
+    payload = generate_variants(ledger, plan.targets, previous or {}, low_budget=plan.author != "Coach")
     if plan.author == "Coach":
         # A Coach taking over Player meals keeps them in history from the first day.
         return _solve_pinned_variants(ledger, payload, entry_date, _solve_new_request(ledger, payload))

@@ -8,8 +8,11 @@ from typing import Any
 
 from core.food_swap import swap_meal
 from core.meal_combinations import (
+    RELAXED_ANIMAL_MODE,
     animal_protein_slot_mode,
     before_training_exclusions_apply,
+    day_has_animal_meal,
+    one_meal_slot_modes,
     suggestion_fits_meal,
     swap_breaks_animal_rule as _swap_breaks_animal_rule,
 )
@@ -152,6 +155,76 @@ def animal_protein_mode_for(
     )
 
 
+def variant_animal_modes(
+    ledger: Any,
+    variant: Mapping[str, Any],
+    *,
+    setup: Mapping[str, Any] | None = None,
+    restrictions: Mapping[str, Any] | None = None,
+    staples: list[dict[str, Any]] | None = None,
+    rules: dict[str, Any] | None = None,
+    hold_first: bool = False,
+) -> dict[str, str]:
+    """The animal-protein mode of every meal in one saved day, under the rule it was built with.
+
+    A day built with the one-meal rule (#1192) binds only its last meal with
+    animal protein; ``hold_first`` binds the first one even when there are more.
+    """
+    meals = list(variant.get("meals") or ())
+    if variant.get("animal_protein_relaxed"):
+        return {meal["slot"]: "off" for meal in meals}
+    modes = {
+        meal["slot"]: animal_protein_mode_for(
+            ledger, meal["slot"], setup=setup, restrictions=restrictions, staples=staples, rules=rules,
+        )
+        for meal in meals
+    }
+    if variant.get("one_animal_meal") and rules is not None:
+        return one_meal_slot_modes(rules, meals, modes, hold_first=hold_first)
+    return modes
+
+
+def lost_the_animal_meal(
+    ledger: Any,
+    variant: Mapping[str, Any],
+    *,
+    setup: Mapping[str, Any] | None = None,
+    staples: list[dict[str, Any]] | None = None,
+    rules: dict[str, Any] | None = None,
+) -> bool:
+    """True when a day built with the one-meal rule has no animal protein meal left (#1192)."""
+    if rules is None or not variant.get("one_animal_meal") or variant.get("animal_protein_relaxed"):
+        return False
+    meals = list(variant.get("meals") or ())
+    modes = {
+        meal["slot"]: animal_protein_mode_for(
+            ledger, meal["slot"], setup=setup, staples=staples, rules=rules,
+        )
+        for meal in meals
+    }
+    return not day_has_animal_meal(rules, meals, modes)
+
+
+def animal_mode_in_variant(
+    ledger: Any,
+    variant: Mapping[str, Any],
+    slot: str,
+    full_mode: str,
+    *,
+    setup: Mapping[str, Any] | None = None,
+    staples: list[dict[str, Any]] | None = None,
+    rules: dict[str, Any] | None = None,
+) -> str:
+    """``full_mode`` for ``slot``, or what the day's own rule makes of it (#1192)."""
+    if variant.get("animal_protein_relaxed"):
+        return "off"
+    if not variant.get("one_animal_meal") or full_mode in ("off", "plant_fallback"):
+        return full_mode
+    return variant_animal_modes(
+        ledger, variant, setup=setup, staples=staples, rules=rules,
+    ).get(slot, full_mode)
+
+
 def swap_breaks_animal_rule(
     rules: dict[str, Any] | None,
     meal: Mapping[str, Any],
@@ -195,6 +268,24 @@ def animal_rule_swap_error(slot: str, animal_mode: str, language: str = "en") ->
     )
 
 
+def _one_meal_swap_error(animal_mode: str, language: str) -> str:
+    """Refusal under the one-meal rule (#1192): the day's last animal protein, or meat at breakfast."""
+    is_ar = str(language or "").strip().lower().startswith("ar")
+    if animal_mode == RELAXED_ANIMAL_MODE:
+        return (
+            "الفطار مينفعش يكون فيه لحمة أو فراخ أو سمك. اختار أكلة تانية."
+            if is_ar
+            else "Breakfast cannot include meat, chicken, or fish. Choose another food."
+        )
+    return (
+        "لازم وجبة واحدة على الأقل في اليوم يكون فيها بروتين حيواني، ودي الوجبة الوحيدة. "
+        "اختار بروتين حيواني تاني يناسبها."
+        if is_ar
+        else "At least one meal a day needs animal protein, and this is the only one. "
+        "Choose another animal protein that fits it."
+    )
+
+
 def animal_rule_swap_message_code(slot: str, animal_mode: str) -> str:
     """Stable structured message code for an animal-protein swap refusal (#1191)."""
     if slot == "breakfast":
@@ -207,13 +298,23 @@ def animal_rule_swap_message_code(slot: str, animal_mode: str) -> str:
 class AnimalRuleSwapError(ValueError):
     """Refused swap that would remove required animal protein or breakfast eggs (#1191)."""
 
-    def __init__(self, slot: str, animal_mode: str) -> None:
+    def __init__(self, slot: str, animal_mode: str, *, one_meal: bool = False) -> None:
         self.slot = slot
         self.animal_mode = animal_mode
-        self.message_code = animal_rule_swap_message_code(slot, animal_mode)
-        super().__init__(animal_rule_swap_error(slot, animal_mode, "en"))
+        self.one_meal = one_meal
+        if one_meal:
+            self.message_code = (
+                "food_swap.breakfast_no_meat.v1"
+                if animal_mode == RELAXED_ANIMAL_MODE
+                else "food_swap.last_animal_meal.v1"
+            )
+        else:
+            self.message_code = animal_rule_swap_message_code(slot, animal_mode)
+        super().__init__(self.message("en"))
 
     def message(self, language: str = "en") -> str:
+        if self.one_meal:
+            return _one_meal_swap_error(self.animal_mode, language)
         return animal_rule_swap_error(self.slot, self.animal_mode, language)
 
 

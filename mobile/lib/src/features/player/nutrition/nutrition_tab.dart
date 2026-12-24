@@ -7,8 +7,10 @@ import 'package:go_router/go_router.dart';
 import '../../../core/api_client.dart';
 import '../../../core/refetch_on_reconnect.dart';
 import '../../../core/display_language/controller.dart';
+import '../../../core/display_language/food_budget_copy.dart';
 import '../../../core/display_language/nutrition_copy.dart';
 import '../../../core/display_language/shopping_list_copy.dart';
+import '../../../core/food_budget_models.dart';
 import '../../../core/models.dart';
 import '../../../core/shopping_list_models.dart';
 import '../../../core/food_log_models.dart';
@@ -25,6 +27,8 @@ import '../tour/tour_targets.dart';
 import 'nutrition_pace_dial.dart';
 import 'food_log_day_view.dart';
 import 'nutrition_targets_view.dart';
+import 'food_budget_card.dart';
+import 'food_budget_screen.dart';
 import 'food_price_sheet.dart';
 import 'shopping_list_screen.dart';
 import 'weekly_cost_card.dart';
@@ -73,6 +77,10 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
   /// The 7-day shopping list preview, best-effort: the tab renders without it (#1157).
   ShoppingListData? _shoppingList;
 
+  /// The weekly food budget, best-effort: the tab renders without it (#1192).
+  FoodBudget? _budget;
+  bool _budgetBusy = false;
+
   @override
   void initState() {
     super.initState();
@@ -98,6 +106,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
       if (mounted) {
         unawaited(_loadCost());
         unawaited(_loadShoppingList());
+        unawaited(_loadBudget());
       }
     } on ApiException catch (error) {
       if (mounted)
@@ -133,6 +142,57 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
     }
   }
 
+  Future<void> _loadBudget() async {
+    if (!mounted) return;
+    try {
+      final FoodBudget budget = await ref.read(apiClientProvider).foodBudget();
+      if (mounted && !_budgetBusy) setState(() => _budget = budget);
+    } on ApiException {
+      // Supplementary card: a failed load hides it and never breaks the tab.
+      if (mounted && !_budgetBusy) setState(() => _budget = null);
+    }
+  }
+
+  /// The server has already rebuilt the meals: show them everywhere.
+  void _budgetSaved(FoodBudget budget) {
+    setState(() {
+      _budget = budget;
+      _budgetBusy = false;
+    });
+    ref.read(playerNutritionRevisionProvider.notifier).state++;
+  }
+
+  Future<void> _setLowBudget(bool enabled) async {
+    setState(() => _budgetBusy = true);
+    try {
+      final FoodBudget budget =
+          await ref.read(apiClientProvider).setLowBudget(enabled);
+      if (mounted) _budgetSaved(budget);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _budgetBusy = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(
+              displayCopyOf(context).failureMessage(apiFailureMessage(error)))));
+    }
+  }
+
+  Future<void> _editBudget() async {
+    final FoodBudget? saved = await Navigator.of(context).push<FoodBudget>(
+        MaterialPageRoute<FoodBudget>(
+            builder: (_) => FoodBudgetScreen(initial: _budget)));
+    if (saved != null && mounted) _budgetSaved(saved);
+  }
+
+  Widget _budgetCard() => TourTarget(
+      id: 'nutrition_food_budget',
+      child: FoodBudgetCard(
+          budget: _budget!,
+          copy: FoodBudgetCopy(ref.watch(displayLanguageProvider)),
+          busy: _budgetBusy,
+          onLowBudgetChanged: _setLowBudget,
+          onEditBudget: _editBudget));
+
   Future<void> _openShoppingList() async {
     Future<void> pendingTicks = Future<void>.value();
     await Navigator.of(context).push<void>(
@@ -144,7 +204,8 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
     );
     await pendingTicks.catchError((Object _) {});
     if (!mounted) return;
-    await Future.wait<void>(<Future<void>>[_loadShoppingList(), _loadCost()]);
+    await Future.wait<void>(
+        <Future<void>>[_loadShoppingList(), _loadCost(), _loadBudget()]);
   }
 
   Future<void> _setFoodPrice(WeeklyCostLine line) async {
@@ -154,7 +215,8 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
       fallbackName: line.name,
     );
     if (changed && mounted) {
-      await Future.wait<void>(<Future<void>>[_loadCost(), _loadShoppingList()]);
+      await Future.wait<void>(
+          <Future<void>>[_loadCost(), _loadShoppingList(), _loadBudget()]);
     }
   }
 
@@ -185,6 +247,12 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
           _saving = false;
         });
       if (mounted && plan.state == 'ready' && !widget.targetsOnly) {
+        // The last, optional setup step; it closes itself when it has
+        // nothing to ask (#1192).
+        await Navigator.of(context).push<FoodBudget>(
+            MaterialPageRoute<FoodBudget>(
+                builder: (_) => const FoodBudgetScreen()));
+        if (!mounted) return;
         await _showTargets(NutritionCopy(ref.read(displayLanguageProvider)));
       }
     } on ApiException catch (error) {
@@ -532,6 +600,8 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
       // in the meal table owns `food_profile` (#999).
       id: 'supplements',
       child: TourTarget(
+          id: 'nutrition_food_budget',
+          child: TourTarget(
           id: 'nutrition_shopping_list',
           child: TourTarget(
               id: 'nutrition_today_swap',
@@ -550,7 +620,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
                                   onPressed: _saving ? null : _save,
                                   child: Text(_saving
                                       ? copy.saving
-                                      : copy.showTargets))))))))));
+                                      : copy.showTargets)))))))))));
 
   void _openBlockedChat({String? prefill}) {
     if (prefill != null && prefill.isNotEmpty) {
@@ -680,6 +750,10 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
                           copy: ShoppingListCopy(ref.watch(displayLanguageProvider)),
                           onTap: _openShoppingList)),
                 ],
+                if (_budget != null && _budget!.isReady) ...<Widget>[
+                  const SizedBox(height: MayosSpacing.md),
+                  _budgetCard(),
+                ],
               ],
             ),
         onShowTargets: () => _showTargets(copy));
@@ -759,6 +833,10 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
                       data: _shoppingList!,
                       copy: ShoppingListCopy(ref.watch(displayLanguageProvider)),
                       onTap: _openShoppingList))),
+        if (_budget != null && _budget!.isReady)
+          Padding(
+              padding: const EdgeInsets.only(top: MayosSpacing.sm),
+              child: _budgetCard()),
       ]));
 
   Future<void> _adjustGoal({String? initialGoal}) async {

@@ -224,7 +224,9 @@ def _fits_all_variants(
         day_meal = next((m for m in variant.get("meals", []) if m["slot"] == slot), None)
         if day_meal is None or not any(f.get("role") == role for f in day_meal.get("foods", [])):
             continue
-        effective_mode = "off" if variant.get("animal_protein_relaxed") else animal_mode
+        effective_mode = meal_rules.animal_mode_in_variant(
+            ledger, variant, slot, animal_mode, setup=setup, staples=staples, rules=rules,
+        )
         bt_kind = (
             meal_rules.before_training_kind_for(
                 setup, day_type, slot,
@@ -356,7 +358,12 @@ def candidates(db, ledger, target, query, *, scope="always", today=None):
                     if day_meal is None:
                         continue
                     if meal_rules.swap_breaks_animal_rule(
-                        rules, day_meal, target.role, food, animal_mode, allow_ungrouped=True,
+                        rules, day_meal, target.role, food,
+                        meal_rules.animal_mode_in_variant(
+                            ledger, variant, target.slot, animal_mode,
+                            setup=setup, staples=all_staples, rules=rules,
+                        ),
+                        allow_ungrouped=True,
                     ):
                         option["allowed"] = False
                         option["grams"] = None
@@ -441,11 +448,17 @@ def make_swap(ledger, command):
                     if variant.get("status") != "ready" or variant.get("animal_protein_relaxed"):
                         continue
                     day_meal = _target_meal(variant, command.target)
+                    day_mode = meal_rules.animal_mode_in_variant(
+                        ledger, variant, command.target.slot, animal_mode,
+                        setup=setup, staples=all_staples, rules=rules,
+                    )
                     if meal_rules.swap_breaks_animal_rule(
-                        rules, day_meal, command.target.role, replacement, animal_mode,
+                        rules, day_meal, command.target.role, replacement, day_mode,
                         allow_ungrouped=True,
                     ):
-                        raise meal_rules.AnimalRuleSwapError(command.target.slot, animal_mode)
+                        raise meal_rules.AnimalRuleSwapError(
+                            command.target.slot, day_mode, one_meal=bool(variant.get("one_animal_meal")),
+                        )
         _replace_variants(payload, command, replacement, food_details=all_staples)
         if _variants_exceed_doctor_protein(ledger, payload["variants"]):
             raise FoodSwapError(DOCTOR_PROTEIN_LIMIT_MESSAGE, "food_swap.doctor_protein_limit.v1")
@@ -495,11 +508,22 @@ def make_today_swap(ledger, command, today):
             animal_mode = meal_rules.animal_protein_mode_for(
                 ledger, command.target.slot, setup=setup, staples=all_staples, rules=rules,
             )
+            one_meal = bool(variant.get("one_animal_meal"))
+            if one_meal:
+                # Another swap made for today may already have used the day's freedom (#1192).
+                today_meals = apply_today_swaps(
+                    ledger, variant, today, command.target.day_type,
+                    check_restrictions=True, exclude_part=(command.target.slot, command.target.role),
+                )
+                animal_mode = meal_rules.animal_mode_in_variant(
+                    ledger, today_meals, command.target.slot, animal_mode,
+                    setup=setup, staples=all_staples, rules=rules,
+                )
             if meal_rules.swap_breaks_animal_rule(
                 rules, meal, command.target.role, replacement, animal_mode,
                 allow_ungrouped=True,
             ):
-                raise meal_rules.AnimalRuleSwapError(command.target.slot, animal_mode)
+                raise meal_rules.AnimalRuleSwapError(command.target.slot, animal_mode, one_meal=one_meal)
         swap_meal(meal, command.target.role, replacement, food_details=all_staples)
         part = (command.target.slot, command.target.role)
         if today_swaps_exceed_doctor_protein(
@@ -1155,14 +1179,19 @@ def _apply_swaps_to_payload(ledger, active, payload, variants, restrictions, swa
             meal = _target_meal(variant, SwapTarget(active["id"], day_type, slot, role))
             current = next(food for food in meal["foods"] if food["role"] == role)
             if str(current["id"]) != food_id:
+                day_mode = meal_rules.animal_mode_in_variant(
+                    ledger, variant, slot, animal_mode, setup=setup, staples=all_staples, rules=rules,
+                )
                 if (
                     rules is not None
                     and not variant.get("animal_protein_relaxed")
                     and meal_rules.swap_breaks_animal_rule(
-                        rules, meal, role, replacement, animal_mode, allow_ungrouped=True,
+                        rules, meal, role, replacement, day_mode, allow_ungrouped=True,
                     )
                 ):
-                    raise meal_rules.AnimalRuleSwapError(slot, animal_mode)
+                    raise meal_rules.AnimalRuleSwapError(
+                        slot, day_mode, one_meal=bool(variant.get("one_animal_meal")),
+                    )
                 changing_day_types.append(day_type)
 
         if not changing_day_types:

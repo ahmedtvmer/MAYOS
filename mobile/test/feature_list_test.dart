@@ -249,6 +249,21 @@ void main() {
     );
   });
 
+  test('home_notifications_card is bilingual in release 20 on Home', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'home_notifications_card',
+    );
+    expect(entry.release, 20);
+    expect(currentFeatureRelease, greaterThanOrEqualTo(20));
+    expect(entry.audience, 'lifter');
+    expect(entry.target, 'home');
+    expect(entry.location, const TourShellTabLocation(tabIndex: 0));
+    expect(entry.titleEn, isNotEmpty);
+    expect(entry.sentenceEn, isNotEmpty);
+    expect(entry.titleAr, isNotEmpty);
+    expect(entry.sentenceAr, isNotEmpty);
+  });
+
   test('kidney_liver_safety is bilingual in release 20 on Nutrition', () {
     final FeatureEntry entry = featureList.singleWhere(
       (FeatureEntry entry) => entry.id == 'kidney_liver_safety',
@@ -267,6 +282,26 @@ void main() {
     expect(
       entry.sentenceAr,
       'قول لمايوس في إعداد التغذية أو في الشات، وهيستنى رقم البروتين اليومي من دكتورك قبل ما يحدد أهداف أو وجبات، وبعدها مش هيعدّيه.',
+    );
+  });
+
+  test('nutrition_players_prices is bilingual in release 20 on Nutrition', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'nutrition_players_prices',
+    );
+    expect(entry.release, 20);
+    expect(entry.audience, 'lifter');
+    expect(entry.target, 'nutrition_today_swap');
+    expect(entry.location, const TourShellTabLocation(tabIndex: 2));
+    expect(entry.titleEn, 'Prices players really pay');
+    expect(
+      entry.sentenceEn,
+      'When you set no price, MAYOS uses what at least five players paid in the last 60 days. Nobody sees your price or your name.',
+    );
+    expect(entry.titleAr, 'أسعار اللاعيبة الحقيقية');
+    expect(
+      entry.sentenceAr,
+      'لو ما حطيتش سعر، مايوس بيستخدم اللي دفعه خمس لاعيبة على الأقل في آخر 60 يوم. ومحدش بيشوف سعرك ولا اسمك.',
     );
   });
 
