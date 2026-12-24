@@ -1440,6 +1440,9 @@ void main() {
         tester,
         () => find.byKey(HomeQuestionCard.cardKey).evaluate().isNotEmpty,
       );
+      // Alice's Home may still be leaving the screen; only Bob's may stay.
+      await tester.pumpAndSettle();
+      expect(find.byKey(HomeQuestionCard.cardKey), findsOneWidget);
       expect(find.text('Let MAYOS remind you'), findsOneWidget);
     });
 
