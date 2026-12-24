@@ -25,6 +25,7 @@ import '../../router.dart';
 import 'account_security_section.dart';
 import 'credits_dialog.dart';
 import 'logout_confirmation.dart';
+import '../player/dashboard/home_question_store.dart';
 import '../player/dashboard/training_paused_card.dart';
 import 'push_settings_card.dart';
 import '../player/tour/tour_targets.dart';
@@ -55,11 +56,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   bool? _productEmailsOptedIn;
 
   Future<void> _setProductEmails(bool value) async {
+    final String? accountId =
+        ref.read(authControllerProvider).session?.account.accountId;
     setState(() => _savingProductEmails = true);
     try {
       final bool confirmed = await ref
           .read(authControllerProvider.notifier)
           .setProductEmailConsent(value);
+      if (!confirmed && accountId != null) {
+        await ref
+            .read(homeQuestionStoreProvider)
+            .markProductEmailDone(accountId);
+      }
       if (mounted) setState(() => _productEmailsOptedIn = confirmed);
     } on ApiException {
       if (mounted) {

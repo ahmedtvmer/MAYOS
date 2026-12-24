@@ -228,6 +228,21 @@ void main() {
     expect(entry.audience, 'lifter');
   });
 
+  test('home_notifications_card is bilingual in release 20 on Home', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'home_notifications_card',
+    );
+    expect(entry.release, 20);
+    expect(currentFeatureRelease, greaterThanOrEqualTo(20));
+    expect(entry.audience, 'lifter');
+    expect(entry.target, 'home');
+    expect(entry.location, const TourShellTabLocation(tabIndex: 0));
+    expect(entry.titleEn, isNotEmpty);
+    expect(entry.sentenceEn, isNotEmpty);
+    expect(entry.titleAr, isNotEmpty);
+    expect(entry.sentenceAr, isNotEmpty);
+  });
+
   test('home_move_workout is bilingual in release 20 on Home', () {
     final FeatureEntry entry = featureList.singleWhere(
       (FeatureEntry entry) => entry.id == 'home_move_workout',

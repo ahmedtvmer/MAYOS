@@ -6,19 +6,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/display_language/controller.dart';
 import '../../core/push_device.dart';
-import '../../core/secure_store.dart';
 import '../../providers.dart';
+import '../player/dashboard/home_question_store.dart';
 import 'daily_reminder_settings.dart';
 import 'kind_push_settings.dart';
 import '../../core/display_language/settings_copy.dart';
 
-/// The compact variant is offered only after a completed workout on Home.
+/// Full notification settings card for Settings (web push or Android local
+/// reminders).
 class PushSettingsCard extends ConsumerStatefulWidget {
-  const PushSettingsCard({super.key, this.compact = false, this.hasTrained = false});
-  final bool compact;
-
-  /// Android: the compact reminder prompt waits for the first finished workout.
-  final bool hasTrained;
+  const PushSettingsCard({super.key});
 
   @override
   ConsumerState<PushSettingsCard> createState() => _PushSettingsCardState();
@@ -28,14 +25,12 @@ class _PushSettingsCardState extends ConsumerState<PushSettingsCard> {
   Map<String, dynamic>? _status;
   Map<String, dynamic> _device = <String, dynamic>{};
   bool _busy = false;
-  bool _dismissed = false;
   bool _failed = false;
   String? _accountId;
 
   bool get _ar => ref.read(displayLanguageProvider).startsWith('ar');
   SettingsCopy get _ui => SettingsCopy(ref.read(displayLanguageProvider));
   String _copy(String en, String ar) => _ar ? ar : en;
-  String get _dismissKey => 'mayos.push.dismissed.$_accountId';
   Map<String, dynamic> get _prefs =>
       Map<String, dynamic>.from(_status!['preferences'] as Map);
 
@@ -55,8 +50,6 @@ class _PushSettingsCardState extends ConsumerState<PushSettingsCard> {
   Future<void> _load({bool refresh = false}) async {
     try {
       _device = pushDeviceState();
-      _dismissed =
-          ref.read(browserKeyValueStoreProvider).getItem(_dismissKey) == '1';
       final String deviceId = _device['device_id'] as String;
       final cached = ref.read(pushStatusCacheProvider);
       final Map<String, dynamic> status =
@@ -110,6 +103,11 @@ class _PushSettingsCardState extends ConsumerState<PushSettingsCard> {
           .read(apiClientProvider)
           .deletePushSubscription(_device['device_id'] as String);
       await disablePushDevice();
+      if (_accountId != null) {
+        unawaited(ref
+            .read(homeQuestionStoreProvider)
+            .markNotificationsDone(_accountId!));
+      }
       await _load(refresh: true);
     } on Object {
       if (_ownsAccount) setState(() => _failed = true);
@@ -156,11 +154,6 @@ class _PushSettingsCardState extends ConsumerState<PushSettingsCard> {
     }
   }
 
-  void _dismiss() {
-    ref.read(browserKeyValueStoreProvider).setItem(_dismissKey, '1');
-    setState(() => _dismissed = true);
-  }
-
   /// Gentle, Buddy or Strict (#983); its own endpoint, so other settings
   /// never answer the Strict trial.
   Future<void> _voice(String voice) async {
@@ -182,31 +175,18 @@ class _PushSettingsCardState extends ConsumerState<PushSettingsCard> {
   Widget build(BuildContext context) {
     ref.watch(displayLanguageProvider);
     if (!kIsWeb) {
-      if (!widget.compact && ref.watch(localReminderSchedulerProvider).isSupported) {
+      if (ref.watch(localReminderSchedulerProvider).isSupported) {
         return const AndroidReminderSettingsCard();
       }
-      if (widget.compact) {
-        return widget.hasTrained && ref.watch(localReminderSchedulerProvider).isSupported
-            ? const AndroidReminderPrompt()
-            : const SizedBox.shrink();
-      }
       return Text(
-              _copy(
-                'Push notifications are available in the installed web app.',
-                'تتوفر الإشعارات في تطبيق الويب المثبّت.',
-              ),
-            );
+        _copy(
+          'Push notifications are available in the installed web app.',
+          'تتوفر الإشعارات في تطبيق الويب المثبّت.',
+        ),
+      );
     }
     final status = _status;
     final subscribed = status?['subscribed'] == true;
-    if (widget.compact &&
-        (_dismissed ||
-            status == null ||
-            status['enabled'] != true ||
-            subscribed ||
-            _device['permission'] == 'denied')) {
-      return const SizedBox.shrink();
-    }
     final canEnable =
         status?['enabled'] == true &&
         _device['supported'] == true &&
@@ -222,13 +202,6 @@ class _PushSettingsCardState extends ConsumerState<PushSettingsCard> {
               _copy('Training notifications', 'إشعارات التدريب'),
               style: Theme.of(context).textTheme.titleMedium,
             ),
-            if (widget.compact)
-              Text(
-                _copy(
-                  'Keep a little encouragement close, with reminders and updates from your coach.',
-                  'احصل على بعض التشجيع مع تذكيرات التدريب وتحديثات مدربك.',
-                ),
-              ),
             if (_failed) ...<Widget>[
               Text(
                 _copy(
@@ -270,7 +243,7 @@ class _PushSettingsCardState extends ConsumerState<PushSettingsCard> {
                   'الإشعارات غير متاحة مؤقتًا.',
                 ),
               ),
-            if (!widget.compact) settingsGroup(context, _ui.groupThisDevice),
+            settingsGroup(context, _ui.groupThisDevice),
             if (subscribed)
               TextButton(
                 onPressed: _busy ? null : _disable,
@@ -283,12 +256,7 @@ class _PushSettingsCardState extends ConsumerState<PushSettingsCard> {
                 onPressed: _busy ? null : _enable,
                 child: Text(_copy('Turn on', 'تشغيل')),
               ),
-            if (widget.compact)
-              TextButton(
-                onPressed: _dismiss,
-                child: Text(_copy('Not now', 'ليس الآن')),
-              ),
-            if (!widget.compact && status != null) ...<Widget>[
+            if (status != null) ...<Widget>[
               settingsGroup(context, _ui.groupReminderVoice),
               KindPushSettings(
                 prefs: _prefs,
@@ -450,6 +418,11 @@ class _AndroidReminderSettingsCardState
           ref.read(authControllerProvider).session?.account.accountId;
       final reminderSync = ref.read(localReminderSyncProvider);
       await ref.read(apiClientProvider).savePushPreferences(prefs);
+      if (key == 'workout_reminders' && value == false && accountId != null) {
+        unawaited(ref
+            .read(homeQuestionStoreProvider)
+            .markNotificationsDone(accountId));
+      }
       await _load(refresh: true);
       if (auth.sameAccountAs(accountId)) {
         await reminderSync.sync();
@@ -690,143 +663,6 @@ class _AndroidReminderSettingsCardState
   }
 }
 
-
-/// Android: a one-time Home prompt to turn on workout reminders, shown after
-/// the first finished workout while reminders are off (owner request,
-/// 2026-11-29). "Not now" hides it for good on this phone for this account.
-class AndroidReminderPrompt extends ConsumerStatefulWidget {
-  const AndroidReminderPrompt({super.key, this.store});
-
-  /// Where the dismissal is kept; the phone's secure storage by default.
-  final SecureStore? store;
-
-  static const Key cardKey = ValueKey<String>('android_reminder_prompt');
-
-  @override
-  ConsumerState<AndroidReminderPrompt> createState() => _AndroidReminderPromptState();
-}
-
-class _AndroidReminderPromptState extends ConsumerState<AndroidReminderPrompt> {
-  late final SecureStore _store = widget.store ?? SecureStore();
-  Map<String, dynamic>? _prefs;
-  bool _hidden = true;
-  bool _busy = false;
-  bool _blocked = false;
-
-  bool get _ar => ref.read(displayLanguageProvider).startsWith('ar');
-  String _copy(String en, String ar) => _ar ? ar : en;
-  String? get _accountId => ref.read(authControllerProvider).session?.account.accountId;
-  String get _dismissKey => 'mayos.reminder_prompt.dismissed.$_accountId';
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    if (_accountId == null) return;
-    try {
-      final bool dismissed = await _store.readString(_dismissKey) == '1';
-      if (dismissed || !mounted) return;
-      final Map<String, dynamic> status =
-          await ref.read(apiClientProvider).pushStatus('android-local');
-      final Map<String, dynamic> prefs = Map<String, dynamic>.from(status['preferences'] as Map);
-      if (!mounted) return;
-      setState(() {
-        _prefs = prefs;
-        _hidden = prefs['workout_reminders'] == true;
-      });
-    } on Object {
-      // No prompt when the settings cannot be read.
-    }
-  }
-
-  Future<void> _turnOn() async {
-    setState(() => _busy = true);
-    try {
-      final bool granted =
-          await ref.read(localReminderSchedulerProvider).requestPermission();
-      if (!mounted) return;
-      if (!granted) {
-        setState(() => _blocked = true);
-        return;
-      }
-      // The same permission lets server pushes reach this phone (#749).
-      unawaited(ref.read(androidPushRegistrationProvider).sync());
-      final auth = ref.read(authControllerProvider.notifier);
-      final String? accountId =
-          ref.read(authControllerProvider).session?.account.accountId;
-      final reminderSync = ref.read(localReminderSyncProvider);
-      await ref
-          .read(apiClientProvider)
-          .savePushPreferences(<String, dynamic>{..._prefs!, 'workout_reminders': true});
-      if (auth.sameAccountAs(accountId)) {
-        await reminderSync.sync();
-      }
-      if (mounted) setState(() => _hidden = true);
-    } on Object {
-      // The Settings card offers the same switch.
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _notNow() async {
-    setState(() => _hidden = true);
-    try {
-      await _store.writeString(_dismissKey, '1');
-    } on Object {
-      // Hidden for this visit even if it could not be saved.
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    ref.watch(displayLanguageProvider);
-    if (_hidden || _prefs == null) return const SizedBox.shrink();
-    return Card(
-      key: AndroidReminderPrompt.cardKey,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(
-              _copy('Workout reminders', 'تذكيرات التدريب'),
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            Text(_copy(
-              'Recommended: a gentle nudge on your training days, at the time you choose.',
-              'موصى به: تذكير لطيف في أيام تدريبك، في الوقت الذي تختاره.',
-            )),
-            if (_blocked)
-              Text(_copy(
-                'Notifications are blocked. Allow notifications for MAYOS in your phone settings, then try again.',
-                'الإشعارات محظورة. اسمح بإشعارات MAYOS من إعدادات الهاتف، ثم حاول مرة أخرى.',
-              )),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              children: <Widget>[
-                FilledButton(
-                  key: const Key('android_reminder_prompt_on'),
-                  onPressed: _busy ? null : _turnOn,
-                  child: Text(_copy('Turn on reminders', 'شغّل التذكيرات')),
-                ),
-                TextButton(
-                  key: const Key('android_reminder_prompt_not_now'),
-                  onPressed: _busy ? null : _notNow,
-                  child: Text(_copy('Not now', 'ليس الآن')),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
 
 /// A group title inside the opened notification settings (#1023).
 Widget settingsGroup(BuildContext context, String title) => Padding(

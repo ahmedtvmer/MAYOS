@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'home_notifications_card',
+    titleEn: 'Turn on reminders from Home',
+    sentenceEn:
+        'After your first workout, Home offers to turn on workout reminders — or lets you say Not now — and asks once if you want MAYOS news by email.',
+    titleAr: 'شغّل التذكيرات من الرئيسية',
+    sentenceAr:
+        'بعد أول تمرين ليك، الرئيسية بتعرض عليك تشغّل تذكيرات التمرين أو تقول مش دلوقتي، وبتسألك مرة واحدة لو تحب أخبار مايوس توصلك بالإيميل.',
+    target: 'home',
+    location: TourShellTabLocation(tabIndex: 0),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'home_move_workout',
     titleEn: "Move today's workout to tomorrow",
     sentenceEn:

@@ -13,6 +13,7 @@ import '../../../core/ui/mayos_button.dart';
 import '../../../core/ui/mayos_card.dart';
 import '../../../providers.dart';
 import '../../../router.dart';
+import 'home_question_store.dart';
 
 /// "Training paused" on doctor's orders (#1038): on Home as a card and in
 /// Settings as the Training status row. "My doctor cleared me" ends the pause
@@ -46,7 +47,13 @@ class _TrainingPausedCardState extends ConsumerState<TrainingPausedCard> {
     try {
       final TrainingPauseStatus status =
           await ref.read(apiClientProvider).injuryFollowupStatus();
-      if (mounted) setState(() => _paused = status.trainingPaused);
+      if (mounted) {
+        setState(() => _paused = status.trainingPaused);
+        if (!widget.settingsRow) {
+          ref.read(trainingPausedVisibleProvider.notifier).state =
+              status.trainingPaused;
+        }
+      }
     } on Object {
       // Home and Settings stay usable without the card.
     }
@@ -65,6 +72,10 @@ class _TrainingPausedCardState extends ConsumerState<TrainingPausedCard> {
         _paused = status.trainingPaused;
         _resuming = false;
       });
+      if (!widget.settingsRow) {
+        ref.read(trainingPausedVisibleProvider.notifier).state =
+            status.trainingPaused;
+      }
       context.go(chatPath);
     } on Object {
       if (!mounted) return;
