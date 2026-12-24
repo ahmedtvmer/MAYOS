@@ -985,8 +985,8 @@ def _seed_swap_catalog(store, tmp_path):
         for name in ("s_foods.csv", "s_portions.csv", "s_curation.csv", "s_recipes.csv", "s_allergens.csv")
     ))
     sources = [
-        {"id": "protein", "name": "Areesh", "protein_g": 20.0, "fat_g": 6.0, "energy_kcal": 134.0},
-        {"id": "safe_alt", "name": "Safe protein", "protein_g": 20.0, "fat_g": 6.0, "energy_kcal": 134.0},
+        {"id": "protein", "name": "Areesh", "protein_g": 12.0, "fat_g": 4.0, "energy_kcal": 84.0},
+        {"id": "safe_alt", "name": "Safe protein", "protein_g": 12.0, "fat_g": 4.0, "energy_kcal": 84.0},
         {"id": "carb", "name": "Rice", "carbohydrate_g": 50.0, "protein_g": 0.0, "energy_kcal": 200.0},
         {"id": "high_prot_carb", "name": "High protein lentils", "carbohydrate_g": 50.0, "protein_g": 25.0, "energy_kcal": 300.0},
         {"id": "fat", "name": "Olive oil", "fat_g": 100.0, "energy_kcal": 900.0},
@@ -1087,6 +1087,8 @@ def test_deferred_swap_over_doctor_protein_falls_back_to_original_day(fresh_stor
     ledger, meals_state = _setup_doctor_limited_meals(fresh_store, tmp_path, doctor_protein_g=60)
     active = ledger.get_active_nutrition_plan()
     payload = _json.loads(active["meals_json"])
+    for day_type in ("training_day", "rest_day"):
+        assert resolve_variant(ledger, active, payload, day_type)["status"] == "ready"
     other_day = "training_day" if meals_state["day_type"] == "rest_day" else "rest_day"
     payload.get("variants", {}).pop(other_day, None)
     payload.setdefault("deferred_swaps", {})[other_day] = [{
@@ -1104,9 +1106,14 @@ def test_deferred_swap_over_doctor_protein_falls_back_to_original_day(fresh_stor
 
 
 def test_budget_preview_skips_day_whose_swaps_exceed_doctor_protein(fresh_store, tmp_path, monkeypatch):
+    import json as _json
     from database.ledger.nutrition_swap_foods import library_food
 
     ledger, _meals_state = _setup_doctor_limited_meals(fresh_store, tmp_path, doctor_protein_g=60)
+    active = ledger.get_active_nutrition_plan()
+    payload = _json.loads(active["meals_json"])
+    for day_type in ("training_day", "rest_day"):
+        assert resolve_variant(ledger, active, payload, day_type)["status"] == "ready"
     for food_id, price in (("protein", 100.0), ("safe_alt", 100.0), ("carb", 200.0), ("high_prot_carb", 20.0), ("fat", 50.0)):
         ledger.upsert_food_price_override(food_id, price, unit="kg")
 
