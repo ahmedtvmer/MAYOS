@@ -41,6 +41,26 @@ const Map<String, String> _specificEnglishErrors = <String, String>{
       'Food swaps require your own Nutrition plan and Nutrition authority.',
   'food_swap.meals_unavailable.v1':
       "Meals aren't available yet.",
+  'food_swap.last_animal_meal.v1':
+      'At least one meal a day needs animal protein, and this is the only one. Choose another animal protein that fits it.',
+  'food_swap.breakfast_no_meat.v1':
+      'Breakfast cannot include meat, chicken, or fish. Choose another food.',
+  'nutrition_budget.pro_required.v1':
+      'The food budget is part of Lifter Pro.',
+  'nutrition_budget.coach_plan.v1':
+      'Your Coach sets your meals.',
+  'nutrition_budget.no_plan.v1':
+      'Set up your Nutrition plan first.',
+  'nutrition_budget.plan_on_hold.v1':
+      'Your Nutrition plan is on hold.',
+  'nutrition_budget.meals_off.v1':
+      'Turn on planned meals first.',
+  'nutrition_budget.no_prices.v1':
+      'There are no food prices for this plan yet.',
+  'nutrition_budget.meals_unavailable.v1':
+      "MAYOS couldn't build these meals, so your plan stays as it was.",
+  'nutrition_budget.not_available.v1':
+      "The food budget isn't available right now.",
 };
 
 const Map<String, ({String english, String arabic})> _programImportMessages =
@@ -811,6 +831,26 @@ const Map<String, String> _specificArabicErrors = <String, String>{
       'التبديل متاح بس لما تكون إنت اللي بتتحكم في خطة التغذية بتاعتك.',
   'food_swap.meals_unavailable.v1':
       'الوجبات مش متاحة دلوقتي.',
+  'food_swap.last_animal_meal.v1':
+      'لازم وجبة واحدة على الأقل في اليوم يكون فيها بروتين حيواني، ودي الوجبة الوحيدة. اختار بروتين حيواني تاني يناسبها.',
+  'food_swap.breakfast_no_meat.v1':
+      'الفطار مينفعش يكون فيه لحمة أو فراخ أو سمك. اختار أكلة تانية.',
+  'nutrition_budget.pro_required.v1':
+      'ميزانية الأكل جزء من Lifter Pro.',
+  'nutrition_budget.coach_plan.v1':
+      'الكوتش بتاعك هو اللي بيحدد وجباتك.',
+  'nutrition_budget.no_plan.v1':
+      'جهّز خطة التغذية بتاعتك الأول.',
+  'nutrition_budget.plan_on_hold.v1':
+      'خطة التغذية بتاعتك واقفة دلوقتي.',
+  'nutrition_budget.meals_off.v1':
+      'شغّل الوجبات المخططة الأول.',
+  'nutrition_budget.no_prices.v1':
+      'لسه مفيش أسعار للأكل اللي في الخطة دي.',
+  'nutrition_budget.meals_unavailable.v1':
+      'مقدرناش نجهّز الوجبات دي، فخطتك زي ما هي.',
+  'nutrition_budget.not_available.v1':
+      'ميزانية الأكل مش متاحة دلوقتي.',
 };
 
 const String _limitPlaceholder = 'الحد المحدد';

@@ -10,6 +10,7 @@ from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
+from agent import low_budget_chat
 from agent.chat_markers import is_session_pointer_text
 from agent.player_tone import detect
 from agent.prompts import DEFAULT_ASSISTANT_STYLE, render_assistant_style
@@ -424,6 +425,14 @@ def recent_history_messages(
         if message_role(message) in {"user", "assistant"}
         and not _is_session_pointer(message)
     ]
+    # The model never sees a turn about the Low budget option (#1192).
+    hidden = low_budget_chat.hidden_indexes(
+        [(message_role(message), get_message_text(message)) for message in eligible_messages]
+    )
+    if hidden:
+        eligible_messages = [
+            message for index, message in enumerate(eligible_messages) if index not in hidden
+        ]
     return eligible_messages[-active_window_size:]
 
 

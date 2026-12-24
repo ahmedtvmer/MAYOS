@@ -5,7 +5,7 @@ from math import isfinite
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, computed_field, field_validator, model_validator
 from core.weak_points import validate_weak_points
 from core.movement_restrictions import validate_movement_restrictions
 from service import plans as plans_service
@@ -1335,6 +1335,18 @@ class FoodPriceIn(BaseModel):
     price_egp: float = Field(gt=0, le=100_000)
     unit: Literal["kg", "unit"] | None = None
     basis: Literal["plan", "bought"] = "plan"
+
+
+class WeeklyBudgetIn(BaseModel):
+    """The Player's weekly food budget in EGP; null removes it (#1192)."""
+    model_config = ConfigDict(extra="forbid")
+    weekly_budget_egp: float | None = Field(ge=50, le=20_000, allow_inf_nan=False)
+
+
+class LowBudgetIn(BaseModel):
+    """Turn the Low budget button on or off (#1192)."""
+    model_config = ConfigDict(extra="forbid")
+    enabled: StrictBool
 
 
 class ShoppingListTickIn(BaseModel):

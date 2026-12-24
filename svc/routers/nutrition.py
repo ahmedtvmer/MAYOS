@@ -21,7 +21,9 @@ from svc.schemas import (
     NutritionPaceProposalDecisionIn,
     NutritionSetupIn,
     LogPlannedMealIn,
+    LowBudgetIn,
     ShoppingListTickIn,
+    WeeklyBudgetIn,
 )
 
 router = APIRouter(prefix="/nutrition", tags=["nutrition"])
@@ -234,6 +236,62 @@ async def delete_food_price(food_id: str,
     if not deleted:
         raise HTTPException(status_code=404, detail="No price set for this food.")
     return {"deleted": True}
+
+
+@router.get("/budget")
+async def read_budget(
+    ledger: Annotated[Any, Depends(get_ledger)],
+    db: Annotated[Any, Depends(get_db)],
+):
+    """The weekly food budget, the Low budget button and what each rule costs (#1192)."""
+    from service import low_budget
+
+    return await asyncio.to_thread(low_budget.read, ledger, db)
+
+
+async def _change_budget(request: Request, player: Any, ledger: Any, db: Any, change) -> dict[str, Any]:
+    """Run one budget change off the event loop and return the budget as it is now."""
+    from service import low_budget
+    from service.messages import MessageMetadata
+    from svc.errors import message_http_exception
+
+    _today, assignment, _language = _player_context(player, ledger, db, request)
+    _require_player_authority(ledger, assignment)
+
+    def _run():
+        change(low_budget)
+        return low_budget.read(ledger, db)
+
+    try:
+        return await asyncio.to_thread(_run)
+    except low_budget.LowBudgetError as error:
+        raise message_http_exception(
+            error.status_code, str(error), MessageMetadata(error.message_code),
+        ) from None
+
+
+@router.put("/budget")
+async def set_budget(request: Request,
+                     body: WeeklyBudgetIn,
+                     player: Annotated[Any, Depends(get_verified_player)],
+                     ledger: Annotated[Any, Depends(get_ledger)],
+                     db: Annotated[Any, Depends(get_db)]):
+    return await _change_budget(
+        request, player, ledger, db,
+        lambda low_budget: low_budget.set_weekly_budget(ledger, db, body.weekly_budget_egp),
+    )
+
+
+@router.put("/budget/low")
+async def set_low_budget(request: Request,
+                         body: LowBudgetIn,
+                         player: Annotated[Any, Depends(get_verified_player)],
+                         ledger: Annotated[Any, Depends(get_ledger)],
+                         db: Annotated[Any, Depends(get_db)]):
+    return await _change_budget(
+        request, player, ledger, db,
+        lambda low_budget: low_budget.set_low_budget(ledger, db, body.enabled),
+    )
 
 
 @router.post("/meals/enable")

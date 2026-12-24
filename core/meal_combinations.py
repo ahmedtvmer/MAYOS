@@ -29,6 +29,8 @@ MEAT_POULTRY_FISH_GROUPS = frozenset({
     "white_fish", "shellfish", "poultry_other",
 })
 ANIMAL_PROTEIN_GROUPS = EGG_GROUPS | DAIRY_GROUPS | MEAT_POULTRY_FISH_GROUPS
+#: Main meal of a day whose animal protein comes from another meal (#1192).
+RELAXED_ANIMAL_MODE = "relaxed"
 
 
 def _curated_foods(curation_path: Path = CURATION_PATH) -> dict[str, dict[str, str]]:
@@ -432,6 +434,8 @@ def combo_allowed_for_animal_mode(
     """True when ``combo`` is eligible for ``slot`` under animal-protein ``mode`` (#1191)."""
     if mode == "off" or slot not in MAIN_SLOTS:
         return not combo.get("animal_rule_only")
+    if mode == RELAXED_ANIMAL_MODE:
+        return True
     if mode == "eggs":
         return not combo.get("before_animal_rule")
     if mode == "dairy":
@@ -586,6 +590,47 @@ def meal_satisfies_animal_mode(
     if mode == "animal":
         return bool(all_groups & ANIMAL_PROTEIN_GROUPS)
     return True
+
+
+def day_has_animal_meal(
+    rules: dict[str, Any],
+    meals: list[dict[str, Any]],
+    full_modes: Mapping[str, str],
+) -> bool:
+    """True when a meal of the day keeps the full rule, or the Player's restrictions free them all (#1192)."""
+    bound = {slot: mode for slot, mode in full_modes.items() if mode not in ("off", "plant_fallback")}
+    return not bound or any(
+        meal_satisfies_animal_mode(rules, meal["slot"], meal.get("foods") or [], bound[meal["slot"]])
+        for meal in meals if meal["slot"] in bound
+    )
+
+
+def one_meal_slot_modes(
+    rules: dict[str, Any],
+    meals: list[dict[str, Any]],
+    full_modes: Mapping[str, str],
+    *,
+    hold_first: bool = False,
+) -> dict[str, str]:
+    """Each slot's mode when only one meal a day must keep animal protein (#1192).
+
+    The day's last meal that keeps the full rule stays under it; the other main
+    meals are relaxed. Slots the Player's own restrictions already freed keep
+    their fallback mode. ``hold_first`` keeps the first such meal under the full
+    rule even when others have animal protein too, for callers that change
+    several meals against one answer.
+    """
+    bound = {slot: mode for slot, mode in full_modes.items() if mode not in ("off", "plant_fallback")}
+    keeping = [
+        meal["slot"] for meal in meals
+        if meal["slot"] in bound
+        and meal_satisfies_animal_mode(rules, meal["slot"], meal.get("foods") or [], bound[meal["slot"]])
+    ]
+    held = keeping[:1] if hold_first or len(keeping) == 1 else []
+    return {
+        slot: mode if slot not in bound or slot in held else RELAXED_ANIMAL_MODE
+        for slot, mode in full_modes.items()
+    }
 
 
 def swap_breaks_animal_rule(

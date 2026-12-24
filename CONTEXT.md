@@ -611,3 +611,11 @@ _Arabic_: قايمة المشتريات
 
 **Buying amount**:
 The shop quantity for a planned food, computed from plan grams multiplied by the reviewed `bought_per_plan_gram` factor in `data/food_buying.csv` (raw/dry grams, or whole eggs rounded up per line). When a food has no reliable factor, MAYOS shows plan grams labelled as cooked weight and never guesses. Cost always uses plan grams times the plan price (ADR 131).
+
+**Weekly food budget**:
+The amount in EGP a Lifter Pro wants to spend on food each week. On its own it only shows how far the plan is from it; it changes meals only while Low budget is on.
+_Arabic_: ميزانية الأكل
+
+**Low budget**:
+A button in the Nutrition tab that switches the plan to the cheapest meals for the same Nutrition targets. If those still cost more than the Weekly food budget, animal protein is required in at least one meal a day instead of every main meal.
+_Arabic_: ميزانية قليلة

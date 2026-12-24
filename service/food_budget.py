@@ -724,16 +724,12 @@ def _cheaper_swaps_for_variant(
     vegetarian = meal_rules.vegetarian_combos_allowed(setup)
     animal_mode_by_slot: dict[str, str] = {}
     if rules is not None:
-        relaxed = bool(variant.get("animal_protein_relaxed"))
-        for meal in variant["meals"]:
-            slot = meal["slot"]
-            animal_mode_by_slot[slot] = (
-                "off"
-                if relaxed
-                else meal_rules.animal_protein_mode_for(
-                    ledger, slot, setup=setup, restrictions=restrictions, staples=staples, rules=rules,
-                )
-            )
+        # Several meals change against this one answer, so a day under the
+        # one-meal rule holds one animal meal still (#1192).
+        animal_mode_by_slot = meal_rules.variant_animal_modes(
+            ledger, variant, setup=setup, restrictions=restrictions, staples=staples, rules=rules,
+            hold_first=True,
+        )
         working_variants: dict[str, dict[str, Any]] = (
             dict(all_variants) if all_variants is not None else {active_day_type: variant}
         )
