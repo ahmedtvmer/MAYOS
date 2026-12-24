@@ -413,12 +413,25 @@ def _clean_food_phrase(text: str) -> str:
     return cleaned
 
 
+def _lookup_franco_alias(word: str) -> tuple[str, ...] | None:
+    """Look up ``word`` in ``_FRANCO_FOOD_ALIASES`` by casefolded raw form
+    (punctuation stripped) first, then by its normalized form.
+    """
+    raw = str(word or "").strip(" ,،;.!?؟\"'«»()[]{}:").casefold()
+    if not raw:
+        return None
+    hit = _FRANCO_FOOD_ALIASES.get(raw)
+    if hit is not None:
+        return hit
+    norm = normalize_food_query(raw)
+    return _FRANCO_FOOD_ALIASES.get(norm) if norm else None
+
+
 def _franco_priority_queries(phrase: str) -> list[str]:
     """Franco alias terms that must win over prefix matches (e.g. 'moz' -> banana)."""
-    norm = normalize_food_query(phrase)
     priority: list[str] = []
-    for token in norm.split():
-        mapped = _FRANCO_FOOD_ALIASES.get(token)
+    for token in str(phrase or "").split():
+        mapped = _lookup_franco_alias(token)
         if mapped:
             for item in mapped:
                 if item not in priority:
@@ -784,53 +797,85 @@ def choose_swap_candidate(
     return src, tgt, slot, []
 
 
-def _phrase_has_known_food_word(phrase: str) -> bool:
-    tokens = [tok for tok in normalize_food_query(phrase).split() if tok]
-    if not tokens:
+def _is_known_food_word(word: str) -> bool:
+    raw = str(word or "").strip(" ,،;.!?؟\"'«»()[]{}:").casefold()
+    if not raw:
         return False
-    return any(
-        tok in _FRANCO_FOOD_ALIASES
-        or tok in _PLAIN_EN_FOOD_WORDS
-        or singular_english(tok) in _PLAIN_EN_FOOD_WORDS
-        for tok in tokens
+    if _lookup_franco_alias(raw) is not None:
+        return True
+    if raw in _PLAIN_EN_FOOD_WORDS or singular_english(raw) in _PLAIN_EN_FOOD_WORDS:
+        return True
+    norm = normalize_food_query(raw)
+    return bool(norm) and (
+        norm in _PLAIN_EN_FOOD_WORDS or singular_english(norm) in _PLAIN_EN_FOOD_WORDS
     )
+
+
+def _phrase_has_known_food_word(phrase: str) -> bool:
+    tokens = [tok for tok in str(phrase or "").split() if tok.strip(" ,،;.!?؟\"'«»()[]{}:")]
+    return bool(tokens) and any(_is_known_food_word(tok) for tok in tokens)
+
+
+def _phrase_only_known_food_words(phrase: str) -> bool:
+    tokens = [
+        tok.strip(" ,،;.!?؟\"'«»()[]{}:").casefold()
+        for tok in str(phrase or "").split()
+    ]
+    tokens = [tok for tok in tokens if tok]
+    return bool(tokens) and all(
+        tok in {"el", "il"} or _is_known_food_word(tok) for tok in tokens
+    )
+
+
+def _parse_franco_food_swap(query: str) -> tuple[str, str] | None:
+    raw = str(query or "").strip()
+    if not raw or len(raw) > 260 or _RE_ARABIC_SCRIPT.search(raw):
+        return None
+    stripped = _strip_trailing_reason(raw)
+    if not stripped:
+        return None
+    _, _, _, re_franco_named, _ = _graph_swap_regexes()
+    match = re_franco_named.fullmatch(stripped) or _RE_FRANCO_REMOVE_PUT.fullmatch(stripped)
+    if match is None:
+        return None
+    finalized = _finalize_candidate(match.group("source"), match.group("target"))
+    if finalized is None:
+        return None
+    source, target, _slot = finalized
+    if _is_non_food_swap_side(source) or _is_non_food_swap_side(target):
+        return None
+    return source, target
 
 
 def is_franco_food_swap_request(query: str) -> bool:
     """Pure exemption for ``_clinical_turn_metadata`` (#2): True only when the
     text parses as one Franco swap AND both sides name foods (no store access).
     """
-    raw = str(query or "").strip()
-    if not raw or len(raw) > 260 or _RE_ARABIC_SCRIPT.search(raw):
+    parsed = _parse_franco_food_swap(query)
+    if parsed is None:
         return False
-    stripped = _strip_trailing_reason(raw)
-    if not stripped:
-        return False
-    _, _, _, re_franco_named, _ = _graph_swap_regexes()
-    match = re_franco_named.fullmatch(stripped) or _RE_FRANCO_REMOVE_PUT.fullmatch(stripped)
-    if match is None:
-        return False
-    finalized = _finalize_candidate(match.group("source"), match.group("target"))
-    if finalized is None:
-        return False
-    source, target, _slot = finalized
-    if _is_non_food_swap_side(source) or _is_non_food_swap_side(target):
-        return False
+    source, target = parsed
     return _phrase_has_known_food_word(source) and _phrase_has_known_food_word(target)
 
 
 def franco_food_swap_reason_is_benign(query: str) -> bool:
     """True when the trailing reason (if any) uses only the closed list of benign
-    reason connectors, fillers, and cost/diet words. Any unknown word returns False.
+    reason connectors, fillers, and cost/diet words, AND every word of both food
+    names is a known food word or ``el``/``il``. Any unknown word returns False.
     """
     raw = str(query or "").strip()
     match = _RE_TRAILING_REASON.search(raw)
-    if match is None:
-        return True
-    reason = match.group(0).strip(" ,،;.!?؟")
-    words = [w.strip(" ,،;.!?؟\"'«»").casefold() for w in reason.split()]
-    words = [w for w in words if w]
-    return all(w in _FRANCO_BENIGN_REASON_WORDS for w in words)
+    if match is not None:
+        reason = match.group(0).strip(" ,،;.!?؟")
+        words = [w.strip(" ,،;.!?؟\"'«»").casefold() for w in reason.split()]
+        words = [w for w in words if w]
+        if not all(w in _FRANCO_BENIGN_REASON_WORDS for w in words):
+            return False
+    parsed = _parse_franco_food_swap(raw)
+    if parsed is None:
+        return False
+    source, target = parsed
+    return _phrase_only_known_food_words(source) and _phrase_only_known_food_words(target)
 
 
 def is_food_naming_arabic_request(query: str) -> bool:

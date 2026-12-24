@@ -298,6 +298,12 @@ def test_franco_food_swap_wordings_route_to_food_swap(swap_store, monkeypatch, m
     assert state["intent"] == "food_swap"
     assert state["intent"] not in {"change_help", "exercise_substitution"}
     assert COACHING_REPLY not in reply
+    if "awanes" in message:
+        assert "قوانص" in reply
+        assert (
+            swap_store.ledger.get_pending_food_swap() is not None
+            or swap_store.ledger.get_pending_food_swap_question() is not None
+        )
 
 
 @pytest.mark.parametrize(
@@ -1104,9 +1110,22 @@ def test_franco_food_swap_semantic_guard_exemption(swap_store, monkeypatch):
     for msg in (
         "badel el beid bel awanes 3ashan ana ta3ban awy",
         "badel el beid bel awanes because my knee feels weird",
+        "badel el beid bel awanes ana ta3ban",
     ):
         state_clin, _ = _ask(swap_store, monkeypatch, msg)
         assert state_clin["intent"] == "clinical_intercept"
+
+
+def test_every_franco_food_alias_key_is_found():
+    from agent.food_swap_chat import (
+        _FRANCO_FOOD_ALIASES,
+        _franco_priority_queries,
+        _lookup_franco_alias,
+    )
+
+    for key, expected in _FRANCO_FOOD_ALIASES.items():
+        assert _lookup_franco_alias(key) == expected
+        assert _franco_priority_queries(key) == list(expected)
 
 
 def test_chicken_legs_is_not_blocked_as_muscle_word(program_store, tmp_path, monkeypatch):
