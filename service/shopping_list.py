@@ -43,7 +43,9 @@ class _ItemBucket:
     cost_egp: float = 0.0
     has_unpriced: bool = False
     has_player_price: bool = False
+    has_players_price: bool = False
     has_mayos_price: bool = False
+    players_count: int | None = None
     needs_basis_check: bool = False
     food_ids: set[str] = field(default_factory=set)
     needs_basis_check_food_ids: set[str] = field(default_factory=set)
@@ -290,6 +292,10 @@ def _build_shopping_list(
                     bucket.cost_egp += occurrence_cost
                     if price["label"] == "your price":
                         bucket.has_player_price = True
+                    elif price["label"] == "Players' price":
+                        bucket.has_players_price = True
+                        if price.get("players_count") is not None:
+                            bucket.players_count = int(price["players_count"])
                     else:
                         bucket.has_mayos_price = True
                     if price.get("needs_basis_check"):
@@ -321,9 +327,18 @@ def _build_shopping_list(
         if bucket.has_unpriced:
             cost_egp: float | None = None
             price_label: str | None = None
+            price_source: str | None = None
         else:
             cost_egp = round(bucket.cost_egp, 2)
-            price_label = "your price" if bucket.has_player_price else "MAYOS list"
+            if bucket.has_player_price:
+                price_label = "your price"
+                price_source = "own"
+            elif bucket.has_players_price:
+                price_label = "Players' price"
+                price_source = "players"
+            else:
+                price_label = "MAYOS list"
+                price_source = "mayos"
 
         sorted_food_ids = sorted(bucket.food_ids)
         if bucket.needs_basis_check_food_ids:
@@ -344,6 +359,12 @@ def _build_shopping_list(
             "plan_grams": round(bucket.plan_grams, 2),
             "cost_egp": cost_egp,
             "price_label": price_label,
+            "price_source": price_source,
+            **(
+                {"players_count": bucket.players_count}
+                if price_source == "players" and bucket.players_count is not None
+                else {}
+            ),
             "needs_basis_check": bucket.needs_basis_check,
             "food_ids": sorted_food_ids,
             "price_food_id": price_food_id,
