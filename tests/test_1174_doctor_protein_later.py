@@ -566,7 +566,7 @@ def test_point7_player_plan_rebuilt_within_limit_has_no_blocked_note(fresh_store
     assert not nutrition.plan_exceeds_doctor_protein(ledger)
 
 
-def test_point7_player_plan_still_above_when_reapply_fails_appends_blocked_message(fresh_store, monkeypatch):
+def test_point7_player_plan_still_above_when_reapply_fails_offers_rebuild(fresh_store, monkeypatch):
     ledger = fresh_store.ledger
     _setup_player_plan(ledger)
     _seed_missing_failure(ledger, language="ar")
@@ -579,7 +579,9 @@ def test_point7_player_plan_still_above_when_reapply_fails_appends_blocked_messa
     assert turn is not None
     content = turn["intent_metadata"]["response_content"]
     assert "60 جرام" in content
-    assert nutrition.blocked_message(ledger, "ar") in content
+    assert "خطة الأكل الحالية أعلى من رقم دكتورك" in content
+    assert len(turn["intent_metadata"].get("reply_actions") or []) == 2
+    assert ledger.get_pending_nutrition_rebuild() is not None
 
 
 # --- Player without kidney or liver failure sees no change -------------------

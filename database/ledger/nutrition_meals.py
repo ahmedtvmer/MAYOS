@@ -392,6 +392,33 @@ def _solve_new_request(ledger, payload):
     return solve
 
 
+def generate_fresh_meals_payload(ledger, targets, entry_date: str | None = None) -> dict | None:
+    """Generate fresh meals for ``targets`` without carrying over old swaps (#1180).
+
+    Returns a ready ``meals_json`` payload when every day type generates valid meals,
+    or ``None`` when meals cannot be generated under the Player's current setup/rules.
+    """
+    from service import nutrition as nutrition_service
+
+    payload = generate_variants(ledger, targets, {})
+    entry = entry_date or date.today().isoformat()
+    solver = _solve_new_request(ledger, payload)
+    variants = {}
+    for day_type, frozen in payload.get("generation_requests", {}).items():
+        variant = solver(day_type, frozen, entry)
+        if (
+            variant.get("status") != "ready"
+            or not variant.get("meals")
+            or nutrition_service.meals_exceed_doctor_protein(ledger, variant)
+        ):
+            return None
+        variants[day_type] = variant
+    if not variants:
+        return None
+    payload["variants"] = variants
+    return payload
+
+
 def meals_for_version(ledger, plan):
     if plan.meals is not None:
         return plan.meals
