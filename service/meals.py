@@ -17,6 +17,7 @@ from database.ledger.nutrition_meals import (
     meal_switch_enabled,
     resolve_variant,
     save_meal_version,
+    sync_payload_swaps,
     variant_generation_requests,
 )
 from service import nutrition
@@ -195,6 +196,7 @@ def refresh_setup(ledger):
     today = player_local_date(ledger, str(ledger.ledger_id))
     day_type = "training_day" if nutrition._is_training_day(ledger, today) else "rest_day"
     payload["variants"][day_type] = resolve_variant(ledger, active, payload, day_type)
+    sync_payload_swaps(payload, day_type, payload["variants"][day_type])
     _save_player_meals(ledger, active, payload)
 
 

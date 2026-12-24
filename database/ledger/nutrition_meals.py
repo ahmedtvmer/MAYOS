@@ -5,13 +5,19 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING
 
-from core.food_swap import swap_day
-from core.meal_combinations import catalog_supports_combinations, load_meal_combinations
-from core.meal_generator import MealGenerationInput
+from core.food_swap import swap_day, swap_meal
+from core.meal_combinations import (
+    catalog_supports_combinations,
+    food_groups,
+    load_meal_combinations,
+    meal_matches_combination,
+    never_alone_ids,
+)
+from core.meal_generator import ROLES, TARGET_KEYS, MealGenerationInput, _food_allowed, day_gap_note
 from core.meal_limits import liver_allowed, weekly_allowances
 from core.meal_setup import restriction_reasons
 from core.meal_execution import generate_meals_bounded
@@ -19,7 +25,7 @@ from database.food_library.lookup import _food
 from database.ledger.nutrition import NutritionMealGenerationCacheKey, NutritionPlanVersion
 from database.ledger.nutrition_swap_foods import library_food, swap_allowed
 
-MEAL_GENERATION_CACHE_VERSION = 6  # 6: meal combinations, weekly limits, protein ceiling (#1159); 5: organ-meat limits (2026-12-07); 4: Staple allergens (#967)
+MEAL_GENERATION_CACHE_VERSION = 7  # 7: carried-over swaps checked against meal rules (#1185); 6: meal combinations, weekly limits, protein ceiling (#1159); 5: organ-meat limits (2026-12-07); 4: Staple allergens (#967)
 
 
 def meal_combinations_enabled() -> bool:
@@ -165,10 +171,26 @@ def variant_generation_requests(ledger, plan) -> dict[str, MealGenerationInput]:
     return requests
 
 
-def _variant_fingerprint(request, replacements):
-    content = json.dumps({"version": MEAL_GENERATION_CACHE_VERSION, "request": asdict(request),
-                          "replacements": replacements},
-                         sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+def _variant_fingerprint(
+    request,
+    replacements,
+    *,
+    checked: bool = False,
+    strict_swaps: bool = False,
+    limit_context: dict | None = None,
+    doctor_protein_limit: int | None = None,
+):
+    payload = {
+        "version": MEAL_GENERATION_CACHE_VERSION,
+        "request": asdict(request),
+        "replacements": replacements,
+        "checked": checked,
+    }
+    if checked:
+        payload["strict_swaps"] = strict_swaps
+        payload["limit_context"] = limit_context
+        payload["doctor_protein_limit"] = doctor_protein_limit
+    content = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 
@@ -257,11 +279,31 @@ class _VariantCache:
         return variant
 
 
+def _swaps_from_before_rules(previous, swaps):
+    """Mark day types whose carried-over swaps came from a payload without rules (#1185)."""
+    prev_requests = (previous or {}).get("generation_requests") or {}
+    prev_variants = (previous or {}).get("variants") or {}
+    prev_marks = (previous or {}).get("swaps_from_before_rules") or {}
+    marked = {}
+    for day_type in ("training_day", "rest_day"):
+        if not any((swaps.get(day_type) or {}).values()):
+            continue
+        prev_frozen = prev_requests.get(day_type)
+        prev_built = bool((prev_variants.get(day_type) or {}).get("meals"))
+        if prev_frozen is None or prev_frozen.get("rules") is None or (prev_marks.get(day_type) and not prev_built):
+            marked[day_type] = True
+    return marked
+
+
 def generate_variants(ledger, targets, previous):
     """Pin inputs now; solve each day type only when a reader requests it."""
     requests, swaps = _variant_requests(ledger, targets, previous)
-    return {"enabled": True, "variants": {}, "swaps": swaps, "targets_changed": False,
-            "generation_requests": {day_type: asdict(request) for day_type, request in requests.items()}}
+    payload = {"enabled": True, "variants": {}, "swaps": swaps, "targets_changed": False,
+               "generation_requests": {day_type: asdict(request) for day_type, request in requests.items()}}
+    marked = _swaps_from_before_rules(previous, swaps)
+    if marked:
+        payload["swaps_from_before_rules"] = marked
+    return payload
 
 
 def _enforce_doctor_protein_meal_limit(ledger, plan, variant):
@@ -274,22 +316,345 @@ def _enforce_doctor_protein_meal_limit(ledger, plan, variant):
     return variant
 
 
-def resolve_variant(ledger, plan, payload, day_type):
+def _rebuild_variant(base_variant, meals):
+    totals = {key: sum(meal["totals"][key] for meal in meals) for key in TARGET_KEYS}
+    targets = {key: sum(meal["targets"][key] for meal in meals) for key in TARGET_KEYS}
+    return {**base_variant, "meals": meals, "totals": totals, "gap_note": day_gap_note(totals, targets)}
+
+
+def _carried_swaps_for_day(request: MealGenerationInput, replacements):
+    """Collect allowed carried-over swaps by slot -> role -> food dict."""
+    restrictions = request.setup["restrictions"]
+    by_slot: dict[str, dict[str, dict]] = {}
+    for slot, roles in (request.swaps or {}).items():
+        for role, swap_id in (roles or {}).items():
+            if role not in ROLES or not swap_id:
+                continue
+            food = next(
+                (f for f in request.staples if str(f["id"]) == str(swap_id) and _food_allowed(f, restrictions)),
+                None,
+            )
+            if food is None:
+                explicit = (request.swap_foods or {}).get(swap_id)
+                if explicit and _food_allowed(explicit, restrictions):
+                    food = explicit
+            if food is not None:
+                by_slot.setdefault(slot, {})[role] = food
+    for entry in replacements or ():
+        slot = entry.get("slot")
+        role = entry.get("role")
+        food = entry.get("food")
+        if slot and role in ROLES and isinstance(food, dict):
+            by_slot.setdefault(slot, {})[role] = food
+    return by_slot
+
+
+def _try_apply_meal_swaps(base_meal, role_swaps):
+    current = base_meal
+    for role, food in role_swaps:
+        try:
+            current = swap_meal(current, role, food)
+        except ValueError:
+            return None
+    return current
+
+
+def _is_personal_food(food: dict) -> bool:
+    """True for Player personal/non-staple foods (matching nutrition_swap_foods.py)."""
+    return food.get("kind") == "personal_food" or not food.get("staple_roles")
+
+
+def _meal_passes_combination(rules, slot, foods, *, strict: bool, personal_ids: frozenset[str]) -> bool:
+    if strict:
+        if any(str(f["id"]) not in personal_ids and not food_groups(rules, f) for f in foods):
+            return False
+    return meal_matches_combination(rules, slot, foods)
+
+
+def _has_never_alone_swap(request: MealGenerationInput, replacements) -> bool:
+    forbidden = never_alone_ids(request.rules)
+    if not forbidden:
+        return False
+    if any(
+        str(food_id) in forbidden
+        for roles in (request.swaps or {}).values()
+        for food_id in (roles or {}).values()
+        if food_id
+    ):
+        return True
+    return any(
+        str((entry.get("food") or {}).get("id", "")) in forbidden
+        for entry in (replacements or ())
+    )
+
+
+def _apply_carried_swaps_with_rules(
+    ledger, plan, day_type, base_variant, request, replacements, *, strict: bool = False,
+):
+    """Apply carried-over swaps to a freshly generated variant under ``request.rules`` (#1185)."""
+    if base_variant.get("status") != "ready" or not base_variant.get("meals"):
+        return base_variant
+    by_slot = _carried_swaps_for_day(request, replacements)
+    if not by_slot:
+        return base_variant
+
+    rules = request.rules
+    forbidden = never_alone_ids(rules)
+    personal_ids = frozenset(
+        str(food["id"])
+        for roles in by_slot.values()
+        for food in roles.values()
+        if _is_personal_food(food) and str(food["id"]) not in forbidden
+    )
+    base_meals = list(base_variant["meals"])
+    meals: list[dict] = []
+    kept_per_meal: list[list[tuple[str, dict]]] = []
+
+    for base_meal in base_meals:
+        slot = base_meal["slot"]
+        slot_roles = by_slot.get(slot) or {}
+        meal_roles = {f.get("role") for f in base_meal.get("foods") or () if f.get("role")}
+        ordered = [
+            (role, slot_roles[role])
+            for role in ROLES
+            if role in slot_roles and role in meal_roles and str(slot_roles[role]["id"]) not in forbidden
+        ]
+        if not ordered:
+            meals.append(base_meal)
+            kept_per_meal.append([])
+            continue
+
+        all_applied = _try_apply_meal_swaps(base_meal, ordered)
+        if all_applied is not None and _meal_passes_combination(
+            rules, slot, all_applied["foods"], strict=strict, personal_ids=personal_ids,
+        ):
+            meals.append(all_applied)
+            kept_per_meal.append(list(ordered))
+            continue
+
+        current = base_meal
+        kept: list[tuple[str, dict]] = []
+        for role, food in ordered:
+            trial = _try_apply_meal_swaps(current, [(role, food)])
+            if trial is not None and _meal_passes_combination(
+                rules, slot, trial["foods"], strict=strict, personal_ids=personal_ids,
+            ):
+                current = trial
+                kept.append((role, food))
+        meals.append(current)
+        kept_per_meal.append(kept)
+
+    if not any(kept_per_meal):
+        return base_variant
+
+    from service import meal_rules, nutrition as nutrition_service
+
+    day_weights, sex, conditions = meal_rules.player_limit_context(ledger)
+    base_excess = meal_rules.limit_excess({day_type: base_variant}, day_weights, sex, conditions)
+    check_doctor = plan is None or plan["author"] == "Player"
+    ceiling = float(request.protein_ceiling_g) if request.protein_ceiling_g is not None else None
+    base_protein = float((base_variant.get("totals") or {}).get("protein_g") or 0.0)
+
+    def _breaks_day(variant):
+        if check_doctor and nutrition_service.meals_exceed_doctor_protein(ledger, variant):
+            return True
+        if ceiling is not None:
+            cand_protein = float((variant.get("totals") or {}).get("protein_g") or 0.0)
+            if cand_protein > ceiling + 1e-6 and cand_protein > base_protein + 1e-6:
+                return True
+        after_excess = meal_rules.limit_excess({day_type: variant}, day_weights, sex, conditions)
+        return bool(meal_rules.excess_increased(base_excess, after_excess))
+
+    candidate = _rebuild_variant(base_variant, meals)
+    while _breaks_day(candidate):
+        meal_idx = next((idx for idx in range(len(meals) - 1, -1, -1) if kept_per_meal[idx]), None)
+        if meal_idx is None:
+            return base_variant
+        meal_kept = kept_per_meal[meal_idx]
+        fixed = False
+        if len(meal_kept) > 1:
+            for drop_idx in range(len(meal_kept) - 1, -1, -1):
+                remaining = meal_kept[:drop_idx] + meal_kept[drop_idx + 1:]
+                trial_meal = _try_apply_meal_swaps(base_meals[meal_idx], remaining)
+                if trial_meal is None or not _meal_passes_combination(
+                    rules, base_meals[meal_idx]["slot"], trial_meal["foods"],
+                    strict=strict, personal_ids=personal_ids,
+                ):
+                    continue
+                trial_meals = meals[:meal_idx] + [trial_meal] + meals[meal_idx + 1:]
+                trial_variant = _rebuild_variant(base_variant, trial_meals)
+                if not _breaks_day(trial_variant):
+                    meals = trial_meals
+                    kept_per_meal[meal_idx] = remaining
+                    candidate = trial_variant
+                    fixed = True
+                    break
+        if not fixed:
+            meals[meal_idx] = base_meals[meal_idx]
+            kept_per_meal[meal_idx] = []
+            candidate = _rebuild_variant(base_variant, meals)
+
+    return candidate if any(kept_per_meal) else base_variant
+
+
+def _variant_follows_day_rules(
+    ledger, plan, day_type, variant, request, base_variant, *, strict: bool, personal_ids: frozenset[str],
+) -> bool:
+    if variant.get("status") != "ready" or not variant.get("meals"):
+        return False
+    rules = request.rules
+    forbidden = never_alone_ids(rules)
+    for meal in variant["meals"]:
+        foods = meal.get("foods") or []
+        if forbidden and any(str(f["id"]) in forbidden for f in foods):
+            return False
+        if not _meal_passes_combination(rules, meal["slot"], foods, strict=strict, personal_ids=personal_ids):
+            return False
+
+    from service import meal_rules, nutrition as nutrition_service
+
+    if (plan is None or plan["author"] == "Player") and nutrition_service.meals_exceed_doctor_protein(ledger, variant):
+        return False
+    if request.protein_ceiling_g is not None:
+        ceiling = float(request.protein_ceiling_g)
+        cand_protein = float((variant.get("totals") or {}).get("protein_g") or 0.0)
+        base_protein = float((base_variant.get("totals") or {}).get("protein_g") or 0.0)
+        if cand_protein > ceiling + 1e-6 and cand_protein > base_protein + 1e-6:
+            return False
+    day_weights, sex, conditions = meal_rules.player_limit_context(ledger)
+    base_excess = meal_rules.limit_excess({day_type: base_variant}, day_weights, sex, conditions)
+    after_excess = meal_rules.limit_excess({day_type: variant}, day_weights, sex, conditions)
+    return not meal_rules.excess_increased(base_excess, after_excess)
+
+
+def _generate_normal(ledger, entry_date, day_type, request, replacements):
+    key = _variant_generation_key(ledger, entry_date, day_type, _variant_fingerprint(request, replacements))
+    return swap_day(generate_meals_bounded(request, key), replacements)
+
+
+def _generate_and_apply_swaps(
+    ledger, plan, entry_date, day_type, request, replacements, *, strict_swaps: bool = False,
+):
+    if request.rules is None or (not request.swaps and not replacements):
+        return _generate_normal(ledger, entry_date, day_type, request, replacements)
+
+    has_never_alone = _has_never_alone_swap(request, replacements)
+    if not strict_swaps and not has_never_alone:
+        normal_variant = _generate_normal(ledger, entry_date, day_type, request, replacements)
+        if normal_variant.get("status") != "ready" or not normal_variant.get("meals"):
+            return normal_variant
+        from service import meal_rules, nutrition as nutrition_service
+
+        check_doctor = plan is None or plan["author"] == "Player"
+        breaks_doctor = check_doctor and nutrition_service.meals_exceed_doctor_protein(ledger, normal_variant)
+        ceiling = float(request.protein_ceiling_g) if request.protein_ceiling_g is not None else None
+        breaks_ceiling = (
+            ceiling is not None
+            and float((normal_variant.get("totals") or {}).get("protein_g") or 0.0) > ceiling + 1e-6
+        )
+        day_weights, sex, conditions = meal_rules.player_limit_context(ledger)
+        normal_excess = meal_rules.limit_excess({day_type: normal_variant}, day_weights, sex, conditions)
+        if not breaks_doctor and not breaks_ceiling and not any(v > 0 for v in normal_excess.values()):
+            return normal_variant
+
+    base_request = replace(request, swaps={}, swap_foods={})
+    base_variant = _generate_normal(ledger, entry_date, day_type, base_request, [])
+    if not strict_swaps and not has_never_alone:
+        # Only fall back if normal_variant actually worsened limits or broke doctor protein/ceiling.
+        if _variant_follows_day_rules(
+            ledger, plan, day_type, normal_variant, request, base_variant,
+            strict=False, personal_ids=frozenset(),
+        ):
+            return normal_variant
+
+    helper_variant = _apply_carried_swaps_with_rules(
+        ledger, plan, day_type, base_variant, request, replacements, strict=strict_swaps,
+    )
+    kept_swaps = {slot: roles for slot, roles in _swaps(helper_variant).items() if roles}
+    if not kept_swaps:
+        return base_variant
+
+    kept_req_swaps = {
+        slot: kept_roles
+        for slot, roles in (request.swaps or {}).items()
+        if (kept_roles := {
+            role: fid
+            for role, fid in (roles or {}).items()
+            if str(kept_swaps.get(slot, {}).get(role, "")) == str(fid)
+        })
+    }
+    kept_ids = {str(fid) for roles in kept_req_swaps.values() for fid in roles.values()}
+    kept_req_swap_foods = {
+        fid: food for fid, food in (request.swap_foods or {}).items() if str(fid) in kept_ids
+    }
+    kept_replacements = [
+        entry for entry in (replacements or ())
+        if str(kept_swaps.get(entry.get("slot"), {}).get(entry.get("role"), ""))
+        == str((entry.get("food") or {}).get("id", ""))
+    ]
+    kept_request = replace(request, swaps=kept_req_swaps, swap_foods=kept_req_swap_foods)
+    regen_variant = _generate_normal(ledger, entry_date, day_type, kept_request, kept_replacements)
+
+    by_slot = _carried_swaps_for_day(kept_request, kept_replacements)
+    forbidden = never_alone_ids(request.rules)
+    personal_ids = frozenset(
+        str(food["id"])
+        for roles in by_slot.values()
+        for food in roles.values()
+        if _is_personal_food(food) and str(food["id"]) not in forbidden
+    )
+    if _variant_follows_day_rules(
+        ledger, plan, day_type, regen_variant, request, base_variant,
+        strict=strict_swaps, personal_ids=personal_ids,
+    ):
+        return regen_variant
+    return helper_variant
+
+
+def sync_payload_swaps(payload, day_type, variant):
+    """Keep only swaps that survived in ``variant`` on ``payload`` and clear pre-rules mark (#1185)."""
+    frozen = (payload.get("generation_requests") or {}).get(day_type)
+    if not frozen or frozen.get("rules") is None or variant.get("status") != "ready":
+        return
+    kept = {slot: roles for slot, roles in _swaps(variant).items() if roles}
+    payload.setdefault("swaps", {})[day_type] = kept
+    if "deferred_swaps" in payload and day_type in payload["deferred_swaps"]:
+        kept_deferred = [
+            entry for entry in payload["deferred_swaps"][day_type]
+            if str(kept.get(entry.get("slot"), {}).get(entry.get("role"), ""))
+            == str((entry.get("food") or {}).get("id", ""))
+        ]
+        if kept_deferred:
+            payload["deferred_swaps"][day_type] = kept_deferred
+        else:
+            payload["deferred_swaps"].pop(day_type, None)
+    marks = payload.get("swaps_from_before_rules")
+    if isinstance(marks, dict):
+        marks.pop(day_type, None)
+        if not marks:
+            payload.pop("swaps_from_before_rules", None)
+
+
+def resolve_variant(ledger, plan, payload, day_type, *, write_cache: bool = True):
     saved = payload.get("variants", {}).get(day_type)
     if saved is not None:
         return _enforce_doctor_protein_meal_limit(ledger, plan, saved)
-    pinned_request = _pinned_variant_cache_request(plan, payload, day_type)
+    pinned_request = _pinned_variant_cache_request(ledger, plan, payload, day_type)
     if pinned_request is None:
         return {"status": "unavailable", "reason": "staples", "meals": []}
-    cache_key, request, replacements = pinned_request
-    variant = _resolved_generation(ledger, cache_key, request, replacements)
+    cache_key, request, replacements, strict_swaps = pinned_request
+    variant = _resolved_generation(
+        ledger, plan, cache_key, request, replacements, strict_swaps=strict_swaps, write_cache=write_cache,
+    )
     checked = _enforce_doctor_protein_meal_limit(ledger, plan, variant)
     if replacements and checked.get("reason") == "protein_limit":
         base_fingerprint = _variant_fingerprint(request, [])
         base_cache_key = NutritionMealGenerationCacheKey(
             cache_key.entry_date, cache_key.plan_version_id, base_fingerprint, cache_key.variant,
         )
-        base_variant = _resolved_generation(ledger, base_cache_key, request, [])
+        base_variant = _resolved_generation(
+            ledger, plan, base_cache_key, request, [], strict_swaps=strict_swaps, write_cache=write_cache,
+        )
         return _enforce_doctor_protein_meal_limit(ledger, plan, base_variant)
     return checked
 
@@ -329,31 +694,58 @@ def materialize_plan_meals(ledger, plan, day_type):
             variant = resolve_variant(ledger, plan, payload, day_type)
             if variant["status"] == "ready":
                 payload.setdefault("variants", {})[day_type] = variant
+                sync_payload_swaps(payload, day_type, variant)
                 save_meal_version(ledger, plan, payload)
         return ledger.get_active_nutrition_plan()
 
 
-def _pinned_variant_cache_request(plan, payload, day_type):
+def _pinned_variant_cache_request(ledger, plan, payload, day_type):
     frozen = payload.get("generation_requests", {}).get(day_type)
     if not payload.get("enabled") or frozen is None:
         return None
     request = MealGenerationInput(**frozen)
     replacements = payload.get("deferred_swaps", {}).get(day_type, [])
-    fingerprint = _variant_fingerprint(request, replacements)
+    strict_swaps = bool((payload.get("swaps_from_before_rules") or {}).get(day_type))
+    checked = request.rules is not None and bool(request.swaps or replacements)
+    limit_context = None
+    doctor_protein_limit = None
+    if checked:
+        from service import meal_rules, nutrition as nutrition_service
+
+        day_weights, sex, conditions = meal_rules.player_limit_context(ledger)
+        limit_context = {
+            "day_weights": day_weights,
+            "sex": sex,
+            "conditions": list(conditions),
+        }
+        if plan is None or plan["author"] == "Player":
+            doctor_protein_limit = nutrition_service.failure_doctor_protein_limit(ledger)
+    fingerprint = _variant_fingerprint(
+        request,
+        replacements,
+        checked=checked,
+        strict_swaps=strict_swaps,
+        limit_context=limit_context,
+        doctor_protein_limit=doctor_protein_limit,
+    )
     # Pinned inputs belong to the immutable version, not the date of a later read.
     cache_key = NutritionMealGenerationCacheKey(
         plan["created_at"][:10], plan["id"], fingerprint, day_type,
     )
-    return cache_key, request, replacements
+    return cache_key, request, replacements, strict_swaps
 
 
-def _resolved_generation(ledger, cache_key, request, replacements):
+def _resolved_generation(
+    ledger, plan, cache_key, request, replacements, *, strict_swaps: bool = False, write_cache: bool = True,
+):
     variant = ledger.get_nutrition_meal_generation_cache(cache_key)
     if variant is None:
-        key = _variant_generation_key(ledger, cache_key.entry_date, cache_key.variant, cache_key.fingerprint)
-        variant = generate_meals_bounded(request, key)
-        variant = swap_day(variant, replacements)
-        _save_generation_cache_if_writable(ledger, cache_key, variant)
+        variant = _generate_and_apply_swaps(
+            ledger, plan, cache_key.entry_date, cache_key.variant, request, replacements,
+            strict_swaps=strict_swaps,
+        )
+        if write_cache:
+            _save_generation_cache_if_writable(ledger, cache_key, variant)
     return variant
 
 
@@ -380,15 +772,18 @@ def _solve_pinned_variants(ledger, payload, entry_date, solve):
         variant = solve(day_type, frozen, entry_date)
         if variant["status"] == "ready":
             variants[day_type] = variant
+            sync_payload_swaps(payload, day_type, variant)
     return payload
 
 
-def _solve_new_request(ledger, payload):
+def _solve_new_request(ledger, payload, plan=None):
     def solve(day_type, frozen, entry_date):
         request = MealGenerationInput(**frozen)
         replacements = payload.get("deferred_swaps", {}).get(day_type, [])
-        key = _variant_generation_key(ledger, entry_date, day_type, _variant_fingerprint(request, replacements))
-        return swap_day(generate_meals_bounded(request, key), replacements)
+        strict_swaps = bool((payload.get("swaps_from_before_rules") or {}).get(day_type))
+        return _generate_and_apply_swaps(
+            ledger, plan, entry_date, day_type, request, replacements, strict_swaps=strict_swaps,
+        )
     return solve
 
 

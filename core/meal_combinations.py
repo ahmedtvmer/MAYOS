@@ -34,6 +34,7 @@ def validate_meal_combinations(
     combinations = data.get("combinations")
     never_together = data.get("never_together", [])
     occasional = data.get("occasional", [])
+    never_alone = data.get("never_alone", [])
 
     if not isinstance(groups, dict) or not groups:
         raise ValueError("meal_combinations.json must define non-empty 'groups'.")
@@ -43,16 +44,20 @@ def validate_meal_combinations(
         raise ValueError("meal_combinations.json 'never_together' must be a list.")
     if not isinstance(occasional, list):
         raise ValueError("meal_combinations.json 'occasional' must be a list.")
+    if not isinstance(never_alone, list):
+        raise ValueError("meal_combinations.json 'never_alone' must be a list.")
     for group_name in occasional:
         if str(group_name) not in groups:
             raise ValueError(f"occasional references unknown group: {group_name!r}")
 
     curated = _curated_foods(curation_path) if curation_path is not None else None
+    grouped_ids: set[str] = set()
     for group_name, food_ids in groups.items():
         if not isinstance(food_ids, list) or not food_ids:
             raise ValueError(f"Group {group_name!r} must be a non-empty list of food ids.")
         for food_id in food_ids:
             fid = str(food_id)
+            grouped_ids.add(fid)
             if curated is not None:
                 row = curated.get(fid)
                 if row is None:
@@ -61,6 +66,13 @@ def validate_meal_combinations(
                     raise ValueError(f"Group {group_name!r} references unreviewed food id {fid!r}.")
                 if row.get("hidden", "").strip().lower() == "true":
                     raise ValueError(f"Group {group_name!r} references hidden food id {fid!r}.")
+
+    for food_id in never_alone:
+        fid = str(food_id)
+        if fid in grouped_ids:
+            raise ValueError(f"never_alone food id {fid!r} must not be in any group.")
+        if curated is not None and fid not in curated:
+            raise ValueError(f"never_alone references unknown food id {fid!r}.")
 
     forbidden_pairs: list[tuple[str, str]] = []
     for pair in never_together:
@@ -196,6 +208,13 @@ def food_groups(rules: dict[str, Any], food: dict[str, Any] | str) -> frozenset[
     return food_to_groups.get(fid, frozenset())
 
 
+def never_alone_ids(rules: dict[str, Any] | None) -> frozenset[str]:
+    """Return food ids that are never eaten on their own (flour, semolina, breadcrumbs, cornmeal)."""
+    if not rules:
+        return frozenset()
+    return frozenset(str(fid) for fid in (rules.get("never_alone") or ()))
+
+
 def _match_empty_role_foods(
     grouped_empty: list[frozenset[str]],
     req_empty: list[frozenset[str]],
@@ -225,6 +244,8 @@ def _foods_match_combo(
     combo: dict[str, Any],
     foods: list[dict[str, Any]],
     food_to_groups: dict[str, frozenset[str]],
+    *,
+    strict: bool = False,
 ) -> bool:
     parts = combo.get("parts") or ()
     extras = combo.get("extra") or ()
@@ -242,6 +263,8 @@ def _foods_match_combo(
         if role:
             seen_roles.add(role)
             if not fg:
+                if strict:
+                    return False
                 continue  # Player's own food outside every group is ignored.
             allowed = all_by_role.get(role)
             if not allowed or not (fg & allowed):
@@ -249,6 +272,8 @@ def _foods_match_combo(
         else:
             if fg:
                 grouped_empty.append(fg)
+            elif strict:
+                return False
             else:
                 ungrouped_empty_count += 1
 
@@ -275,12 +300,14 @@ def meal_matches_combination(
     rules: dict[str, Any],
     slot: str,
     foods: list[dict[str, Any]],
+    *,
+    strict: bool = False,
 ) -> bool:
     """True when ``foods`` matches at least one combination allowed in ``slot``."""
     food_to_groups, _ = _rules_index(rules)
     for combo in rules.get("combinations") or ():
         if slot_allowed_for_combination(slot, combo.get("slots") or ()):
-            if _foods_match_combo(combo, foods, food_to_groups):
+            if _foods_match_combo(combo, foods, food_to_groups, strict=strict):
                 return True
     return False
 
