@@ -45,15 +45,20 @@ def read_day(ledger, entry_date, today):
     targets = day_plan.get("targets")
     remaining = {key: round(float(targets[TARGET_KEYS[key]]) - totals[key], 2)
                  for key in NUTRIENT_KEYS} if targets else None
-    return {"date": entry_date.isoformat(), "today": today.isoformat(),
-            "editable": entry_date in (today, today - timedelta(days=1)),
-            "entries": entries, "meal_slots": list(MEAL_LAYOUTS[setup["meal_count"]]),
-            "totals": totals, "targets": targets, "remaining": remaining,
-            "water_glasses": ledger.get_water_glasses(entry_date),
-            "adherence": next((entry["value"] for entry in ledger.list_nutrition_adherence(
-                entry_date.isoformat(), entry_date.isoformat())), None),
-            "planned_meals": _past_meals(day_plan, entry_date) if entry_date < today else None,
-            "cardio_burned_kcal": cardio_burned_kcal}
+    result = {"date": entry_date.isoformat(), "today": today.isoformat(),
+              "editable": entry_date in (today, today - timedelta(days=1)),
+              "entries": entries, "meal_slots": list(MEAL_LAYOUTS[setup["meal_count"]]),
+              "totals": totals, "targets": targets, "remaining": remaining,
+              "water_glasses": ledger.get_water_glasses(entry_date),
+              "adherence": next((entry["value"] for entry in ledger.list_nutrition_adherence(
+                  entry_date.isoformat(), entry_date.isoformat())), None),
+              "planned_meals": _past_meals(day_plan, entry_date) if entry_date < today else None,
+              "cardio_burned_kcal": cardio_burned_kcal}
+    if day_plan.get("state") in ("blocked", "under_18"):
+        result["nutrition_state"] = day_plan["state"]
+        if day_plan.get("blocked_reason") is not None:
+            result["blocked_reason"] = day_plan["blocked_reason"]
+    return result
 
 
 def _past_meals(state, entry_date):
