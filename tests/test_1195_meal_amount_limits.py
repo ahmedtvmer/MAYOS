@@ -488,22 +488,22 @@ def _budget_and_swap_sources() -> list[dict]:
 
 def test_suggestions_and_cheaper_plan_respect_maximums(program_store, tmp_path):
     sources = _budget_and_swap_sources()
-    prices = {
-        CHICKEN: (300.0, "kg"),
-        BOILED_EGGS: (20.0, "unit"),
-        BREAD: (100.0, "kg"),
-        RICE: (120.0, "kg"),
-        TOMATO: (80.0, "kg"),
-        CUCUMBER: (80.0, "kg"),
-        MILK: (40.0, "kg"),
-        NUTS: (200.0, "kg"),
-        BANANA: (40.0, "kg"),
-        CHEDDAR: (30.0, "kg"),
-        FETA: (30.0, "kg"),
-        RAW_ONION: (5.0, "kg"),
-        COOKED_OATS_WATER: (10.0, "kg"),
-        SARDINES: (200.0, "kg"),
-        OLIVE_OIL: (150.0, "kg"),
+    prices = {  # EGP per kg
+        CHICKEN: 300.0,
+        BOILED_EGGS: 200.0,
+        BREAD: 100.0,
+        RICE: 120.0,
+        TOMATO: 80.0,
+        CUCUMBER: 80.0,
+        MILK: 40.0,
+        NUTS: 200.0,
+        BANANA: 40.0,
+        CHEDDAR: 30.0,
+        FETA: 30.0,
+        RAW_ONION: 5.0,
+        COOKED_OATS_WATER: 10.0,
+        SARDINES: 200.0,
+        OLIVE_OIL: 150.0,
     }
     store = _seed_combo_store(program_store, tmp_path, sources=sources, prices_by_id=prices)
     ledger = store.ledger
@@ -563,31 +563,40 @@ def test_suggestions_and_cheaper_plan_respect_maximums(program_store, tmp_path):
         },
         "gap_note": None,
     }
-    plan_id = _set_plan_variants(ledger, training_variant, rest_variant)
+    active = _set_plan_variants(
+        ledger, {"training_day": training_variant, "rest_day": rest_variant}
+    )
+    plan_id = active["id"]
 
     # Suggestions via food_swaps.candidates (staples + search).
     dinner_cands = food_swaps.candidates(
         store, ledger, SwapTarget(plan_id, "training_day", "dinner", "protein"), "cheddar",
     )
-    for opt in [*dinner_cands["staples"], *dinner_cands["search"]]:
+    offered = [opt for opt in [*dinner_cands["staples"], *dinner_cands["search"]] if opt["allowed"]]
+    assert any(str(opt["food"]["id"]) in CHEESE_IDS for opt in offered)
+    for opt in offered:
         cap = meal_amount_limit_grams(opt["food"])
-        if cap is not None and opt["allowed"]:
+        if cap is not None:
             assert opt["grams"] <= cap
 
     lunch_veg_cands = food_swaps.candidates(
         store, ledger, SwapTarget(plan_id, "training_day", "lunch", "vegetable_fat"), "onion",
     )
-    for opt in [*lunch_veg_cands["staples"], *lunch_veg_cands["search"]]:
+    offered = [opt for opt in [*lunch_veg_cands["staples"], *lunch_veg_cands["search"]] if opt["allowed"]]
+    assert any(str(opt["food"]["id"]) in RAW_ONION_IDS for opt in offered)
+    for opt in offered:
         cap = meal_amount_limit_grams(opt["food"])
-        if cap is not None and opt["allowed"]:
+        if cap is not None:
             assert opt["grams"] <= cap
 
     breakfast_carb_cands = food_swaps.candidates(
         store, ledger, SwapTarget(plan_id, "training_day", "breakfast", "carb"), "oatmeal",
     )
-    for opt in [*breakfast_carb_cands["staples"], *breakfast_carb_cands["search"]]:
+    offered = [opt for opt in [*breakfast_carb_cands["staples"], *breakfast_carb_cands["search"]] if opt["allowed"]]
+    assert any(str(opt["food"]["id"]) in COOKED_OATS_IDS for opt in offered)
+    for opt in offered:
         cap = meal_amount_limit_grams(opt["food"])
-        if cap is not None and opt["allowed"]:
+        if cap is not None:
             assert opt["grams"] <= cap
 
     # Cheaper plan via food_budget.budget_preview.
@@ -772,8 +781,9 @@ def test_saved_older_plans_and_coach_plans_untouched(program_store, tmp_path):
         },
         "gap_note": None,
     }
-    _set_plan_variants(ledger, old_training_variant, old_rest_variant)
-    active_player = ledger.get_active_nutrition_plan()
+    active_player = _set_plan_variants(
+        ledger, {"training_day": old_training_variant, "rest_day": old_rest_variant}
+    )
     assert nutrition.saved_meals_break_rules(ledger, active_player) is False
 
     # Coach-authored plan with 200 g cheddar, 150 g raw onion, 300 g cooked oats stays untouched.
