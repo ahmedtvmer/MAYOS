@@ -5,10 +5,12 @@ or already-satisfied setups without an open question.
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import date
 
 import pytest
 
+from database.database_manager import DatabaseManager
 from service import health_conditions as hc, nutrition
 
 TODAY = date(2026, 12, 24)
@@ -33,6 +35,34 @@ PREFILLS = {
     "en": "My doctor's daily protein number is ",
     "ar": "رقم البروتين اليومي من دكتوري هو ",
 }
+
+
+@pytest.fixture
+def ledger(tmp_path):
+    catalog_path = tmp_path / "catalog.db"
+    conn = sqlite3.connect(catalog_path)
+    conn.execute(
+        "CREATE TABLE exercises (id TEXT PRIMARY KEY, name TEXT, body_part TEXT, "
+        "target_muscle TEXT, equipment TEXT, image_path TEXT, gif_path TEXT, instructions TEXT)"
+    )
+    conn.execute(
+        "CREATE TABLE exercise_secondary_muscles (exercise_id TEXT, muscle TEXT)"
+    )
+    conn.commit()
+    conn.close()
+    db = DatabaseManager(
+        catalog_path=catalog_path,
+        ledgers_dir=tmp_path / "users",
+        backups_dir=tmp_path / "backups",
+        default_ledger_id="player-1161",
+    )
+    try:
+        with db.open_ledger("player-1161") as user_ledger:
+            yield user_ledger
+    finally:
+        if db.ledger_conn is not None:
+            db.ledger_conn.close()
+        db.catalog_conn.close()
 
 
 def _setup_with_conditions(
