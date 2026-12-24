@@ -1383,17 +1383,11 @@ def coach_holds_nutrition_authority(store: Any, ledger: Any, player_account_id: 
     return bool(assignment and active_plan["authority_assignment_id"] == assignment.get("assignment_id"))
 
 
-def saved_meals_break_rules(ledger: Any, active_plan: Any) -> bool:
-    """True when a Player plan has planned meals on and any saved meal breaks active rules (#1180)."""
-    if active_plan is None or active_plan["author"] == "Coach":
-        return False
-    payload = json.loads(active_plan["meals_json"]) if active_plan["meals_json"] else None
-    if not meal_switch_enabled(ledger, active_plan, payload):
-        return False
-    variants = (payload or {}).get("variants") or {}
+def variants_break_meal_rules(ledger: Any, variants: dict[str, Any]) -> bool:
+    """True when any ready variant breaks active meal combinations, limits, or doctor protein (#1180)."""
     ready_variants = {
         day_type: variant
-        for day_type, variant in variants.items()
+        for day_type, variant in (variants or {}).items()
         if isinstance(variant, dict) and variant.get("status") == "ready" and variant.get("meals")
     }
     if not ready_variants:
@@ -1412,6 +1406,16 @@ def saved_meals_break_rules(ledger: Any, active_plan: Any) -> bool:
     day_weights, sex, conditions = meal_rules.player_limit_context(ledger)
     excess = meal_rules.limit_excess(ready_variants, day_weights, sex, conditions)
     return any(value > 0 for value in excess.values())
+
+
+def saved_meals_break_rules(ledger: Any, active_plan: Any) -> bool:
+    """True when a Player plan has planned meals on and any saved meal breaks active rules (#1180)."""
+    if active_plan is None or active_plan["author"] == "Coach":
+        return False
+    payload = json.loads(active_plan["meals_json"]) if active_plan["meals_json"] else None
+    if not meal_switch_enabled(ledger, active_plan, payload):
+        return False
+    return variants_break_meal_rules(ledger, (payload or {}).get("variants") or {})
 
 
 def rebuild_preview(ledger: Any) -> dict[str, Any]:
@@ -1465,7 +1469,7 @@ def rebuild(ledger: Any, plan_id: Any, *, refresh_meals: bool = False) -> dict[s
         active_plan = ledger.get_active_nutrition_plan()
         targets = json.loads(active_plan["targets_json"])
         fresh_meals = generate_fresh_meals_payload(ledger, targets)
-        if fresh_meals is None:
+        if fresh_meals is None or variants_break_meal_rules(ledger, fresh_meals.get("variants") or {}):
             return {"state": "meals_unavailable"}
         source_snapshot = ledger.get_nutrition_goal_offer_snapshot(active_plan["id"])
         with ledger.ledger_transaction():

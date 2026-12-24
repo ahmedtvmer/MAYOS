@@ -21,6 +21,8 @@ from agent.assistant_graph import (
 )
 from agent.player_prompt import STATIC_SYSTEM_CORE
 from core.meal_combinations import meal_matches_combination
+from core.meal_generator import _meal_food, meal_totals
+from database.food_library.lookup import _food
 from database.ledger.nutrition import NutritionPlanVersion
 from database.ledger.nutrition_meals import resolve_variant
 from service import meal_rules, nutrition
@@ -127,34 +129,12 @@ def _seed_coach_plan(ledger, *, targets, assignment_id="assign-1"):
 def _food_from_catalog(ledger, food_id: str, grams: float, role: str, *, swapped: bool = False) -> dict:
     row = ledger.conn.execute("SELECT * FROM catalog.foods WHERE id = ?", (food_id,)).fetchone()
     assert row is not None, f"Missing catalog food {food_id}"
-    from database.food_library.lookup import _food
-
-    food = _food(row)
-    nutrients = food["nutrients_per_100g"]
-    scale = grams / 100.0
-    return {
-        "id": food["id"],
-        "name": food["name"],
-        "arabic_name": food.get("arabic_name") or food["name"],
-        "role": role,
-        "grams": grams,
-        "swapped": swapped,
-        "nutrients_per_100g": nutrients,
-        "macros": {
-            "calories": round(nutrients["energy_kcal"] * scale, 1),
-            "protein_g": round(nutrients["protein_g"] * scale, 1),
-            "carbs_g": round(nutrients["carbohydrate_g"] * scale, 1),
-            "fat_g": round(nutrients["fat_g"] * scale, 1),
-        },
-    }
+    food = {**_food(row), "role": role, "swapped": swapped}
+    return _meal_food(food, grams)
 
 
 def _meal(slot: str, foods: list[dict]) -> dict:
-    totals = {
-        key: round(sum(float(f["macros"][key]) for f in foods), 1)
-        for key in ("calories", "protein_g", "carbs_g", "fat_g")
-    }
-    return {"slot": slot, "foods": foods, "totals": totals}
+    return {"slot": slot, "foods": foods, "totals": meal_totals(foods)}
 
 
 def _variant(meals: list[dict]) -> dict:
@@ -301,8 +281,28 @@ def test_messages_and_rebuild_texts_phrases_are_accepted_by_matcher(fresh_store)
     "ابني خطة الاكل من جديد",
     "rebuild my food plan",
     "make me a new food plan",
+    "make me a food plan",
+    "create a meal plan for me",
     "new meal plan",
+    "اعملي خطة أكل",
+    "اعملي نظام اكل",
+    "اعمل لي خطة أكل جديدة",
+    "اعمل ليا نظام اكل جديد",
+    "ممكن تعمل لي نظام اكل جديد؟",
+    "ابني لي خطة اكل",
+    "اعمل لي نظام اكل",
+    "عايز منك نظام اكل جديد",
+    "عايزك تعمل لي خطة اكل جديدة",
+    "محتاج نظام اكل جديد",
+    "اعملي نظام اكل صحي جديد",
+    "عايز خطة اكل كاملة جديدة",
+    "خطة الأكل ابنيها من جديد",
+    "خطة الاكل عايز اعملها من جديد",
+    "نظام الاكل غيره من جديد",
+    "e3mly nezam akl",
     "e3mly nezam akl gded",
+    "e3mly nezam akl sehy gded",
+    "e3mel ly nezam akl gded",
     "3ayez nezam akl gdeed",
     # Existing must-match phrases
     "rebuild my nutrition plan",
@@ -365,6 +365,24 @@ def test_matcher_accepts_must_match_and_plan_word_typos(text):
     "rebuild my program",
     "rebuild my split",
     "e3mly barnameg tamreen gded",
+    # Viewing / showing an existing plan (not a rebuild)
+    "show me my food plan",
+    "give me my food plan",
+    "وريني خطة الأكل",
+    "عايز اشوف خطة الاكل",
+    "عايز اعرف خطة الاكل",
+    "3ayez ashof nezam el akl",
+    # A new food inside/to the plan (not a new plan)
+    "عايز اكل جديد في خطة الاكل",
+    "عايز أكلة جديدة في خطة الأكل",
+    "ضيف اكل جديد لخطة الاكل",
+    "I want a new food in my food plan",
+    "add a new food to my meal plan",
+    "3ayez akla gdeda fe nezam el akl",
+    "خطة الأكل فيها اكل جديد",
+    "عايز في خطة الاكل فراخ جديدة",
+    "اعملي اكلة جديدة من خطة الاكل",
+    "عايز نظام تمرين جديد مع خطة الاكل",
     # Typo near-neighbours (real words, not typos)
     "نظم أكل جديد",
     "اعملي خطوة أكل جديدة",
@@ -703,11 +721,53 @@ def test_meals_refresh_unavailable_keeps_old_plan_unchanged(program_store, tmp_p
     assert "مقدرتش أعمل وجبات جديدة دلوقتي" in reply2
 
 
+def test_meals_refresh_rejects_generated_meals_that_still_break_rules(
+    program_store, tmp_path, monkeypatch
+):
+    store = _seed_combo_store(program_store, tmp_path, profile=PROFILE, setup=SETUP)
+    ledger = store.ledger
+    active = ledger.get_active_nutrition_plan()
+    bad_breakfast = _meal("breakfast", [
+        _food_from_catalog(ledger, CHICKEN, 150, "protein"),
+        _food_from_catalog(ledger, MILK, 200, "carb"),
+    ])
+    bad_variant = _variant([bad_breakfast])
+    _seed_plan_with_saved_meals(ledger, active, {"training_day": bad_variant, "rest_day": bad_variant})
+    plans_before = _plans(ledger)
+
+    _state1, offer = _run_turn(store, monkeypatch, "rebuild my food plan", display_language="en")
+    assert "old swaps won't carry over" in offer.lower()
+
+    # If the generator returns meals that still fail saved_meals_break_rules,
+    # treat them as unavailable so the Player is never stuck in an endless offer loop.
+    bad_payload = {
+        "enabled": True,
+        "variants": {"training_day": bad_variant, "rest_day": bad_variant},
+        "swaps": {},
+        "targets_changed": False,
+    }
+    monkeypatch.setattr(nutrition, "generate_fresh_meals_payload", lambda *_args, **_kwargs: bad_payload)
+
+    state2, reply2 = _run_turn(
+        store,
+        monkeypatch,
+        "yes",
+        history=[HumanMessage(content="rebuild my food plan"), AIMessage(content=offer)],
+        display_language="en",
+    )
+    assert state2["intent"] == "nutrition_rebuild"
+    assert not state2.get("nutrition_updated")
+    assert _plans(ledger) == plans_before
+    assert "couldn't generate new meals" in reply2.lower()
+
+
 # --- 8. E: Model safety prompt line ------------------------------------------
 
 
 def test_player_prompt_states_food_plan_rebuilds_happen_in_chat():
     assert (
-        "Food plan rebuilds are done by MAYOS in this chat; "
-        "never say it is impossible and never send the Player to the Nutrition tab for it."
+        "Food plan rebuilds are handled by MAYOS in this chat outside the model: "
+        "you cannot rebuild it yourself, so never say you did or that it is impossible; "
+        'tell the Player to send "rebuild my nutrition plan" («اعمل خطة أكل جديدة») here, '
+        "and never send them to the Nutrition tab for it."
     ) in STATIC_SYSTEM_CORE

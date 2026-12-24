@@ -8898,12 +8898,13 @@ _RE_NUTRITION_REBUILD_EN = re.compile(
     r"(?:(?:my|your|the|our)\s+)?(?:(?:nutrition|diet|meal|food|eating)\s+(?:plan|targets?)|nutrition|diet|"
     r"macros?(?:\s+targets?)?|calories(?:\s+targets?)?|calorie\s+targets?)\b"
     r"|\b(?:update|refresh)\s+(?:(?:my|your|the)\s+)?(?:nutrition|diet|food|meal)\s+(?:plan|targets?)\b"
+    r"|\b(?:make|build|create|write|give)\s+(?:me\s+)?(?:a|an)\s+(?:new\s+)?(?:meal|food|diet|nutrition|eating)\s+plan(?:\s+for\s+me)?\b"
     r"|\bnew\s+(?:nutrition|diet|meal|food|eating)\s+plan\b",
     re.IGNORECASE,
 )
 _RE_NUTRITION_ADJUST_EN = re.compile(
-    r"\b(?:make|build|create|give|write|change|switch|update)\s+(?:me\s+)?(?:a\s+|my\s+|your\s+|the\s+|our\s+)?"
-    r"(?:new\s+)?(?:meal|food|diet|nutrition|eating)\s+plan\b"
+    r"\b(?:make|build|create|write|change|switch|update)\s+(?:me\s+)?(?:a\s+|an\s+|my\s+|your\s+|the\s+|our\s+)?"
+    r"(?:new\s+)?(?:meal|food|diet|nutrition|eating)\s+plan(?:\s+for\s+me)?\b"
     r"|\b(?:change|switch)\s+(?:my\s+|your\s+|the\s+|our\s+)?(?:diet|meal\s+plan|food\s+plan)\b",
     re.IGNORECASE,
 )
@@ -8911,29 +8912,54 @@ _RE_NUTRITION_REBUILD_EN_BLOCK = re.compile(
     r"\b(?:don'?t|do\s+not|never|no\s+need\s+to|not)\s+(?:\w+\s+){0,2}"
     r"(?:rebuild|redo|recalculate|recalc|regenerate|remake|recompute|reset|update|refresh|make|need|want|change|switch)\b"
     r"|^\s*(?:how|what|why|when|which|should|shall|is|are|does|do|did|was|will\s+it|(?:may|can|could)\s+i)\b"
-    r"|\b(?:ate|drank|logged|meal\s+log)\b"
+    r"|\b(?:ate|drank|logged|meal\s+log|add|include)\b"
+    r"|\b(?:in|into|to)\s+(?:my|your|the|our)\s+(?:new\s+)?(?:meal|food|diet|nutrition|eating)\s+plan\b"
     r"|\bdiet\s+(?:coke|cola|pepsi|soda|sprite|7up|drinks?)\b",
     re.IGNORECASE,
 )
 _RE_EN_REQUEST_QUESTION = re.compile(
     r"^\s*(?:please\s+)?(?:can|could|would|will)\s+you\b", re.IGNORECASE
 )
-_RE_NUTRITION_OBJECT_AR = re.compile(
-    r"خطه\s+(?:ال)?(?:اكلي?|تغذيه|دايت)"
-    r"|نظام(?:ي)?\s+(?:ال)?(?:غذائي|اكلي?|تغذيه|دايت)"
-    r"|(?:^|\s)(?:ال)?دايت(?:\s|$)(?!\s*(?:كولا|بيبسي|صودا|سبرايت|سفن))"
+_AR_WORD_END = r"(?=\s|$|[.!،,؟?])"
+_AR_PLAN_OBJECT = (
+    r"(?:(?:ال)?خطه\s+(?:ال)?(?:اكلي?|تغذيه|دايت)"
+    r"|(?:ال)?نظام(?:ي)?\s+(?:ال)?(?:غذائي|اكلي?|تغذيه|دايت)"
+    rf"|(?:ال)?دايت{_AR_WORD_END}(?!\s*(?:كولا|بيبسي|صودا|سبرايت|سفن)))"
 )
-_RE_NUTRITION_STRONG_VERB_AR = re.compile(
-    r"(?:^|\s)(?:ت?عيد|اعيد|اعد|عيد|اعاده)\s+(?:بناء|بنا|حساب)"
-    r"|(?:^|\s)(?:ت?بني|ابني|ابنى)"
-    r"|(?:^|\s)(?:ت?جدد|جدد)"
-    r"|(?:^|\s)(?:ت?حدث|حدث)"
+_AR_FILLER_WORD = r"(?:لي|ليا|لنا|منك|انا|بقي|كمان|دلوقتي)"
+_AR_FILLERS = rf"(?:{_AR_FILLER_WORD}\s+){{0,2}}"
+_AR_PLAN_DESC = (
+    r"(?:\s+(?:بتاعي|بتاعتي|صحي|صحيه|كامل|كامله|شامل|شامله|مظبوط|مظبوطه|متوازن|متوازنه"
+    r"|مناسب|مناسبه|رياضي|رياضيه|مختلف|مختلفه|بسيط|بسيطه|سريع|سريعه|خفيف|خفيفه|عملي|عمليه"
+    r"|تاني|تانيه|تخسيس|تنشيف|ضخامه|تضخيم|نباتي|اقتصادي|اقتصاديه|يومي|يوميه|اسبوعي|اسبوعيه|مخصص|مخصصه))?"
 )
-_RE_NUTRITION_WEAK_VERB_AR = re.compile(
-    r"(?:^|\s)(?:ت?ظبط|اظبط|ت?عمل|اعمل|ت?عدل|عدل|ت?حسب|احسب|ت?غير|غير|ت?ظبطلي"
-    r"|(?:عايزه?|عاوزه?|محتاجه?)(?:\s|$))"
+_AR_STRONG_VERB = (
+    r"(?:(?:ت?عيد|اعيد|اعد|عيد|اعاده)\s+(?:بناء|بنا|حساب)"
+    r"|(?:ت?بني|ابني|ابنى|ت?جدد|جدد|ت?حدث|حدث)\S{0,3})"
 )
-_RE_NUTRITION_FRESH_AR = re.compile(r"من\s+(?:جديد|الاول)|(?:^|\s)تاني(?:\s|$)|جديده|جديد(?:\s|$)")
+_AR_WEAK_VERB = (
+    r"(?:(?:ت?ظبط|اظبط|ت?عمل|اعمل|ت?عدل|عدل|ت?حسب|احسب|ت?غير|غير)\S{0,3}"
+    r"|(?:عايزه?|عاوزه?|محتاجه?))"
+)
+_AR_FRESH_TAIL = rf"(?:جديده?|من\s+(?:جديد|الاول)|تاني){_AR_WORD_END}"
+_AR_PLAN_FIRST_VERB = (
+    r"(?:(?:عايزه?|عاوزه?|محتاجه?|ممكن|تقدر)\s+)?"
+    r"(?:ت?بني|ابني|ت?عمل|اعمل|ت?غير|غير|ت?ظبط|اظبط|ت?عدل|عدل|ت?جدد|جدد|ت?حدث|حدث|ت?عيد|اعيد|عيد)"
+    r"(?:ها|ه|هالي|هولي)"
+)
+_AR_PLAN_FIRST_FRESH = rf"(?:من\s+(?:جديد|الاول)|تاني){_AR_WORD_END}"
+_RE_NUTRITION_STRONG_AR = re.compile(rf"(?:^|\s){_AR_STRONG_VERB}\s+{_AR_FILLERS}{_AR_PLAN_OBJECT}")
+_RE_NUTRITION_MAKE_INDEFINITE_AR = re.compile(
+    rf"(?:^|\s)(?:ت?عمل|اعمل|ت?بني|ابني|ابنى|ت?كتب|اكتب)\S{{0,3}}\s+{_AR_FILLERS}"
+    rf"(?:خطه\s+(?:اكل|تغذيه|دايت)|نظام\s+(?:غذائي|اكل|تغذيه|دايت)){_AR_WORD_END}"
+)
+_RE_NUTRITION_WEAK_FRESH_AR = re.compile(
+    rf"(?:^|\s){_AR_WEAK_VERB}\s+{_AR_FILLERS}{_AR_PLAN_OBJECT}{_AR_PLAN_DESC}\s+{_AR_FRESH_TAIL}"
+)
+_RE_NUTRITION_WEAK_ADJUST_AR = re.compile(rf"(?:^|\s){_AR_WEAK_VERB}\s+{_AR_FILLERS}{_AR_PLAN_OBJECT}")
+_RE_NUTRITION_PLAN_FIRST_AR = re.compile(
+    rf"(?:^|\s){_AR_PLAN_OBJECT}\s+{_AR_FILLERS}{_AR_PLAN_FIRST_VERB}\s+{_AR_PLAN_FIRST_FRESH}"
+)
 _RE_NUTRITION_BLOCK_AR = re.compile(
     r"(?:^|\s)(?:متعملش|ماتعملش|متغيرش|ماتغيرش|متجددش|بلاش|مش\s+(?:عايز|عاوز|محتاج|لازم)|لا\s+ت\S+|ما\s+ت\S+ش)"
     r"|(?:^|\s)(?:ليه|ازاي|هل|امتي|امتى|ايه|المفروض)(?:\s|$)"
@@ -8943,6 +8969,12 @@ _RE_NUTRITION_BLOCK_AR = re.compile(
 )
 _RE_AR_REQUEST_QUESTION = re.compile(r"(?:^|\s)(?:ممكن|تقدر|لو\s+سمحت)\s+")
 
+_FRANCO_FILLER_WORD = r"(?:ly|li|lya|lia|lena|mennak|menak|ana|ba2a|kaman|delwa2ty)"
+_FRANCO_FILLERS = rf"(?:{_FRANCO_FILLER_WORD}\s+){{0,2}}"
+_FRANCO_PLAN_DESC = (
+    r"(?:\s+(?:sehy|se7y|s7y|kamel|kamla|mazboot|mazbot|motawazen|monaseb|mokhtalef"
+    r"|khafif|bta3y|beta3y|takhsees|tansheef|dakhama|nabaty|healthy|clean|full|complete|balanced|custom|daily|weekly))?"
+)
 _RE_NUTRITION_FRANCO_OBJECT = (
     r"(?:(?:el|il)\s+)?"
     r"(?:(?:nezam|nizam|nezaam)\s+(?:(?:el|il)\s+)?(?:akl|akil|akle|diet|gheza2[iy]|ghaza2[iy])|"
@@ -8951,24 +8983,32 @@ _RE_NUTRITION_FRANCO_OBJECT = (
     r"meal\s+plan|food\s+plan)"
 )
 _RE_NUTRITION_FRANCO_STRONG = re.compile(
-    rf"\b(?:gadd?ed(?:l?[iy])?|(?:e3|3)ed\s+bena2)\s+{_RE_NUTRITION_FRANCO_OBJECT}\b",
+    rf"\b(?:gadd?ed(?:l?[iy])?|(?:e3|3)ed\s+bena2)\s+{_FRANCO_FILLERS}{_RE_NUTRITION_FRANCO_OBJECT}\b",
     re.IGNORECASE,
 )
-_RE_NUTRITION_FRANCO_WEAK = re.compile(
+_RE_NUTRITION_FRANCO_MAKE_INDEFINITE = re.compile(
+    rf"\b[ea]?3m[ei]?l(?:l?[iy])?\s+{_FRANCO_FILLERS}"
+    r"(?:(?:nezam|nizam|nezaam)\s+(?:akl|akil|akle|diet|gheza2[iy]|ghaza2[iy])"
+    r"|khot+(?:a|et)\s+(?:akl|akil|diet)"
+    r"|(?:a\s+)?(?:meal|food)\s+plan)\b",
+    re.IGNORECASE,
+)
+_RE_NUTRITION_FRANCO_WEAK_BASE = (
     r"\b(?:[ea]?3m[ei]?l(?:l?[iy])?|"
     r"(?:gh|8)a?y+a?r(?:l?[iy])?|"
     r"za?ba?t(?:l?[iy])?|"
     r"3a(?:y[ei]?z|w[ei]?z)a?)\s+"
-    rf"{_RE_NUTRITION_FRANCO_OBJECT}\b",
-    re.IGNORECASE,
+    rf"{_FRANCO_FILLERS}{_RE_NUTRITION_FRANCO_OBJECT}\b"
 )
-_RE_NUTRITION_FRANCO_FRESH = re.compile(
-    r"\b(?:g[ei]?d[ei]+d[ah]?|gad[ei]+d[ah]?|men\s+g[ei]?d[ei]+d|mn\s+g[ei]?d[ei]+d|tan[iy]|new)\b",
+_RE_NUTRITION_FRANCO_WEAK = re.compile(_RE_NUTRITION_FRANCO_WEAK_BASE, re.IGNORECASE)
+_RE_NUTRITION_FRANCO_WEAK_FRESH = re.compile(
+    rf"{_RE_NUTRITION_FRANCO_WEAK_BASE}{_FRANCO_PLAN_DESC}\s+"
+    r"(?:g[ei]?d[ei]+d[ah]?|gad[ei]+d[ah]?|men\s+g[ei]?d[ei]+d|mn\s+g[ei]?d[ei]+d|tan[iy]|new)\b",
     re.IGNORECASE,
 )
 _RE_NUTRITION_FRANCO_BLOCK = re.compile(
     r"\b(?:mat3m[ei]?lsh|(?:msh|mesh|mish)\s+3a(?:y[ei]?z|w[ei]?z)a?|balash|leh|ezay|izay|eh"
-    r"|akalt|kalet|sherebt)\b"
+    r"|akalt|kalet|sherebt|ashof|ashouf|a3raf|a3ref|wariny|wareny)\b"
     r"|\bdiet\s+(?:coke|cola|pepsi|soda|sprite|7up|drinks?)\b",
     re.IGNORECASE,
 )
@@ -9040,21 +9080,23 @@ def _match_nutrition_rebuild_normalized(text: str, *, allow_adjust: bool) -> boo
         if _RE_NUTRITION_REBUILD_EN_BLOCK.search(text):
             return False
         return not asks or bool(_RE_EN_REQUEST_QUESTION.search(text))
-    if _RE_NUTRITION_FRANCO_STRONG.search(text) or (
-        _RE_NUTRITION_FRANCO_WEAK.search(text)
-        and (allow_adjust or _RE_NUTRITION_FRANCO_FRESH.search(text))
+    if (
+        _RE_NUTRITION_FRANCO_STRONG.search(text)
+        or _RE_NUTRITION_FRANCO_MAKE_INDEFINITE.search(text)
+        or _RE_NUTRITION_FRANCO_WEAK_FRESH.search(text)
+        or (allow_adjust and _RE_NUTRITION_FRANCO_WEAK.search(text))
     ):
         if _RE_NUTRITION_FRANCO_BLOCK.search(text):
             return False
         return not asks or bool(_RE_FRANCO_REQUEST_QUESTION.search(text))
-    if not _RE_NUTRITION_OBJECT_AR.search(text) or _RE_NUTRITION_BLOCK_AR.search(text):
+    if _RE_NUTRITION_BLOCK_AR.search(text):
         return False
     if not (
-        _RE_NUTRITION_STRONG_VERB_AR.search(text)
-        or (
-            _RE_NUTRITION_WEAK_VERB_AR.search(text)
-            and (allow_adjust or _RE_NUTRITION_FRESH_AR.search(text))
-        )
+        _RE_NUTRITION_STRONG_AR.search(text)
+        or _RE_NUTRITION_MAKE_INDEFINITE_AR.search(text)
+        or _RE_NUTRITION_WEAK_FRESH_AR.search(text)
+        or _RE_NUTRITION_PLAN_FIRST_AR.search(text)
+        or (allow_adjust and _RE_NUTRITION_WEAK_ADJUST_AR.search(text))
     ):
         return False
     return not asks or bool(_RE_AR_REQUEST_QUESTION.search(text))
