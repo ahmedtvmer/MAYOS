@@ -349,6 +349,24 @@ jobs:
           cp tests/fixtures/smoke_food_portions.csv data/food_portions.csv
           docker build --file Dockerfile.fly --tag mayos-engine:smoke .
 
+      - name: Verify tracked data files in image
+        run: |
+          set -euo pipefail
+          mapfile -t tracked_data < <(git ls-files data)
+          if [ "${#tracked_data[@]}" -eq 0 ]; then
+            echo "Expected tracked files under data/, found none." >&2
+            exit 1
+          fi
+          docker run --rm --network none --entrypoint bash mayos-engine:smoke -euo pipefail -c '
+            for rel in "$@"; do
+              target="/app/$rel"
+              if [ ! -f "$target" ]; then
+                echo "Missing tracked data file in production image: $target" >&2
+                exit 1
+              fi
+            done
+          ' _ "${tracked_data[@]}"
+
       - name: Boot image and run API scenario
         env:
           JWT_SECRET: ci-smoke-only-secret-not-for-production

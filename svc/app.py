@@ -156,7 +156,14 @@ def web_origins() -> list[str]:
     raw = os.getenv("UI_BASE_URL", "http://localhost:7357")
     return [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
 
-_ready = {"model": False, "catalog": False, "storage": False, "draining": False, "food_staples": "ok"}
+_ready = {
+    "model": False,
+    "catalog": False,
+    "storage": False,
+    "draining": False,
+    "food_staples": "ok",
+    "meal_combinations": True,
+}
 
 
 class RedactResetTokenFilter(logging.Filter):
@@ -325,6 +332,24 @@ def record_food_staples_readiness(db: object) -> None:
         )
 
 
+def check_runtime_data_readiness() -> bool:
+    """Validate runtime data files once at startup without crashing the API (#1179)."""
+    from core.meal_combinations import COMBINATIONS_PATH, load_meal_combinations
+    from database.ledger.nutrition_meals import meal_combinations_enabled
+
+    if not meal_combinations_enabled():
+        return True
+    try:
+        load_meal_combinations()
+    except Exception:
+        logger.exception(
+            "Required runtime data file %s is missing or invalid; marking API not ready.",
+            COMBINATIONS_PATH,
+        )
+        return False
+    return True
+
+
 def readiness_snapshot() -> tuple[str, dict[str, bool | str]]:
     """Return API-local readiness shared by /readyz and the dashboard.
 
@@ -333,7 +358,12 @@ def readiness_snapshot() -> tuple[str, dict[str, bool | str]]:
     """
     storage_ok, storage_detail = storage_status()
     details = {**_ready, "storage": storage_ok, "storage_detail": storage_detail}
-    if _ready["draining"] or not (_ready["model"] and _ready["catalog"] and storage_ok):
+    if _ready["draining"] or not (
+        _ready["model"]
+        and _ready["catalog"]
+        and storage_ok
+        and _ready["meal_combinations"]
+    ):
         return "not_ready", details
     return "ready", details
 
@@ -356,7 +386,15 @@ async def lifespan(app: FastAPI):
     from database.storage import StorageNotReady, validate_data_root
     from svc.llm import warmup_llm
 
-    _ready.update(model=False, catalog=False, storage=False, draining=False, food_staples="ok")
+    _ready.update(
+        model=False,
+        catalog=False,
+        storage=False,
+        draining=False,
+        food_staples="ok",
+        meal_combinations=False,
+    )
+    _ready["meal_combinations"] = check_runtime_data_readiness()
     sweep_task: asyncio.Task[None] | None = None
     push_task: asyncio.Task[None] | None = None
     backup_task: asyncio.Task[None] | None = None
@@ -542,10 +580,11 @@ async def lifespan(app: FastAPI):
         )
     freeze_long_lived_objects(collect=True, stage="startup")
     logger.info(
-        "Lifespan startup complete (model=%s catalog=%s storage=%s).",
+        "Lifespan startup complete (model=%s catalog=%s storage=%s meal_combinations=%s).",
         _ready["model"],
         _ready["catalog"],
         _ready["storage"],
+        _ready["meal_combinations"],
     )
     yield
     _ready["draining"] = True
