@@ -218,6 +218,19 @@ ERROR_MESSAGE_PARAM_ALLOWLISTS = {
     "coach.roster_ai_pro_required.v1": frozenset(),
     "media.unavailable.v1": frozenset(),
     "media.not_found.v1": frozenset(),
+    "food_swap.breakfast_needs_eggs.v1": frozenset(),
+    "food_swap.breakfast_needs_dairy.v1": frozenset(),
+    "food_swap.main_meal_needs_animal_protein.v1": frozenset(),
+    "food_swap.doctor_protein_limit.v1": frozenset(),
+    "food_swap.plan_changed.v1": frozenset(),
+    "food_swap.day_type_changed.v1": frozenset(),
+    "food_swap.restrictions_or_library_changed.v1": frozenset(),
+    "food_swap.food_not_allowed.v1": frozenset(),
+    "food_swap.wrong_meal_part.v1": frozenset(),
+    "food_swap.same_food.v1": frozenset(),
+    "food_swap.only_for_today.v1": frozenset(),
+    "food_swap.not_own_plan.v1": frozenset(),
+    "food_swap.meals_unavailable.v1": frozenset(),
 }
 INTAKE_COPY_MESSAGE_PARAM_ALLOWLISTS: dict[str, frozenset[str]] = {}
 MESSAGE_PARAM_ALLOWLISTS = {
