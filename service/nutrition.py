@@ -95,6 +95,13 @@ def _fill_fiber_water_defaults(state: dict[str, Any], weight_kg: float) -> None:
         _fill_target_fiber_water(target, day_type, weight_kg, state)
 
 
+def _apply_default_training_water(target: dict[str, Any], day_type: str, state: dict[str, Any]) -> None:
+    if (day_type == "daily" and state.get("target_day_type") == "training_day"
+            and target.get("water_ml_source") == "default"
+            and "training_day_water_ml" in target):
+        target["water_ml"] = target["training_day_water_ml"]
+
+
 def _fill_target_fiber_water(target: dict[str, Any], day_type: str, weight_kg: float,
                              state: dict[str, Any]) -> None:
     had_fiber = "fiber_g" in target
@@ -111,9 +118,7 @@ def _fill_target_fiber_water(target: dict[str, Any], day_type: str, weight_kg: f
         target["training_day_water_ml"] = (
             training_default if target["water_ml_source"] == "default" else target["water_ml"])
         target["training_day_water_ml_source"] = target["water_ml_source"]
-    if (day_type == "daily" and state.get("target_day_type") == "training_day"
-            and target["water_ml_source"] == "default"):
-        target["water_ml"] = target["training_day_water_ml"]
+    _apply_default_training_water(target, day_type, state)
 
 
 def _goal_source(profile: dict[str, Any]) -> dict[str, Any]:
@@ -887,6 +892,9 @@ def _selected_day_state(ledger: Any, entry_date: date) -> tuple[Any, dict[str, A
     if plan is None:
         return None
     state = _read_active_plan(plan, None, _is_training_day(ledger, entry_date))
+    options = state.get("target_options") or {}
+    if not options.get("training_day") and not options.get("rest_day") and isinstance(state.get("targets"), dict):
+        _apply_default_training_water(state["targets"], "daily", state)
     _apply_cardio_day_adjustment(ledger, state, entry_date)
     return plan, state
 
@@ -970,9 +978,52 @@ def _read_active_plan(active_plan: Any, answers: dict[str, bool] | None,
             "provenance": active_plan["provenance"], "screening": answers}
 
 
-def _is_training_day(ledger: Any, today: date) -> bool:
-    schedule = ledger.get_schedule_effective_on(ledger.ledger_id, today.isoformat())
-    return bool(schedule and today.isoweekday() in schedule["weekdays"])
+def plan_targets_for_day_type(ledger: Any, plan: Any, day_type: str) -> dict[str, Any]:
+    """Return the plan's targets for ``day_type`` with fiber/water filled, without cardio."""
+    state = _read_active_plan(plan, None, day_type == "training_day")
+    profile = ledger.get_nutrition_profile()
+    if profile and _profile_is_complete(profile):
+        _fill_fiber_water_defaults(state, float(profile["weight_kg"]))
+    return dict(state["targets"])
+
+
+def _schedule_is_training_day(ledger: Any, day: date) -> bool:
+    schedule = ledger.get_schedule_effective_on(ledger.ledger_id, day.isoformat())
+    return bool(schedule and day.isoweekday() in schedule["weekdays"])
+
+
+def scheduled_day_type(ledger: Any, day: date) -> str:
+    return "training_day" if _schedule_is_training_day(ledger, day) else "rest_day"
+
+
+def _is_training_day(ledger: Any, day: date) -> bool:
+    chosen = ledger.get_nutrition_day_type(day)
+    if chosen is not None:
+        return chosen == "training_day"
+    return _schedule_is_training_day(ledger, day)
+
+
+def set_day_type(ledger: Any, today: date, entry_date: date, day_type: str) -> None:
+    if entry_date != today:
+        raise ValueError("Nutrition day type can only be changed for today.")
+    if day_type not in ("training_day", "rest_day"):
+        raise ValueError("Day type must be training_day or rest_day.")
+    with ledger.ledger_transaction(immediate=True):
+        if screening_blocks_targets(ledger):
+            raise ValueError("Nutrition day type cannot be changed while health screening blocks targets.")
+        if ledger.get_active_nutrition_plan() is None:
+            raise ValueError("An active Nutrition plan is required before changing the day type.")
+        if day_type == scheduled_day_type(ledger, entry_date):
+            ledger.clear_nutrition_day_type(entry_date)
+        else:
+            ledger.set_nutrition_day_type(entry_date, day_type)
+
+
+def clear_day_type(ledger: Any, today: date, entry_date: date) -> None:
+    if entry_date != today:
+        raise ValueError("Nutrition day type can only be changed for today.")
+    with ledger.ledger_transaction(immediate=True):
+        ledger.clear_nutrition_day_type(entry_date)
 
 
 def update_activity(ledger: Any, activity: str, today: date | None = None) -> dict[str, Any]:

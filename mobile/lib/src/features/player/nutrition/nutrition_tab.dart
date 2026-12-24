@@ -440,24 +440,28 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
 
   Widget _setupButton(NutritionCopy copy) => TourTarget(
       // No supplements UI or meals exist before Nutrition setup, so the setup
-      // button carries both TourTarget ids the way it carries `food_log`
-      // (#748); the Add supplement button (#975) and the meal hints button
-      // (#974) own them again once the day view loads; the first food name
-      // in the meal table owns `food_profile` (#999).
+      // button carries these TourTarget ids the way it carries `food_log`
+      // (#748); the Add supplement button (#975), the meal hints button
+      // (#974) and the day-type switch (#1155) own them again once the day
+      // view loads; the first food name in the meal table owns `food_profile`
+      // (#999).
       id: 'supplements',
       child: TourTarget(
-          id: 'meal_part_hints',
+          id: 'nutrition_day_switch',
           child: TourTarget(
-              id: 'food_profile',
+              id: 'meal_part_hints',
               child: TourTarget(
-                  id: 'meal_setup',
+                  id: 'food_profile',
                   child: TourTarget(
-                      id: 'food_log',
-                      child: FilledButton(
-                          key: const Key('food_log_entry_point'),
-                          onPressed: _saving ? null : _save,
-                          child: Text(
-                              _saving ? copy.saving : copy.showTargets)))))));
+                      id: 'meal_setup',
+                      child: TourTarget(
+                          id: 'food_log',
+                          child: FilledButton(
+                              key: const Key('food_log_entry_point'),
+                              onPressed: _saving ? null : _save,
+                              child: Text(_saving
+                                  ? copy.saving
+                                  : copy.showTargets))))))));
 
   Widget _blocked(BuildContext context, NutritionCopy copy) => Center(
         child: Padding(

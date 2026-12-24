@@ -149,6 +149,23 @@ class FakeMayosApi {
   bool foodLogFails = false;
   bool foodWriteFails = false;
   bool mealSetupSaveFails = false;
+  bool plannedMealsFails = false;
+  int plannedMealsRequests = 0;
+  int nutritionRequests = 0;
+  int setDayTypeRequests = 0;
+  int clearDayTypeRequests = 0;
+  Map<String, dynamic>? lastSetDayTypeRequest;
+  String? lastClearDayTypeDate;
+  int? dayTypeStatusCode;
+  String dayTypeErrorDetail = 'The day changed. Refresh and try again.';
+  Map<String, Map<String, dynamic>>? plannedMealsByDayType;
+  Map<String, Map<String, dynamic>>? nutritionTargetsByDayType;
+  Map<String, dynamic>? dayComparisonState;
+  bool dayComparisonFails = false;
+  int dayComparisonRequests = 0;
+  int trainingDaysPromptSeenRequests = 0;
+  bool trainingDaysPromptSeenFails = false;
+  bool scheduleSaveFails = false;
   Map<String, dynamic> plannedMealsState = <String, dynamic>{
     'status': 'unavailable', 'reason': 'staples', 'enabled': false, 'meals': <dynamic>[],
   };
@@ -1257,6 +1274,7 @@ class FakeMayosApi {
       case '/profile/weight/trend':
         return _weightTrend(request);
       case '/nutrition':
+        nutritionRequests++;
         return !_authorized(request)
             ? const FakeResponse(401, <String, dynamic>{'detail': 'Token has been revoked.'})
             : nutritionLoadFails
@@ -1276,7 +1294,54 @@ class FakeMayosApi {
         }
         return FakeResponse(200, mealSetupState);
       case '/nutrition/meals':
+        plannedMealsRequests++;
+        if (plannedMealsFails) {
+          return const FakeResponse(503, <String, dynamic>{'detail': 'Could not load meals.'});
+        }
         return FakeResponse(200, <String, dynamic>{'date': foodLogToday, ...plannedMealsState});
+      case '/nutrition/day-type':
+        return _nutritionDayType(request);
+      case '/nutrition/day-comparison':
+        dayComparisonRequests++;
+        if (dayComparisonFails) {
+          return const FakeResponse(503, <String, dynamic>{'detail': 'Could not load comparison.'});
+        }
+        return FakeResponse(200, dayComparisonState ?? <String, dynamic>{
+          'training_days': <int>[6, 1, 2, 4],
+          'training_time': 'morning',
+          'days': <String, dynamic>{
+            'training_day': <String, dynamic>{
+              'calories': 2080, 'protein_g': 155, 'carbs_g': 258, 'fat_g': 47,
+              'water_ml': 3250, 'water_glasses': 13,
+              'slots': <Map<String, dynamic>>[
+                <String, dynamic>{'slot': 'breakfast', 'carbs_g': 97},
+                <String, dynamic>{'slot': 'lunch', 'carbs_g': 97},
+                <String, dynamic>{'slot': 'dinner', 'carbs_g': 64},
+              ],
+            },
+            'rest_day': <String, dynamic>{
+              'calories': 2080, 'protein_g': 155, 'carbs_g': 258, 'fat_g': 47,
+              'water_ml': 2750, 'water_glasses': 11,
+              'slots': <Map<String, dynamic>>[
+                <String, dynamic>{'slot': 'breakfast', 'carbs_g': 86},
+                <String, dynamic>{'slot': 'lunch', 'carbs_g': 86},
+                <String, dynamic>{'slot': 'dinner', 'carbs_g': 86},
+              ],
+            },
+          },
+        });
+      case '/nutrition/training-days-prompt/seen':
+        trainingDaysPromptSeenRequests++;
+        if (trainingDaysPromptSeenFails) {
+          return const FakeResponse(503, <String, dynamic>{'detail': 'Could not record prompt seen.'});
+        }
+        if (plannedMealsState.containsKey('training_days_prompt_seen')) {
+          plannedMealsState = <String, dynamic>{
+            ...plannedMealsState,
+            'training_days_prompt_seen': true,
+          };
+        }
+        return const FakeResponse(204);
       case '/nutrition/meals/swap-candidates':
         return FakeResponse(200, foodSwapCandidatesState);
       case '/nutrition/meals/swap':
@@ -4716,6 +4781,11 @@ class FakeMayosApi {
   }
 
   FakeResponse _setSchedule(FakeRequest request) {
+    if (scheduleSaveFails) {
+      return const FakeResponse(503, <String, dynamic>{
+        'detail': 'Could not save training schedule.',
+      });
+    }
     final dynamic raw = request.body['weekdays'];
     final String timezone = (request.body['timezone'] as String?)?.trim() ?? '';
     if (raw is! List<dynamic> || raw.isEmpty) {
@@ -4753,8 +4823,85 @@ class FakeMayosApi {
     };
     scheduleVersions.insert(0, version);
     scheduleEmpty = false;
+    if (plannedMealsState.containsKey('has_training_schedule')) {
+      plannedMealsState = <String, dynamic>{
+        ...plannedMealsState,
+        'has_training_schedule': true,
+      };
+    }
     return FakeResponse(
         200, <String, dynamic>{'version': version, 'current': version});
+  }
+
+  FakeResponse _nutritionDayType(FakeRequest request) {
+    if (request.method == 'PUT') {
+      setDayTypeRequests++;
+      lastSetDayTypeRequest = Map<String, dynamic>.from(request.body);
+      if (dayTypeStatusCode != null) {
+        return FakeResponse(
+          dayTypeStatusCode!,
+          <String, dynamic>{'detail': dayTypeErrorDetail},
+        );
+      }
+      final String dayType = request.body['day_type'] as String;
+      final String scheduled =
+          plannedMealsState['scheduled_day_type'] as String? ?? 'training_day';
+      final Map<String, dynamic>? override = plannedMealsByDayType?[dayType];
+      plannedMealsState = <String, dynamic>{
+        ...plannedMealsState,
+        if (override != null) ...override,
+        'date': foodLogToday,
+        'day_type': dayType,
+        'scheduled_day_type': scheduled,
+        'day_type_changed': dayType != scheduled,
+        'plan_version_id':
+            (override?['plan_version_id'] as num? ??
+                    ((plannedMealsState['plan_version_id'] as num? ?? 1)
+                            .toInt() +
+                        1))
+                .toInt(),
+      };
+      final Map<String, dynamic>? targets = nutritionTargetsByDayType?[dayType];
+      if (targets != null) {
+        nutritionState = <String, dynamic>{
+          ...nutritionState,
+          'targets': targets,
+        };
+      }
+      return FakeResponse(200, plannedMealsState);
+    }
+    clearDayTypeRequests++;
+    lastClearDayTypeDate = request.query['date'];
+    if (dayTypeStatusCode != null) {
+      return FakeResponse(
+        dayTypeStatusCode!,
+        <String, dynamic>{'detail': dayTypeErrorDetail},
+      );
+    }
+    final String scheduled =
+        plannedMealsState['scheduled_day_type'] as String? ?? 'training_day';
+    final Map<String, dynamic>? override = plannedMealsByDayType?[scheduled];
+    plannedMealsState = <String, dynamic>{
+      ...plannedMealsState,
+      if (override != null) ...override,
+      'date': foodLogToday,
+      'day_type': scheduled,
+      'scheduled_day_type': scheduled,
+      'day_type_changed': false,
+      'plan_version_id':
+          (override?['plan_version_id'] as num? ??
+                  ((plannedMealsState['plan_version_id'] as num? ?? 1).toInt() +
+                      1))
+              .toInt(),
+    };
+    final Map<String, dynamic>? targets = nutritionTargetsByDayType?[scheduled];
+    if (targets != null) {
+      nutritionState = <String, dynamic>{
+        ...nutritionState,
+        'targets': targets,
+      };
+    }
+    return FakeResponse(200, plannedMealsState);
   }
 
   FakeResponse _schedulePauses(FakeRequest request) {

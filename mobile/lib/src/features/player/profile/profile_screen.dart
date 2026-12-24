@@ -1035,6 +1035,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
             timezone: timezone,
           );
       if (!mounted) return;
+      ref.read(playerNutritionRevisionProvider.notifier).state++;
       final TrainingSchedule refreshed =
           await ref.read(apiClientProvider).trainingSchedule();
       if (!mounted) return;

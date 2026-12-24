@@ -1338,6 +1338,21 @@ class NutritionAdherenceIn(BaseModel):
     entry_date: date | None = None
 
 
+class NutritionDayTypeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    date: date
+    day_type: Literal["training_day", "rest_day"]
+
+    @field_validator("date", mode="before")
+    @classmethod
+    def require_iso_date_string(cls, value: Any) -> Any:
+        if isinstance(value, date) and not isinstance(value, datetime):
+            return value
+        if isinstance(value, str) and len(value) == 10:
+            return date.fromisoformat(value)
+        raise ValueError("date must be YYYY-MM-DD")
+
+
 class FoodRestrictionsIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     allergies: list[Literal["milk", "eggs", "wheat_gluten", "peanuts", "tree_nuts",

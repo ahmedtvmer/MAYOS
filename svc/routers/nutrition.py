@@ -2,10 +2,10 @@
 
 import asyncio
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from service import analytics, nutrition as nutrition_service
 from service import nutrition_alerts, meals
@@ -15,6 +15,7 @@ from svc.schemas import (
     FoodPriceIn,
     NutritionActivityIn,
     NutritionAdherenceIn,
+    NutritionDayTypeIn,
     NutritionGoalSaveIn,
     NutritionPaceIn,
     NutritionPaceProposalDecisionIn,
@@ -37,6 +38,66 @@ async def read_meals(request: Request,
     if state.get("status") != "ready":
         request.state.activity_skip = True
     return state
+
+
+@router.put("/day-type")
+async def set_day_type(
+    request: Request,
+    body: NutritionDayTypeIn,
+    player: Annotated[Any, Depends(get_verified_player)],
+    ledger: Annotated[Any, Depends(get_ledger)],
+    db: Annotated[Any, Depends(get_db)],
+):
+    today, assignment, _language = _player_context(player, ledger, db, request)
+    try:
+        await asyncio.to_thread(
+            nutrition_service.set_day_type, ledger, today, body.date, body.day_type
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from None
+    state = await asyncio.to_thread(meals.read, ledger, today)
+    _apply_meal_permissions(state, ledger, assignment)
+    return state
+
+
+@router.delete("/day-type")
+async def clear_day_type(
+    request: Request,
+    entry_date: Annotated[date, Query(alias="date")],
+    player: Annotated[Any, Depends(get_verified_player)],
+    ledger: Annotated[Any, Depends(get_ledger)],
+    db: Annotated[Any, Depends(get_db)],
+):
+    today, assignment, _language = _player_context(player, ledger, db, request)
+    try:
+        await asyncio.to_thread(nutrition_service.clear_day_type, ledger, today, entry_date)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from None
+    state = await asyncio.to_thread(meals.read, ledger, today)
+    _apply_meal_permissions(state, ledger, assignment)
+    return state
+
+
+@router.get("/day-comparison")
+async def read_day_comparison(
+    request: Request,
+    player: Annotated[Any, Depends(get_verified_player)],
+    ledger: Annotated[Any, Depends(get_ledger)],
+    db: Annotated[Any, Depends(get_db)],
+):
+    today, _assignment, _language = _player_context(player, ledger, db, request)
+    try:
+        return await asyncio.to_thread(meals.day_comparison, ledger, today)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from None
+
+
+@router.post("/training-days-prompt/seen", status_code=204)
+async def mark_training_days_prompt_seen(
+    ledger: Annotated[Any, Depends(get_ledger)],
+):
+    await asyncio.to_thread(ledger.record_training_days_prompt_seen)
+    return Response(status_code=204)
 
 
 @router.get("/weekly-cost")

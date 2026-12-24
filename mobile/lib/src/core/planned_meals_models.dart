@@ -14,6 +14,10 @@ class PlannedMeals {
     this.canRequestSwap = false,
     this.targetsChanged = false,
     this.dayType,
+    this.scheduledDayType,
+    this.dayTypeChanged = false,
+    this.hasTrainingSchedule,
+    this.trainingDaysPromptSeen = true,
     this.dayTotals = const PlannedMacros(),
     this.targets = const PlannedMacros(),
     this.gapNote = const <String, String>{},
@@ -33,6 +37,10 @@ class PlannedMeals {
     canRequestSwap: json['can_request_swap'] as bool? ?? false,
     targetsChanged: json['targets_changed'] as bool? ?? false,
     dayType: json['day_type'] as String?,
+    scheduledDayType: json['scheduled_day_type'] as String?,
+    dayTypeChanged: json['day_type_changed'] == true,
+    hasTrainingSchedule: json['has_training_schedule'] as bool?,
+    trainingDaysPromptSeen: json['training_days_prompt_seen'] as bool? ?? true,
     dayTotals: PlannedMacros.fromJson(
       json['day_totals'] as Map<String, dynamic>? ?? <String, dynamic>{},
     ),
@@ -66,10 +74,98 @@ class PlannedMeals {
   final bool canRequestSwap;
   final bool targetsChanged;
   final String? dayType;
+  final String? scheduledDayType;
+  final bool dayTypeChanged;
+  final bool? hasTrainingSchedule;
+  final bool trainingDaysPromptSeen;
   final PlannedMacros dayTotals;
   final PlannedMacros targets;
   final List<PlannedMeal> meals;
   final Map<String, String> gapNote;
+}
+
+class NutritionDayComparison {
+  const NutritionDayComparison({
+    required this.trainingDays,
+    required this.trainingDay,
+    required this.restDay,
+    this.trainingTime,
+  });
+
+  factory NutritionDayComparison.fromJson(Map<String, dynamic> json) {
+    final Map<String, dynamic> days =
+        json['days'] as Map<String, dynamic>? ?? <String, dynamic>{};
+    return NutritionDayComparison(
+      trainingDays: (json['training_days'] as List<dynamic>? ?? <dynamic>[])
+          .map((dynamic day) => (day as num).toInt())
+          .toList(),
+      trainingTime: json['training_time'] as String?,
+      trainingDay: NutritionDayComparisonDay.fromJson(
+        days['training_day'] as Map<String, dynamic>? ?? <String, dynamic>{},
+      ),
+      restDay: NutritionDayComparisonDay.fromJson(
+        days['rest_day'] as Map<String, dynamic>? ?? <String, dynamic>{},
+      ),
+    );
+  }
+
+  final List<int> trainingDays;
+  final String? trainingTime;
+  final NutritionDayComparisonDay trainingDay;
+  final NutritionDayComparisonDay restDay;
+}
+
+class NutritionDayComparisonDay {
+  const NutritionDayComparisonDay({
+    this.calories,
+    this.proteinG,
+    this.carbsG,
+    this.fatG,
+    this.waterMl,
+    this.waterGlasses,
+    this.slots = const <NutritionDayComparisonSlot>[],
+  });
+
+  factory NutritionDayComparisonDay.fromJson(Map<String, dynamic> json) =>
+      NutritionDayComparisonDay(
+        calories: (json['calories'] as num?)?.toDouble(),
+        proteinG: (json['protein_g'] as num?)?.toDouble(),
+        carbsG: (json['carbs_g'] as num?)?.toDouble(),
+        fatG: (json['fat_g'] as num?)?.toDouble(),
+        waterMl: (json['water_ml'] as num?)?.toInt(),
+        waterGlasses: (json['water_glasses'] as num?)?.toInt(),
+        slots: (json['slots'] as List<dynamic>? ?? <dynamic>[])
+            .map(
+              (dynamic slot) => NutritionDayComparisonSlot.fromJson(
+                slot as Map<String, dynamic>,
+              ),
+            )
+            .toList(),
+      );
+
+  final double? calories;
+  final double? proteinG;
+  final double? carbsG;
+  final double? fatG;
+  final int? waterMl;
+  final int? waterGlasses;
+  final List<NutritionDayComparisonSlot> slots;
+}
+
+class NutritionDayComparisonSlot {
+  const NutritionDayComparisonSlot({
+    required this.slot,
+    required this.carbsG,
+  });
+
+  factory NutritionDayComparisonSlot.fromJson(Map<String, dynamic> json) =>
+      NutritionDayComparisonSlot(
+        slot: json['slot'] as String,
+        carbsG: (json['carbs_g'] as num).round(),
+      );
+
+  final String slot;
+  final int carbsG;
 }
 
 class PlannedMacros {

@@ -445,6 +445,10 @@ A workout the player has recorded on their Android device but has not yet commit
 The weekdays on which a player expects to train, interpreted in the player's timezone. It is separate from the ordered training days in a program.
 _Arabic_: جدول التدريب
 
+**Nutrition day type**:
+Whether a Player-local date uses the training-day or rest-day targets and meals. It comes from the Training schedule unless the Player switched that date. A switch is for today only and never changes the schedule, attendance or streak.
+_Arabic_: نوع يوم التغذية
+
 **Schedule pause**:
 An interval during which the player's expected training days do not count as missed days.
 
