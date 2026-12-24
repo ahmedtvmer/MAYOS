@@ -180,6 +180,9 @@ Future<ProviderContainer> _pumpApp(
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
 
+  await tester.pumpWidget(const SizedBox());
+  await tester.pump();
+
   final InMemoryTokenStore tokens = InMemoryTokenStore();
   await tokens.save('token-alice');
   final InMemoryDisplayLanguageStore languageStore =
@@ -188,6 +191,7 @@ Future<ProviderContainer> _pumpApp(
         ..accountValues[_account] = languageCode;
   await tester.pumpWidget(
     ProviderScope(
+      key: UniqueKey(),
       overrides: <Override>[
         tokenStoreProvider.overrideWithValue(tokens),
         appModeStoreProvider.overrideWithValue(InMemoryAppModeStore()),
@@ -639,22 +643,23 @@ void main() {
         'معرفناش نعملها دلوقتي. جرّب تاني من الرئيسية.',
       ),
     ]) {
-      testWidgets('20 min failure messages shown in $lang',
+      testWidgets('20 min no-program failure message shown in $lang',
           (WidgetTester tester) async {
-        // 1. No program.
         final FakeMayosApi noProgramApi = _signedInFake(displayLanguage: lang);
         noProgramApi.noActiveProgram = true;
-        final ProviderContainer c1 = await _pumpApp(
+        final ProviderContainer container = await _pumpApp(
           tester,
           noProgramApi,
           now: DateTime(2026, 12, 23, 10),
           languageCode: lang,
         );
-        c1.read(routerProvider).go('/home?nudge=short');
+        container.read(routerProvider).go('/home?nudge=short');
         await _pumpUntilFound(tester, find.text(noProg));
         expect(find.text(noProg), findsOneWidget);
+      });
 
-        // 2. No matching next day.
+      testWidgets('20 min no-next-day failure message shown in $lang',
+          (WidgetTester tester) async {
         final FakeMayosApi noDayApi = _signedInFake(displayLanguage: lang);
         noDayApi.programDaysOverride = <Map<String, dynamic>>[
           <String, dynamic>{
@@ -664,19 +669,21 @@ void main() {
             'exercises': <Map<String, dynamic>>[],
           },
         ];
-        final ProviderContainer c2 = await _pumpApp(
+        final ProviderContainer container = await _pumpApp(
           tester,
           noDayApi,
           now: DateTime(2026, 12, 23, 10),
           languageCode: lang,
         );
-        c2.read(routerProvider).go('/home?nudge=short');
+        container.read(routerProvider).go('/home?nudge=short');
         await _pumpUntilFound(tester, find.text(noDay));
         expect(find.text(noDay), findsOneWidget);
+      });
 
-        // 3. Loading fails (with empty workout cache).
+      testWidgets('20 min load-failure message shown in $lang',
+          (WidgetTester tester) async {
         final FakeMayosApi failApi = _signedInFake(displayLanguage: lang);
-        final ProviderContainer c3 = await _pumpApp(
+        final ProviderContainer container = await _pumpApp(
           tester,
           failApi,
           now: DateTime(2026, 12, 23, 10),
@@ -684,8 +691,10 @@ void main() {
         );
         failApi.activeProgramFails = true;
         // Clear cached program so loadActiveProgram throws ApiException.
-        await c3.read(workoutCacheStoreProvider).deleteForAccount(_account);
-        c3.read(routerProvider).go('/home?nudge=short');
+        await container
+            .read(workoutCacheStoreProvider)
+            .deleteForAccount(_account);
+        container.read(routerProvider).go('/home?nudge=short');
         await _pumpUntilFound(tester, find.text(loadErr));
         expect(find.text(loadErr), findsOneWidget);
       });
