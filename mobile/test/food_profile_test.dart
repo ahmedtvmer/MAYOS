@@ -261,4 +261,53 @@ void main() {
     expect(find.byKey(const Key('food_profile_tab_alternatives')), findsNothing);
     expect(PlannedMealsCopy('en').partLabel('protein'), 'Protein');
   });
+
+  testWidgets('bought-basis price shows as-bought line in EN and AR; absent without fields',
+      (WidgetTester tester) async {
+    _tallView(tester);
+    for (final String language in <String>['en', 'ar']) {
+      final FakeMayosApi fake = _fake();
+      fake.foodProfiles['gizzards'] = <String, dynamic>{
+        ..._areeshProfile(),
+        'price': <String, dynamic>{
+          'price_egp': 65.0,
+          'unit': 'kg',
+          'label': 'MAYOS list',
+          'checked_on': '2026-12-07',
+          'source': 'survey',
+          'stale': false,
+          'basis': 'bought',
+          'buy_name_en': 'Chicken gizzards, raw',
+          'buy_name_ar': 'قوانص فراخ نية',
+        },
+      };
+      await tester.pumpWidget(_app(fake, language, const FoodProfileScreen(foodId: 'gizzards')));
+      await tester.pumpAndSettle();
+
+      final String expected = language == 'ar'
+          ? 'سعر قوانص فراخ نية زي ما بتشتريه'
+          : 'Price of Chicken gizzards, raw, as you buy it';
+      expect(
+        tester.widget<Text>(find.byKey(const Key('food_profile_price_as_bought'))).data,
+        expected,
+      );
+    }
+
+    // Old server without basis/buy_name fields shows no extra line
+    final FakeMayosApi oldFake = _fake();
+    oldFake.foodProfiles['legacy'] = <String, dynamic>{
+      ..._areeshProfile(),
+      'price': <String, dynamic>{
+        'price_egp': 65.0,
+        'unit': 'kg',
+        'label': 'MAYOS list',
+        'checked_on': '2026-12-07',
+        'source': 'survey',
+        'stale': false,
+      },
+    };
+    await tester.pumpWidget(_app(oldFake, 'en', const FoodProfileScreen(foodId: 'legacy')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('food_profile_price_as_bought')), findsNothing);
+  });
 }

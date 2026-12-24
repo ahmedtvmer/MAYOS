@@ -1316,3 +1316,123 @@ def test_price_food_id_prefers_needs_basis_check_then_unpriced_then_first(meals_
     clean_list = client.get("/nutrition/shopping-list", headers=headers).json()
     assert clean_list["items"][0]["needs_basis_check"] is False
     assert clean_list["items"][0]["price_food_id"] == "168930"
+
+
+# ---------------------------------------------------------------------------
+# 8. shown_price: shop prices in chat, food profile, and swap options
+# ---------------------------------------------------------------------------
+
+
+def test_shown_price_with_shipped_data_in_chat_profile_and_swaps(meals_api):
+    from database.food_library.builder import build_food_prices
+    from service import food_profile, food_swaps
+
+    _client, db, _headers, _today = meals_api
+    ledger_id = _ledger_id(db)
+    shipped = {item["food_id"]: item for item in build_food_prices(REPO_ROOT / "data" / "food_prices.csv")}
+
+    # Seed shipped prices for gizzards, boiled egg, scrambled egg, white rice, blank-factor chicken
+    selected_ids = ("2706165", "2707154", "172187", "169753", "2705955")
+    with db.catalog_locked() as conn:
+        conn.execute("DELETE FROM food_prices")
+        conn.executemany(
+            "INSERT INTO food_prices (food_id, price_egp, unit, checked_on, source) VALUES (?, ?, ?, ?, ?)",
+            [
+                (fid, shipped[fid]["price_egp"], shipped[fid]["unit"], TODAY_STR, shipped[fid]["source"])
+                for fid in selected_ids
+            ],
+        )
+        # Seed matching catalog food rows
+        catalog_rows = [
+            ("2706165", "Chicken gizzards", "قوانص فراخ", '{"energy_kcal":154,"protein_g":30,"carbohydrate_g":0,"fat_g":2.7}', '["protein"]', None, None),
+            ("2707154", "Hard-boiled egg", "بيض مسلوق", '{"energy_kcal":155,"protein_g":13,"carbohydrate_g":1.1,"fat_g":11}', '["protein"]', "large egg", 50.0),
+            ("172187", "Scrambled egg", "بيض مخفوق", '{"energy_kcal":149,"protein_g":10,"carbohydrate_g":1.6,"fat_g":11}', '["protein"]', None, None),
+            ("169753", "White rice, cooked", "رز أبيض مطبوخ", '{"energy_kcal":130,"protein_g":2.7,"carbohydrate_g":28,"fat_g":0.3}', '["carb"]', None, None),
+            ("2705955", "Roasted chicken breast with skin", "صدر دجاج مشوي بالجلد", '{"energy_kcal":197,"protein_g":30,"carbohydrate_g":0,"fat_g":7.8}', '["protein"]', None, None),
+        ]
+        for fid, name, ar, nutrients, roles, p_label, p_grams in catalog_rows:
+            conn.execute(
+                "INSERT OR REPLACE INTO foods (id, name, source_name, arabic_name, category, source,"
+                " nutrients_json, reviewed, hidden, staple_roles_json, staple_order, portion_label, portion_grams)"
+                " VALUES (?, ?, ?, ?, 'Food', 'SR', ?, 1, 0, ?, 1, ?, ?)",
+                (fid, name, name, ar, nutrients, roles, p_label, p_grams),
+            )
+        conn.commit()
+
+    with db.open_ledger(ledger_id) as ledger:
+        # 1) Chat lookup_food_price
+        gizzard_chat = food_budget.lookup_food_price("Chicken gizzards", ledger=ledger, store=db)
+        assert gizzard_chat["prices"][0]["price_egp"] == 65.0
+        assert gizzard_chat["prices"][0]["unit"] == "kg"
+        assert gizzard_chat["prices"][0]["basis"] == "bought"
+        assert gizzard_chat["prices"][0]["price_for"] == "per kg, as you buy it"
+
+        egg_chat = food_budget.lookup_food_price("Hard-boiled egg", ledger=ledger, store=db)
+        assert egg_chat["prices"][0]["price_egp"] == 4.25
+        assert egg_chat["prices"][0]["unit"] == "unit"
+
+        scrambled_chat = food_budget.lookup_food_price("Scrambled egg", ledger=ledger, store=db)
+        assert scrambled_chat["prices"][0]["price_egp"] == 4.25
+        assert scrambled_chat["prices"][0]["unit"] == "unit"
+
+        rice_chat = food_budget.lookup_food_price("White rice", ledger=ledger, store=db)
+        assert rice_chat["prices"][0]["price_egp"] == 35.0
+        assert rice_chat["prices"][0]["unit"] == "kg"
+
+        blank_chat = food_budget.lookup_food_price("Roasted chicken breast with skin", ledger=ledger, store=db)
+        assert blank_chat["prices"][0]["price_egp"] == 250.0
+        assert blank_chat["prices"][0]["price_for"] == "per kg, weight after cooking"
+        assert blank_chat["prices"][0]["price_for_ar"] == "للكيلو، الوزن بعد الطبخ"
+
+        # 2) Food profile
+        assert food_profile.profile(db, ledger, "2706165")["price"]["price_egp"] == 65.0
+        assert food_profile.profile(db, ledger, "2707154")["price"]["price_egp"] == 4.25
+        assert food_profile.profile(db, ledger, "172187")["price"]["price_egp"] == 4.25
+        assert food_profile.profile(db, ledger, "172187")["price"]["unit"] == "unit"
+        assert food_profile.profile(db, ledger, "169753")["price"]["price_egp"] == 35.0
+        assert food_profile.profile(db, ledger, "2705955")["price"]["price_for"] == "per kg, weight after cooking"
+
+        # 3) Swap options (cheapest_allowed_for_part): cost uses plan price, displayed price uses shop price
+        meal = {
+            "slot": "lunch",
+            "foods": [
+                {
+                    "id": "2705955",
+                    "name": "Roasted chicken breast with skin",
+                    "role": "protein",
+                    "grams": 150.0,
+                    "energy_kcal": 295.5,
+                    "protein_g": 45.0,
+                    "carbohydrate_g": 0.0,
+                    "fat_g": 11.7,
+                }
+            ],
+            "totals": {"energy_kcal": 295.5, "protein_g": 45.0, "carbohydrate_g": 0.0, "fat_g": 11.7},
+            "targets": {"energy_kcal": 295.5, "protein_g": 45.0, "carbohydrate_g": 0.0, "fat_g": 11.7},
+        }
+        options = food_swaps.cheapest_allowed_for_part(
+            ledger, db, meal, "protein", "2705955", {"allergies": [], "dislikes": [], "vegetarian": False}, limit=10
+        )
+        by_id = {opt["id"]: opt for opt in options}
+        assert by_id["2706165"]["price"]["price_egp"] == 65.0
+        # Cost uses the plan price (118.18 EGP/kg), not 65.0!
+        expected_gizzard_cost = round(by_id["2706165"]["grams"] / 1000.0 * 118.18, 2)
+        assert by_id["2706165"]["cost"] == expected_gizzard_cost
+        assert by_id["2707154"]["price"]["price_egp"] == 4.25
+        assert by_id["172187"]["price"]["price_egp"] == 4.25
+        assert by_id["172187"]["price"]["unit"] == "unit"
+
+        # 4) Player's own bought price shows as typed in all three, while resolved_prices stays converted
+        ledger.upsert_food_price_override("2706165", 70.0, basis="bought")
+        raw_resolved = food_budget.resolved_prices(ledger, db, ["2706165"])["2706165"]
+        assert raw_resolved["price_egp"] == round(70.0 * 1.818182, 2)
+        assert food_budget.lookup_food_price("Chicken gizzards", ledger=ledger, store=db)["prices"][0]["price_egp"] == 70.0
+        assert food_profile.profile(db, ledger, "2706165")["price"]["price_egp"] == 70.0
+        options_after = food_swaps.cheapest_allowed_for_part(
+            ledger, db, meal, "protein", "2705955", {"allergies": [], "dislikes": [], "vegetarian": False}, limit=10
+        )
+        by_id_after = {opt["id"]: opt for opt in options_after}
+        assert by_id_after["2706165"]["price"]["price_egp"] == 70.0
+        assert by_id_after["2706165"]["cost"] == round(
+            by_id_after["2706165"]["grams"] / 1000.0 * raw_resolved["price_egp"], 2
+        )

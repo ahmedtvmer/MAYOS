@@ -364,6 +364,13 @@ class _PriceView extends StatelessWidget {
           Text(copy.priceValue(value.priceEgp, value.unit),
               key: const Key('food_profile_price'),
               style: Theme.of(context).textTheme.titleMedium),
+          if (value.basis == 'bought' &&
+              value.displayBuyName(copy.isArabic) != null)
+            Text(
+              copy.priceAsBought(value.displayBuyName(copy.isArabic)!),
+              key: const Key('food_profile_price_as_bought'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           Text(
             value.isOwn
                 ? nutrition.yourPrice

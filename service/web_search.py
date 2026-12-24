@@ -360,7 +360,9 @@ def run_web_search_tool(
                 "note": (
                     "MAYOS already has a price for this food, so no web search was run. "
                     "Answer from these prices directly, labelled ('your price' / 'سعرك' or "
-                    "'MAYOS list' / 'قايمة MAYOS') and dated (checked_on)."
+                    "'MAYOS list' / 'قايمة MAYOS') and dated (checked_on). Whenever price_for / "
+                    "price_for_ar is present, state it (e.g. 'per kg, as you buy it' or "
+                    "'per kg, weight after cooking')."
                 ),
             }
 

@@ -295,12 +295,13 @@ def candidates(db, ledger, target, query, *, scope="always", today=None):
                     )
                     option["limit_warning"] = warnings[0] if warnings else None
             search.append(option)
-    # Each option carries its resolved price, labeled the way the weekly cost is (#999).
-    from service.food_budget import resolved_prices
+    # Each option carries its displayed price, labeled the way the weekly cost is (#999, #1157).
+    from service.food_budget import resolved_prices, shown_price
 
     prices = resolved_prices(ledger, db, [option["food"]["id"] for option in [*staples, *search]])
     for option in [*staples, *search]:
-        option["price"] = prices.get(str(option["food"]["id"]))
+        fid = str(option["food"]["id"])
+        option["price"] = shown_price(fid, prices.get(fid))
     return {"staples": staples, "search": search}
 
 
@@ -686,7 +687,7 @@ def cheapest_allowed_for_part(
                 "arabic_name": food.get("arabic_name"),
                 "grams": portion["grams"],
                 "cost": cost,
-                "price": price,
+                "price": food_budget.shown_price(str(food["id"]), price),
             },
         ))
     scored.sort(key=lambda item: item[:4])

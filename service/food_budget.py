@@ -17,6 +17,7 @@ from datetime import date
 from typing import Any
 
 from core.food_buying import (
+    FoodBuyingEntry,
     get_food_buying,
     needs_basis_check,
     plan_price_from_bought,
@@ -152,6 +153,96 @@ def list_player_food_prices(ledger: Any) -> list[dict[str, Any]]:
     return enriched
 
 
+def _mayos_bought_price(
+    plan_price_egp: float,
+    listed_unit: str,
+    buying_entry: FoodBuyingEntry | None,
+) -> float | None:
+    """Convert a MAYOS plan price to the shop (bought) price, or None without a factor."""
+    if buying_entry is None or buying_entry.bought_per_plan_gram is None:
+        return None
+    factor = buying_entry.bought_per_plan_gram
+    if buying_entry.buy_unit == "egg":
+        return (
+            round(plan_price_egp, 2)
+            if listed_unit == "unit"
+            else round(plan_price_egp / (factor * 1000.0), 2)
+        )
+    return round(plan_price_egp / factor, 2)
+
+
+def shown_price(
+    food_id: str, price: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    """Copy a ``resolved_prices`` entry for display to the Player or model (#1157).
+
+    Never mutates ``price`` (cost calculations keep the plan-gram entry).
+    """
+    if price is None:
+        return None
+    result = dict(price)
+    buying_entry = get_food_buying(str(food_id))
+
+    if result.get("label") == "your price":
+        if (
+            result.get("basis") == "bought"
+            and result.get("bought_price_egp") is not None
+        ):
+            display_unit = result.get("bought_unit") or (
+                "unit"
+                if buying_entry is not None and buying_entry.buy_unit == "egg"
+                else "kg"
+            )
+            result["price_egp"] = float(result["bought_price_egp"])
+            result["unit"] = display_unit
+            result["basis"] = "bought"
+            result["price_for"] = (
+                "per egg, as you buy it"
+                if display_unit == "unit"
+                else "per kg, as you buy it"
+            )
+            result["price_for_ar"] = (
+                "للبيضة، زي ما بتشتريها"
+                if display_unit == "unit"
+                else "للكيلو، زي ما بتشتريه"
+            )
+            if buying_entry is not None:
+                result["buy_name_en"] = buying_entry.buy_name_en
+                result["buy_name_ar"] = buying_entry.buy_name_ar
+        return result
+
+    # MAYOS list price
+    if buying_entry is None:
+        return result
+    if buying_entry.bought_per_plan_gram is None:
+        result["price_for"] = "per kg, weight after cooking"
+        result["price_for_ar"] = "للكيلو، الوزن بعد الطبخ"
+        result["buy_name_en"] = buying_entry.buy_name_en
+        result["buy_name_ar"] = buying_entry.buy_name_ar
+        return result
+
+    bought_price = _mayos_bought_price(
+        float(result["price_egp"]), str(result["unit"]), buying_entry
+    )
+    display_unit = "unit" if buying_entry.buy_unit == "egg" else "kg"
+    result["price_egp"] = bought_price
+    result["unit"] = display_unit
+    result["basis"] = "bought"
+    result["price_for"] = (
+        "per egg, as you buy it"
+        if display_unit == "unit"
+        else "per kg, as you buy it"
+    )
+    result["price_for_ar"] = (
+        "للبيضة، زي ما بتشتريها"
+        if display_unit == "unit"
+        else "للكيلو، زي ما بتشتريه"
+    )
+    result["buy_name_en"] = buying_entry.buy_name_en
+    result["buy_name_ar"] = buying_entry.buy_name_ar
+    return result
+
+
 def food_price_detail(ledger: Any, store: Any, food_id: str) -> dict[str, Any]:
     """Price-sheet detail for one food: buying metadata, Player override, and MAYOS list (#1157)."""
     cleaned_id = str(food_id).strip()
@@ -197,17 +288,9 @@ def food_price_detail(ledger: Any, store: Any, food_id: str) -> dict[str, Any]:
     if listed is not None:
         plan_price_egp = float(listed["price_egp"])
         listed_unit = str(listed["unit"])
-        bought_price_egp: float | None
-        if factor is None:
-            bought_price_egp = None
-        elif buy_unit == "egg":
-            bought_price_egp = (
-                round(plan_price_egp, 2)
-                if listed_unit == "unit"
-                else round(plan_price_egp / factor / 1000.0, 2)
-            )
-        else:
-            bought_price_egp = round(plan_price_egp / factor, 2)
+        bought_price_egp = _mayos_bought_price(
+            plan_price_egp, listed_unit, buying_entry
+        )
         mayos_price = {
             "plan_price_egp": plan_price_egp,
             "unit": listed_unit,
@@ -248,56 +331,24 @@ def _priced_food_matches(
     matched: list[dict[str, Any]] = []
     for food in candidates:
         food_id = str(food["id"])
-        price = prices.get(food_id)
-        if price is None:
+        raw_price = prices.get(food_id)
+        if raw_price is None:
             continue
+        price = shown_price(food_id, raw_price)
+        assert price is not None
         is_player = price["label"] == "your price"
-        is_bought_override = (
-            is_player
-            and price.get("basis") == "bought"
-            and price.get("bought_price_egp") is not None
-        )
-        buying_entry = get_food_buying(food_id) if is_bought_override else None
-        display_price = (
-            price["bought_price_egp"] if is_bought_override else price["price_egp"]
-        )
-        display_unit = (
-            price.get("bought_unit")
-            or ("unit" if buying_entry and buying_entry.buy_unit == "egg" else "kg")
-            if is_bought_override
-            else price["unit"]
-        )
+        display_unit = price["unit"]
         entry: dict[str, Any] = {
             "food_id": food_id,
             "name": food["name"],
             **({"arabic_name": food["arabic_name"]} if food.get("arabic_name") else {}),
-            "price_egp": display_price,
+            "price_egp": price["price_egp"],
             "unit": display_unit,
-            **(
-                {
-                    "basis": "bought",
-                    "price_for": (
-                        "per egg, as you buy it"
-                        if display_unit == "unit"
-                        else "per kg, as you buy it"
-                    ),
-                    "price_for_ar": (
-                        "للبيضة، زي ما بتشتريها"
-                        if display_unit == "unit"
-                        else "للكيلو، زي ما بتشتريه"
-                    ),
-                    **(
-                        {
-                            "buy_name_en": buying_entry.buy_name_en,
-                            "buy_name_ar": buying_entry.buy_name_ar,
-                        }
-                        if buying_entry is not None
-                        else {}
-                    ),
-                }
-                if is_bought_override
-                else {}
-            ),
+            **({"basis": price["basis"]} if price.get("basis") == "bought" else {}),
+            **({"price_for": price["price_for"]} if price.get("price_for") else {}),
+            **({"price_for_ar": price["price_for_ar"]} if price.get("price_for_ar") else {}),
+            **({"buy_name_en": price["buy_name_en"]} if price.get("buy_name_en") else {}),
+            **({"buy_name_ar": price["buy_name_ar"]} if price.get("buy_name_ar") else {}),
             **(
                 {"portion_label": food["portion_label"], "portion_grams": food["portion_grams"]}
                 if display_unit == "unit" and food.get("portion_label")
@@ -349,8 +400,8 @@ def lookup_food_price(
         "note": (
             "Answer from these prices directly and do NOT call web_search for them. "
             "Label each price with its source ('your price' / 'سعرك' or 'MAYOS list' / 'قايمة MAYOS') "
-            "and date (checked_on). When basis is 'bought', state price_for / price_for_ar "
-            "(e.g. 'per kg, as you buy it') with the Player's price. "
+            "and date (checked_on). Whenever price_for / price_for_ar is present, state it "
+            "(e.g. 'per kg, as you buy it' or 'per kg, weight after cooking'). "
             "If stale is true, mention that the price may be out of date. "
             "If the Player's word fits several of these foods (e.g. beef and chicken liver), "
             "give each one's price instead of picking one."

@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from core.meal_setup import restriction_reasons
-from service.food_budget import resolved_prices
+from service.food_budget import resolved_prices, shown_price
 
 
 class FoodProfileNotFound(LookupError):
@@ -38,7 +38,9 @@ def profile(db: Any, ledger: Any, food_id: str) -> dict[str, Any]:
     if food is None:
         raise FoodProfileNotFound("This food isn't in the Food library.")
     restrictions = ledger.get_meal_setup()["restrictions"]
-    price = resolved_prices(ledger, db, [food_id]).get(str(food_id))
+    price = shown_price(
+        str(food_id), resolved_prices(ledger, db, [food_id]).get(str(food_id))
+    )
     return {
         "food": {**food, "restriction_reasons": restriction_reasons(food, restrictions)},
         "parts": _roles(food),
