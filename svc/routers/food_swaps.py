@@ -8,7 +8,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from service import analytics, food_swaps
 from service.weight_history import player_local_date
 from svc.dependencies import account_id_of
-from svc.food_swap_schemas import FoodSwapIn, FoodSwapTargetIn, TodaySwapUndoIn
+from svc.food_swap_schemas import (
+    FoodSwapCandidatesOut,
+    FoodSwapIn,
+    FoodSwapTargetIn,
+    TodaySwapUndoIn,
+)
 from svc.routers.food_log import Ledger, Player, Store
 
 router = APIRouter(prefix="/nutrition/meals", tags=["nutrition"])
@@ -18,7 +23,7 @@ def _http_error(error):
     return HTTPException(status_code=403 if isinstance(error, PermissionError) else 409, detail=str(error))
 
 
-@router.get("/swap-candidates")
+@router.get("/swap-candidates", response_model=FoodSwapCandidatesOut)
 async def swap_candidates(player: Player, ledger: Ledger, db: Store,
                           target: Annotated[FoodSwapTargetIn, Depends()],
                           q: str = Query(default="", max_length=200),

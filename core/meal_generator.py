@@ -257,8 +257,9 @@ def meal_food_macros(food):
 
 
 def meals_with_food_macros(meals):
-    return [{**meal, "foods": [{**food, "macros": meal_food_macros(food), "part": food_part(food)}
-                                for food in meal["foods"]]}
+    return [{**{key: value for key, value in meal.items() if key != "swap_base"},
+             "foods": [{**food, "macros": meal_food_macros(food), "part": food_part(food)}
+                       for food in meal["foods"]]}
             for meal in meals]
 
 

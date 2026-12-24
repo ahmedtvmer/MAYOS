@@ -481,6 +481,7 @@ def swapped_variants_for_check(
     food: dict[str, Any],
     *,
     precomputed: Mapping[str, dict[str, Any]] | None = None,
+    food_details: Any = None,
 ) -> dict[str, dict[str, Any]] | None:
     """Return a shallow copy of ``variants`` with ``(slot, role)`` swapped to ``food``."""
     updated: dict[str, dict[str, Any]] = {}
@@ -495,7 +496,7 @@ def swapped_variants_for_check(
                     new_meals.append(precomputed[day_type])
                 else:
                     try:
-                        new_meals.append(swap_meal(meal, role, food))
+                        new_meals.append(swap_meal(meal, role, food, food_details=food_details))
                     except ValueError:
                         return None
             else:

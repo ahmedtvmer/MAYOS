@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING
 
-from core.food_swap import swap_day, swap_meal
+from core.food_swap import balanced_swaps_enabled, swap_day, swap_meal
 from core.meal_combinations import (
     animal_protein_slot_mode,
     catalog_supports_combinations,
@@ -201,6 +201,8 @@ def _variant_fingerprint(
         "replacements": replacements,
         "checked": checked,
     }
+    if replacements:
+        payload["balanced_swaps"] = balanced_swaps_enabled()
     if checked:
         payload["strict_swaps"] = strict_swaps
         payload["limit_context"] = limit_context
@@ -373,11 +375,11 @@ def _carried_swaps_for_day(request: MealGenerationInput, replacements):
     return by_slot
 
 
-def _try_apply_meal_swaps(base_meal, role_swaps):
+def _try_apply_meal_swaps(base_meal, role_swaps, *, food_details=None):
     current = base_meal
     for role, food in role_swaps:
         try:
-            current = swap_meal(current, role, food)
+            current = swap_meal(current, role, food, food_details=food_details)
         except ValueError:
             return None
     return current
@@ -460,7 +462,7 @@ def _apply_carried_swaps_with_rules(
             kept_per_meal.append([])
             continue
 
-        all_applied = _try_apply_meal_swaps(base_meal, ordered)
+        all_applied = _try_apply_meal_swaps(base_meal, ordered, food_details=request.staples)
         if all_applied is not None and _meal_passes_combination(
             rules, slot, all_applied["foods"], strict=strict, personal_ids=personal_ids,
             animal_mode=slot_animal_mode,
@@ -472,7 +474,7 @@ def _apply_carried_swaps_with_rules(
         current = base_meal
         kept: list[tuple[str, dict]] = []
         for role, food in ordered:
-            trial = _try_apply_meal_swaps(current, [(role, food)])
+            trial = _try_apply_meal_swaps(current, [(role, food)], food_details=request.staples)
             if trial is not None and _meal_passes_combination(
                 rules, slot, trial["foods"], strict=strict, personal_ids=personal_ids,
                 animal_mode=slot_animal_mode,
@@ -513,7 +515,9 @@ def _apply_carried_swaps_with_rules(
         if len(meal_kept) > 1:
             for drop_idx in range(len(meal_kept) - 1, -1, -1):
                 remaining = meal_kept[:drop_idx] + meal_kept[drop_idx + 1:]
-                trial_meal = _try_apply_meal_swaps(base_meals[meal_idx], remaining)
+                trial_meal = _try_apply_meal_swaps(
+                    base_meals[meal_idx], remaining, food_details=request.staples,
+                )
                 slot_animal_mode = _request_animal_mode(request, base_meals[meal_idx]["slot"], relaxed=relaxed)
                 if trial_meal is None or not _meal_passes_combination(
                     rules, base_meals[meal_idx]["slot"], trial_meal["foods"],
@@ -574,7 +578,7 @@ def _variant_follows_day_rules(
 
 def _generate_normal(ledger, entry_date, day_type, request, replacements):
     key = _variant_generation_key(ledger, entry_date, day_type, _variant_fingerprint(request, replacements))
-    return swap_day(generate_meals_bounded(request, key), replacements)
+    return swap_day(generate_meals_bounded(request, key), replacements, food_details=request.staples)
 
 
 def _generate_and_apply_swaps(

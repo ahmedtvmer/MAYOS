@@ -1,9 +1,9 @@
-"""Food swap request boundaries, separate from shared Nutrition schemas."""
+"""Food swap request and response boundaries, separate from shared Nutrition schemas."""
 
 from datetime import date
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class FoodSwapTargetIn(BaseModel):
@@ -30,3 +30,29 @@ class TodaySwapUndoIn(BaseModel):
     day_type: Literal["training_day", "rest_day"]
     slot: Literal["breakfast", "morning_snack", "lunch", "afternoon_snack", "dinner"]
     role: Literal["protein", "carb", "vegetable_fat"]
+
+
+class AdjustedFoodOut(BaseModel):
+    role: str
+    food_id: str
+    name: str | None = None
+    arabic_name: str | None = None
+    grams_before: float
+    grams_after: float
+
+
+class FoodSwapCandidateOut(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    food: dict[str, Any]
+    allowed: bool
+    grams: float | None = None
+    totals: dict[str, float] | None = None
+    adjusted_foods: list[AdjustedFoodOut] = Field(default_factory=list)
+    limit_warning: dict[str, Any] | None = None
+    price: dict[str, Any] | None = None
+
+
+class FoodSwapCandidatesOut(BaseModel):
+    staples: list[FoodSwapCandidateOut]
+    search: list[FoodSwapCandidateOut]
