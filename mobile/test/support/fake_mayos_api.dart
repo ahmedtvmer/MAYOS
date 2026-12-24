@@ -126,6 +126,7 @@ class FakeMayosApi {
 
   /// Open self-coach slip alerts served at GET /self-alerts (#741).
   List<Map<String, dynamic>> selfAlerts = <Map<String, dynamic>>[];
+  int selfAlertsRequests = 0;
 
   /// Training paused on doctor's orders (#1038), served at
   /// /profile/injury-followup/status; resume clears it.
@@ -707,6 +708,11 @@ class FakeMayosApi {
   int _pauseSeq = 0;
   // When true the player has no schedule yet, so no version is current.
   bool scheduleEmpty = false;
+  int scheduleRequests = 0;
+  int moveWorkoutToTomorrowRequests = 0;
+  int moveWorkoutToTomorrowStatusCode = 200;
+  void Function()? onMoveWorkoutToTomorrow;
+  int localReminderRequests = 0;
 
   // Coach drill-down (#25). Denied mirrors a revoked/foreign assignment.
   bool coachHistoryDenied = false;
@@ -1568,6 +1574,7 @@ class FakeMayosApi {
       case '/nutrition/food-log':
         return _foodLog(request);
       case '/self-alerts':
+        selfAlertsRequests += 1;
         return FakeResponse(200, <String, dynamic>{'alerts': selfAlerts});
       case '/profile/injury-followup/status':
         return FakeResponse(200, <String, dynamic>{
@@ -1590,7 +1597,20 @@ class FakeMayosApi {
         if (pushPreferences == null) return const FakeResponse(404, <String, dynamic>{'detail': 'Not found.'});
         pushPreferences = Map<String, dynamic>.from(request.body);
         return FakeResponse(200, pushPreferences!);
+      case '/nudges/tomorrow':
+        if (!_authorized(request)) {
+          return const FakeResponse(
+              401, <String, dynamic>{'detail': 'Token has been revoked.'});
+        }
+        moveWorkoutToTomorrowRequests += 1;
+        if (moveWorkoutToTomorrowStatusCode != 200) {
+          return FakeResponse(moveWorkoutToTomorrowStatusCode,
+              const <String, dynamic>{'detail': 'Already logged.'});
+        }
+        onMoveWorkoutToTomorrow?.call();
+        return const FakeResponse(200, <String, dynamic>{'ok': true});
       case '/push/local-reminders':
+        localReminderRequests += 1;
         return const FakeResponse(200, <String, dynamic>{'timezone': 'UTC', 'reminders': <Object>[]});
       case '/nutrition/water':
         if (waterChangeFails) {
@@ -4925,6 +4945,7 @@ class FakeMayosApi {
     if (request.method == 'PUT') {
       return _setSchedule(request);
     }
+    scheduleRequests += 1;
     final Map<String, dynamic>? current =
         (scheduleEmpty || scheduleVersions.isEmpty)
             ? null

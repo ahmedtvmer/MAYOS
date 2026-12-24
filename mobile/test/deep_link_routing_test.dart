@@ -51,6 +51,59 @@ void main() {
     final held = _hold('/home?push=program')!;
     expect(_carried(held), '/home?push=program');
   });
+
+  test('nudge query survives loading, unresolved mode, and signed-out states',
+      () {
+    for (final String route in <String>[
+      '/home?nudge=tomorrow',
+      '/home?nudge=short',
+      '/home?nudge=choose',
+    ]) {
+      // Loading holds the nudge on splash.
+      final String held = _hold(route)!;
+      expect(_carried(held), route);
+
+      // Signed-out from splash carries the nudge onto login.
+      final String toLogin = redirectFor(
+        const AuthState.unauthenticated(),
+        splashPath,
+        _mode(AppMode.player),
+        from: _carried(held),
+      )!;
+      expect(toLogin, withCarry(loginPath, route));
+
+      // Tapping a notification while already signed out carries it onto login.
+      expect(
+        redirectFor(
+          const AuthState.unauthenticated(),
+          route,
+          _mode(AppMode.player),
+        ),
+        withCarry(loginPath, route),
+      );
+
+      // Authenticated while mode is not yet resolved holds the nudge on splash.
+      final AuthState player = _authenticated(coach: false, onboarded: true);
+      expect(
+        redirectFor(
+          player,
+          route,
+          _mode(AppMode.player, ready: false),
+        ),
+        splashHold(route),
+      );
+
+      // Once signed in and resolved, login/splash releases onto the nudge route.
+      expect(
+        redirectFor(player, loginPath, _mode(AppMode.player), from: route),
+        route,
+      );
+      expect(
+        redirectFor(player, splashPath, _mode(AppMode.player), from: route),
+        route,
+      );
+    }
+  });
   test('shared program waits neutrally while authentication loads', () {
     final String held =
         redirectFor(const AuthState.loading(), sharedProgramPath,

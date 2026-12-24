@@ -46,6 +46,8 @@ class _TrainingDaysSheetState extends ConsumerState<TrainingDaysSheet> {
     if (_saving || _selected.isEmpty) return;
     final Future<String> timezoneFuture = ref.read(deviceTimezoneProvider);
     final ApiClient api = ref.read(apiClientProvider);
+    final StateController<int> scheduleRevision =
+        ref.read(trainingScheduleRevisionProvider.notifier);
     final StateController<int> nutritionRevision =
         ref.read(playerNutritionRevisionProvider.notifier);
     final List<int> weekdays = _selected.toList()..sort();
@@ -59,6 +61,9 @@ class _TrainingDaysSheetState extends ConsumerState<TrainingDaysSheet> {
         weekdays: weekdays,
         timezone: timezone,
       );
+      if (scheduleRevision.mounted) {
+        scheduleRevision.state++;
+      }
       if (!mounted) {
         if (nutritionRevision.mounted) {
           nutritionRevision.state++;

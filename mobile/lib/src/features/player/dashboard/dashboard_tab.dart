@@ -470,6 +470,9 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
         _assignmentOverride = update?.assignment;
       });
     });
+    ref.listen<int>(trainingScheduleRevisionProvider, (_, __) {
+      unawaited(_refresh());
+    });
     return FutureBuilder<_DashboardData>(
       // A new account starts from an empty snapshot, never the previous
       // account's data.
@@ -597,11 +600,11 @@ class _HomeBody extends StatelessWidget {
     final TrainingProgram? activeProgram = program;
     final ProgramDay? nextDay =
         activeProgram == null ? null : selectNextDay(activeProgram, trainedDays);
-    final List<int> weekdays = scheduledWeekdays(data.schedule);
-    final bool restDay = weekdays.isNotEmpty && !weekdays.contains(now.weekday);
-    final int? nextWeekday = weekdays.isEmpty
-        ? null
-        : nextScheduledWeekday(weekdays, now.add(const Duration(days: 1)));
+    final bool restDay = !isTrainingDay(data.schedule, now);
+    final int? nextWeekday = nextTrainingWeekday(
+      data.schedule,
+      DateTime(now.year, now.month, now.day + 1),
+    );
     final bool coachPreparing = assignment?.coachPreparingProgram == true;
     final LatestSession? latest = data.latestSession;
     final bool? latestIsToday = _recentSessionDay(latest, now);
