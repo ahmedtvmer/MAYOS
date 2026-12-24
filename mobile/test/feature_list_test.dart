@@ -249,6 +249,27 @@ void main() {
     );
   });
 
+  test('nutrition_animal_protein_meals is bilingual in release 20 on Nutrition', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'nutrition_animal_protein_meals',
+    );
+    expect(entry.release, 20);
+    expect(currentFeatureRelease, greaterThanOrEqualTo(20));
+    expect(entry.audience, 'lifter');
+    expect(entry.target, 'nutrition_today_swap');
+    expect(entry.location, const TourShellTabLocation(tabIndex: 2));
+    expect(entry.titleEn, 'Real protein in every main meal');
+    expect(
+      entry.sentenceEn,
+      "Breakfast comes with eggs, or dairy if you don't eat eggs. Lunch and dinner come with meat, chicken, fish, eggs or dairy. Swaps keep that too.",
+    );
+    expect(entry.titleAr, 'بروتين حيواني في كل وجبة أساسية');
+    expect(
+      entry.sentenceAr,
+      'الفطار فيه بيض، أو ألبان لو مش بتاكل بيض. والغدا والعشا فيهم لحمة أو فراخ أو سمك أو بيض أو ألبان. والتبديل بيحافظ على ده.',
+    );
+  });
+
   test('Feature list copy, targets, and Tour stop ids are valid', () {
     final Set<String> targetIds = _registeredTargetIds();
     final Set<String> ids = featureList.map((FeatureEntry entry) => entry.id).toSet();
