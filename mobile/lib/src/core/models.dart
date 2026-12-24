@@ -2643,6 +2643,7 @@ class ScheduledPause {
     required this.startsOn,
     required this.endsOn,
     required this.createdAt,
+    this.movedTo,
   });
 
   factory ScheduledPause.fromJson(Map<String, dynamic> json) => ScheduledPause(
@@ -2650,12 +2651,20 @@ class ScheduledPause {
         startsOn: json['starts_on'] as String,
         endsOn: json['ends_on'] as String,
         createdAt: json['created_at'] as String,
+        movedTo: switch (json['moved_to']) {
+          final String value when value.isNotEmpty => value,
+          _ => null,
+        },
       );
 
   final String pauseId;
   final String startsOn;
   final String endsOn;
   final String createdAt;
+
+  /// When this pause moved a workout to another day (#1196), that ISO date;
+  /// null for an ordinary pause or a payload from an older server.
+  final String? movedTo;
 }
 
 /// `GET /profile/schedule`: the current version, every version, and active pauses.

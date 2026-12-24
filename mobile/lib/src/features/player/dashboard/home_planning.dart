@@ -63,6 +63,68 @@ class TrainedDay {
       );
 }
 
+/// Whether [date] is a training day under [schedule] (#1196).
+///
+/// Without a weekly schedule, returns true so Home keeps its existing
+/// behaviour. With a schedule, a date is a training day when:
+/// - no workout was moved away from it (no pause with `movedTo != null`
+///   covering it),
+/// - it is not a `movedTo` day covered by another pause (e.g. a busy week), and
+/// - it is either in the weekly training days or a `movedTo` target day.
+///
+/// An ordinary pause on a normal weekly day keeps today's Home behaviour.
+bool isTrainingDay(TrainingSchedule? schedule, DateTime date) {
+  final List<int> weekdays = _sortedWeekdays(schedule);
+  if (weekdays.isEmpty) {
+    return true;
+  }
+  final String iso = _isoDate(date);
+  final List<ScheduledPause> pauses = schedule!.pauses;
+  final bool movedAway = pauses.any(
+    (ScheduledPause pause) =>
+        pause.movedTo != null &&
+        iso.compareTo(pause.startsOn) >= 0 &&
+        iso.compareTo(pause.endsOn) <= 0,
+  );
+  if (movedAway) {
+    return false;
+  }
+  final bool isMovedTo =
+      pauses.any((ScheduledPause pause) => pause.movedTo == iso);
+  if (isMovedTo) {
+    final bool coveredByPause = pauses.any(
+      (ScheduledPause pause) =>
+          iso.compareTo(pause.startsOn) >= 0 &&
+          iso.compareTo(pause.endsOn) <= 0,
+    );
+    return !coveredByPause;
+  }
+  return weekdays.contains(date.weekday);
+}
+
+/// The weekday (1=Mon..7=Sun) of the first training day on or after [from],
+/// accounting for moved workouts, or null without a weekly schedule.
+int? nextTrainingWeekday(TrainingSchedule? schedule, DateTime from) {
+  final List<int> sorted = _sortedWeekdays(schedule);
+  if (sorted.isEmpty) {
+    return null;
+  }
+  for (int offset = 0; offset < 31; offset++) {
+    final DateTime candidate = DateTime(from.year, from.month, from.day + offset);
+    if (isTrainingDay(schedule, candidate)) {
+      return candidate.weekday;
+    }
+  }
+  return nextScheduledWeekday(sorted, from);
+}
+
+String _isoDate(DateTime date) {
+  final String year = date.year.toString().padLeft(4, '0');
+  final String month = date.month.toString().padLeft(2, '0');
+  final String day = date.day.toString().padLeft(2, '0');
+  return '$year-$month-$day';
+}
+
 /// The next expected training weekday (1=Mon..7=Sun) at or after [now]'s
 /// weekday, wrapping to the following week. [weekdays] must be non-empty and
 /// sorted ascending.
@@ -82,11 +144,7 @@ int nextScheduledWeekday(List<int> weekdays, DateTime now) {
 /// The label is independent of which program day is next.
 String nextSessionLabel(TrainingSchedule? schedule, DateTime now,
     {bool isArabic = false}) {
-  final List<int> sorted = _sortedWeekdays(schedule);
-  if (sorted.isEmpty) {
-    return MayosCopy(isArabic ? 'ar' : 'en').nextSessionLabel(null);
-  }
-  final int next = nextScheduledWeekday(sorted, now);
+  final int? next = nextTrainingWeekday(schedule, now);
   return MayosCopy(isArabic ? 'ar' : 'en').nextSessionLabel(next);
 }
 

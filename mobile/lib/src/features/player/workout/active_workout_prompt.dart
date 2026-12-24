@@ -151,6 +151,12 @@ Future<void> offerActiveWorkoutOnOpen(
   }
 }
 
+/// Guards [startWorkoutFromDay] against double-taps starting two workouts
+/// (#1196). Scoped to the [ProviderScope] so tests never share state.
+final StateProvider<bool> startWorkoutInFlightProvider = StateProvider<bool>(
+  (ref) => false,
+);
+
 /// The second-workout guard: when an Active workout exists it offers Resume /
 /// Discard first, then starts the new workout and reports whether the caller
 /// may navigate to the logger (#123).
@@ -160,66 +166,85 @@ Future<bool> startWorkoutFromDay(
   required ProgramDay day,
   required int? programVersion,
   int programWeekCount = 1,
+  bool short = false,
 }) async {
-  final ActiveWorkoutController controller =
-      ref.read(activeWorkoutControllerProvider.notifier);
-  final String? accountId =
-      ref.read(authControllerProvider).session?.account.accountId;
-  if (accountId == null) {
+  final StateController<bool> inFlight =
+      ref.read(startWorkoutInFlightProvider.notifier);
+  if (inFlight.state) {
     return false;
   }
+  inFlight.state = true;
+  try {
+    final ActiveWorkoutController controller =
+        ref.read(activeWorkoutControllerProvider.notifier);
+    final String? accountId =
+        ref.read(authControllerProvider).session?.account.accountId;
+    if (accountId == null) {
+      return false;
+    }
 
-  if (controller.hasActive) {
-    final ActiveWorkout active = controller.workout!;
-    final ActiveWorkoutPromptChoice? choice = await showActiveWorkoutPrompt(
-      context,
-      activeWorkout: active,
-      forNewStart: true,
-    );
+    await controller.syncAccount(accountId);
     if (!context.mounted) {
       return false;
     }
-    if (choice == ActiveWorkoutPromptChoice.resume) {
-      // Pushed, not `go`, so Back from the logger returns to the screen the
-      // guard was raised on (#156).
-      context.push('$logWorkoutPath/${active.dayOrder}');
+
+    if (controller.hasActive) {
+      final ActiveWorkout active = controller.workout!;
+      final ActiveWorkoutPromptChoice? choice = await showActiveWorkoutPrompt(
+        context,
+        activeWorkout: active,
+        forNewStart: true,
+      );
+      if (!context.mounted) {
+        return false;
+      }
+      if (choice == ActiveWorkoutPromptChoice.resume) {
+        // Pushed, not `go`, so Back from the logger returns to the screen the
+        // guard was raised on (#156).
+        context.push('$logWorkoutPath/${active.dayOrder}');
+        return false;
+      }
+      if (choice != ActiveWorkoutPromptChoice.discard) {
+        return false;
+      }
+      await controller.discard(
+        accountId: active.accountId,
+        workoutId: active.id,
+      );
+      if (!context.mounted) {
+        return false;
+      }
+    }
+
+    if (ref.read(webDirectWorkoutCommitEnabledProvider) &&
+        !await _showFirstWebWorkoutNotice(context, ref, accountId)) {
       return false;
     }
-    if (choice != ActiveWorkoutPromptChoice.discard) {
-      return false;
-    }
-    await controller.discard(
-      accountId: active.accountId,
-      workoutId: active.id,
-    );
     if (!context.mounted) {
       return false;
     }
-  }
 
-  if (ref.read(webDirectWorkoutCommitEnabledProvider) &&
-      !await _showFirstWebWorkoutNotice(context, ref, accountId)) {
-    return false;
+    final StartWorkoutOutcome outcome = await controller.startFromDay(
+      accountId: accountId,
+      day: day,
+      programVersion: programVersion,
+      programWeekCount: programWeekCount,
+      short: short,
+    );
+    if (!context.mounted || outcome != StartWorkoutOutcome.started) {
+      return false;
+    }
+    ref.read(analyticsClientProvider).workoutStarted();
+    // Pushed, not `go`: the logger sits above Home or Program and Back returns
+    // there (#156). `go` replaced the whole stack, leaving the logger as the
+    // only page with nothing to pop.
+    context.push('$logWorkoutPath/${day.dayOrder}');
+    return true;
+  } finally {
+    if (inFlight.mounted) {
+      inFlight.state = false;
+    }
   }
-  if (!context.mounted) {
-    return false;
-  }
-
-  final StartWorkoutOutcome outcome = await controller.startFromDay(
-    accountId: accountId,
-    day: day,
-    programVersion: programVersion,
-    programWeekCount: programWeekCount,
-  );
-  if (!context.mounted || outcome != StartWorkoutOutcome.started) {
-    return false;
-  }
-  ref.read(analyticsClientProvider).workoutStarted();
-  // Pushed, not `go`: the logger sits above Home or Program and Back returns
-  // there (#156). `go` replaced the whole stack, leaving the logger as the
-  // only page with nothing to pop.
-  context.push('$logWorkoutPath/${day.dayOrder}');
-  return true;
 }
 
 Future<bool> _showFirstWebWorkoutNotice(

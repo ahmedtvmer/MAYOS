@@ -68,6 +68,9 @@ class _NeedsAttentionCardState extends ConsumerState<NeedsAttentionCard> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<int>(trainingScheduleRevisionProvider, (_, __) {
+      unawaited(_load());
+    });
     if (_alerts.isEmpty) return const SizedBox.shrink();
     final bool ar = displayCopyOf(context).isArabic;
     final MayosThemeExtension c = MayosTheme.of(context);
@@ -102,8 +105,10 @@ class _NeedsAttentionCardState extends ConsumerState<NeedsAttentionCard> {
       case 'short':
         await runNudgeAction(context, ref, nudge: 'short');
       case 'tomorrow':
-        await runNudgeAction(context, ref, nudge: 'tomorrow');
-        await _dismiss(kind);
+        final String? ran = await runNudgeAction(context, ref, nudge: 'tomorrow');
+        if (ran == 'tomorrow') {
+          await _dismiss(kind);
+        }
       case 'pause_week':
         final bool ar = displayCopyOf(context).isArabic;
         final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(context);

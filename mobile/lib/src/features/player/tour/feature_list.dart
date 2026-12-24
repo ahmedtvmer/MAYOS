@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'home_move_workout',
+    titleEn: "Move today's workout to tomorrow",
+    sentenceEn:
+        'Busy day? Tap Tomorrow on Home or on the notification, and tomorrow becomes your training day, meals included; or tap 20 min for a short session without cardio.',
+    titleAr: 'أجّل تمرين النهارده لبكرة',
+    sentenceAr:
+        'يومك زحمة؟ دوس بكرة من الرئيسية أو من الإشعار، وبكرة يبقى يوم تمرينك بوجباته؛ أو دوس 20 دقيقة لتمرينة سريعة من غير كارديو.',
+    target: 'home',
+    location: TourShellTabLocation(tabIndex: 0),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'nutrition_shopping_list',
     titleEn: 'Your shopping list for the week',
     sentenceEn:

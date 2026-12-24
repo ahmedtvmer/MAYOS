@@ -26,7 +26,11 @@ TrainingProgram _program() => TrainingProgram(
       ],
     );
 
-TrainingSchedule _schedule(List<int> weekdays) => TrainingSchedule(
+TrainingSchedule _schedule(
+  List<int> weekdays, {
+  List<ScheduledPause> pauses = const <ScheduledPause>[],
+}) =>
+    TrainingSchedule(
       current: TrainingScheduleVersion(
         scheduleId: 's1',
         weekdays: weekdays,
@@ -34,6 +38,7 @@ TrainingSchedule _schedule(List<int> weekdays) => TrainingSchedule(
         effectiveFrom: '2026-09-01',
         createdAt: '2026-09-01T00:00:00Z',
       ),
+      pauses: pauses,
     );
 
 TrainedDay _trained({
@@ -114,6 +119,174 @@ void main() {
         nextSessionLabel(_schedule(<int>[1, 3, 5]), DateTime(2026, 9, 25)),
         'Next session · Fri',
       );
+    });
+
+    test('uses moved workout day for Wednesday moved to Thursday', () {
+      final TrainingSchedule moved = _schedule(
+        <int>[1, 3, 5],
+        pauses: const <ScheduledPause>[
+          ScheduledPause(
+            pauseId: 'p1',
+            startsOn: '2026-12-23',
+            endsOn: '2026-12-23',
+            createdAt: '2026-12-23T09:00:00Z',
+            movedTo: '2026-12-24',
+          ),
+        ],
+      );
+      expect(nextSessionLabel(moved, DateTime(2026, 12, 23)),
+          'Next session · Thu');
+      expect(nextSessionLabel(moved, DateTime(2026, 12, 24)),
+          'Next session · Thu');
+      expect(nextSessionLabel(moved, DateTime(2026, 12, 25)),
+          'Next session · Fri');
+    });
+  });
+
+  group('ScheduledPause parsing', () {
+    test('parses with moved_to present', () {
+      final ScheduledPause pause = ScheduledPause.fromJson(<String, dynamic>{
+        'pause_id': 'p1',
+        'starts_on': '2026-12-23',
+        'ends_on': '2026-12-23',
+        'created_at': '2026-12-23T09:00:00Z',
+        'moved_to': '2026-12-24',
+      });
+      expect(pause.movedTo, '2026-12-24');
+    });
+
+    test('parses without moved_to or with null moved_to', () {
+      final ScheduledPause withoutKey =
+          ScheduledPause.fromJson(<String, dynamic>{
+        'pause_id': 'p2',
+        'starts_on': '2026-12-23',
+        'ends_on': '2026-12-25',
+        'created_at': '2026-12-23T09:00:00Z',
+      });
+      expect(withoutKey.movedTo, isNull);
+
+      final ScheduledPause withNull = ScheduledPause.fromJson(<String, dynamic>{
+        'pause_id': 'p3',
+        'starts_on': '2026-12-23',
+        'ends_on': '2026-12-25',
+        'created_at': '2026-12-23T09:00:00Z',
+        'moved_to': null,
+      });
+      expect(withNull.movedTo, isNull);
+    });
+  });
+
+  group('isTrainingDay and nextTrainingWeekday', () {
+    // 2026-12-21 = Mon, 22 = Tue, 23 = Wed, 24 = Thu, 25 = Fri, 26 = Sat.
+    test('moved Wed to Thu makes Wed rest and Thu a training day', () {
+      final TrainingSchedule schedule = _schedule(
+        <int>[1, 3, 5],
+        pauses: const <ScheduledPause>[
+          ScheduledPause(
+            pauseId: 'p1',
+            startsOn: '2026-12-23',
+            endsOn: '2026-12-23',
+            createdAt: '2026-12-23T09:00:00Z',
+            movedTo: '2026-12-24',
+          ),
+        ],
+      );
+      expect(isTrainingDay(schedule, DateTime(2026, 12, 23)), isFalse);
+      expect(isTrainingDay(schedule, DateTime(2026, 12, 24)), isTrue);
+      expect(isTrainingDay(schedule, DateTime(2026, 12, 25)), isTrue);
+      expect(nextTrainingWeekday(schedule, DateTime(2026, 12, 24)), 4);
+    });
+
+    test('moved Wed to Thu and moved again to Fri makes both Wed and Thu rest',
+        () {
+      final TrainingSchedule schedule = _schedule(
+        <int>[1, 3, 5],
+        pauses: const <ScheduledPause>[
+          ScheduledPause(
+            pauseId: 'p1',
+            startsOn: '2026-12-23',
+            endsOn: '2026-12-23',
+            createdAt: '2026-12-23T09:00:00Z',
+            movedTo: '2026-12-24',
+          ),
+          ScheduledPause(
+            pauseId: 'p2',
+            startsOn: '2026-12-24',
+            endsOn: '2026-12-24',
+            createdAt: '2026-12-24T09:00:00Z',
+            movedTo: '2026-12-25',
+          ),
+        ],
+      );
+      expect(isTrainingDay(schedule, DateTime(2026, 12, 23)), isFalse);
+      expect(isTrainingDay(schedule, DateTime(2026, 12, 24)), isFalse);
+      expect(isTrainingDay(schedule, DateTime(2026, 12, 25)), isTrue);
+      expect(nextTrainingWeekday(schedule, DateTime(2026, 12, 24)), 5);
+    });
+
+    test('tomorrow already scheduled keeps tomorrow a training day', () {
+      final TrainingSchedule schedule = _schedule(
+        <int>[3, 4],
+        pauses: const <ScheduledPause>[
+          ScheduledPause(
+            pauseId: 'p1',
+            startsOn: '2026-12-23',
+            endsOn: '2026-12-23',
+            createdAt: '2026-12-23T09:00:00Z',
+            movedTo: '2026-12-24',
+          ),
+        ],
+      );
+      expect(isTrainingDay(schedule, DateTime(2026, 12, 23)), isFalse);
+      expect(isTrainingDay(schedule, DateTime(2026, 12, 24)), isTrue);
+    });
+
+    test('a busy week pause over a moved-to day makes the moved day rest', () {
+      final TrainingSchedule schedule = _schedule(
+        <int>[1, 3, 5],
+        pauses: const <ScheduledPause>[
+          ScheduledPause(
+            pauseId: 'p1',
+            startsOn: '2026-12-23',
+            endsOn: '2026-12-23',
+            createdAt: '2026-12-23T09:00:00Z',
+            movedTo: '2026-12-24',
+          ),
+          ScheduledPause(
+            pauseId: 'p2',
+            startsOn: '2026-12-21',
+            endsOn: '2026-12-27',
+            createdAt: '2026-12-24T08:00:00Z',
+          ),
+        ],
+      );
+      expect(isTrainingDay(schedule, DateTime(2026, 12, 23)), isFalse);
+      expect(isTrainingDay(schedule, DateTime(2026, 12, 24)), isFalse);
+    });
+
+    test('ordinary pause on a normal weekly day keeps existing Home behaviour',
+        () {
+      final TrainingSchedule schedule = _schedule(
+        <int>[1, 3, 5],
+        pauses: const <ScheduledPause>[
+          ScheduledPause(
+            pauseId: 'p1',
+            startsOn: '2026-12-21',
+            endsOn: '2026-12-27',
+            createdAt: '2026-12-21T08:00:00Z',
+          ),
+        ],
+      );
+      expect(isTrainingDay(schedule, DateTime(2026, 12, 21)), isTrue);
+      expect(isTrainingDay(schedule, DateTime(2026, 12, 22)), isFalse);
+      expect(isTrainingDay(schedule, DateTime(2026, 12, 23)), isTrue);
+    });
+
+    test('without a schedule, behaviour stays as now', () {
+      expect(isTrainingDay(null, DateTime(2026, 12, 23)), isTrue);
+      expect(isTrainingDay(const TrainingSchedule(), DateTime(2026, 12, 23)),
+          isTrue);
+      expect(nextTrainingWeekday(null, DateTime(2026, 12, 23)), isNull);
     });
   });
 
