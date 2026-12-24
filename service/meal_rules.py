@@ -78,10 +78,10 @@ def vegetarian_combos_allowed(
     setup: Mapping[str, Any] | None,
     *,
     enabled: bool | None = None,
-) -> bool | None:
+) -> bool:
     """Return whether vegetarian-only combinations may be suggested for ``setup`` (#1176)."""
     if not setup:
-        return None
+        return False
     if enabled is False:
         return False
     if enabled is None and not before_training_meals_enabled():

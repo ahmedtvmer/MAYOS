@@ -458,6 +458,26 @@ def test_vegetarian_afternoon_training_gets_approved_lunch_and_non_veg_excludes_
     assert suggestion_fits_meal(rules, non_veg_lunch, "protein", COTTAGE_CHEESE, vegetarian=True) is True
 
 
+def test_suggestion_fits_meal_refuses_boiled_eggs_at_lunch_unless_vegetarian_is_true():
+    rules = load_meal_combinations()
+    normal_lunch = {
+        "slot": "lunch",
+        "foods": [
+            {"id": CHICKEN, "role": "protein"},
+            {"id": POTATO, "role": "carb"},
+            {"id": TOMATO, "role": "vegetable_fat"},
+        ],
+    }
+    assert suggestion_fits_meal(rules, normal_lunch, "protein", BOILED_EGGS) is False
+    assert suggestion_fits_meal(rules, normal_lunch, "protein", BOILED_EGGS, vegetarian=None) is False
+    assert suggestion_fits_meal(rules, normal_lunch, "protein", BOILED_EGGS, vegetarian=False) is False
+    assert suggestion_fits_meal(rules, normal_lunch, "protein", BOILED_EGGS, vegetarian=True) is True
+
+    from service import meal_rules
+
+    assert meal_rules.vegetarian_combos_allowed(None) is False
+
+
 # --- 6. Doctor protein ceiling and egg limits still hold ----------------------
 
 

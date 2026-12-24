@@ -411,7 +411,11 @@ def suggestion_fits_meal(
     before_training_kind: str | None = None,
     vegetarian: bool | None = None,
 ) -> bool:
-    """True when suggesting ``candidate`` for ``(meal, role)`` follows the meal rules (#1159, #1176)."""
+    """True when suggesting ``candidate`` for ``(meal, role)`` follows the meal rules (#1159, #1176).
+
+    Combinations flagged ``vegetarian_only`` count only when ``vegetarian is True``;
+    ``False`` and ``None`` (unknown) exclude them.
+    """
     slot = meal["slot"]
     foods = meal.get("foods") or []
     cand_id = str(candidate["id"]) if isinstance(candidate, dict) else str(candidate)
@@ -426,7 +430,7 @@ def suggestion_fits_meal(
         combo
         for combo in (rules.get("combinations") or ())
         if slot_allowed_for_combination(slot, combo.get("slots") or ())
-        and (vegetarian is not False or not combo.get("vegetarian_only"))
+        and (vegetarian is True or not combo.get("vegetarian_only"))
         and (before_training_kind == "snack" or not combo.get("before_training_only"))
     ]
     if any(_foods_match_combo(combo, foods, food_to_groups) for combo in slot_combos):
