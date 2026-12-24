@@ -9,12 +9,14 @@ import 'package:mayos_mobile/src/core/display_language/controller.dart';
 import 'package:mayos_mobile/src/core/display_language/shopping_list_copy.dart';
 import 'package:mayos_mobile/src/core/shopping_list_models.dart';
 import 'package:mayos_mobile/src/core/theme/mayos_theme.dart';
+import 'package:mayos_mobile/src/core/token_store.dart';
 import 'package:mayos_mobile/src/features/player/nutrition/nutrition_tab.dart';
 import 'package:mayos_mobile/src/features/player/nutrition/shopping_list_screen.dart';
 import 'package:mayos_mobile/src/features/player/nutrition/shopping_list_share_platform.dart';
 import 'package:mayos_mobile/src/features/player/nutrition/shopping_list_share_screen.dart';
 import 'package:mayos_mobile/src/providers.dart';
 
+import 'support/fake_api_adapter.dart';
 import 'support/fake_mayos_api.dart';
 
 class _TestDisplayLanguage extends StateNotifier<String>
@@ -25,7 +27,28 @@ class _TestDisplayLanguage extends StateNotifier<String>
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-FakeMayosApi _fake() => FakeMayosApi()..signInAs('lifter');
+class _ThrowingFirstTickApiClient extends ApiClient {
+  _ThrowingFirstTickApiClient({
+    required super.tokens,
+    required super.baseUrl,
+    required super.adapter,
+  });
+
+  int tickAttempts = 0;
+
+  @override
+  Future<ShoppingListData> setShoppingListItemTick(String key, bool ticked) {
+    tickAttempts++;
+    if (tickAttempts == 1) {
+      return Future<ShoppingListData>.error(StateError('unexpected failure'));
+    }
+    return super.setShoppingListItemTick(key, ticked);
+  }
+}
+
+FakeMayosApi _fake() => FakeMayosApi()
+  ..issuedToken = 'shopping-token'
+  ..tokenValid = true;
 
 Map<String, dynamic> _item({
   required String key,
@@ -179,13 +202,21 @@ Widget _app(
   Widget home, {
   double textScale = 1.0,
   bool dark = false,
+  ApiClient? apiClientOverride,
 }) =>
     ProviderScope(
       key: UniqueKey(),
       overrides: <Override>[
-        apiClientProvider.overrideWithValue(
-          ApiClient(dio: fake.dio, baseUrl: 'http://fake.test'),
-        ),
+        apiClientProvider.overrideWith((ref) {
+          if (apiClientOverride != null) return apiClientOverride;
+          final InMemoryTokenStore tokens = InMemoryTokenStore();
+          tokens.save('shopping-token');
+          return ApiClient(
+            tokens: tokens,
+            baseUrl: 'http://test.local',
+            adapter: fake.adapter,
+          );
+        }),
         displayLanguageProvider.overrideWith(
           (_) => _TestDisplayLanguage(language),
         ),
@@ -424,13 +455,62 @@ void main() {
 
       // Two quick taps on different rows with a delayed first response:
       // first response returns only chicken ticked, second returns both ticked.
-      final Completer<FakeResponse> firstCompleter = Completer<FakeResponse>();
-      final Completer<FakeResponse> secondCompleter = Completer<FakeResponse>();
-      int callIndex = 0;
+      final Completer<void> firstGate = Completer<void>();
+      final Completer<void> secondGate = Completer<void>();
+      int tickReqCount = 0;
+      fake.adapter.beforeRespond = (FakeRequest req) async {
+        if (req.path == '/nutrition/shopping-list/items' && req.method == 'PUT') {
+          tickReqCount++;
+          if (tickReqCount == 1) {
+            await firstGate.future;
+          } else if (tickReqCount == 2) {
+            await secondGate.future;
+          }
+        }
+      };
+      int handlerCall = 0;
       fake.shoppingListTickHandler = (String key, bool ticked) {
-        callIndex++;
-        if (callIndex == 1) return firstCompleter.future;
-        return secondCompleter.future;
+        handlerCall++;
+        if (handlerCall == 1) {
+          return FakeResponse(
+            200,
+            _readyList(
+              categories: <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'category': 'meat',
+                  'items': <Map<String, dynamic>>[
+                    _item(key: 'buy:Chicken breast fillet, raw', nameEn: 'Chicken breast fillet, raw', nameAr: 'صدور', category: 'meat', amount: 1600, ticked: true),
+                  ],
+                },
+                <String, dynamic>{
+                  'category': 'eggs',
+                  'items': <Map<String, dynamic>>[
+                    _item(key: 'buy:Eggs', nameEn: 'Eggs', nameAr: 'بيض', category: 'eggs', amount: 9, unit: 'egg', ticked: false),
+                  ],
+                },
+              ],
+            ),
+          );
+        }
+        return FakeResponse(
+          200,
+          _readyList(
+            categories: <Map<String, dynamic>>[
+              <String, dynamic>{
+                'category': 'meat',
+                'items': <Map<String, dynamic>>[
+                  _item(key: 'buy:Chicken breast fillet, raw', nameEn: 'Chicken breast fillet, raw', nameAr: 'صدور', category: 'meat', amount: 1600, ticked: true),
+                ],
+              },
+              <String, dynamic>{
+                'category': 'eggs',
+                'items': <Map<String, dynamic>>[
+                  _item(key: 'buy:Eggs', nameEn: 'Eggs', nameAr: 'بيض', category: 'eggs', amount: 9, unit: 'egg', ticked: true),
+                ],
+              },
+            ],
+          ),
+        );
       };
 
       final Finder eggsRow = find.byKey(const Key('shopping_item_toggle_buy:Eggs'));
@@ -441,41 +521,12 @@ void main() {
       expect(find.text('2 of 5 bought'), findsOneWidget);
 
       // Complete first request with only chicken ticked: eggs must stay ticked!
-      firstCompleter.complete(FakeResponse(200, _readyList(
-        categories: <Map<String, dynamic>>[
-          <String, dynamic>{
-            'category': 'meat',
-            'items': <Map<String, dynamic>>[
-              _item(key: 'buy:Chicken breast fillet, raw', nameEn: 'Chicken breast fillet, raw', nameAr: 'صدور', category: 'meat', amount: 1600, ticked: true),
-            ],
-          },
-          <String, dynamic>{
-            'category': 'eggs',
-            'items': <Map<String, dynamic>>[
-              _item(key: 'buy:Eggs', nameEn: 'Eggs', nameAr: 'بيض', category: 'eggs', amount: 9, unit: 'egg', ticked: false),
-            ],
-          },
-        ],
-      )));
+      firstGate.complete();
+      await tester.pump();
       await tester.pump();
       expect(find.text('2 of 2 bought'), findsOneWidget);
 
-      secondCompleter.complete(FakeResponse(200, _readyList(
-        categories: <Map<String, dynamic>>[
-          <String, dynamic>{
-            'category': 'meat',
-            'items': <Map<String, dynamic>>[
-              _item(key: 'buy:Chicken breast fillet, raw', nameEn: 'Chicken breast fillet, raw', nameAr: 'صدور', category: 'meat', amount: 1600, ticked: true),
-            ],
-          },
-          <String, dynamic>{
-            'category': 'eggs',
-            'items': <Map<String, dynamic>>[
-              _item(key: 'buy:Eggs', nameEn: 'Eggs', nameAr: 'بيض', category: 'eggs', amount: 9, unit: 'egg', ticked: true),
-            ],
-          },
-        ],
-      )));
+      secondGate.complete();
       await tester.pumpAndSettle();
       expect(find.text('2 of 2 bought'), findsOneWidget);
     });
@@ -487,22 +538,16 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
 
       final FakeMayosApi fake = _fake()..shoppingListState = _readyList();
-      int call = 0;
-      fake.shoppingListTickHandler = (String key, bool ticked) async {
-        call++;
-        if (call == 1) throw StateError('unexpected failure');
-        fake.shoppingListState = <String, dynamic>{
-          ...fake.shoppingListState,
-          'items': (fake.shoppingListState['items'] as List<dynamic>)
-              .map((dynamic it) => (it as Map<String, dynamic>)['key'] == key
-                  ? <String, dynamic>{...it, 'ticked': ticked}
-                  : it)
-              .toList(),
-        };
-        return FakeResponse(200, fake.shoppingListState);
-      };
+      final InMemoryTokenStore tokens = InMemoryTokenStore()..save('shopping-token');
+      final _ThrowingFirstTickApiClient throwingClient = _ThrowingFirstTickApiClient(
+        tokens: tokens,
+        baseUrl: 'http://test.local',
+        adapter: fake.adapter,
+      );
 
-      await tester.pumpWidget(_app(fake, 'en', const ShoppingListScreen()));
+      await tester.pumpWidget(
+        _app(fake, 'en', const ShoppingListScreen(), apiClientOverride: throwingClient),
+      );
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('shopping_item_toggle_buy:Chicken breast fillet, raw')));
@@ -510,7 +555,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Queue continued after StateError and sent the second tick
-      expect(call, 2);
+      expect(throwingClient.tickAttempts, 2);
       expect(find.text('1 of 5 bought'), findsOneWidget);
 
       // Pull-to-refresh error keeps list on screen and shows a SnackBar
@@ -527,9 +572,13 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
 
-      final Completer<FakeResponse> tickCompleter = Completer<FakeResponse>();
+      final Completer<void> tickGate = Completer<void>();
       final FakeMayosApi fake = _fake()..shoppingListState = _readyList();
-      fake.shoppingListTickHandler = (String key, bool ticked) => tickCompleter.future;
+      fake.adapter.beforeRespond = (FakeRequest req) async {
+        if (req.path == '/nutrition/shopping-list/items' && req.method == 'PUT') {
+          await tickGate.future;
+        }
+      };
 
       await tester.pumpWidget(_app(fake, 'en', const Scaffold(body: NutritionTab(targetsOnly: true))));
       await tester.pumpAndSettle();
@@ -546,10 +595,10 @@ void main() {
       await tester.tap(find.byIcon(Icons.arrow_back));
       await tester.pumpAndSettle();
 
-      // NutritionTab must wait for tickCompleter before reloading preview!
+      // NutritionTab must wait for tickGate before reloading preview!
       expect(fake.shoppingListRequests, <bool>[true, false]);
 
-      tickCompleter.complete(FakeResponse(200, _readyList()));
+      tickGate.complete();
       await tester.pumpAndSettle();
       expect(fake.shoppingListRequests, <bool>[true, false, true]);
     });

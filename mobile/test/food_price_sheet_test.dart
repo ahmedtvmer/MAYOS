@@ -5,6 +5,7 @@ import 'package:mayos_mobile/src/core/api_client.dart';
 import 'package:mayos_mobile/src/core/display_language/controller.dart';
 import 'package:mayos_mobile/src/core/display_language/shopping_list_copy.dart';
 import 'package:mayos_mobile/src/core/theme/mayos_theme.dart';
+import 'package:mayos_mobile/src/core/token_store.dart';
 import 'package:mayos_mobile/src/features/player/nutrition/food_price_sheet.dart';
 import 'package:mayos_mobile/src/providers.dart';
 
@@ -18,7 +19,9 @@ class _TestDisplayLanguage extends StateNotifier<String>
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-FakeMayosApi _fake() => FakeMayosApi()..signInAs('lifter');
+FakeMayosApi _fake() => FakeMayosApi()
+  ..issuedToken = 'price-token'
+  ..tokenValid = true;
 
 Widget _sheetHost(
   FakeMayosApi fake,
@@ -30,9 +33,15 @@ Widget _sheetHost(
     ProviderScope(
       key: UniqueKey(),
       overrides: <Override>[
-        apiClientProvider.overrideWithValue(
-          ApiClient(dio: fake.dio, baseUrl: 'http://fake.test'),
-        ),
+        apiClientProvider.overrideWith((ref) {
+          final InMemoryTokenStore tokens = InMemoryTokenStore();
+          tokens.save('price-token');
+          return ApiClient(
+            tokens: tokens,
+            baseUrl: 'http://test.local',
+            adapter: fake.adapter,
+          );
+        }),
         displayLanguageProvider.overrideWith(
           (_) => _TestDisplayLanguage(language),
         ),

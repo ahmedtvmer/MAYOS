@@ -72,6 +72,39 @@ def _make_variant(foods: list[dict], *, slot: str = "lunch") -> dict:
     }
 
 
+def _insert_catalog_food(
+    conn,
+    food_id: str,
+    name: str,
+    arabic_name: str,
+    nutrients_json: str,
+    staple_roles_json: str,
+    *,
+    portion_label: str | None = None,
+    portion_grams: float | None = None,
+    staple_order: int = 1,
+):
+    conn.execute(
+        "INSERT OR REPLACE INTO foods ("
+        " id, name, source_name, arabic_name, nutrients_json, portions_json,"
+        " aliases_en_json, aliases_ar_json, staple_roles_json, hidden, reviewed,"
+        " portion_label, portion_grams, category, vegetarian, allergens_json,"
+        " allergens_reviewed, staple_order)"
+        " VALUES (?, ?, ?, ?, ?, '[]', '[]', '[]', ?, 0, 1, ?, ?, 'Food', 0, '[]', 1, ?)",
+        (
+            food_id,
+            name,
+            name,
+            arabic_name,
+            nutrients_json,
+            staple_roles_json,
+            portion_label,
+            portion_grams,
+            staple_order,
+        ),
+    )
+
+
 def _save_plan_with_variants(
     ledger,
     *,
@@ -80,6 +113,7 @@ def _save_plan_with_variants(
     author: str = "Player",
     created_at: str | None = None,
     enabled: bool = True,
+    generation_requests: dict | None = None,
 ):
     rest = rest_foods if rest_foods is not None else training_foods
     payload = {
@@ -89,6 +123,7 @@ def _save_plan_with_variants(
             "rest_day": _make_variant(rest),
         },
         "targets_changed": False,
+        **({"generation_requests": generation_requests} if generation_requests is not None else {}),
     }
     targets = {
         "training_day": {"calories": 2200, "protein_g": 150, "carbs_g": 240, "fat_g": 65},
@@ -107,12 +142,7 @@ def _save_plan_with_variants(
             created_at=created_at,
         )
     )
-    if created_at is not None:
-        ledger.conn.execute(
-            "UPDATE nutrition_plan_versions SET created_at = ? WHERE id = ?",
-            (created_at, version_id),
-        )
-        ledger.conn.commit()
+    ledger.conn.commit()
     return version_id
 
 
@@ -316,15 +346,24 @@ def test_two_reads_generate_unsaved_plan_meals_at_most_once_per_day_type(meals_a
         ],
     )
 
-    # Plan with meals enabled via preference and pinned generation_requests, no saved variants
+    # Save a new plan version with pinned generation_requests and no saved variants
     with db.open_ledger(ledger_id) as ledger:
         ledger.set_nutrition_meal_preference(True)
         active = dict(ledger.get_active_nutrition_plan())
-        pinned = nutrition_meals.generate_variants(ledger, json.loads(active["targets_json"]), {})
+        targets = json.loads(active["targets_json"])
+        pinned = nutrition_meals.generate_variants(ledger, targets, {})
         assert pinned["variants"] == {}
-        ledger.conn.execute(
-            "UPDATE nutrition_plan_versions SET meals_json = ? WHERE id = ?",
-            (json.dumps(pinned), active["id"]),
+        ledger.save_nutrition_plan(
+            NutritionPlanVersion(
+                goal=active["goal"],
+                reason=json.loads(active["goal_reason_data_json"]),
+                intensity=active["intensity"],
+                daily_activity=active["daily_activity"],
+                targets=targets,
+                author=active["author"],
+                provenance=active["provenance"],
+                meals=pinned,
+            )
         )
         ledger.conn.execute("DELETE FROM nutrition_meal_generation_cache")
         ledger.conn.commit()
@@ -393,7 +432,7 @@ def test_day_switch_and_today_swap_change_only_today_and_undo_restores_total(mea
             "entry_date": today.isoformat(),
         },
     )
-    assert swapped.status_code == 200, swapped.text
+    assert swapped.status_code == 201, swapped.text
     after_swap = client.get("/nutrition/shopping-list", headers=headers).json()
     assert after_swap["total_egp"] < base_total
     assert len(after_swap["today_changes"]["swaps"]) == 1
@@ -679,17 +718,23 @@ def test_bought_price_override_group_save_delete_conversion_and_chat_lookup(meal
         assert abs(weekly_with_bought["weekly"] - bought_cost["total_egp"]) <= 0.02
         # Add a cheaper alternative staple and verify budget_preview uses the converted bought price
         with db.catalog_locked() as conn:
-            conn.execute(
-                "INSERT OR IGNORE INTO foods (id, name, source_name, arabic_name, category, source,"
-                " nutrients_json, reviewed, hidden, staple_roles_json, staple_order)"
-                " VALUES ('2705956', 'Chicken breast', 'Chicken breast', 'صدور فراخ', 'Food', 'SR',"
-                " '{\"energy_kcal\":165,\"protein_g\":31,\"carbohydrate_g\":0,\"fat_g\":3.6}', 1, 0, '[\"protein\"]', 1)"
+            _insert_catalog_food(
+                conn,
+                "2705956",
+                "Chicken breast",
+                "صدور فراخ",
+                '{"energy_kcal":165,"protein_g":31,"carbohydrate_g":0,"fat_g":3.6}',
+                '["protein"]',
+                staple_order=1,
             )
-            conn.execute(
-                "INSERT OR IGNORE INTO foods (id, name, source_name, arabic_name, category, source,"
-                " nutrients_json, reviewed, hidden, staple_roles_json, staple_order)"
-                " VALUES ('2706165', 'Chicken gizzards', 'Chicken gizzards', 'قوانص فراخ', 'Food', 'SR',"
-                " '{\"energy_kcal\":154,\"protein_g\":30,\"carbohydrate_g\":0,\"fat_g\":2.7}', 1, 0, '[\"protein\"]', 2)"
+            _insert_catalog_food(
+                conn,
+                "2706165",
+                "Chicken gizzards",
+                "قوانص فراخ",
+                '{"energy_kcal":154,"protein_g":30,"carbohydrate_g":0,"fat_g":2.7}',
+                '["protein"]',
+                staple_order=2,
             )
             conn.commit()
         _seed_prices(db, [("2706165", 118.18, "kg")])
@@ -707,18 +752,8 @@ def test_bought_price_override_group_save_delete_conversion_and_chat_lookup(meal
                     "fat_g": 7.2,
                 }
             ],
+            generation_requests={"training_day": {}, "rest_day": {}},
         )
-        # Ensure generation_requests is present on the saved plan for budget_preview
-        active_row = dict(ledger.get_active_nutrition_plan())
-        payload_with_req = {
-            **json.loads(active_row["meals_json"]),
-            "generation_requests": {"training_day": {}, "rest_day": {}},
-        }
-        ledger.conn.execute(
-            "UPDATE nutrition_plan_versions SET meals_json = ? WHERE id = ?",
-            (json.dumps(payload_with_req), active_row["id"]),
-        )
-        ledger.conn.commit()
         preview = food_budget.budget_preview(ledger, db)
         assert preview["state"] in ("ready", "unchanged")
         before_weekly = (
@@ -1059,15 +1094,22 @@ def test_no_schedule_midlist_schedule_change_and_midlist_plan_change(meals_api, 
 
 
 def test_coach_plan_and_custom_food_and_missing_past_day(meals_api, monkeypatch):
-    client, db, headers, _today = meals_api
-    ledger_id = _ledger_id(db)
-    _set_schedule(db, ledger_id, [1, 2, 3, 4, 5, 6, 7])
+    client, db, _headers, _today = meals_api
+    # Fresh player with no earlier plan on Dec 10, then Coach publishes a plan on Dec 11
+    reg = client.post(
+        "/auth/register",
+        json={
+            "accept_privacy_policy": True,
+            "trainee_id": "coach-shopping-player",
+            "password": "correct-horse-1",
+        },
+    ).json()
+    coach_headers = {"Authorization": f"Bearer {reg['access_token']}"}
+    coach_ledger_id = db.get_active_account_by_username("coach-shopping-player")["ledger_id"]
+    _set_schedule(db, coach_ledger_id, [1, 2, 3, 4, 5, 6, 7])
     _seed_prices(db, [("2705956", 263.89, "kg")])
 
-    # Start list on Dec 10, then publish a Coach plan on Dec 11 (Dec 10 had no meals)
-    with db.open_ledger(ledger_id) as ledger:
-        ledger.conn.execute("DELETE FROM nutrition_plan_versions")
-        ledger.conn.commit()
+    with db.open_ledger(coach_ledger_id) as ledger:
         ledger.start_shopping_list("2026-12-10")
         _save_plan_with_variants(
             ledger,
@@ -1080,7 +1122,7 @@ def test_coach_plan_and_custom_food_and_missing_past_day(meals_api, monkeypatch)
         )
 
     monkeypatch.setattr(nutrition_router, "player_local_date", lambda ledger, lid: date(2026, 12, 11))
-    data = client.get("/nutrition/shopping-list", headers=headers).json()
+    data = client.get("/nutrition/shopping-list", headers=coach_headers).json()
     assert data["state"] == "ready"
     assert data["missing_days"] == 1  # Dec 10 had no saved plan
     by_key = {it["key"]: it for it in data["items"]}
@@ -1097,6 +1139,18 @@ def test_states_blocked_no_plan_and_meals_off(meals_api):
     client, db, headers, _today = meals_api
     ledger_id = _ledger_id(db)
 
+    # Fresh player with no Nutrition plan -> state "no_plan"
+    reg = client.post(
+        "/auth/register",
+        json={
+            "accept_privacy_policy": True,
+            "trainee_id": "no-plan-shopping-player",
+            "password": "correct-horse-1",
+        },
+    ).json()
+    no_plan_headers = {"Authorization": f"Bearer {reg['access_token']}"}
+    assert client.get("/nutrition/shopping-list", headers=no_plan_headers).json() == {"state": "no_plan"}
+
     # Meals disabled -> state "meals"
     assert client.get("/nutrition/shopping-list", headers=headers).json() == {"state": "meals"}
 
@@ -1104,34 +1158,36 @@ def test_states_blocked_no_plan_and_meals_off(meals_api):
     _enable(client, headers)
     assert client.get("/nutrition/shopping-list", headers=headers).json()["state"] == "ready"
 
-    # Doctor's protein number missing (saved kidney condition without doctor limit) -> blocked
+    # Doctor's protein number missing (saved kidney_failure without doctor limit) -> blocked
     with db.open_ledger(ledger_id) as ledger:
         ledger.upsert_health_condition(
-            "kidney", status="saved", step="doctor_protein", doctor_protein_g=None
+            "kidney_failure", status="saved", step="failure_limit", doctor_protein_g=None
+        )
+    assert client.get("/nutrition/shopping-list", headers=headers).json() == {"state": "blocked"}
+
+    # Doctor's protein number missing for liver_failure -> blocked
+    with db.open_ledger(ledger_id) as ledger:
+        ledger.delete_health_condition("kidney_failure")
+        ledger.upsert_health_condition(
+            "liver_failure", status="saved", step="failure_limit", doctor_protein_g=None
         )
     assert client.get("/nutrition/shopping-list", headers=headers).json() == {"state": "blocked"}
 
     # Doctor's protein number set below plan protein -> blocked
     with db.open_ledger(ledger_id) as ledger:
-        ledger.upsert_health_condition("kidney", status="saved", step=None, doctor_protein_g=40)
+        ledger.delete_health_condition("liver_failure")
+        ledger.upsert_health_condition(
+            "kidney_failure", status="saved", step=None, doctor_protein_g=40
+        )
     assert client.get("/nutrition/shopping-list", headers=headers).json() == {"state": "blocked"}
 
     # Clear condition, set positive health screening -> blocked
     with db.open_ledger(ledger_id) as ledger:
-        ledger.delete_health_condition("kidney")
+        ledger.delete_health_condition("kidney_failure")
         ledger.save_nutrition_screening(
             {"pregnant_or_breastfeeding": True, "medical_condition": False, "eating_disorder": False}
         )
     assert client.get("/nutrition/shopping-list", headers=headers).json() == {"state": "blocked"}
-
-    # Clear screening and delete plans -> no_plan
-    with db.open_ledger(ledger_id) as ledger:
-        ledger.save_nutrition_screening(
-            {"pregnant_or_breastfeeding": False, "medical_condition": False, "eating_disorder": False}
-        )
-        ledger.conn.execute("DELETE FROM nutrition_plan_versions")
-        ledger.conn.commit()
-    assert client.get("/nutrition/shopping-list", headers=headers).json() == {"state": "no_plan"}
 
 
 # ---------------------------------------------------------------------------
@@ -1351,11 +1407,15 @@ def test_shown_price_with_shipped_data_in_chat_profile_and_swaps(meals_api):
             ("2705955", "Roasted chicken breast with skin", "صدر دجاج مشوي بالجلد", '{"energy_kcal":197,"protein_g":30,"carbohydrate_g":0,"fat_g":7.8}', '["protein"]', None, None),
         ]
         for fid, name, ar, nutrients, roles, p_label, p_grams in catalog_rows:
-            conn.execute(
-                "INSERT OR REPLACE INTO foods (id, name, source_name, arabic_name, category, source,"
-                " nutrients_json, reviewed, hidden, staple_roles_json, staple_order, portion_label, portion_grams)"
-                " VALUES (?, ?, ?, ?, 'Food', 'SR', ?, 1, 0, ?, 1, ?, ?)",
-                (fid, name, name, ar, nutrients, roles, p_label, p_grams),
+            _insert_catalog_food(
+                conn,
+                fid,
+                name,
+                ar,
+                nutrients,
+                roles,
+                portion_label=p_label,
+                portion_grams=p_grams,
             )
         conn.commit()
 

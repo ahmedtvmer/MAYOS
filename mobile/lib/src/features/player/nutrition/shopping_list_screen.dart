@@ -395,21 +395,22 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
             ),
           const SizedBox(height: MayosSpacing.xs),
           if (data.totalEgp != null)
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              spacing: MayosSpacing.xs,
-              children: <Widget>[
-                Text(
-                  ShoppingListCopy.formatIntWithCommas(data.totalEgp!.round()),
-                  key: const Key('shopping_list_total'),
-                  style: text.displaySmall,
-                ),
-                Text(
-                  copy.egp,
-                  style: text.titleMedium?.copyWith(color: c.textSecondary),
-                ),
-              ],
+            Text.rich(
+              TextSpan(
+                children: <InlineSpan>[
+                  TextSpan(
+                    text: ShoppingListCopy.formatIntWithCommas(
+                      data.totalEgp!.round(),
+                    ),
+                    style: text.displaySmall,
+                  ),
+                  TextSpan(
+                    text: ' ${copy.egp}',
+                    style: text.titleMedium?.copyWith(color: c.textSecondary),
+                  ),
+                ],
+              ),
+              key: const Key('shopping_list_total'),
             ),
           if (data.unpricedCount > 0) ...<Widget>[
             const SizedBox(height: MayosSpacing.xs),

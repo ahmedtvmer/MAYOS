@@ -191,7 +191,7 @@ class FakeMayosApi {
   int shoppingListStartCount = 0;
   bool shoppingListFails = false;
   bool shoppingListTickFails = false;
-  Future<FakeResponse> Function(String key, bool ticked)? shoppingListTickHandler;
+  FakeResponse Function(String key, bool ticked)? shoppingListTickHandler;
   Map<String, dynamic> shoppingListState = <String, dynamic>{
     'state': 'ready',
     'start_date': '2026-12-24',
