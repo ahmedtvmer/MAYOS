@@ -288,23 +288,24 @@ class _FoodSwapSheetState extends ConsumerState<FoodSwapSheet> {
                           ),
                           if (_loading || _saving)
                             const LinearProgressIndicator(),
-                          if (_error != null)
+                          if (_error != null && _candidates == null) ...<Widget>[
                             Padding(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 16,
                               ),
                               child: Text(
                                 _error!,
+                                key: const Key('food_swap_error'),
                                 style: TextStyle(
                                   color: Theme.of(context).colorScheme.error,
                                 ),
                               ),
                             ),
-                          if (_error != null && _candidates == null)
                             TextButton(
                               onPressed: _loading ? null : _search,
                               child: Text(copy.retry),
                             ),
+                          ],
                           ..._results(copy),
                           if (compact) ...<Widget>[
                             const SizedBox(height: MayosSpacing.sm),
@@ -327,6 +328,17 @@ class _FoodSwapSheetState extends ConsumerState<FoodSwapSheet> {
                       ),
                     ),
                   ),
+                  if (_error != null && _candidates != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                      child: Text(
+                        _error!,
+                        key: const Key('food_swap_error'),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
                   Padding(
                     padding: compact
                         ? const EdgeInsets.fromLTRB(16, 6, 16, 6)

@@ -195,12 +195,22 @@ def animal_rule_swap_error(slot: str, animal_mode: str, language: str = "en") ->
     )
 
 
+def animal_rule_swap_message_code(slot: str, animal_mode: str) -> str:
+    """Stable structured message code for an animal-protein swap refusal (#1191)."""
+    if slot == "breakfast":
+        if animal_mode == "dairy":
+            return "food_swap.breakfast_needs_dairy.v1"
+        return "food_swap.breakfast_needs_eggs.v1"
+    return "food_swap.main_meal_needs_animal_protein.v1"
+
+
 class AnimalRuleSwapError(ValueError):
     """Refused swap that would remove required animal protein or breakfast eggs (#1191)."""
 
     def __init__(self, slot: str, animal_mode: str) -> None:
         self.slot = slot
         self.animal_mode = animal_mode
+        self.message_code = animal_rule_swap_message_code(slot, animal_mode)
         super().__init__(animal_rule_swap_error(slot, animal_mode, "en"))
 
     def message(self, language: str = "en") -> str:

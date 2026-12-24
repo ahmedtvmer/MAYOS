@@ -6,8 +6,10 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from service import analytics, food_swaps
+from service.messages import MessageMetadata
 from service.weight_history import player_local_date
 from svc.dependencies import account_id_of
+from svc.errors import message_http_exception
 from svc.food_swap_schemas import (
     FoodSwapCandidatesOut,
     FoodSwapIn,
@@ -20,7 +22,11 @@ router = APIRouter(prefix="/nutrition/meals", tags=["nutrition"])
 
 
 def _http_error(error):
-    return HTTPException(status_code=403 if isinstance(error, PermissionError) else 409, detail=str(error))
+    status_code = 403 if isinstance(error, PermissionError) else 409
+    message_code = getattr(error, "message_code", None)
+    if message_code:
+        return message_http_exception(status_code, str(error), MessageMetadata(message_code))
+    return HTTPException(status_code=status_code, detail=str(error))
 
 
 @router.get("/swap-candidates", response_model=FoodSwapCandidatesOut)
