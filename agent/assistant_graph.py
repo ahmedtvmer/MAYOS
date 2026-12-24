@@ -1406,7 +1406,7 @@ def _clinical_candidate_metadata(
     candidate: str,
     routing_context: _SwapRoutingContext | None = None,
     *,
-    open_food_question_answer: bool = False,
+    understood_franco: bool = False,
     blocked_food_plan_request: bool = False,
 ) -> dict[str, Any] | None:
     if is_franco_arabic(candidate) and (
@@ -1414,7 +1414,7 @@ def _clinical_candidate_metadata(
             not franco_understanding_enabled()
             and not _is_franco_food_log_request(candidate)
             and not food_swap_chat.is_franco_food_swap_request(candidate)
-            and not open_food_question_answer
+            and not understood_franco
             and not blocked_food_plan_request
         )
         or is_franco_clinical_franco_message(candidate)
@@ -3312,7 +3312,7 @@ def _clinical_turn_metadata(
     sub_intents=(),
     routing_context: _SwapRoutingContext | None = None,
     *,
-    open_food_question_answer: bool = False,
+    understood_franco: bool = False,
     blocked_food_plan_request: bool = False,
 ) -> dict[str, Any] | None:
     # Offer IDs are opaque: UUID groups can resemble Franco-Arabic words.
@@ -3331,7 +3331,7 @@ def _clinical_turn_metadata(
         and franco_swap_query is None
         and not _is_franco_food_log_request(query)
         and not food_swap_chat.is_franco_food_swap_request(query)
-        and not open_food_question_answer
+        and not understood_franco
         and not blocked_food_plan_request
         and not franco_understanding_enabled()
     ):
@@ -3361,7 +3361,7 @@ def _clinical_turn_metadata(
         clinical_metadata = _clinical_candidate_metadata(
             candidate,
             candidate_context,
-            open_food_question_answer=open_food_question_answer,
+            understood_franco=understood_franco,
             blocked_food_plan_request=blocked_food_plan_request,
         )
         if clinical_metadata is not None:
@@ -4984,10 +4984,14 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         and _is_nutrition_rebuild_request(query, allow_adjust=True)
     )
 
+    # A fixed reply answers it, so the "write in English or Arabic" refusal is not needed.
+    low_budget_on = low_budget_service.feature_enabled()
+    low_budget_question = low_budget_on and low_budget_chat.names_low_budget(_normalize_nutrition_query(query))
+
     clinical = _clinical_turn_metadata(
         query,
         routing_context=routing_context,
-        open_food_question_answer=open_food_question_answer,
+        understood_franco=open_food_question_answer or low_budget_question,
         blocked_food_plan_request=blocked_food_plan_request,
     )
     if clinical is not None:
@@ -5064,9 +5068,8 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
 
     prev_assistant = _latest_assistant_text(messages)
     nutrition_text = _normalize_nutrition_query(query)
-    low_budget_on = low_budget_service.feature_enabled()
     if low_budget_on and (
-        low_budget_chat.names_low_budget(nutrition_text)
+        low_budget_question
         or low_budget_chat.follows_up(nutrition_text, prev_assistant)
     ):
         return low_budget_chat.route(_tool_reply_language(state))

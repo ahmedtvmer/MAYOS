@@ -317,6 +317,13 @@ def test_builder_without_prices_is_unchanged_and_with_prices_is_cheaper(budget_s
     assert "one_animal_meal" not in cheap
     assert low_budget._day_cost(cheap, prices) < low_budget._day_cost(normal, prices)
     assert generate_meals(replace(request, food_prices=prices)) == cheap
+    # Every full-rule day is also a one-meal day, so the one-meal rule can never cost more.
+    for factor in (1.0, 6.0, 15.0):
+        dearer = {food_id: price / 1000 for food_id, price in _prices(animal_factor=factor).items()}
+        full = generate_meals(replace(request, food_prices=dearer))
+        one = generate_meals(replace(request, food_prices=dearer, one_animal_meal=True))
+        assert one["one_animal_meal"] is True
+        assert low_budget._day_cost(one, dearer) <= low_budget._day_cost(full, dearer)
 
 
 def test_prices_are_per_plan_gram_and_the_players_own_price_wins(budget_store):
