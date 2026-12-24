@@ -167,8 +167,49 @@ def _queue(db: Any, account: dict[str, Any], key: str, category: str, message: d
 # --- Workout that didn't happen ---------------------------------------------------
 
 
+def _local_at(day: date, minutes: int, zone: ZoneInfo) -> datetime:
+    return datetime.combine(day, time(minutes // 60, minutes % 60), tzinfo=zone)
+
+
+def workout_nudge_due(
+    day: date, usual_minutes: int, zone: ZoneInfo, prefs: dict[str, Any]
+) -> datetime | None:
+    """When ``day``'s workout nudge is due, or None when it cannot fit before Sleep hours.
+
+    Defaults to 2 hours after the usual training time. If that falls in Sleep
+    hours, less than 1 hour before Sleep hours start, or at/after midnight, it
+    moves to 1 hour before Sleep hours start, never earlier than 30 minutes
+    after the usual training time. With no Sleep hours (``quiet_start == quiet_end``),
+    the default time stands.
+    """
+    usual = _local_at(day, usual_minutes, zone)
+    default_due = usual + kind_push.NUDGE_AFTER_TRAINING
+    start, end = prefs["quiet_start"], prefs["quiet_end"]
+    if start == end:
+        return default_due
+    start_min, end_min = _clock_minutes(start), _clock_minutes(end)
+    sleep_start = _local_at(day, start_min, zone)
+    sleep_end = _local_at(
+        day + timedelta(days=1) if end_min <= start_min else day,
+        end_min,
+        zone,
+    )
+    if sleep_end <= usual:
+        sleep_start = _local_at(day + timedelta(days=1), start_min, zone)
+    next_midnight = datetime.combine(day + timedelta(days=1), time(), tzinfo=zone)
+    before_sleep = sleep_start - kind_push.WORKOUT_NUDGE_BEFORE_SLEEP
+    if not (in_sleep(default_due, prefs) or default_due > before_sleep or default_due >= next_midnight):
+        return default_due
+    if in_sleep(default_due, prefs) and default_due < sleep_start:
+        return None
+    earliest = usual + kind_push.WORKOUT_NUDGE_MIN_AFTER_TRAINING
+    if before_sleep < earliest or in_sleep(before_sleep, prefs):
+        return None
+    return before_sleep
+
+
 def workout_nudge(db: Any, account: dict[str, Any], prefs: dict[str, Any], now: datetime) -> bool:
-    """2 hours after the usual training time on a planned day with no workout yet."""
+    """2 hours after usual training time (or 1 hour before Sleep hours) on a planned day with no workout yet."""
     if not prefs["slip_alerts"]:
         return False
     language = storage.notification_language(prefs)
@@ -176,29 +217,38 @@ def workout_nudge(db: Any, account: dict[str, Any], prefs: dict[str, Any], now: 
         versions = ledger.list_training_schedules(account["ledger_id"])
         zone = ZoneInfo(timezone_for_versions(versions, prefs["timezone"]))
         local = now.astimezone(zone)
+        if in_sleep(local, prefs):
+            return False
+        usual_min = usual_training_minute(ledger, zone, prefs)
         today = local.date()
+        target_day: date | None = None
+        for candidate in (today, today - timedelta(days=1)):
+            due = workout_nudge_due(candidate, usual_min, zone, prefs)
+            if due is not None and due <= local < due + kind_push.WORKOUT_NUDGE_WINDOW:
+                target_day = candidate
+                break
+        if target_day is None:
+            return False
         pauses = ledger.list_training_pauses(account["ledger_id"])
-        if not is_expected_day(versions, pauses, today):
+        if not is_expected_day(versions, pauses, target_day):
             return False
         performed = {str(day)[:10] for day in ledger.list_performed_dates()}
-        if today.isoformat() in performed:
-            return False
-        due = datetime.combine(today, time(), tzinfo=zone) + timedelta(
-            minutes=usual_training_minute(ledger, zone, prefs)) + kind_push.NUDGE_AFTER_TRAINING
-        if not due <= local < due + timedelta(hours=1) or in_sleep(local, prefs):
+        if target_day.isoformat() in performed:
             return False
         days = ordered_session_days(ledger, ledger.get_active_program_view())
         names = [str(day.get("day_name") or day.get("name") or "") for day in days]
         # Off lately (2 planned days in a row): point at a PR to beat (#1022).
         chosen = (choose_pr(lift_prs(db, ledger), day_exercise_ids(days[0] if days else None))
-                  if off_lately(versions, pauses, performed, today) else None)
-    if not kind_push.nudge_allowed(_events(db, account["account_id"], now), now, quiet=prefs["nudges_quiet"]):
+                  if off_lately(versions, pauses, performed, target_day) else None)
+    if not kind_push.nudge_allowed(
+        _events(db, account["account_id"], now), now, quiet=prefs["nudges_quiet"], zone=zone
+    ):
         return False
     voice = kind_push.voice_of(prefs)
     session = names[0] if names else None
     message = (kind_push.pr_nudge(language, voice, chosen[0], session, in_session=chosen[1])
                if chosen else kind_push.workout_nudge(language, voice, session))
-    return _queue(db, account, f"nudge-workout:{today.isoformat()}", "nudges", message, now,
+    return _queue(db, account, f"nudge-workout:{target_day.isoformat()}", "nudges", message, now,
                   kind_push.NUDGE_WORKOUT)
 
 
@@ -225,7 +275,9 @@ def food_nudge(db: Any, account: dict[str, Any], prefs: dict[str, Any], now: dat
         logged = ledger.list_food_log_dates(today - timedelta(days=FOOD_LOG_IN_USE_DAYS), today)
         if today.isoformat() in logged or not logged:
             return False
-    if not kind_push.nudge_allowed(_events(db, account["account_id"], now), now, quiet=prefs["nudges_quiet"]):
+    if not kind_push.nudge_allowed(
+        _events(db, account["account_id"], now), now, quiet=prefs["nudges_quiet"], zone=zone
+    ):
         return False
     message = kind_push.food_nudge(language, kind_push.voice_of(prefs))
     return _queue(db, account, f"nudge-food:{today.isoformat()}", "nudges", message, now, kind_push.NUDGE_FOOD)

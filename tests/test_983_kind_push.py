@@ -1,9 +1,9 @@
 """Kind push (#983) and the 20-minute session's server side (#984).
 
 Owner rules: only the allowed kinds push, no blame, at most 3 nudges in 7
-days, a nudge waits for two good-news pushes, three ignored nudges halve them,
-voices with a Strict trial, a streak shield, comeback XP, Tomorrow and Pause
-week, and supplements due together as one push.
+days and 1 per local day (no good-news wait, #1196), three ignored nudges
+halve them, voices with a Strict trial, a streak shield, comeback XP,
+Tomorrow and Pause week, and supplements due together as one push.
 """
 
 import json
@@ -34,29 +34,20 @@ def _event(template, at):
 
 def test_a_first_nudge_goes_and_three_in_seven_days_is_the_cap():
     assert kind_push.nudge_allowed([], NOW, quiet=False)
-    events = []
-    for days in (6, 4, 2):
-        events.append(_event(kind_push.NUDGE_WORKOUT, NOW - timedelta(days=days)))
-        # Two good-news pushes after each nudge keep the next one allowed.
-        events.append(_event("week_complete", NOW - timedelta(days=days, hours=-1)))
-        events.append(_event("record_synced", NOW - timedelta(days=days, hours=-2)))
+    events = [_event(kind_push.NUDGE_WORKOUT, NOW - timedelta(days=days)) for days in (6, 4, 2)]
     assert not kind_push.nudge_allowed(events, NOW, quiet=False)
     # A week later the oldest no longer counts.
     assert kind_push.nudge_allowed(events, NOW + timedelta(days=1, hours=1), quiet=False)
 
 
-def test_a_nudge_waits_for_two_good_news_pushes():
-    events = [_event(kind_push.NUDGE_FOOD, NOW - timedelta(days=3))]
-    assert not kind_push.nudge_allowed(events, NOW, quiet=False)
-    events.append(_event("rank_reached", NOW - timedelta(days=2)))
-    assert not kind_push.nudge_allowed(events, NOW, quiet=False)
-    events.append(_event(kind_push.SHIELD_EARNED, NOW - timedelta(days=1)))
+def test_a_nudge_the_next_day_needs_no_good_news():
+    # Owner decision 2026-12-24 (#1196): a nudge on the next day needs no good news.
+    events = [_event(kind_push.NUDGE_FOOD, NOW - timedelta(days=1))]
     assert kind_push.nudge_allowed(events, NOW, quiet=False)
 
 
 def test_quieter_nudges_allow_one_a_week():
-    events = [_event(kind_push.NUDGE_FOOD, NOW - timedelta(days=3)),
-              _event("rank_reached", NOW - timedelta(days=2)), _event("week_complete", NOW - timedelta(days=1))]
+    events = [_event(kind_push.NUDGE_FOOD, NOW - timedelta(days=3))]
     assert kind_push.nudge_allowed(events, NOW, quiet=False)
     assert not kind_push.nudge_allowed(events, NOW, quiet=True)
 
@@ -186,15 +177,11 @@ def test_the_food_nudge_goes_in_the_evening_only_when_the_log_is_in_use(lifter):
     assert template == kind_push.NUDGE_FOOD and payload["title"] == "What did you eat today?"
 
 
-def test_a_second_nudge_waits_for_good_news(lifter):
+def test_a_second_nudge_the_next_day_goes_out(lifter):
+    # Owner decision 2026-12-24 (#1196): a second nudge the next day needs no good news.
     db, account = lifter
     prefs = storage.preferences(db, account["account_id"])
     assert nudges.workout_nudge(db, account, prefs, NOW)
-    assert not nudges.workout_nudge(db, account, prefs, NOW + timedelta(days=1))
-    for key, event in (("pr:1", "record_synced"), ("week:1", "week_complete")):
-        with db.catalog_transaction(immediate=True):
-            web_push.queue_event(db.catalog_conn, account["account_id"], event, key,
-                                 (NOW + timedelta(hours=3)).isoformat())
     assert nudges.workout_nudge(db, account, prefs, NOW + timedelta(days=1))
 
 
