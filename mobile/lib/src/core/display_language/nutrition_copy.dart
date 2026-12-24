@@ -23,11 +23,18 @@ class NutritionCopy {
   String conditionName(String key) => switch (key) {
         'blood_pressure' => isArabic ? 'الضغط' : 'Blood pressure',
         'diabetes' => isArabic ? 'السكر' : 'Diabetes',
-        'kidney' => isArabic ? 'الكلى' : 'Kidney',
-        'liver' => isArabic ? 'الكبد' : 'Liver',
+        'kidney' => isArabic ? 'مشكلة في الكلى' : 'Kidney problem',
+        'kidney_failure' =>
+          isArabic ? 'فشل كلوي أو غسيل كلى' : 'Kidney failure or dialysis',
+        'liver' => isArabic ? 'مشكلة في الكبد' : 'Liver problem',
+        'liver_failure' =>
+          isArabic ? 'فشل كبدي أو تليف كبد' : 'Liver failure or cirrhosis',
         'anemia' => isArabic ? 'أنيميا / نقص حديد' : 'Anemia / low iron',
         _ => isArabic ? 'حالة تانية' : 'Other condition',
       };
+  String get failureProteinNote => isArabic
+      ? 'هتحتاج رقم البروتين اليومي من دكتورك قبل ما مايوس يحدد أهداف أو وجبات.'
+      : "You will need your doctor's daily protein number before MAYOS sets targets or meals.";
   String get condition => isArabic ? 'هل لديك حالة صحية تؤثر في الغذاء؟' : 'Do you have a medical condition that affects diet?';
   String get eatingDisorder => isArabic ? 'هل عانيت من اضطراب في الأكل؟' : 'Do you have a current or past eating disorder?';
   String get showTargets => isArabic ? 'عرض الأهداف الغذائية' : 'Show my targets';
@@ -96,6 +103,9 @@ class NutritionCopy {
     'portions' => isArabic ? 'تحتاج إلى حصص عملية' : 'Needs practical portions',
     'coach' => isArabic ? 'مدربك يحدد وجباتك' : 'Your Coach sets your meals',
     'targets' => isArabic ? 'حدّد أهدافك أولًا' : 'Set your targets first',
+    'protein_limit' => isArabic
+        ? 'مفيش وجبات مناسبة لرقم البروتين بتاع دكتورك'
+        : "No meals fit your doctor's protein number",
     _ => isArabic ? 'الوجبات غير متاحة بعد' : 'Meals are not available yet',
   };
   String get foodRestrictions => isArabic ? 'القيود الغذائية' : 'Food restrictions';
@@ -217,6 +227,9 @@ class NutritionCopy {
         'plan_above_doctor_number' => isArabic ? 'حدّث خطتي' : 'Update my plan',
         _ => null,
       };
+  String get doctorNumberChatPrefill => isArabic
+      ? 'رقم البروتين اليومي من دكتوري هو '
+      : "My doctor's daily protein number is ";
   String get rebuildPlanChatPrefill =>
       isArabic ? 'اعمل خطة أكل جديدة' : 'Rebuild my nutrition plan';
   String get incomplete => isArabic ? 'أكمل الملف التدريبي قبل إعداد الأهداف الغذائية.' : 'Complete your Training profile before setting Nutrition targets.';
