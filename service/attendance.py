@@ -28,15 +28,25 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from service.schedule import local_date_in, timezone_for_versions
+from utils.env_flags import env_flag
+
+MOVED_WORKOUTS_ENABLED_ENV = "MOVED_WORKOUTS_ENABLED"
 
 __all__ = [
     "AttendanceEvaluation",
+    "MOVED_WORKOUTS_ENABLED_ENV",
     "adherence_percentage",
     "evaluate_attendance",
     "is_expected_day",
+    "moved_workouts_enabled",
     "pause_covers",
     "version_effective_on",
 ]
+
+
+def moved_workouts_enabled() -> bool:
+    """Whether moved workouts ('Tomorrow' -> moved_to) are active; default on (#1196)."""
+    return env_flag(MOVED_WORKOUTS_ENABLED_ENV, default=True)
 
 
 @dataclass(frozen=True)
@@ -104,16 +114,25 @@ def pause_covers(pauses: list[dict[str, Any]], day: date) -> bool:
     return False
 
 
+def _moved_to_day(pauses: list[dict[str, Any]], day: date) -> bool:
+    """Whether a moved workout targets ``day`` (ignored when MOVED_WORKOUTS_ENABLED=0)."""
+    if not moved_workouts_enabled():
+        return False
+    for pause in pauses:
+        moved_to = pause.get("moved_to")
+        if moved_to and _as_date(moved_to) == day:
+            return True
+    return False
+
+
 def is_expected_day(
     versions: list[dict[str, Any]], pauses: list[dict[str, Any]], day: date
 ) -> bool:
     """Whether ``day`` is expected under its effective schedule and pauses."""
     version = version_effective_on(versions, day)
-    return (
-        version is not None
-        and day.isoweekday() in set(version["weekdays"])
-        and not pause_covers(pauses, day)
-    )
+    if version is None or pause_covers(pauses, day):
+        return False
+    return day.isoweekday() in set(version["weekdays"]) or _moved_to_day(pauses, day)
 
 
 def evaluate_attendance(

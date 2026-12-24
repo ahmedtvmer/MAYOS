@@ -14,6 +14,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from service.attendance import moved_workouts_enabled
 from service.schedule import current_schedule
 from service.training_status import saturday_week_start
 from svc.dependencies import VerifiedPlayer, get_db, get_verified_player
@@ -30,8 +31,28 @@ def _pause(db: Any, ledger_id: str, *, whole_week: bool) -> dict[str, Any]:
         _, today = current_schedule(db, ledger_id, ledger=ledger)
         trained = {str(day)[:10] for day in ledger.list_performed_dates()}
         if not whole_week:
-            if today.isoformat() in trained:
+            today_iso = today.isoformat()
+            if today_iso in trained:
                 raise HTTPException(409, "Today's workout is already logged.")
+            if moved_workouts_enabled():
+                tomorrow_iso = (today + timedelta(days=1)).isoformat()
+                pauses = ledger.list_training_pauses(ledger_id)
+                existing = next(
+                    (
+                        pause
+                        for pause in pauses
+                        if pause["starts_on"] == today_iso
+                        and pause["ends_on"] == today_iso
+                        and pause.get("moved_to") == tomorrow_iso
+                    ),
+                    None,
+                )
+                if existing is not None:
+                    return {"pause": existing}
+                pause = ledger.schedule_training_pause(
+                    ledger_id, today_iso, today_iso, now_iso, moved_to=tomorrow_iso
+                )
+                return {"pause": pause}
             starts_on = ends_on = today
         else:
             week_start = saturday_week_start(today)

@@ -1316,8 +1316,21 @@ def plan_targets_for_day_type(ledger: Any, plan: Any, day_type: str) -> dict[str
 
 
 def _schedule_is_training_day(ledger: Any, day: date) -> bool:
-    schedule = ledger.get_schedule_effective_on(ledger.ledger_id, day.isoformat())
-    return bool(schedule and day.isoweekday() in schedule["weekdays"])
+    from service.attendance import moved_workouts_enabled
+
+    day_iso = day.isoformat()
+    schedule = ledger.get_schedule_effective_on(ledger.ledger_id, day_iso)
+    if not schedule:
+        return False
+    if moved_workouts_enabled() and callable(getattr(ledger, "list_training_pauses", None)):
+        pauses = ledger.list_training_pauses(ledger.ledger_id)
+        for pause in pauses:
+            if pause.get("moved_to") and str(pause["starts_on"]) <= day_iso <= str(pause["ends_on"]):
+                return False
+        for pause in pauses:
+            if pause.get("moved_to") == day_iso:
+                return True
+    return day.isoweekday() in schedule["weekdays"]
 
 
 def scheduled_day_type(ledger: Any, day: date) -> str:
