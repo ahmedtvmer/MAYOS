@@ -69,7 +69,7 @@
   },
   "occasional": ["poultry_other", "shellfish"],
   "before_training": {
-    "excluded_groups": ["foul", "falafel", "lentils", "white_beans"],
+    "excluded_groups": ["foul", "falafel", "lentils", "white_beans", "onion"],
     "excluded_foods": ["2707156", "2706322"],
     "snack_allowed_groups": ["banana", "dates", "fruit_other", "yogurt", "milk"],
     "snack_excluded_groups": ["nuts", "peanut_butter", "boiled_eggs", "eggs_cooked", "egg_whites"],
@@ -476,9 +476,14 @@
         {"groups": ["cottage_cheese"], "role": "protein"},
         {"groups": ["potato"], "role": "carb"},
         {"groups": ["tomato", "cucumber", "arugula", "bell_pepper", "salad_other"], "role": "vegetable_fat"}
-      ],
-      "extra": [
-        {"groups": ["oil", "ghee"], "role": ""}
+      ]
+    },
+    {
+      "id": "38_fruit_before_training",
+      "slots": ["snack"],
+      "before_training_only": true,
+      "parts": [
+        {"groups": ["banana", "dates", "fruit_other"], "role": "carb"}
       ]
     }
   ]

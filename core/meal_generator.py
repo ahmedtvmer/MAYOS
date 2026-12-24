@@ -486,7 +486,8 @@ def _combo_slot_candidates(
         (combo_index, combo)
         for combo_index, combo in enumerate(rules.get("combinations") or ())
         if slot_allowed_for_combination(slot, combo.get("slots") or ())
-        and (is_vegetarian or not combo.get("vegetarian_only"))
+        and ((bool(request.before_training_rules) and is_vegetarian) or not combo.get("vegetarian_only"))
+        and (before_kind == "snack" or not combo.get("before_training_only"))
         and all(
             role in {
                 p.get("role")
@@ -680,8 +681,13 @@ def _same_lunch_dinner_protein(state, slots):
     return lunch_prot is not None and lunch_prot == dinner_prot
 
 
-def _day_tie_penalty(state, slots, occasional_ids, repeat_ids):
+def _day_tie_penalty(state, slots, occasional_ids, repeat_ids, *, bt_snack_slot=None):
     same_ld = 1 if _same_lunch_dinner_protein(state, slots) else 0
+    fruit_only_bt_snack = 0
+    if bt_snack_slot is not None and bt_snack_slot in slots:
+        bt_meal = state.choices[slots.index(bt_snack_slot)]
+        if not any(food.get("role") == "protein" for food, _grams in bt_meal.choices):
+            fruit_only_bt_snack = 1
     occasional_count = sum(
         1
         for meal in state.choices
@@ -698,7 +704,7 @@ def _day_tie_penalty(state, slots, occasional_ids, repeat_ids):
         for fid in seen_in_meal:
             appearances[fid] = appearances.get(fid, 0) + 1
     repeated_count = sum(count - 1 for count in appearances.values() if count > 1)
-    return (same_ld, occasional_count, repeated_count)
+    return (same_ld, fruit_only_bt_snack, occasional_count, repeated_count)
 
 
 def _second_pass_shares(shares, targets, selected, protein_ceiling_g, *, fixed_slots=()):
@@ -792,8 +798,16 @@ def _generate_meals_with_rules(request, targets, shares):
             for food, _grams in meal.choices
         )
 
+    bt_snack_slot = (
+        window.before_slot
+        if window is not None and window.before_kind == "snack"
+        else None
+    )
+
     def _tie_penalty(state):
-        return _day_tie_penalty(state, slots, occasional_ids, repeat_ids)
+        return _day_tie_penalty(
+            state, slots, occasional_ids, repeat_ids, bt_snack_slot=bt_snack_slot,
+        )
 
     def _run_pass(search_shares):
         slot_candidates = []

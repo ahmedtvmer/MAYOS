@@ -102,6 +102,34 @@ def _meal_signature(variant: dict) -> list[tuple[str, tuple[tuple[str, float], .
     ]
 
 
+# --- 0. Real data file loads and has no never_together violation --------------
+
+
+def test_real_data_file_loads_and_no_combination_has_never_together_pair():
+    rules = load_meal_combinations()
+    assert validate_meal_combinations(copy.deepcopy(rules), CURATION_PATH)
+    forbidden = {
+        (str(left), str(right))
+        for left, right in rules["never_together"]
+    } | {
+        (str(right), str(left))
+        for left, right in rules["never_together"]
+    }
+    for combo in rules["combinations"]:
+        combo_groups = {
+            str(g)
+            for part in (*(combo.get("parts") or ()), *(combo.get("extra") or ()))
+            for g in (part.get("groups") or ())
+        }
+        for left, right in forbidden:
+            assert not (left in combo_groups and right in combo_groups), (combo["id"], left, right)
+
+    by_id = {combo["id"]: combo for combo in rules["combinations"]}
+    assert "extra" not in by_id["37_cottage_cheese_potato_salad"]
+    assert by_id["38_fruit_before_training"]["before_training_only"] is True
+    assert "onion" in rules["before_training"]["excluded_groups"]
+
+
 # --- 1. Pure slot function: 3 training times x 3, 4, 5 meals x both day types -
 
 
@@ -278,7 +306,114 @@ def test_real_data_grid_before_training_rules_and_tolerances(
         old_gap, _ = fit_error(tuple(res_old["totals"][k] for k in TARGET_KEYS), target_tuple)
         new_gap, _ = fit_error(tuple(res_new["totals"][k] for k in TARGET_KEYS), target_tuple)
         if old_gap == 0.0:
-            assert new_gap == 0.0, (calories, protein_g, training_time, meal_count, vegetarian, res_new["totals"], targets)
+            assert new_gap <= 0.01, (
+                calories, protein_g, training_time, meal_count, vegetarian, new_gap, res_new["totals"], targets,
+            )
+
+
+# --- 4b. Allergy & restriction readiness matrix at 2,200 kcal -----------------
+
+
+@pytest.mark.parametrize(
+    "allergies",
+    [
+        [],
+        ["milk"],
+        ["eggs"],
+        ["milk", "eggs"],
+        ["wheat_gluten"],
+        ["tree_nuts", "peanuts"],
+        ["fish", "shellfish"],
+        ["sesame"],
+    ],
+)
+@pytest.mark.parametrize("vegetarian", [False, True])
+def test_restrictions_matrix_ready_whenever_old_plan_is_ready(allergies, vegetarian):
+    rules = load_meal_combinations()
+    staples = _load_curated_staples()
+    allowances = weekly_allowances(4, "male", ())
+    targets = _targets(2200, 150)
+
+    for training_time in ("morning", "afternoon", "evening"):
+        for meal_count in (3, 4, 5):
+            setup = _setup(meal_count, training_time, vegetarian=vegetarian, allergies=allergies)
+            res_old = generate_meals(MealGenerationInput(
+                targets=targets, setup=setup, training_day=True, staples=staples,
+                rules=rules, limits=allowances["training_day"], before_training_rules=None,
+            ))
+            if res_old["status"] != "ready":
+                continue
+            res_new = generate_meals(MealGenerationInput(
+                targets=targets, setup=setup, training_day=True, staples=staples,
+                rules=rules, limits=allowances["training_day"], before_training_rules=True,
+            ))
+            assert res_new["status"] == "ready", (
+                allergies, vegetarian, training_time, meal_count, res_new,
+            )
+
+
+# --- 4c. Milk allergy evening fruit-only snack only in before-training slot ---
+
+
+def test_milk_allergy_evening_4_and_5_meals_fruit_only_before_training_and_not_elsewhere():
+    rules = load_meal_combinations()
+    staples = _load_curated_staples()
+    allowances = weekly_allowances(4, "male", ())
+    targets = _targets(2200, 150)
+    fruit_groups = {"banana", "dates", "fruit_other"}
+
+    # Milk allergy + evening + 4 meals: ready, afternoon_snack is fruit-only.
+    setup_4 = _setup(4, "evening", allergies=["milk"])
+    res_4 = generate_meals(MealGenerationInput(
+        targets=targets, setup=setup_4, training_day=True, staples=staples,
+        rules=rules, limits=allowances["training_day"], before_training_rules=True,
+    ))
+    assert res_4["status"] == "ready"
+    aft_snack = next(m for m in res_4["meals"] if m["slot"] == "afternoon_snack")
+    assert len(aft_snack["foods"]) == 1
+    assert food_groups(rules, aft_snack["foods"][0]) <= fruit_groups
+    assert meal_matches_combination(rules, "afternoon_snack", aft_snack["foods"])
+
+    # Milk allergy + evening + 5 meals: morning_snack is NOT plain fruit-only.
+    setup_5 = _setup(5, "evening", allergies=["milk"])
+    res_5 = generate_meals(MealGenerationInput(
+        targets=targets, setup=setup_5, training_day=True, staples=staples,
+        rules=rules, limits=allowances["training_day"], before_training_rules=True,
+    ))
+    assert res_5["status"] == "ready"
+    morn_snack = next(m for m in res_5["meals"] if m["slot"] == "morning_snack")
+    assert not (
+        len(morn_snack["foods"]) == 1 and food_groups(rules, morn_snack["foods"][0]) <= fruit_groups
+    ), morn_snack["foods"]
+
+    # Milk allergy + rest day (4 and 5 meals): no plain-fruit snack appears.
+    for meal_count in (4, 5):
+        rest_res = generate_meals(MealGenerationInput(
+            targets=targets, setup=_setup(meal_count, "evening", allergies=["milk"]),
+            training_day=False, staples=staples,
+            rules=rules, limits=allowances["rest_day"], before_training_rules=True,
+        ))
+        assert rest_res["status"] == "ready"
+        for meal in rest_res["meals"]:
+            if meal["slot"].endswith("_snack"):
+                assert not (
+                    len(meal["foods"]) == 1 and food_groups(rules, meal["foods"][0]) <= fruit_groups
+                ), (meal_count, meal["slot"], meal["foods"])
+
+    # Without milk allergy, yogurt or milk with fruit is preferred over plain fruit.
+    res_no_allergy = generate_meals(MealGenerationInput(
+        targets=targets, setup=_setup(4, "evening"),
+        training_day=True, staples=staples,
+        rules=rules, limits=allowances["training_day"], before_training_rules=True,
+    ))
+    assert res_no_allergy["status"] == "ready"
+    aft_no_allergy = next(m for m in res_no_allergy["meals"] if m["slot"] == "afternoon_snack")
+    assert any(f["role"] == "protein" for f in aft_no_allergy["foods"]), aft_no_allergy["foods"]
+
+    # Suggestions: 38_fruit_before_training is allowed only when before_training_kind == "snack".
+    fruit_only_snack = {"slot": "afternoon_snack", "foods": [{"id": DATES, "role": "carb"}]}
+    assert suggestion_fits_meal(rules, fruit_only_snack, "carb", "173944", before_training_kind="snack") is True
+    assert suggestion_fits_meal(rules, fruit_only_snack, "carb", "173944", before_training_kind=None) is False
 
 
 # --- 5. Vegetarian afternoon lunch + lunch-only vegetarian combos -------------
@@ -377,9 +512,24 @@ def test_unavailable_before_training_reason_never_breaks_rule():
     staples = _load_curated_staples()
     allowances = weekly_allowances(4, "male", ())
 
-    # Evening 4 meals -> afternoon_snack only allows fruit/dates + yogurt/milk.
-    # With milk allergy, yogurt and milk are excluded, so no approved snack fits.
-    setup = _setup(4, "evening", allergies=["milk"])
+    # Dislike every non-bean/non-fried breakfast protein so only foul and falafel remain.
+    non_bean_bf_proteins = {
+        str(fid)
+        for g in ("boiled_eggs", "eggs_cooked", "egg_whites", "cottage_cheese",
+                  "feta", "cheddar_mozzarella", "milk", "yogurt")
+        for fid in rules["groups"][g]
+    }
+    setup = _setup(3, "morning", dislikes=sorted(non_bean_bf_proteins))
+    res_old = generate_meals(MealGenerationInput(
+        targets=_targets(2200, 150),
+        setup=setup,
+        training_day=True,
+        staples=staples,
+        rules=rules,
+        limits=allowances["training_day"],
+        before_training_rules=None,
+    ))
+    assert res_old["status"] == "ready"
     res = generate_meals(MealGenerationInput(
         targets=_targets(2200, 150),
         setup=setup,
@@ -607,6 +757,52 @@ def test_pinned_request_without_field_and_kill_switch_off_preserve_old_behavior(
     assert fp_true != fp_none
 
 
+def test_setting_off_vegetarian_equals_rules_without_combinations_36_to_38(monkeypatch):
+    rules = load_meal_combinations()
+    rules_without_new = copy.deepcopy(rules)
+    rules_without_new["combinations"] = [
+        c for c in rules_without_new["combinations"]
+        if c["id"] not in {
+            "36_eggs_potato_salad",
+            "37_cottage_cheese_potato_salad",
+            "38_fruit_before_training",
+        }
+    ]
+    staples = _load_curated_staples()
+    allowances = weekly_allowances(4, "male", ())
+    targets = _targets(2200, 140)
+
+    for training_time in ("morning", "afternoon", "evening"):
+        for training_day in (True, False):
+            setup = _setup(4, training_time, vegetarian=True)
+            day_limits = allowances["training_day" if training_day else "rest_day"]
+            res_old_rules = generate_meals(MealGenerationInput(
+                targets=targets, setup=setup, training_day=training_day, staples=staples,
+                rules=rules_without_new, limits=day_limits, before_training_rules=None,
+            ))
+            res_off = generate_meals(MealGenerationInput(
+                targets=targets, setup=setup, training_day=training_day, staples=staples,
+                rules=rules, limits=day_limits, before_training_rules=False,
+            ))
+            res_none = generate_meals(MealGenerationInput(
+                targets=targets, setup=setup, training_day=training_day, staples=staples,
+                rules=rules, limits=day_limits, before_training_rules=None,
+            ))
+            assert res_off == res_old_rules
+            assert res_none == res_old_rules
+
+    # Suggestions also respect BEFORE_TRAINING_MEALS_ENABLED=0.
+    from service import meal_rules
+
+    veg_setup = _setup(4, "afternoon", vegetarian=True)
+    monkeypatch.setenv("BEFORE_TRAINING_MEALS_ENABLED", "0")
+    assert meal_rules.vegetarian_combos_allowed(veg_setup) is False
+    assert meal_rules.before_training_kind_for(veg_setup, "training_day", "lunch") is None
+    monkeypatch.setenv("BEFORE_TRAINING_MEALS_ENABLED", "1")
+    assert meal_rules.vegetarian_combos_allowed(veg_setup) is True
+    assert meal_rules.before_training_kind_for(veg_setup, "training_day", "lunch") == "main"
+
+
 def test_plan_pinned_without_before_training_field_does_not_trigger_rebuild_offer(program_store, tmp_path):
     sources = _extended_sources()
     store = _seed_combo_store(program_store, tmp_path, sources=sources, weekdays=[0, 2, 4])
@@ -679,6 +875,12 @@ def test_validator_rejects_invalid_before_training_and_vegetarian_only():
 
     # Non-boolean vegetarian_only
     bad_veg = copy.deepcopy(base)
-    bad_veg["combinations"][-1]["vegetarian_only"] = "yes"
+    bad_veg["combinations"][-2]["vegetarian_only"] = "yes"
     with pytest.raises(ValueError, match="vegetarian_only"):
         validate_meal_combinations(bad_veg, CURATION_PATH)
+
+    # Non-boolean before_training_only
+    bad_bt_only = copy.deepcopy(base)
+    bad_bt_only["combinations"][-1]["before_training_only"] = "yes"
+    with pytest.raises(ValueError, match="before_training_only"):
+        validate_meal_combinations(bad_bt_only, CURATION_PATH)

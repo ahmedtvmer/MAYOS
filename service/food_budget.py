@@ -626,7 +626,7 @@ def _cheaper_swaps_for_variant(
             ]
 
     active_day_type = day_type or "day"
-    vegetarian = bool((setup.get("restrictions") or {}).get("vegetarian")) if setup else None
+    vegetarian = meal_rules.vegetarian_combos_allowed(setup)
     if rules is not None:
         working_variants: dict[str, dict[str, Any]] = (
             dict(all_variants) if all_variants is not None else {active_day_type: variant}

@@ -101,6 +101,10 @@ def validate_meal_combinations(
             raise ValueError(
                 f"Combination {combo_id!r} 'vegetarian_only' must be a boolean."
             )
+        if "before_training_only" in combo and not isinstance(combo["before_training_only"], bool):
+            raise ValueError(
+                f"Combination {combo_id!r} 'before_training_only' must be a boolean."
+            )
 
         parts = combo.get("parts")
         extras = combo.get("extra", [])
@@ -423,6 +427,7 @@ def suggestion_fits_meal(
         for combo in (rules.get("combinations") or ())
         if slot_allowed_for_combination(slot, combo.get("slots") or ())
         and (vegetarian is not False or not combo.get("vegetarian_only"))
+        and (before_training_kind == "snack" or not combo.get("before_training_only"))
     ]
     if any(_foods_match_combo(combo, foods, food_to_groups) for combo in slot_combos):
         replaced = [

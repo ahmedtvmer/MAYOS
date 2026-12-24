@@ -185,7 +185,7 @@ def _candidate(
 
 
 def _fits_all_variants(rules, variants, slot, role, food, *, setup=None):
-    vegetarian = bool((setup.get("restrictions") or {}).get("vegetarian")) if setup else None
+    vegetarian = meal_rules.vegetarian_combos_allowed(setup)
     for day_type, variant in variants.items():
         if variant.get("status") != "ready":
             continue
@@ -647,7 +647,9 @@ def cheapest_allowed_for_part(
             ]
         else:
             bt_kind = meal_rules.before_training_kind_for(setup, "training_day", meal["slot"])
-            vegetarian = bool((restrictions or {}).get("vegetarian"))
+            vegetarian = meal_rules.vegetarian_combos_allowed(
+                setup if setup is not None else {"restrictions": restrictions or {}}
+            )
             staples = [
                 food for food in staples
                 if meal_rules.suggestion_fits(

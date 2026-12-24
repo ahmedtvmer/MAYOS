@@ -74,6 +74,21 @@ def before_training_kind_for(
     return window.before_kind if window.before_slot == slot else None
 
 
+def vegetarian_combos_allowed(
+    setup: Mapping[str, Any] | None,
+    *,
+    enabled: bool | None = None,
+) -> bool | None:
+    """Return whether vegetarian-only combinations may be suggested for ``setup`` (#1176)."""
+    if not setup:
+        return None
+    if enabled is False:
+        return False
+    if enabled is None and not before_training_meals_enabled():
+        return False
+    return bool((setup.get("restrictions") or {}).get("vegetarian"))
+
+
 def suggestion_fits(
     rules: dict[str, Any] | None,
     meal: dict[str, Any],
