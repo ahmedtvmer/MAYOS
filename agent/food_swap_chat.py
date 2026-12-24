@@ -1317,6 +1317,23 @@ def peek_matching_open_question(
     return dict(pending_q) if matches_turn else None
 
 
+def is_open_question_answer(
+    query: str,
+    pending_q: dict[str, Any] | None,
+    ledger: Any,
+    store: Any,
+) -> bool:
+    """True when ``query`` answers an open ``choose_target`` or ``choose_source``
+    question via choice, cancel, complaint, or typed food answer (#1171)."""
+    if not pending_q:
+        return False
+    if _match_question_choice(query, list(pending_q.get("choices") or [])) is not None:
+        return True
+    if _is_cancel_reply(query, None):
+        return True
+    return fallback_pending_question_route(query, pending_q, ledger, store) is not None
+
+
 def fallback_pending_question_route(
     query: str,
     pending_q: dict[str, Any] | None,

@@ -35,15 +35,32 @@ from tests.test_1151_food_swap_chat import _plans, _seed_store
 
 
 def _ensure_gizzards_in_lunch(store):
-    """Put Chicken gizzards (2706165) in lunch protein so pane swap tests have a
-    deterministic precondition regardless of meal-generator organ-meat limits."""
+    """Ensure Chicken gizzards (2706165) is the lunch protein on every ready day type."""
     ledger = store.ledger
     pf = food_swaps.plan_foods(ledger)
     assert pf["state"] == "ready"
-    res = food_swaps.apply_chat_swaps(
-        ledger, store, pf["plan_id"], [{"slot": "lunch", "role": "protein", "food_id": "2706165"}]
+    ready_variants = [v for v in pf["variants"].values() if v.get("status") == "ready"]
+    assert ready_variants
+    already = all(
+        any(
+            f["role"] == "protein" and str(f["id"]) == "2706165"
+            for m in variant["meals"]
+            if m["slot"] == "lunch"
+            for f in m["foods"]
+        )
+        for variant in ready_variants
     )
-    assert res["state"] == "applied"
+    if not already:
+        res = food_swaps.apply_chat_swaps(
+            ledger, store, pf["plan_id"], [{"slot": "lunch", "role": "protein", "food_id": "2706165"}]
+        )
+        assert res["state"] == "applied"
+        pf = food_swaps.plan_foods(ledger)
+        assert pf["state"] == "ready"
+        ready_variants = [v for v in pf["variants"].values() if v.get("status") == "ready"]
+    for variant in ready_variants:
+        lunch = next(m for m in variant["meals"] if m["slot"] == "lunch")
+        assert any(f["role"] == "protein" and str(f["id"]) == "2706165" for f in lunch["foods"])
 
 
 def _ask(store, monkeypatch, message, *, display_language="en", default_turn=COACHING_REPLY):
@@ -595,6 +612,54 @@ def test_negated_or_general_messages_do_not_trigger_food_swap_when_choose_target
     )
     assert state2["intent"] != "food_swap"
     assert ledger.get_pending_food_swap() is None
+
+
+def test_franco_open_question_exemption_and_clinical_precedence(chat_store, monkeypatch):
+    store, ledger = chat_store, chat_store.ledger
+
+    # 1. With no open question, Franco complaint and Franco typed answer stay clinical (as on master).
+    state_no_q_complaint, _ = _ask(store, monkeypatch, "ezay m3ndaksh kebda?")
+    assert state_no_q_complaint["intent"] == "clinical_intercept"
+
+    state_no_q_typed, _ = _ask(store, monkeypatch, "3ayez gebna")
+    assert state_no_q_typed["intent"] == "clinical_intercept"
+
+    # 2. With an open choose_target question, Franco complaint and Franco typed answer reach food_swap.
+    _, q_reply = _ask(store, monkeypatch, "swap eggs for dragonfruit_xyz")
+    assert ledger.get_pending_food_swap_question() is not None
+    state_complaint, _ = _follow(
+        store, monkeypatch,
+        [HumanMessage(content="swap eggs for dragonfruit_xyz"), AIMessage(content=q_reply)],
+        "ezay m3ndaksh kebda?",
+    )
+    assert state_complaint["intent"] == "food_swap"
+    assert any("liver" in a["label_en"].lower() for a in (state_complaint.get("reply_actions") or []))
+
+    _, q_reply2 = _ask(store, monkeypatch, "swap eggs for dragonfruit_xyz")
+    assert ledger.get_pending_food_swap_question() is not None
+    state_typed, _ = _follow(
+        store, monkeypatch,
+        [HumanMessage(content="swap eggs for dragonfruit_xyz"), AIMessage(content=q_reply2)],
+        "3ayez gebna",
+    )
+    assert state_typed["intent"] == "food_swap"
+    assert (
+        ledger.get_pending_food_swap() is not None
+        or ledger.get_pending_food_swap_question() is not None
+    )
+
+    # 3. Clinical Franco messages (pure pain, or pain + food word) stay clinical even with a question open.
+    for pain_msg in ("rokbety btewga3ny", "rokbety btewga3ny 3ayez tuna"):
+        ledger.clear_pending_food_swap()
+        ledger.clear_pending_food_swap_question()
+        _, q_open = _ask(store, monkeypatch, "swap eggs for dragonfruit_xyz")
+        assert ledger.get_pending_food_swap_question() is not None
+        state_pain, _ = _follow(
+            store, monkeypatch,
+            [HumanMessage(content="swap eggs for dragonfruit_xyz"), AIMessage(content=q_open)],
+            pain_msg,
+        )
+        assert state_pain["intent"] == "clinical_intercept"
 
 
 def test_not_found_complaint_with_no_food_word_repeats_open_question_and_buttons(
