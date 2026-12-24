@@ -1404,12 +1404,15 @@ def _is_mild_today_adjustment_exempt(text: str) -> bool:
 def _clinical_candidate_metadata(
     candidate: str,
     routing_context: _SwapRoutingContext | None = None,
+    *,
+    open_food_question_answer: bool = False,
 ) -> dict[str, Any] | None:
     if is_franco_arabic(candidate) and (
         (
             not franco_understanding_enabled()
             and not _is_franco_food_log_request(candidate)
             and not food_swap_chat.is_franco_food_swap_request(candidate)
+            and not open_food_question_answer
         )
         or is_franco_clinical_franco_message(candidate)
         # Mixed English-Franco with a symptom word is always clinical (ADR 083).
@@ -3297,6 +3300,8 @@ def _clinical_turn_metadata(
     query: str,
     sub_intents=(),
     routing_context: _SwapRoutingContext | None = None,
+    *,
+    open_food_question_answer: bool = False,
 ) -> dict[str, Any] | None:
     # Offer IDs are opaque: UUID groups can resemble Franco-Arabic words.
     if RE_MOVEMENT_RESTRICTION_DECISION.fullmatch(query):
@@ -3314,6 +3319,7 @@ def _clinical_turn_metadata(
         and franco_swap_query is None
         and not _is_franco_food_log_request(query)
         and not food_swap_chat.is_franco_food_swap_request(query)
+        and not open_food_question_answer
         and not franco_understanding_enabled()
     ):
         return {"raw_query": query, "franco": True}
@@ -3340,7 +3346,9 @@ def _clinical_turn_metadata(
                 allow_catalog_swap_exemption=False,
             )
         clinical_metadata = _clinical_candidate_metadata(
-            candidate, candidate_context
+            candidate,
+            candidate_context,
+            open_food_question_answer=open_food_question_answer,
         )
         if clinical_metadata is not None:
             return {"raw_query": query, **clinical_metadata}
@@ -4925,7 +4933,21 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
 
         pending = injuries_service.pending_clarification(ledger)
 
-    clinical = _clinical_turn_metadata(query, routing_context=routing_context)
+    deferred_food_swap_q = (
+        food_swap_chat.peek_matching_open_question(messages, ledger)
+        if ledger is not None
+        else None
+    )
+    open_food_question_answer = (
+        deferred_food_swap_q is not None
+        and food_swap_chat.is_open_question_answer(query, deferred_food_swap_q, ledger, _store)
+    )
+
+    clinical = _clinical_turn_metadata(
+        query,
+        routing_context=routing_context,
+        open_food_question_answer=open_food_question_answer,
+    )
     if clinical is not None:
         if ledger is not None:
             ledger.clear_pending_assistant_preference_deletion()
@@ -4982,7 +5004,6 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         if swap_answer is not None:
             return swap_answer
 
-    deferred_food_swap_q: dict[str, Any] | None = None
     if ledger is not None:
         rebuild_answer = _pending_program_rebuild_route(query, messages, ledger, active_program)
         if rebuild_answer is not None:
@@ -4993,7 +5014,6 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         budget_answer = _pending_nutrition_budget_route(query, messages, ledger)
         if budget_answer is not None:
             return budget_answer
-        deferred_food_swap_q = food_swap_chat.peek_matching_open_question(messages, ledger)
         food_swap_answer = food_swap_chat.pending_route(
             query, messages, ledger, _program_rebuild_answer
         )
