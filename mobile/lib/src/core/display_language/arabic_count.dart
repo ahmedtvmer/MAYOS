@@ -159,6 +159,14 @@ enum ArabicCountNoun {
     dualOblique: 'أكلتين',
     many: 'أكلة',
     other: 'أكلة',
+  ),
+  player(
+    zeroAndFew: 'لاعيبة',
+    one: 'لاعب واحد',
+    dualNominative: 'لاعبين',
+    dualOblique: 'لاعبين',
+    many: 'لاعب',
+    other: 'لاعب',
   );
 
   const ArabicCountNoun({
