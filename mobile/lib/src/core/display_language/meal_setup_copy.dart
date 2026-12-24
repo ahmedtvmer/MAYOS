@@ -9,6 +9,9 @@ class MealSetupCopy extends FoodLogCopy {
   String get mealSetup => isArabic ? 'إعداد الوجبات' : 'Meal setup';
   String get mealCount => isArabic ? 'عدد الوجبات' : 'Meals per day';
   String get trainingTime => isArabic ? 'وقت التدريب المعتاد' : 'Usual training time';
+  String get trainingSnackNote => isArabic
+    ? 'في أيام التمرين هتلاقي سناك صغير قبل التمرين بساعة تقريبًا، محسوب من سعراتك.'
+    : 'On training days you also get a small snack about an hour before training, counted in your calories.';
   String get restrictions => isArabic ? 'القيود الغذائية' : 'Food restrictions';
   String get allergies => isArabic ? 'الحساسية الغذائية' : 'Food allergies';
   String get allergyNote => isArabic

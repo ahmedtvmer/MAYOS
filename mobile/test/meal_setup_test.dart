@@ -83,6 +83,38 @@ void main() {
     }
   }
 
+  for (final String language in <String>['en', 'ar']) {
+    testWidgets('$language explains the training snack only for 3 meals in the evening',
+        (WidgetTester tester) async {
+      final MealSetupCopy copy = MealSetupCopy(language);
+      final FakeMayosApi fake = _fake();
+      fake.mealSetupState = <String, dynamic>{
+        ...fake.mealSetupState,
+        'meal_count': 3,
+        'training_time': 'evening',
+        'training_snack_available': true,
+      };
+      await tester.pumpWidget(_app(fake, language, Brightness.dark, const MealSetupEntry()));
+      await tester.tap(find.byKey(const Key('meal_setup_entry')));
+      await tester.pumpAndSettle();
+      expect(find.text(copy.trainingSnackNote), findsOneWidget);
+      await tester.tap(find.byKey(const Key('meal_count_4')));
+      await tester.pump();
+      expect(find.text(copy.trainingSnackNote), findsNothing);
+    });
+  }
+
+  testWidgets('a server without the training snack shows no note', (WidgetTester tester) async {
+    final FakeMayosApi fake = _fake();
+    fake.mealSetupState = <String, dynamic>{
+      ...fake.mealSetupState, 'meal_count': 3, 'training_time': 'evening',
+    };
+    await tester.pumpWidget(_app(fake, 'en', Brightness.light, const MealSetupEntry()));
+    await tester.tap(find.byKey(const Key('meal_setup_entry')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('meal_training_snack_note')), findsNothing);
+  });
+
   testWidgets('failed Meal setup save keeps edits for retry', (WidgetTester tester) async {
     final FakeMayosApi fake = _fake()..mealSetupSaveFails = true;
     await tester.pumpWidget(_app(fake, 'en', Brightness.light, const MealSetupEntry()));

@@ -44,10 +44,12 @@ from core.meal_parts import food_part
 from core.meal_portions import portion_bounds_with_cap, portion_limits, portion_step as portion_step
 from core.meal_search import TOLERANCES, _shortlist, choose_day, fit_error, meal_candidates
 from core.meal_setup import (
-    MEAL_LAYOUTS,
+    ADDED_SNACK_SLOT,
     SLOT_MINUTES,
     TRAINING_MINUTES,
     restriction_reasons,
+    day_slots,
+    needs_training_snack,
     training_meal_window,
 )
 
@@ -70,6 +72,10 @@ MAX_SIDE_LEGUME_GRAMS_PER_MEAL = 150
 _COMBO_MAX_TUPLES = 8
 _COMBO_CANDIDATES = 8
 _SLOT_CANDIDATES = 24
+#: The snack added before evening training (#1176): a banana or a few dates.
+ADDED_SNACK_SHARE = 0.08
+ADDED_SNACK_MAX_KCAL = 220
+ADDED_SNACK_PROTEIN_SHARE = 0.05
 #: Extra searches around the cheap day found so far (#1192).
 _CHEAPEST_REFINEMENTS = 2
 
@@ -104,14 +110,54 @@ class MealGenerationInput:
     # At least one main meal a day keeps animal protein, instead of every one.
     # Only read together with ``food_prices``.
     one_animal_meal: bool | None = None
+    # A small snack about an hour before evening training for a 3-meal day
+    # (#1176). None/False keeps the three meals.
+    training_snack: bool | None = None
+
+
+def _adds_training_snack(request) -> bool:
+    return bool(
+        request.training_day
+        and request.training_snack
+        and request.before_training_rules
+        and needs_training_snack(request.setup)
+    )
+
+
+def _request_slots(request) -> tuple[str, ...]:
+    return day_slots(request.setup, request.training_day, training_snack=_adds_training_snack(request))
+
+
+def _request_window(request):
+    return training_meal_window(
+        request.setup, request.training_day, training_snack=_adds_training_snack(request),
+    )
+
+
+def _with_added_snack(request, targets):
+    """Three normal meals plus a small, mostly carb snack taken out of the day (#1176)."""
+    slots = _request_slots(request)
+    macro_calories = 4 * targets["protein_g"] + 4 * targets["carbs_g"] + 9 * targets["fat_g"]
+    snack_macro_cal = min(ADDED_SNACK_MAX_KCAL, ADDED_SNACK_SHARE * macro_calories)
+    snack_protein = min(targets["protein_g"], ADDED_SNACK_PROTEIN_SHARE * snack_macro_cal / 4)
+    snack_carbs = min(targets["carbs_g"], snack_macro_cal / 4 - snack_protein)
+    snack = {
+        "protein_g": snack_protein,
+        "carbs_g": snack_carbs,
+        "fat_g": 0.0,
+        "calories": min(targets["calories"], 4 * (snack_protein + snack_carbs)),
+    }
+    rest = {key: targets[key] - snack[key] for key in TARGET_KEYS}
+    meals = slot_targets(replace(request, training_snack=None), rest)
+    return {slot: snack if slot == ADDED_SNACK_SLOT else meals[slot] for slot in slots}
 
 
 def _carb_weights(request):
-    slots = MEAL_LAYOUTS[request.setup["meal_count"]]
+    slots = _request_slots(request)
     weights = dict.fromkeys(slots, 1)
     if request.training_day:
         if request.before_training_rules:
-            window = training_meal_window(request.setup, request.training_day)
+            window = _request_window(request)
             if window.before_slot is not None and window.before_kind in ("main", "snack"):
                 weights[window.before_slot] = 1.5
             if window.after_slot is not None:
@@ -126,12 +172,14 @@ def _carb_weights(request):
 
 
 def slot_targets(request, targets):
-    slots = MEAL_LAYOUTS[request.setup["meal_count"]]
+    if _adds_training_snack(request):
+        return _with_added_snack(request, targets)
+    slots = _request_slots(request)
     weights = _carb_weights(request)
     macro_calories = (4 * targets["protein_g"] + 4 * targets["carbs_g"]
                       + 9 * targets["fat_g"])
     if request.before_training_rules and request.training_day and len(slots) > 1:
-        window = training_meal_window(request.setup, request.training_day)
+        window = _request_window(request)
         if window.before_kind == "light" and window.before_slot in slots:
             n = len(slots)
             light_cal = 0.7 * (targets["calories"] / n)
@@ -906,7 +954,7 @@ def _generate_meals_with_rules(request, targets, shares, *, _allow_animal_relax=
     }
 
     window = (
-        training_meal_window(request.setup, request.training_day)
+        _request_window(request)
         if request.before_training_rules
         else None
     )
@@ -1080,6 +1128,19 @@ def _generate_meals_with_rules(request, targets, shares, *, _allow_animal_relax=
 
 
 def generate_meals(request):
+    """Build the day; an added training snack is left out when no snack food fits (#1176)."""
+    result = _generate_day(request)
+    if not _adds_training_snack(request):
+        return result
+    if result["status"] != "ready":
+        return _generate_day(replace(request, training_snack=None))
+    return {**result, "meals": [
+        {**meal, "before_training_snack": True} if meal["slot"] == ADDED_SNACK_SLOT else meal
+        for meal in result["meals"]
+    ]}
+
+
+def _generate_day(request):
     """Keep limits inviolable; evaluate fit on the day, never require a slot fit."""
     # A plan saved without every macro key (or with an empty map fallback) has no
     # target for it; missing and None read as zero and leave the day unavailable.
@@ -1099,7 +1160,7 @@ def generate_meals(request):
         reason, slot, role = problem
         if request.meal_amount_limits and reason == "portions":
             relaxed_request = replace(request, meal_amount_limits=False)
-            relaxed_result = generate_meals(relaxed_request)
+            relaxed_result = _generate_day(relaxed_request)
             if relaxed_result.get("status") == "ready":
                 return {**relaxed_result, "meal_amount_limits_relaxed": True}
         unavailable = {"status": "unavailable", "reason": reason, "meals": []}

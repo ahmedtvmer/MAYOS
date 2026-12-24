@@ -49,6 +49,7 @@ class _MealSetupScreenState extends ConsumerState<MealSetupScreen> {
   String _trainingTime = 'evening';
   final Set<String> _allergies = <String>{};
   bool _vegetarian = false;
+  bool _trainingSnackAvailable = false;
   final Map<String, Map<String, dynamic>> _dislikes =
       <String, Map<String, dynamic>>{};
 
@@ -74,6 +75,7 @@ class _MealSetupScreenState extends ConsumerState<MealSetupScreen> {
           ..clear()
           ..addAll(setup.allergies);
         _vegetarian = setup.vegetarian;
+        _trainingSnackAvailable = setup.trainingSnackAvailable;
         _dislikes
           ..clear()
           ..addAll(setup.dislikes);
@@ -178,6 +180,11 @@ class _MealSetupScreenState extends ConsumerState<MealSetupScreen> {
             onChanged: (String? time) {
               if (time != null) setState(() => _trainingTime = time);
             }),
+        if (_trainingSnackAvailable && _count == 3 && _trainingTime == 'evening')
+          Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(copy.trainingSnackNote,
+                  key: const Key('meal_training_snack_note'))),
         const SizedBox(height: 24),
         Text(copy.restrictions, style: Theme.of(context).textTheme.titleLarge),
         Text(copy.allergies, style: Theme.of(context).textTheme.titleMedium),

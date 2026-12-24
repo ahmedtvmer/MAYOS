@@ -193,9 +193,11 @@ class PlannedMeal {
     this.note = '',
     this.totals = const PlannedMacros(),
     this.targetDeviation = const <String, double>{},
+    this.beforeTrainingSnack = false,
   });
   factory PlannedMeal.fromJson(Map<String, dynamic> json) => PlannedMeal(
     slot: json['slot'] as String,
+    beforeTrainingSnack: json['before_training_snack'] == true,
     name: json['name'] as String? ?? '',
     note: json['note'] as String? ?? '',
     totals: PlannedMacros.fromJson(
@@ -222,6 +224,9 @@ class PlannedMeal {
   final Map<String, double> targetDeviation;
   final List<PlannedFood> foods;
   final double calories;
+
+  /// The snack added about an hour before evening training (#1176).
+  final bool beforeTrainingSnack;
 }
 
 class PlannedFoodTodaySwap {

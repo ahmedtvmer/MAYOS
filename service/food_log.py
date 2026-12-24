@@ -5,7 +5,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from core.food_search import food_match_rank, normalize_food_query
-from core.meal_setup import MEAL_LAYOUTS, meal_slot, restriction_reasons
+from core.meal_setup import ADDED_SNACK_SLOT, MEAL_LAYOUTS, SLOT_MINUTES, meal_slot, restriction_reasons
 from service import nutrition
 from service.food_log_adherence import recompute_day
 from service.food_log_context import nutrient_totals
@@ -33,8 +33,6 @@ def read_day(ledger, entry_date, today):
         raise ValueError("Future Food log days are not available.")
     entries = ledger.list_food_log_entries(entry_date)
     setup = ledger.get_meal_setup()
-    entries = [{**entry, "meal_slot": meal_slot(entry["meal_label"], entry["logged_time"], setup["meal_count"])}
-               for entry in entries]
     totals = nutrient_totals([entry["nutrients"] for entry in entries], NUTRIENT_KEYS)
     if entry_date < today:
         day_plan = nutrition.state_for_day(ledger, entry_date) or {}
@@ -42,12 +40,16 @@ def read_day(ledger, entry_date, today):
     else:
         day_plan = nutrition.read(ledger, today=today)
         cardio_burned_kcal = day_plan.get("cardio_burned_kcal", 0)
+    slots = _day_slots(setup, day_plan)
+    entries = [{**entry, "meal_slot": meal_slot(
+                    entry["meal_label"], entry["logged_time"], setup["meal_count"], slots=slots)}
+               for entry in entries]
     targets = day_plan.get("targets")
     remaining = {key: round(float(targets[TARGET_KEYS[key]]) - totals[key], 2)
                  for key in NUTRIENT_KEYS} if targets else None
     result = {"date": entry_date.isoformat(), "today": today.isoformat(),
               "editable": entry_date in (today, today - timedelta(days=1)),
-              "entries": entries, "meal_slots": list(MEAL_LAYOUTS[setup["meal_count"]]),
+              "entries": entries, "meal_slots": list(slots),
               "totals": totals, "targets": targets, "remaining": remaining,
               "water_glasses": ledger.get_water_glasses(entry_date),
               "adherence": next((entry["value"] for entry in ledger.list_nutrition_adherence(
@@ -59,6 +61,15 @@ def read_day(ledger, entry_date, today):
         if day_plan.get("blocked_reason") is not None:
             result["blocked_reason"] = day_plan["blocked_reason"]
     return result
+
+
+def _day_slots(setup, day_plan):
+    """The Meal setup's slots, plus the snack the day's meals add before training (#1176)."""
+    has_snack = any(meal.get("before_training_snack") for meal in day_plan.get("meals") or ())
+    slots = MEAL_LAYOUTS[setup["meal_count"]]
+    if not has_snack or ADDED_SNACK_SLOT in slots:
+        return slots
+    return tuple(sorted((*slots, ADDED_SNACK_SLOT), key=SLOT_MINUTES.__getitem__))
 
 
 def _past_meals(state, entry_date):

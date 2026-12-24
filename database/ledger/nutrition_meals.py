@@ -26,7 +26,7 @@ from core.meal_limits import (
     meal_amount_limits_enabled as _meal_amount_limits_enabled,
     weekly_allowances,
 )
-from core.meal_setup import restriction_reasons
+from core.meal_setup import needs_training_snack, restriction_reasons
 from core.meal_execution import generate_meals_bounded
 from database.food_library.lookup import _food
 from database.ledger.nutrition import NutritionMealGenerationCacheKey, NutritionPlanVersion
@@ -48,6 +48,18 @@ def before_training_meals_enabled() -> bool:
 def animal_protein_meals_enabled() -> bool:
     """Default-on kill switch for animal protein in main meals and eggs at breakfast (#1191)."""
     return os.getenv("ANIMAL_PROTEIN_MEALS_ENABLED", "1").strip().lower() not in {"0", "false", "off", "no"}
+
+
+def training_snack_enabled() -> bool:
+    """Default-on kill switch for the snack before evening training (#1176)."""
+    return os.getenv("TRAINING_SNACK_ENABLED", "1").strip().lower() not in {"0", "false", "off", "no"}
+
+
+def _training_snack(setup, day_type, before_training_rules) -> bool | None:
+    """Whether the builder adds the snack; None keeps the Meal setup's own slots."""
+    if day_type != "training_day" or not before_training_rules or not training_snack_enabled():
+        return None
+    return needs_training_snack(setup) or None
 
 
 def meal_amount_limits_enabled() -> bool:
@@ -155,8 +167,14 @@ def _rules_and_limits_for_ledger(ledger, setup, staples):
     return rules, allowances, protein_ceiling_g
 
 
-def _variant_requests(ledger, targets, previous, *, low_budget=True, budget_choice=None):
-    """Pinned builder inputs per day type; ``low_budget=False`` for a Coach's plan (#1192)."""
+def _variant_requests(
+    ledger, targets, previous, *, low_budget=True, budget_choice=None, training_snack=True,
+):
+    """Pinned builder inputs per day type.
+
+    A Coach's plan uses neither the Low budget option (#1192) nor the added
+    training snack (#1176): the Coach decides the Meal slots.
+    """
     setup = ledger.get_meal_setup()
     staples = reviewed_staples(ledger)
     selected_targets = _variant_targets(targets)
@@ -177,6 +195,7 @@ def _variant_requests(ledger, targets, previous, *, low_budget=True, budget_choi
             before_training_rules=before_training_rules,
             animal_protein_rule=animal_protein_rule,
             meal_amount_limits=meal_amount_limits,
+            training_snack=_training_snack(setup, day_type, before_training_rules) if training_snack else None,
         )
     if low_budget:
         from service.low_budget import builder_fields
@@ -271,7 +290,7 @@ def _meal_cache_fingerprint(
     targets, setup, training_day, food_identity, liver_ok=True,
     *, rules_enabled=False, limits=None, protein_ceiling_g=None,
     before_training_rules=None, animal_protein_rule=None,
-    meal_amount_limits=None, budget_fields=None,
+    meal_amount_limits=None, budget_fields=None, training_snack=None,
 ):
     content = json.dumps({"version": MEAL_GENERATION_CACHE_VERSION, "targets": targets, "setup": setup,
                           "training_day": training_day, "food_identity": food_identity, "liver": liver_ok,
@@ -280,7 +299,8 @@ def _meal_cache_fingerprint(
                           "before_training_rules": before_training_rules,
                           "animal_protein_rule": animal_protein_rule,
                           "meal_amount_limits": meal_amount_limits,
-                          **({"budget_fields": budget_fields} if budget_fields else {})},
+                          **({"budget_fields": budget_fields} if budget_fields else {}),
+                          **({"training_snack": True} if training_snack else {})},
                          sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
@@ -295,6 +315,8 @@ class _VariantCache:
     staples: list[dict] | None
     # Low budget builder fields (#1192); empty for the normal builder.
     budget_fields: dict = field(default_factory=dict)
+    # False for a Coach's plan: the Coach decides the Meal slots (#1176).
+    player_plan: bool = True
 
     def get_or_generate(self, day_type, targets):
         liver_ok = _liver_allowed(self.ledger, day_type)
@@ -307,6 +329,9 @@ class _VariantCache:
         before_training_rules = before_training_meals_enabled() if rules is not None else None
         animal_protein_rule = animal_protein_meals_enabled() if rules is not None else None
         meal_amount_limits = meal_amount_limits_enabled()
+        training_snack = (
+            _training_snack(self.setup, day_type, before_training_rules) if self.player_plan else None
+        )
         fingerprint = _meal_cache_fingerprint(
             targets, self.setup, day_type == "training_day", self.food_identity, liver_ok,
             rules_enabled=rules is not None, limits=day_limits, protein_ceiling_g=protein_ceiling_g,
@@ -314,6 +339,7 @@ class _VariantCache:
             animal_protein_rule=animal_protein_rule,
             meal_amount_limits=meal_amount_limits,
             budget_fields=self.budget_fields,
+            training_snack=training_snack,
         )
         cache_key = NutritionMealGenerationCacheKey(
             self.entry_date, self.plan_version_id, fingerprint, day_type,
@@ -327,6 +353,7 @@ class _VariantCache:
             before_training_rules=before_training_rules,
             animal_protein_rule=animal_protein_rule,
             meal_amount_limits=meal_amount_limits,
+            training_snack=training_snack,
             **self.budget_fields,
         )
         generation_key = _variant_generation_key(self.ledger, self.entry_date, day_type, fingerprint)
@@ -365,7 +392,9 @@ def _swaps_from_before_rules(previous, swaps, requests):
     return marked
 
 
-def generate_variants(ledger, targets, previous, *, low_budget=True, budget_choice=None):
+def generate_variants(
+    ledger, targets, previous, *, low_budget=True, budget_choice=None, training_snack=True,
+):
     """Pin inputs now; solve each day type only when a reader requests it.
 
     The Player's Low budget choice is followed here, so every rebuild keeps it
@@ -373,6 +402,7 @@ def generate_variants(ledger, targets, previous, *, low_budget=True, budget_choi
     """
     requests, swaps = _variant_requests(
         ledger, targets, previous, low_budget=low_budget, budget_choice=budget_choice,
+        training_snack=training_snack,
     )
     payload = {"enabled": True, "variants": {}, "swaps": swaps, "targets_changed": False,
                "generation_requests": {day_type: asdict(request) for day_type, request in requests.items()}}
@@ -899,6 +929,7 @@ def cached_variants_for_plan(ledger, plan, entry_date, day_type):
         )
     cache = _VariantCache(
         ledger, plan["id"], str(entry_date), setup, food_identity, staples, budget_fields=budget_fields,
+        player_plan=plan["author"] == "Player",
     )
     variant = _enforce_doctor_protein_meal_limit(ledger, plan, cache.get_or_generate(day_type, targets[day_type]))
     variants = {day_type: variant}
@@ -981,7 +1012,10 @@ def meals_for_version(ledger, plan):
                                       lambda day_type, _frozen, _date: resolve_variant(ledger, active, previous, day_type))
     if not meal_switch_enabled(ledger, active, previous):
         return None
-    payload = generate_variants(ledger, plan.targets, previous or {}, low_budget=plan.author != "Coach")
+    payload = generate_variants(
+        ledger, plan.targets, previous or {},
+        low_budget=plan.author != "Coach", training_snack=plan.author != "Coach",
+    )
     if plan.author == "Coach":
         # A Coach taking over Player meals keeps them in history from the first day.
         return _solve_pinned_variants(ledger, payload, entry_date, _solve_new_request(ledger, payload))

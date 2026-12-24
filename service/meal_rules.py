@@ -16,7 +16,7 @@ from core.meal_combinations import (
     suggestion_fits_meal,
     swap_breaks_animal_rule as _swap_breaks_animal_rule,
 )
-from core.meal_setup import training_meal_window
+from core.meal_setup import ADDED_SNACK_SLOT, training_meal_window
 from core.meal_limits import (
     MAX_CANNED_TUNA_DAYS_PER_WEEK,
     MAX_OILY_FISH_PORTIONS_FEMALE,
@@ -83,7 +83,9 @@ def before_training_kind_for(
         return None
     if enabled is None and not before_training_meals_enabled():
         return None
-    window = training_meal_window(setup, day_type)
+    # With 3 meals the afternoon snack exists only when it was added before
+    # evening training; the flag changes nothing for 4 or 5 meals.
+    window = training_meal_window(setup, day_type, training_snack=slot == ADDED_SNACK_SLOT)
     if window.before_slot != slot or window.before_kind is None:
         return None
     if staples is not None or ledger is not None:

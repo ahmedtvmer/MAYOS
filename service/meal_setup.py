@@ -1,6 +1,7 @@
 """Player-owned Meal setup; does not change Nutrition authority or targets."""
 
 from core.meal_setup import MEAL_LAYOUTS
+from database.ledger.nutrition_meals import before_training_meals_enabled, training_snack_enabled
 from service.meals import refresh_setup
 
 
@@ -17,7 +18,9 @@ def read(db, ledger):
         food = _food(db, ledger, food_id)
         disliked_foods.append({"id": food_id, "name": food["name"] if food else food_id,
                                "arabic_name": food.get("arabic_name") if food else None})
-    return {**setup, "slots": list(MEAL_LAYOUTS[setup["meal_count"]]), "disliked_foods": disliked_foods}
+    return {**setup, "slots": list(MEAL_LAYOUTS[setup["meal_count"]]), "disliked_foods": disliked_foods,
+            # Whether 3 meals and evening training add a snack on training days (#1176).
+            "training_snack_available": before_training_meals_enabled() and training_snack_enabled()}
 
 
 def _food(db, ledger, food_id):
