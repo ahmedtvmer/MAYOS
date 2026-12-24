@@ -14,6 +14,7 @@ ACTIVITY_ROUTES: dict[tuple[str, str], str] = {
     ("POST", "/chat/messages"): "chat",
     ("POST", "/workouts/sessions"): "workout",
     ("GET", "/nutrition/meals"): "meal_plan_opened",
+    ("GET", "/nutrition/shopping-list"): "shopping_list_opened",
     ("POST", "/nutrition/meals/log"): "meal_ticked",
     ("PUT", "/nutrition/adherence"): "meal_ticked",
     ("POST", "/nutrition/food-log"): "food_logged",

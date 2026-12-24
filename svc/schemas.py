@@ -209,6 +209,7 @@ __all__ = [
     "ScheduledPauseOut",
     "SessionCommitIn",
     "SetPasswordIn",
+    "ShoppingListTickIn",
     "TraineeIn",
     "TrainingPauseCreateOut",
     "TrainingPauseIn",
@@ -1329,10 +1330,18 @@ class NutritionActivityIn(BaseModel):
 
 
 class FoodPriceIn(BaseModel):
-    """The lifter's own price for one food; it overrides the MAYOS list (#978)."""
+    """The lifter's own price for one food; it overrides the MAYOS list (#978, #1157)."""
     model_config = ConfigDict(extra="forbid")
     price_egp: float = Field(gt=0, le=100_000)
-    unit: Literal["kg", "unit"] = "kg"
+    unit: Literal["kg", "unit"] | None = None
+    basis: Literal["plan", "bought"] = "plan"
+
+
+class ShoppingListTickIn(BaseModel):
+    """Tick or untick one shopping-list item (#1157)."""
+    model_config = ConfigDict(extra="forbid")
+    key: str = Field(min_length=1, max_length=200)
+    ticked: bool
 
 
 class NutritionAdherenceIn(BaseModel):

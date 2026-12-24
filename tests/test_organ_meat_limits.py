@@ -142,7 +142,8 @@ def test_gizzards_are_a_reviewed_protein_staple_with_arabic_names_and_a_cited_pr
     assert curation["reviewed"] == "true"
     assert _row("food_allergens.csv", GIZZARD)["reviewed"] == "true"
     price = _row("food_prices.csv", GIZZARD)
-    assert float(price["price_egp"]) == 65.0
+    buying = _row("food_buying.csv", GIZZARD)
+    assert float(price["price_egp"]) == round(65.0 * float(buying["bought_per_plan_gram"]), 2) == 118.18
     assert price["unit"] == "kg"
     assert price["checked_on"] == "2026-12-07"
     assert price["source"].count("https://") >= 2

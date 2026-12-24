@@ -57,6 +57,7 @@ COPY data/food_curation.csv /app/data/food_curation.csv
 COPY data/food_recipes.csv /app/data/food_recipes.csv
 COPY data/food_allergens.csv /app/data/food_allergens.csv
 COPY data/food_prices.csv /app/data/food_prices.csv
+COPY data/food_buying.csv /app/data/food_buying.csv
 
 COPY . .
 

@@ -16,6 +16,11 @@ from collections.abc import Iterable
 from datetime import date
 from typing import Any
 
+from core.food_buying import (
+    get_food_buying,
+    needs_basis_check,
+    plan_price_from_bought,
+)
 from core.food_search import normalize_food_query
 from core.food_swap import replacement_portion, swap_day
 from core.meal_generator import ROLES, TARGET_KEYS, meal_totals, role_matches
@@ -49,7 +54,7 @@ DAY_TYPES = ("training_day", "rest_day")
 
 
 def resolved_prices(ledger: Any, store: Any, food_ids: list[str]) -> dict[str, dict[str, Any]]:
-    """The price per food, Player override first, MAYOS list second (#978)."""
+    """The price per food, Player override first, MAYOS list second (#978, #1157)."""
     wanted = [str(food_id) for food_id in food_ids if food_id]
     if not wanted:
         return {}
@@ -72,14 +77,39 @@ def resolved_prices(ledger: Any, store: Any, food_ids: list[str]) -> dict[str, d
         override = overrides.get(food_id)
         if override is not None:
             updated_at = str(override.get("updated_at") or "").strip()
-            prices[food_id] = {
-                "price_egp": float(override["price_egp"]),
-                "unit": str(override["unit"]),
-                "label": "your price",
-                "checked_on": updated_at[:10] if len(updated_at) >= 10 else None,
-                "source": None,
-                "stale": False,
-            }
+            basis = str(override.get("basis") or "plan")
+            raw_price = float(override["price_egp"])
+            raw_unit = str(override["unit"])
+            buying_entry = get_food_buying(food_id)
+            if (
+                basis == "bought"
+                and buying_entry is not None
+                and buying_entry.bought_per_plan_gram is not None
+            ):
+                prices[food_id] = {
+                    "price_egp": round(plan_price_from_bought(raw_price, buying_entry), 2),
+                    "unit": "kg",
+                    "label": "your price",
+                    "checked_on": updated_at[:10] if len(updated_at) >= 10 else None,
+                    "source": None,
+                    "stale": False,
+                    "basis": "bought",
+                    "bought_price_egp": raw_price,
+                    "bought_unit": raw_unit,
+                    "needs_basis_check": False,
+                }
+            else:
+                prices[food_id] = {
+                    "price_egp": raw_price,
+                    "unit": raw_unit,
+                    "label": "your price",
+                    "checked_on": updated_at[:10] if len(updated_at) >= 10 else None,
+                    "source": None,
+                    "stale": False,
+                    "basis": basis,
+                    "bought_price_egp": None,
+                    "needs_basis_check": needs_basis_check(food_id, basis, raw_unit),
+                }
             continue
         listed = mayos.get(food_id)
         if listed is not None:
@@ -90,8 +120,36 @@ def resolved_prices(ledger: Any, store: Any, food_ids: list[str]) -> dict[str, d
                 "checked_on": listed["checked_on"],
                 "source": listed["source"],
                 "stale": bool(listed.get("stale")),
+                "basis": "plan",
+                "bought_price_egp": None,
+                "needs_basis_check": False,
             }
     return prices
+
+
+def list_player_food_prices(ledger: Any) -> list[dict[str, Any]]:
+    """List Player food price overrides enriched with buying metadata (#1157)."""
+    rows = ledger.list_food_price_overrides()
+    enriched: list[dict[str, Any]] = []
+    for row in rows:
+        food_id = str(row["food_id"])
+        basis = str(row.get("basis") or "plan")
+        unit = str(row["unit"])
+        buying_entry = get_food_buying(food_id)
+        enriched.append(
+            {
+                **row,
+                "basis": basis,
+                "buy_name_en": buying_entry.buy_name_en if buying_entry else None,
+                "buy_name_ar": buying_entry.buy_name_ar if buying_entry else None,
+                "buy_unit": buying_entry.buy_unit if buying_entry else None,
+                "bought_per_plan_gram": (
+                    buying_entry.bought_per_plan_gram if buying_entry else None
+                ),
+                "needs_basis_check": needs_basis_check(food_id, basis, unit),
+            }
+        )
+    return enriched
 
 
 #: Filler words stripped on a fallback lookup when a caller passes a full
@@ -118,15 +176,55 @@ def _priced_food_matches(
         if price is None:
             continue
         is_player = price["label"] == "your price"
+        is_bought_override = (
+            is_player
+            and price.get("basis") == "bought"
+            and price.get("bought_price_egp") is not None
+        )
+        buying_entry = get_food_buying(food_id) if is_bought_override else None
+        display_price = (
+            price["bought_price_egp"] if is_bought_override else price["price_egp"]
+        )
+        display_unit = (
+            price.get("bought_unit")
+            or ("unit" if buying_entry and buying_entry.buy_unit == "egg" else "kg")
+            if is_bought_override
+            else price["unit"]
+        )
         entry: dict[str, Any] = {
             "food_id": food_id,
             "name": food["name"],
             **({"arabic_name": food["arabic_name"]} if food.get("arabic_name") else {}),
-            "price_egp": price["price_egp"],
-            "unit": price["unit"],
+            "price_egp": display_price,
+            "unit": display_unit,
+            **(
+                {
+                    "basis": "bought",
+                    "price_for": (
+                        "per egg, as you buy it"
+                        if display_unit == "unit"
+                        else "per kg, as you buy it"
+                    ),
+                    "price_for_ar": (
+                        "للبيضة، زي ما بتشتريها"
+                        if display_unit == "unit"
+                        else "للكيلو، زي ما بتشتريه"
+                    ),
+                    **(
+                        {
+                            "buy_name_en": buying_entry.buy_name_en,
+                            "buy_name_ar": buying_entry.buy_name_ar,
+                        }
+                        if buying_entry is not None
+                        else {}
+                    ),
+                }
+                if is_bought_override
+                else {}
+            ),
             **(
                 {"portion_label": food["portion_label"], "portion_grams": food["portion_grams"]}
-                if price["unit"] == "unit" and food.get("portion_label")
+                if display_unit == "unit" and food.get("portion_label")
                 else {}
             ),
             "label": price["label"],
@@ -175,7 +273,9 @@ def lookup_food_price(
         "note": (
             "Answer from these prices directly and do NOT call web_search for them. "
             "Label each price with its source ('your price' / 'سعرك' or 'MAYOS list' / 'قايمة MAYOS') "
-            "and date (checked_on). If stale is true, mention that the price may be out of date. "
+            "and date (checked_on). When basis is 'bought', state price_for / price_for_ar "
+            "(e.g. 'per kg, as you buy it') with the Player's price. "
+            "If stale is true, mention that the price may be out of date. "
             "If the Player's word fits several of these foods (e.g. beef and chicken liver), "
             "give each one's price instead of picking one."
         ),

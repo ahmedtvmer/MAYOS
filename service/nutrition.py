@@ -1161,6 +1161,61 @@ def _read_saved_plan_meals(ledger: Any, plan: Any, state: dict[str, Any], entry_
     state["day_totals"] = _variant_day_totals(variant)
 
 
+def meals_for_shopping_day(
+    ledger: Any,
+    entry_date: date,
+    today: date,
+    *,
+    active_plan: Any | None = None,
+    active_payload: dict[str, Any] | None = None,
+    resolved_variants: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Read-only planned meals for one dated day of the Shopping list (#1157).
+
+    Days before ``today`` use the plan, day type and swaps saved for that date,
+    reusing ``_read_saved_plan_meals``. ``today`` and later days use the active
+    plan (and its generation cache, like ``_read_plan_meals``, without writing
+    to the plan itself); Today's swaps apply on ``today`` for a Player plan with
+    ``check_restrictions=True``.
+    """
+    day_type = day_type_for_day(ledger, entry_date)
+    if entry_date < today:
+        plan = ledger.get_nutrition_plan_before(_nutrition_day_end(ledger, entry_date))
+        if plan is None:
+            return {"status": "missing", "day_type": day_type, "meals": []}
+        state: dict[str, Any] = {"target_day_type": day_type}
+        _read_saved_plan_meals(ledger, plan, state, entry_date)
+        if not state.get("meals_enabled") or not state.get("meals"):
+            return {"status": "missing", "day_type": day_type, "meals": []}
+        return {"status": "ready", "day_type": day_type, "meals": state["meals"]}
+
+    plan = active_plan if active_plan is not None else ledger.get_active_nutrition_plan()
+    if plan is None:
+        return {"status": "no_plan", "day_type": day_type, "meals": []}
+    payload = (
+        active_payload
+        if active_payload is not None
+        else (json.loads(plan["meals_json"]) if plan["meals_json"] else None)
+    )
+    if not meal_switch_enabled(ledger, plan, payload):
+        return {"status": "disabled", "day_type": day_type, "meals": []}
+    if plan["author"] == "Player" and (not payload or not payload.get("enabled")):
+        payload = generate_variants(ledger, json.loads(plan["targets_json"]), payload or {})
+    if resolved_variants is not None and day_type in resolved_variants:
+        variant = resolved_variants[day_type]
+    else:
+        variant = resolve_variant(ledger, plan, payload or {}, day_type)
+        if resolved_variants is not None:
+            resolved_variants[day_type] = variant
+    if variant.get("status") != "ready" or not variant.get("meals"):
+        return {"status": "unavailable", "day_type": day_type, "meals": []}
+    if entry_date == today and plan["author"] == "Player":
+        variant = apply_today_swaps(
+            ledger, variant, today, day_type, check_restrictions=True
+        )
+    return {"status": "ready", "day_type": day_type, "meals": list(variant.get("meals", []))}
+
+
 def _variant_day_totals(variant: dict[str, Any]) -> dict[str, Any] | None:
     totals = variant.get("totals")
     if totals:

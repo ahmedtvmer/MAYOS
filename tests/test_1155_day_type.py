@@ -685,7 +685,7 @@ def test_v79_to_v80_migration_keeps_existing_data_and_matches_fresh_schema(meals
 
         apply_lazy_migrations(conn, "v79-upgrade", tmp_path / "ledgers", tmp_path / "backups")
 
-        assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 81
+        assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 82
         assert ledger.get_water_glasses(today) == 1
         for name, expected_ddl in fresh_ddls.items():
             assert conn.execute(

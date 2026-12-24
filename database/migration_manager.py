@@ -20,7 +20,7 @@ from utils.equipment_access import (
 logger = MayosLogger().get_logger(__name__)
 
 # Current target schema version for all user ledgers
-CURRENT_LEDGER_SCHEMA_VERSION: int = 81
+CURRENT_LEDGER_SCHEMA_VERSION: int = 82
 
 MEAL_SETUP_DDL: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS meal_setup ("
@@ -1739,6 +1739,28 @@ def _migrate_v80_to_v81(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+def _migrate_v81_to_v82(conn: sqlite3.Connection) -> None:
+    """Adds Shopping list tables and price basis column on food_price_overrides (#1157)."""
+    from database.ledger.food_prices import FOOD_PRICE_OVERRIDES_DDL
+    from database.ledger.shopping_list import SHOPPING_LIST_DDL
+
+    for statement in SHOPPING_LIST_DDL:
+        conn.execute(statement)
+
+    columns = {
+        str(row[1])
+        for row in conn.execute("PRAGMA table_info(food_price_overrides)").fetchall()
+    }
+    if not columns:
+        for statement in FOOD_PRICE_OVERRIDES_DDL:
+            conn.execute(statement)
+    elif "basis" not in columns:
+        conn.execute(
+            "ALTER TABLE food_price_overrides ADD COLUMN basis TEXT NOT NULL DEFAULT 'plan' "
+            "CHECK (basis IN ('plan', 'bought'))"
+        )
+
+
 def get_ledger_schema_version(conn: sqlite3.Connection) -> int:
     """Reads the current user_version PRAGMA from the SQLite connection."""
     cursor = conn.cursor()
@@ -1916,6 +1938,7 @@ MIGRATION_REGISTRY: dict[int, MigrationCallable] = {
     78: _migrate_v78_to_v79,
     79: _migrate_v79_to_v80,
     80: _migrate_v80_to_v81,
+    81: _migrate_v81_to_v82,
 }
 
 

@@ -604,3 +604,10 @@ _Arabic_: هدف الماء
 **Water log**:
 The number of 250 ml glasses a Player taps in for a Player-local day. An active Coach can read it.
 _Arabic_: سجل الماء
+
+**Shopping list**:
+A 7-day dated list of foods to buy for a Player's Nutrition plan, grouped by shop category with Bought amounts, EGP cost, and saved ticks. Each day resolves its own schedule version, day-type switch, plan version (for past days), and Today's swaps. Starting a new list restarts at the Player's local today and clears ticks.
+_Arabic_: قايمة المشتريات
+
+**Buying amount**:
+The shop quantity for a planned food, computed from plan grams multiplied by the reviewed `bought_per_plan_gram` factor in `data/food_buying.csv` (raw/dry grams, or whole eggs rounded up per line). When a food has no reliable factor, MAYOS shows plan grams labelled as cooked weight and never guesses. Cost always uses plan grams times the plan price (ADR 131).
