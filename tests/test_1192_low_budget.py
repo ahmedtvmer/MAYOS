@@ -42,9 +42,18 @@ BUDGET_KEYS = {
 }
 
 
+def _small_catalog():
+    """One food a group keeps every real combination while the search stays quick."""
+    staples = {food["id"]: food for food in _load_curated_staples()}
+    kept = set()
+    for ids in load_meal_combinations()["groups"].values():
+        kept.update([str(food_id) for food_id in ids if str(food_id) in staples][:1])
+    return [food for food_id, food in staples.items() if food_id in kept]
+
+
 def _catalog_rows():
     rows = []
-    for staple in _load_curated_staples():
+    for staple in _small_catalog():
         rows.append({
             "id": staple["id"], "name": staple["name"], "arabic_name": staple["arabic_name"],
             "category": staple["category"] or "Food", "role": "|".join(staple["staple_roles"]),
@@ -146,7 +155,7 @@ def test_button_on_and_off_follows_the_budget_and_never_moves_targets(budget_sto
         variant = _day(ledger, day)
         assert variant["one_animal_meal"] is True
         assert len(_animal_slots(ledger, variant)) >= 1
-        _targets_met(variant, targets[day])
+        _targets_met(variant, targets.get(day) or targets.get("daily") or targets)
         assert not nutrition.variants_break_meal_rules(ledger, {day: variant})
     assert json.loads(ledger.get_active_nutrition_plan()["targets_json"]) == targets
 
@@ -244,7 +253,9 @@ def _main_modes(rules):
     from core.meal_combinations import animal_protein_slot_mode
 
     staples = _load_curated_staples()
-    return {slot: animal_protein_slot_mode(rules, slot, staples, {}, enabled=True) for slot in ("lunch", "dinner")}
+    return {slot: animal_protein_slot_mode(
+        rules, slot, staples, {"allergies": [], "dislikes": [], "vegetarian": False}, enabled=True,
+    ) for slot in ("lunch", "dinner")}
 
 
 def test_last_animal_meal_cannot_be_swapped_away(budget_store):

@@ -12,6 +12,11 @@ _CACHE_LIMIT = 128
 _generation_pool = ProcessPoolExecutor(
     max_workers=1, mp_context=multiprocessing.get_context("spawn"),
 )
+# The cheapest-plan search (#1192) takes several times longer than the normal
+# one, so it has its own process and never holds up another Player's meals.
+_cheapest_pool = ProcessPoolExecutor(
+    max_workers=1, mp_context=multiprocessing.get_context("spawn"),
+)
 _generation_lock = Lock()
 _in_flight: dict[str, Future] = {}
 _completed: OrderedDict[str, dict] = OrderedDict()
@@ -36,7 +41,8 @@ def generate_meals_bounded(request: MealGenerationInput, key: str):
             return deepcopy(_completed[key])
         future = _in_flight.get(key)
         if future is None:
-            future = _generation_pool.submit(generate_meals, request)
+            pool = _generation_pool if request.food_prices is None else _cheapest_pool
+            future = pool.submit(generate_meals, request)
             _in_flight[key] = future
             submitted = True
         else:
