@@ -1768,9 +1768,18 @@ def _format_offer_text(preview: dict[str, Any], language: str) -> str:
 
     sections = [header, "\n".join(meal_lines), "", cost_line, "\n".join(total_lines)]
 
+    warning_lines = []
     organ_warning = _organ_meat_warning_text(preview, language)
     if organ_warning:
-        sections.extend(["", organ_warning])
+        warning_lines.append(organ_warning)
+    for warning in preview.get("limit_warnings") or ():
+        if warning.get("group") == "organ_meat" and organ_warning:
+            continue
+        line = warning.get("ar" if arabic else "en")
+        if line:
+            warning_lines.append(line)
+    if warning_lines:
+        sections.extend(["", "\n".join(warning_lines)])
 
     confirm = (
         "رد بـ «أيوه» عشان أحفظ التبديل ده، أو «لا» عشان ألغيه."
