@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'nutrition_food_budget',
+    titleEn: 'A plan that fits your food budget',
+    sentenceEn:
+        'Set what you spend on food each week. If it is not enough, turn on Low budget for a cheaper plan with the same calories and protein target. Part of Lifter Pro.',
+    titleAr: 'خطة على قد ميزانية أكلك',
+    sentenceAr:
+        'حدد هتصرف كام على الأكل في الأسبوع. ولو مش كفاية، شغّل «ميزانية قليلة» وهتاخد خطة أرخص بنفس سعراتك وهدف البروتين. متاحة في Lifter Pro.',
+    target: 'nutrition_food_budget',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'nutrition_animal_protein_meals',
     titleEn: 'Real protein in every main meal',
     sentenceEn:

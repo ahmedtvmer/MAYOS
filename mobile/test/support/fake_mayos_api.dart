@@ -193,6 +193,22 @@ class FakeMayosApi {
   bool shoppingListFails = false;
   bool shoppingListTickFails = false;
   FakeResponse Function(String key, bool ticked)? shoppingListTickHandler;
+  /// The weekly food budget (#1192). The default is a Lifter without Pro, so
+  /// Nutrition setup has no budget step to show.
+  Map<String, dynamic> foodBudgetState = <String, dynamic>{
+    'available': false,
+    'state': 'ready',
+    'low_budget': false,
+    'plan_weekly_cost': 980.0,
+    'rule_in_force': 'full',
+    'unpriced': <dynamic>[],
+    'stale_prices': false,
+  };
+  final List<Map<String, dynamic>> foodBudgetWrites = <Map<String, dynamic>>[];
+
+  /// Answers a budget or button write; null merges the body into the state.
+  FakeResponse Function(Map<String, dynamic> body)? foodBudgetHandler;
+
   Map<String, dynamic> shoppingListState = <String, dynamic>{
     'state': 'ready',
     'start_date': '2026-12-24',
@@ -886,6 +902,21 @@ class FakeMayosApi {
       return profile == null
           ? const FakeResponse(404, <String, dynamic>{'detail': "This food isn't in the Food library."})
           : FakeResponse(200, profile);
+    }
+    if (path == '/nutrition/budget' && request.method == 'GET') {
+      return FakeResponse(200, foodBudgetState);
+    }
+    if (path.startsWith('/nutrition/budget') && request.method == 'PUT') {
+      final Map<String, dynamic> body = Map<String, dynamic>.from(request.body);
+      foodBudgetWrites.add(body);
+      if (foodBudgetHandler != null) return foodBudgetHandler!(body);
+      foodBudgetState = <String, dynamic>{
+        ...foodBudgetState,
+        if (body.containsKey('weekly_budget_egp'))
+          'weekly_budget_egp': body['weekly_budget_egp'],
+        if (body.containsKey('enabled')) 'low_budget': body['enabled'],
+      };
+      return FakeResponse(200, foodBudgetState);
     }
     if (path == '/nutrition/shopping-list' && request.method == 'GET') {
       final bool isPreview = '${request.query['preview']}' == 'true';
