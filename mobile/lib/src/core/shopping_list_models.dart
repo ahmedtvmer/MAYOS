@@ -71,6 +71,8 @@ class ShoppingListItem {
     required this.planGrams,
     this.costEgp,
     this.priceLabel,
+    this.priceSource,
+    this.playersCount,
     required this.needsBasisCheck,
     required this.foodIds,
     this.priceFoodId,
@@ -91,6 +93,8 @@ class ShoppingListItem {
         planGrams: (json['plan_grams'] as num?)?.toDouble() ?? 0,
         costEgp: (json['cost_egp'] as num?)?.toDouble(),
         priceLabel: json['price_label'] as String?,
+        priceSource: json['price_source'] as String?,
+        playersCount: (json['players_count'] as num?)?.toInt(),
         needsBasisCheck: json['needs_basis_check'] as bool? ?? false,
         foodIds: (json['food_ids'] as List<dynamic>? ?? const <dynamic>[])
             .map((dynamic id) => '$id')
@@ -111,6 +115,10 @@ class ShoppingListItem {
   final double planGrams;
   final double? costEgp;
   final String? priceLabel;
+
+  /// `own`, `players` or `mayos`; null from an older server (#1158).
+  final String? priceSource;
+  final int? playersCount;
   final bool needsBasisCheck;
   final List<String> foodIds;
   final String? priceFoodId;
@@ -135,6 +143,8 @@ class ShoppingListItem {
         planGrams: planGrams,
         costEgp: costEgp,
         priceLabel: priceLabel,
+        priceSource: priceSource,
+        playersCount: playersCount,
         needsBasisCheck: needsBasisCheck,
         foodIds: foodIds,
         priceFoodId: priceFoodId,
@@ -312,6 +322,27 @@ class FoodPriceMayosPrice {
   final bool stale;
 }
 
+/// The middle price Players set for a food, never a single Player's price (#1158).
+class FoodPricePlayersPrice {
+  const FoodPricePlayersPrice({
+    required this.priceEgp,
+    required this.unit,
+    required this.playersCount,
+  });
+
+  factory FoodPricePlayersPrice.fromJson(Map<String, dynamic> json) =>
+      FoodPricePlayersPrice(
+        priceEgp: (json['price_egp'] as num?)?.toDouble() ?? 0,
+        unit: json['unit'] as String? ?? 'kg',
+        playersCount: (json['players_count'] as num?)?.toInt() ?? 0,
+      );
+
+  /// The price as bought in the shop.
+  final double priceEgp;
+  final String unit;
+  final int playersCount;
+}
+
 class FoodPriceDetail {
   const FoodPriceDetail({
     required this.foodId,
@@ -321,6 +352,8 @@ class FoodPriceDetail {
     this.buyUnit,
     this.boughtPerPlanGram,
     this.yourPrice,
+    this.playersPrice,
+    this.sharesPlayersPrices = false,
     this.mayosPrice,
   });
 
@@ -337,6 +370,12 @@ class FoodPriceDetail {
                 json['your_price'] as Map<String, dynamic>,
               )
             : null,
+        playersPrice: json['players_price'] is Map<String, dynamic>
+            ? FoodPricePlayersPrice.fromJson(
+                json['players_price'] as Map<String, dynamic>,
+              )
+            : null,
+        sharesPlayersPrices: json.containsKey('players_price'),
         mayosPrice: json['mayos_price'] is Map<String, dynamic>
             ? FoodPriceMayosPrice.fromJson(
                 json['mayos_price'] as Map<String, dynamic>,
@@ -351,6 +390,11 @@ class FoodPriceDetail {
   final String? buyUnit;
   final double? boughtPerPlanGram;
   final FoodPriceYourPrice? yourPrice;
+  final FoodPricePlayersPrice? playersPrice;
+
+  /// Whether this server counts the Player's price in the Players' price;
+  /// false from a server older than #1158.
+  final bool sharesPlayersPrices;
   final FoodPriceMayosPrice? mayosPrice;
 
   String displayBuyName(bool isArabic) =>

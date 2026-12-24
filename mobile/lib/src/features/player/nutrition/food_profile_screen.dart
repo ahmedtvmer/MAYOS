@@ -337,10 +337,20 @@ class _ProfileBodyState extends State<_ProfileBody> {
 
 String _priceLine(FoodPrice price, FoodProfileCopy copy) {
   final NutritionCopy nutrition = NutritionCopy(copy.languageCode);
-  final String whose =
-      price.isOwn ? nutrition.yourPrice : nutrition.priceListNote(price.checkedOn);
-  final String stale = price.stale ? ' (${nutrition.stalePriceNote})' : '';
-  return '${copy.priceValue(price.priceEgp, price.unit)} · $whose$stale';
+  return '${copy.priceValue(price.priceEgp, price.unit)} · '
+      '${_priceOrigin(price, nutrition)}';
+}
+
+String _priceOrigin(FoodPrice price, NutritionCopy nutrition) {
+  final String origin = nutrition.priceOrigin(
+    source: price.priceSource,
+    label: price.label,
+    playersCount: price.playersCount,
+    checkedOn: price.checkedOn,
+  );
+  return price.stale && !price.isOwn
+      ? '$origin (${nutrition.stalePriceNote})'
+      : origin;
 }
 
 class _PriceView extends StatelessWidget {
@@ -372,13 +382,12 @@ class _PriceView extends StatelessWidget {
               style: Theme.of(context).textTheme.bodySmall,
             ),
           Text(
-            value.isOwn
-                ? nutrition.yourPrice
-                : nutrition.priceListNote(value.checkedOn) +
-                    (value.stale ? ' (${nutrition.stalePriceNote})' : ''),
+            _priceOrigin(value, nutrition),
             key: const Key('food_profile_price_label'),
           ),
-          if (!value.isOwn && (value.source ?? '').isNotEmpty)
+          if (!value.isOwn &&
+              !value.isPlayers &&
+              (value.source ?? '').isNotEmpty)
             Text(copy.source(value.source!),
                 key: const Key('food_profile_price_source'),
                 style: Theme.of(context).textTheme.bodySmall),

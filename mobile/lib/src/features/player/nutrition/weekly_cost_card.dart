@@ -44,9 +44,12 @@ class WeeklyCostCard extends StatelessWidget {
   }
 
   String _label(WeeklyCostLine line) {
-    final String source = line.label == 'your price'
-        ? copy.yourPrice
-        : copy.priceListNote(line.checkedOn);
+    final String source = copy.priceOrigin(
+      source: line.priceSource,
+      label: line.label,
+      playersCount: line.playersCount,
+      checkedOn: line.checkedOn,
+    );
     return line.stale ? '$source (${copy.stalePriceNote})' : source;
   }
 }

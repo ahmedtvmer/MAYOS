@@ -1,3 +1,5 @@
+import 'arabic_count.dart';
+
 class NutritionCopy {
   const NutritionCopy(this.languageCode);
   final String languageCode;
@@ -148,6 +150,29 @@ class NutritionCopy {
       ? '$training يوم تمرين و $rest يوم راحة'
       : '$training training days and $rest rest days';
   String get yourPrice => isArabic ? 'سعرك أنت' : 'your price';
+  String playersPriceNote(int? count) {
+    final String title = isArabic ? 'سعر اللاعيبة' : "Players' price";
+    if (count == null) return title;
+    return isArabic
+        ? '$title، ${arabicCountPhrase(count, ArabicCountNoun.player)}'
+        : '$title, $count players';
+  }
+
+  /// Where a price comes from, in the Player's language (#1158). [source] is
+  /// null from an older server, which only sends [label].
+  String priceOrigin({
+    required String? source,
+    required String label,
+    int? playersCount,
+    String? checkedOn,
+  }) {
+    if (source == 'players') return playersPriceNote(playersCount);
+    if (source == 'own' || (source == null && label == 'your price')) {
+      return yourPrice;
+    }
+    return priceListNote(checkedOn);
+  }
+
   String priceListNote(String? date) => isArabic
       ? 'قايمة MAYOS${date != null ? '، $date' : ''}'
       : 'MAYOS list${date != null ? ', $date' : ''}';

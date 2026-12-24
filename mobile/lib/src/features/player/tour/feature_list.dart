@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'nutrition_players_prices',
+    titleEn: 'Prices players really pay',
+    sentenceEn:
+        'When you set no price, MAYOS uses what at least five players paid in the last 60 days. Nobody sees your price or your name.',
+    titleAr: 'أسعار اللاعيبة الحقيقية',
+    sentenceAr:
+        'لو ما حطيتش سعر، مايوس بيستخدم اللي دفعه خمس لاعيبة على الأقل في آخر 60 يوم. ومحدش بيشوف سعرك ولا اسمك.',
+    target: 'nutrition_today_swap',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'nutrition_animal_protein_meals',
     titleEn: 'Real protein in every main meal',
     sentenceEn:

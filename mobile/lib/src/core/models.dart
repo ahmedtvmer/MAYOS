@@ -99,7 +99,7 @@ class NutritionPlanState {
 class WeeklyCostLine {
   const WeeklyCostLine({required this.foodId, required this.name,
     required this.grams, required this.cost, required this.label,
-    this.checkedOn, this.stale = false});
+    this.priceSource, this.playersCount, this.checkedOn, this.stale = false});
 
   factory WeeklyCostLine.fromJson(Map<String, dynamic> json) => WeeklyCostLine(
     foodId: json['food_id'] as String? ?? '',
@@ -107,6 +107,8 @@ class WeeklyCostLine {
     grams: (json['grams'] as num?)?.toDouble() ?? 0,
     cost: (json['cost'] as num?)?.toDouble() ?? 0,
     label: json['label'] as String? ?? '',
+    priceSource: json['price_source'] as String?,
+    playersCount: (json['players_count'] as num?)?.toInt(),
     checkedOn: json['checked_on'] as String?,
     stale: json['stale'] == true,
   );
@@ -116,6 +118,8 @@ class WeeklyCostLine {
   final double grams;
   final double cost;
   final String label;
+  final String? priceSource;
+  final int? playersCount;
   final String? checkedOn;
   final bool stale;
 }

@@ -195,6 +195,8 @@ class _FoodPriceSheetState extends ConsumerState<FoodPriceSheet> {
     final MayosThemeExtension c = MayosTheme.of(context);
     final TextTheme text = Theme.of(context).textTheme;
     final FoodPriceDetail? detail = _detail;
+    final FoodPricePlayersPrice? players = detail?.playersPrice;
+    final FoodPriceMayosPrice? mayos = detail?.mayosPrice;
     final String displayName = detail != null
         ? detail.displayBuyName(copy.isArabic)
         : (widget.fallbackName ?? widget.foodId);
@@ -277,10 +279,14 @@ class _FoodPriceSheetState extends ConsumerState<FoodPriceSheet> {
                       style: TextButton.styleFrom(
                         minimumSize: const Size(44, 44),
                       ),
-                      child: Text(copy.useMayosPrice),
+                      child: Text(
+                        detail.playersPrice != null
+                            ? copy.usePlayersPrice
+                            : copy.useMayosPrice,
+                      ),
                     ),
                   ],
-                  if (detail.mayosPrice != null) ...<Widget>[
+                  if (players != null || mayos != null) ...<Widget>[
                     const SizedBox(height: MayosSpacing.md),
                     const Divider(height: 1),
                     const SizedBox(height: MayosSpacing.md),
@@ -289,11 +295,34 @@ class _FoodPriceSheetState extends ConsumerState<FoodPriceSheet> {
                       style: text.titleSmall?.copyWith(color: c.textSecondary),
                     ),
                     const SizedBox(height: MayosSpacing.xs),
-                    _buildMayosRow(copy, c, text, detail, detail.mayosPrice!),
+                    if (players != null)
+                      _buildOtherPrice(
+                        c,
+                        text,
+                        label: copy.playersPayLabel,
+                        value: copy.playersPriceValue(players),
+                        note: copy.playersPriceBasis(players.playersCount),
+                        chip: copy.playersPriceChip,
+                      ),
+                    if (players != null && mayos != null)
+                      const Divider(height: 1),
+                    if (mayos != null)
+                      _buildOtherPrice(
+                        c,
+                        text,
+                        label: copy.mayosListLabel,
+                        value: copy.mayosPriceValue(detail, mayos),
+                        note: (mayos.checkedOn ?? '').isEmpty
+                            ? null
+                            : copy.checkedDate(mayos.checkedOn!),
+                      ),
+                    const Divider(height: 1),
                   ],
                   const SizedBox(height: MayosSpacing.md),
                   Text(
-                    copy.egpOnlyFooter,
+                    detail.sharesPlayersPrices
+                        ? copy.sharedPriceFooter
+                        : copy.egpOnlyFooter,
                     style: text.bodySmall?.copyWith(color: c.textMuted),
                   ),
                 ],
@@ -435,43 +464,50 @@ class _FoodPriceSheetState extends ConsumerState<FoodPriceSheet> {
     );
   }
 
-  Widget _buildMayosRow(
-    ShoppingListCopy copy,
+  Widget _buildOtherPrice(
     MayosThemeExtension c,
-    TextTheme text,
-    FoodPriceDetail detail,
-    FoodPriceMayosPrice mayos,
-  ) {
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: MayosSpacing.md,
-        vertical: MayosSpacing.sm,
-      ),
-      decoration: BoxDecoration(
-        color: c.secondarySurface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: c.border),
-      ),
+    TextTheme text, {
+    required String label,
+    required String value,
+    String? note,
+    String? chip,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: MayosSpacing.sm),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Text(copy.mayosListLabel, style: text.bodyMedium),
-                if (mayos.checkedOn != null && mayos.checkedOn!.isNotEmpty)
+                Text(label, style: text.titleSmall),
+                if (note != null)
                   Text(
-                    copy.checkedDate(mayos.checkedOn!),
+                    note,
                     style: text.bodySmall?.copyWith(color: c.textSecondary),
                   ),
+                if (chip != null) ...<Widget>[
+                  const SizedBox(height: MayosSpacing.xs),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: c.secondarySurface,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: MayosSpacing.sm,
+                        vertical: 2,
+                      ),
+                      child: Text(chip, style: text.labelSmall),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
           const SizedBox(width: MayosSpacing.sm),
-          Text(
-            copy.mayosPriceValue(detail, mayos),
-            style: text.titleSmall,
-          ),
+          Text(value, style: text.titleSmall),
         ],
       ),
     );
