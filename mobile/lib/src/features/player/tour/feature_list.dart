@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'nutrition_animal_protein_meals',
+    titleEn: 'Real protein in every main meal',
+    sentenceEn:
+        "Breakfast comes with eggs, or dairy if you don't eat eggs. Lunch and dinner come with meat, chicken, fish, eggs or dairy. Swaps keep that too.",
+    titleAr: 'بروتين حيواني في كل وجبة أساسية',
+    sentenceAr:
+        'الفطار فيه بيض، أو ألبان لو مش بتاكل بيض. والغدا والعشا فيهم لحمة أو فراخ أو سمك أو بيض أو ألبان. والتبديل بيحافظ على ده.',
+    target: 'nutrition_today_swap',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'nutrition_balanced_swap',
     titleEn: "Swaps keep your meal's calories",
     sentenceEn:

@@ -155,6 +155,40 @@ void main() {
     expect(find.textContaining('Alternative protein'), findsOneWidget);
   });
 
+  testWidgets(
+      'Arabic swap sheet shows animal-protein refusal in Arabic and keeps selection in place',
+      (WidgetTester tester) async {
+    const String englishDetail =
+        'Breakfast needs eggs and cannot include meat, chicken, or fish. Choose eggs.';
+    const String arabicRefusal =
+        'الفطار لازم يكون فيه بيض ومينفعش يكون فيه لحمة أو فراخ أو سمك. اختار بيض.';
+    final _SwapApi api = _SwapApi()
+      ..saveErrorResponse = const FakeResponse(409, <String, dynamic>{
+        'detail': englishDetail,
+        'message_code': 'food_swap.breakfast_needs_eggs.v1',
+        'message_params': <String, Object>{},
+        'message_fallback': englishDetail,
+      });
+    await _open(tester, api, 'ar');
+    await _showSwapControl(
+      tester,
+      find.byKey(const Key('food_swap_staple_alternative')),
+    );
+    await tester.tap(find.byKey(const Key('food_swap_staple_alternative')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('save_food_swap')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(arabicRefusal), findsOneWidget);
+    expect(find.text(englishDetail), findsNothing);
+    expect(find.byKey(const Key('food_swap_options')), findsOneWidget);
+    final ListTile tile = tester.widget<ListTile>(
+      find.byKey(const Key('food_swap_staple_alternative')),
+    );
+    expect(tile.selected, isTrue);
+    expect(api.version, 2);
+  });
+
   testWidgets('an older search cannot replace the latest results', (WidgetTester tester) async {
     final _SwapApi api = _SwapApi();
     final Completer<void> oldSearch = Completer<void>();
@@ -605,6 +639,7 @@ class _SwapApi {
   }
   late final FakeApiAdapter adapter;
   bool failSave = false;
+  FakeResponse? saveErrorResponse;
   bool coachPlan = false;
   double replacementCalories = 500;
   int version = 2;
@@ -665,6 +700,7 @@ class _SwapApi {
           ],
         });
       case '/nutrition/meals/swap':
+        if (saveErrorResponse != null) return saveErrorResponse!;
         if (failSave)
           return const FakeResponse(
               503, <String, dynamic>{'detail': 'Could not save Food swap.'});
