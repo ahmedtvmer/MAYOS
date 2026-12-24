@@ -1280,7 +1280,11 @@ class CoachCopy {
         'blood_pressure' => isArabic ? 'الضغط' : 'blood pressure',
         'diabetes' => isArabic ? 'السكر' : 'diabetes',
         'kidney' => isArabic ? 'الكلى' : 'kidney condition',
+        'kidney_failure' =>
+          isArabic ? 'فشل كلوي أو غسيل كلى' : 'kidney failure or dialysis',
         'liver' => isArabic ? 'الكبد' : 'liver condition',
+        'liver_failure' =>
+          isArabic ? 'فشل كبدي أو تليف كبد' : 'liver failure or cirrhosis',
         'anemia' => isArabic ? 'الأنيميا' : 'anemia / low iron',
         'heart' => isArabic ? 'القلب' : 'heart condition',
         'asthma' => isArabic ? 'الربو' : 'asthma',

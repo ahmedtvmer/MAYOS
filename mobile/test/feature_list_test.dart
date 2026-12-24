@@ -249,6 +249,27 @@ void main() {
     );
   });
 
+  test('kidney_liver_safety is bilingual in release 20 on Nutrition', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'kidney_liver_safety',
+    );
+    expect(entry.release, 20);
+    expect(currentFeatureRelease, greaterThanOrEqualTo(20));
+    expect(entry.audience, 'lifter');
+    expect(entry.target, 'nutrition');
+    expect(entry.location, const TourShellTabLocation(tabIndex: 2));
+    expect(entry.titleEn, 'Safer plans for kidney or liver failure');
+    expect(
+      entry.sentenceEn,
+      "Tell MAYOS in Nutrition setup or in chat, and it waits for your doctor's daily protein number before setting targets or meals, then stays under it.",
+    );
+    expect(entry.titleAr, 'خطط أأمن لمرضى الكلى والكبد');
+    expect(
+      entry.sentenceAr,
+      'قول لمايوس في إعداد التغذية أو في الشات، وهيستنى رقم البروتين اليومي من دكتورك قبل ما يحدد أهداف أو وجبات، وبعدها مش هيعدّيه.',
+    );
+  });
+
   test('Feature list copy, targets, and Tour stop ids are valid', () {
     final Set<String> targetIds = _registeredTargetIds();
     final Set<String> ids = featureList.map((FeatureEntry entry) => entry.id).toSet();

@@ -72,6 +72,7 @@ void main() {
       'coach',
       'targets',
       'portions',
+      'protein_limit',
       'unknown',
     ]) {
       testWidgets(
