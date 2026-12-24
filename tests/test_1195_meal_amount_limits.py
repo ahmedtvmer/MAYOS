@@ -695,6 +695,9 @@ def test_old_pinned_request_and_kill_switch_match_pre_1195_exactly(monkeypatch):
         def get_schedule_effective_on(self, _lid, _day):
             return {"weekdays": [0, 2, 4, 6]}
 
+        def get_nutrition_budget(self):
+            return {"weekly_budget_egp": None, "low_budget": False}
+
         def get_nutrition_profile(self):
             return {"gender": "male", "weight_kg": 80}
 
