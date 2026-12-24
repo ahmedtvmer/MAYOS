@@ -1412,16 +1412,20 @@ def variants_break_meal_rules(ledger: Any, variants: dict[str, Any]) -> bool:
     }
     if not ready_variants:
         return False
-    from core.meal_combinations import meal_matches_combination
+    from core.meal_combinations import meal_matches_combination, never_alone_ids
     from service import meal_rules
 
     rules = meal_rules.rules_for(ledger)
+    forbidden_alone = never_alone_ids(rules)
     for variant in ready_variants.values():
         if meals_exceed_doctor_protein(ledger, variant):
             return True
         if rules is not None:
             for meal in variant.get("meals") or ():
-                if not meal_matches_combination(rules, meal["slot"], meal.get("foods") or []):
+                foods = meal.get("foods") or []
+                if forbidden_alone and any(str(f["id"]) in forbidden_alone for f in foods):
+                    return True
+                if not meal_matches_combination(rules, meal["slot"], foods):
                     return True
     day_weights, sex, conditions = meal_rules.player_limit_context(ledger)
     excess = meal_rules.limit_excess(ready_variants, day_weights, sex, conditions)
@@ -1429,13 +1433,43 @@ def variants_break_meal_rules(ledger: Any, variants: dict[str, Any]) -> bool:
 
 
 def saved_meals_break_rules(ledger: Any, active_plan: Any) -> bool:
-    """True when a Player plan has planned meals on and any saved meal breaks active rules (#1180)."""
+    """True when a Player plan has planned meals on and any saved or unbuilt meal breaks active rules (#1180, #1185)."""
     if active_plan is None or active_plan["author"] == "Coach":
         return False
     payload = json.loads(active_plan["meals_json"]) if active_plan["meals_json"] else None
     if not meal_switch_enabled(ledger, active_plan, payload):
         return False
-    return variants_break_meal_rules(ledger, (payload or {}).get("variants") or {})
+    saved_variants = (payload or {}).get("variants") or {}
+    if variants_break_meal_rules(ledger, saved_variants):
+        return True
+
+    from service import meal_rules
+
+    active_rules = meal_rules.rules_for(ledger)
+    pinned_requests = (payload or {}).get("generation_requests") or {}
+    effective_payload = payload
+    all_variants = dict(saved_variants)
+    for day_type in ("training_day", "rest_day"):
+        if saved_variants.get(day_type) is not None:
+            continue
+        frozen = pinned_requests.get(day_type)
+        if frozen is not None:
+            if frozen.get("rules") is None and active_rules is not None:
+                return True
+            variant = resolve_variant(ledger, active_plan, payload, day_type, write_cache=False)
+        elif not payload or not payload.get("enabled"):
+            if effective_payload is payload:
+                effective_payload = generate_variants(
+                    ledger, json.loads(active_plan["targets_json"]), payload or {}
+                )
+            variant = resolve_variant(ledger, active_plan, effective_payload, day_type, write_cache=False)
+        else:
+            continue
+        if variant.get("reason") == "protein_limit":
+            return True
+        all_variants[day_type] = variant
+
+    return variants_break_meal_rules(ledger, all_variants)
 
 
 def rebuild_preview(ledger: Any) -> dict[str, Any]:

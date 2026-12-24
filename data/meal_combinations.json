@@ -68,6 +68,7 @@
     "labneh": ["mayos:labneh"]
   },
   "occasional": ["poultry_other", "shellfish"],
+  "never_alone": ["789951", "169715", "2003589", "174928", "169697"],
   "never_together": [
     ["oats", "gizzards"],
     ["oats", "liver"],
