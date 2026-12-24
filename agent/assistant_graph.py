@@ -1404,12 +1404,15 @@ def _is_mild_today_adjustment_exempt(text: str) -> bool:
 def _clinical_candidate_metadata(
     candidate: str,
     routing_context: _SwapRoutingContext | None = None,
+    *,
+    open_food_question_answer: bool = False,
 ) -> dict[str, Any] | None:
     if is_franco_arabic(candidate) and (
         (
             not franco_understanding_enabled()
             and not _is_franco_food_log_request(candidate)
             and not food_swap_chat.is_franco_food_swap_request(candidate)
+            and not open_food_question_answer
         )
         or is_franco_clinical_franco_message(candidate)
         # Mixed English-Franco with a symptom word is always clinical (ADR 083).
@@ -3297,6 +3300,8 @@ def _clinical_turn_metadata(
     query: str,
     sub_intents=(),
     routing_context: _SwapRoutingContext | None = None,
+    *,
+    open_food_question_answer: bool = False,
 ) -> dict[str, Any] | None:
     # Offer IDs are opaque: UUID groups can resemble Franco-Arabic words.
     if RE_MOVEMENT_RESTRICTION_DECISION.fullmatch(query):
@@ -3314,6 +3319,7 @@ def _clinical_turn_metadata(
         and franco_swap_query is None
         and not _is_franco_food_log_request(query)
         and not food_swap_chat.is_franco_food_swap_request(query)
+        and not open_food_question_answer
         and not franco_understanding_enabled()
     ):
         return {"raw_query": query, "franco": True}
@@ -3340,7 +3346,9 @@ def _clinical_turn_metadata(
                 allow_catalog_swap_exemption=False,
             )
         clinical_metadata = _clinical_candidate_metadata(
-            candidate, candidate_context
+            candidate,
+            candidate_context,
+            open_food_question_answer=open_food_question_answer,
         )
         if clinical_metadata is not None:
             return {"raw_query": query, **clinical_metadata}
@@ -4925,7 +4933,21 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
 
         pending = injuries_service.pending_clarification(ledger)
 
-    clinical = _clinical_turn_metadata(query, routing_context=routing_context)
+    deferred_food_swap_q = (
+        food_swap_chat.peek_matching_open_question(messages, ledger)
+        if ledger is not None
+        else None
+    )
+    open_food_question_answer = (
+        deferred_food_swap_q is not None
+        and food_swap_chat.is_open_question_answer(query, deferred_food_swap_q, ledger, _store)
+    )
+
+    clinical = _clinical_turn_metadata(
+        query,
+        routing_context=routing_context,
+        open_food_question_answer=open_food_question_answer,
+    )
     if clinical is not None:
         if ledger is not None:
             ledger.clear_pending_assistant_preference_deletion()
@@ -5342,6 +5364,17 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
             # gate turns this coaching_qa route into the fixed change-help
             # reply, or the Coach refusal under a Coach-controlled program.
             return {"intent": "coaching_qa", "intent_metadata": {}, "active_intents": []}
+        if (
+            deferred_food_swap_q is not None
+            and not _is_food_log_query(query)
+            and not _is_program_change_request(query)
+            and _classify_explicit_latin_named_arabic_swap(query, active_program, _store) is None
+        ):
+            deferred_route = food_swap_chat.fallback_pending_question_route(
+                query, deferred_food_swap_q, ledger, _store
+            )
+            if deferred_route is not None:
+                return deferred_route
         return _classify_arabic_intent(query, config, messages[:-1])
 
     # Clause Splitting for Compound / Multi-Intent Queries
@@ -5392,6 +5425,12 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         or classified["intent_metadata"].get("advice_request")
     ):
         return {k: v for k, v in classified.items() if k != "query"}
+    if deferred_food_swap_q is not None and not _is_food_log_query(query):
+        deferred_route = food_swap_chat.fallback_pending_question_route(
+            query, deferred_food_swap_q, ledger, _store
+        )
+        if deferred_route is not None:
+            return deferred_route
     if not RE_ACTION_HINT.search(query) or not _action_command(query):
         return {"intent": "coaching_qa", "intent_metadata": {}}
 
@@ -9090,25 +9129,68 @@ def _budget_amount(query: str) -> float | None:
     return float(value) if 50 <= value <= 500_000 else None
 
 
+_RE_REPEAT_LETTER = re.compile(r"([^\W\d_])\1+")
+_RE_PATTERN_REPEAT_LETTER = re.compile(r"(?<!\\)([^\W\d_])\1+")
+
+
+def _collapse_repeated_letters(text: str) -> str:
+    """Shorten every run of the same letter to one (#1171)."""
+    return _RE_REPEAT_LETTER.sub(r"\1", text)
+
+
+def _collapse_regex_letters(pattern: re.Pattern[str]) -> re.Pattern[str]:
+    return re.compile(_RE_PATTERN_REPEAT_LETTER.sub(r"\1", pattern.pattern), pattern.flags)
+
+
+_RE_BUDGET_CHEAPER_EN_COLLAPSED = _collapse_regex_letters(_RE_BUDGET_CHEAPER_EN)
+_RE_BUDGET_CHEAPER_FRANCO_COLLAPSED = _collapse_regex_letters(_RE_BUDGET_CHEAPER_FRANCO)
+_RE_BUDGET_CHEAPER_AR_COLLAPSED = _collapse_regex_letters(_RE_BUDGET_CHEAPER_AR)
+_RE_BUDGET_AMOUNT_CONTEXT_COLLAPSED = _collapse_regex_letters(_RE_BUDGET_AMOUNT_CONTEXT)
+_RE_BUDGET_BLOCK_EN_COLLAPSED = _collapse_regex_letters(_RE_BUDGET_BLOCK_EN)
+_RE_BUDGET_BLOCK_AR_COLLAPSED = _collapse_regex_letters(_RE_BUDGET_BLOCK_AR)
+_RE_NUTRITION_BLOCK_AR_COLLAPSED = _collapse_regex_letters(_RE_NUTRITION_BLOCK_AR)
+_RE_EN_REQUEST_QUESTION_COLLAPSED = _collapse_regex_letters(_RE_EN_REQUEST_QUESTION)
+_RE_AR_REQUEST_QUESTION_COLLAPSED = _collapse_regex_letters(_RE_AR_REQUEST_QUESTION)
+
+
 def _is_nutrition_budget_request(query: str) -> bool:
-    """A cheaper-plan or budget request, in code (#978). Questions about cost,
+    """A cheaper-plan or budget request, in code (#978, #1171). Questions about cost,
     negations and "may I" forms follow the rebuild request's rules."""
     text = _normalize_nutrition_query(query)
     if not text:
         return False
+    collapsed = _collapse_repeated_letters(text)
     asks = "?" in text or "؟" in text
     cheaper = (
         _RE_BUDGET_CHEAPER_EN.search(text)
         or _RE_BUDGET_CHEAPER_FRANCO.search(text)
         or _RE_BUDGET_CHEAPER_AR.search(text)
+        or _RE_BUDGET_CHEAPER_EN_COLLAPSED.search(collapsed)
+        or _RE_BUDGET_CHEAPER_FRANCO_COLLAPSED.search(collapsed)
+        or _RE_BUDGET_CHEAPER_AR_COLLAPSED.search(collapsed)
     )
     amount = _budget_amount(query)
-    if not cheaper and (amount is None or not _RE_BUDGET_AMOUNT_CONTEXT.search(text)):
+    has_amount_context = (
+        _RE_BUDGET_AMOUNT_CONTEXT.search(text)
+        or _RE_BUDGET_AMOUNT_CONTEXT_COLLAPSED.search(collapsed)
+    )
+    if not cheaper and (amount is None or not has_amount_context):
         return False
-    if _RE_BUDGET_BLOCK_EN.search(text) or _RE_NUTRITION_BLOCK_AR.search(text) \
-            or _RE_BUDGET_BLOCK_AR.search(text):
+    if (
+        _RE_BUDGET_BLOCK_EN.search(text)
+        or _RE_NUTRITION_BLOCK_AR.search(text)
+        or _RE_BUDGET_BLOCK_AR.search(text)
+        or _RE_BUDGET_BLOCK_EN_COLLAPSED.search(collapsed)
+        or _RE_NUTRITION_BLOCK_AR_COLLAPSED.search(collapsed)
+        or _RE_BUDGET_BLOCK_AR_COLLAPSED.search(collapsed)
+    ):
         return False
-    return not asks or bool(_RE_EN_REQUEST_QUESTION.search(text) or _RE_AR_REQUEST_QUESTION.search(text))
+    return not asks or bool(
+        _RE_EN_REQUEST_QUESTION.search(text)
+        or _RE_AR_REQUEST_QUESTION.search(text)
+        or _RE_EN_REQUEST_QUESTION_COLLAPSED.search(collapsed)
+        or _RE_AR_REQUEST_QUESTION_COLLAPSED.search(collapsed)
+    )
 
 
 #: "What does my plan cost a week?" is answered by code from the plan's
@@ -10330,6 +10412,7 @@ def _invoke_player_tool_loop(
     photo_proposals: list[dict[str, Any]] | None = None,
     model_choices: list[dict[str, Any]] | None = None,
     identified: list[dict[str, Any]] | None = None,
+    model_messages_out: list[Any] | None = None,
 ) -> Any:
     """Invokes the same bounded read-tool loop for non-streaming graph callers."""
     ledger, _store = _graph_context(config)
@@ -10368,6 +10451,8 @@ def _invoke_player_tool_loop(
             response = _invoke_without_reasoning_leak(bound_model, messages)
             tool_calls = list(getattr(response, "tool_calls", ()) or ())
             if not tool_calls:
+                if model_messages_out is not None:
+                    model_messages_out[:] = messages
                 return response, _web_search_turn_context(messages)
             model_fetched_more = True
             _ensure_tool_call_ids(tool_calls)
@@ -10377,6 +10462,8 @@ def _invoke_player_tool_loop(
             )
             tool_messages = cap_tool_results_for_prompt([*messages, response], tool_messages)
             messages.extend([response, *tool_messages])
+        if model_messages_out is not None:
+            model_messages_out[:] = messages
         return _invoke_without_reasoning_leak(llm, messages), _web_search_turn_context(messages)
     finally:
         _record_context_retrieval(context, model_fetched_more)
@@ -10523,15 +10610,141 @@ def _stream_pain_doctor_line(
     return content + chunk
 
 
+_NUTRITION_OR_FOOD_TOOLS = frozenset({
+    "get_player_nutrition",
+    "get_player_nutrition_trend",
+    "get_player_food_log",
+    "get_food_price",
+    "propose_food_log",
+})
+
+_RE_FOOD_SWAP_OR_BUDGET_CONTEXT_EN = re.compile(
+    r"\b(?:food\s+library|food\s+swap|closest\s+foods|planned\s+meals|"
+    r"cheaper|cheapest|budget|food\s+cost|weekly\s+cost|save\s+money|spend\s+less|"
+    r"(?:swap|replace|switch|change|substitute)\b.{0,40}\b(?:food|meal|plan|diet|chicken|rice|egg|eggs|tuna|fish|meat|protein|carb|breakfast|lunch|dinner|snack|cheese|liver|gizzard|gizzards|pasta|bread|oats|banana|potato))\b",
+    re.IGNORECASE,
+)
+_RE_FOOD_SWAP_OR_BUDGET_CONTEXT_AR = re.compile(
+    r"(?:مكتبه\s+الاكل|تبديل\s+الاكل|بدل\s+الاكل|اقرب\s+حاجات|وجباتك|خطه\s+الاكل|ملقتش|"
+    r"بدل|تبديل|بديل|بدائل|ارخص|رخيص|رخص|تكلفه|ميزانيه|مصاريف|غالي|سعر|اسعار|وفر|توفير|"
+    r"بانيه|صدور|فراخ|قوانص|بيض|تونه|كبده|رز|مكرونه|جبنه)"
+)
+_RE_FOOD_SWAP_OR_BUDGET_CONTEXT_FRANCO = re.compile(
+    r"\b(?:badel|badal|ghayar|sheel|arkhas|rakhas|rakhis|taklfa|se3r|floos|"
+    r"panee|pane|baneh|sodor|ferakh|awanes|beid|roz|makarona|kebda|gebna|tuna)\b",
+    re.IGNORECASE,
+)
+
+_RE_CLAIM_LIBRARY_AR = re.compile(r"(?:مكتبه\s+الاكل|المكتبه|قاعده\s+البيانات|القائمه)")
+_RE_CLAIM_NOT_FOUND_AR = re.compile(
+    r"(?:مش\s+موجود|غير\s+موجود|مفيش|مافيش|ملقتش|مش\s+في|ليست?\s+في|"
+    r"مش\s+لاق[يي]|معنديش|ما\s+عنديش|غير\s+متوفر|مش\s+متوفر|مش\s+متاح)"
+)
+_RE_CLAIM_LIBRARY_EN = re.compile(
+    r"\b(?:food\s+library|the\s+library|our\s+library|database|catalog)\b", re.IGNORECASE
+)
+_RE_CLAIM_NOT_FOUND_EN = re.compile(
+    r"\b(?:not\s+(?:in|found\s+in|listed\s+in|available\s+in)|"
+    r"(?:isn'?t|aren'?t)\s+(?:in|available\s+in)|"
+    r"doesn'?t\s+(?:have|include|contain)|don'?t\s+have|"
+    r"(?:couldn'?t|cannot|can'?t)\s+find|missing\s+from|no\s+such)\b",
+    re.IGNORECASE,
+)
+
+_RE_CLAIM_PLAN_AR = re.compile(r"(?:الخطه|خطتك|الدايت|النظام|الاكل|الوجبات)")
+_RE_CLAIM_CHEAPEST_AR = re.compile(
+    r"(?:بالفعل\s+(?:ارخص|الارخص)|اصلا\s+(?:ارخص|الارخص)|(?:هي|ده|دي)\s+(?:ارخص|الارخص)|"
+    r"ارخص\s+(?:حاجه|شيء|خيار|بديل|ممكن|نسخه|خطه)|"
+    r"(?:مفيش|لا\s+يوجد)\s+(?:بديل\s+|خيار\s+)?ارخص|"
+    r"(?:مش\s+هينفع|مقدرش|لا\s+يمكن)\s+(?:تبق[يي]|يبق[يي]|نخليها|تكون|ارخص).*?ارخص|"
+    r"مقدرش\s+ارخص)"
+)
+_RE_CLAIM_PLAN_EN = re.compile(
+    r"\b(?:plan|meals?|diet|foods?|groceries|options?|version)\b", re.IGNORECASE
+)
+_RE_CLAIM_CHEAPEST_EN = re.compile(
+    r"\b(?:already\s+(?:the\s+)?cheapest|"
+    r"already\s+(?:at\s+)?(?:the\s+)?(?:lowest|minimum)\s+(?:cost|price)|"
+    r"(?:can'?t|cannot)\s+(?:be|make\s+it|get)\s+(?:any\s+)?cheaper|"
+    r"no\s+cheaper\s+(?:option|options|plan|swap|swaps|alternative|alternatives|food|foods)|"
+    r"nothing\s+cheaper)\b",
+    re.IGNORECASE,
+)
+
+_UNVERIFIED_LIBRARY_REPLY_AR = "قولّي اسم الأكلة اللي عايز تغيّرها والبديل، وأنا أدوّر عليها في مكتبة الأكل."
+_UNVERIFIED_LIBRARY_REPLY_EN = "Tell me the food you want to change and what to use instead, and I'll look it up in the Food library."
+_UNVERIFIED_CHEAPEST_REPLY_AR = "قول «خلي الأكل أرخص» وأنا أحسبلك لو فيه أرخص."
+_UNVERIFIED_CHEAPEST_REPLY_EN = 'Say "make it cheaper" and I\'ll work out if there is a cheaper plan.'
+
+
+def _nutrition_or_food_tool_ran(model_messages: Sequence[Any]) -> bool:
+    return any(
+        isinstance(message, ToolMessage)
+        and str(getattr(message, "name", "")) in _NUTRITION_OR_FOOD_TOOLS
+        for message in model_messages
+    )
+
+
+def _is_food_swap_or_budget_context(query: str, previous_assistant_text: str) -> bool:
+    for raw in (query, previous_assistant_text):
+        norm = _normalize_nutrition_query(raw or "")
+        if not norm:
+            continue
+        if (
+            _RE_FOOD_SWAP_OR_BUDGET_CONTEXT_EN.search(norm)
+            or _RE_FOOD_SWAP_OR_BUDGET_CONTEXT_AR.search(norm)
+            or _RE_FOOD_SWAP_OR_BUDGET_CONTEXT_FRANCO.search(norm)
+        ):
+            return True
+    return False
+
+
+def _guard_unverified_food_claims(
+    reply: str,
+    query: str,
+    previous_assistant_text: str,
+    model_messages: Sequence[Any],
+    language: str,
+) -> str:
+    """Replace unverified 'not in Food library' or 'already cheapest' claims when no
+    nutrition or food tool ran in this turn (#1171)."""
+    if not reply or not reply.strip():
+        return reply
+    if _nutrition_or_food_tool_ran(model_messages):
+        return reply
+    if not _is_food_swap_or_budget_context(query, previous_assistant_text):
+        return reply
+
+    norm_reply = _normalize_nutrition_query(reply)
+    arabic = str(language or "").startswith("ar") or bool(ARABIC_SCRIPT_RE.search(reply))
+
+    claims_not_in_library = (
+        (_RE_CLAIM_LIBRARY_AR.search(norm_reply) and _RE_CLAIM_NOT_FOUND_AR.search(norm_reply))
+        or (_RE_CLAIM_LIBRARY_EN.search(reply) and _RE_CLAIM_NOT_FOUND_EN.search(reply))
+    )
+    if claims_not_in_library:
+        return _UNVERIFIED_LIBRARY_REPLY_AR if arabic else _UNVERIFIED_LIBRARY_REPLY_EN
+
+    claims_already_cheapest = (
+        (_RE_CLAIM_PLAN_AR.search(norm_reply) and _RE_CLAIM_CHEAPEST_AR.search(norm_reply))
+        or (_RE_CLAIM_PLAN_EN.search(reply) and _RE_CLAIM_CHEAPEST_EN.search(reply))
+    )
+    if claims_already_cheapest:
+        return _UNVERIFIED_CHEAPEST_REPLY_AR if arabic else _UNVERIFIED_CHEAPEST_REPLY_EN
+
+    return reply
+
+
 def generation_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     try:
         payload = build_prompt_payload(state, config)
         proposals: list[dict[str, Any]] = []
         model_choices: list[dict[str, Any]] = []
         identified: list[dict[str, Any]] = []
+        turn_messages: list[Any] = []
         response, web_context = _invoke_player_tool_loop(
             state, config, payload, photo_proposals=proposals, model_choices=model_choices,
-            identified=identified,
+            identified=identified, model_messages_out=turn_messages,
         )
         content = finalize_coach_output(response.content)
         if off_topic.is_marker(content):
@@ -10551,6 +10764,17 @@ def generation_node(state: AssistantState, config: dict[str, Any] | None = None)
         if offered is not None:
             content, reply_actions = offered
         language = _tool_reply_language(state)
+        latest_query = _get_message_text(list(state.get("messages", []))[-1]) if state.get("messages") else ""
+        guarded_food = _guard_unverified_food_claims(
+            content,
+            latest_query,
+            _latest_assistant_text(list(state.get("messages", []))),
+            turn_messages,
+            language,
+        )
+        if guarded_food != content:
+            content = guarded_food
+            reply_actions = []
         if web_context.results:
             # #976, #1011: cite returned sources, keep only prices shown in the
             # cited snippets, fix Arabic web wording, or replace with the fixed line.
@@ -10565,7 +10789,6 @@ def generation_node(state: AssistantState, config: dict[str, Any] | None = None)
                 reply_actions = []
         else:
             content = web_search_service.normalize_web_reply_wording(content, language)
-        latest_query = _get_message_text(list(state.get("messages", []))[-1]) if state.get("messages") else ""
         doctor_chunk = _pain_doctor_line_chunk(
             state.get("intent") or "coaching_qa", latest_query, content
         )
@@ -11223,6 +11446,18 @@ def stream_assistant_turn(
             visible[:] = [content]
     if result is None:
         language = _tool_reply_language(state)
+        if routed_context is not None:
+            guarded_food = _guard_unverified_food_claims(
+                content,
+                query,
+                _latest_assistant_text(original_messages),
+                model_messages,
+                language,
+            )
+            if guarded_food != content:
+                content = guarded_food
+                visible[:] = [content]
+                reply_actions = []
         if web_context is not None and web_context.results:
             # #976, #1011: a reply that used web results either cites a returned
             # source with snippet-backed prices (and normalized Arabic wording)
