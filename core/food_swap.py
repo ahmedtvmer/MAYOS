@@ -208,7 +208,9 @@ def _build_swap_base(meal: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _resolve_reference(meal: Mapping[str, Any]) -> tuple[dict[str, float], dict[str, Any] | None, list[float | None]]:
+def _resolve_reference(
+    meal: Mapping[str, Any], *, replay: bool = False,
+) -> tuple[dict[str, float], dict[str, Any] | None, list[float | None]]:
     """Return ``(reference_totals, swap_base_to_store, base_grams_per_food)``."""
     foods = meal.get("foods") or ()
     existing_base = meal.get("swap_base")
@@ -228,7 +230,7 @@ def _resolve_reference(meal: Mapping[str, Any]) -> tuple[dict[str, float], dict[
         return ref_totals, dict(existing_base), base_grams
 
     has_swapped = any(food.get("swapped") for food in foods)
-    if has_swapped:
+    if has_swapped and not replay:
         # Legacy swapped meal with no swap_base: anchor to meal targets (fallback current totals).
         current_totals = meal_totals(foods)
         targets = meal.get("targets") or {}
@@ -239,7 +241,7 @@ def _resolve_reference(meal: Mapping[str, Any]) -> tuple[dict[str, float], dict[
         base_grams = [float(f["grams"]) for f in foods]
         return ref_totals, None, base_grams
 
-    # First swap on an unswapped meal: record swap_base.
+    # First swap on an unswapped meal (or replay on a fresh meal without swap_base): record swap_base.
     swap_base = _build_swap_base(meal)
     ref_totals = {key: float(swap_base["totals"][key]) for key in TARGET_KEYS}
     base_grams = [float(f["grams"]) for f in foods]
@@ -303,14 +305,17 @@ class MealSwapBalancer:
         meal: Mapping[str, Any],
         role: str,
         food_details: Mapping[str, Any] | Iterable[Mapping[str, Any]] | None = None,
+        *,
+        replay: bool = False,
     ) -> None:
         self.meal = meal
         self.role = role
+        self.replay = bool(replay)
         self.foods = list(meal.get("foods") or ())
         self.swap_indices = [i for i, f in enumerate(self.foods) if f.get("role") == role]
         self.details_map = _food_details_map(food_details)
 
-        ref_totals, swap_base, base_grams = _resolve_reference(meal)
+        ref_totals, swap_base, base_grams = _resolve_reference(meal, replay=self.replay)
         self.ref_totals = ref_totals
         self.swap_base = swap_base
         self.ref_vec = np.array([ref_totals[key] for key in TARGET_KEYS], dtype=np.float64)
@@ -432,16 +437,18 @@ class MealSwapBalancer:
             result["swap_base"] = self.swap_base
         return result
 
-    def _restore_swap_base(self, tagged_replacement: dict[str, Any]) -> dict[str, Any]:
+    def _restore_swap_base(self, tagged_replacement: dict[str, Any], *, keep_swapped: bool = False) -> dict[str, Any]:
         assert self.swap_base is not None
         base_foods = self.swap_base["foods"]
         restored_foods = []
         for food, base in zip(self.foods, base_foods):
             if food.get("role") == self.role:
-                restored_foods.append(_meal_food({**tagged_replacement, "swapped": False}, base["grams"]))
+                restored_foods.append(
+                    _meal_food({**tagged_replacement, "swapped": bool(keep_swapped)}, base["grams"])
+                )
             else:
                 restored = {**food, "grams": base["grams"]}
-                if "swapped" in restored:
+                if not keep_swapped and "swapped" in restored:
                     restored["swapped"] = False
                 restored_foods.append(restored)
         totals = meal_totals(restored_foods)
@@ -569,7 +576,26 @@ class MealSwapBalancer:
             }
 
         if _matches_swap_base(self.foods, self.role, replacement, self.swap_base):
-            return self._restore_swap_base(tagged)
+            return self._restore_swap_base(tagged, keep_swapped=self.replay)
+
+        if (
+            self.swap_base is None
+            and all(str(self.foods[i]["id"]) == str(replacement["id"]) for i in self.swap_indices)
+        ):
+            # Legacy meal without swap_base swapped to the food already in that role: keep amounts unchanged.
+            same_foods = [
+                _meal_food({**tagged, "swapped": bool(self.replay or food.get("swapped"))}, food["grams"])
+                if food.get("role") == self.role
+                else food
+                for food in self.foods
+            ]
+            totals = meal_totals(same_foods)
+            return {
+                **self.meal,
+                "foods": same_foods,
+                "totals": totals,
+                "target_deviation": meal_target_deviation(totals, self.meal.get("targets", {})),
+            }
 
         rep_arr = np.array(rep_amounts, dtype=np.float64)
         rep_norm = np.array([float(portion_normality(tagged, g)) for g in rep_amounts], dtype=np.float64)
@@ -680,9 +706,11 @@ def prepare_meal_balancer(
     meal: Mapping[str, Any],
     role: str,
     food_details: Mapping[str, Any] | Iterable[Mapping[str, Any]] | None = None,
+    *,
+    replay: bool = False,
 ) -> MealSwapBalancer:
     """Precompute meal balancing structures for reuse across many candidates."""
-    return MealSwapBalancer(meal, role, food_details)
+    return MealSwapBalancer(meal, role, food_details, replay=replay)
 
 
 def swap_meal(
@@ -693,6 +721,7 @@ def swap_meal(
     food_details=None,
     balanced: bool | None = None,
     balancer: MealSwapBalancer | None = None,
+    replay: bool = False,
 ):
     if role not in _SWAPPABLE_ROLES:
         raise ValueError("This food cannot be swapped.")
@@ -703,11 +732,22 @@ def swap_meal(
         totals = meal_totals(foods)
         return {**meal, "foods": foods, "totals": totals,
                 "target_deviation": meal_target_deviation(totals, meal.get("targets", {}))}
-    active_balancer = balancer if balancer is not None else MealSwapBalancer(meal, role, food_details)
+    active_balancer = (
+        balancer
+        if balancer is not None
+        else MealSwapBalancer(meal, role, food_details, replay=replay)
+    )
     return active_balancer.balance(replacement)
 
 
-def swap_day(variant, replacements, *, food_details=None, balanced: bool | None = None):
+def swap_day(
+    variant,
+    replacements,
+    *,
+    food_details=None,
+    balanced: bool | None = None,
+    replay: bool = False,
+):
     """Replay swaps in order, balancing meals when enabled and refreshing the day's gap."""
     if variant["status"] != "ready" or not replacements:
         return variant
@@ -721,6 +761,7 @@ def swap_day(variant, replacements, *, food_details=None, balanced: bool | None 
                 replacement["food"],
                 food_details=details_map,
                 balanced=balanced,
+                replay=replay,
             )
             if meal["slot"] == replacement["slot"]
             else meal

@@ -379,7 +379,7 @@ def _try_apply_meal_swaps(base_meal, role_swaps, *, food_details=None):
     current = base_meal
     for role, food in role_swaps:
         try:
-            current = swap_meal(current, role, food, food_details=food_details)
+            current = swap_meal(current, role, food, food_details=food_details, replay=True)
         except ValueError:
             return None
     return current
@@ -578,7 +578,9 @@ def _variant_follows_day_rules(
 
 def _generate_normal(ledger, entry_date, day_type, request, replacements):
     key = _variant_generation_key(ledger, entry_date, day_type, _variant_fingerprint(request, replacements))
-    return swap_day(generate_meals_bounded(request, key), replacements, food_details=request.staples)
+    return swap_day(
+        generate_meals_bounded(request, key), replacements, food_details=request.staples, replay=True,
+    )
 
 
 def _generate_and_apply_swaps(

@@ -32,10 +32,12 @@ from core.meal_generator import (
 )
 from core.meal_limits import weekly_allowances
 from core.meal_portions import portion_amounts
+from database.food_library.builder import build_food_prices
+from database.ledger.nutrition_meals import _swaps, reviewed_staples
 from service import food_budget, food_swaps, meals as meals_service
 from service.food_swaps import SwapCommand, SwapTarget, TodaySwapCommand
 from tests.test_808_routing_swaps import program_store  # noqa: F401
-from tests.test_1159_meal_rules import _load_curated_staples
+from tests.test_1159_meal_rules import DATA_DIR, _load_curated_staples
 from tests.test_1159_swap_rules import (
     BEEF,
     BOILED_EGGS,
@@ -321,6 +323,83 @@ def test_second_swap_never_raises_previously_swapped_down_only_food_and_restores
     assert restored["totals"] == pytest.approx(base["totals"])
 
 
+def test_same_food_swap_without_swap_base_leaves_amounts_and_creates_no_swap_base():
+    _staples, by_id = _curated_by_id()
+    meal = _build_meal(
+        by_id,
+        [
+            (CHICKEN, "protein", 150, False),
+            (RICE, "carb", 200, False),
+            (CUCUMBER, "vegetable_fat", 150, False),
+        ],
+    )
+    res = swap_meal(meal, "protein", by_id[CHICKEN], food_details=by_id)
+    assert "swap_base" not in res
+    assert [(f["id"], f["grams"], f.get("swapped")) for f in res["foods"]] == [
+        (CHICKEN, 150, False),
+        (RICE, 200, False),
+        (CUCUMBER, 150, False),
+    ]
+
+
+def test_replayed_swaps_keep_swapped_marks_and_survive_second_rebuild():
+    _staples, by_id = _curated_by_id()
+    fresh = _build_meal(
+        by_id,
+        [
+            (CHICKEN, "protein", 150, False),
+            (RICE, "carb", 200, False),
+            (CUCUMBER, "vegetable_fat", 150, False),
+        ],
+    )
+
+    # 1) One replayed swap equal to the fresh food: exact base amounts, swapped=True, no leftover swap_base.
+    one_eq = swap_meal(fresh, "protein", by_id[CHICKEN], food_details=by_id, replay=True)
+    assert "swap_base" not in one_eq
+    assert [(f["id"], f["grams"], f["swapped"]) for f in one_eq["foods"]] == [
+        (CHICKEN, 150, True),
+        (RICE, 200, False),
+        (CUCUMBER, 150, False),
+    ]
+
+    # 2) Two replayed swaps both equal to the fresh meal: exact base amounts, both swapped=True, no leftover swap_base.
+    two_eq = swap_meal(one_eq, "carb", by_id[RICE], food_details=by_id, replay=True)
+    assert "swap_base" not in two_eq
+    assert [(f["id"], f["grams"], f["swapped"]) for f in two_eq["foods"]] == [
+        (CHICKEN, 150, True),
+        (RICE, 200, True),
+        (CUCUMBER, 150, False),
+    ]
+
+    # 3) One equal and one different (both orders): both replayed parts keep swapped=True.
+    eq_then_diff = swap_meal(one_eq, "carb", by_id[POTATO], food_details=by_id, replay=True)
+    assert eq_then_diff["foods"][0]["id"] == CHICKEN and eq_then_diff["foods"][0]["swapped"] is True
+    assert eq_then_diff["foods"][1]["id"] == POTATO and eq_then_diff["foods"][1]["swapped"] is True
+
+    diff_first = swap_meal(fresh, "carb", by_id[POTATO], food_details=by_id, replay=True)
+    diff_then_eq = swap_meal(diff_first, "protein", by_id[CHICKEN], food_details=by_id, replay=True)
+    assert diff_then_eq["foods"][0]["id"] == CHICKEN and diff_then_eq["foods"][0]["swapped"] is True
+    assert diff_then_eq["foods"][1]["id"] == POTATO and diff_then_eq["foods"][1]["swapped"] is True
+
+    # 4) Second rebuild after that still records and replays both Player choices.
+    saved = _swaps({"meals": [two_eq]})
+    assert saved == {"lunch": {"protein": CHICKEN, "carb": RICE}}
+    rebuilt = _build_meal(
+        by_id,
+        [
+            (BEEF, "protein", 150, False),
+            (PASTA, "carb", 200, False),
+            (CUCUMBER, "vegetable_fat", 150, False),
+        ],
+    )
+    replayed = rebuilt
+    for role, fid in saved["lunch"].items():
+        replayed = swap_meal(replayed, role, by_id[fid], food_details=by_id, replay=True)
+    assert _swaps({"meals": [replayed]}) == {"lunch": {"protein": CHICKEN, "carb": RICE}}
+    assert replayed["foods"][0]["id"] == CHICKEN and replayed["foods"][0]["swapped"] is True
+    assert replayed["foods"][1]["id"] == RICE and replayed["foods"][1]["swapped"] is True
+
+
 # --- 5. Old saved meal with a swap and no swap_base ---------------------------
 
 
@@ -408,7 +487,7 @@ def _beans_chicken_store(
     store = _seed_combo_store(program_store, tmp_path, sources=sources, prices_by_id=prices)
     ledger = store.ledger
 
-    def _custom_meal(slot, items):
+    def _custom_meal(slot, items, *, target_overrides=None):
         by_id = {r["id"]: r for r in sources}
         foods = []
         for fid, role, grams in items:
@@ -430,24 +509,30 @@ def _beans_chicken_store(
                 },
             })
         totals = meal_totals(foods)
+        meal_targets = {**totals, **(target_overrides or {})}
         return {
             "slot": slot,
-            "targets": dict(totals),
+            "targets": meal_targets,
             "foods": foods,
             "totals": totals,
-            "target_deviation": {k: 0.0 for k in totals},
+            "target_deviation": meal_target_deviation(totals, meal_targets),
         }
 
     lunch_train = _custom_meal(
         "lunch",
         [(WHITE_BEANS, "protein", 225), (RICE, "carb", 100), (ARUGULA, "vegetable_fat", 100), (OLIVE_OIL, "", 15)],
+        target_overrides={"protein_g": 36.3},
     )
     lunch_rest = _custom_meal(
         "lunch",
         [(WHITE_BEANS, "protein", 200), (RICE, "carb", 100), (ARUGULA, "vegetable_fat", 100), (OLIVE_OIL, "", 10)],
+        target_overrides={"protein_g": 34.0},
     )
-    bf = _custom_meal("breakfast", [(BOILED_EGGS, "protein", 150), (BREAD, "carb", 90), (TOMATO, "vegetable_fat", 150)])
-    dinner = _custom_meal("dinner", [(CHICKEN, "protein", 150), (RICE, "carb", 150), (CUCUMBER, "vegetable_fat", 150)])
+    bf = _custom_meal("breakfast", [(BOILED_EGGS, "protein", 150), (BREAD, "carb", 100), (TOMATO, "vegetable_fat", 150)])
+    dinner = _custom_meal(
+        "dinner",
+        [(CHICKEN, "protein", 150), (RICE, "carb", 200), (CUCUMBER, "vegetable_fat", 150), (OLIVE_OIL, "", 15)],
+    )
 
     def _var(ms):
         tots = {k: sum(m["totals"][k] for m in ms) for k in ("calories", "protein_g", "carbs_g", "fat_g")}
@@ -537,7 +622,7 @@ def test_preview_equals_saved_for_always_swap_and_swap_base_never_in_api(meals_a
 
 
 def test_doctor_protein_limit_refuses_balanced_swap_and_weekly_limits_stay_safe(program_store, tmp_path):
-    store = _beans_chicken_store(program_store, tmp_path, doctor_protein_g=110)
+    store = _beans_chicken_store(program_store, tmp_path, doctor_protein_g=112)
     ledger = store.ledger
     active = ledger.get_active_nutrition_plan()
 
@@ -568,6 +653,7 @@ def test_cheaper_plan_counts_all_foods_and_preview_equals_saved(program_store, t
     ledger = store.ledger
     preview = food_budget.budget_preview(ledger, store)
     assert preview["state"] == "ready"
+    assert any(n["slot"] == "lunch" and n["food_id"] == CHICKEN for n in preview["swaps"])
     assert preview["after"]["weekly"] < preview["before"]["weekly"]
     assert preview["saving"] == round(preview["before"]["weekly"] - preview["after"]["weekly"], 2)
 
@@ -579,12 +665,104 @@ def test_cheaper_plan_counts_all_foods_and_preview_equals_saved(program_store, t
 
 
 def test_cheaper_plan_skips_swap_when_adjusted_other_food_has_no_price(program_store, tmp_path):
-    store = _beans_chicken_store(program_store, tmp_path, include_rice_price=False)
-    preview_unpriced = food_budget.budget_preview(store.ledger, store)
-    if preview_unpriced["state"] == "ready":
-        for note in preview_unpriced["swaps"]:
-            # White beans -> chicken adjusts rice, so it must not be chosen when rice has no price.
-            assert not (note["slot"] == "lunch" and note["food_id"] == CHICKEN)
+    # With rice priced, the same store chooses the lunch beans -> chicken swap (which adjusts rice).
+    priced_dir = tmp_path / "with_rice"
+    priced_dir.mkdir()
+    store_priced = _beans_chicken_store(program_store, priced_dir, include_rice_price=True)
+    preview_priced = food_budget.budget_preview(store_priced.ledger, store_priced)
+    assert preview_priced["state"] == "ready"
+    assert any(n["slot"] == "lunch" and n["food_id"] == CHICKEN for n in preview_priced["swaps"])
+
+    # Without rice's price, the lunch beans -> chicken swap must NOT be chosen.
+    unpriced_dir = tmp_path / "without_rice"
+    unpriced_dir.mkdir()
+    store_unpriced = _beans_chicken_store(program_store, unpriced_dir, include_rice_price=False)
+    preview_unpriced = food_budget.budget_preview(store_unpriced.ledger, store_unpriced)
+    chosen_swaps = preview_unpriced.get("swaps") or []
+    assert not any(n["slot"] == "lunch" and n["food_id"] == CHICKEN for n in chosen_swaps)
+
+
+def test_curated_cheaper_plan_saving_reaches_at_least_80_percent_of_old_method(
+    program_store, tmp_path, monkeypatch,
+):
+    curated = _load_curated_staples()
+    shipped_prices = build_food_prices(DATA_DIR / "food_prices.csv")
+    today_str = date.today().isoformat()
+
+    sources = [
+        {
+            "id": str(food["id"]),
+            "name": food["name"],
+            "arabic_name": food.get("arabic_name") or "",
+            "category": food.get("category") or "Food",
+            "role": "|".join(food.get("staple_roles") or ()),
+            "portion_label": food.get("portion_label"),
+            "portion_grams": food.get("portion_grams"),
+            "allergens": food.get("allergens") or (),
+            **{k: float(v) for k, v in (food.get("nutrients") or {}).items()},
+        }
+        for food in curated
+    ]
+    store = _seed_combo_store(program_store, tmp_path, sources=sources, prices_by_id={})
+    with store._catalog_lock:
+        for food in curated:
+            if food.get("min_grams") is not None or food.get("max_grams") is not None:
+                store.catalog_conn.execute(
+                    "UPDATE foods SET min_grams=?, max_grams=? WHERE id=?",
+                    (food.get("min_grams"), food.get("max_grams"), str(food["id"])),
+                )
+        store.catalog_conn.executemany(
+            "INSERT OR REPLACE INTO food_prices (food_id, price_egp, unit, checked_on, source)"
+            " VALUES (?, ?, ?, ?, ?)",
+            [
+                (item["food_id"], item["price_egp"], item["unit"], today_str, item["source"])
+                for item in shipped_prices
+            ],
+        )
+        store._commit_catalog()
+
+    ledger = store.ledger
+    db_staples = reviewed_staples(ledger)
+    rules = load_meal_combinations()
+    allowances = weekly_allowances(3, "male", ())
+
+    total_off = 0.0
+    total_on = 0.0
+    for kcal in (2200, 2700):
+        targets = _targets_for_kcal(kcal)
+        variants = {}
+        for day_type in ("training_day", "rest_day"):
+            variant = generate_meals(
+                MealGenerationInput(
+                    targets=targets,
+                    setup=_setup(3),
+                    training_day=(day_type == "training_day"),
+                    staples=db_staples,
+                    rules=rules,
+                    limits=allowances[day_type],
+                    before_training_rules=True,
+                    animal_protein_rule=True,
+                )
+            )
+            assert variant["status"] == "ready"
+            variants[day_type] = variant
+        _set_plan_variants(ledger, variants)
+
+        monkeypatch.setenv("BALANCED_SWAPS_ENABLED", "0")
+        off_preview = food_budget.budget_preview(ledger, store)
+        off_saving = float(off_preview.get("saving") or 0.0) if off_preview["state"] == "ready" else 0.0
+
+        monkeypatch.setenv("BALANCED_SWAPS_ENABLED", "1")
+        on_preview = food_budget.budget_preview(ledger, store)
+        on_saving = float(on_preview.get("saving") or 0.0) if on_preview["state"] == "ready" else 0.0
+
+        total_off += off_saving
+        total_on += on_saving
+
+    assert total_off > 0.0, "Expected old method to find weekly savings on curated 2200/2700 kcal plans"
+    assert total_on >= 0.8 * total_off, (
+        f"Balanced cheaper plan saved {total_on:.2f} EGP vs {total_off:.2f} EGP with switch off"
+    )
 
 
 # --- 11. Off switch -----------------------------------------------------------
