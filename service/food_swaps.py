@@ -26,7 +26,7 @@ from database.ledger.nutrition_meals import (
 from database.ledger.nutrition_swap_foods import library_food, swap_allowed
 from service import nutrition as nutrition_service
 from service.meals import _save_player_meals
-from service.today_swaps import apply_today_swaps
+from service.today_swaps import apply_today_swaps, today_swaps_exceed_doctor_protein
 from service.weight_history import player_local_date
 
 
@@ -35,6 +35,9 @@ SWAP_PART_MESSAGES = {
     "carb": "Swap a carb for another carb.",
     "vegetable_fat": "Swap a vegetable or fat for another vegetable or fat.",
 }
+DOCTOR_PROTEIN_LIMIT_MESSAGE = (
+    "This food would take the day over your doctor's protein limit. Choose a different food."
+)
 
 
 @dataclass(frozen=True)
@@ -243,9 +246,7 @@ def make_swap(ledger, command):
             raise ValueError("Choose a different food for the Food swap.")
         _replace_variants(payload, command, replacement)
         if _variants_exceed_doctor_protein(ledger, payload["variants"]):
-            raise ValueError(
-                "This food would take the day over your doctor's protein limit. Choose a different food."
-            )
+            raise ValueError(DOCTOR_PROTEIN_LIMIT_MESSAGE)
         version_id = _save_player_meals(ledger, active, payload)
         today = player_local_date(ledger, str(ledger.ledger_id))
         ledger.delete_nutrition_today_swap_for_date(
@@ -256,7 +257,7 @@ def make_swap(ledger, command):
 
 def make_today_swap(ledger, command, today):
     with ledger.ledger_transaction(immediate=True):
-        active, _payload, meal = _context(ledger, command.target)
+        active, payload, meal = _context(ledger, command.target)
         if command.entry_date != today:
             raise ValueError("Today's swap can only be made for today.")
         if command.target.day_type != nutrition_service.day_type_for_day(ledger, today):
@@ -270,6 +271,26 @@ def make_today_swap(ledger, command, today):
         if str(current["id"]) == str(command.food_id):
             raise ValueError("Choose a different food for the Food swap.")
         swap_meal(meal, command.target.role, replacement)
+        variant = payload["variants"][command.target.day_type]
+        part = (command.target.slot, command.target.role)
+        if today_swaps_exceed_doctor_protein(
+            ledger,
+            variant,
+            command.entry_date,
+            command.target.day_type,
+            check_restrictions=True,
+            exclude_part=part,
+        ):
+            for row in ledger.list_nutrition_today_swaps(
+                command.entry_date, command.target.day_type
+            ):
+                if (row["slot"], row["role"]) != part:
+                    ledger.delete_nutrition_today_swap(
+                        command.entry_date,
+                        command.target.day_type,
+                        row["slot"],
+                        row["role"],
+                    )
         ledger.save_nutrition_today_swap(
             command.entry_date,
             command.target.day_type,
@@ -278,6 +299,14 @@ def make_today_swap(ledger, command, today):
             str(current["id"]),
             replacement,
         )
+        if today_swaps_exceed_doctor_protein(
+            ledger,
+            variant,
+            command.entry_date,
+            command.target.day_type,
+            check_restrictions=True,
+        ):
+            raise ValueError(DOCTOR_PROTEIN_LIMIT_MESSAGE)
     return {"plan_version_id": active["id"]}
 
 

@@ -13,7 +13,7 @@ from core.food_swap import swap_day
 from database.ledger.nutrition_swap_foods import library_food, swap_allowed
 
 
-def apply_today_swaps(
+def _overlay_today_swaps(
     ledger: Any,
     variant: dict[str, Any] | None,
     entry_date: date | str,
@@ -21,12 +21,13 @@ def apply_today_swaps(
     *,
     check_restrictions: bool,
     exclude_part: tuple[str, str] | None = None,
-) -> dict[str, Any] | None:
+) -> tuple[dict[str, Any] | None, bool]:
+    """Build the overlaid variant without checking the doctor's protein limit."""
     if not variant or variant.get("status") != "ready":
-        return variant
+        return variant, False
     rows = ledger.list_nutrition_today_swaps(entry_date, day_type)
     if not rows:
-        return variant
+        return variant, False
 
     original_foods: dict[tuple[str, str], dict[str, Any]] = {
         (meal["slot"], food["role"]): food
@@ -63,7 +64,7 @@ def apply_today_swaps(
         }
 
     if not applied_originals:
-        return variant
+        return variant, False
 
     meals = [
         {
@@ -77,4 +78,55 @@ def apply_today_swaps(
         }
         for meal in current["meals"]
     ]
-    return {**current, "meals": meals}
+    return {**current, "meals": meals}, True
+
+
+def apply_today_swaps(
+    ledger: Any,
+    variant: dict[str, Any] | None,
+    entry_date: date | str,
+    day_type: str,
+    *,
+    check_restrictions: bool,
+    exclude_part: tuple[str, str] | None = None,
+) -> dict[str, Any] | None:
+    """Apply dated one-day swaps, falling back to ``variant`` if today exceeds doctor protein."""
+    overlaid, applied = _overlay_today_swaps(
+        ledger,
+        variant,
+        entry_date,
+        day_type,
+        check_restrictions=check_restrictions,
+        exclude_part=exclude_part,
+    )
+    if check_restrictions and applied:
+        from service import nutrition as nutrition_service
+
+        if nutrition_service.meals_exceed_doctor_protein(ledger, overlaid):
+            return variant
+    return overlaid
+
+
+def today_swaps_exceed_doctor_protein(
+    ledger: Any,
+    variant: dict[str, Any] | None,
+    entry_date: date | str,
+    day_type: str,
+    *,
+    check_restrictions: bool = True,
+    exclude_part: tuple[str, str] | None = None,
+) -> bool:
+    """True when applied today swaps (optionally excluding a part) exceed the doctor's protein limit."""
+    overlaid, applied = _overlay_today_swaps(
+        ledger,
+        variant,
+        entry_date,
+        day_type,
+        check_restrictions=check_restrictions,
+        exclude_part=exclude_part,
+    )
+    if not applied:
+        return False
+    from service import nutrition as nutrition_service
+
+    return nutrition_service.meals_exceed_doctor_protein(ledger, overlaid)
