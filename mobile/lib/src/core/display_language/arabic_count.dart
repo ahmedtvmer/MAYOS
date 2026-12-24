@@ -135,6 +135,30 @@ enum ArabicCountNoun {
     dualOblique: 'دقيقتين',
     many: 'دقيقة',
     other: 'دقيقة',
+  ),
+  egg(
+    zeroAndFew: 'بيضات',
+    one: 'بيضة',
+    dualNominative: 'بيضتين',
+    dualOblique: 'بيضتين',
+    many: 'بيضة',
+    other: 'بيضة',
+  ),
+  loaf(
+    zeroAndFew: 'أرغفة',
+    one: 'رغيف',
+    dualNominative: 'رغيفين',
+    dualOblique: 'رغيفين',
+    many: 'رغيف',
+    other: 'رغيف',
+  ),
+  foodItem(
+    zeroAndFew: 'أكلات',
+    one: 'أكلة',
+    dualNominative: 'أكلتين',
+    dualOblique: 'أكلتين',
+    many: 'أكلة',
+    other: 'أكلة',
   );
 
   const ArabicCountNoun({

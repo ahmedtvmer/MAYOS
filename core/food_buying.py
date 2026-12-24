@@ -185,11 +185,13 @@ def needs_basis_check(
     unit: str,
     path: Path = FOOD_BUYING_PATH,
 ) -> bool:
-    """True only for a saved plan-basis price per kg whose factor is neither blank nor 1."""
+    """True only for a saved plan-basis price per kg on a non-egg food whose factor is neither blank nor 1."""
     if basis != "plan" or unit != "kg":
         return False
     entry = get_food_buying(food_id, path)
     if entry is None or entry.bought_per_plan_gram is None:
+        return False
+    if entry.buy_unit == "egg":
         return False
     return entry.bought_per_plan_gram != 1.0
 

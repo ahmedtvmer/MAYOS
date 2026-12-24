@@ -16,9 +16,9 @@ import '../../../core/theme/mayos_theme.dart';
 import '../../../core/ui/mayos_button.dart';
 import '../../../core/ui/mayos_scaffold.dart';
 import '../../../providers.dart';
+import 'food_price_sheet.dart';
 import 'food_swap_sheet.dart';
 import 'meal_part_tag.dart';
-import 'weekly_cost_card.dart';
 
 /// Opens the food profile; returns the saved swap scope when the Player
 /// swapped the food, or null otherwise.
@@ -105,12 +105,12 @@ class _FoodProfileScreenState extends ConsumerState<FoodProfileScreen> {
   }
 
   Future<void> _setPrice(String name) async {
-    final NutritionCopy copy = NutritionCopy(ref.read(displayLanguageProvider));
-    await showFoodPriceEditor(context, copy, name,
-        onSave: (double price, String unit) => ref
-            .read(apiClientProvider)
-            .setFoodPrice(widget.foodId, price, unit));
-    if (mounted) await _load();
+    final bool changed = await showFoodPriceSheet(
+      context,
+      foodId: widget.foodId,
+      fallbackName: name,
+    );
+    if (changed && mounted) await _load();
   }
 
   Future<void> _swap() async {

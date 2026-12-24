@@ -46,6 +46,8 @@ class _ItemBucket:
     has_mayos_price: bool = False
     needs_basis_check: bool = False
     food_ids: set[str] = field(default_factory=set)
+    needs_basis_check_food_ids: set[str] = field(default_factory=set)
+    unpriced_food_ids: set[str] = field(default_factory=set)
     all_factor_one: bool = True
     portions: set[tuple[str, float]] = field(default_factory=set)
     missing_portion: bool = False
@@ -281,6 +283,7 @@ def _build_shopping_list(
                 )
                 if occurrence_cost is None:
                     bucket.has_unpriced = True
+                    bucket.unpriced_food_ids.add(food_id)
                 else:
                     any_priced_food = True
                     day_cost += occurrence_cost
@@ -291,6 +294,7 @@ def _build_shopping_list(
                         bucket.has_mayos_price = True
                     if price.get("needs_basis_check"):
                         bucket.needs_basis_check = True
+                        bucket.needs_basis_check_food_ids.add(food_id)
         day_totals.append(round(day_cost, 2))
 
     priced_by_category: dict[str, list[dict[str, Any]]] = {
@@ -321,6 +325,14 @@ def _build_shopping_list(
             cost_egp = round(bucket.cost_egp, 2)
             price_label = "your price" if bucket.has_player_price else "MAYOS list"
 
+        sorted_food_ids = sorted(bucket.food_ids)
+        if bucket.needs_basis_check_food_ids:
+            price_food_id = sorted(bucket.needs_basis_check_food_ids)[0]
+        elif bucket.unpriced_food_ids:
+            price_food_id = sorted(bucket.unpriced_food_ids)[0]
+        else:
+            price_food_id = sorted_food_ids[0] if sorted_food_ids else None
+
         item: dict[str, Any] = {
             "key": bucket.key,
             "name_en": bucket.name_en,
@@ -333,7 +345,8 @@ def _build_shopping_list(
             "cost_egp": cost_egp,
             "price_label": price_label,
             "needs_basis_check": bucket.needs_basis_check,
-            "food_ids": sorted(bucket.food_ids),
+            "food_ids": sorted_food_ids,
+            "price_food_id": price_food_id,
             "ticked": ticked,
         }
         if portion_label is not None and portion_grams is not None:

@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'nutrition_shopping_list',
+    titleEn: 'Your shopping list for the week',
+    sentenceEn:
+        'Everything your meals need for 7 days, with amounts as you buy them and the cost; tick what you bought and share the rest.',
+    titleAr: 'قايمة مشتريات الأسبوع',
+    sentenceAr:
+        'كل اللي وجباتك محتاجاه لمدة 7 أيام، بالكميات اللي هتشتريها وتكلفتها؛ علّم على اللي اشتريته وشارك الباقي.',
+    target: 'nutrition_shopping_list',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'nutrition_today_swap',
     titleEn: 'Swap a food for today only',
     sentenceEn:

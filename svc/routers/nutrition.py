@@ -178,6 +178,21 @@ async def list_food_prices(ledger: Annotated[Any, Depends(get_ledger)]):
     return {"prices": await asyncio.to_thread(food_budget.list_player_food_prices, ledger)}
 
 
+@router.get("/food-prices/{food_id}")
+async def read_food_price(
+    food_id: str,
+    ledger: Annotated[Any, Depends(get_ledger)],
+    db: Annotated[Any, Depends(get_db)],
+):
+    """Price-sheet details for one food (#1157)."""
+    from service import food_budget
+
+    try:
+        return await asyncio.to_thread(food_budget.food_price_detail, ledger, db, food_id)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
 @router.put("/food-prices/{food_id}")
 async def set_food_price(body: FoodPriceIn,
                          food_id: str,

@@ -1187,3 +1187,132 @@ def test_v81_to_v82_migration_preserves_prices_and_matches_fresh_schema(meals_ap
             "SELECT food_id, price_egp, unit, basis FROM food_price_overrides WHERE food_id = '2705956'"
         ).fetchone()
         assert tuple(row) == ("2705956", 250.0, "kg", "plan")
+
+
+# ---------------------------------------------------------------------------
+# 7. GET /nutrition/food-prices/{food_id} (price sheet detail)
+# ---------------------------------------------------------------------------
+
+
+def test_food_price_detail_route_rice_eggs_blank_factor_no_price_and_404(meals_api):
+    client, db, headers, _today = meals_api
+    _seed_prices(
+        db,
+        [
+            ("169753", 12.50, "kg"),     # White rice, dry (factor 0.357094 -> 35.00 EGP/kg bought)
+            ("2707154", 4.25, "unit"),   # Hard-boiled egg (unit price stays 4.25)
+            ("172187", 93.41, "kg"),     # Scrambled egg (per-kg -> 93.41 / 0.021978 / 1000 = 4.25)
+            ("2705955", 250.0, "kg"),    # Roasted chicken breast with skin (blank factor)
+        ],
+    )
+
+    # Save an old plan-basis price on rice to verify your_price + needs_basis_check
+    client.put(
+        "/nutrition/food-prices/169753",
+        headers=headers,
+        json={"price_egp": 30.0, "unit": "kg"},
+    )
+
+    # Rice
+    rice = client.get("/nutrition/food-prices/169753", headers=headers)
+    assert rice.status_code == 200, rice.text
+    rice_body = rice.json()
+    assert rice_body["food_id"] == "169753"
+    assert rice_body["buy_name_en"] == "White rice, dry"
+    assert rice_body["buy_name_ar"] == "رز أبيض ناشف"
+    assert rice_body["category"] == "grains"
+    assert rice_body["buy_unit"] == "kg"
+    assert rice_body["bought_per_plan_gram"] == pytest.approx(0.357094)
+    assert rice_body["your_price"] == {
+        "price_egp": 30.0,
+        "unit": "kg",
+        "basis": "plan",
+        "needs_basis_check": True,
+    }
+    assert rice_body["mayos_price"]["plan_price_egp"] == 12.50
+    assert rice_body["mayos_price"]["unit"] == "kg"
+    assert rice_body["mayos_price"]["bought_price_egp"] == 35.0
+    assert rice_body["mayos_price"]["checked_on"] == TODAY_STR
+    assert rice_body["mayos_price"]["stale"] is False
+
+    # Eggs priced per unit (2707154)
+    egg_unit = client.get("/nutrition/food-prices/2707154", headers=headers).json()
+    assert egg_unit["category"] == "eggs"
+    assert egg_unit["buy_unit"] == "egg"
+    assert egg_unit["mayos_price"]["unit"] == "unit"
+    assert egg_unit["mayos_price"]["bought_price_egp"] == 4.25
+    assert egg_unit["your_price"] is None
+
+    # Eggs priced per kg (172187): saved plan per-kg price never triggers needs_basis_check
+    client.put(
+        "/nutrition/food-prices/172187",
+        headers=headers,
+        json={"price_egp": 100.0, "unit": "kg"},
+    )
+    egg_kg = client.get("/nutrition/food-prices/172187", headers=headers).json()
+    assert egg_kg["buy_unit"] == "egg"
+    assert egg_kg["mayos_price"]["unit"] == "kg"
+    assert egg_kg["mayos_price"]["bought_price_egp"] == 4.25
+    assert egg_kg["your_price"] == {
+        "price_egp": 100.0,
+        "unit": "kg",
+        "basis": "plan",
+        "needs_basis_check": False,
+    }
+
+    # Blank factor (2705955): bought_price_egp is None
+    blank = client.get("/nutrition/food-prices/2705955", headers=headers).json()
+    assert blank["category"] == "meat"
+    assert blank["bought_per_plan_gram"] is None
+    assert blank["mayos_price"]["plan_price_egp"] == 250.0
+    assert blank["mayos_price"]["bought_price_egp"] is None
+
+    # No price (169704 Brown rice, dry): mayos_price is None, your_price is None
+    unpriced = client.get("/nutrition/food-prices/169704", headers=headers).json()
+    assert unpriced["buy_name_en"] == "Brown rice, dry"
+    assert unpriced["mayos_price"] is None
+    assert unpriced["your_price"] is None
+
+    # Unknown food -> 404
+    missing = client.get("/nutrition/food-prices/does-not-exist", headers=headers)
+    assert missing.status_code == 404
+
+
+def test_price_food_id_prefers_needs_basis_check_then_unpriced_then_first(meals_api):
+    client, db, headers, _today = meals_api
+    ledger_id = _ledger_id(db)
+    _set_schedule(db, ledger_id, [1, 2, 3, 4, 5, 6, 7])
+    # 168930 and 169753 share "White rice, dry" (sorted: 168930 < 169753).
+    # 168930 is priced on MAYOS list; 169753 is unpriced -> price_food_id picks 169753.
+    _seed_prices(db, [("168930", 12.61, "kg")])
+    foods = [
+        {"id": "168930", "name": "White rice, short", "grams": 100.0},
+        {"id": "169753", "name": "White rice, long", "grams": 100.0},
+    ]
+    with db.open_ledger(ledger_id) as ledger:
+        ledger.set_nutrition_meal_preference(True)
+        _save_plan_with_variants(ledger, training_foods=foods)
+
+    unpriced_list = client.get("/nutrition/shopping-list", headers=headers).json()
+    assert unpriced_list["items"][0]["price_food_id"] == "169753"
+
+    # Now price both, and give 169753 (second alphabetically) a plan price needing basis check
+    _seed_prices(db, [("168930", 12.61, "kg"), ("169753", 12.50, "kg")])
+    client.put(
+        "/nutrition/food-prices/169753",
+        headers=headers,
+        json={"price_egp": 30.0, "unit": "kg"},
+    )
+    check_list = client.get("/nutrition/shopping-list", headers=headers).json()
+    assert check_list["items"][0]["needs_basis_check"] is True
+    assert check_list["items"][0]["price_food_id"] == "169753"
+
+    # Once saved as bought, needs_basis_check clears for all foods and price_food_id falls back to first
+    client.put(
+        "/nutrition/food-prices/169753",
+        headers=headers,
+        json={"price_egp": 30.0, "basis": "bought"},
+    )
+    clean_list = client.get("/nutrition/shopping-list", headers=headers).json()
+    assert clean_list["items"][0]["needs_basis_check"] is False
+    assert clean_list["items"][0]["price_food_id"] == "168930"

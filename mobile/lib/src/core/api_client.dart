@@ -20,6 +20,7 @@ import 'client_dimensions.dart';
 import 'connection_failures.dart';
 import 'display_language/message_resolution.dart';
 import 'models.dart';
+import 'shopping_list_models.dart';
 import 'coach_food_log_models.dart';
 import 'food_log_models.dart';
 import 'meal_setup_models.dart';
@@ -2932,6 +2933,54 @@ class ApiClient {
         'The service returned invalid Nutrition cost data.');
   }
 
+  Future<ShoppingListData> shoppingList({bool preview = false}) async {
+    final response = await _send(
+      () => _dio.get<dynamic>(
+        '/nutrition/shopping-list',
+        queryParameters: preview ? const <String, dynamic>{'preview': 'true'} : null,
+      ),
+    );
+    return _parseBody(
+      response.data,
+      ShoppingListData.fromJson,
+      'The service returned invalid Shopping list data.',
+    );
+  }
+
+  Future<ShoppingListData> setShoppingListItemTick(String key, bool ticked) async {
+    final response = await _send(
+      () => _dio.put<dynamic>(
+        '/nutrition/shopping-list/items',
+        data: <String, dynamic>{'key': key, 'ticked': ticked},
+      ),
+    );
+    return _parseBody(
+      response.data,
+      ShoppingListData.fromJson,
+      'The service returned invalid Shopping list data.',
+    );
+  }
+
+  Future<ShoppingListData> startNewShoppingList() async {
+    final response = await _send(() => _dio.post<dynamic>('/nutrition/shopping-list/start'));
+    return _parseBody(
+      response.data,
+      ShoppingListData.fromJson,
+      'The service returned invalid Shopping list data.',
+    );
+  }
+
+  Future<FoodPriceDetail> foodPriceDetail(String foodId) async {
+    final response = await _send(
+      () => _dio.get<dynamic>('/nutrition/food-prices/$foodId'),
+    );
+    return _parseBody(
+      response.data,
+      FoodPriceDetail.fromJson,
+      'The service returned invalid Food price data.',
+    );
+  }
+
   Future<List<FoodPriceOverride>> foodPrices() async {
     final response = await _send(() => _dio.get<dynamic>('/nutrition/food-prices'));
     return _parseBody(response.data, (Map<String, dynamic> data) =>
@@ -2941,11 +2990,19 @@ class ApiClient {
       'The service returned invalid Food price data.');
   }
 
-  Future<FoodPriceOverride> setFoodPrice(String foodId, double priceEgp, String unit) async {
+  Future<FoodPriceOverride> setFoodPrice(
+    String foodId,
+    double priceEgp,
+    String unit, {
+    String? basis,
+  }) async {
+    final Map<String, dynamic> body = <String, dynamic>{
+      'price_egp': priceEgp,
+      'unit': unit,
+      if (basis != null && basis != 'plan') 'basis': basis,
+    };
     final response = await _send(() => _dio.put<dynamic>(
-      '/nutrition/food-prices/$foodId', data: <String, dynamic>{
-        'price_egp': priceEgp, 'unit': unit,
-      }));
+      '/nutrition/food-prices/$foodId', data: body));
     return _parseBody(response.data, FoodPriceOverride.fromJson,
       'The service returned invalid Food price data.');
   }

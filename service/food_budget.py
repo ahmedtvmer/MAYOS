@@ -152,6 +152,82 @@ def list_player_food_prices(ledger: Any) -> list[dict[str, Any]]:
     return enriched
 
 
+def food_price_detail(ledger: Any, store: Any, food_id: str) -> dict[str, Any]:
+    """Price-sheet detail for one food: buying metadata, Player override, and MAYOS list (#1157)."""
+    cleaned_id = str(food_id).strip()
+    food = store.get_food_library_food(cleaned_id) if store is not None else None
+    if food is None and ledger is not None:
+        food = ledger.get_personal_food(cleaned_id)
+    buying_entry = get_food_buying(cleaned_id)
+    if food is None and buying_entry is None:
+        raise LookupError("Food not found.")
+
+    if buying_entry is not None:
+        buy_name_en = buying_entry.buy_name_en
+        buy_name_ar = buying_entry.buy_name_ar
+        category: str | None = buying_entry.category
+        buy_unit: str | None = buying_entry.buy_unit
+        factor: float | None = buying_entry.bought_per_plan_gram
+    else:
+        buy_name_en = str(food["name"])
+        buy_name_ar = str(food.get("arabic_name") or buy_name_en)
+        category = None
+        buy_unit = None
+        factor = None
+
+    override = ledger.get_food_price_override(cleaned_id) if ledger is not None else None
+    your_price: dict[str, Any] | None = None
+    if override is not None:
+        basis = str(override.get("basis") or "plan")
+        unit = str(override["unit"])
+        your_price = {
+            "price_egp": float(override["price_egp"]),
+            "unit": unit,
+            "basis": basis,
+            "needs_basis_check": needs_basis_check(cleaned_id, basis, unit),
+        }
+
+    listed = None
+    if store is not None:
+        try:
+            listed = store.mayos_food_prices([cleaned_id]).get(cleaned_id)
+        except Exception:
+            listed = None
+    mayos_price: dict[str, Any] | None = None
+    if listed is not None:
+        plan_price_egp = float(listed["price_egp"])
+        listed_unit = str(listed["unit"])
+        bought_price_egp: float | None
+        if factor is None:
+            bought_price_egp = None
+        elif buy_unit == "egg":
+            bought_price_egp = (
+                round(plan_price_egp, 2)
+                if listed_unit == "unit"
+                else round(plan_price_egp / factor / 1000.0, 2)
+            )
+        else:
+            bought_price_egp = round(plan_price_egp / factor, 2)
+        mayos_price = {
+            "plan_price_egp": plan_price_egp,
+            "unit": listed_unit,
+            "bought_price_egp": bought_price_egp,
+            "checked_on": listed.get("checked_on"),
+            "stale": bool(listed.get("stale")),
+        }
+
+    return {
+        "food_id": cleaned_id,
+        "buy_name_en": buy_name_en,
+        "buy_name_ar": buy_name_ar,
+        "category": category,
+        "buy_unit": buy_unit,
+        "bought_per_plan_gram": factor,
+        "your_price": your_price,
+        "mayos_price": mayos_price,
+    }
+
+
 #: Filler words stripped on a fallback lookup when a caller passes a full
 #: phrase like "سعر القوانص كيلو مصر" or "price of chicken gizzards per kg" (#1011).
 _PRICE_QUERY_FILLER_RE = re.compile(
