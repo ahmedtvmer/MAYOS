@@ -766,8 +766,7 @@ def test_meals_refresh_rejects_generated_meals_that_still_break_rules(
 
 def test_player_prompt_states_food_plan_rebuilds_happen_in_chat():
     assert (
-        "Food plan rebuilds are handled by MAYOS in this chat outside the model: "
-        "you cannot rebuild it yourself, so never say you did or that it is impossible; "
+        "Food plan rebuilds: you can't do them; "
         'tell the Player to send "rebuild my nutrition plan" («اعمل خطة أكل جديدة») here, '
-        "and never send them to the Nutrition tab for it."
+        "never to use the Nutrition tab."
     ) in STATIC_SYSTEM_CORE
