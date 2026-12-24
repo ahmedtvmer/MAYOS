@@ -442,7 +442,8 @@ bool _isSpecificErrorCode(String code) =>
     code.startsWith('media.') ||
     code.startsWith('recovery.') ||
     code.startsWith('coach_invite.') ||
-    code.startsWith('food_swap.');
+    code.startsWith('food_swap.') ||
+    code.startsWith('nutrition_budget.');
 
 String? _specificError(
   String code,
