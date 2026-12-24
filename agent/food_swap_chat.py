@@ -1686,6 +1686,27 @@ def _organ_meat_warning_text(preview: dict[str, Any], language: str) -> str | No
     return None
 
 
+def _format_adjusted_sentence(adjusted_foods: list[dict[str, Any]], language: str) -> str:
+    """One short sentence naming other meal foods whose amounts changed (#1198)."""
+    if not adjusted_foods:
+        return ""
+    arabic = _lang(language) == "ar"
+    parts = []
+    for item in adjusted_foods:
+        name = (
+            item.get("arabic_name") or item.get("name") or item.get("food_id")
+            if arabic else item.get("name") or item.get("food_id")
+        )
+        before_g = _grams_label(item.get("grams_before"), language)
+        after_g = _grams_label(item.get("grams_after"), language)
+        if arabic:
+            parts.append(f"{name} هيتعدل من {before_g} لـ {after_g}")
+        else:
+            parts.append(f"{name} goes from {before_g} to {after_g}")
+    joined = "، ".join(parts) if arabic else ", ".join(parts)
+    return f"{joined}."
+
+
 def _format_offer_text(preview: dict[str, Any], language: str) -> str:
     arabic = _lang(language) == "ar"
     slots = _SLOT_LABELS["ar" if arabic else "en"]
@@ -1722,10 +1743,14 @@ def _format_offer_text(preview: dict[str, Any], language: str) -> str:
         )
         old_g = _grams_label(change["old_grams"], language)
         new_g = _grams_label(change["new_grams"], language)
+        adj_sentence = _format_adjusted_sentence(change.get("adjusted_foods") or [], language)
         if arabic:
-            meal_lines.append(f"• {day} — {slot}: {old_name} ({old_g}) → {new_name} ({new_g})")
+            line = f"• {day} — {slot}: {old_name} ({old_g}) → {new_name} ({new_g})"
         else:
-            meal_lines.append(f"- {day}, {slot}: {old_name} ({old_g}) → {new_name} ({new_g})")
+            line = f"- {day}, {slot}: {old_name} ({old_g}) → {new_name} ({new_g})"
+        if adj_sentence:
+            line = f"{line}. {adj_sentence}"
+        meal_lines.append(line)
 
     # Weekly cost line.
     if preview.get("cost_delta_available"):

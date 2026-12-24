@@ -23,9 +23,9 @@ from core.food_buying import (
     plan_price_from_bought,
 )
 from core.food_search import normalize_food_query
-from core.food_swap import replacement_portion, swap_day
+from core.food_swap import prepare_meal_balancer, swap_day, swap_meal
 from core.meal_combinations import meal_matches_combination, meal_satisfies_animal_mode
-from core.meal_generator import ROLES, TARGET_KEYS, meal_totals, role_matches
+from core.meal_generator import ROLES, TARGET_KEYS, role_matches
 from core.meal_limits import (
     MAX_ORGAN_MEAT_MEALS_PER_DAY,
     counted_organ_meat,
@@ -572,6 +572,40 @@ def _day_fit_gap(day: dict[str, Any], targets: dict[str, float]) -> float:
     )[0]
 
 
+def meal_swap_saving(
+    before_meal: dict[str, Any],
+    after_meal: dict[str, Any],
+    swapped_role: str,
+    prices: dict[str, dict[str, Any]],
+) -> float | None:
+    """Whole-meal EGP saving (before minus after) for all changed foods (#1198).
+
+    Returns ``None`` if any food whose amount changed (or the swapped food)
+    has no applicable price.
+    """
+    saving = 0.0
+    for before, after in zip(before_meal.get("foods") or (), after_meal.get("foods") or ()):
+        is_swapped = before.get("role") == swapped_role
+        g_before = float(before.get("grams") or 0.0)
+        g_after = float(after.get("grams") or 0.0)
+        if not is_swapped and abs(g_after - g_before) <= 1e-6:
+            continue
+        before_price = prices.get(str(before["id"]))
+        after_price = prices.get(str(after["id"]))
+        before_cost = (
+            food_cost(before.get("grams"), before_price, before.get("portion_grams"))
+            if before_price else None
+        )
+        after_cost = (
+            food_cost(after.get("grams"), after_price, after.get("portion_grams"))
+            if after_price else None
+        )
+        if before_cost is None or after_cost is None:
+            return None
+        saving += before_cost - after_cost
+    return round(saving, 2)
+
+
 def _cheaper_swaps_for_variant(
     ledger: Any, store: Any, variant: dict[str, Any], prices: dict[str, dict[str, Any]],
     staples: list[dict[str, Any]], restrictions: dict[str, Any], liver_ok: bool = True,
@@ -661,10 +695,11 @@ def _cheaper_swaps_for_variant(
             if counted_organ_meat([food])
         }
 
+    food_details = {str(s["id"]): s for s in staples}
     current_day = variant
     accepted_swaps: list[dict[str, Any]] = []
     swapped_parts: set[tuple[str, str]] = set()
-    # Per-call cache of (portion, cost, new_meal_totals) per slot, cleared whenever
+    # Per-call cache of (swapped_meal, saving, new_meal_totals) per slot, cleared whenever
     # a swap changes that slot's foods so portion work is not repeated needlessly.
     slot_cache: dict[str, dict[tuple[str, str], tuple[dict[str, Any], float, dict[str, float]] | None]] = {
         meal["slot"]: {} for meal in variant["meals"]
@@ -710,6 +745,7 @@ def _cheaper_swaps_for_variant(
                     if setup
                     else None
                 )
+                balancer = prepare_meal_balancer(meal, role, food_details)
                 for candidate in candidates_by_part[(slot, role)]:
                     if candidate["id"] == current["id"]:
                         continue
@@ -731,22 +767,21 @@ def _cheaper_swaps_for_variant(
                     cache_key = (role, candidate_id)
                     if cache_key not in cache:
                         try:
-                            portion = replacement_portion(meal, role, candidate)
+                            swapped_meal = swap_meal(
+                                meal, role, candidate, food_details=food_details, balancer=balancer,
+                            )
                         except ValueError:
                             cache[cache_key] = None
                         else:
-                            price = prices[candidate["id"]]
-                            cost = food_cost(portion.get("grams"), price, candidate.get("portion_grams"))
-                            if cost is None:
+                            saving_val = meal_swap_saving(meal, swapped_meal, role, prices)
+                            if saving_val is None:
                                 cache[cache_key] = None
                             else:
-                                foods = [portion if food["role"] == role else food for food in meal["foods"]]
-                                cache[cache_key] = (portion, cost, meal_totals(foods))
+                                cache[cache_key] = (swapped_meal, saving_val, swapped_meal["totals"])
                     cached = cache[cache_key]
                     if cached is None:
                         continue
-                    _portion, cost, new_meal_totals = cached
-                    saving = round(current_cost - cost, 2)
+                    _swapped_meal, saving, new_meal_totals = cached
                     if saving <= min_saving:
                         continue
                     ranked.append((
@@ -808,21 +843,17 @@ def _cheaper_swaps_for_variant(
                 if fit_error(trial_totals, target_values)[0] > baseline + 1e-9:
                     continue
 
+            before_meal = next(meal for meal in current_day["meals"] if meal["slot"] == slot)
             try:
-                updated = swap_day(current_day, [swap])
+                updated = swap_day(current_day, [swap], food_details=food_details)
             except ValueError:
                 continue
 
             updated_meal = next(meal for meal in updated["meals"] if meal["slot"] == slot)
             if rules is not None and not _cheaper_meal_valid(slot, updated_meal["foods"]):
                 continue
-            swapped_food = next(food for food in updated_meal["foods"] if food["role"] == role)
-            real_cost = food_cost(
-                swapped_food.get("grams"),
-                prices[candidate["id"]],
-                candidate.get("portion_grams"),
-            )
-            if real_cost is None or round(current_cost - real_cost, 2) <= min_saving:
+            real_saving = meal_swap_saving(before_meal, updated_meal, role, prices)
+            if real_saving is None or real_saving <= min_saving:
                 continue
             if _day_fit_gap(updated, targets) > baseline + 1e-9:
                 continue
@@ -883,6 +914,7 @@ def budget_preview(ledger: Any, store: Any, weekly_budget: float | None = None) 
         day_type: resolve_variant(ledger, active, payload, day_type)
         for day_type in cost["day_costs"]
     }
+    food_details = {str(s["id"]): s for s in staples}
     working_variants = copy.deepcopy(resolved_variants) if rules is not None else None
     swap_notes: list[dict[str, Any]] = []
     for day_type, variant in resolved_variants.items():
@@ -901,7 +933,7 @@ def budget_preview(ledger: Any, store: Any, weekly_budget: float | None = None) 
         )
         if not kept:
             continue
-        updated = swap_day(variant, kept)
+        updated = swap_day(variant, kept, food_details=food_details)
         from service import nutrition as nutrition_service
 
         if nutrition_service.meals_exceed_doctor_protein(ledger, updated):
@@ -911,7 +943,9 @@ def budget_preview(ledger: Any, store: Any, weekly_budget: float | None = None) 
         for replacement in kept:
             payload.setdefault("deferred_swaps", {}).setdefault(day_type, []).append(replacement)
             if day_type in payload.get("variants", {}):
-                payload["variants"][day_type] = swap_day(payload["variants"][day_type], [replacement])
+                payload["variants"][day_type] = swap_day(
+                    payload["variants"][day_type], [replacement], food_details=food_details,
+                )
                 payload.setdefault("swaps", {})[day_type] = _swaps(payload["variants"][day_type])
         day_cost, _lines, _names = _variant_cost(ledger, store, updated)
         for replacement in kept:

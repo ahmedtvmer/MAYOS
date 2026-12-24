@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from core.food_search import food_match_rank, normalize_food_query
-from core.food_swap import swap_day, swap_meal, swap_role_fits
+from core.food_swap import adjusted_foods, prepare_meal_balancer, swap_day, swap_meal, swap_role_fits
 from core.meal_generator import role_matches
 from core.meal_limits import (
     MAX_ORGAN_MEAT_DAYS_PER_WEEK,
@@ -130,7 +130,9 @@ def _variants_exceed_doctor_protein(ledger, variants):
     )
 
 
-def _candidate_exceeds_doctor_protein(ledger, variants, slot, role, food, preview, target_day_type):
+def _candidate_exceeds_doctor_protein(
+    ledger, variants, slot, role, food, preview, target_day_type, *, food_details=None,
+):
     from service import nutrition as nutrition_service
 
     for day_type, variant in variants.items():
@@ -143,7 +145,7 @@ def _candidate_exceeds_doctor_protein(ledger, variants, slot, role, food, previe
             swapped_meal = preview
         else:
             try:
-                swapped_meal = swap_meal(day_meal, role, food)
+                swapped_meal = swap_meal(day_meal, role, food, food_details=food_details)
             except ValueError:
                 return True
         day_protein = float((variant.get("totals") or {}).get("protein_g") or 0.0)
@@ -157,20 +159,21 @@ def _candidate_exceeds_doctor_protein(ledger, variants, slot, role, food, previe
 
 def _candidate(
     food, meal, role, restrictions, *, ledger=None, variants=None, target_day_type=None,
-    limit_warning=None,
+    limit_warning=None, food_details=None, balancer=None,
 ):
     reasons = restriction_reasons(food, restrictions)
     preview = None
     if swap_allowed(food, restrictions):
         try:
-            preview = swap_meal(meal, role, food)
+            preview = swap_meal(meal, role, food, food_details=food_details, balancer=balancer)
         except ValueError:
             # Incomplete catalog nutrients are visible in search but cannot
             # produce a safe, finite portion preview or a plan snapshot.
             pass
     if (preview is not None and variants
             and _candidate_exceeds_doctor_protein(
-                ledger, variants, meal["slot"], role, food, preview, target_day_type
+                ledger, variants, meal["slot"], role, food, preview, target_day_type,
+                food_details=food_details,
             )):
         preview = None
     portion = next((food for food in preview["foods"] if food["role"] == role), None) if preview else None
@@ -179,6 +182,7 @@ def _candidate(
         "allowed": preview is not None,
         "grams": portion["grams"] if portion else None,
         "totals": preview["totals"] if preview else None,
+        "adjusted_foods": adjusted_foods(meal, preview, role) if preview is not None else [],
         "limit_warning": limit_warning,
         "_preview": preview,
     }
@@ -278,11 +282,15 @@ def candidates(db, ledger, target, query, *, scope="always", today=None):
                 )
             ]
 
+        food_details = {str(food["id"]): food for food in all_staples}
+        balancer = prepare_meal_balancer(meal, target.role, food_details)
+
         staples = []
         for food in raw_staples:
             option = _candidate(
                 food, meal, target.role, restrictions,
                 ledger=ledger, variants=check_variants, target_day_type=target.day_type,
+                food_details=food_details, balancer=balancer,
             )
             preview = option.pop("_preview")
             if not option["allowed"]:
@@ -291,6 +299,7 @@ def candidates(db, ledger, target, query, *, scope="always", today=None):
                 after_variants = meal_rules.swapped_variants_for_check(
                     rule_variants, target.slot, target.role, food,
                     precomputed={target.day_type: preview} if preview is not None else None,
+                    food_details=food_details,
                 )
                 if after_variants is None:
                     continue
@@ -311,6 +320,7 @@ def candidates(db, ledger, target, query, *, scope="always", today=None):
             option = _candidate(
                 food, meal, target.role, restrictions,
                 ledger=ledger, variants=check_variants, target_day_type=target.day_type,
+                food_details=food_details, balancer=balancer,
             )
             preview = option.pop("_preview")
             if rules is not None and option["allowed"] and animal_mode not in ("off", "plant_fallback"):
@@ -326,12 +336,14 @@ def candidates(db, ledger, target, query, *, scope="always", today=None):
                         option["allowed"] = False
                         option["grams"] = None
                         option["totals"] = None
+                        option["adjusted_foods"] = []
                         preview = None
                         break
             if rules is not None and option["allowed"] and preview is not None:
                 after_variants = meal_rules.swapped_variants_for_check(
                     rule_variants, target.slot, target.role, food,
                     precomputed={target.day_type: preview},
+                    food_details=food_details,
                 )
                 if after_variants is not None:
                     warnings = meal_rules.limit_warnings_for_change(
@@ -350,7 +362,7 @@ def candidates(db, ledger, target, query, *, scope="always", today=None):
     return {"staples": staples, "search": search}
 
 
-def _replace_variants(payload, command, replacement):
+def _replace_variants(payload, command, replacement, *, food_details=None):
     for day_type in payload.get("generation_requests", {}):
         payload.setdefault("deferred_swaps", {}).setdefault(day_type, []).append(
             {"slot": command.target.slot, "role": command.target.role, "food": replacement})
@@ -360,7 +372,11 @@ def _replace_variants(payload, command, replacement):
         if variant["status"] != "ready":
             raise ValueError("Meals must be available for training and rest days before swapping.")
         _target_meal(variant, command.target)
-        updated = swap_day(variant, [{"slot": command.target.slot, "role": command.target.role, "food": replacement}])
+        updated = swap_day(
+            variant,
+            [{"slot": command.target.slot, "role": command.target.role, "food": replacement}],
+            food_details=food_details,
+        )
         payload["variants"][day_type] = updated
         payload.setdefault("swaps", {})[day_type] = _swaps(updated)
 
@@ -393,7 +409,7 @@ def make_swap(ledger, command):
                         allow_ungrouped=True,
                     ):
                         raise meal_rules.AnimalRuleSwapError(command.target.slot, animal_mode)
-        _replace_variants(payload, command, replacement)
+        _replace_variants(payload, command, replacement, food_details=all_staples)
         if _variants_exceed_doctor_protein(ledger, payload["variants"]):
             raise ValueError(DOCTOR_PROTEIN_LIMIT_MESSAGE)
         version_id = _save_player_meals(ledger, active, payload)
@@ -432,7 +448,7 @@ def make_today_swap(ledger, command, today):
                 allow_ungrouped=True,
             ):
                 raise meal_rules.AnimalRuleSwapError(command.target.slot, animal_mode)
-        swap_meal(meal, command.target.role, replacement)
+        swap_meal(meal, command.target.role, replacement, food_details=all_staples)
         part = (command.target.slot, command.target.role)
         if today_swaps_exceed_doctor_protein(
             ledger,
@@ -742,15 +758,17 @@ def cheapest_allowed_for_part(
             if not _organ_meat_breaks_auto_limits(variants, day_weights, [meal["slot"]], food)
         ]
     prices = food_budget.resolved_prices(ledger, store, [str(food["id"]) for food in staples])
+    food_details = {str(food["id"]): food for food in all_staples}
+    balancer = prepare_meal_balancer(meal, role, food_details)
     scored = []
     for food in staples:
         try:
-            preview = swap_meal(meal, role, food)
+            preview = swap_meal(meal, role, food, food_details=food_details, balancer=balancer)
         except ValueError:
             continue
         if variants and (protein_cap is not None or before_excess is not None):
             after_variants = meal_rules.swapped_variants_for_check(
-                variants, meal["slot"], role, food,
+                variants, meal["slot"], role, food, food_details=food_details,
             )
             if after_variants is None:
                 continue
@@ -1100,6 +1118,7 @@ def _apply_swaps_to_payload(ledger, active, payload, variants, restrictions, swa
             updated = swap_day(
                 updated_payload["variants"][day_type],
                 [{"slot": slot, "role": role, "food": replacement}],
+                food_details=all_staples,
             )
             updated_payload["variants"][day_type] = updated
             updated_payload.setdefault("swaps", {})[day_type] = _swaps(updated)
@@ -1180,6 +1199,17 @@ def preview_chat_swaps(ledger, store, swaps):
                 continue
             involved_foods[str(old_food["id"])] = old_food
             involved_foods[str(new_food["id"])] = new_food
+            adj = adjusted_foods(before_meal, after_meal, role)
+            for adj_item in adj:
+                adj_before = next(
+                    (
+                        f for f in before_meal["foods"]
+                        if str(f["id"]) == adj_item["food_id"] and (f.get("role") or "") == adj_item["role"]
+                    ),
+                    None,
+                )
+                if adj_before is not None:
+                    involved_foods.setdefault(adj_item["food_id"], adj_before)
             meal_changes.append({
                 "day_type": day_type,
                 "slot": slot,
@@ -1192,6 +1222,7 @@ def preview_chat_swaps(ledger, store, swaps):
                 "new_name": new_food.get("name"),
                 "new_arabic_name": new_food.get("arabic_name"),
                 "new_grams": new_food.get("grams"),
+                "adjusted_foods": adj,
             })
 
     changed_day_types = list(dict.fromkeys(change["day_type"] for change in meal_changes))
@@ -1360,7 +1391,12 @@ def budget_relax_options(ledger, store, limit=3):
         if rules is not None
         else None
     )
-    staple_prices = food_budget.resolved_prices(ledger, store, [str(s["id"]) for s in staples])
+    food_details = {str(s["id"]): s for s in staples}
+    all_price_ids = list(dict.fromkeys(
+        [str(s["id"]) for s in staples]
+        + [str(f["id"]) for v in variants.values() for m in v.get("meals", []) for f in m.get("foods", [])]
+    ))
+    staple_prices = food_budget.resolved_prices(ledger, store, all_price_ids)
     protein_cap = _player_protein_cap(ledger)
 
     options = []
@@ -1411,7 +1447,7 @@ def budget_relax_options(ledger, store, limit=3):
             elif _organ_meat_breaks_auto_limits(variants, day_weights, target_slots, candidate):
                 continue
 
-            cand_weekly = 0.0
+            est_saving = 0.0
             valid = True
             after_variants = {} if before_excess is not None else None
             for day_type, variant in variants.items():
@@ -1428,7 +1464,7 @@ def budget_relax_options(ledger, store, limit=3):
                             new_meals.append(meal)
                         continue
                     try:
-                        swapped_meal = swap_meal(meal, role, candidate)
+                        swapped_meal = swap_meal(meal, role, candidate, food_details=food_details)
                     except ValueError:
                         valid = False
                         break
@@ -1437,15 +1473,11 @@ def budget_relax_options(ledger, store, limit=3):
                     after_kcal += float(swapped_meal["totals"]["calories"]) - float(meal["totals"]["calories"])
                     after_prot += float(swapped_meal["totals"]["protein_g"]) - float(meal["totals"]["protein_g"])
                     if weight > 0:
-                        portion = next((f for f in swapped_meal["foods"] if f["role"] == role), None)
-                        part_cost = (
-                            food_budget.food_cost(portion["grams"], cand_price, candidate.get("portion_grams"))
-                            if portion else None
-                        )
-                        if part_cost is None:
+                        meal_saving = food_budget.meal_swap_saving(meal, swapped_meal, role, staple_prices)
+                        if meal_saving is None:
                             valid = False
                             break
-                        cand_weekly += part_cost * weight
+                        est_saving += meal_saving * weight
                 if not valid:
                     break
                 if after_variants is not None:
@@ -1466,7 +1498,7 @@ def budget_relax_options(ledger, store, limit=3):
                 after_excess = meal_rules.limit_excess(after_variants, day_weights, sex, conditions)
                 if meal_rules.excess_increased(before_excess, after_excess):
                     continue
-            est_saving = round(weekly_by_food[fid] - cand_weekly, 2)
+            est_saving = round(est_saving, 2)
             if est_saving > 0.01:
                 ranked_candidates.append((-est_saving, str(candidate["name"]).casefold(), cid, candidate))
 

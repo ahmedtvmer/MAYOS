@@ -670,8 +670,10 @@ def test_arabic_food_guard_never_routes_to_change_help(swap_store, monkeypatch):
 
 
 def test_budget_unchanged_never_repeats_across_four_turns_and_buttons_stay_live(program_store, tmp_path, monkeypatch):
-    # slight_drift fails strict fit_error (so budget_preview is unchanged) while staying within 15%
+    # Test Part B's "unchanged" fallback: with balanced swaps off, slight_drift fails
+    # strict fit_error (so budget_preview is unchanged) while staying within 15%
     # day kcal/protein drift; extreme_drift is cheaper still but moves >15% so Part B skips it.
+    monkeypatch.setenv("BALANCED_SWAPS_ENABLED", "0")
     sources = [
         {
             "id": "protein", "name": "Chicken breast", "arabic_name": "صدور فراخ",
