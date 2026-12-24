@@ -22,6 +22,7 @@ from database.ledger.nutrition_meals import (
 from service import nutrition
 from service.daily_reminders import GLASS_ML
 from service.food_log_adherence import recompute_day
+from service.today_swaps import apply_today_swaps
 from service.weight_history import player_local_date
 
 
@@ -65,6 +66,10 @@ def read(ledger, today):
     else:
         available = cached_variants_for_plan(ledger, active, today, state["target_day_type"])
         variant = available["variants"][state["target_day_type"]]
+    if active["author"] == "Player":
+        variant = apply_today_swaps(
+            ledger, variant, today, state["target_day_type"], check_restrictions=True
+        )
     if variant["status"] == "ready" and not state.get("meals"):
         variant = {"status": "unavailable", "reason": "staples", "meals": []}
     result = {**variant, **context, "targets_changed": bool(payload and payload.get("targets_changed", False))}
