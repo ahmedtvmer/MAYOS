@@ -157,3 +157,175 @@ def catalog_supports_combinations(staples: list[dict[str, Any]], rules: dict[str
         ):
             return True
     return False
+
+
+_DEFAULT_INDEX_KEY: dict[str, Any] | None = None
+_DEFAULT_INDEX_VAL: tuple[dict[str, frozenset[str]], frozenset[tuple[str, str]]] | None = None
+
+
+def _rules_index(rules: dict[str, Any]) -> tuple[dict[str, frozenset[str]], frozenset[tuple[str, str]]]:
+    """Build ``(food_id -> frozenset(groups), symmetric never_together pairs)``."""
+    global _DEFAULT_INDEX_KEY, _DEFAULT_INDEX_VAL
+    if _DEFAULT_INDEX_KEY is rules and _DEFAULT_INDEX_VAL is not None:
+        return _DEFAULT_INDEX_VAL
+
+    by_id: dict[str, set[str]] = {}
+    for group_name, food_ids in (rules.get("groups") or {}).items():
+        for fid in food_ids:
+            by_id.setdefault(str(fid), set()).add(str(group_name))
+    food_to_groups = {fid: frozenset(gset) for fid, gset in by_id.items()}
+
+    forbidden: set[tuple[str, str]] = set()
+    for pair in rules.get("never_together") or ():
+        if len(pair) == 2:
+            left, right = str(pair[0]), str(pair[1])
+            forbidden.add((left, right))
+            forbidden.add((right, left))
+    result = (food_to_groups, frozenset(forbidden))
+
+    if _DEFAULT_INDEX_KEY is None:
+        _DEFAULT_INDEX_KEY = rules
+        _DEFAULT_INDEX_VAL = result
+    return result
+
+
+def food_groups(rules: dict[str, Any], food: dict[str, Any] | str) -> frozenset[str]:
+    """Return the combination group names containing ``food``, or empty if ungrouped."""
+    fid = str(food["id"]) if isinstance(food, dict) else str(food)
+    food_to_groups, _ = _rules_index(rules)
+    return food_to_groups.get(fid, frozenset())
+
+
+def _match_empty_role_foods(
+    grouped_empty: list[frozenset[str]],
+    req_empty: list[frozenset[str]],
+    opt_empty: list[frozenset[str]],
+    ungrouped_empty_count: int,
+) -> bool:
+    slots = [*req_empty, *opt_empty]
+    req_count = len(req_empty)
+    if len(grouped_empty) > len(slots):
+        return False
+
+    def _assign(idx: int, used_mask: int) -> bool:
+        if idx == len(grouped_empty):
+            unmatched_req = sum(1 for i in range(req_count) if not (used_mask & (1 << i)))
+            return unmatched_req <= ungrouped_empty_count
+        fg = grouped_empty[idx]
+        for slot_idx, slot_groups in enumerate(slots):
+            if not (used_mask & (1 << slot_idx)) and (fg & slot_groups):
+                if _assign(idx + 1, used_mask | (1 << slot_idx)):
+                    return True
+        return False
+
+    return _assign(0, 0)
+
+
+def _foods_match_combo(
+    combo: dict[str, Any],
+    foods: list[dict[str, Any]],
+    food_to_groups: dict[str, frozenset[str]],
+) -> bool:
+    parts = combo.get("parts") or ()
+    extras = combo.get("extra") or ()
+    req_by_role = {p["role"]: frozenset(p["groups"]) for p in parts if p.get("role")}
+    opt_by_role = {p["role"]: frozenset(p["groups"]) for p in extras if p.get("role")}
+    all_by_role = {**req_by_role, **opt_by_role}
+
+    seen_roles: set[str] = set()
+    grouped_empty: list[frozenset[str]] = []
+    ungrouped_empty_count = 0
+
+    for food in foods:
+        role = food.get("role") or ""
+        fg = food_to_groups.get(str(food["id"]), frozenset())
+        if role:
+            seen_roles.add(role)
+            if not fg:
+                continue  # Player's own food outside every group is ignored.
+            allowed = all_by_role.get(role)
+            if not allowed or not (fg & allowed):
+                return False
+        else:
+            if fg:
+                grouped_empty.append(fg)
+            else:
+                ungrouped_empty_count += 1
+
+    if not (set(req_by_role) <= seen_roles):
+        return False
+
+    req_empty = [frozenset(p["groups"]) for p in parts if not p.get("role")]
+    opt_empty = [frozenset(p["groups"]) for p in extras if not p.get("role")]
+    return _match_empty_role_foods(grouped_empty, req_empty, opt_empty, ungrouped_empty_count)
+
+
+def _combo_accepts_candidate_for_role(
+    combo: dict[str, Any],
+    role: str,
+    cand_groups: frozenset[str],
+) -> bool:
+    for part in (*(combo.get("parts") or ()), *(combo.get("extra") or ())):
+        if part.get("role") == role:
+            return bool(cand_groups & frozenset(part.get("groups") or ()))
+    return False
+
+
+def meal_matches_combination(
+    rules: dict[str, Any],
+    slot: str,
+    foods: list[dict[str, Any]],
+) -> bool:
+    """True when ``foods`` matches at least one combination allowed in ``slot``."""
+    food_to_groups, _ = _rules_index(rules)
+    for combo in rules.get("combinations") or ():
+        if slot_allowed_for_combination(slot, combo.get("slots") or ()):
+            if _foods_match_combo(combo, foods, food_to_groups):
+                return True
+    return False
+
+
+def suggestion_fits_meal(
+    rules: dict[str, Any],
+    meal: dict[str, Any],
+    role: str,
+    candidate: dict[str, Any] | str,
+) -> bool:
+    """True when suggesting ``candidate`` for ``(meal, role)`` follows the meal rules (#1159)."""
+    slot = meal["slot"]
+    foods = meal.get("foods") or []
+    cand_id = str(candidate["id"]) if isinstance(candidate, dict) else str(candidate)
+    food_to_groups, forbidden_pairs = _rules_index(rules)
+    cand_groups = food_to_groups.get(cand_id, frozenset())
+    if not cand_groups:
+        return False
+
+    slot_combos = [
+        combo
+        for combo in (rules.get("combinations") or ())
+        if slot_allowed_for_combination(slot, combo.get("slots") or ())
+    ]
+    if any(_foods_match_combo(combo, foods, food_to_groups) for combo in slot_combos):
+        replaced = [
+            {"id": cand_id, "role": role} if (food.get("role") or "") == role else food
+            for food in foods
+        ]
+        if not any((food.get("role") or "") == role for food in foods):
+            replaced.append({"id": cand_id, "role": role})
+        return any(
+            _combo_accepts_candidate_for_role(combo, role, cand_groups)
+            and _foods_match_combo(combo, replaced, food_to_groups)
+            for combo in slot_combos
+        )
+
+    # Lighter check for meals from plans made before part A: candidate must appear
+    # in some combination for this slot and role, with no never_together pair against
+    # the meal's other foods.
+    if not any(_combo_accepts_candidate_for_role(combo, role, cand_groups) for combo in slot_combos):
+        return False
+    other_groups: set[str] = set()
+    for food in foods:
+        if (food.get("role") or "") == role:
+            continue
+        other_groups.update(food_to_groups.get(str(food["id"]), ()))
+    return not any((cg, og) in forbidden_pairs for cg in cand_groups for og in other_groups)
