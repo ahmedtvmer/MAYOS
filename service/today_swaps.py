@@ -32,6 +32,7 @@ def apply_today_swaps(
         (meal["slot"], food["role"]): food
         for meal in variant.get("meals", [])
         for food in meal.get("foods", [])
+        if food.get("role")
     }
     restrictions = ledger.get_meal_setup()["restrictions"] if check_restrictions else None
 

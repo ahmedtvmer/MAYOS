@@ -1,0 +1,451 @@
+{
+  "groups": {
+    "boiled_eggs": ["2707154"],
+    "eggs_cooked": ["172187", "2707156"],
+    "egg_whites": ["2707170"],
+    "foul": ["173798", "173753", "2707367"],
+    "falafel": ["172455"],
+    "lentils": ["2707425", "2707426", "172421"],
+    "white_beans": ["2707355", "173746"],
+    "chicken": [
+      "2705956", "2705955", "2706029", "2706030", "2706003",
+      "171477", "171075", "172388", "173625", "172376"
+    ],
+    "beef": [
+      "2705833", "2705827", "2705847", "169500", "168679",
+      "2705849", "2705906"
+    ],
+    "minced_beef": ["174754", "171800", "171795"],
+    "liver": ["2706153", "2706154"],
+    "gizzards": ["2706165"],
+    "canned_tuna": ["2706311", "334194"],
+    "cooked_tuna": ["2706310"],
+    "sardines": ["2706293", "175139", "175140"],
+    "oily_fish_main": ["2706287", "2706291", "2706268", "2706264"],
+    "white_fish": ["2706319", "2706320", "2706322", "175124", "173694", "2706241"],
+    "shellfish": ["2706363", "2706333"],
+    "poultry_other": ["2706111", "2706138", "2705912"],
+    "milk": ["2705385", "2705387", "171269", "321359", "2705386"],
+    "yogurt": ["170886", "2259793", "170887", "2705423", "330137", "2259794"],
+    "cottage_cheese": ["173417", "328841", "172179"],
+    "feta": ["2705714"],
+    "cheddar_mozzarella": ["2705709", "2705723", "2705724"],
+    "rice": ["169753", "168930", "169704"],
+    "oats": ["2346396", "2346397", "173905"],
+    "pasta": ["2708357", "168910"],
+    "bulgur_couscous": ["170287", "2708441"],
+    "bread": ["2707730", "174915", "172688", "2707598", "2707709", "168013", "172690"],
+    "potato": ["170111", "170093", "170112", "170114", "170438", "170520", "170034"],
+    "banana": ["173944"],
+    "dates": ["168191", "2709203"],
+    "fruit_other": [
+      "171688", "2709196", "2709171", "2709237", "2263891", "2263890",
+      "2709242", "2709270", "2709283", "746773", "171697", "2710815",
+      "2709197", "173946", "2709238", "2709235", "2709267", "2709175",
+      "2709226", "2709265"
+    ],
+    "honey": ["2710281"],
+    "tomato": ["2709719"],
+    "cucumber": ["2709784"],
+    "arugula": ["2709791"],
+    "bell_pepper": ["2258588", "2258590", "169383"],
+    "onion": ["170000"],
+    "peppers_onions": ["2710010"],
+    "salad_other": ["169248", "170393", "2709661", "169975", "2709775"],
+    "molokhia": ["169354"],
+    "okra": ["170098", "2709944"],
+    "peas": ["170105", "170017", "170015"],
+    "cooked_veg_other": ["2709872", "2709834", "2709937", "169252", "2709897", "2709881"],
+    "tahini": ["2707587", "169410", "170189"],
+    "oil": ["2710186", "2710188", "2710183"],
+    "ghee": ["2710168", "171314"],
+    "nuts": [
+      "2346393", "170158", "2707518", "2707519", "169421", "170571",
+      "170188", "168601", "170151", "2707582", "2707583"
+    ],
+    "peanut_butter": ["2262072"],
+    "halawa": ["mayos:halawa"],
+    "labneh": ["mayos:labneh"]
+  },
+  "occasional": ["poultry_other", "shellfish"],
+  "never_together": [
+    ["oats", "gizzards"],
+    ["oats", "liver"],
+    ["oats", "chicken"],
+    ["oats", "beef"],
+    ["oats", "minced_beef"],
+    ["oats", "white_fish"],
+    ["oats", "oily_fish_main"],
+    ["oats", "sardines"],
+    ["oats", "canned_tuna"],
+    ["oats", "cooked_tuna"],
+    ["oats", "cottage_cheese"],
+    ["oats", "tahini"],
+    ["oats", "ghee"],
+    ["oats", "oil"],
+    ["cottage_cheese", "pasta"],
+    ["cottage_cheese", "ghee"]
+  ],
+  "combinations": [
+    {
+      "id": "1_foul_bread_tahini",
+      "slots": ["breakfast", "dinner"],
+      "parts": [
+        {"groups": ["foul"], "role": "protein"},
+        {"groups": ["bread"], "role": "carb"},
+        {"groups": ["tahini"], "role": "vegetable_fat"}
+      ]
+    },
+    {
+      "id": "2_foul_bread_oil",
+      "slots": ["breakfast", "dinner"],
+      "parts": [
+        {"groups": ["foul"], "role": "protein"},
+        {"groups": ["bread"], "role": "carb"},
+        {"groups": ["oil"], "role": "vegetable_fat"}
+      ]
+    },
+    {
+      "id": "3_eggs_bread_veg",
+      "slots": ["breakfast", "dinner"],
+      "parts": [
+        {"groups": ["boiled_eggs", "eggs_cooked", "egg_whites"], "role": "protein"},
+        {"groups": ["bread"], "role": "carb"},
+        {"groups": ["tomato", "cucumber", "bell_pepper", "arugula"], "role": "vegetable_fat"}
+      ]
+    },
+    {
+      "id": "4_cottage_feta_bread_veg",
+      "slots": ["breakfast", "dinner"],
+      "parts": [
+        {"groups": ["cottage_cheese", "feta"], "role": "protein"},
+        {"groups": ["bread"], "role": "carb"},
+        {"groups": ["cucumber", "tomato", "arugula"], "role": "vegetable_fat"}
+      ]
+    },
+    {
+      "id": "5_cheddar_mozzarella_bread_veg",
+      "slots": ["breakfast", "dinner"],
+      "parts": [
+        {"groups": ["cheddar_mozzarella"], "role": "protein"},
+        {"groups": ["bread"], "role": "carb"},
+        {"groups": ["cucumber", "tomato"], "role": "vegetable_fat"}
+      ]
+    },
+    {
+      "id": "6_eggs_bread_labneh",
+      "slots": ["breakfast", "dinner"],
+      "parts": [
+        {"groups": ["boiled_eggs", "eggs_cooked", "egg_whites"], "role": "protein"},
+        {"groups": ["bread"], "role": "carb"},
+        {"groups": ["labneh"], "role": "vegetable_fat"}
+      ]
+    },
+    {
+      "id": "7_falafel_bread_salad_tahini",
+      "slots": ["breakfast", "dinner"],
+      "parts": [
+        {"groups": ["falafel"], "role": "protein"},
+        {"groups": ["bread"], "role": "carb"},
+        {"groups": ["tomato", "cucumber", "arugula", "bell_pepper", "salad_other", "tahini"], "role": "vegetable_fat"}
+      ]
+    },
+    {
+      "id": "8_oats_milk_banana_nuts",
+      "slots": ["breakfast"],
+      "parts": [
+        {"groups": ["milk"], "role": "protein"},
+        {"groups": ["oats"], "role": "carb"},
+        {"groups": ["nuts", "peanut_butter"], "role": "vegetable_fat"},
+        {"groups": ["banana"], "role": ""}
+      ]
+    },
+    {
+      "id": "9_oats_yogurt_fruit_nuts",
+      "slots": ["breakfast"],
+      "parts": [
+        {"groups": ["yogurt"], "role": "protein"},
+        {"groups": ["oats"], "role": "carb"},
+        {"groups": ["nuts"], "role": "vegetable_fat"},
+        {"groups": ["banana", "dates", "fruit_other"], "role": ""}
+      ]
+    },
+    {
+      "id": "10_cottage_feta_bread_halawa",
+      "slots": ["breakfast"],
+      "parts": [
+        {"groups": ["cottage_cheese", "feta"], "role": "protein"},
+        {"groups": ["bread"], "role": "carb"},
+        {"groups": ["halawa"], "role": "vegetable_fat"}
+      ]
+    },
+    {
+      "id": "11_chicken_rice_veg",
+      "slots": ["main"],
+      "parts": [
+        {"groups": ["chicken"], "role": "protein"},
+        {"groups": ["rice"], "role": "carb"},
+        {"groups": ["tomato", "cucumber", "arugula", "bell_pepper", "salad_other", "okra", "peas", "peppers_onions", "cooked_veg_other"], "role": "vegetable_fat"}
+      ],
+      "extra": [
+        {"groups": ["oil", "ghee"], "role": ""}
+      ]
+    },
+    {
+      "id": "12_chicken_rice_bread_molokhia",
+      "slots": ["main"],
+      "parts": [
+        {"groups": ["chicken"], "role": "protein"},
+        {"groups": ["rice", "bread"], "role": "carb"},
+        {"groups": ["molokhia"], "role": "vegetable_fat"}
+      ],
+      "extra": [
+        {"groups": ["oil", "ghee"], "role": ""}
+      ]
+    },
+    {
+      "id": "13_chicken_potato_veg",
+      "slots": ["main"],
+      "parts": [
+        {"groups": ["chicken"], "role": "protein"},
+        {"groups": ["potato"], "role": "carb"},
+        {"groups": ["tomato", "cucumber", "arugula", "bell_pepper", "salad_other", "okra", "peas", "peppers_onions", "cooked_veg_other"], "role": "vegetable_fat"}
+      ],
+      "extra": [
+        {"groups": ["oil", "ghee"], "role": ""}
+      ]
+    },
+    {
+      "id": "14_chicken_pasta_veg",
+      "slots": ["main"],
+      "parts": [
+        {"groups": ["chicken"], "role": "protein"},
+        {"groups": ["pasta"], "role": "carb"},
+        {"groups": ["tomato", "cucumber", "arugula", "bell_pepper", "salad_other", "okra", "peas", "peppers_onions", "cooked_veg_other"], "role": "vegetable_fat"}
+      ],
+      "extra": [
+        {"groups": ["oil", "ghee"], "role": ""}
+      ]
+    },
+    {
+      "id": "15_chicken_bulgur_couscous_veg",
+      "slots": ["main"],
+      "parts": [
+        {"groups": ["chicken"], "role": "protein"},
+        {"groups": ["bulgur_couscous"], "role": "carb"},
+        {"groups": ["tomato", "cucumber", "arugula", "bell_pepper", "salad_other", "okra", "peas", "peppers_onions", "cooked_veg_other"], "role": "vegetable_fat"}
+      ],
+      "extra": [
+        {"groups": ["oil", "ghee"], "role": ""}
+      ]
+    },
+    {
+      "id": "16_beef_rice_veg",
+      "slots": ["main"],
+      "parts": [
+        {"groups": ["beef"], "role": "protein"},
+        {"groups": ["rice"], "role": "carb"},
+        {"groups": ["okra", "peas", "tomato", "cucumber", "arugula", "bell_pepper", "salad_other"], "role": "vegetable_fat"}
+      ],
+      "extra": [
+        {"groups": ["oil", "ghee"], "role": ""}
+      ]
+    },
+    {
+      "id": "17_minced_beef_pasta_veg",
+      "slots": ["main"],
+      "parts": [
+        {"groups": ["minced_beef"], "role": "protein"},
+        {"groups": ["pasta"], "role": "carb"},
+        {"groups": ["tomato", "cucumber", "arugula", "bell_pepper", "salad_other", "okra", "peas", "peppers_onions", "cooked_veg_other"], "role": "vegetable_fat"}
+      ],
+      "extra": [
+        {"groups": ["oil", "ghee"], "role": ""}
+      ]
+    },
+    {
+      "id": "18_beef_potato_veg",
+      "slots": ["main"],
+      "parts": [
+        {"groups": ["beef"], "role": "protein"},
+        {"groups": ["potato"], "role": "carb"},
+        {"groups": ["tomato", "cucumber", "arugula", "bell_pepper", "salad_other", "okra", "peas", "peppers_onions", "cooked_veg_other"], "role": "vegetable_fat"}
+      ],
+      "extra": [
+        {"groups": ["oil", "ghee"], "role": ""}
+      ]
+    },
+    {
+      "id": "19_fish_rice_salad",
+      "slots": ["main"],
+      "parts": [
+        {"groups": ["white_fish", "oily_fish_main"], "role": "protein"},
+        {"groups": ["rice"], "role": "carb"},
+        {"groups": ["tomato", "cucumber", "arugula", "bell_pepper", "salad_other"], "role": "vegetable_fat"}
+      ],
+      "extra": [
+        {"groups": ["oil", "ghee"], "role": ""}
+      ]
+    },
+    {
+      "id": "20_fish_bread_salad_tahini",
+      "slots": ["main"],
+      "parts": [
+        {"groups": ["white_fish", "oily_fish_main"], "role": "protein"},
+        {"groups": ["bread"], "role": "carb"},
+        {"groups": ["tomato", "cucumber", "arugula", "bell_pepper", "salad_other", "tahini"], "role": "vegetable_fat"}
+      ],
+      "extra": [
+        {"groups": ["oil", "ghee"], "role": ""}
+      ]
+    },
+    {
+      "id": "21_tuna_carb_veg",
+      "slots": ["main"],
+      "parts": [
+        {"groups": ["canned_tuna", "cooked_tuna"], "role": "protein"},
+        {"groups": ["bread", "pasta", "potato"], "role": "carb"},
+        {"groups": ["tomato", "cucumber", "arugula", "bell_pepper", "salad_other", "okra", "peas", "peppers_onions", "cooked_veg_other"], "role": "vegetable_fat"}
+      ],
+      "extra": [
+        {"groups": ["oil", "ghee"], "role": ""}
+      ]
+    },
+    {
+      "id": "22_sardines_bread_veg",
+      "slots": ["main"],
+      "parts": [
+        {"groups": ["sardines"], "role": "protein"},
+        {"groups": ["bread"], "role": "carb"},
+        {"groups": ["tomato", "onion", "arugula"], "role": "vegetable_fat"}
+      ],
+      "extra": [
+        {"groups": ["oil", "ghee"], "role": ""}
+      ]
+    },
+    {
+      "id": "23_shellfish_rice_salad",
+      "slots": ["main"],
+      "parts": [
+        {"groups": ["shellfish"], "role": "protein"},
+        {"groups": ["rice"], "role": "carb"},
+        {"groups": ["tomato", "cucumber", "arugula", "bell_pepper", "salad_other"], "role": "vegetable_fat"}
+      ],
+      "extra": [
+        {"groups": ["oil", "ghee"], "role": ""}
+      ]
+    },
+    {
+      "id": "24_liver_carb_veg",
+      "slots": ["main"],
+      "parts": [
+        {"groups": ["liver"], "role": "protein"},
+        {"groups": ["bread", "rice"], "role": "carb"},
+        {"groups": ["peppers_onions", "bell_pepper", "onion", "tomato", "cucumber", "arugula", "salad_other"], "role": "vegetable_fat"}
+      ],
+      "extra": [
+        {"groups": ["oil", "ghee"], "role": ""}
+      ]
+    },
+    {
+      "id": "25_gizzards_carb_salad",
+      "slots": ["main"],
+      "parts": [
+        {"groups": ["gizzards"], "role": "protein"},
+        {"groups": ["rice", "bread"], "role": "carb"},
+        {"groups": ["tomato", "cucumber", "arugula", "bell_pepper", "salad_other"], "role": "vegetable_fat"}
+      ],
+      "extra": [
+        {"groups": ["oil", "ghee"], "role": ""}
+      ]
+    },
+    {
+      "id": "26_lentils_carb_salad",
+      "slots": ["main"],
+      "parts": [
+        {"groups": ["lentils"], "role": "protein"},
+        {"groups": ["rice", "bread"], "role": "carb"},
+        {"groups": ["onion", "tomato", "cucumber", "arugula", "bell_pepper", "salad_other"], "role": "vegetable_fat"}
+      ],
+      "extra": [
+        {"groups": ["oil", "ghee"], "role": ""}
+      ]
+    },
+    {
+      "id": "27_white_beans_rice_salad",
+      "slots": ["main"],
+      "parts": [
+        {"groups": ["white_beans"], "role": "protein"},
+        {"groups": ["rice"], "role": "carb"},
+        {"groups": ["tomato", "cucumber", "arugula", "bell_pepper", "salad_other"], "role": "vegetable_fat"}
+      ],
+      "extra": [
+        {"groups": ["oil", "ghee"], "role": ""}
+      ]
+    },
+    {
+      "id": "28_poultry_other_rice_veg",
+      "slots": ["main"],
+      "parts": [
+        {"groups": ["poultry_other"], "role": "protein"},
+        {"groups": ["rice"], "role": "carb"},
+        {"groups": ["molokhia", "tomato", "cucumber", "arugula", "bell_pepper", "salad_other"], "role": "vegetable_fat"}
+      ],
+      "extra": [
+        {"groups": ["oil", "ghee"], "role": ""}
+      ]
+    },
+    {
+      "id": "30_yogurt_fruit_nuts_honey",
+      "slots": ["snack"],
+      "parts": [
+        {"groups": ["yogurt"], "role": "protein"},
+        {"groups": ["banana", "dates", "fruit_other"], "role": "carb"}
+      ],
+      "extra": [
+        {"groups": ["nuts", "honey"], "role": "vegetable_fat"}
+      ]
+    },
+    {
+      "id": "31_milk_dates",
+      "slots": ["snack"],
+      "parts": [
+        {"groups": ["milk"], "role": "protein"},
+        {"groups": ["dates"], "role": "carb"}
+      ]
+    },
+    {
+      "id": "32_milk_banana_peanut_butter",
+      "slots": ["snack"],
+      "parts": [
+        {"groups": ["milk"], "role": "protein"},
+        {"groups": ["banana"], "role": "carb"},
+        {"groups": ["peanut_butter"], "role": "vegetable_fat"}
+      ]
+    },
+    {
+      "id": "33_boiled_eggs_fruit",
+      "slots": ["snack"],
+      "parts": [
+        {"groups": ["boiled_eggs"], "role": "protein"},
+        {"groups": ["banana", "dates", "fruit_other"], "role": "carb"}
+      ]
+    },
+    {
+      "id": "34_cottage_cheese_fruit",
+      "slots": ["snack"],
+      "parts": [
+        {"groups": ["cottage_cheese"], "role": "protein"},
+        {"groups": ["banana", "dates", "fruit_other"], "role": "carb"}
+      ]
+    },
+    {
+      "id": "35_fruit_nuts",
+      "slots": ["snack"],
+      "parts": [
+        {"groups": ["banana", "dates", "fruit_other"], "role": "carb"},
+        {"groups": ["nuts"], "role": "vegetable_fat"}
+      ]
+    }
+  ]
+}

@@ -34,6 +34,7 @@ data/videos/
 !data/food_library.csv
 !data/food_portions.csv
 !data/food_curation.csv
+!data/meal_combinations.json
 !data/food_recipes.csv
 !data/food_allergens.csv
 !data/food_prices.csv
