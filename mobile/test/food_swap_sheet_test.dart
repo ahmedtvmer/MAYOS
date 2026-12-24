@@ -6,9 +6,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mayos_mobile/src/core/api_client.dart';
 import 'package:mayos_mobile/src/core/display_language/controller.dart';
 import 'package:mayos_mobile/src/core/display_language/food_swap_copy.dart';
+import 'package:mayos_mobile/src/core/display_language/planned_meals_copy.dart';
+import 'package:mayos_mobile/src/core/food_swap_models.dart';
+import 'package:mayos_mobile/src/core/planned_meals_models.dart';
 import 'package:mayos_mobile/src/core/token_store.dart';
 import 'package:mayos_mobile/src/core/theme/mayos_theme.dart';
-import 'package:mayos_mobile/src/core/display_language/planned_meals_copy.dart';
+import 'package:mayos_mobile/src/features/player/nutrition/food_swap_sheet.dart';
 import 'package:mayos_mobile/src/features/player/nutrition/today_meals.dart';
 import 'package:mayos_mobile/src/providers.dart';
 
@@ -216,6 +219,348 @@ void main() {
     expect(api.selectedId, 'new');
     expect(tester.takeException(), isNull);
   });
+
+  for (final String language in <String>['en', 'ar']) {
+    testWidgets(
+      '$language shows adjusted foods only on the selected option and updates on switch',
+      (WidgetTester tester) async {
+        final FoodSwapCopy copy = FoodSwapCopy(language);
+        final _SwapApi api = _SwapApi()
+          ..customStaples = <Map<String, dynamic>>[
+            _candidate(
+              'alternative',
+              'Alternative protein',
+              arabic: 'بديل البروتين',
+              adjustedFoods: <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'role': 'carb',
+                  'food_id': 'rice',
+                  'name': 'Rice',
+                  'arabic_name': 'رز',
+                  'grams_before': 100,
+                  'grams_after': 150,
+                },
+                <String, dynamic>{
+                  'role': 'vegetable_fat',
+                  'food_id': 'olive_oil',
+                  'name': 'Olive oil',
+                  'arabic_name': 'زيت زيتون',
+                  'grams_before': 10.5,
+                  'grams_after': 5,
+                },
+              ],
+            ),
+            _candidate(
+              'second',
+              'Chicken breast',
+              arabic: 'صدور فراخ',
+              adjustedFoods: <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'role': 'carb',
+                  'food_id': 'oats',
+                  'name': 'Oats',
+                  'arabic_name': 'شوفان',
+                  'grams_before': 60,
+                  'grams_after': 45.5,
+                },
+              ],
+            ),
+          ];
+        await _open(tester, api, language);
+
+        final String riceLine = language == 'ar'
+            ? 'رز: من 100 جم لـ 150 جم'
+            : 'Rice: 100 g → 150 g';
+        final String oilLine = language == 'ar'
+            ? 'زيت زيتون: من 10.5 جم لـ 5 جم'
+            : 'Olive oil: 10.5 g → 5 g';
+        final String oatsLine = language == 'ar'
+            ? 'شوفان: من 60 جم لـ 45.5 جم'
+            : 'Oats: 60 g → 45.5 g';
+
+        // Unselected options show no adjusted foods.
+        expect(find.text(copy.adjustedFoodsLabel), findsNothing);
+        expect(find.text(riceLine), findsNothing);
+        expect(find.text(oilLine), findsNothing);
+        expect(find.text(oatsLine), findsNothing);
+
+        // Selecting the first option reveals both adjusted food lines.
+        await _showSwapControl(
+          tester,
+          find.byKey(const Key('food_swap_staple_alternative')),
+        );
+        await tester.tap(find.byKey(const Key('food_swap_staple_alternative')));
+        await tester.pump();
+        expect(find.text(copy.adjustedFoodsLabel), findsOneWidget);
+        expect(find.text(riceLine), findsOneWidget);
+        expect(find.text(oilLine), findsOneWidget);
+        expect(find.text(oatsLine), findsNothing);
+        expect(
+          tester.widget<Text>(find.text(riceLine)).semanticsLabel,
+          copy.adjustedFoodSemantics(
+            language == 'ar' ? 'رز' : 'Rice',
+            100,
+            150,
+          ),
+        );
+
+        // Choosing another option updates the shown adjusted foods.
+        await _showSwapControl(
+          tester,
+          find.byKey(const Key('food_swap_staple_second')),
+        );
+        await tester.tap(find.byKey(const Key('food_swap_staple_second')));
+        await tester.pump();
+        expect(find.text(copy.adjustedFoodsLabel), findsOneWidget);
+        expect(find.text(riceLine), findsNothing);
+        expect(find.text(oilLine), findsNothing);
+        expect(find.text(oatsLine), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('empty, missing and null adjusted_foods show nothing and do not fail',
+      (WidgetTester tester) async {
+    const FoodSwapCopy copy = FoodSwapCopy('en');
+    final _SwapApi api = _SwapApi()
+      ..customStaples = <Map<String, dynamic>>[
+        _candidate(
+          'empty_adj',
+          'Empty adjusted',
+          adjustedFoods: const <Map<String, dynamic>>[],
+        ),
+        _candidate('missing_adj', 'Missing adjusted'),
+        _candidate('null_adj', 'Null adjusted', adjustedFoods: null),
+      ];
+    await _open(tester, api, 'en');
+
+    for (final String id in <String>['empty_adj', 'missing_adj', 'null_adj']) {
+      await _showSwapControl(
+        tester,
+        find.byKey(Key('food_swap_staple_$id')),
+      );
+      await tester.tap(find.byKey(Key('food_swap_staple_$id')));
+      await tester.pump();
+      expect(find.text(copy.adjustedFoodsLabel), findsNothing);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('Arabic mode falls back to English name and drops nameless adjusted foods',
+      (WidgetTester tester) async {
+    const FoodSwapCopy copy = FoodSwapCopy('ar');
+    final _SwapApi api = _SwapApi()
+      ..customStaples = <Map<String, dynamic>>[
+        _candidate(
+          'alternative',
+          'Alternative protein',
+          arabic: 'بديل البروتين',
+          adjustedFoods: <Map<String, dynamic>>[
+            <String, dynamic>{
+              'role': 'carb',
+              'food_id': 'quinoa',
+              'name': 'Quinoa',
+              'arabic_name': null,
+              'grams_before': 80,
+              'grams_after': 120,
+            },
+            <String, dynamic>{
+              'role': 'vegetable_fat',
+              'food_id': 'nameless',
+              'name': null,
+              'arabic_name': '',
+              'grams_before': 10,
+              'grams_after': 20,
+            },
+          ],
+        ),
+      ];
+    await _open(tester, api, 'ar');
+
+    await _showSwapControl(
+      tester,
+      find.byKey(const Key('food_swap_staple_alternative')),
+    );
+    await tester.tap(find.byKey(const Key('food_swap_staple_alternative')));
+    await tester.pump();
+    expect(find.text(copy.adjustedFoodsLabel), findsOneWidget);
+    expect(find.text('Quinoa: من 80 جم لـ 120 جم'), findsOneWidget);
+    expect(find.textContaining('لـ 20 جم'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('no overflow at 320 px with text scale 2.0 and three adjusted foods',
+      (WidgetTester tester) async {
+    await _expectNoOverflowAtLargeText(
+      tester,
+      language: 'en',
+      size: const Size(320, 640),
+    );
+  });
+
+  testWidgets('ar no overflow at 320 px with text scale 2.0 and three adjusted foods',
+      (WidgetTester tester) async {
+    await _expectNoOverflowAtLargeText(
+      tester,
+      language: 'ar',
+      size: const Size(320, 640),
+    );
+  });
+
+  for (final String language in <String>['en', 'ar']) {
+    testWidgets(
+      '$language no overflow at 320x568 with text scale 2.0 and three adjusted foods',
+      (WidgetTester tester) async {
+        await _expectNoOverflowAtLargeText(
+          tester,
+          language: language,
+          size: const Size(320, 568),
+        );
+      },
+    );
+  }
+}
+
+Future<void> _expectNoOverflowAtLargeText(
+  WidgetTester tester, {
+  required String language,
+  required Size size,
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  final FoodSwapCopy copy = FoodSwapCopy(language);
+  final bool ar = language == 'ar';
+  final _SwapApi api = _SwapApi()
+    ..customStaples = <Map<String, dynamic>>[
+      _candidate(
+        'alternative',
+        'Alternative protein',
+        arabic: 'بديل البروتين',
+        adjustedFoods: <Map<String, dynamic>>[
+          <String, dynamic>{
+            'role': 'carb',
+            'food_id': 'rice',
+            'name': 'Steamed basmati rice',
+            'arabic_name': 'رز بسمتي',
+            'grams_before': 100,
+            'grams_after': 150,
+          },
+          <String, dynamic>{
+            'role': 'vegetable_fat',
+            'food_id': 'oil',
+            'name': 'Extra virgin olive oil',
+            'arabic_name': 'زيت زيتون بكر',
+            'grams_before': 12.5,
+            'grams_after': 5,
+          },
+          <String, dynamic>{
+            'role': 'vegetable_fat',
+            'food_id': 'salad',
+            'name': 'Mixed green salad',
+            'arabic_name': 'سلطة خضراء',
+            'grams_before': 150,
+            'grams_after': 200,
+          },
+        ],
+      ),
+    ];
+  final PlannedMeals plan = PlannedMeals.fromJson(<String, dynamic>{
+    'status': 'ready',
+    'date': '2026-11-08',
+    'day_type': 'rest_day',
+    'enabled': true,
+    'plan_version_id': 2,
+    'author': 'Player',
+    'can_swap': true,
+    'meals': <Map<String, dynamic>>[
+      <String, dynamic>{
+        'slot': 'breakfast',
+        'totals': <String, dynamic>{'calories': 500},
+        'foods': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'protein',
+            'role': 'protein',
+            'grams': 150,
+            'name': 'Areesh',
+            'arabic_name': 'جبن قريش',
+          },
+        ],
+      },
+    ],
+  });
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: <Override>[
+        apiClientProvider.overrideWith((ref) {
+          final InMemoryTokenStore tokens = InMemoryTokenStore();
+          tokens.save('swap-token');
+          return ApiClient(
+            tokens: tokens,
+            baseUrl: 'http://test.local',
+            adapter: api.adapter,
+          );
+        }),
+        systemDisplayLanguageProvider.overrideWithValue(language),
+      ],
+      child: MaterialApp(
+        theme: MayosTheme.lightForLanguage(language),
+        builder: (BuildContext context, Widget? child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: const TextScaler.linear(2.0),
+          ),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: FoodSwapSheet(
+            target: FoodSwapTarget(
+              plan: plan,
+              slot: 'breakfast',
+              role: 'protein',
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+
+  final double sheetHeight = tester.getSize(find.byType(FoodSwapSheet)).height;
+  final double listHeight =
+      tester.getSize(find.byKey(const Key('food_swap_options'))).height;
+  expect(listHeight, greaterThan(sheetHeight * 0.4));
+  expect(
+    tester.getSize(find.byKey(const Key('food_swap_scope_today'))).height,
+    greaterThanOrEqualTo(44),
+  );
+  expect(
+    tester.getSize(find.byKey(const Key('food_swap_scope_always'))).height,
+    greaterThanOrEqualTo(44),
+  );
+
+  await _showSwapControl(
+    tester,
+    find.byKey(const Key('food_swap_staple_alternative')),
+  );
+  await tester.tap(find.byKey(const Key('food_swap_staple_alternative')));
+  await tester.pumpAndSettle();
+  final String riceLine = ar
+      ? 'رز بسمتي: من 100 جم لـ 150 جم'
+      : 'Steamed basmati rice: 100 g → 150 g';
+  final String oilLine = ar
+      ? 'زيت زيتون بكر: من 12.5 جم لـ 5 جم'
+      : 'Extra virgin olive oil: 12.5 g → 5 g';
+  final String saladLine = ar
+      ? 'سلطة خضراء: من 150 جم لـ 200 جم'
+      : 'Mixed green salad: 150 g → 200 g';
+  await _showSwapControl(tester, find.text(saladLine));
+  expect(find.text(copy.adjustedFoodsLabel), findsOneWidget);
+  expect(find.text(riceLine), findsOneWidget);
+  expect(find.text(oilLine), findsOneWidget);
+  expect(find.text(saladLine), findsOneWidget);
+  expect(tester.takeException(), isNull);
 }
 
 Future<void> _showSwapControl(WidgetTester tester, Finder control) async {
@@ -264,6 +609,7 @@ class _SwapApi {
   double replacementCalories = 500;
   int version = 2;
   String selectedId = 'alternative';
+  List<Map<String, dynamic>>? customStaples;
 
   FakeResponse _respond(FakeRequest request) {
     switch (request.path) {
@@ -306,10 +652,11 @@ class _SwapApi {
       case '/nutrition/meals/swap-candidates':
         final String query = request.query['q'] as String? ?? '';
         return FakeResponse(200, <String, dynamic>{
-          'staples': <Map<String, dynamic>>[
-            _candidate('alternative', 'Alternative protein',
-                arabic: 'بديل البروتين', calories: replacementCalories)
-          ],
+          'staples': customStaples ??
+              <Map<String, dynamic>>[
+                _candidate('alternative', 'Alternative protein',
+                    arabic: 'بديل البروتين', calories: replacementCalories)
+              ],
           'search': <Map<String, dynamic>>[
             if (query == 'Milk')
               _candidate('milk', 'Milk', reasons: <String>['milk']),
@@ -331,8 +678,16 @@ class _SwapApi {
   }
 }
 
-Map<String, dynamic> _candidate(String id, String name,
-        {String? arabic, List<String> reasons = const <String>[], double calories = 500}) =>
+const Object _omitAdjustedFoods = Object();
+
+Map<String, dynamic> _candidate(
+  String id,
+  String name, {
+  String? arabic,
+  List<String> reasons = const <String>[],
+  double calories = 500,
+  Object? adjustedFoods = _omitAdjustedFoods,
+}) =>
     <String, dynamic>{
       'food': <String, dynamic>{
         'id': id,
@@ -352,4 +707,5 @@ Map<String, dynamic> _candidate(String id, String name,
       'totals': reasons.isEmpty
           ? <String, dynamic>{'calories': calories, 'protein_g': 40}
           : null,
+      if (adjustedFoods != _omitAdjustedFoods) 'adjusted_foods': adjustedFoods,
     };

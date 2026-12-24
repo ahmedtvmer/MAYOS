@@ -183,8 +183,12 @@ class _FoodSwapSheetState extends ConsumerState<FoodSwapSheet> {
         (screenHeight - keyboardHeight).clamp(0.0, screenHeight).toDouble();
     final double sheetHeight =
         (screenHeight * .85).clamp(0.0, availableHeight).toDouble();
+    final double rawTextScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final double textScale = rawTextScale < 1.0 ? 1.0 : rawTextScale;
+    final double effectiveSheetHeight = sheetHeight / textScale;
     final bool compact =
-        sheetHeight < 460 || (keyboardHeight > 0 && sheetHeight < 520);
+        effectiveSheetHeight < 460 ||
+        (keyboardHeight > 0 && effectiveSheetHeight < 520);
     final String scopeNote = _scope == FoodSwapScope.today
         ? copy.todayScopeNote(name)
         : copy.alwaysScopeNote;
@@ -482,76 +486,103 @@ class _FoodSwapSheetState extends ConsumerState<FoodSwapSheet> {
     ];
   }
 
-  Widget _tile(FoodSwapCandidate candidate, FoodSwapCopy copy, String source) =>
-      Card(
-        shape: RoundedRectangleBorder(
-          borderRadius: MayosRadii.mediumRadius,
-          side: BorderSide(
-            color: _selected?.food.id == candidate.food.id
-                ? MayosTheme.of(context).selectedBorder
-                : MayosTheme.of(context).border,
-          ),
+  Widget _tile(FoodSwapCandidate candidate, FoodSwapCopy copy, String source) {
+    final bool isSelected = _selected?.food.id == candidate.food.id;
+    final MayosThemeExtension c = MayosTheme.of(context);
+    final TextStyle? adjustedStyle = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: c.textSecondary);
+    return Card(
+      shape: RoundedRectangleBorder(
+        borderRadius: MayosRadii.mediumRadius,
+        side: BorderSide(
+          color: isSelected ? c.selectedBorder : c.border,
         ),
-        child: ListTile(
-          key: Key('food_swap_${source}_${candidate.food.id}'),
-          selected: _selected?.food.id == candidate.food.id,
-          leading: Radio<String>(
-            value: candidate.food.id,
-            enabled: candidate.allowed && !_saving,
-          ),
-          onTap: !candidate.allowed || _saving
-              ? null
-              : () => setState(() => _selected = candidate),
-          // The option's food profile, read-only (#999). A compact icon in
-          // the title row keeps the option the same height as before.
-          title: Row(
-            children: <Widget>[
-              Expanded(child: Text(candidate.food.displayName(copy.isArabic))),
-              IconButton(
-                key: Key('food_swap_profile_${candidate.food.id}'),
-                tooltip: copy.foodProfile,
-                onPressed: _saving
-                    ? null
-                    : () => openFoodProfile(context, foodId: candidate.food.id),
-                constraints: const BoxConstraints.tightFor(
-                  width: 28,
-                  height: 24,
-                ),
-                padding: EdgeInsets.zero,
-                iconSize: 18,
-                style: IconButton.styleFrom(
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                icon: const Icon(Icons.info_outline),
+      ),
+      child: ListTile(
+        key: Key('food_swap_${source}_${candidate.food.id}'),
+        selected: isSelected,
+        leading: Radio<String>(
+          value: candidate.food.id,
+          enabled: candidate.allowed && !_saving,
+        ),
+        onTap: !candidate.allowed || _saving
+            ? null
+            : () => setState(() => _selected = candidate),
+        // The option's food profile, read-only (#999). A compact icon in
+        // the title row keeps the option the same height as before.
+        title: Row(
+          children: <Widget>[
+            Expanded(child: Text(candidate.food.displayName(copy.isArabic))),
+            IconButton(
+              key: Key('food_swap_profile_${candidate.food.id}'),
+              tooltip: copy.foodProfile,
+              onPressed: _saving
+                  ? null
+                  : () => openFoodProfile(context, foodId: candidate.food.id),
+              constraints: const BoxConstraints.tightFor(
+                width: 28,
+                height: 24,
               ),
-            ],
-          ),
-          subtitle: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              if (candidate.food.restrictionReasons.isNotEmpty)
-                FoodRestrictionBadge(
-                  reasons: candidate.food.restrictionReasons,
-                  copy: copy,
-                ),
-              if (candidate.allowed)
-                Text(
-                  copy.optionAmount(
-                    candidate.grams!,
-                    candidate.food.nutrients.forGrams(candidate.grams!).kcal,
-                  ),
-                ),
+              padding: EdgeInsets.zero,
+              iconSize: 18,
+              style: IconButton.styleFrom(
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              icon: const Icon(Icons.info_outline),
+            ),
+          ],
+        ),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            if (candidate.food.restrictionReasons.isNotEmpty)
+              FoodRestrictionBadge(
+                reasons: candidate.food.restrictionReasons,
+                copy: copy,
+              ),
+            if (candidate.allowed)
               Text(
-                candidate.allowed
-                    ? copy.preview(
-                        candidate.grams!,
-                        candidate.calories!,
-                        candidate.protein!,
-                      )
-                    : copy.unavailableSwap,
+                copy.optionAmount(
+                  candidate.grams!,
+                  candidate.food.nutrients.forGrams(candidate.grams!).kcal,
+                ),
               ),
+            Text(
+              candidate.allowed
+                  ? copy.preview(
+                      candidate.grams!,
+                      candidate.calories!,
+                      candidate.protein!,
+                    )
+                  : copy.unavailableSwap,
+            ),
+            if (isSelected &&
+                candidate.allowed &&
+                candidate.adjustedFoods.isNotEmpty) ...<Widget>[
+              const SizedBox(height: MayosSpacing.xs),
+              Text(
+                copy.adjustedFoodsLabel,
+                style: adjustedStyle,
+              ),
+              for (final FoodSwapAdjustedFood adjusted
+                  in candidate.adjustedFoods)
+                Text(
+                  copy.adjustedFoodLine(
+                    adjusted.displayName(copy.isArabic),
+                    adjusted.gramsBefore,
+                    adjusted.gramsAfter,
+                  ),
+                  semanticsLabel: copy.adjustedFoodSemantics(
+                    adjusted.displayName(copy.isArabic),
+                    adjusted.gramsBefore,
+                    adjusted.gramsAfter,
+                  ),
+                  style: adjustedStyle,
+                ),
             ],
-          ),
+          ],
         ),
-      );
+      ),
+    );
+  }
 }

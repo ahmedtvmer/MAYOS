@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'nutrition_balanced_swap',
+    titleEn: "Swaps keep your meal's calories",
+    sentenceEn:
+        'Swap one food and MAYOS adjusts the amounts of the others, so the meal stays close to its calories and macros.',
+    titleAr: 'التبديل بيحافظ على سعرات وجبتك',
+    sentenceAr:
+        'بدّل أكلة واحدة وMAYOS بيظبّط كميات باقي الأكلات، عشان الوجبة تفضل قريبة من سعراتها وماكروزها.',
+    target: 'nutrition_today_swap',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'home_move_workout',
     titleEn: "Move today's workout to tomorrow",
     sentenceEn:
