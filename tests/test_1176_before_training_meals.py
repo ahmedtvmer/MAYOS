@@ -410,10 +410,24 @@ def test_milk_allergy_evening_4_and_5_meals_fruit_only_before_training_and_not_e
     aft_no_allergy = next(m for m in res_no_allergy["meals"] if m["slot"] == "afternoon_snack")
     assert any(f["role"] == "protein" for f in aft_no_allergy["foods"]), aft_no_allergy["foods"]
 
-    # Suggestions: 38_fruit_before_training is allowed only when before_training_kind == "snack".
+    # Suggestions on a fruit-only snack: before_training_kind="snack" matches 38_fruit_before_training;
+    # with kind=None that combination is excluded, so the lighter pre-rules check (#1159) applies.
     fruit_only_snack = {"slot": "afternoon_snack", "foods": [{"id": DATES, "role": "carb"}]}
     assert suggestion_fits_meal(rules, fruit_only_snack, "carb", "173944", before_training_kind="snack") is True
-    assert suggestion_fits_meal(rules, fruit_only_snack, "carb", "173944", before_training_kind=None) is False
+    # With no before-training kind, the fruit-only snack matches no combination, so the lighter check
+    # (#1159) applies and allows one snack fruit for another.
+    assert suggestion_fits_meal(rules, fruit_only_snack, "carb", "173944", before_training_kind=None) is True
+
+    # A complete ordinary snack (yogurt with fruit) stays valid for a fruit swap with kind=None,
+    # while a non-snack carb (white rice) is refused for the fruit-only snack under both kinds.
+    yogurt_id = rules["groups"]["yogurt"][0]
+    ordinary_snack = {
+        "slot": "afternoon_snack",
+        "foods": [{"id": yogurt_id, "role": "protein"}, {"id": DATES, "role": "carb"}],
+    }
+    assert suggestion_fits_meal(rules, ordinary_snack, "carb", "173944", before_training_kind=None) is True
+    assert suggestion_fits_meal(rules, fruit_only_snack, "carb", RICE, before_training_kind=None) is False
+    assert suggestion_fits_meal(rules, fruit_only_snack, "carb", RICE, before_training_kind="snack") is False
 
 
 # --- 5. Vegetarian afternoon lunch + lunch-only vegetarian combos -------------
