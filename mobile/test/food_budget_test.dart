@@ -183,8 +183,11 @@ void main() {
           language: language, textScale: 1.6));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(
-          find.text(FoodBudgetCopy(language).optionBelow(690)), findsOneWidget);
+      final Finder option = find.text(FoodBudgetCopy(language).optionBelow(690));
+      await tester.scrollUntilVisible(option, 200,
+          scrollable: find.byType(Scrollable).first);
+      expect(option, findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   }
 
