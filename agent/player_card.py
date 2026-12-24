@@ -308,12 +308,20 @@ def _recent_exercises_line(ledger: Any, today: date) -> str:
 
 
 def _status_line(ledger: Any, today: date) -> str | None:
+    from service.attendance import moved_workouts_enabled
+
     notes = []
     pauses = ledger.list_active_or_upcoming_training_pauses(ledger.ledger_id, today.isoformat())
+    today_iso = today.isoformat()
+    moves_on = moved_workouts_enabled()
     for pause in pauses[:2]:
         starts, ends = str(pause.get("starts_on")), str(pause.get("ends_on"))
-        state = "active" if starts <= today.isoformat() else "planned"
-        notes.append(f"training pause {state} {starts} to {ends}")
+        moved_to = pause.get("moved_to") if moves_on else None
+        if moved_to:
+            notes.append(f"workout moved from {starts} to {moved_to}")
+        else:
+            state = "active" if starts <= today_iso else "planned"
+            notes.append(f"training pause {state} {starts} to {ends}")
     choice = ledger.get_deload_choice() if callable(getattr(ledger, "get_deload_choice", None)) else None
     if choice == "apply":
         notes.append("deload applied to the next workout")

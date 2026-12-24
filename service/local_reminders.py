@@ -14,6 +14,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from service import daily_reminders
+from service.daily_reminders import WORKOUT_REMINDER_GAP
 from service.attendance import is_expected_day
 from service import kind_push
 from service import push_gender
@@ -51,6 +52,25 @@ def _fire_time(day: date, prefs: dict[str, Any], zone: ZoneInfo) -> datetime | N
     return None
 
 
+workout_fire_time = _fire_time
+
+
+def _space_daily_from_workouts(
+    daily_raw: list[dict[str, Any]],
+    workout_at_by_date: dict[str, datetime],
+) -> list[dict[str, Any]]:
+    """Moves daily reminders within WORKOUT_REMINDER_GAP of that day's workout reminder."""
+    spaced = []
+    for reminder in daily_raw:
+        workout_at = workout_at_by_date.get(reminder["date"])
+        if workout_at is not None and abs(reminder["at"] - workout_at) < WORKOUT_REMINDER_GAP:
+            shifted = workout_at + WORKOUT_REMINDER_GAP
+            if shifted < reminder["sleep_at"]:
+                reminder = {**reminder, "at": shifted}
+        spaced.append(reminder)
+    return spaced
+
+
 # Grouped water and supplement reminders need an app that knows "group" (#983).
 GROUPED_FROM_BUILD = 13
 
@@ -70,14 +90,21 @@ def reminder_plan(db: Any, account: dict[str, Any], now: datetime, days: int = P
         facts = daily_reminders.ledger_facts(ledger, account, today, DAILY_PLAN_DAYS)
         # Arabic wording for women (#1059); English and men are unchanged.
         female = push_gender.is_female(ledger)
-        daily = [push_gender.for_player(
-                     {**reminder, "at": reminder["at"].isoformat(), "sleep_at": reminder["sleep_at"].isoformat()},
-                     female)
-                 for reminder in
-                 daily_reminders.plan(facts, prefs, zone, language, today, now, DAILY_PLAN_DAYS,
-                                      group=build is not None and build >= GROUPED_FROM_BUILD)]
+        grouped = build is not None and build >= GROUPED_FROM_BUILD
         if not prefs["workout_reminders"]:
+            daily_raw = daily_reminders.plan(
+                facts, prefs, zone, language, today, now, DAILY_PLAN_DAYS, group=grouped,
+            )
+            daily = [push_gender.for_player(
+                         {**reminder, "at": reminder["at"].isoformat(), "sleep_at": reminder["sleep_at"].isoformat()},
+                         female)
+                     for reminder in daily_raw]
             return {"timezone": timezone, "reminders": [], "daily": daily}
+        # Fetch reminders from before now so ones shifted past now survive a mid-gap sync (#1196).
+        daily_raw = daily_reminders.plan(
+            facts, prefs, zone, language, today, now - 2 * WORKOUT_REMINDER_GAP,
+            DAILY_PLAN_DAYS, group=grouped,
+        )
         pauses = ledger.list_training_pauses(account["ledger_id"])
         performed = ledger.list_performed_dates()
         trained = {str(day)[:10] for day in performed}
@@ -94,6 +121,7 @@ def reminder_plan(db: Any, account: dict[str, Any], now: datetime, days: int = P
         names = [str(day.get("day_name") or day.get("name") or "") for day in days_ahead]
         prs = lift_prs(db, ledger) if days_ahead else []
         voice = kind_push.voice_of(prefs)
+        workout_at_by_date: dict[str, datetime] = {}
         reminders = []
         upcoming = 0
         for offset in range(days):
@@ -104,6 +132,8 @@ def reminder_plan(db: Any, account: dict[str, Any], now: datetime, days: int = P
             session_dict = days_ahead[upcoming % len(days_ahead)] if days_ahead else None
             upcoming += 1
             fire_at = _fire_time(day, prefs, zone)
+            if fire_at is not None:
+                workout_at_by_date[day.isoformat()] = fire_at
             if fire_at is None or fire_at <= now:
                 continue
             # Once a week, on the week's first planned day, a PR lift in that session (#1022).
@@ -118,4 +148,18 @@ def reminder_plan(db: Any, account: dict[str, Any], now: datetime, days: int = P
                 "date": day.isoformat(), "at": fire_at.isoformat(), "template": voice,
                 "title": title, "body": body, "url": ROUTES["workout_reminder"],
             }, female))
+        for offset in range(days, DAILY_PLAN_DAYS):
+            day = today + timedelta(days=offset)
+            if is_expected_day(versions, pauses, day) and day.isoformat() not in trained:
+                fire_at = _fire_time(day, prefs, zone)
+                if fire_at is not None:
+                    workout_at_by_date[day.isoformat()] = fire_at
+        daily = [
+            push_gender.for_player(
+                {**reminder, "at": reminder["at"].isoformat(), "sleep_at": reminder["sleep_at"].isoformat()},
+                female,
+            )
+            for reminder in _space_daily_from_workouts(daily_raw, workout_at_by_date)
+            if reminder["at"] > now
+        ]
     return {"timezone": timezone, "reminders": reminders, "daily": daily}

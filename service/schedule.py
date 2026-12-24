@@ -126,6 +126,14 @@ def _validate_timezone(raw: Any) -> str:
     return raw
 
 
+def _visible_pauses(pauses: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    from service.attendance import moved_workouts_enabled
+
+    if moved_workouts_enabled():
+        return pauses
+    return [{**pause, "moved_to": None} for pause in pauses]
+
+
 def get_schedule(db: Any, ledger_id: str, ledger: Any | None = None) -> dict[str, Any]:
     """The current schedule, every version, and today's active/upcoming pauses."""
     with ledger_scope(db, ledger, ledger_id) as ledger:
@@ -133,7 +141,9 @@ def get_schedule(db: Any, ledger_id: str, ledger: Any | None = None) -> dict[str
         return {
             "current": current,
             "versions": ledger.list_training_schedules(ledger_id),
-            "pauses": ledger.list_active_or_upcoming_training_pauses(ledger_id, today.isoformat()),
+            "pauses": _visible_pauses(
+                ledger.list_active_or_upcoming_training_pauses(ledger_id, today.isoformat())
+            ),
         }
 
 
@@ -229,7 +239,7 @@ def schedule_pause(
 def get_pauses(db: Any, ledger_id: str, ledger: Any | None = None) -> list[dict[str, Any]]:
     """Every pause the player has scheduled, newest first."""
     with ledger_scope(db, ledger, ledger_id) as ledger:
-        return ledger.list_training_pauses(ledger_id)
+        return _visible_pauses(ledger.list_training_pauses(ledger_id))
 
 
 def _notify_coach(

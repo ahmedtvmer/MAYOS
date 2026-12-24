@@ -78,23 +78,37 @@ class LedgerScheduleMixin:
 
     @staticmethod
     def _training_pause_from_row(row: Any) -> dict[str, Any]:
+        moved_to = row["moved_to"] if "moved_to" in row.keys() else None
         return {
             "pause_id": str(row["id"]),
             "trainee_id": str(row["trainee_id"]),
             "starts_on": str(row["starts_on"]),
             "ends_on": str(row["ends_on"]),
             "created_at": str(row["created_at"]),
+            "moved_to": str(moved_to) if moved_to is not None else None,
         }
 
     def schedule_training_pause(
-        self, ledger_id: str, starts_on: str, ends_on: str, now_iso: str
+        self,
+        ledger_id: str,
+        starts_on: str,
+        ends_on: str,
+        now_iso: str,
+        moved_to: str | None = None,
     ) -> dict[str, Any]:
         """Persists one prospective pause; overlap between pauses is allowed."""
         pause_id = uuid.uuid4().hex
         self.conn.execute(
-            "INSERT INTO training_pauses (id, trainee_id, starts_on, ends_on, created_at)"
-            " VALUES (?, ?, ?, ?, ?)",
-            (pause_id, str(ledger_id), str(starts_on), str(ends_on), now_iso),
+            "INSERT INTO training_pauses (id, trainee_id, starts_on, ends_on, created_at, moved_to)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                pause_id,
+                str(ledger_id),
+                str(starts_on),
+                str(ends_on),
+                now_iso,
+                str(moved_to) if moved_to is not None else None,
+            ),
         )
         self.conn.commit()
         cursor = self.conn.cursor()
@@ -125,11 +139,21 @@ class LedgerScheduleMixin:
     def list_active_or_upcoming_training_pauses(
         self, ledger_id: str, on_date: str
     ) -> list[dict[str, Any]]:
-        """Pauses still covering or yet to cover ``on_date`` (``ends_on >= on_date``)."""
+        """Pauses still covering or yet to cover ``on_date``, or moved to ``on_date`` or later."""
+        from service.attendance import moved_workouts_enabled
+
         cursor = self.conn.cursor()
-        cursor.execute(
-            "SELECT * FROM training_pauses WHERE trainee_id = ? AND ends_on >= ?"
-            " ORDER BY starts_on ASC, created_at ASC, rowid ASC",
-            (str(ledger_id), str(on_date)),
-        )
+        if moved_workouts_enabled():
+            cursor.execute(
+                "SELECT * FROM training_pauses WHERE trainee_id = ?"
+                " AND (ends_on >= ? OR (moved_to IS NOT NULL AND moved_to >= ?))"
+                " ORDER BY starts_on ASC, created_at ASC, rowid ASC",
+                (str(ledger_id), str(on_date), str(on_date)),
+            )
+        else:
+            cursor.execute(
+                "SELECT * FROM training_pauses WHERE trainee_id = ? AND ends_on >= ?"
+                " ORDER BY starts_on ASC, created_at ASC, rowid ASC",
+                (str(ledger_id), str(on_date)),
+            )
         return [self._training_pause_from_row(row) for row in cursor.fetchall()]
