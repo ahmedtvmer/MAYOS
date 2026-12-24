@@ -88,6 +88,9 @@ exec /usr/bin/date "$@"
 def test_staging_routes_without_accessing_production_state(tmp_path, action):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
+    (tmp_path / ".dockerignore").write_text("data/*\n!data/meal_combinations.json\n", encoding="utf-8")
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "meal_combinations.json").write_text("{}\n", encoding="utf-8")
     log = tmp_path / "ssh.log"
     upload = "/opt/mayos/state/staging/upload.abcdefgh"
     _executable(bin_dir / "git", r'''
