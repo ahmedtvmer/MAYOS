@@ -1540,6 +1540,7 @@ class ScheduledPauseOut(BaseModel):
     starts_on: str
     ends_on: str
     created_at: str
+    moved_to: str | None = None
 
 
 class TrainingScheduleOut(BaseModel):

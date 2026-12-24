@@ -228,6 +228,27 @@ void main() {
     expect(entry.audience, 'lifter');
   });
 
+  test('home_move_workout is bilingual in release 20 on Home', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'home_move_workout',
+    );
+    expect(entry.release, 20);
+    expect(currentFeatureRelease, greaterThanOrEqualTo(20));
+    expect(entry.audience, 'lifter');
+    expect(entry.target, 'home');
+    expect(entry.location, const TourShellTabLocation(tabIndex: 0));
+    expect(entry.titleEn, "Move today's workout to tomorrow");
+    expect(
+      entry.sentenceEn,
+      'Busy day? Tap Tomorrow on Home or on the notification, and tomorrow becomes your training day, meals included; or tap 20 min for a short session without cardio.',
+    );
+    expect(entry.titleAr, 'أجّل تمرين النهارده لبكرة');
+    expect(
+      entry.sentenceAr,
+      'يومك زحمة؟ دوس بكرة من الرئيسية أو من الإشعار، وبكرة يبقى يوم تمرينك بوجباته؛ أو دوس 20 دقيقة لتمرينة سريعة من غير كارديو.',
+    );
+  });
+
   test('Feature list copy, targets, and Tour stop ids are valid', () {
     final Set<String> targetIds = _registeredTargetIds();
     final Set<String> ids = featureList.map((FeatureEntry entry) => entry.id).toSet();

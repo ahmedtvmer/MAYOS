@@ -224,12 +224,9 @@ class AndroidLocalReminderScheduler implements LocalReminderScheduler {
           onDidReceiveBackgroundNotificationResponse: dailyReminderBackgroundAction,
         );
         // An action that started the app arrives here, not in the callback.
-        final NotificationAppLaunchDetails? launch =
-            await _plugin.getNotificationAppLaunchDetails();
-        final NotificationResponse? response = launch?.notificationResponse;
-        if (launch?.didNotificationLaunchApp == true && response != null) {
-          _received(response);
-        }
+        deliverLaunchNotification(
+          await _plugin.getNotificationAppLaunchDetails(),
+        );
       }();
 
   void Function(DailyReminderAction action)? _handler;

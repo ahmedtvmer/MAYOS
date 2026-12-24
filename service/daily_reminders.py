@@ -58,6 +58,8 @@ ACTIONS = {
 }
 # Reminders closer than this come as one notification (#983, option B).
 MERGE_WINDOW = timedelta(minutes=30)
+# Minimum spacing between a workout reminder and water/supplement reminders (#1196).
+WORKOUT_REMINDER_GAP = timedelta(minutes=15)
 
 
 def _sleep_at(at: datetime, prefs: dict[str, Any]) -> datetime:

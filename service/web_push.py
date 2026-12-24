@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 from database import push as storage
 from service import daily_reminders
+from service.daily_reminders import WORKOUT_REMINDER_GAP
 from service import fcm_push
 from service import kind_push
 from service import push_gender
@@ -209,23 +210,74 @@ PREFERENCE_FOR_TYPE = {"water_reminders": "water_interval_minutes", "nudges": "s
 NUDGE_WINDOW = timedelta(hours=2)
 
 
+def _recent_workout_reminder(conn, account_id: str, now: datetime) -> bool:
+    """True when a workout reminder for ``account_id`` was queued less than WORKOUT_REMINDER_GAP ago."""
+    row = conn.execute(
+        "SELECT created_at FROM push_events "
+        "WHERE account_id=? AND notification_type='workout_reminders' "
+        "ORDER BY created_at DESC LIMIT 1",
+        (account_id,),
+    ).fetchone()
+    if row is None:
+        return False
+    queued_at = datetime.fromisoformat(row[0])
+    return timedelta(0) <= (now - queued_at) < WORKOUT_REMINDER_GAP
+
+
+def _upcoming_workout_reminder_at(ledger, ledger_id: str, versions, prefs: dict, zone: ZoneInfo, today: date) -> datetime | None:
+    """When today's workout reminder is due to fire, or None if none is expected today."""
+    if not prefs["workout_reminders"]:
+        return None
+    pauses = ledger.list_training_pauses(ledger_id)
+    if not is_expected_day(versions, pauses, today):
+        return None
+    performed = {str(day)[:10] for day in ledger.list_performed_dates()}
+    if today.isoformat() in performed:
+        return None
+    from service.local_reminders import workout_fire_time
+
+    return workout_fire_time(today, prefs, zone)
+
+
+def _hold_for_workout(reminder: dict, workout_due: datetime | None, now: datetime) -> bool:
+    """Hold a daily reminder when a workout reminder is due within WORKOUT_REMINDER_GAP,
+    unless waiting until WORKOUT_REMINDER_GAP after the workout would pass DAILY_REMINDER_WINDOW."""
+    if workout_due is None:
+        return False
+    if not (timedelta(0) < (workout_due - now) < WORKOUT_REMINDER_GAP):
+        return False
+    return (workout_due + WORKOUT_REMINDER_GAP) - reminder["at"] < DAILY_REMINDER_WINDOW
+
+
 def schedule_daily_reminders(db, account, now):
     """Queue water and supplement reminders whose time arrived in the last window (#975)."""
     prefs = storage.preferences(db, account["account_id"])
     if not prefs["water_interval_minutes"] and not prefs["supplement_reminders"]:
         return 0
     with db.open_ledger(account["ledger_id"]) as ledger:
-        prefs["timezone"] = timezone_for_versions(
-            ledger.list_training_schedules(account["ledger_id"]), prefs["timezone"])
+        versions = ledger.list_training_schedules(account["ledger_id"])
+        prefs["timezone"] = timezone_for_versions(versions, prefs["timezone"])
         zone = ZoneInfo(prefs["timezone"])
         today = now.astimezone(zone).date()
         facts = daily_reminders.ledger_facts(ledger, account, today, 1)
-    due = [reminder for reminder in daily_reminders.plan(
-        facts, prefs, zone, storage.notification_language(prefs), today,
-        now - DAILY_REMINDER_WINDOW, 1, group=True) if reminder["at"] <= now]
+        workout_due = _upcoming_workout_reminder_at(
+            ledger, account["ledger_id"], versions, prefs, zone, today
+        )
+    due = [
+        reminder
+        for reminder in daily_reminders.plan(
+            facts, prefs, zone, storage.notification_language(prefs), today,
+            now - DAILY_REMINDER_WINDOW, 1, group=True,
+        )
+        if reminder["at"] <= now and not _hold_for_workout(reminder, workout_due, now)
+    ]
+    if not due:
+        return 0
     queued = 0
     with db.catalog_transaction(immediate=True):
         conn = db.catalog_conn
+        if _recent_workout_reminder(conn, account["account_id"], now):
+            return 0
         for reminder in due:
             kind = "water_reminders" if reminder["kind"] == "water" else "supplement_reminders"
             if reminder["kind"] == "group" and not reminder["doses"]:

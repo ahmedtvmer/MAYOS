@@ -416,7 +416,8 @@ class SchemaMixin:
                 trainee_id TEXT NOT NULL,
                 starts_on TEXT NOT NULL,
                 ends_on TEXT NOT NULL,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                moved_to TEXT
             );
             CREATE INDEX IF NOT EXISTS idx_training_pauses_trainee ON training_pauses(trainee_id);
 
