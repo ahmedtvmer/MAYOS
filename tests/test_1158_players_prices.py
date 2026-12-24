@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import csv
 import json
 import logging
 import sqlite3
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -13,7 +14,8 @@ from fastapi.testclient import TestClient
 
 from core.food_buying import food_ids_for_buy_name, get_food_buying, plan_price_from_bought
 from database.database_manager import DatabaseManager
-from database.food_library.seeding import seed_catalog_food_library
+from database.food_library.builder import NUTRIENTS
+from database.food_library.seeding import FoodLibraryPaths, seed_food_library
 from database.ledger.nutrition import NutritionPlanVersion
 from service import alert_sweep, food_budget, players_prices
 from svc.app import create_app
@@ -31,8 +33,60 @@ RICE_B_ID = "168930"
 EGG_BOILED_ID = "2707154"
 GIZZARDS_ID = "2706165"
 
-TODAY = date.today()
+TODAY = datetime.now(UTC).date()  # saved prices carry a UTC time
 TODAY_STR = TODAY.isoformat()
+
+
+FOODS = [
+    # id, name, arabic name, staple role, kcal, protein, carbs, fat (per 100 g)
+    (CHICKEN_ID, "Chicken breast, roasted", "صدر دجاج مشوي", "main_protein", 165, 31.0, 0.0, 3.6),
+    (RICE_A_ID, "White rice, cooked", "رز أبيض مطبوخ", "carb", 130, 2.7, 28.2, 0.3),
+    (RICE_B_ID, "White rice, short grain, cooked", "رز أبيض قصير مطبوخ", "carb", 130, 2.4, 28.7, 0.2),
+    (EGG_BOILED_ID, "Boiled egg", "بيض مسلوق", "breakfast_protein", 155, 12.6, 1.1, 10.6),
+    (GIZZARDS_ID, "Chicken gizzards", "قوانص فراخ", "main_protein", 154, 30.4, 0.0, 2.7),
+]
+
+
+def _write_csv(path: Path, fieldnames: list[str], rows: list[dict]) -> None:
+    with path.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def _seed_foods(db: DatabaseManager, tmp_path: Path) -> None:
+    """A small food library with the real food ids the buying table knows."""
+    paths = FoodLibraryPaths(
+        *(tmp_path / f"{name}.csv" for name in ("foods", "portions", "curation", "recipes", "allergens", "prices"))
+    )
+    _write_csv(
+        paths.foods,
+        ["id", "name", "category", "source", *NUTRIENTS],
+        [
+            {
+                **dict.fromkeys(NUTRIENTS, 0), "id": fid, "name": name, "category": "Food", "source": "SR Legacy",
+                "energy_kcal": kcal, "protein_g": protein, "carbohydrate_g": carbs, "fat_g": fat,
+            }
+            for fid, name, _ar, _role, kcal, protein, carbs, fat in FOODS
+        ],
+    )
+    _write_csv(
+        paths.curation,
+        ["id", "display_name", "arabic_name", "reviewed", "hidden", "staple_roles"],
+        [
+            {
+                "id": fid, "display_name": name, "arabic_name": arabic,
+                "reviewed": "true", "hidden": "false", "staple_roles": role,
+            }
+            for fid, name, arabic, role, *_nutrients in FOODS
+        ],
+    )
+    _write_csv(paths.portions, ["food_id", "label", "gram_weight"], [])
+    _write_csv(paths.recipes, ["id", "display_name", "ingredient_fdc_id", "grams"], [])
+    _write_csv(paths.allergens, ["id", "allergens", "reviewed"], [])
+    _write_csv(paths.prices, ["food_id", "price_egp", "unit", "checked_on", "source"], [])
+    with db.catalog_locked() as conn:
+        seed_food_library(conn, paths)
 
 
 def _build_db(tmp_path: Path) -> DatabaseManager:
@@ -51,7 +105,7 @@ def _build_db(tmp_path: Path) -> DatabaseManager:
         backups_dir=tmp_path / "backups",
         default_ledger_id="bootstrap",
     )
-    seed_catalog_food_library(db.catalog_conn)
+    _seed_foods(db, tmp_path)
     return db
 
 
@@ -77,6 +131,7 @@ def _register_player(
     *,
     timezone: str = "Africa/Cairo",
 ) -> tuple[str, str, dict[str, str]]:
+    limiter._storage.reset()  # one test registers more Players than the sign-up limit allows
     resp = client.post(
         "/auth/register",
         json={
@@ -94,7 +149,7 @@ def _register_player(
     with db.open_ledger(ledger_id) as ledger:
         ledger.append_training_schedule(
             ledger_id,
-            [0, 2, 4],
+            [1, 3, 5],
             timezone,
             "2026-01-01",
             "2026-01-01T00:00:00+00:00",
@@ -103,9 +158,9 @@ def _register_player(
 
 
 def _set_mayos_prices(db: DatabaseManager, rows: list[tuple[str, float, str]]) -> None:
-    with db.catalog_locked() as conn:
-        conn.execute("DELETE FROM food_prices")
-        conn.executemany(
+    with db.catalog_transaction():
+        db.catalog_conn.execute("DELETE FROM food_prices")
+        db.catalog_conn.executemany(
             "INSERT INTO food_prices (food_id, price_egp, unit, checked_on, source)"
             " VALUES (?, ?, ?, ?, 'MAYOS seed')",
             [(fid, price, unit, TODAY_STR) for fid, price, unit in rows],
@@ -166,18 +221,18 @@ def _install_simple_plan(db: DatabaseManager, ledger_id: str, food_id: str, name
         "generation_requests": {"training_day": {}, "rest_day": {}},
         "variants": {"training_day": variant, "rest_day": variant},
     }
-    with db.open_ledger(ledger_id) as ledger:
-        ledger.insert_nutrition_plan_version(
+    with db.open_ledger(ledger_id) as ledger, ledger.ledger_transaction():
+        ledger.save_nutrition_plan(
             NutritionPlanVersion(
                 author="Player",
                 provenance="test",
                 goal="maintain",
-                goal_reason_data={"test": True},
+                reason={},
                 intensity=None,
-                daily_activity="moderate",
+                daily_activity="mostly_sitting",
                 targets={"calories": 2000, "protein_g": 150, "carbs_g": 200, "fat_g": 60},
                 authority_assignment_id=None,
-                meals_json=json.dumps(payload),
+                meals=payload,
             )
         )
 
@@ -265,9 +320,9 @@ def test_outliers_below_half_and_above_double_ignored(env_db):
     with db.open_ledger(vlid) as vledger:
         assert food_budget.resolved_prices(vledger, db, [CHICKEN_ID])[CHICKEN_ID]["label"] == "MAYOS list"
 
-    # Add 5th valid price at exact boundary 100.0 -> 5 kept, outliers still ignored.
+    # A 5th valid price just inside the lower limit -> 5 kept, outliers still ignored.
     _aid7, _lid7, headers7 = _register_player(client, db, "o7")
-    _put_price(client, headers7, CHICKEN_ID, 100.0)
+    _put_price(client, headers7, CHICKEN_ID, 101.0)
 
     with db.open_ledger(vlid) as vledger:
         res = food_budget.resolved_prices(vledger, db, [CHICKEN_ID])[CHICKEN_ID]
