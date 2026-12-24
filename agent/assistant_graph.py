@@ -1406,6 +1406,7 @@ def _clinical_candidate_metadata(
     routing_context: _SwapRoutingContext | None = None,
     *,
     open_food_question_answer: bool = False,
+    blocked_food_plan_request: bool = False,
 ) -> dict[str, Any] | None:
     if is_franco_arabic(candidate) and (
         (
@@ -1413,6 +1414,7 @@ def _clinical_candidate_metadata(
             and not _is_franco_food_log_request(candidate)
             and not food_swap_chat.is_franco_food_swap_request(candidate)
             and not open_food_question_answer
+            and not blocked_food_plan_request
         )
         or is_franco_clinical_franco_message(candidate)
         # Mixed English-Franco with a symptom word is always clinical (ADR 083).
@@ -3302,6 +3304,7 @@ def _clinical_turn_metadata(
     routing_context: _SwapRoutingContext | None = None,
     *,
     open_food_question_answer: bool = False,
+    blocked_food_plan_request: bool = False,
 ) -> dict[str, Any] | None:
     # Offer IDs are opaque: UUID groups can resemble Franco-Arabic words.
     if RE_MOVEMENT_RESTRICTION_DECISION.fullmatch(query):
@@ -3320,6 +3323,7 @@ def _clinical_turn_metadata(
         and not _is_franco_food_log_request(query)
         and not food_swap_chat.is_franco_food_swap_request(query)
         and not open_food_question_answer
+        and not blocked_food_plan_request
         and not franco_understanding_enabled()
     ):
         return {"raw_query": query, "franco": True}
@@ -3349,6 +3353,7 @@ def _clinical_turn_metadata(
             candidate,
             candidate_context,
             open_food_question_answer=open_food_question_answer,
+            blocked_food_plan_request=blocked_food_plan_request,
         )
         if clinical_metadata is not None:
             return {"raw_query": query, **clinical_metadata}
@@ -4953,11 +4958,17 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         deferred_food_swap_q is not None
         and food_swap_chat.is_open_question_answer(query, deferred_food_swap_q, ledger, _store)
     )
+    blocked_food_plan_request = (
+        ledger is not None
+        and nutrition_service.needs_doctor_protein(ledger)
+        and _is_blocked_food_plan_request(query)
+    )
 
     clinical = _clinical_turn_metadata(
         query,
         routing_context=routing_context,
         open_food_question_answer=open_food_question_answer,
+        blocked_food_plan_request=blocked_food_plan_request,
     )
     if clinical is not None:
         if ledger is not None:

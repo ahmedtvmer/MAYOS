@@ -444,6 +444,24 @@ _BARE_LIVER_UPGRADE_RE = re.compile(
 )
 
 
+_LATIN_TOKEN_WITH_DIGIT_RE = re.compile(r"[a-zA-Z0-9]+")
+_UNIT_NUMBER_TOKEN_RE = re.compile(
+    r"^\d+(?:g|gm|gms|grams?|kgs?|kilos?|kilograms?)$",
+    re.IGNORECASE,
+)
+
+
+def _strip_franco_word_digits(text: str) -> str:
+    """Remove digits embedded in Franco-Arabic Latin words while keeping numeric amounts and units."""
+    def _clean(match: re.Match[str]) -> str:
+        token = match.group(0)
+        if token.isdigit() or token.isalpha() or _UNIT_NUMBER_TOKEN_RE.fullmatch(token):
+            return token
+        return re.sub(r"\d+", "", token)
+
+    return _LATIN_TOKEN_WITH_DIGIT_RE.sub(_clean, text)
+
+
 def _extract_single_number(normalized: str, numbers: list[str]) -> tuple[str, int | None]:
     if len(numbers) >= 2:
         if _RANGE_RE.search(normalized):
@@ -466,17 +484,18 @@ def _parse_failure_protein(
     if not raw or len(raw) > 300:
         return "not_an_answer", None
     normalized = _ARABIC_DIACRITICS_RE.sub("", raw).translate(_ARABIC_DIGITS)
-    numbers = _ALL_NUMBERS_RE.findall(normalized)
+    numeric_text = _strip_franco_word_digits(normalized)
+    numbers = _ALL_NUMBERS_RE.findall(numeric_text)
     if answering_question and not numbers and _NO_NUMBER_YET_RE.search(normalized):
         return "no_number_yet", None
     if not numbers:
         return "not_an_answer", None
     if _QUESTION_RE.search(normalized):
         return "not_an_answer", None
-    cleaned = _CEILING_BEFORE_NUMBER_RE.sub("", normalized)
+    cleaned = _CEILING_BEFORE_NUMBER_RE.sub("", numeric_text)
     has_doctor = bool(_DOCTOR_WORD_RE.search(normalized))
     has_non_doctor = bool(_NON_DOCTOR_SOURCE_RE.search(normalized))
-    has_grams_unit = bool(_GRAMS_UNIT_RE.search(normalized))
+    has_grams_unit = bool(_GRAMS_UNIT_RE.search(numeric_text))
     has_protein = bool(_PROTEIN_WORD_RE.search(normalized))
     told_match = _TOLD_ME_RE.search(normalized)
     has_leading_told = bool(
@@ -486,18 +505,18 @@ def _parse_failure_protein(
     needs_confirm_source = has_non_doctor or has_other_told_source
 
     if answering_question:
-        if _PER_KILO_RE.search(normalized):
+        if _PER_KILO_RE.search(numeric_text):
             return "per_kilo", None
-        if _PER_MEAL_RE.search(normalized):
+        if _PER_MEAL_RE.search(numeric_text):
             return "per_meal", None
-        if _BODY_WEIGHT_RE.search(normalized) or _KILOS_RE.search(normalized):
+        if _BODY_WEIGHT_RE.search(normalized) or _KILOS_RE.search(numeric_text):
             return "not_an_answer", None
         if _FOOD_OR_WORKOUT_LOG_RE.search(normalized):
             return "not_an_answer", None
         if needs_confirm_source:
             if _NEGATED_OR_JUDGED_RE.search(cleaned):
                 return "unclear_number", None
-            status, grams = _extract_single_number(normalized, numbers)
+            status, grams = _extract_single_number(numeric_text, numbers)
             return ("confirm", grams) if status == "ok" and grams is not None else (status, grams)
         is_grams_answer = bool(_GRAMS_ONLY_RE.fullmatch(cleaned.strip()))
         has_short_grams = bool(_GRAMS_UNIT_RE.search(cleaned) and len(cleaned.split()) <= 6)
@@ -506,23 +525,23 @@ def _parse_failure_protein(
             return "not_an_answer", None
         if _NEGATED_OR_JUDGED_RE.search(cleaned):
             return "unclear_number", None
-        return _extract_single_number(normalized, numbers)
+        return _extract_single_number(numeric_text, numbers)
 
     # Later message (not directly answering our question).
     if already_saved:
         if not has_protein or not has_doctor or has_non_doctor:
             return "not_an_answer", None
-        if _PER_KILO_RE.search(normalized):
+        if _PER_KILO_RE.search(numeric_text):
             return "per_kilo", None
-        if _PER_MEAL_RE.search(normalized):
+        if _PER_MEAL_RE.search(numeric_text):
             return "per_meal", None
-        if _BODY_WEIGHT_RE.search(normalized) or _KILOS_RE.search(normalized):
+        if _BODY_WEIGHT_RE.search(normalized) or _KILOS_RE.search(numeric_text):
             return "not_an_answer", None
         if _FOOD_OR_WORKOUT_LOG_RE.search(normalized):
             return "not_an_answer", None
         if _NEGATED_OR_JUDGED_RE.search(cleaned):
             return "unclear_number", None
-        return _extract_single_number(normalized, numbers)
+        return _extract_single_number(numeric_text, numbers)
 
     # While no number is saved yet (needs_doctor_protein).
     has_limit = bool(_LIMIT_WORD_RE.search(normalized))
@@ -532,47 +551,50 @@ def _parse_failure_protein(
         # A short message naming the doctor and one number without "protein" or grams unit
         # asks again instead of silently ignoring or saving.
         if (has_doctor and not has_non_doctor and len(normalized) <= 80 and len(numbers) == 1
-                and not _PER_KILO_RE.search(normalized)
-                and not _PER_MEAL_RE.search(normalized)
+                and not _PER_KILO_RE.search(numeric_text)
+                and not _PER_MEAL_RE.search(numeric_text)
                 and not _BODY_WEIGHT_RE.search(normalized)
-                and not _KILOS_RE.search(normalized)
+                and not _KILOS_RE.search(numeric_text)
                 and not _FOOD_OR_WORKOUT_LOG_RE.search(normalized)
                 and not _NEGATED_OR_JUDGED_RE.search(cleaned)):
             return "ask_again", None
         return "not_an_answer", None
 
-    if _PER_KILO_RE.search(normalized):
+    if _PER_KILO_RE.search(numeric_text):
         if (has_doctor or has_limit or has_leading_told) and not needs_confirm_source:
             return "per_kilo", None
         return "not_an_answer", None
-    if _PER_MEAL_RE.search(normalized):
+    if _PER_MEAL_RE.search(numeric_text):
         if (has_doctor or has_limit or has_leading_told) and not needs_confirm_source:
             return "per_meal", None
         return "not_an_answer", None
-    if _BODY_WEIGHT_RE.search(normalized) or _KILOS_RE.search(normalized):
+    if _BODY_WEIGHT_RE.search(normalized) or _KILOS_RE.search(numeric_text):
         return "not_an_answer", None
     if _FOOD_OR_WORKOUT_LOG_RE.search(normalized):
         return "not_an_answer", None
 
     # A non-doctor source or a told form preceded by another subject: ask Yes/No instead of saving.
+    # With the step closed, a long message (> 80 chars) with no doctor word is ignored, as for a bare amount.
     if needs_confirm_source:
+        if len(raw) > 80 and not has_doctor:
+            return "not_an_answer", None
         if _NEGATED_OR_JUDGED_RE.search(cleaned):
             return "not_an_answer", None
-        if len(numbers) != 1 or _RANGE_RE.search(normalized):
+        if len(numbers) != 1 or _RANGE_RE.search(numeric_text):
             return "not_an_answer", None
-        status, grams = _extract_single_number(normalized, numbers)
+        status, grams = _extract_single_number(numeric_text, numbers)
         return ("confirm", grams) if status == "ok" and grams is not None else ("not_an_answer", None)
 
     if has_doctor or has_limit or has_leading_told:
         if _NEGATED_OR_JUDGED_RE.search(cleaned):
             return "unclear_number", None
-        return _extract_single_number(normalized, numbers)
+        return _extract_single_number(numeric_text, numbers)
 
     # Bare amount with no source in a short message (at most 80 chars): ask Yes/No, never save.
-    if len(raw) <= 80 and len(numbers) == 1 and not _RANGE_RE.search(normalized):
+    if len(raw) <= 80 and len(numbers) == 1 and not _RANGE_RE.search(numeric_text):
         if _NEGATED_OR_JUDGED_RE.search(cleaned):
             return "not_an_answer", None
-        status, grams = _extract_single_number(normalized, numbers)
+        status, grams = _extract_single_number(numeric_text, numbers)
         if status == "ok" and grams is not None:
             return "confirm", grams
     return "not_an_answer", None

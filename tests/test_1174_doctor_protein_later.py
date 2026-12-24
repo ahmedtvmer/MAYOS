@@ -591,3 +591,75 @@ def test_player_without_failure_condition_sees_no_change(fresh_store, condition,
         ledger.upsert_health_condition(condition, status="saved", doctor_protein_g=None)
 
     assert hc.handle_turn(None, ledger, query, language="en", player_account_id=None) is None
+
+
+# --- Round 2 additions: Franco word digits & clinical Franco exemption -------
+
+
+@pytest.mark.parametrize(("query", "expected"), [
+    ("7adedly 75g", 75),
+    ("eldoctor 2al 100g", 100),
+    ("2aloly 90g", 90),
+    ("7adedholy 85gm", 85),
+])
+def test_round2_franco_digits_in_words_save_single_number(fresh_store, query, expected):
+    ledger = fresh_store.ledger
+    _seed_missing_failure(ledger, language="ar")
+
+    reply = hc.handle_turn(None, ledger, query, language="ar", player_account_id=None)
+
+    assert reply is not None and reply["nutrition_changed"] is True
+    assert ledger.get_health_condition("kidney_failure")["doctor_protein_g"] == expected
+
+
+@pytest.mark.parametrize(("query", "expected"), [
+    ("3ayez 100g", 100),
+    ("wa7ed 2aly 90g", 90),
+    ("sa7by 2al 80gm", 80),
+])
+def test_round2_franco_digits_in_words_confirm_single_number(fresh_store, query, expected):
+    ledger = fresh_store.ledger
+    _seed_missing_failure(ledger, language="ar")
+
+    reply = hc.handle_turn(None, ledger, query, language="ar", player_account_id=None)
+
+    assert reply is not None and len(reply["reply_actions"]) == 2
+    assert ledger.get_health_condition("kidney_failure")["doctor_protein_g"] is None
+    assert ledger.get_health_condition("kidney_failure")["step"] == f"failure_confirm:{expected}"
+
+
+@pytest.mark.parametrize("query", [
+    "2aly 80-100g",
+    "7adedly 80 or 100 g",
+    "eldoctor 2al 50-60g",
+])
+def test_round2_franco_digits_still_detect_ranges(fresh_store, query):
+    ledger = fresh_store.ledger
+    _seed_missing_failure(ledger, language="ar")
+
+    reply = hc.handle_turn(None, ledger, query, language="ar", player_account_id=None)
+
+    assert reply is not None and not reply.get("nutrition_changed")
+    assert ledger.get_health_condition("kidney_failure")["doctor_protein_g"] is None
+    assert ledger.get_health_condition("kidney_failure")["step"] == "failure_limit"
+
+
+def test_round2_franco_pain_with_food_plan_request_stays_clinical(fresh_store):
+    ledger = fresh_store.ledger
+    _seed_missing_failure(ledger, language="ar")
+    query = "3andy wag3 fe dahry w e3mly nezam akl"
+    state = _graph_state(query, display_language="ar")
+
+    routed = assistant_graph._route_player_turn(state, _graph_config(fresh_store))
+
+    assert routed["intent"] == "clinical_intercept"
+
+
+def test_round2_franco_food_plan_without_failure_stays_clinical_when_franco_off(fresh_store, monkeypatch):
+    monkeypatch.setattr(assistant_graph, "franco_understanding_enabled", lambda: False)
+    state = _graph_state("e3mly nezam akl", display_language="ar")
+
+    routed = assistant_graph._route_player_turn(state, _graph_config(fresh_store))
+
+    assert routed["intent"] == "clinical_intercept"
+    assert routed["intent_metadata"].get("franco") is True
