@@ -700,6 +700,7 @@
     },
     {
       "id": "55_tofu_bread_veg",
+      "plant_meal": true,
       "slots": ["breakfast", "dinner"],
       "vegetarian_only": true,
       "before_animal_rule": true,
@@ -714,6 +715,7 @@
     },
     {
       "id": "56_chickpeas_bread_tahini",
+      "plant_meal": true,
       "slots": ["breakfast", "dinner"],
       "vegetarian_only": true,
       "before_animal_rule": true,
@@ -725,6 +727,7 @@
     },
     {
       "id": "57_soya_carb_veg",
+      "plant_meal": true,
       "slots": ["main"],
       "vegetarian_only": true,
       "before_animal_rule": true,
@@ -739,6 +742,7 @@
     },
     {
       "id": "58_tofu_carb_veg",
+      "plant_meal": true,
       "slots": ["main"],
       "vegetarian_only": true,
       "before_animal_rule": true,
@@ -753,6 +757,7 @@
     },
     {
       "id": "59_chickpeas_carb_salad",
+      "plant_meal": true,
       "slots": ["main"],
       "vegetarian_only": true,
       "before_animal_rule": true,
@@ -767,6 +772,7 @@
     },
     {
       "id": "60_koshary_salad",
+      "plant_meal": true,
       "slots": ["lunch"],
       "vegetarian_only": true,
       "before_animal_rule": true,
@@ -777,6 +783,7 @@
     },
     {
       "id": "61_chickpeas_vegetables",
+      "plant_meal": true,
       "slots": ["snack"],
       "vegetarian_only": true,
       "parts": [
@@ -786,6 +793,7 @@
     },
     {
       "id": "62_foul_tofu_potato_veg",
+      "plant_meal": true,
       "slots": ["breakfast", "dinner"],
       "vegetarian_only": true,
       "before_animal_rule": true,

@@ -47,13 +47,13 @@ def staples():
     return [{**food, "vegan": answers.get(food["id"])} for food in _load_curated_staples()]
 
 
-def _day(staples, *, allergies=(), count=3, training=True, time="evening", vegan=True):
+def _day(staples, *, allergies=(), count=3, training=True, time="evening", vegan=True, animal_rule=True):
     restrictions = {**VEGAN, "vegan": vegan, "allergies": list(allergies), "health_conditions": []}
     return generate_meals(MealGenerationInput(
         targets=TARGETS, setup={"meal_count": count, "training_time": time, "restrictions": restrictions},
         training_day=training, staples=staples, rules=load_meal_combinations(),
         limits=weekly_allowances(4, "male", ())["training_day" if training else "rest_day"],
-        before_training_rules=True, animal_protein_rule=True, meal_amount_limits=True, liver_allowed=False,
+        before_training_rules=True, animal_protein_rule=animal_rule, meal_amount_limits=True, liver_allowed=False,
     ))
 
 
@@ -120,6 +120,23 @@ def test_vegan_days_hold_only_reviewed_vegan_foods(staples, case):
         for food in meal["foods"]:
             assert by_id[food["id"]]["vegan"] is True, food["name"]
             assert not set(by_id[food["id"]]["allergens"]) & set(case.get("allergies", ())), food["name"]
+
+
+@pytest.mark.parametrize("animal_rule", [True, False])
+@pytest.mark.parametrize("count,time", [(3, "evening"), (4, "afternoon"), (5, "morning")])
+def test_a_vegetarian_keeps_egg_and_dairy_meals(staples, animal_rule, count, time):
+    rules = load_meal_combinations()
+    plant_foods = {
+        str(food_id) for group in ("tofu", "soya", "koshary", "chickpeas") for food_id in rules["groups"][group]
+    }
+    day = _day(staples, vegan=False, count=count, time=time, animal_rule=animal_rule)
+    assert day["status"] == "ready", day
+    assert not plant_foods & {str(food["id"]) for meal in day["meals"] for food in meal["foods"]}
+
+
+def test_a_vegetarian_who_cannot_eat_eggs_or_dairy_gets_the_plant_meals(staples):
+    day = _day(staples, vegan=False, allergies=("eggs", "milk"))
+    assert day["status"] == "ready", day
 
 
 def test_koshary_is_a_lunch_and_never_a_breakfast(staples):

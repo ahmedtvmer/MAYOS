@@ -103,6 +103,15 @@ EXPECTED_COMBINATION_IDS = {
     "52_lentils_carb_salad_eggs",
     "53_lentils_carb_salad_yogurt",
     "54_white_beans_rice_salad_eggs",
+    # 55..62 are the Fasting / vegan meals (#1177).
+    "55_tofu_bread_veg",
+    "56_chickpeas_bread_tahini",
+    "57_soya_carb_veg",
+    "58_tofu_carb_veg",
+    "59_chickpeas_carb_salad",
+    "60_koshary_salad",
+    "61_chickpeas_vegetables",
+    "62_foul_tofu_potato_veg",
 }
 
 FORBIDDEN_LEFT_OUT_IDS = {

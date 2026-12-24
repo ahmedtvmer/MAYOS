@@ -129,6 +129,8 @@ def validate_meal_combinations(
             raise ValueError(
                 f"Combination {combo_id!r} 'animal_rule_only' must be a boolean."
             )
+        if "plant_meal" in combo and not isinstance(combo["plant_meal"], bool):
+            raise ValueError(f"Combination {combo_id!r} 'plant_meal' must be a boolean.")
         if "before_animal_rule" in combo and not isinstance(combo["before_animal_rule"], bool):
             raise ValueError(
                 f"Combination {combo_id!r} 'before_animal_rule' must be a boolean."
@@ -458,6 +460,22 @@ def combo_allowed_for_animal_mode(
     return not combo.get("animal_rule_only")
 
 
+def plant_meal_allowed(
+    combo: Mapping[str, Any],
+    restrictions: Mapping[str, Any] | None,
+    mode: str,
+) -> bool:
+    """True unless ``combo`` is a Fasting / vegan meal this Player has no reason to get (#1177).
+
+    Automatic plans build these for vegan Players, for Players whose own
+    restrictions rule out eggs and dairy, and for the relaxed meals of a low
+    budget day. Other vegetarians keep their egg and dairy meals.
+    """
+    if not combo.get("plant_meal"):
+        return True
+    return bool((restrictions or {}).get("vegan")) or mode in ("plant_fallback", RELAXED_ANIMAL_MODE)
+
+
 def animal_protein_slot_mode(
     rules: dict[str, Any] | None,
     slot: str,
@@ -557,6 +575,8 @@ def before_training_exclusions_apply(
         if not slot_allowed_for_combination(slot, combo.get("slots") or ()):
             continue
         if combo.get("vegetarian_only") and not (allow_vegetarian_only and is_vegetarian):
+            continue
+        if not plant_meal_allowed(combo, restr, animal_mode):
             continue
         if combo.get("before_training_only") and before_kind != "snack":
             continue

@@ -24,6 +24,7 @@ from core.meal_combinations import (
     food_allowed_before_training,
     food_groups,
     meal_satisfies_animal_mode,
+    plant_meal_allowed,
     slot_allowed_for_combination,
 )
 from core.meal_limits import (
@@ -621,6 +622,7 @@ def _combo_slot_candidates(
         and (allow_veg_only or not combo.get("vegetarian_only"))
         and (before_kind == "snack" or not combo.get("before_training_only"))
         and combo_allowed_for_animal_mode(combo, slot, animal_mode)
+        and plant_meal_allowed(combo, restrictions, animal_mode)
         and all(
             role in {
                 p.get("role")
