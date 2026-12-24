@@ -1,12 +1,14 @@
 import 'food_log_models.dart';
 
-/// A food's resolved price: the Player's own price first, then the MAYOS list
-/// with its source and check date (#978, #999).
+/// A food's resolved price: the Player's own price first, then the Players'
+/// price (#1158), then the MAYOS list with its source and check date (#978, #999).
 class FoodPrice {
   const FoodPrice({
     required this.priceEgp,
     required this.unit,
     required this.label,
+    this.priceSource,
+    this.playersCount,
     this.checkedOn,
     this.source,
     this.stale = false,
@@ -19,6 +21,8 @@ class FoodPrice {
         priceEgp: (json['price_egp'] as num).toDouble(),
         unit: json['unit'] as String? ?? 'kg',
         label: json['label'] as String? ?? '',
+        priceSource: json['price_source'] as String?,
+        playersCount: (json['players_count'] as num?)?.toInt(),
         checkedOn: json['checked_on'] as String?,
         source: json['source'] as String?,
         stale: json['stale'] == true,
@@ -33,6 +37,10 @@ class FoodPrice {
   final double priceEgp;
   final String unit;
   final String label;
+
+  /// `own`, `players` or `mayos`; null from an older server.
+  final String? priceSource;
+  final int? playersCount;
   final String? checkedOn;
   final String? source;
   final bool stale;
@@ -40,7 +48,8 @@ class FoodPrice {
   final String? buyNameEn;
   final String? buyNameAr;
 
-  bool get isOwn => label == 'your price';
+  bool get isOwn => priceSource == null ? label == 'your price' : priceSource == 'own';
+  bool get isPlayers => priceSource == 'players';
 
   String? displayBuyName(bool isArabic) {
     final String? preferred = isArabic ? buyNameAr : buyNameEn;

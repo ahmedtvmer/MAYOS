@@ -140,6 +140,15 @@ class FakeMayosApi {
   /// Push preferences served at /push; null keeps /push unknown (404), so
   /// only tests that opt in see the Android reminder prompt.
   Map<String, dynamic>? pushPreferences;
+  bool pushEnabled = false;
+  bool fcmEnabled = false;
+  bool pushSubscribed = false;
+  String? pushPublicKey;
+  bool pushSaveFails = false;
+  final List<Map<String, dynamic>> savedPushSubscriptions =
+      <Map<String, dynamic>>[];
+  final List<Map<String, dynamic>> registeredFcmTokens =
+      <Map<String, dynamic>>[];
   final Map<String, int> waterGlassesByDay = <String, int>{};
   final Map<String, Map<String, dynamic>> foodLogPlannedMeals = <String, Map<String, dynamic>>{};
   bool waterChangeFails = false;
@@ -193,6 +202,22 @@ class FakeMayosApi {
   bool shoppingListFails = false;
   bool shoppingListTickFails = false;
   FakeResponse Function(String key, bool ticked)? shoppingListTickHandler;
+  /// The weekly food budget (#1192). The default is a Lifter without Pro, so
+  /// Nutrition setup has no budget step to show.
+  Map<String, dynamic> foodBudgetState = <String, dynamic>{
+    'available': false,
+    'state': 'ready',
+    'low_budget': false,
+    'plan_weekly_cost': 980.0,
+    'rule_in_force': 'full',
+    'unpriced': <dynamic>[],
+    'stale_prices': false,
+  };
+  final List<Map<String, dynamic>> foodBudgetWrites = <Map<String, dynamic>>[];
+
+  /// Answers a budget or button write; null merges the body into the state.
+  FakeResponse Function(Map<String, dynamic> body)? foodBudgetHandler;
+
   Map<String, dynamic> shoppingListState = <String, dynamic>{
     'state': 'ready',
     'start_date': '2026-12-24',
@@ -886,6 +911,21 @@ class FakeMayosApi {
       return profile == null
           ? const FakeResponse(404, <String, dynamic>{'detail': "This food isn't in the Food library."})
           : FakeResponse(200, profile);
+    }
+    if (path == '/nutrition/budget' && request.method == 'GET') {
+      return FakeResponse(200, foodBudgetState);
+    }
+    if (path.startsWith('/nutrition/budget') && request.method == 'PUT') {
+      final Map<String, dynamic> body = Map<String, dynamic>.from(request.body);
+      foodBudgetWrites.add(body);
+      if (foodBudgetHandler != null) return foodBudgetHandler!(body);
+      foodBudgetState = <String, dynamic>{
+        ...foodBudgetState,
+        if (body.containsKey('weekly_budget_egp'))
+          'weekly_budget_egp': body['weekly_budget_egp'],
+        if (body.containsKey('enabled')) 'low_budget': body['enabled'],
+      };
+      return FakeResponse(200, foodBudgetState);
     }
     if (path == '/nutrition/shopping-list' && request.method == 'GET') {
       final bool isPreview = '${request.query['preview']}' == 'true';
@@ -1590,11 +1630,30 @@ class FakeMayosApi {
         final Map<String, dynamic>? prefs = pushPreferences;
         if (prefs == null) return const FakeResponse(404, <String, dynamic>{'detail': 'Not found.'});
         return FakeResponse(200, <String, dynamic>{
-          'enabled': false, 'fcm_enabled': false, 'subscribed': false, 'public_key': null,
+          'enabled': pushEnabled,
+          'fcm_enabled': fcmEnabled,
+          'subscribed': pushSubscribed,
+          'public_key': pushPublicKey,
           'preferences': prefs,
         });
+      case '/push/subscriptions':
+        if (pushSaveFails) {
+          return const FakeResponse(503, <String, dynamic>{'detail': 'offline'});
+        }
+        savedPushSubscriptions.add(Map<String, dynamic>.from(request.body));
+        pushSubscribed = true;
+        return const FakeResponse(200, <String, dynamic>{'ok': true});
+      case '/push/fcm-tokens':
+        if (pushSaveFails) {
+          return const FakeResponse(503, <String, dynamic>{'detail': 'offline'});
+        }
+        registeredFcmTokens.add(Map<String, dynamic>.from(request.body));
+        return const FakeResponse(200, <String, dynamic>{'ok': true});
       case '/push/preferences':
         if (pushPreferences == null) return const FakeResponse(404, <String, dynamic>{'detail': 'Not found.'});
+        if (pushSaveFails) {
+          return const FakeResponse(503, <String, dynamic>{'detail': 'offline'});
+        }
         pushPreferences = Map<String, dynamic>.from(request.body);
         return FakeResponse(200, pushPreferences!);
       case '/nudges/tomorrow':

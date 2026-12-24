@@ -704,11 +704,13 @@ void main() {
       expect(find.text('Roughly'), findsOneWidget);
       expect(find.text('Off'), findsOneWidget);
       await tester.ensureVisible(find.text('Off'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Off'));
       await tester.pumpAndSettle();
       expect(fake.nutritionAdherenceValues, <String>['off']);
       expect(fake.nutritionState['today_adherence'], 'off');
       await tester.ensureVisible(find.byKey(const Key('adherence_on_target')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('adherence_on_target')));
       await tester.pumpAndSettle();
       expect(fake.nutritionAdherenceValues, <String>['off', 'on_target']);

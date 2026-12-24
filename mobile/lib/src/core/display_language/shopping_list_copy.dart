@@ -277,6 +277,19 @@ class ShoppingListCopy {
       isArabic ? 'اكتب سعر أكبر من صفر.' : 'Enter a price above 0.';
   String get useMayosPrice =>
       isArabic ? 'ارجع لسعر قايمة MAYOS' : 'Use the MAYOS price';
+  String get usePlayersPrice =>
+      isArabic ? 'استخدم سعر اللاعيبة' : "Use the players' price";
+  String get playersPayLabel => isArabic ? 'اللاعيبة بيدفعوا' : 'Players pay';
+  String playersPriceBasis(int count) => isArabic
+      ? 'السعر الأوسط من ${arabicCountPhrase(count, ArabicCountNoun.player)}، آخر 60 يوم'
+      : 'Middle price from $count players, last 60 days';
+  String get playersPriceChip =>
+      isArabic ? 'المستخدم لو ما حطيتش سعر' : 'Used when you set none';
+  String playersPriceValue(FoodPricePlayersPrice players) =>
+      _priceWithUnit(players.priceEgp, isEgg: players.unit == 'unit');
+  String get sharedPriceFooter => isArabic
+      ? 'الأسعار بالجنيه المصري بس. سعرك بيتحسب مع باقي اللاعيبة من غير اسمك، لو جدولك على توقيت القاهرة.'
+      : "Prices are in Egyptian pounds only. Yours joins the players' price without your name, if your schedule is on Cairo time.";
   String get otherPricesTitle => isArabic ? 'الأسعار التانية' : 'Other prices';
   String get mayosListLabel => isArabic ? 'قايمة MAYOS' : 'MAYOS list';
   String get egpOnlyFooter => isArabic
@@ -308,11 +321,17 @@ class ShoppingListCopy {
     final double displayValue = mayos.boughtPriceEgp ?? mayos.planPriceEgp;
     final String number = formatPriceNumber(displayValue);
     if (detail.isEgg && mayos.boughtPriceEgp != null) {
-      return isArabic ? '$number جنيه / بيضة' : '$number EGP / egg';
+      return _priceWithUnit(displayValue, isEgg: true);
     }
     if (mayos.boughtPriceEgp == null && mayos.unit == 'unit') {
       return isArabic ? '$number جنيه / وحدة' : '$number EGP / unit';
     }
+    return _priceWithUnit(displayValue, isEgg: false);
+  }
+
+  String _priceWithUnit(double price, {required bool isEgg}) {
+    final String number = formatPriceNumber(price);
+    if (isEgg) return isArabic ? '$number جنيه / بيضة' : '$number EGP / egg';
     return isArabic ? '$number جنيه / كجم' : '$number EGP / kg';
   }
 

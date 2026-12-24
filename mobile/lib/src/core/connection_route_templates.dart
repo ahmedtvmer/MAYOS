@@ -160,6 +160,8 @@ const Set<String> _templates = <String>{
   '/chat/messages',
   '/chat/capabilities',
   '/nutrition/weekly-cost',
+  '/nutrition/budget',
+  '/nutrition/budget/low',
   '/nutrition/shopping-list',
   '/nutrition/shopping-list/items',
   '/nutrition/shopping-list/start',

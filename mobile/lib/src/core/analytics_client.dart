@@ -41,6 +41,16 @@ const Set<String> onboardingStepErrorKinds = <String>{
 /// How waiting for the first program ended (#1042).
 const Set<String> programWaitOutcomes = <String>{'ready', 'failed', 'left'};
 
+/// States reported when the Home notifications card is shown (#1199).
+const Set<String> notificationsCardStates = <String>{
+  'can_turn_on',
+  'blocked',
+  'needs_install',
+};
+
+/// Answers reported for the Home product-email card (#1199).
+const Set<String> productEmailCardAnswers = <String>{'yes', 'no'};
+
 /// Seconds sent in onboarding timings are capped at an hour.
 const int onboardingSecondsCap = 3600;
 
@@ -67,6 +77,16 @@ abstract interface class AnalyticsClient {
   void workoutStarted();
 
   void workoutDraftDiscarded({required String workoutId});
+
+  void notificationsCardShown({required String state});
+
+  void notificationsCardTurnedOn();
+
+  void notificationsCardNotNow();
+
+  void productEmailCardShown();
+
+  void productEmailCardAnswered({required String answer});
 
   void shareCardShared({
     required String source,
@@ -128,6 +148,21 @@ class NoOpAnalyticsClient implements AnalyticsClient {
 
   @override
   void workoutDraftDiscarded({required String workoutId}) {}
+
+  @override
+  void notificationsCardShown({required String state}) {}
+
+  @override
+  void notificationsCardTurnedOn() {}
+
+  @override
+  void notificationsCardNotNow() {}
+
+  @override
+  void productEmailCardShown() {}
+
+  @override
+  void productEmailCardAnswered({required String answer}) {}
 
   @override
   void shareCardShared({
@@ -357,6 +392,34 @@ class PostHogAnalyticsClient implements AnalyticsClient {
   void workoutDraftDiscarded({required String workoutId}) {
     if (!_discardedWorkoutIds.add(workoutId)) return;
     _captureWorkoutEvent('workout_draft_discarded');
+  }
+
+  @override
+  void notificationsCardShown({required String state}) {
+    if (!notificationsCardStates.contains(state)) return;
+    _captureOnboardingEvent('notifications_card_shown', <String, Object>{
+      'state': state,
+    });
+  }
+
+  @override
+  void notificationsCardTurnedOn() =>
+      _captureWorkoutEvent('notifications_card_turned_on');
+
+  @override
+  void notificationsCardNotNow() =>
+      _captureWorkoutEvent('notifications_card_not_now');
+
+  @override
+  void productEmailCardShown() =>
+      _captureWorkoutEvent('product_email_card_shown');
+
+  @override
+  void productEmailCardAnswered({required String answer}) {
+    if (!productEmailCardAnswers.contains(answer)) return;
+    _captureOnboardingEvent('product_email_card_answered', <String, Object>{
+      'answer': answer,
+    });
   }
 
   @override

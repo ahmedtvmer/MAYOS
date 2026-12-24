@@ -77,6 +77,58 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     audience: 'lifter',
   ),
   FeatureEntry(
+    id: 'nutrition_food_budget',
+    titleEn: 'A plan that fits your food budget',
+    sentenceEn:
+        'Set what you spend on food each week. If it is not enough, turn on Low budget for a cheaper plan with the same calories and protein target. Part of Lifter Pro.',
+    titleAr: 'خطة على قد ميزانية أكلك',
+    sentenceAr:
+        'حدد هتصرف كام على الأكل في الأسبوع. ولو مش كفاية، شغّل «ميزانية قليلة» وهتاخد خطة أرخص بنفس سعراتك وهدف البروتين. متاحة في Lifter Pro.',
+    target: 'nutrition_food_budget',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'home_notifications_card',
+    titleEn: 'Turn on reminders from Home',
+    sentenceEn:
+        'After your first workout, Home offers to turn on workout reminders — or lets you say Not now — and asks once if you want MAYOS news by email.',
+    titleAr: 'شغّل التذكيرات من الرئيسية',
+    sentenceAr:
+        'بعد أول تمرين ليك، الرئيسية بتعرض عليك تشغّل تذكيرات التمرين أو تقول مش دلوقتي، وبتسألك مرة واحدة لو تحب أخبار مايوس توصلك بالإيميل.',
+    target: 'home',
+    location: TourShellTabLocation(tabIndex: 0),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'kidney_liver_safety',
+    titleEn: 'Safer plans for kidney or liver failure',
+    sentenceEn:
+        "Tell MAYOS in Nutrition setup or in chat, and it waits for your doctor's daily protein number before setting targets or meals, then stays under it.",
+    titleAr: 'خطط أأمن لمرضى الكلى والكبد',
+    sentenceAr:
+        'قول لمايوس في إعداد التغذية أو في الشات، وهيستنى رقم البروتين اليومي من دكتورك قبل ما يحدد أهداف أو وجبات، وبعدها مش هيعدّيه.',
+    target: 'nutrition',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'nutrition_players_prices',
+    titleEn: 'Prices players really pay',
+    sentenceEn:
+        'When you set no price, MAYOS uses what at least five players paid in the last 60 days. Nobody sees your price or your name.',
+    titleAr: 'أسعار اللاعيبة الحقيقية',
+    sentenceAr:
+        'لو ما حطيتش سعر، مايوس بيستخدم اللي دفعه خمس لاعيبة على الأقل في آخر 60 يوم. ومحدش بيشوف سعرك ولا اسمك.',
+    target: 'nutrition_today_swap',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'nutrition_animal_protein_meals',
     titleEn: 'Real protein in every main meal',
     sentenceEn:

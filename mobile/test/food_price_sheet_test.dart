@@ -19,6 +19,9 @@ class _TestDisplayLanguage extends StateNotifier<String>
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// Marks a detail from a server that does not send the key at all.
+const Object _absent = Object();
+
 FakeMayosApi _fake() => FakeMayosApi()
   ..issuedToken = 'price-token'
   ..tokenValid = true;
@@ -255,6 +258,145 @@ void main() {
     await tester.tap(deleteBtn);
     await tester.pumpAndSettle();
     expect(fakeDelete.foodPriceDeleteWrites, <String>['169753']);
+  });
+
+  Map<String, dynamic> riceWith({
+    bool own = false,
+    bool oldPrice = false,
+    bool mayos = true,
+    Object? players = _absent,
+  }) =>
+      <String, dynamic>{
+        'food_id': '169753',
+        'buy_name_en': 'White rice, dry',
+        'buy_name_ar': 'رز أبيض ناشف',
+        'category': 'grains',
+        'buy_unit': 'kg',
+        'bought_per_plan_gram': 0.5,
+        'your_price': own || oldPrice
+            ? <String, dynamic>{
+                'price_egp': 30.0,
+                'unit': 'kg',
+                'basis': oldPrice ? 'plan' : 'bought',
+                'needs_basis_check': oldPrice,
+              }
+            : null,
+        if (!identical(players, _absent)) 'players_price': players,
+        'mayos_price': mayos
+            ? <String, dynamic>{
+                'plan_price_egp': 17.5,
+                'unit': 'kg',
+                'bought_price_egp': 35.0,
+                'checked_on': '2026-12-06',
+                'stale': false,
+              }
+            : null,
+      };
+
+  Map<String, dynamic> playersPay([int count = 23]) => <String, dynamic>{
+        'price_egp': 36.0,
+        'plan_price_egp': 18.0,
+        'unit': 'kg',
+        'basis': 'bought',
+        'players_count': count,
+        'checked_on': '2026-12-20',
+      };
+
+  Future<FakeMayosApi> openRice(
+    WidgetTester tester,
+    Map<String, dynamic> detail, {
+    String language = 'en',
+    double textScale = 1.0,
+  }) async {
+    final FakeMayosApi fake = _fake();
+    fake.foodPriceDetails['169753'] = detail;
+    await tester.pumpWidget(
+        _sheetHost(fake, language, foodId: '169753', textScale: textScale));
+    await tester.tap(find.byKey(const Key('open_price_sheet')));
+    await tester.pumpAndSettle();
+    return fake;
+  }
+
+  for (final String lang in <String>['en', 'ar']) {
+    testWidgets("the Players' price comes first and fits 360 dp at 1.3x in $lang",
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(360, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final ShoppingListCopy copy = ShoppingListCopy(lang);
+      final FakeMayosApi fake = await openRice(
+        tester,
+        riceWith(own: true, players: playersPay()),
+        language: lang,
+        textScale: 1.3,
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.text(copy.playersPriceBasis(23)), findsOneWidget);
+      expect(find.text(copy.playersPriceChip), findsOneWidget);
+      expect(find.text(copy.sharedPriceFooter), findsOneWidget);
+      expect(find.text(lang == 'ar' ? '36 جنيه / كجم' : '36 EGP / kg'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text(copy.playersPayLabel)).dy,
+        lessThan(tester.getTopLeft(find.text(copy.mayosListLabel)).dy),
+      );
+
+      expect(find.text(copy.useMayosPrice), findsNothing);
+      final Finder remove = find.text(copy.usePlayersPrice);
+      await tester.ensureVisible(remove);
+      await tester.tap(remove);
+      await tester.pumpAndSettle();
+      expect(fake.foodPriceDeleteWrites, <String>['169753']);
+    });
+  }
+
+  testWidgets("other prices show the Players' price alone, the MAYOS price alone, or nothing",
+      (WidgetTester tester) async {
+    const ShoppingListCopy copy = ShoppingListCopy('en');
+
+    await openRice(tester, riceWith(mayos: false, players: playersPay()));
+    expect(find.text(copy.otherPricesTitle), findsOneWidget);
+    expect(find.text(copy.playersPayLabel), findsOneWidget);
+    expect(find.text(copy.mayosListLabel), findsNothing);
+
+    await openRice(tester, riceWith(own: true, players: null));
+    expect(find.text(copy.playersPayLabel), findsNothing);
+    expect(find.text(copy.mayosListLabel), findsOneWidget);
+    expect(find.text(copy.useMayosPrice), findsOneWidget);
+    expect(find.text(copy.sharedPriceFooter), findsOneWidget);
+
+    await openRice(tester, riceWith(mayos: false, players: null));
+    expect(find.text(copy.otherPricesTitle), findsNothing);
+  });
+
+  testWidgets('a server without Players prices keeps the old footer',
+      (WidgetTester tester) async {
+    const ShoppingListCopy copy = ShoppingListCopy('en');
+    await openRice(tester, riceWith(own: true));
+    expect(find.text(copy.egpOnlyFooter), findsOneWidget);
+    expect(find.text(copy.sharedPriceFooter), findsNothing);
+    expect(find.text(copy.useMayosPrice), findsOneWidget);
+  });
+
+  testWidgets('the old-price question still shows the other prices',
+      (WidgetTester tester) async {
+    const ShoppingListCopy copy = ShoppingListCopy('en');
+    await openRice(tester, riceWith(oldPrice: true, players: playersPay()));
+    expect(find.byKey(const Key('food_price_basis_check_card')), findsOneWidget);
+    expect(find.text(copy.playersPayLabel), findsOneWidget);
+    expect(find.text(copy.mayosListLabel), findsOneWidget);
+  });
+
+  test('the Arabic count noun follows the number of Players', () {
+    const ShoppingListCopy copy = ShoppingListCopy('ar');
+    for (final (int count, String phrase) in <(int, String)>[
+      (5, '5 لاعيبة'),
+      (10, '10 لاعيبة'),
+      (11, '11 لاعب'),
+      (23, '23 لاعب'),
+    ]) {
+      expect(copy.playersPriceBasis(count), 'السعر الأوسط من $phrase، آخر 60 يوم');
+    }
   });
 
   for (final String lang in <String>['en', 'ar']) {

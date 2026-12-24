@@ -459,8 +459,13 @@ def _save_setup(ledger: Any, body: dict[str, Any], today: date) -> dict[str, Any
         ledger.save_nutrition_setup(NutritionSetup(
             sex=sex, daily_activity=activity, screening=answers, plan=None,
         ))
+        reason = blocked_reason(ledger)
+        if reason == "doctor_number_missing":
+            from service import health_conditions
+
+            health_conditions.open_failure_limit_step(ledger, language)
         return {"state": "blocked", "targets": None,
-                "blocked_reason": blocked_reason(ledger),
+                "blocked_reason": reason,
                 "message": blocked_message(ledger, language)}
     if int(training_profile["age"]) < 18:
         return {"state": "under_18", "targets": None,

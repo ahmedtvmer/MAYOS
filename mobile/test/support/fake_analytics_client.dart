@@ -82,6 +82,44 @@ class FakeAnalyticsClient implements AnalyticsClient {
   }
 
   @override
+  void notificationsCardShown({required String state}) {
+    if (!enabled) return;
+    if (!notificationsCardStates.contains(state)) return;
+    events.add(<String, Object>{
+      'event': 'notifications_card_shown',
+      'properties': <String, Object>{'state': state},
+    });
+  }
+
+  @override
+  void notificationsCardTurnedOn() {
+    if (!enabled) return;
+    _recordWorkoutEvent('notifications_card_turned_on');
+  }
+
+  @override
+  void notificationsCardNotNow() {
+    if (!enabled) return;
+    _recordWorkoutEvent('notifications_card_not_now');
+  }
+
+  @override
+  void productEmailCardShown() {
+    if (!enabled) return;
+    _recordWorkoutEvent('product_email_card_shown');
+  }
+
+  @override
+  void productEmailCardAnswered({required String answer}) {
+    if (!enabled) return;
+    if (!productEmailCardAnswers.contains(answer)) return;
+    events.add(<String, Object>{
+      'event': 'product_email_card_answered',
+      'properties': <String, Object>{'answer': answer},
+    });
+  }
+
+  @override
   void shareCardShared({required String source, required bool hasPhoto, required String photoSource}) {
     if (!enabled) return;
     events.add(<String, Object>{

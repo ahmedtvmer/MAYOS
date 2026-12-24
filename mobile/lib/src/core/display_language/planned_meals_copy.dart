@@ -46,6 +46,9 @@ class PlannedMealsCopy {
   String get unavailable => arabic
       ? 'الوجبات غير متاحة بعد. نحتاج إلى أطعمة أساسية معتمدة ذات بيانات غذائية كاملة تسمح بها قيودك الغذائية.'
       : "Meals aren't available yet. We need reviewed Staple foods with complete nutrients that your Food restrictions allow.";
+  String get proteinLimit => arabic
+      ? 'معرفناش نعمل وجبات تفضل تحت رقم البروتين بتاع دكتورك. أهدافك لسه ماشية عليه. جرّب أكلات تانية في إعداد الوجبات، أو اسأل دكتورك أو أخصائي التغذية.'
+      : "We could not build meals that stay under your doctor's protein number. Your targets still follow it. Try other foods in Meal setup, or ask your doctor or dietitian.";
   String missingFood(String slotName, String role) {
     final String meal = slot(slotName);
     final String part = switch (role) {

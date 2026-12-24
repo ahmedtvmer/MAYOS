@@ -142,7 +142,7 @@ class _Minimums:
     def __init__(self, ledger: Any, requests: dict[str, MealGenerationInput], prices: dict[str, float]) -> None:
         from database.ledger.nutrition_meals import MEAL_GENERATION_CACHE_VERSION, day_type_days_per_week
 
-        self.ledger = ledger
+        self.handle = ledger
         self.requests = {day_type: _without_swaps(request) for day_type, request in requests.items()}
         self.prices = prices
         self.days = {day_type: day_type_days_per_week(ledger, day_type) for day_type in self.requests}
@@ -160,8 +160,8 @@ class _Minimums:
         name = "one_meal" if one_meal else "full"
         if name not in self.costs:
             self.costs[name] = self._solve(one_meal)
-            if not self.ledger.conn.execute("PRAGMA query_only").fetchone()[0]:
-                self.ledger.save_nutrition_budget_minimums(self.key, self.costs)
+            if not self.handle.conn.execute("PRAGMA query_only").fetchone()[0]:
+                self.handle.save_nutrition_budget_minimums(self.key, self.costs)
         return self.costs[name]
 
     def _solve(self, one_meal: bool) -> float | None:
@@ -174,7 +174,7 @@ class _Minimums:
             request = replace(
                 self.requests[day_type], food_prices=self.prices, one_animal_meal=one_meal or None,
             )
-            variant = _generate_normal(self.ledger, date.today().isoformat(), day_type, request, [])
+            variant = _generate_normal(self.handle, date.today().isoformat(), day_type, request, [])
             if variant.get("status") != "ready":
                 return None
             total += days * _day_cost(variant, self.prices)

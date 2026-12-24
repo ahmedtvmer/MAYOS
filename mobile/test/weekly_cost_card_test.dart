@@ -68,6 +68,39 @@ void main() {
     expect(tapped, isNotNull);
   });
 
+  test('a line says whose price it is, also with a label-only older server', () {
+    String origin(String language, Map<String, dynamic> json) {
+      final WeeklyCostLine line = WeeklyCostLine.fromJson(json);
+      return NutritionCopy(language).priceOrigin(
+        source: line.priceSource,
+        label: line.label,
+        playersCount: line.playersCount,
+        checkedOn: line.checkedOn,
+      );
+    }
+
+    final Map<String, dynamic> players = <String, dynamic>{
+      'label': "Players' price", 'price_source': 'players',
+      'players_count': 23, 'checked_on': '2026-12-20',
+    };
+    expect(origin('en', players), "Players' price, 23 players");
+    expect(origin('ar', players), 'سعر اللاعيبة، 23 لاعب');
+    expect(origin('ar', <String, dynamic>{...players, 'players_count': 10}),
+        'سعر اللاعيبة، 10 لاعيبة');
+    expect(origin('en', <String, dynamic>{...players, 'players_count': null}),
+        "Players' price");
+    expect(origin('en', <String, dynamic>{'label': 'your price', 'price_source': 'own'}),
+        'your price');
+    expect(
+        origin('en', <String, dynamic>{
+          'label': 'MAYOS list', 'price_source': 'mayos', 'checked_on': '2026-12-01',
+        }),
+        'MAYOS list, 2026-12-01');
+    // A server older than #1158 sends only the label.
+    expect(origin('en', <String, dynamic>{'label': 'your price'}), 'your price');
+    expect(origin('en', <String, dynamic>{'label': 'MAYOS list'}), 'MAYOS list');
+  });
+
   test('the model parses states without costs', () {
     final WeeklyFoodCost empty = WeeklyFoodCost.fromJson(<String, dynamic>{
       'state': 'no_prices',

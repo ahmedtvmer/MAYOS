@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:mayos_mobile/src/app.dart';
 import 'package:mayos_mobile/src/core/app_mode.dart';
 import 'package:mayos_mobile/src/core/active_workout.dart';
+import 'package:mayos_mobile/src/core/android_push.dart';
 import 'package:mayos_mobile/src/core/display_language/controller.dart';
 import 'package:mayos_mobile/src/core/api_client.dart';
 import 'package:mayos_mobile/src/core/chat_storage.dart';
@@ -27,7 +28,7 @@ import 'package:mayos_mobile/src/features/player/tour/spotlight_overlay.dart';
 import 'package:mayos_mobile/src/features/player/tour/whats_new_screen.dart';
 import 'package:mayos_mobile/src/features/player/workout/workout_share_card.dart';
 import 'package:mayos_mobile/src/features/player/dashboard/dashboard_tab.dart';
-import 'package:mayos_mobile/src/features/settings/push_settings_card.dart';
+import 'package:mayos_mobile/src/features/player/dashboard/home_question_card.dart';
 import 'package:mayos_mobile/src/core/local_reminders.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:mayos_mobile/src/features/player/dashboard/needs_attention_card.dart';
@@ -2395,52 +2396,57 @@ void main() {
 
     setUp(() => FlutterSecureStorage.setMockInitialValues(<String, String>{}));
 
-    testWidgets('turning reminders on asks once, saves them and hides the prompt', (tester) async {
+    testWidgets('turning reminders on asks once, saves them and shows confirmation', (tester) async {
       final _PromptScheduler scheduler = _PromptScheduler();
       final FakeMayosApi fake = _signedInFake()
         ..latestSessionBody = latest()
         ..pushPreferences = prefs();
       await _pumpHome(tester, fake, extraOverrides: <Override>[
         localReminderSchedulerProvider.overrideWithValue(scheduler),
+        pushMessagingGatewayProvider.overrideWithValue(_PromptGateway()),
       ]);
-      await _pumpUntilFound(tester, find.byKey(AndroidReminderPrompt.cardKey));
-      expect(find.text('Recommended: a gentle nudge on your training days, at the time you choose.'),
-          findsOneWidget);
-      await tester.tap(find.byKey(const Key('android_reminder_prompt_on')));
+      await _pumpUntilFound(tester, find.byKey(HomeQuestionCard.cardKey));
+      expect(find.text('Let MAYOS remind you'), findsOneWidget);
+      await tester.tap(find.byKey(HomeQuestionCard.turnOnKey));
       await tester.pumpAndSettle();
       expect(scheduler.permissionRequests, 1);
       expect(fake.pushPreferences!['workout_reminders'], isTrue);
-      expect(find.byKey(AndroidReminderPrompt.cardKey), findsNothing);
+      expect(find.text('Notifications are on'), findsOneWidget);
+      await tester.tap(find.byKey(HomeQuestionCard.doneKey));
+      await tester.pumpAndSettle();
+      expect(find.byKey(HomeQuestionCard.cardKey), findsNothing);
     });
 
-    testWidgets('Not now hides the prompt for good', (tester) async {
+    testWidgets('Not now hides the notifications card immediately and for the snooze window', (tester) async {
       final FakeMayosApi fake = _signedInFake()
         ..latestSessionBody = latest()
         ..pushPreferences = prefs();
       final List<Override> overrides = <Override>[
         localReminderSchedulerProvider.overrideWithValue(_PromptScheduler()),
+        pushMessagingGatewayProvider.overrideWithValue(_PromptGateway()),
       ];
       await _pumpHome(tester, fake, extraOverrides: overrides);
-      await _pumpUntilFound(tester, find.byKey(AndroidReminderPrompt.cardKey));
-      await tester.tap(find.byKey(const Key('android_reminder_prompt_not_now')));
+      await _pumpUntilFound(tester, find.byKey(HomeQuestionCard.cardKey));
+      await tester.tap(find.byKey(HomeQuestionCard.notNowKey));
       await tester.pumpAndSettle();
-      expect(find.byKey(AndroidReminderPrompt.cardKey), findsNothing);
+      expect(find.byKey(HomeQuestionCard.cardKey), findsNothing);
       expect(fake.pushPreferences!['workout_reminders'], isFalse);
 
       await _pumpHome(tester, fake, extraOverrides: overrides);
       await _pumpUntilFound(tester, find.byKey(DashboardTab.listKey));
       await tester.pump(const Duration(milliseconds: 200));
-      expect(find.byKey(AndroidReminderPrompt.cardKey), findsNothing);
+      expect(find.byKey(HomeQuestionCard.cardKey), findsNothing);
     });
 
     testWidgets('no prompt before the first finished workout', (tester) async {
       final FakeMayosApi fake = _signedInFake()..pushPreferences = prefs();
       await _pumpHome(tester, fake, extraOverrides: <Override>[
         localReminderSchedulerProvider.overrideWithValue(_PromptScheduler()),
+        pushMessagingGatewayProvider.overrideWithValue(_PromptGateway()),
       ]);
       await _pumpUntilFound(tester, find.byKey(DashboardTab.listKey));
       await tester.pump(const Duration(milliseconds: 200));
-      expect(find.byKey(AndroidReminderPrompt.cardKey), findsNothing);
+      expect(find.byKey(HomeQuestionCard.cardKey), findsNothing);
     });
   });
 
@@ -3035,6 +3041,23 @@ Finder _registeredTourTarget(ProviderContainer container, FeatureEntry entry) {
   return key == null ? find.text(entry.titleEn) : find.byKey(key);
 }
 
+
+class _PromptGateway implements PushMessagingGateway {
+  @override
+  bool get isSupported => true;
+  @override
+  Future<bool> hasPermission() async => false;
+  @override
+  Future<bool> requestPermission() async => true;
+  @override
+  Future<String?> token() async => null;
+  @override
+  Stream<String> get tokenRefreshes => const Stream<String>.empty();
+  @override
+  Future<void> deleteToken() async {}
+  @override
+  Stream<String> get openedLocations => const Stream<String>.empty();
+}
 
 class _PromptScheduler implements LocalReminderScheduler {
   int permissionRequests = 0;
