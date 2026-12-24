@@ -123,6 +123,8 @@ _JOINT_RES = tuple((key, re.compile(p, re.IGNORECASE), area, en, ar) for key, p,
 _OTHER_RES = tuple((key, re.compile(p, re.IGNORECASE), en, ar) for key, p, en, ar in OTHER_CONDITIONS)
 _NUMBER_RE = re.compile(r"(\d{1,3}(?:[.,]\d)?)")
 _ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+_ARABIC_DIACRITICS_RE = re.compile(r"[\u064b-\u065f\u0670\u0640]")
+_FAILURE_CONFIRM_PREFIX = "failure_confirm:"
 
 
 def _lang(language: str | None) -> str:
@@ -222,6 +224,12 @@ def _failure_limit_question(language: str) -> str:
     return "What daily protein amount (in grams) did your doctor give you? If you don't have a number yet, tell me."
 
 
+def _failure_confirm_question(grams: int, language: str) -> str:
+    if language == "ar":
+        return f"{grams} جرام في اليوم ده الرقم اللي دكتورك حدده؟"
+    return f"Is {grams} g a day the number your doctor gave you?"
+
+
 def _failure_no_number_reply(language: str) -> str:
     if language == "ar":
         return ("تمام. MAYOS مش هيحددلك هدف بروتين ولا وجبات مخططة غير لما تجيب رقم البروتين اليومي من دكتورك. "
@@ -312,23 +320,70 @@ _CEILING_BEFORE_NUMBER_RE = re.compile(
     re.IGNORECASE,
 )
 _PROTEIN_GRAM_NUMBER_RE = re.compile(
-    r"(?:(\d+(?:[.,]\d+)?)\s*(?:g|gm|gms|gram|grams|جرام|جم|غرام)\s*(?:of\s+)?(?:protein|بروتين|بروتيين)|"
-    r"(?:protein|بروتين|بروتيين)\s*(?:is|of|at|:|حوالي|بـ)?\s*(\d+(?:[.,]\d+)?)\s*(?:g|gm|gms|gram|grams|جرام|جم|غرام)?)",
+    r"(?:(\d+(?:[.,]\d+)?)\s*(?:(?:g|gm|gms|grams?)(?![a-zA-Z])|(?<![\u0600-\u06ff])(?:جرامات|غرامات|جرام|غرام|جم)(?![\u0600-\u06ff]))\s*(?:of\s+)?(?:protein|بروتين|بروتيين)|"
+    r"(?:protein|بروتين|بروتيين)\s*(?:is|of|at|:|حوالي|بـ)?\s*(\d+(?:[.,]\d+)?)\s*(?:(?:g|gm|gms|grams?)(?![a-zA-Z])|(?<![\u0600-\u06ff])(?:جرامات|غرامات|جرام|غرام|جم)(?![\u0600-\u06ff]))?)",
+    re.IGNORECASE,
+)
+_GRAMS_UNIT_RE = re.compile(
+    r"\d+(?:[.,]\d+)?\s*(?:"
+    r"(?:g|gm|gms|grams?)(?![a-zA-Z])|"
+    r"(?<![\u0600-\u06ff])(?:جرامات|غرامات|جرام|غرام|جم)(?![\u0600-\u06ff])"
+    r")",
     re.IGNORECASE,
 )
 _PER_KILO_RE = re.compile(
     r"(?:per\s*(?:kg|kilo|kilogram)|/\s*kg\b|لكل\s*كيلو|في\s*الكيلو|ف\s*الكيلو|على\s*الكيلو)",
     re.IGNORECASE,
 )
+_KILOS_RE = re.compile(
+    r"(?:\d+(?:[.,]\d+)?\s*(?:kgs?|kilos?|kilograms?)(?![a-zA-Z])|\b(?:kgs?|kilos?|kilograms?)\b|"
+    r"(?<![\u0600-\u06ff])(?:كجم|كيلوجرام|كيلوغرام|كيلو)(?![\u0600-\u06ff]))",
+    re.IGNORECASE,
+)
+_BODY_WEIGHT_RE = re.compile(
+    r"\b(?:my\s+weight|body\s*weight|i\s+weigh|weighs?|wazn[yi]?|bw)\b|"
+    r"(?:^|(?<=[\s،,.;:!?()\-]))(?:وزن[يیى]?|الوزن|بوزن)(?![\u0600-\u06ff])",
+    re.IGNORECASE,
+)
 _PER_MEAL_RE = re.compile(
     r"(?:per\s*meal|a\s*meal|each\s*meal|every\s*meal|/\s*meal\b|"
-    r"في\s*الوجب[ةه]|ف\s*الوجب[ةه]|لكل\s*وجب[ةه]|كل\s*وجب[ةه])",
+    r"في\s*الوجب[ةه]|ف\s*الوجب[ةه]|لكل\s*وجب[ةه]|كل\s*وجب[ةه]|"
+    r"\b(?:fel|fe|fi|kol)\s+wagba\b)",
     re.IGNORECASE,
 )
 _PROTEIN_WORD_RE = re.compile(r"\bprotein\b|بروتين|بروتيين", re.IGNORECASE)
 _DOCTOR_WORD_RE = re.compile(
-    r"\b(?:doctor|dr\.?|doc|nephrologist|hepatologist|dietitian|dietician|nutritionist|physician)\b|"
+    r"\b(?:doctor|dr\.?|doc|nephrologist|hepatologist|dietitian|dietician|nutritionist|physician|"
+    r"(?:el\s*)?d[ou]kt[ou]r|eldoctor)\b|"
     r"دكتور(?:ي|ة|تي)?|الدكتور(?:ة)?|طبيب|الطبيب|أخصائي|اخصائي",
+    re.IGNORECASE,
+)
+_TOLD_ME_RE = re.compile(
+    r"(?:\b(?:i\s+was\s+told|was\s+told|told\s+me|gave\s+me)\b|"
+    r"(?<!\bi\s)\bsaid\b|"
+    r"\b(?:2all?[iy]|all?[iy]|2aletl[iy]|2al[ou]{1,2}l[iy]|7aded(?:ho)?l[iy]|katabl[iy]|2al)\b|"
+    r"(?:^|(?<=[\s،,.;:!?()\-]))(?:قال(?:ل?[يیى]|ت\s*ل?[يیى]|و?ا?\s*ل[يیى]|ولي|ولى)|"
+    r"حدد(?:هو)?\s*ل[يیى]|كتب\s*ل[يیى])(?![\u0600-\u06ff]))",
+    re.IGNORECASE,
+)
+_TOLD_PREFIX_ALLOWED_RE = re.compile(
+    r"^(?:[\s،,.;:!?()\-]*"
+    r"(?:ok(?:ay)?|so|yes|yeah|well|طب|طيب|أيوه|أيوة|ايوه|ايوة|آه|اه|تمام|ماشي|tab|tayeb|aywa|aiwa|ah)"
+    r")*"
+    r"(?:[\s،,.;:!?()\-]*(?:he|she|they|هو|هي|هم|هما))?"
+    r"[\s،,.;:!?()\-]*$",
+    re.IGNORECASE,
+)
+_NON_DOCTOR_SOURCE_RE = re.compile(
+    r"\b(?:coach|trainer|pt|friend|buddy|bro|mate|guy|someone|chatgpt|gpt|ai|google|youtube|tiktok|instagram|"
+    r"app|label|website|site|article|video|post|book|internet|nurse|"
+    r"wife|husband|mom|mum|mother|dad|father|brother|sister|cousin|uncle|aunt|family|"
+    r"el\s*coach|elcoach|sa7b[yi]|sahb[yi]|sade2[yi]|modar+eb)\b|"
+    r"(?:^|(?<=[\s،,.;:!?()\-]))(?:ال)?(?:"
+    r"كوتش|مدرب(?:ي|ك)?|صاحب(?:ي|تي)?|صحبي|صديق(?:ي|تي)?|زميل(?:ي)?|"
+    r"أخويا|اخويا|أختي|اختي|بابا|ماما|جوزي|مراتي|شات\s*جي\s*بي\s*تي|جوجل|يوتيوب|تيك\s*توك|"
+    r"تطبيق|أبلكيشن|ابلكيشن|نت|موقع|مقال(?:ة|ه)?|فيديو|ممرض(?:ة|ه)?"
+    r")(?![\u0600-\u06ff])",
     re.IGNORECASE,
 )
 _DOCTOR_OR_PRONOUN_SAID_RE = re.compile(
@@ -369,11 +424,13 @@ _GRAMS_ONLY_RE = re.compile(
     re.IGNORECASE,
 )
 _FOOD_OR_WORKOUT_LOG_RE = re.compile(
-    r"\b(?:ate|eaten|drank|had|trained|lifted|ran|walked|"
-    r"breakfast|lunch|dinner|snack|meal|chicken|beef|meat|fish|tuna|eggs?|rice|oats|shake|whey|scoops?|milk|yogurt|cheese)\b|"
-    r"\b(?:has|have)\s+(?:about\s+|around\s+)?\d|"
-    r"أكلت|اكلت|شربت|اتمرنت|فطار(?:ي)?|غدا(?:يا|ئي)?|عشا(?:يا|ئي)?|سناك|وجب(?:ة|ه|تي)|"
-    r"فراخ|دجاج|لحم(?:ة|ه)?|سمك|تونة|تونه|بيض|شيك|سكوب|فيه|فيها",
+    r"\b(?:ate|eaten|drank|had|trained|lifted|ran|walked|workout|exercise|sets?|reps?|gym|"
+    r"breakfast|lunch|dinner|snack|meal|chicken|beef|meat|fish|tuna|eggs?|rice|oats|shake|whey|scoops?|milk|yogurt|cheese|"
+    r"akalt|kalt|kalet|sherebt|sherbt|etmar+ant|fetar|ghada|8ada|3asha|ferakh|ferekh|beid|lahma|la7ma|samak|shofan|gebna|roz|makarona|fiha|feeha|fih|feeh)\b|"
+    r"\b(?:has|have|contains?)\s+(?:about\s+|around\s+)?\d|"
+    r"أكلت|اكلت|شربت|اتمرنت|تمرين|جيم|مجموعات|عدات|فطار(?:ي)?|غدا(?:يا|ئي)?|عشا(?:يا|ئي)?|سناك|وجب(?:ة|ه|تي)|"
+    r"فراخ|دجاج|لحم(?:ة|ه)?|سمك|تونة|تونه|بيض|شيك|سكوب|شوفان|جبن(?:ة|ه)|قريش|رز|أرز|ارز|مكرون(?:ة|ه)|لبن|زبادي|عيش|بطاطس|عدس|فول|موز|تفاح|كبد(?:ة|ه)|قوانص|"
+    r"تحتوي|يحتوي|فيه|فيها|فيهم",
     re.IGNORECASE,
 )
 _BARE_UPGRADE_NEGATED_RE = re.compile(
@@ -385,6 +442,24 @@ _BARE_LIVER_UPGRADE_RE = re.compile(
     r"(?:^|(?<=[\s،,.;:!?()\-]))(?:ال)?(?:تلي+ف|تشمع)(?![\u0600-\u06ff])",
     re.IGNORECASE,
 )
+
+
+_LATIN_TOKEN_WITH_DIGIT_RE = re.compile(r"[a-zA-Z0-9]+")
+_UNIT_NUMBER_TOKEN_RE = re.compile(
+    r"^\d+(?:g|gm|gms|grams?|kgs?|kilos?|kilograms?)$",
+    re.IGNORECASE,
+)
+
+
+def _strip_franco_word_digits(text: str) -> str:
+    """Remove digits embedded in Franco-Arabic Latin words while keeping numeric amounts and units."""
+    def _clean(match: re.Match[str]) -> str:
+        token = match.group(0)
+        if token.isdigit() or token.isalpha() or _UNIT_NUMBER_TOKEN_RE.fullmatch(token):
+            return token
+        return re.sub(r"\d+", "", token)
+
+    return _LATIN_TOKEN_WITH_DIGIT_RE.sub(_clean, text)
 
 
 def _extract_single_number(normalized: str, numbers: list[str]) -> tuple[str, int | None]:
@@ -408,58 +483,121 @@ def _parse_failure_protein(
     raw = str(query or "").strip()
     if not raw or len(raw) > 300:
         return "not_an_answer", None
-    normalized = raw.translate(_ARABIC_DIGITS)
-    numbers = _ALL_NUMBERS_RE.findall(normalized)
+    normalized = _ARABIC_DIACRITICS_RE.sub("", raw).translate(_ARABIC_DIGITS)
+    numeric_text = _strip_franco_word_digits(normalized)
+    numbers = _ALL_NUMBERS_RE.findall(numeric_text)
     if answering_question and not numbers and _NO_NUMBER_YET_RE.search(normalized):
         return "no_number_yet", None
     if not numbers:
         return "not_an_answer", None
     if _QUESTION_RE.search(normalized):
         return "not_an_answer", None
-    cleaned = _CEILING_BEFORE_NUMBER_RE.sub("", normalized)
+    cleaned = _CEILING_BEFORE_NUMBER_RE.sub("", numeric_text)
+    has_doctor = bool(_DOCTOR_WORD_RE.search(normalized))
+    has_non_doctor = bool(_NON_DOCTOR_SOURCE_RE.search(normalized))
+    has_grams_unit = bool(_GRAMS_UNIT_RE.search(numeric_text))
+    has_protein = bool(_PROTEIN_WORD_RE.search(normalized))
+    told_match = _TOLD_ME_RE.search(normalized)
+    has_leading_told = bool(
+        told_match is not None and _TOLD_PREFIX_ALLOWED_RE.fullmatch(normalized[:told_match.start()])
+    )
+    has_other_told_source = bool(told_match is not None and not has_leading_told and not has_doctor)
+    needs_confirm_source = has_non_doctor or has_other_told_source
+
     if answering_question:
-        if _PER_KILO_RE.search(normalized):
+        if _PER_KILO_RE.search(numeric_text):
             return "per_kilo", None
-        if _PER_MEAL_RE.search(normalized):
+        if _PER_MEAL_RE.search(numeric_text):
             return "per_meal", None
+        if _BODY_WEIGHT_RE.search(normalized) or _KILOS_RE.search(numeric_text):
+            return "not_an_answer", None
         if _FOOD_OR_WORKOUT_LOG_RE.search(normalized):
             return "not_an_answer", None
+        if needs_confirm_source:
+            if _NEGATED_OR_JUDGED_RE.search(cleaned):
+                return "unclear_number", None
+            status, grams = _extract_single_number(numeric_text, numbers)
+            return ("confirm", grams) if status == "ok" and grams is not None else (status, grams)
         is_grams_answer = bool(_GRAMS_ONLY_RE.fullmatch(cleaned.strip()))
-        names_protein = bool(_PROTEIN_WORD_RE.search(normalized))
-        doctor_said = bool(_DOCTOR_OR_PRONOUN_SAID_RE.search(normalized))
-        if not (is_grams_answer or names_protein or doctor_said):
+        has_short_grams = bool(_GRAMS_UNIT_RE.search(cleaned) and len(cleaned.split()) <= 6)
+        doctor_said = bool(_DOCTOR_OR_PRONOUN_SAID_RE.search(normalized) or has_leading_told)
+        if not (is_grams_answer or has_short_grams or has_protein or doctor_said):
             return "not_an_answer", None
         if _NEGATED_OR_JUDGED_RE.search(cleaned):
             return "unclear_number", None
-        return _extract_single_number(normalized, numbers)
+        return _extract_single_number(numeric_text, numbers)
 
     # Later message (not directly answering our question).
-    has_doctor = bool(_DOCTOR_WORD_RE.search(normalized))
+    if already_saved:
+        if not has_protein or not has_doctor or has_non_doctor:
+            return "not_an_answer", None
+        if _PER_KILO_RE.search(numeric_text):
+            return "per_kilo", None
+        if _PER_MEAL_RE.search(numeric_text):
+            return "per_meal", None
+        if _BODY_WEIGHT_RE.search(normalized) or _KILOS_RE.search(numeric_text):
+            return "not_an_answer", None
+        if _FOOD_OR_WORKOUT_LOG_RE.search(normalized):
+            return "not_an_answer", None
+        if _NEGATED_OR_JUDGED_RE.search(cleaned):
+            return "unclear_number", None
+        return _extract_single_number(numeric_text, numbers)
+
+    # While no number is saved yet (needs_doctor_protein).
     has_limit = bool(_LIMIT_WORD_RE.search(normalized))
-    has_protein = bool(_PROTEIN_WORD_RE.search(normalized))
-    if not has_protein:
-        # While the number is still missing, a short message naming the doctor and one number
-        # without the word "protein" asks again instead of silently ignoring or saving.
-        if (not already_saved and has_doctor and len(normalized) <= 80
-                and len(numbers) == 1 and not _FOOD_OR_WORKOUT_LOG_RE.search(normalized)
+    has_unit_or_protein = has_protein or has_grams_unit
+
+    if not has_unit_or_protein:
+        # A short message naming the doctor and one number without "protein" or grams unit
+        # asks again instead of silently ignoring or saving.
+        if (has_doctor and not has_non_doctor and len(normalized) <= 80 and len(numbers) == 1
+                and not _PER_KILO_RE.search(numeric_text)
+                and not _PER_MEAL_RE.search(numeric_text)
+                and not _BODY_WEIGHT_RE.search(normalized)
+                and not _KILOS_RE.search(numeric_text)
+                and not _FOOD_OR_WORKOUT_LOG_RE.search(normalized)
                 and not _NEGATED_OR_JUDGED_RE.search(cleaned)):
             return "ask_again", None
         return "not_an_answer", None
-    if already_saved:
-        if not has_doctor:
-            return "not_an_answer", None
-    else:
-        if not (has_doctor or has_limit):
-            return "not_an_answer", None
-    if _PER_KILO_RE.search(normalized):
-        return "per_kilo", None
-    if _PER_MEAL_RE.search(normalized):
-        return "per_meal", None
+
+    if _PER_KILO_RE.search(numeric_text):
+        if (has_doctor or has_limit or has_leading_told) and not needs_confirm_source:
+            return "per_kilo", None
+        return "not_an_answer", None
+    if _PER_MEAL_RE.search(numeric_text):
+        if (has_doctor or has_limit or has_leading_told) and not needs_confirm_source:
+            return "per_meal", None
+        return "not_an_answer", None
+    if _BODY_WEIGHT_RE.search(normalized) or _KILOS_RE.search(numeric_text):
+        return "not_an_answer", None
     if _FOOD_OR_WORKOUT_LOG_RE.search(normalized):
         return "not_an_answer", None
-    if _NEGATED_OR_JUDGED_RE.search(cleaned):
-        return "unclear_number", None
-    return _extract_single_number(normalized, numbers)
+
+    # A non-doctor source or a told form preceded by another subject: ask Yes/No instead of saving.
+    # With the step closed, a long message (> 80 chars) with no doctor word is ignored, as for a bare amount.
+    if needs_confirm_source:
+        if len(raw) > 80 and not has_doctor:
+            return "not_an_answer", None
+        if _NEGATED_OR_JUDGED_RE.search(cleaned):
+            return "not_an_answer", None
+        if len(numbers) != 1 or _RANGE_RE.search(numeric_text):
+            return "not_an_answer", None
+        status, grams = _extract_single_number(numeric_text, numbers)
+        return ("confirm", grams) if status == "ok" and grams is not None else ("not_an_answer", None)
+
+    if has_doctor or has_limit or has_leading_told:
+        if _NEGATED_OR_JUDGED_RE.search(cleaned):
+            return "unclear_number", None
+        return _extract_single_number(numeric_text, numbers)
+
+    # Bare amount with no source in a short message (at most 80 chars): ask Yes/No, never save.
+    if len(raw) <= 80 and len(numbers) == 1 and not _RANGE_RE.search(numeric_text):
+        if _NEGATED_OR_JUDGED_RE.search(cleaned):
+            return "not_an_answer", None
+        status, grams = _extract_single_number(numeric_text, numbers)
+        if status == "ok" and grams is not None:
+            return "confirm", grams
+    return "not_an_answer", None
 
 
 def _bare_failure_upgrade(mild_key: str, query: str) -> str | None:
@@ -486,6 +624,40 @@ def _failure_saved_number_reply(grams: int, language: str) -> str:
     return f"Got it: your protein stays at {grams} g a day, as your doctor said."
 
 
+def _confirm_step_grams(step: Any) -> int | None:
+    text = str(step or "")
+    if not text.startswith(_FAILURE_CONFIRM_PREFIX):
+        return None
+    raw = text[len(_FAILURE_CONFIRM_PREFIX):]
+    return int(raw) if raw.isdigit() else None
+
+
+_TYPED_YES = frozenset({
+    "yes", "yes please", "yeah", "yep", "yup", "sure", "ok", "okay", "confirm", "correct", "right",
+    "that's it", "thats it", "yes that's it", "yes thats it",
+    "نعم", "أيوه", "أيوة", "ايوه", "ايوة", "اه", "آه", "ماشي", "تمام", "هو ده", "ايوه هو ده", "أيوه هو ده", "اه هو ده",
+    "aywa", "aiwa", "aywah", "ah", "tamam", "mashy", "mashi", "howa da", "aywa howa da",
+})
+_TYPED_NO = frozenset({
+    "no", "nope", "nah", "no thanks", "cancel",
+    "لا", "لأ", "لاء", "مش هو", "لا مش هو", "لأ مش هو", "مش ده",
+    "la", "la2", "laa", "msh howa", "mesh howa",
+})
+
+
+def _typed_yes_no(query: str) -> str | None:
+    import unicodedata
+
+    normalized = unicodedata.normalize("NFKC", query or "").casefold().strip()
+    normalized = _ARABIC_DIACRITICS_RE.sub("", normalized)
+    normalized = " ".join(re.sub(r"[.!?,،؟؛]+", " ", normalized).split())
+    if normalized in _TYPED_YES:
+        return "yes"
+    if normalized in _TYPED_NO:
+        return "no"
+    return None
+
+
 def _save_failure_number(ledger: Any, keys: list[str], grams: int, language: str) -> dict[str, Any]:
     for key in keys:
         ledger.upsert_health_condition(key, status="saved", step=None, offer_id=None, doctor_protein_g=grams)
@@ -493,7 +665,21 @@ def _save_failure_number(ledger: Any, keys: list[str], grams: int, language: str
         "content": _failure_saved_number_reply(grams, language),
         "reply_actions": [],
         "nutrition_changed": True,
+        "doctor_protein_saved": True,
+        "language": language,
     }
+
+
+def _offer_failure_confirm(ledger: Any, keys: list[str], grams: int, language: str) -> dict[str, Any]:
+    return _offer(
+        ledger,
+        keys[0],
+        language,
+        step=f"{_FAILURE_CONFIRM_PREFIX}{grams}",
+        text=_failure_confirm_question(grams, language),
+        yes_en="Yes, that's it",
+        yes_ar="أيوه، هو ده",
+    )
 
 
 def _offer(ledger: Any, key: str, language: str, *, step: str | None, text: str,
@@ -506,7 +692,9 @@ def _offer(ledger: Any, key: str, language: str, *, step: str | None, text: str,
 
 def _pending(ledger: Any) -> dict[str, Any] | None:
     rows = [row for row in ledger.list_health_conditions(saved_only=False)
-            if row.get("offer_id") or row.get("step") in ("limit_value", "failure_limit")]
+            if row.get("offer_id")
+            or row.get("step") in ("limit_value", "failure_limit")
+            or _confirm_step_grams(row.get("step")) is not None]
     return max(rows, key=lambda row: str(row.get("updated_at") or "")) if rows else None
 
 
@@ -523,6 +711,23 @@ def _set_failure_limit_step(ledger: Any, keys: list[str], language: str) -> None
         ledger.upsert_health_condition(key, step="failure_limit", offer_id=None, language=language)
 
 
+def open_failure_limit_step(ledger: Any, language: str | None) -> bool:
+    """Open the failure_limit step when a saved failure condition still needs a doctor's number."""
+    if ledger is None:
+        return False
+    reader = getattr(ledger, "list_health_conditions", None)
+    if not callable(reader):
+        return False
+    saved_failures = [
+        row for row in reader()
+        if row["condition"] in FAILURE_CONDITIONS
+    ]
+    if not any(not row.get("doctor_protein_g") for row in saved_failures):
+        return False
+    _set_failure_limit_step(ledger, [row["condition"] for row in saved_failures], _lang(language))
+    return True
+
+
 def _clear_failure_limit_step(ledger: Any, keys: list[str]) -> None:
     for key in keys:
         ledger.upsert_health_condition(key, step=None, offer_id=None)
@@ -535,6 +740,20 @@ def _answer_pending(ledger: Any, row: dict[str, Any], query: str) -> dict[str, A
         if upgrade_key is not None:
             ledger.upsert_health_condition(key, step=None, offer_id=None)
             return _offer(ledger, upgrade_key, language, step=None, text=_consent_question(upgrade_key, language))
+    confirm_grams = _confirm_step_grams(row.get("step"))
+    if confirm_grams is not None:
+        failure_keys = list(dict.fromkeys([key, *_saved_failure_keys(ledger)]))
+        decision, is_button = parse_offer_decision(query, row.get("offer_id"))
+        if is_button and decision is None:
+            return None
+        answer = decision if is_button else _typed_yes_no(query)
+        if answer == "yes":
+            return _save_failure_number(ledger, failure_keys, confirm_grams, language)
+        if answer == "no":
+            _set_failure_limit_step(ledger, failure_keys, language)
+            return {"content": _failure_limit_question(language), "reply_actions": []}
+        _clear_failure_limit_step(ledger, failure_keys)
+        return None
     if row.get("step") == "failure_limit":
         failure_keys = list(dict.fromkeys([key, *_saved_failure_keys(ledger)]))
         outcome, grams = _parse_failure_protein(query, answering_question=True)
@@ -551,6 +770,9 @@ def _answer_pending(ledger: Any, row: dict[str, Any], query: str) -> dict[str, A
             return {"content": _failure_range_reply(language), "reply_actions": []}
         if outcome == "out_of_range":
             return {"content": _failure_out_of_range_reply(language), "reply_actions": []}
+        if outcome == "confirm" and grams is not None:
+            _clear_failure_limit_step(ledger, failure_keys)
+            return _offer_failure_confirm(ledger, failure_keys, grams, language)
         if outcome == "ok" and grams is not None:
             return _save_failure_number(ledger, failure_keys, grams, language)
         _clear_failure_limit_step(ledger, failure_keys)
@@ -598,6 +820,8 @@ def _answer_pending(ledger: Any, row: dict[str, Any], query: str) -> dict[str, A
                 "content": f"{saved} {_failure_saved_number_reply(carried, language)}",
                 "reply_actions": [],
                 "nutrition_changed": True,
+                "doctor_protein_saved": True,
+                "language": language,
             }
         ledger.upsert_health_condition(key, status="saved", offer_id=None, step="failure_limit")
         return {
@@ -622,10 +846,12 @@ def _answer_later_failure_protein(ledger: Any, query: str, language: str) -> dic
     if not saved_failures:
         return None
     failure_keys = [row["condition"] for row in saved_failures]
-    already_saved = any(bool(row.get("doctor_protein_g")) for row in saved_failures)
+    already_saved = all(bool(row.get("doctor_protein_g")) for row in saved_failures)
     outcome, grams = _parse_failure_protein(query, answering_question=False, already_saved=already_saved)
     if outcome == "not_an_answer":
         return None
+    if outcome == "confirm" and grams is not None:
+        return _offer_failure_confirm(ledger, failure_keys, grams, language)
     if outcome == "ask_again":
         _set_failure_limit_step(ledger, failure_keys, language)
         return {"content": _failure_limit_question(language), "reply_actions": []}
@@ -717,7 +943,11 @@ def safety_lines(ledger: Any) -> list[str]:
         if row.get("doctor_protein_g"):
             extra = f"; doctor's protein limit {row['doctor_protein_g']} g/day"
         elif key in FAILURE_CONDITIONS:
-            extra = "; no doctor's protein number yet: never state or suggest a protein amount"
+            extra = (
+                "; no doctor's protein number yet: never state or suggest a protein amount; "
+                "never say a number was noted or saved; ask the Player to send it as "
+                '"my doctor said N g of protein a day"'
+            )
         else:
             extra = ""
         lines.append(f"- health condition (saved by the Player): {label}{extra}; train with the doctor's OK, "

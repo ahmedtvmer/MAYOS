@@ -1282,7 +1282,19 @@ def _run_web_search(ledger: Any, args: WebSearchArgs, store: Any, player_account
 
 def _propose_player_fact(ledger: Any, args: PlayerFactProposalArgs) -> dict[str, Any]:
     """Holds the fact for the Player's yes or no; nothing is saved here (#899)."""
+    from agent import player_facts
+
     fact = " ".join(args.fact.split())
+    if player_facts.is_refused_protein_limit_fact(ledger, fact):
+        return {
+            "status": "refused",
+            "reason": "doctor_protein_limit",
+            "note": (
+                "Doctor's protein limits are stored on the saved kidney/liver condition, not as a Player fact. "
+                "Never say a number was noted or saved; ask the Player to send it as "
+                '"my doctor said N g of protein a day".'
+            ),
+        }
     saved = {" ".join(item["text"].casefold().split()) for item in ledger.list_player_facts()}
     if fact.casefold() in saved:
         return {"status": "already_saved"}
