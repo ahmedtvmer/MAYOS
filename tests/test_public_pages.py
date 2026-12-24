@@ -508,9 +508,11 @@ def test_policy_source_file_exists_and_every_section_is_served(api):
     # wraps across lines and bolds its lead-ins.
     flat = " ".join(source.split()).replace("**", "")
     from service import privacy_policy
-    assert privacy_policy.POLICY_VERSION == "1.25"
-    assert privacy_policy.POLICY_EFFECTIVE_DATE == "2026-12-22"
-    assert "Effective date: 2026-12-22 — Policy version 1.25" in body
+    assert privacy_policy.POLICY_VERSION == "1.26"
+    assert privacy_policy.POLICY_EFFECTIVE_DATE == "2026-12-24"
+    assert "Effective date: 2026-12-24 — Policy version 1.26" in body
+    assert "may set the typical price MAYOS shows; nobody sees your price or your name" in flat
+    assert "محدش بيشوف سعرك ولا اسمك" in flat
     assert "Germany (Contabo)" in flat and "fly.io" not in flat.lower()
     assert "This is the only email sent to you." not in flat
     for phrase in (

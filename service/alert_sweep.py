@@ -15,6 +15,7 @@ from service import account_activity
 from service import account_deletion as account_deletion_service
 from service import coach_analytics
 from service import nutrition_alerts
+from service import players_prices
 from service import self_alerts
 from service.check_ins import evaluate_follow_up
 from service.missed_day_alerts import evaluate_assignment
@@ -131,6 +132,12 @@ def run_sweep(db: Any, now: datetime | None = None) -> dict[str, int]:
     except Exception:
         counts["errors"] += 1
         logger.exception("Analytics deletion retry failed during the sweep")
+    try:
+        sync_result = players_prices.run_daily_sync(db, now=now)
+        counts["errors"] += int(sync_result.get("errors", 0))
+    except Exception:
+        counts["errors"] += 1
+        logger.warning("Players' prices daily sync failed during the sweep")
     return counts
 
 

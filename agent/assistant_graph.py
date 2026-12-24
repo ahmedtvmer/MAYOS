@@ -9799,7 +9799,7 @@ def _nutrition_budget_preview_text(preview: dict[str, Any], language: str) -> st
         part = parts.get(swap["role"], swap["role"])
         note = swap["price_note"] + (" (may be out of date)" if swap.get("stale") else "") \
             if not arabic else \
-            swap["price_note"].replace("MAYOS list", "قايمة MAYOS") + \
+            swap["price_note"].replace("MAYOS list", "قايمة MAYOS").replace("Players' price", "سعر اللاعبين") + \
             (" (ممكن تكون قديمة)" if swap.get("stale") else "")
         replaces = (
             swap.get("replaces_arabic_name") or swap.get("replaces_name") or ""
