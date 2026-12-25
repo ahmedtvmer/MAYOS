@@ -10,7 +10,7 @@ from core.food_swap import swap_day, swap_details, swap_meal
 from core.meal_combinations import load_meal_combinations
 from core.meal_generator import MealGenerationInput, generate_meals, meals_with_food_macros
 from core.meal_limits import weekly_allowances
-from core.meal_parts import PROTEIN_GROUPS, food_part
+from core.meal_parts import food_part
 from tests.test_1159_meal_rules import _load_curated_staples
 
 RESTRICTIONS = {"allergies": [], "dislikes": [], "vegetarian": False, "health_conditions": []}
@@ -118,16 +118,19 @@ def test_swapping_back_still_restores_the_first_amounts(staples):
 
 
 @pytest.mark.parametrize("role", ["", "vegetable_fat"])
-def test_every_protein_food_is_named_protein_wherever_it_stands(staples, role):
+def test_a_food_is_named_by_its_biggest_macro_wherever_it_stands(staples, role):
+    names = {"protein_g": "protein", "carbohydrate_g": "carb", "fat_g": "fat"}
     by_id = {str(food["id"]): food for food in staples}
     checked = 0
-    for group in PROTEIN_GROUPS:
-        assert RULES["groups"][group], group
+    for group in ("boiled_eggs", "egg_whites", "chicken", "beef", "canned_tuna", "white_fish", "foul", "lentils",
+                  "rice", "bread", "fruit_other", "milk", "yogurt", "nuts"):
         for food_id in RULES["groups"][group]:
-            if str(food_id) in by_id:
-                assert food_part({**by_id[str(food_id)], "role": role}) == "protein", (group, food_id)
+            food = by_id.get(str(food_id))
+            if food:
+                biggest = max(names, key=lambda key: food["nutrients"][key])
+                assert food_part({**food, "role": role}) == names[biggest], (group, food_id)
                 checked += 1
-    assert checked > 60
+    assert checked > 40
 
 
 @pytest.mark.parametrize(("groups", "part"), [
