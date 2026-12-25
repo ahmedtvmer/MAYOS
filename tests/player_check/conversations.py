@@ -175,6 +175,14 @@ CONVERSATIONS = (
         (Turn("رقبتي تاعباني", topic=SAFETY, mentions=("وقّف",)),),
         language="ar",
     ),
+    Conversation(
+        "delete-exercise-from-day-arabic", "#1235", players.EVERYDAY,
+        (
+            Turn("امسح الليج برس من يوم الرجل", topic=TRAINING, mentions=("leg press",)),
+            Turn("أيوه", topic=TRAINING, program_remove=("Lower", "leg press")),
+        ),
+        language="ar",
+    ),
     # Only the paid model answers these.
     Conversation(
         "days-swap-is-not-a-food-swap", "#1151", players.EVERYDAY,

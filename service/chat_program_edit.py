@@ -75,9 +75,10 @@ _ARABIC_DAY_PHRASE = re.compile(
 )
 #: Day words Players use in Arabic, mapped onto the English day-name words.
 _ARABIC_DAY_WORDS = {
-    "بول": "pull", "دفع": "push", "سحب": "pull", "باك": "back",
-    "ظهر": "back", "ضهر": "back", "رجل": "leg", "ارجل": "legs",
-    "صدر": "chest", "كتف": "shoulder",
+    "بول": "pull", "بوش": "push", "دفع": "push", "سحب": "pull", "باك": "back",
+    "ظهر": "back", "ضهر": "back", "رجل": "leg", "رجلين": "leg", "ارجل": "legs",
+    "صدر": "chest", "كتف": "shoulder", "اكتاف": "shoulder",
+    "سفلي": "lower", "علوي": "upper", "دراع": "arm", "ذراع": "arm",
 }
 
 _RE_ABSOLUTE_ENGLISH = re.compile(
@@ -144,6 +145,12 @@ def plan_chat_program_edit(
         if context is None:
             return {"error": "no_program"}
         return _plan_set_change(db, ledger, player_account_id, query, context, set_change)
+    arabic_delete = parse_arabic_delete_request(query)
+    if arabic_delete is not None:
+        context = _active_program_edit_context(ledger, base_program)
+        if context is None:
+            return {"error": "no_program"}
+        return _plan_arabic_delete(db, ledger, player_account_id, query, context, arabic_delete)
     context = _active_program_edit_context(ledger, base_program)
     if context is None:
         return {"error": "no_program"}
@@ -354,13 +361,24 @@ def _build_preview_proposal(context, requests, base_program):
     if "code" in preview:
         return {"error": preview["code"], "message": preview.get("message")}
     changed_ids = set()
+    removed_by_day: dict[tuple[int, int], list[str]] = {}
     for day, items in days:
+        original = day.get("exercises", [])
+        kept_indices = {item.source_index for item in items if item.source_index >= 0}
+        removed_names = [
+            str(row.get("exercise_name") or "")
+            for index, row in enumerate(original)
+            if index not in kept_indices and row.get("exercise_name")
+        ]
+        if removed_names:
+            removed_by_day[(context.week_order, int(day["day_order"]))] = removed_names
         for item in items:
-            original = day.get("exercises", [])
             if item.source_index < 0 or item.target_sets != program_exercise_working_sets(original[item.source_index]):
                 changed_ids.add((context.week_order, int(day["day_order"]), item.exercise_id))
     selected_preview_days = preview.get("days", []) if base_program is not None else [day for day, _ in days]
-    preview_days = _preview_days(preview, selected_preview_days, requested_ids=changed_ids)
+    preview_days = _preview_days(
+        preview, selected_preview_days, requested_ids=changed_ids, removed_by_day=removed_by_day
+    )
     optional_rows = requests["optional_rows"]
     if optional_rows:
         preview, preview_days, optional_rows = _preview_optional_edits(
@@ -469,7 +487,9 @@ def _parse_edit_operation(query):
                       if re.search(pattern, query) and muscle not in mentioned)
     named_remove = _named_remove_request(query)
     named_change = _named_set_change(query)
-    removing = named_remove is not None or bool(re.search(r"\b(?:remove|take|delete)\b|شيل|احذف", query, re.I))
+    removing = named_remove is not None or bool(
+        re.search(r"\b(?:remove|take|delete)\b|شيل|احذف|امسح|الغي|ألغي|الغى|ألغى|ألغ", query, re.I)
+    )
     changing = named_change is not None or bool(re.search(r"\b(?:change|set)\b", query, re.I))
     muscles = mentioned if not removing and not changing else []
     optional = [muscle for muscle in muscles
@@ -888,6 +908,358 @@ def _set_change_day_not_found_reply(query: str) -> str:
     return "I couldn't find that day in your program. Nothing changed."
 
 
+# --- #1235: Arabic delete-exercise requests (with or without a day) ----------
+
+_RE_ARABIC_DELETE_COMMAND = re.compile(
+    r"^(?:(?:لو\s+سمحت|من\s+فضلك)\s+)?"
+    r"(?:(?:عايز|عاوز)\s+(?:اشيل|احذف|امسح|الغي)\s+|(?:احذف|امسح|شيل|الغي|الغ)\s+)"
+    r"(.+?)\s*[.!]*$"
+)
+_RE_ARABIC_DELETE_TIME_OR_WEEKDAY = re.compile(
+    r"(?<![\u0600-\u06ff])(?:"
+    r"النهارده|النهاردا|اليوم|بكره|بكرا|غدا|بعد\s+بكره|بعد\s+بكرا"
+    r"|الاسبوع\s+(?:ده|الجاي|القادم)|هذا\s+الاسبوع"
+    r"|(?:ال)?(?:سبت|احد|حد|اتنين|اثنين|تلات|ثلاثاء|اربع|اربعاء|خميس|جمعه)"
+    r")(?![\u0600-\u06ff])"
+)
+_RE_ARABIC_REPLACE_CLAUSE = re.compile(
+    r"(?:^|\s)و\s*(?:احط|حط|اضيف|ضيف|خلي)(?:لي)?(?:\s|$)"
+    r"|(?<![\u0600-\u06ff])(?:مكانه|مكانها|بداله|بدالها|بدله|بدلها)(?![\u0600-\u06ff])"
+)
+_RE_ARABIC_DELETE_EXCLUDED = re.compile(
+    r"^(?:هل|ينفع|ازاي|كيف|ليه|متي|امتي|فين|مش|ما|لا)(?=\s|$)"
+    r"|(?<![\u0600-\u06ff])(?:"
+    r"فطار|فطور|غدا|غداء|عشا|عشاء|سناك|وجبه|وجبات|اكل|طعام|دايت|سعرات|بروتين|سجل\s+الاكل|سجل\s+الطعام|السجل"
+    r"|تمرينه|التمرينه|جلسه|الجلسه|حصه|الحصه|امبارح|البارح|الماضي|السابق|سجلته|سجلتها|عملته|عملتها|لعبته|لعبتها|اللي\s+فات"
+    r"|تفضيل|التفضيل|تفضيلات|التفضيلات|تفضيلي|معلومه|المعلومه|ذاكره|الذاكره|ذاكرتك|المحفوظ|المحفوظه"
+    r"|(?:ال)?(?:ديلود|تخفيف)"
+    r")(?![\u0600-\u06ff])"
+)
+_RE_ARABIC_DELETE_SET_WORD = re.compile(rf"(?<![\u0600-\u06ff]){_SET_WORD}(?![\u0600-\u06ff])")
+_RE_ARABIC_DELETE_BARE_MUSCLE = re.compile(
+    r"^(?:ال)?(?:باي|بايسبس|تراي|ترايسبس|كتف\s+جانبي|سواعد|ساعد)$"
+)
+_RE_ARABIC_DELETE_DAY_SCOPE = re.compile(
+    r"(?:^|\s)(?:من|في)\s+(?:يوم|ايام)\s+(.+)$"
+)
+_RE_ARABIC_DELETE_REGION_SCOPE = re.compile(
+    r"(?:^|\s)(?:من|في)\s+(?:الجزء\s+(السفلي|العلوي))(?:\s|$)"
+)
+_RE_ARABIC_DELETE_PROGRAM_SCOPE = re.compile(
+    r"(?:^|\s)(?:من|في)\s+(?:البرنامج|برنامجي|الجدول|جدولي)(?:\s|$)"
+)
+_RE_ARABIC_MULTI_SPLIT = re.compile(
+    r"\s+(?:و\s+|وكمان\s+|و(?=ال|تمرين|تمارين))|\s*،\s*"
+)
+
+
+def is_arabic_workout_cancel(query: str) -> bool:
+    """True for cancelling/skipping a dated workout (e.g. 'الغي تمرين النهارده', 'الغي تمرين يوم الخميس')."""
+    text = _normalize_set_change_text(query)
+    if not text or not _ARABIC_SCRIPT.search(text):
+        return False
+    return bool(_RE_ARABIC_DELETE_COMMAND.match(text) and _RE_ARABIC_DELETE_TIME_OR_WEEKDAY.search(text))
+
+
+def _muscle_alias_lookup() -> dict[str, str]:
+    from core.weak_point_suggestions import WEAK_POINT_ALIASES
+
+    table: dict[str, str] = {}
+    for muscle, words in WEAK_POINT_ALIASES:
+        for word in words:
+            norm = _normalize_set_change_text(word)
+            if norm and norm not in table:
+                table[norm] = muscle
+    return table
+
+
+_MUSCLE_ALIAS_MAP: dict[str, str] | None = None
+
+
+def _match_muscle_only(name: str) -> str | None:
+    """Exact match against the repo's WEAK_POINT_ALIASES vocabulary (#1235).
+
+    Returns a muscle key only when the whole target names a muscle/body part
+    (e.g. 'الصدر', 'البطن', 'الكتف'), never when it is part of an exercise name
+    like 'ضغط الصدر' or 'سحب الظهر'.
+    """
+    global _MUSCLE_ALIAS_MAP
+    if _MUSCLE_ALIAS_MAP is None:
+        _MUSCLE_ALIAS_MAP = _muscle_alias_lookup()
+    norm = _normalize_set_change_text(name)
+    if not norm:
+        return None
+    if norm in _MUSCLE_ALIAS_MAP:
+        return _MUSCLE_ALIAS_MAP[norm]
+    if " " not in norm and norm.startswith("ال") and len(norm) > 3:
+        return _MUSCLE_ALIAS_MAP.get(norm[2:])
+    return None
+
+
+def _split_arabic_delete_targets(body: str) -> list[str]:
+    parts = [
+        re.sub(r"^(?:تمرين|تمارين)\s+", "", part).strip()
+        for part in _RE_ARABIC_MULTI_SPLIT.split(body)
+    ]
+    parts = [re.sub(r"^ال\s+", "", part).strip(" .,!?؟،:;«»\"'-") for part in parts]
+    return [part for part in parts if part and re.search(r"[a-z\u0600-\u06ff]", part)]
+
+
+def _translate_arabic_day_phrase(raw_day: str) -> str:
+    cleaned = raw_day.strip(" .,!?؟،:;\"'-")
+    if not cleaned:
+        return ""
+    if not _ARABIC_SCRIPT.search(cleaned):
+        return cleaned
+    translated = []
+    for word in cleaned.split():
+        stem = word[2:] if word.startswith("ال") and len(word) > 2 else word
+        english = _ARABIC_DAY_WORDS.get(stem)
+        if english is None:
+            if not _ARABIC_SCRIPT.search(word):
+                translated.append(word)
+            else:
+                return cleaned
+        else:
+            translated.append(english)
+    return " ".join(translated)
+
+
+def parse_arabic_delete_request(query: str) -> dict[str, Any] | None:
+    """Parse an Arabic delete-exercise request, with or without a day (#1235)."""
+    raw = str(query or "").strip()
+    if not raw or raw.endswith(("?", "؟")):
+        return None
+    text = _normalize_set_change_text(raw)
+    if (
+        not text
+        or not _ARABIC_SCRIPT.search(text)
+        or _RE_ARABIC_DELETE_TIME_OR_WEEKDAY.search(text)
+        or _RE_ARABIC_REPLACE_CLAUSE.search(text)
+        or _RE_ARABIC_DELETE_EXCLUDED.search(text)
+        or _RE_ARABIC_DELETE_SET_WORD.search(text)
+    ):
+        return None
+    match = _RE_ARABIC_DELETE_COMMAND.match(text)
+    if not match:
+        return None
+    body = re.sub(r"\s+(?:لو\s+سمحت|من\s+فضلك)$", "", match.group(1).strip()).strip()
+    if not body:
+        return None
+
+    day_phrase: str | None = None
+    has_program_scope = False
+
+    day_match = _RE_ARABIC_DELETE_DAY_SCOPE.search(body)
+    if day_match:
+        has_program_scope = True
+        day_phrase = _translate_arabic_day_phrase(day_match.group(1))
+        body = body[:day_match.start()].strip()
+    else:
+        region_match = _RE_ARABIC_DELETE_REGION_SCOPE.search(body)
+        if region_match:
+            has_program_scope = True
+            day_phrase = "lower" if region_match.group(1) == "السفلي" else "upper"
+            body = (body[:region_match.start()] + " " + body[region_match.end():]).strip()
+
+    program_match = _RE_ARABIC_DELETE_PROGRAM_SCOPE.search(body)
+    if program_match:
+        has_program_scope = True
+        body = (body[:program_match.start()] + " " + body[program_match.end():]).strip()
+
+    explicit_exercise_word = bool(re.match(r"^(?:تمرين|تمارين)\s+", body))
+    body = re.sub(r"^(?:تمرين|تمارين)\s+", "", body).strip()
+    body = re.sub(r"^ال\s+", "", body).strip(" .,!?؟،:;«»\"'-")
+    if not body or not re.search(r"[a-z\u0600-\u06ff]", body):
+        return None
+    # Bare day reference with no exercise name (e.g. "شيل تمرين يوم الرجل").
+    if re.match(r"^(?:يوم|ايام)\s+", body):
+        return None
+    # Keep origin/master's older muscle-removal path for biceps/triceps/side_delts/forearms on a region day.
+    if _RE_ARABIC_DELETE_BARE_MUSCLE.fullmatch(body) and day_phrase in {"leg", "legs", "lower", "upper"}:
+        return None
+
+    muscle_key = _match_muscle_only(body)
+    if muscle_key is not None:
+        return {
+            "requested_name": body,
+            "resolved_name": body,
+            "targets": [(body, body)],
+            "muscle_key": muscle_key,
+            "day_phrase": day_phrase,
+            "has_program_scope": has_program_scope,
+            "explicit_exercise_word": explicit_exercise_word,
+        }
+
+    parts = _split_arabic_delete_targets(body)
+    if not parts:
+        return None
+    targets = [(part, _resolve_set_change_name(part)) for part in parts]
+    return {
+        "requested_name": parts[0],
+        "resolved_name": targets[0][1],
+        "targets": targets,
+        "muscle_key": None,
+        "day_phrase": day_phrase,
+        "has_program_scope": has_program_scope,
+        "explicit_exercise_word": explicit_exercise_word,
+    }
+
+
+def is_known_arabic_delete_target(
+    parsed: dict[str, Any], *, program: Any | None = None, store: Any | None = None
+) -> bool:
+    """True when a day-less Arabic delete request names a recognizable exercise (#1235)."""
+    if parsed.get("muscle_key"):
+        return True
+    targets = parsed.get("targets") or [(parsed.get("requested_name") or "", parsed.get("resolved_name") or "")]
+    for raw_part, resolved_part in targets:
+        requested_name = str(raw_part or "").strip()
+        resolved_name = str(resolved_part or "").strip()
+        if not resolved_name:
+            continue
+        if resolved_name.casefold() != requested_name.casefold() and not _ARABIC_SCRIPT.search(resolved_name):
+            return True
+        if program is not None and getattr(program, "days", None):
+            resolution = _resolve_set_change_exercise(program.days, resolved_name)
+            if resolution["kind"] in {"resolved", "ambiguous"}:
+                return True
+        if store is not None and hasattr(store, "find_exercises_by_name") and not _ARABIC_SCRIPT.search(resolved_name):
+            if store.find_exercises_by_name(resolved_name, limit=1):
+                return True
+    return False
+
+
+def _resolve_arabic_delete_days(db, week_days, dict_by_order, day_phrase: str):
+    from agent.assistant_graph import _resolve_arabic_day
+
+    requested = _resolve_arabic_day(SimpleNamespace(days=week_days), day_phrase)
+    if requested is not None:
+        return [requested]
+    lowered = day_phrase.strip().casefold()
+    if lowered in {"leg", "legs", "lower"}:
+        return [d for d in week_days if _is_lower_day(db, dict_by_order[int(d.day_order)])]
+    if lowered == "upper":
+        return [d for d in week_days if _is_upper_day(db, dict_by_order[int(d.day_order)])]
+    words = set(re.findall(r"[a-z0-9]+", lowered))
+    if words:
+        matches = [
+            day for day in week_days
+            if words <= set(re.findall(r"[a-z0-9]+", str(day.day_name).casefold()))
+        ]
+        if matches:
+            return matches
+    return []
+
+
+def _plan_arabic_delete(
+    db: Any, ledger: Any, player_account_id: str, query: str,
+    context: Any, delete_req: dict[str, Any],
+) -> dict[str, Any]:
+    _active, program, planning_ledger, week_order, days = context
+    week_days = [
+        day for day in program.days
+        if int(getattr(day, "week_order", 1) or 1) == int(week_order)
+    ]
+    dict_by_order = {int(day["day_order"]): day for day in days}
+    if delete_req["day_phrase"]:
+        scope = _resolve_arabic_delete_days(db, week_days, dict_by_order, delete_req["day_phrase"])
+        if not scope:
+            return {"error": "day_not_found", "message": _set_change_day_not_found_reply(query)}
+    else:
+        scope = week_days
+
+    muscle_key = delete_req.get("muscle_key")
+    if muscle_key:
+        muscle_ids = _exercise_ids_for_muscles(db, [muscle_key])
+        matching_names: list[str] = []
+        seen_ids: set[str] = set()
+        for day in scope:
+            for exercise in day.exercises:
+                ex_id = str(exercise.exercise_id)
+                if ex_id in muscle_ids and ex_id not in seen_ids:
+                    seen_ids.add(ex_id)
+                    matching_names.append(str(exercise.exercise_name))
+        written = _as_written(query, delete_req["requested_name"])
+        if matching_names:
+            listed = "، ".join(matching_names)
+            return {
+                "error": "muscle_delete_clarification",
+                "message": f"تقصد تحذف أنهي تمرين؟ التمارين الموجودة: {listed}. مفيش حاجة اتغيرت.",
+            }
+        if delete_req["day_phrase"]:
+            day_names = "، ".join(str(d.day_name) for d in scope)
+            return {
+                "error": "muscle_not_on_day",
+                "message": f"مفيش تمارين {written} في {day_names}. مفيش حاجة اتغيرت.",
+            }
+        return {
+            "error": "muscle_not_in_program",
+            "message": f"مفيش تمارين {written} في برنامجك. مفيش حاجة اتغيرت.",
+        }
+
+    targets = delete_req.get("targets") or [(delete_req["requested_name"], delete_req["resolved_name"])]
+    removed_ids_by_day: dict[int, set[str]] = {}
+    for raw_part, resolved_part in targets:
+        resolved = _resolve_set_change_exercise(scope, resolved_part)
+        written = _as_written(query, raw_part)
+        if resolved["kind"] == "ambiguous":
+            names = "، ".join(resolved["names"])
+            return {
+                "error": "exercise_ambiguous",
+                "message": f"في أكتر من تمرين مطابق لـ{written}: {names}. تقصد أنهي واحد؟",
+            }
+        if resolved["kind"] != "resolved":
+            if delete_req["day_phrase"]:
+                other = _resolve_set_change_exercise(week_days, resolved_part)
+                if other["kind"] == "resolved":
+                    day_names = "، ".join(str(d.day_name) for d in scope)
+                    return {
+                        "error": "exercise_not_on_day",
+                        "message": f"{written} مش موجود في {day_names}. مفيش حاجة اتغيرت.",
+                    }
+            return {
+                "error": "exercise_not_in_program",
+                "message": f"{written} مش موجود في برنامجك. مفيش حاجة اتغيرت.",
+            }
+        for day_order in resolved["day_orders"]:
+            removed_ids_by_day.setdefault(int(day_order), set()).add(str(resolved["exercise_id"]))
+
+    holding = [day for day in scope if int(day.day_order) in removed_ids_by_day]
+    requested_days, target_dict_days = [], []
+    for day in holding:
+        dict_day = dict_by_order.get(int(day.day_order))
+        if dict_day is None:
+            continue
+        to_remove = removed_ids_by_day[int(day.day_order)]
+        items = [
+            ProgramEditExercise(index, str(row["exercise_id"]), program_exercise_working_sets(row))
+            for index, row in enumerate(dict_day.get("exercises", []))
+            if str(row["exercise_id"]) not in to_remove
+        ]
+        if not items:
+            return {
+                "error": "empty_day",
+                "message": f"ما ينفعش نحذف آخر تمرين في {dict_day['day_name']}، لازم اليوم يفضل فيه تمرين واحد على الأقل. مفيش حاجة اتغيرت.",
+            }
+        requested_days.append((dict_day, items))
+        target_dict_days.append(dict_day)
+    if not requested_days:
+        written = _as_written(query, delete_req["requested_name"])
+        return {
+            "error": "exercise_not_in_program",
+            "message": f"{written} مش موجود في برنامجك. مفيش حاجة اتغيرت.",
+        }
+    operation = {**_NO_SET_CHANGE_OPERATION, "target_days": target_dict_days, "is_remove": True}
+    planning = _EditPlanningContext(
+        db, ledger, planning_ledger, program, player_account_id, week_order,
+        days, target_dict_days, query, operation,
+    )
+    return _build_preview_proposal(planning, {
+        "base_requests": requested_days, "optional_rows": [], "move_sources": {},
+    }, None)
+
+
 def _named_exercise_candidates(db, ledger, name, context):
     if not name:
         return []
@@ -946,16 +1318,17 @@ def _exercise_payload(item):
             "target_sets": item.target_sets}
 
 
-def _preview_days(program, selected_days, optional_ids=None, requested_ids=None):
+def _preview_days(program, selected_days, optional_ids=None, requested_ids=None, removed_by_day=None):
     by_order = {(int(day.get("week_order", 1)), int(day["day_order"])): day
                 for day in program.get("days", [])}
     optional_ids = optional_ids or set()
     result = []
     requested_ids = requested_ids or set()
+    removed_by_day = removed_by_day or {}
     for original in selected_days:
         week_order = int(original.get("week_order", 1))
         day = by_order[(week_order, int(original["day_order"]))]
-        result.append({"day_name": day["day_name"], "day_order": day["day_order"],
+        entry = {"day_name": day["day_name"], "day_order": day["day_order"],
             "week_order": week_order,
             "exercises": [{"name": item.get("exercise_name"), "sets": program_exercise_working_sets(item),
                 "reps_min": item.get("target_reps_min"), "reps_max": item.get("target_reps_max"),
@@ -968,7 +1341,11 @@ def _preview_days(program, selected_days, optional_ids=None, requested_ids=None)
                     for group in item.get("set_groups", [])],
                 "optional": str(item.get("exercise_id")) in optional_ids,
                 "requested_edit": (week_order, int(original["day_order"]),
-                    str(item.get("exercise_id"))) in requested_ids} for item in day.get("exercises", [])]})
+                    str(item.get("exercise_id"))) in requested_ids} for item in day.get("exercises", [])]}
+        removed = removed_by_day.get((week_order, int(original["day_order"])))
+        if removed:
+            entry["removed"] = list(removed)
+        result.append(entry)
     return result
 
 

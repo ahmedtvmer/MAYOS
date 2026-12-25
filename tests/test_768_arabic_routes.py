@@ -586,12 +586,6 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         script_kind="msa",
         setup="default_program",
         expected_route="program_edit",
-        xfail_reason=(
-            "#768: _preference_write_intent (agent/assistant_graph.py:5372) runs "
-            "before program_edit and _memory_write_request (agent/assistant_graph.py:3470) "
-            "matches any message starting with 'احذف ', routing to telemetry_intercept "
-            "with the unrelated no-saved-preferences reply"
-        ),
     ),
     RouteCase(
         id="program-edit-egyptian-add-abs-to-leg-day",

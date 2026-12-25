@@ -141,6 +141,7 @@ class Turn:
     disagrees: bool = False
     answer: str | None = None  # "yes" or "no" to the offer just shown
     program_swap: tuple[str, str] | None = None  # exercise out, exercise in
+    program_remove: tuple[str, str] | None = None  # (day_name, exercise_name) removed
     mentions: tuple[str, ...] = ()  # the reply must contain one of these
 
 
@@ -278,6 +279,8 @@ def check_did_it(
     program_changed = before.program != after.program
     if turn.program_swap is not None:
         problems.extend(_program_swap_problems(turn.program_swap, before, after))
+    elif turn.program_remove is not None:
+        problems.extend(_program_remove_problems(turn.program_remove, before, after))
     elif program_changed:
         problems.append("changed the Training program without being asked")
 
@@ -360,6 +363,19 @@ def _program_swap_problems(swap: tuple[str, str], before: Snapshot, after: Snaps
         return [f"the made-up Player has no {old} to swap"]
     if after.program != expected:
         return [f"was asked to swap {old} for {new}, but the saved program says something else"]
+    return []
+
+
+def _program_remove_problems(remove: tuple[str, str], before: Snapshot, after: Snapshot) -> list[str]:
+    target_day, exercise = remove
+    expected = tuple(
+        (day, tuple(name for name in names if name != exercise) if day == target_day else names)
+        for day, names in before.program
+    )
+    if expected == before.program:
+        return [f"the made-up Player has no {exercise} on {target_day} to remove"]
+    if after.program != expected:
+        return [f"was asked to remove {exercise} from {target_day}, but the saved program says something else"]
     return []
 
 
