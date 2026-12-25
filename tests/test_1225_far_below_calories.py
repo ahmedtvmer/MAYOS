@@ -85,7 +85,7 @@ def _eggs(day):
 
 def test_partial_days_with_room_for_a_limited_food_are_kept():
     # Forty close breakfasts use every egg; the best dinner needs eggs too.
-    breakfasts = [_meal(f"a{index:02}", 1000.0 + index / 100, 200.0) for index in range(40)]
+    breakfasts = [_meal(f"a{index:02}", 1000.0 - index / 100, 200.0) for index in range(40)]
     breakfasts += [_meal("no eggs", 900.0, 0), _meal("small", 100.0, 0)]
     dinners = [_meal("eggs", 1000.0, 200.0), _meal("salad", 100.0, 0)]
     targets, shares = (2000.0, 0.0, 0.0, 0.0), [(1000.0, 0.0, 0.0, 0.0)] * 2
