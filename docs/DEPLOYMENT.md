@@ -172,6 +172,7 @@ export JWT_SECRET="$(python -c 'import secrets; print(secrets.token_hex(32))')"
 | `PROGRAM_IMPORT_AI_EVAL_REPORT` | unset | Path to the recorded free-form Program import evaluation report; template imports do not use this gate |
 | `PROGRAM_IMPORT_TEXT_AI_ENABLED` | `false` | Enables plain-text Program import only when its independent live report passes |
 | `PROGRAM_IMPORT_TEXT_AI_EVAL_REPORT` | unset | Path to the separate text report, normally `reports/program_import_text_eval.json` |
+| `TECHNIQUE_TRANSLATION_ENABLED` | `false` | Enables lazy Egyptian Arabic translation of Exercise library techniques on first Arabic Player open (#535, ADR 136); off returns `technique_status: "unavailable"` with no model call |
 | `RATE_LIMIT_COACH_ASSISTANT` | `30/minute` | Per-client limit on `POST /coach/assignments/{id}/assistant`; the per-account model limits (`MODEL_*`) still apply |
 | `PRIVACY_CONTACT_EMAIL` | unset (⇒ placeholder + warning) | Owner contact rendered on the public privacy policy at `GET /privacy`; unset still serves the page |
 | `OWNER_ALERT_EMAIL` | unset | Recipient for model-spend and `/admin` login alerts. Model-spend alerts retry on the sweep; an admin login still succeeds if this is unset or email delivery fails, and the dashboard shows a red banner and audit event |

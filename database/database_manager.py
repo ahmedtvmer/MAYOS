@@ -46,6 +46,7 @@ from database.registry.coach_alerts import RegistryCoachAlertsMixin
 from database.registry.coach_analytics import RegistryCoachAnalyticsMixin
 from database.registry.account_activity import RegistryAccountActivityMixin
 from database.registry.player_food_prices import RegistryPlayerFoodPricesMixin
+from database.registry.technique_translations import RegistryTechniqueTranslationsMixin
 from database.registry.check_ins import RegistryCheckInsMixin
 from database.registry.model_usage import RegistryModelUsageMixin
 from database.registry.web_search import RegistryWebSearchCacheMixin
@@ -89,6 +90,7 @@ class DatabaseManager(
     RegistryCoachAnalyticsMixin,
     RegistryAccountActivityMixin,
     RegistryPlayerFoodPricesMixin,
+    RegistryTechniqueTranslationsMixin,
     RegistryCheckInsMixin,
     RegistryModelUsageMixin,
     RegistryWebSearchCacheMixin,
