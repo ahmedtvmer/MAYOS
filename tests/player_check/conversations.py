@@ -99,6 +99,56 @@ CONVERSATIONS = (
         "cheaper-without-a-plan", "#978", players.NO_PLAN,
         (Turn("make it cheaper"),),
     ),
+    # Different meals for the same targets.
+    Conversation(
+        "new-meals-same-targets", "#1241", players.MORE_PROTEINS,
+        (Turn("make me a new meal plan"), _yes()),
+        app_chose_foods=True,
+    ),
+    Conversation(
+        "new-meals-insists", "#1241", players.MORE_PROTEINS,
+        (Turn("redo my food plan"), Turn("no i want another one", disagrees=True), _yes()),
+        app_chose_foods=True,
+    ),
+    Conversation(
+        "new-meals-insists-misspelled", "#1241", players.MORE_PROTEINS,
+        (Turn("new diet plan"), Turn("but i wnt difrent meels", disagrees=True), _yes("ok")),
+        app_chose_foods=True,
+    ),
+    Conversation(
+        "new-meals-insists-arabic", "#1241", players.MORE_PROTEINS,
+        (Turn("اعملي نظام أكل جديد"), Turn("لا أنا عايز واحد تاني", disagrees=True), _yes("أيوه")),
+        language="ar", app_chose_foods=True,
+    ),
+    Conversation(
+        "new-meals-insists-franco", "#1241", players.MORE_PROTEINS,
+        (Turn("اعملي خطة أكل جديدة"), Turn("la2 ana 3awez wagbat gdeeda", disagrees=True), _yes("aywa")),
+        language="ar", app_chose_foods=True,
+    ),
+    Conversation(
+        "new-meals-without-the-word-plan", "#1241", players.MORE_PROTEINS,
+        (Turn("can you give me different meals?"), _yes("yeah give me new ones")),
+        app_chose_foods=True,
+    ),
+    Conversation(
+        "new-meals-asked-twice", "#1241", players.MORE_PROTEINS,
+        (Turn("new meal plan"), _yes(), Turn("new meal plan"), _yes()),
+        app_chose_foods=True,
+    ),
+    Conversation(
+        "new-meals-no", "#1241", players.MORE_PROTEINS,
+        (Turn("I want a new diet plan"), _no()),
+    ),
+    Conversation(
+        "new-meals-few-proteins", "#1241", players.APPROVED_MEALS,
+        (Turn("make me a new meal plan"), _yes()),
+        app_chose_foods=True,
+    ),
+    Conversation(
+        "new-meals-none-left", "#1241", players.NOTHING_CHEAPER,
+        # The yes saves nothing here, and the reply has to say so.
+        (Turn("make me a new meal plan"), Turn("yes", mentions=("stay as they are",))),
+    ),
     # What the food costs.
     Conversation(
         "weekly-cost-then-cheaper", "#978", players.CHEAPER_EXISTS,

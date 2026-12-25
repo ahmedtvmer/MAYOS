@@ -382,9 +382,15 @@ def builder_fields(
     return {day_type: {"food_prices": prices, "one_animal_meal": None} for day_type in requests}
 
 
-def _built_with(fields: dict[str, Any]) -> tuple[bool, bool, float | None]:
-    """What the option adds to a day's builder inputs, to tell whether a plan would change."""
-    return bool(fields.get("food_prices")), bool(fields.get("one_animal_meal")), fields.get("day_budget_egp")
+def _built_with(fields: dict[str, Any]) -> tuple[bool, bool, float | None, bool]:
+    """What the option adds to a day's builder inputs, to tell whether a plan would change.
+
+    Different meals (#1241) were checked against the budget of that day, so a new one builds again.
+    """
+    return (
+        bool(fields.get("food_prices")), bool(fields.get("one_animal_meal")), fields.get("day_budget_egp"),
+        bool(fields.get("avoid_proteins")),
+    )
 
 
 # --- reading and changing it --------------------------------------------------

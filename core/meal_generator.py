@@ -133,9 +133,16 @@ class MealGenerationInput:
     # A small snack about an hour before evening training for a 3-meal day
     # (#1176). None/False keeps the three meals.
     training_snack: bool | None = None
+    # Main protein foods to leave out per slot, so the same targets give other
+    # meals (#1241). A slot with nothing else keeps them; None changes nothing.
+    avoid_proteins: dict | None = None
     # What this day may cost under the Player's weekly budget (#1245). Only read
     # together with ``food_prices``; None builds the cheapest day.
     day_budget_egp: float | None = None
+
+
+def _avoided_proteins(request, slot) -> frozenset[str]:
+    return frozenset(str(food_id) for food_id in (request.avoid_proteins or {}).get(slot) or ())
 
 
 def _adds_training_snack(request) -> bool:
@@ -300,6 +307,9 @@ def _role_candidates(request, slot, role):
         if not request.liver_allowed:
             # Keep liver only when nothing else is left for this part.
             liked = [food for food in liked if not is_liver(food)] or liked
+        if role == "protein":
+            avoided = _avoided_proteins(request, slot)
+            liked = [food for food in liked if str(food["id"]) not in avoided] or liked
         tiers = ([food for food in liked if tags & set(food["staple_roles"])] for tags in role_tiers(slot, role))
         selected = next((tier for tier in tiers if tier), [])
         if "anemia" in (restrictions.get("health_conditions") or ()):
@@ -613,6 +623,7 @@ def _before_training_snacks(totals, *, added):
 def _combo_slot_candidates(
     request, slot, share, limits, allowed_by_id, unlimit_by_id, occasional_ids,
     *, before_kind=None, animal_mode="off", apply_bt_exclusions=True, full_animal_mode=None, every_cost=False,
+    avoided=frozenset(),
 ):
     rules = request.rules
     groups_map = rules.get("groups") or {}
@@ -742,6 +753,8 @@ def _combo_slot_candidates(
                 part_foods = [adj] if adj is not None else []
             else:
                 raw = _group_foods(part.get("groups") or (), groups_map, slot_allowed_by_id, anemia)
+                if role == "protein" and avoided:
+                    raw = [food for food in raw if str(food["id"]) not in avoided]
                 part_foods = [
                     adj for food in raw
                     if (adj := _adjusted_food(
@@ -1077,16 +1090,21 @@ def _generate_meals_with_rules(request, targets, shares, *, _allow_animal_relax=
             every_cost,
             tuple(round(share[key], 6) for key in TARGET_KEYS),
             tuple(sorted((role, str(fid)) for role, fid in swaps.items() if role in ROLES and fid)),
+            _avoided_proteins(request, slot),
         )
         if cache_key not in slot_cache:
-            slot_cache[cache_key] = _combo_slot_candidates(
-                request, slot, share, limits, allowed_by_id, unlimit_by_id, occasional_ids,
-                before_kind=slot_bt_kind,
-                animal_mode=slot_animal_mode,
-                apply_bt_exclusions=apply_bt_exclusions,
-                full_animal_mode=full_animal_mode,
-                every_cost=every_cost,
-            )
+            for avoided in dict.fromkeys((_avoided_proteins(request, slot), frozenset())):
+                slot_cache[cache_key] = _combo_slot_candidates(
+                    request, slot, share, limits, allowed_by_id, unlimit_by_id, occasional_ids,
+                    before_kind=slot_bt_kind,
+                    animal_mode=slot_animal_mode,
+                    apply_bt_exclusions=apply_bt_exclusions,
+                    full_animal_mode=full_animal_mode,
+                    every_cost=every_cost,
+                    avoided=avoided,
+                )
+                if slot_cache[cache_key][0]:
+                    break
         return slot_cache[cache_key]
 
     slots = list(shares.keys())
@@ -1202,6 +1220,11 @@ def _generate_meals_with_rules(request, targets, shares, *, _allow_animal_relax=
 
     selected, fail_reason = _cheapest_day() if request.food_prices is not None else _run_pass(shares)
     if selected is None:
+        if request.avoid_proteins:
+            # Other meals are a wish; the meal rules are not, so the wish goes first.
+            return _generate_meals_with_rules(
+                replace(request, avoid_proteins=None), targets, shares, _allow_animal_relax=_allow_animal_relax,
+            )
         if request.meal_amount_limits:
             relaxed_request = replace(request, meal_amount_limits=False)
             relaxed_result = _generate_meals_with_rules(

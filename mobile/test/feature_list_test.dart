@@ -269,6 +269,26 @@ void main() {
     );
   });
 
+  test('assistant_new_meals is bilingual in release 20 on the assistant', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'assistant_new_meals',
+    );
+    expect(entry.release, 20);
+    expect(entry.audience, 'lifter');
+    expect(entry.target, 'assistant');
+    expect(entry.location, const TourShellTabLocation(tabIndex: 0));
+    expect(entry.titleEn, 'Ask for different meals');
+    expect(
+      entry.sentenceEn,
+      'Bored of your meals? Ask the assistant for a new eating plan and get different meals for the same calories and protein target. Nothing changes until you say yes.',
+    );
+    expect(entry.titleAr, 'اطلب وجبات مختلفة');
+    expect(
+      entry.sentenceAr,
+      'زهقت من وجباتك؟ اطلب من المساعد خطة أكل جديدة وهتاخد وجبات مختلفة بنفس السعرات وهدف البروتين. ومفيش حاجة بتتغير غير لما توافق.',
+    );
+  });
+
   test('home_notifications_card is bilingual in release 20 on Home', () {
     final FeatureEntry entry = featureList.singleWhere(
       (FeatureEntry entry) => entry.id == 'home_notifications_card',
