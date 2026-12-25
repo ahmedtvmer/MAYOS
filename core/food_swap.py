@@ -812,14 +812,17 @@ class MealSwapBalancer:
             raise ValueError("This food exceeds the per-meal amount limit.")
         return best_choice
 
+    def _is_cooking_fat(self, food: Mapping[str, Any]) -> bool:
+        """True for oil, butter or ghee; a food without a name or library record is not counted."""
+        known = {**food, **(self.details_map.get(str(food["id"])) or {})}
+        return bool(known.get("name")) and limit_category(known) == "oils"
+
     def _cooking_fat_max_g(self, base_grams: list[float | None]) -> float:
         """Most cooking fat this meal may have; a meal right before training stays light (#1176)."""
         if "cooking_fat_max_g" in self.meal:
             return float(self.meal["cooking_fat_max_g"])
         # Meals saved before #1220 do not say; more than 5 g means the light rule was not on.
-        fat = sum(
-            float(grams or 0.0) for food, grams in zip(self.foods, base_grams) if limit_category(food) == "oils"
-        )
+        fat = sum(float(grams or 0.0) for food, grams in zip(self.foods, base_grams) if self._is_cooking_fat(food))
         return _MAX_COOKING_FAT_G if fat > _BEFORE_TRAINING_COOKING_FAT_G else _BEFORE_TRAINING_COOKING_FAT_G
 
     def _fitting_sides(self) -> list[tuple[dict[str, Any], np.ndarray, tuple[float, ...]]]:
@@ -828,7 +831,7 @@ class MealSwapBalancer:
         if slot not in ("breakfast", "lunch", "dinner") or not self.swap_indices:
             return []
         ids = {str(food["id"]) for food in self.foods}
-        has_fat = any(limit_category(food) == "oils" for food in self.foods)
+        has_fat = any(self._is_cooking_fat(food) for food in self.foods)
         sides = []
         for food_id, amounts in SIDE_AMOUNTS.items():
             food = self.details_map.get(food_id)
