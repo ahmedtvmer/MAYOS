@@ -936,9 +936,11 @@ _RE_ARABIC_DELETE_EXCLUDED = re.compile(
     r")(?![\u0600-\u06ff])"
 )
 _RE_ARABIC_DELETE_SET_WORD = re.compile(rf"(?<![\u0600-\u06ff]){_SET_WORD}(?![\u0600-\u06ff])")
-_RE_ARABIC_DELETE_BARE_MUSCLE = re.compile(
-    r"^(?:ال)?(?:باي|بايسبس|تراي|ترايسبس|كتف\s+جانبي|سواعد|ساعد)$"
-)
+#: Short gym words for a muscle that WEAK_POINT_ALIASES does not carry.
+_ARABIC_GYM_MUSCLE_WORDS = {
+    "باي": "biceps", "تراي": "triceps", "سواعد": "forearms", "ساعد": "forearms",
+    "كتف جانبي": "side_delts", "الكتف الجانبي": "side_delts",
+}
 _RE_ARABIC_DELETE_DAY_SCOPE = re.compile(
     r"(?:^|\s)(?:من|في)\s+(?:يوم|ايام)\s+(.+)$"
 )
@@ -964,7 +966,7 @@ def is_arabic_workout_cancel(query: str) -> bool:
 def _muscle_alias_lookup() -> dict[str, str]:
     from core.weak_point_suggestions import WEAK_POINT_ALIASES
 
-    table: dict[str, str] = {}
+    table: dict[str, str] = dict(_ARABIC_GYM_MUSCLE_WORDS)
     for muscle, words in WEAK_POINT_ALIASES:
         for word in words:
             norm = _normalize_set_change_text(word)
@@ -1074,9 +1076,6 @@ def parse_arabic_delete_request(query: str) -> dict[str, Any] | None:
         return None
     # Bare day reference with no exercise name (e.g. "شيل تمرين يوم الرجل").
     if re.match(r"^(?:يوم|ايام)\s+", body):
-        return None
-    # Keep origin/master's older muscle-removal path for biceps/triceps/side_delts/forearms on a region day.
-    if _RE_ARABIC_DELETE_BARE_MUSCLE.fullmatch(body) and day_phrase in {"leg", "legs", "lower", "upper"}:
         return None
 
     muscle_key = _match_muscle_only(body)
