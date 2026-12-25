@@ -171,10 +171,10 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     id: 'nutrition_balanced_swap',
     titleEn: "Swaps keep your meal's calories",
     sentenceEn:
-        'Swap one food and MAYOS adjusts the amounts of the others, so the meal stays close to its calories and macros.',
+        'Swap one food and MAYOS adjusts the others, and may add one small side, so the meal stays close to its calories and macros. If it cannot get close, you see the difference first.',
     titleAr: 'التبديل بيحافظ على سعرات وجبتك',
     sentenceAr:
-        'بدّل أكلة واحدة وMAYOS بيظبّط كميات باقي الأكلات، عشان الوجبة تفضل قريبة من سعراتها وماكروزها.',
+        'بدّل أكلة واحدة ومايوس بيظبّط كميات الباقي، وممكن يضيف حاجة صغيرة جنبها، عشان الوجبة تفضل قريبة من سعراتها وماكروزها. ولو مش هتقرب، هتشوف الفرق قبل ما تأكد.',
     target: 'nutrition_today_swap',
     location: TourShellTabLocation(tabIndex: 2),
     release: 20,
