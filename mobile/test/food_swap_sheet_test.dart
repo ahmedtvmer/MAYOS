@@ -84,6 +84,27 @@ void main() {
     }
   }
 
+  testWidgets('a food over a limit says so and can still be chosen', (WidgetTester tester) async {
+    const String warning = 'This puts canned tuna on more than 3 days a week.';
+    final _SwapApi api = _SwapApi()
+      ..customStaples = <Map<String, dynamic>>[
+        <String, dynamic>{
+          ..._candidate('tuna', 'Canned tuna'),
+          'limit_warning': <String, dynamic>{'group': 'canned_tuna', 'en': warning, 'ar': 'تنبيه'},
+        },
+        <String, dynamic>{..._candidate('tilapia', 'Tilapia'), 'limit_warning': null},
+      ];
+    await _open(tester, api, 'en');
+    await _showSwapControl(tester, find.byKey(const Key('food_swap_staple_tuna')));
+    expect(find.text(warning), findsOneWidget);
+    expect(find.byKey(const Key('food_swap_limit_tilapia')), findsNothing);
+    await tester.tap(find.byKey(const Key('food_swap_staple_tuna')));
+    await tester.pump();
+    expect(tester.widget<FilledButton>(find.byKey(const Key('save_food_swap'))).onPressed, isNotNull);
+    await _showSwapControl(tester, find.byKey(const Key('food_swap_limit_note')));
+    expect(find.text(const FoodSwapCopy('en').limitWarningNote), findsOneWidget);
+  });
+
   testWidgets('swap guidance shows a larger actual calorie range when portions need it', (WidgetTester tester) async {
     final _SwapApi api = _SwapApi()..replacementCalories = 650;
     await _open(tester, api, 'en');

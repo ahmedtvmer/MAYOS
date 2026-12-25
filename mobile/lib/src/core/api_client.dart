@@ -23,6 +23,7 @@ import 'models.dart';
 import 'shopping_list_models.dart';
 import 'coach_food_log_models.dart';
 import 'food_log_models.dart';
+import 'meal_offer_models.dart';
 import 'meal_setup_models.dart';
 import 'supplement_models.dart';
 import 'planned_meals_models.dart';
@@ -2962,6 +2963,28 @@ class ApiClient {
         options: _foodBudgetOptions));
     return _parseBody(response.data, FoodBudget.fromJson,
         'The service returned invalid Food budget data.');
+  }
+
+  Future<MealOffer> mealOffer() async {
+    final response =
+        await _send(() => _dio.get<dynamic>('/nutrition/meals/offer'));
+    return _parseBody(response.data, MealOffer.fromJson,
+        'The service returned invalid Nutrition data.');
+  }
+
+  /// Yes rebuilds the meals for the same targets; No keeps them (#1159).
+  Future<MealOffer> answerMealOffer(int planVersionId,
+      {required bool accept}) async {
+    final response = await _send(() => _dio.post<dynamic>(
+        '/nutrition/meals/offer',
+        data: <String, dynamic>{
+          'accept': accept,
+          'plan_version_id': planVersionId,
+        },
+        // A yes rebuilds both days, like the Low budget button.
+        options: _foodBudgetOptions));
+    return _parseBody(response.data, MealOffer.fromJson,
+        'The service returned invalid Nutrition data.');
   }
 
   Future<ShoppingListData> shoppingList({bool preview = false}) async {

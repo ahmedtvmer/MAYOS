@@ -70,6 +70,7 @@ class FoodSwapCandidate {
     this.protein,
     this.adjustedFoods = const <FoodSwapAdjustedFood>[],
     this.price,
+    this.limitWarning = const <String, String>{},
   });
   factory FoodSwapCandidate.fromJson(Map<String, dynamic> json) {
     final Map<String, dynamic>? totals = json['totals'] as Map<String, dynamic>?;
@@ -90,6 +91,12 @@ class FoodSwapCandidate {
       protein: allowed ? (totals!['protein_g'] as num).toDouble() : null,
       adjustedFoods: adjustedFoods,
       price: FoodPrice.maybe(json['price']),
+      limitWarning: <String, String>{
+        if (json['limit_warning'] case final Map<String, dynamic> warning)
+          for (final String language in <String>['en', 'ar'])
+            if (warning[language] case final String text when text.isNotEmpty)
+              language: text,
+      },
     );
   }
   final FoodLibraryItem food;
@@ -100,6 +107,10 @@ class FoodSwapCandidate {
   final List<FoodSwapAdjustedFood> adjustedFoods;
   /// The resolved price, labeled like the weekly cost (#999); null when unpriced.
   final FoodPrice? price;
+
+  /// Heads-up by language when this food goes over a food limit (#1159);
+  /// empty when it does not. The Player can still choose the food.
+  final Map<String, String> limitWarning;
 }
 
 class FoodSwapCandidates {

@@ -377,6 +377,22 @@ def day_gap_note(totals, targets):
             "ar": "تقريبًا: " + " و".join(gap[1] for gap in gaps) + ". " + advice_ar}
 
 
+def vegan_gap_note(meals):
+    """The day's gap note when plant foods leave it short of protein, else None (#1177)."""
+    totals = {key: sum(meal["totals"][key] for meal in meals) for key in TARGET_KEYS}
+    targets = {key: sum(meal["targets"][key] for meal in meals) for key in TARGET_KEYS}
+    if not any(english.endswith("g protein under") for english, _arabic, _delta in _day_gaps(totals, targets)):
+        return None
+    note = day_gap_note(totals, targets)
+    # Keep every named amount; only the advice changes, a bigger portion won't fix it.
+    return {
+        "en": note["en"].split(". ", 1)[0] + ". The vegan foods that suit you have less protein. "
+              "Talk to a dietitian if you need to make it up.",
+        "ar": note["ar"].split(". ", 1)[0] + ". الأكل الصيامي المناسب ليك بروتينه أقل. "
+              "كلّم أخصائي تغذية لو محتاج تكمّله.",
+    }
+
+
 def _day_candidates(request, shares):
     candidates = []
     cache = {}

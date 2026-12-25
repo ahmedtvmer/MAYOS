@@ -49,6 +49,12 @@ class PlannedMealsCopy {
   String get proteinLimit => arabic
       ? 'معرفناش نعمل وجبات تفضل تحت رقم البروتين بتاع دكتورك. أهدافك لسه ماشية عليه. جرّب أكلات تانية في إعداد الوجبات، أو اسأل دكتورك أو أخصائي التغذية.'
       : "We could not build meals that stay under your doctor's protein number. Your targets still follow it. Try other foods in Meal setup, or ask your doctor or dietitian.";
+  String get limitsReached => arabic
+      ? 'معرفناش نعمل وجبات تناسب قيودك الغذائية وحدود الأكل الأسبوعية. جرّب تشيل أكلة من اللي مش بتحبها في إعداد الوجبات.'
+      : 'We could not build meals that fit your Food restrictions and the weekly food limits. Try removing a disliked food in Meal setup.';
+  String get beforeTraining => arabic
+      ? 'مفيش وجبة قبل التمرين تناسب قيودك الغذائية. جرّب تغيّر وقت التمرين أو الأكل اللي مش بتحبه في إعداد الوجبات.'
+      : 'No meal before training fits your Food restrictions. Try another training time or fewer disliked foods in Meal setup.';
   String missingFood(String slotName, String role) {
     final String meal = slot(slotName);
     final String part = switch (role) {
