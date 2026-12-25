@@ -9,6 +9,7 @@ from contextlib import suppress
 
 import pytest
 
+from database.food_library import lookup as food_search_lookup
 from database.food_library.lookup import warm_food_search
 from database.food_library.seeding import FoodLibraryPaths, seed_food_library
 from svc.app import _periodic_loop, create_app, lifespan, readiness_snapshot
@@ -57,17 +58,23 @@ def test_startup_prepares_index_before_first_search(warm_app):
     asyncio.run(scenario())
 
 
-def test_startup_stays_ready_and_an_early_search_shares_the_build(warm_app):
+def test_startup_stays_ready_and_an_early_search_shares_the_build(warm_app, monkeypatch):
     started = threading.Event()
     release = threading.Event()
     request_started = threading.Event()
     builds = []
+    original_named_rows = food_search_lookup._named_rows
 
-    def pause_index_read(sql):
+    def pause_index_read(connection, sql, parameters=()):
         if sql.startswith("SELECT id, name, source_name"):
             builds.append(sql)
             started.set()
             release.wait(timeout=5)
+        return original_named_rows(connection, sql, parameters)
+
+    # Hold the builder before lifespan starts warm-up so this never races with
+    # background threads or touches sqlite3.Connection.set_trace_callback.
+    monkeypatch.setattr(food_search_lookup, "_named_rows", pause_index_read)
 
     def search(db):
         request_started.set()
@@ -76,8 +83,6 @@ def test_startup_stays_ready_and_an_early_search_shares_the_build(warm_app):
     async def scenario():
         async with lifespan(warm_app):
             db = warm_app.state.db
-            # Trace a real SQLite read to hold the builder at the I/O boundary.
-            db.catalog_conn.set_trace_callback(pause_index_read)
             request_task = None
             try:
                 assert await asyncio.to_thread(started.wait, 5)
@@ -94,11 +99,6 @@ def test_startup_stays_ready_and_an_early_search_shares_the_build(warm_app):
                 if request_task is not None:
                     await request_task
                 await _wait_until(lambda: db._food_search_cache is not None)
-                # Another start-up loop may be reading this connection. Without the lock,
-                # sqlite3 can deadlock: this call holds the GIL and waits for SQLite,
-                # while the reader holds SQLite and waits for the GIL to run the trace.
-                with db._catalog_lock:
-                    db.catalog_conn.set_trace_callback(None)
 
     asyncio.run(scenario())
 
