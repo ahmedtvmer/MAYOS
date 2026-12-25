@@ -1,7 +1,6 @@
 """Push delivery receipts, per-type TTL, totals and worker reporting (#1205)."""
 
 import base64
-import json
 import logging
 import os
 import shutil
