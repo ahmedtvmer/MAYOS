@@ -83,6 +83,10 @@ _SLOT_CANDIDATES = 24
 ADDED_SNACK_SHARE = 0.08
 ADDED_SNACK_MAX_KCAL = 220
 ADDED_SNACK_PROTEIN_SHARE = 0.05
+#: Any snack right before training brings at least this much carbohydrate (Thomas, 2026-12-25, #1246).
+BEFORE_TRAINING_SNACK_MIN_CARBS_G = 30.0
+#: The added snack aims a little above that, so a normal portion reaches it.
+ADDED_SNACK_CARBS_AIM_G = 35.0
 #: Extra searches around the cheap day found so far (#1192).
 _CHEAPEST_REFINEMENTS = 2
 
@@ -147,7 +151,7 @@ def _with_added_snack(request, targets):
     macro_calories = 4 * targets["protein_g"] + 4 * targets["carbs_g"] + 9 * targets["fat_g"]
     snack_macro_cal = min(ADDED_SNACK_MAX_KCAL, ADDED_SNACK_SHARE * macro_calories)
     snack_protein = min(targets["protein_g"], ADDED_SNACK_PROTEIN_SHARE * snack_macro_cal / 4)
-    snack_carbs = min(targets["carbs_g"], snack_macro_cal / 4 - snack_protein)
+    snack_carbs = min(targets["carbs_g"], max(ADDED_SNACK_CARBS_AIM_G, snack_macro_cal / 4 - snack_protein))
     snack = {
         "protein_g": snack_protein,
         "carbs_g": snack_carbs,
@@ -797,6 +801,21 @@ def _combo_slot_candidates(
                 meal_amount_limits=apply_meal_limits,
             )
             pooled.extend(cands)
+
+    if before_kind == "snack":
+        carbs = TARGET_KEYS.index("carbs_g")
+        enough = [
+            item for item in pooled
+            if (item if prices is None else item.meal).totals[carbs] >= BEFORE_TRAINING_SNACK_MIN_CARBS_G - 1e-6
+        ]
+        if slot == ADDED_SNACK_SLOT and request.setup["meal_count"] == 3:
+            # The added snack stays small; without a fitting one the day keeps its three meals.
+            pooled = [
+                item for item in enough
+                if (item if prices is None else item.meal).totals[0] <= ADDED_SNACK_MAX_KCAL + 1e-6
+            ]
+        else:
+            pooled = enough or pooled
 
     if not pooled:
         if had_unrestricted_combo:
