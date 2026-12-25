@@ -467,14 +467,25 @@ def validate_answer(field_name: str, raw: Any) -> Any:
     return _validate_text(spec, raw)
 
 
-#: Words that name a goal choice in a short chat or Profile phrase (#1037).
+#: Words that name a goal choice in a short chat or Profile phrase (#1037, #1106).
+_FRANCO_LOSE_FAT_WORDS = re.compile(
+    r"\b(?:a5es+|akh?es+|5es+|a5sar\s+d[eo]h[ou]n|akhsar\s+d[eo]h[ou]n|"
+    r"khesara(?:t)?\s+d[eo]h[ou]n|tansh(?:ee|i)f|anash?ef|ta(?:5|kh)s(?:ee|i)s|"
+    r"a7ra2\s+d[eo]h[ou]n|7ar2\s+d[eo]h[ou]n|anazel\s+wazn[iy]?)\b"
+)
 _BUILD_MUSCLE_WORDS = re.compile(
-    r"build(?:ing)?\s+muscle|muscle|bigger|hypertroph|bulk|gain|mass|size|"
-    r"عضل|ضخام|تضخيم|اتضخم|اكبر|أكبر|حجم|تخين|زياده\s+الوزن"
+    r"build(?:ing)?\s+musc(?:le|el)|musc(?:le|el)|bigger|hypertroph|bulk|gain|mass|size|"
+    r"عضل|ضخام|تضخيم|تضخم|اتضخم|اضخم|اكبر|حجم|تخين|زياده\s+(?:ال)?وزن|ازود\s+وزني|"
+    r"ابني\s+(?:ال)?عضل|بناء\s+(?:ال)?عضل|"
+    r"\b(?:3ad[ae]l|3adalat|adakh?am|ada5am|atdakh?am|atda5am|tadkh?eem|tad5eem|tad5im|"
+    r"abn[iy]\s+3ad[ae]l|azawed\s+(?:wazn[iy]|3ad[ae]l|7agm[iy]))\b"
 )
 _STAY_FIT_WORDS = re.compile(
-    r"stay\s+fit|fit(?:ness)?|healthy|health|maintain|maintenance|keep\s+(?:my\s+)?shape|"
-    r"لياق|صح[هة]|حافظ|محافظ|فورم"
+    r"stay\s+fit|get\s+fit|fit(?:ness)?|healthy|health|maintain|maintenance|"
+    r"keep\s+(?:my\s+)?(?:shape|weight|fitness)|stay\s+in\s+shape|"
+    r"لياق|صح[هة]|صحي|حافظ|محافظ|احافظ|فورم|تثبيت\s+(?:ال)?وزن|اثبت\s+وزني|"
+    r"\b(?:l[ei]ya2a|se7+a|a7afez\s+3al[ae]\s+(?:gesm[iy]|gism[iy]|wazn[iy])|"
+    r"asabet\s+wazn[iy]|tasbeet\s+wazn|forma)\b"
 )
 _GOAL_CHOICE_WORDS = {
     **{choice: choice for choice in choices.GOAL_CHOICES},
@@ -497,15 +508,16 @@ def goal_choice_from_text(text: Any) -> str | None:
     phrase = " ".join(text.strip().casefold().split())
     if phrase in _GOAL_CHOICE_WORDS:
         return _GOAL_CHOICE_WORDS[phrase]
-    from agent.program_blueprints import classify_goal
+    from agent.program_blueprints import _normalize_arabic_goal, classify_goal
 
+    normalized = _normalize_arabic_goal(phrase)
     direction = classify_goal(phrase)
     found = set()
-    if direction == "lose":
+    if direction == "lose" or _FRANCO_LOSE_FAT_WORDS.search(normalized):
         found.add(choices.GOAL_LOSE_FAT)
-    if direction == "gain" or _BUILD_MUSCLE_WORDS.search(phrase):
+    if direction == "gain" or _BUILD_MUSCLE_WORDS.search(normalized):
         found.add(choices.GOAL_BUILD_MUSCLE)
-    if _STAY_FIT_WORDS.search(phrase):
+    if _STAY_FIT_WORDS.search(normalized):
         found.add(choices.GOAL_STAY_FIT)
     if not found:
         from core.weak_point_suggestions import suggest_weak_points

@@ -224,6 +224,7 @@ def snapshot(player: MadeUpPlayer, store) -> Snapshot:
     foods, training_days = player.by_id, len(player.weekdays)
     cheaper_by, example = truth.cheaper_swaps(plan, foods, training_days) if plan else (0.0, "")
     program = store.ledger.get_active_program()
+    profile = store.ledger.get_player_profile() or {}
     return Snapshot(
         plan=plan,
         plan_version=version,
@@ -236,4 +237,5 @@ def snapshot(player: MadeUpPlayer, store) -> Snapshot:
             (day.day_name, tuple(exercise.exercise_name for exercise in day.exercises))
             for day in program.days
         ) if program else (),
+        goal=profile.get("current_goal"),
     )

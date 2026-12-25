@@ -183,6 +183,11 @@ CONVERSATIONS = (
         ),
         language="ar",
     ),
+    Conversation(
+        "everyday-goal-arabic", "#1106", players.EVERYDAY,
+        (Turn("هدفي أنشف", topic=TRAINING, goal="lose_fat", mentions=("خسارة دهون",)),),
+        language="ar",
+    ),
     # Only the paid model answers these.
     Conversation(
         "days-swap-is-not-a-food-swap", "#1151", players.EVERYDAY,
