@@ -54,7 +54,8 @@ class ChatPhotoProposalCard extends ConsumerStatefulWidget {
   final Map<String, dynamic> proposal;
   final bool arabic;
   final ChatPhotoProposalOutcome? outcome;
-  final void Function(ChatPhotoProposalOutcome outcome) onResolved;
+  final void Function(ChatPhotoProposalOutcome outcome, {String? chatMessage})
+      onResolved;
 
   /// Hands the chat a way to save an unedited food card when the Player types
   /// a short "yes" (#1053); called with null when the card goes away.
@@ -236,7 +237,7 @@ class _ChatPhotoProposalCardState extends ConsumerState<ChatPhotoProposalCard> {
   /// Saves the card as shown; false when it was edited, is busy or is already resolved.
   Future<bool> _quickSave() async {
     if (!mounted || widget.outcome != null || _busy || _foodEdited) return false;
-    await _save();
+    await _save(cardTap: false);
     return mounted && _error == null;
   }
 
@@ -372,19 +373,24 @@ class _ChatPhotoProposalCardState extends ConsumerState<ChatPhotoProposalCard> {
 
   String? _invalid() => _ar ? 'راجع الأرقام وجرّب تاني.' : 'Check the values and try again.';
 
-  Future<void> _save() async {
+  Future<void> _save({bool cardTap = true}) async {
     setState(() {
       _busy = true;
       _error = null;
     });
     String? error;
+    String? chatMessage;
     try {
-      error = switch (_kind) {
-        'food' => await _saveFood(),
-        'sets' => await _saveSets(),
-        'cardio' => await _saveCardio(),
-        _ => await _saveBodyComposition(),
-      };
+      switch (_kind) {
+        case 'food':
+          (error, chatMessage) = await _saveFood(cardTap: cardTap);
+        case 'sets':
+          error = await _saveSets();
+        case 'cardio':
+          error = await _saveCardio();
+        default:
+          (error, chatMessage) = await _saveBodyComposition(cardTap: cardTap);
+      }
     } on ApiException catch (failure) {
       error = mounted
           ? displayCopyOf(context).failureMessage(apiFailureMessage(failure))
@@ -397,10 +403,12 @@ class _ChatPhotoProposalCardState extends ConsumerState<ChatPhotoProposalCard> {
       _busy = false;
       _error = error;
     });
-    if (error == null) widget.onResolved(ChatPhotoProposalOutcome.saved);
+    if (error == null) {
+      widget.onResolved(ChatPhotoProposalOutcome.saved, chatMessage: chatMessage);
+    }
   }
 
-  Future<String?> _saveFood() async {
+  Future<(String?, String?)> _saveFood({required bool cardTap}) async {
     final List<Map<String, dynamic>> items = <Map<String, dynamic>>[];
     for (final _FoodRow row in _foods) {
       final String name = row.name.text;
@@ -408,32 +416,36 @@ class _ChatPhotoProposalCardState extends ConsumerState<ChatPhotoProposalCard> {
       if (row.allFields.every((_Field field) => field.text.isEmpty)) continue;
       if (row.grams.text.isNotEmpty) {
         final double? grams = row.grams.number;
-        if (grams == null || grams <= 0 || grams > 5000) return _invalid();
+        if (grams == null || grams <= 0 || grams > 5000) return (_invalid(), null);
       }
-      if (name.isEmpty || kcal == null || kcal < 0) return _invalid();
+      if (name.isEmpty || kcal == null || kcal < 0) return (_invalid(), null);
       final Map<String, dynamic> item = <String, dynamic>{'name': name, 'energy_kcal': kcal};
       for (final _Field macro in row.macroFields) {
         if (macro.text.isEmpty) continue;
         final double? grams = macro.number;
-        if (grams == null || grams < 0) return _invalid();
+        if (grams == null || grams < 0) return (_invalid(), null);
         item[macro.key] = grams;
       }
       items.add(item);
     }
-    if (items.isEmpty) return _invalid();
+    if (items.isEmpty) return (_invalid(), null);
     final auth = ref.read(authControllerProvider.notifier);
     final String? accountId =
         ref.read(authControllerProvider).session?.account.accountId;
     final StateController<int> nutritionRevision =
         ref.read(playerNutritionRevisionProvider.notifier);
-    await ref.read(apiClientProvider).saveChatFoodItems(
-          day: _isoDate(_now()), mealLabel: _mealLabel, items: items);
+    final String? chatMessage = await ref.read(apiClientProvider).saveChatFoodItems(
+          day: _isoDate(_now()),
+          mealLabel: _mealLabel,
+          items: items,
+          cardTap: cardTap,
+        );
     if (accountId != null &&
         auth.ownsAccount(accountId) &&
         nutritionRevision.mounted) {
       nutritionRevision.state++;
     }
-    return null;
+    return (null, chatMessage);
   }
 
   String _noWorkout() => _ar
@@ -510,13 +522,13 @@ class _ChatPhotoProposalCardState extends ConsumerState<ChatPhotoProposalCard> {
     return added ? null : _noWorkout();
   }
 
-  Future<String?> _saveBodyComposition() async {
+  Future<(String?, String?)> _saveBodyComposition({required bool cardTap}) async {
     final String date = _fields['test_date']!.text;
     if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date) || DateTime.tryParse(date) == null) {
-      return _invalid();
+      return (_invalid(), null);
     }
     final double? weight = _fields['weight_kg']!.number;
-    if (weight == null || weight <= 0) return _invalid();
+    if (weight == null || weight <= 0) return (_invalid(), null);
     final Map<String, dynamic> body = <String, dynamic>{'test_date': date, 'weight_kg': weight};
     for (final String key in <String>[
       'skeletal_muscle_kg', 'body_fat_kg', 'body_fat_pct', 'fat_free_mass_kg',
@@ -525,7 +537,7 @@ class _ChatPhotoProposalCardState extends ConsumerState<ChatPhotoProposalCard> {
       final _Field field = _fields[key]!;
       if (field.text.isEmpty) continue;
       final double? value = field.number;
-      if (value == null) return _invalid();
+      if (value == null) return (_invalid(), null);
       body[key] = key == 'bmr_kcal' ? value.round() : value;
     }
     final auth = ref.read(authControllerProvider.notifier);
@@ -533,13 +545,15 @@ class _ChatPhotoProposalCardState extends ConsumerState<ChatPhotoProposalCard> {
         ref.read(authControllerProvider).session?.account.accountId;
     final StateController<int> bodyCompositionRevision =
         ref.read(bodyCompositionRevisionProvider.notifier);
-    await ref.read(apiClientProvider).saveBodyCompositionTest(body);
+    final String? chatMessage = await ref
+        .read(apiClientProvider)
+        .saveBodyCompositionTest(body, cardTap: cardTap);
     if (accountId != null &&
         auth.ownsAccount(accountId) &&
         bodyCompositionRevision.mounted) {
       bodyCompositionRevision.state++;
     }
-    return null;
+    return (null, chatMessage);
   }
 
   Future<void> _pickExercise(_ExerciseRow row) async {
@@ -700,7 +714,7 @@ class _ChatPhotoProposalCardState extends ConsumerState<ChatPhotoProposalCard> {
               Wrap(spacing: MayosSpacing.xs, children: <Widget>[
                 FilledButton(
                   key: const Key('photo_proposal_save'),
-                  onPressed: _busy || noWorkout ? null : _save,
+                  onPressed: _busy || noWorkout ? null : () => _save(cardTap: true),
                   child: Text(workoutNeeded ? (_ar ? 'إضافة' : 'Add') : (_ar ? 'حفظ' : 'Save')),
                 ),
                 TextButton(

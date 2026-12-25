@@ -79,18 +79,18 @@ performed by the implementer.
   - Gemini Neon (through `agy-delegate`) writes all implementation, including small and urgent tickets and correction rounds.
   - The orchestrator writes briefs, reviews diffs, runs the server tests, commits, merges, and deploys. If a ticket seems to need the orchestrator to write code, it asks Thomas first.
   - The orchestrator may still resolve merge conflicts and write its own tooling scripts for running tests and deploys.
-- Tests run only on the test server (`deploy@169.58.154.182`, via WSL), one server run at a time.
+- Tests run only on the test server or in GitHub Actions, never on this PC, one server run at a time. Server tests are queued through `release-runner test`: the test server does quick checks for changed files and is the backup for the full run. The full GitHub run on the exact commit is the gate before production. Releases use `release-runner` (`stage`, `ship`, `rollback`).
 
 ## Ticket flow (owner-agreed, 2026-11-17)
 
 1. **Decide.** Thomas and the orchestrator settle the design together; then the orchestrator files the GitHub issue.
 2. **Implement.** Gemini Neon (through `agy-delegate`) works from the orchestrator's brief in the ticket's own worktree. Corrections continue with `--conversation <id>`.
 3. **Check.** The orchestrator confirms the report starts with the ROLE line and reads the diff against every acceptance criterion.
-4. **Quick server check.** Only the affected tests run on the server. Any failure goes back to the implementer.
+4. **Quick server check.** Queue only the affected tests on the test server with `release-runner test` (for example `release-runner test run <commit> <test-file> --label <label> --owner <owner>`). Any failure goes back to the implementer.
 5. **Review.** The orchestrator reviews the diff alone, with at most 3 correction rounds. After round 3, only P1s and P2s a normal Player would hit block the merge. The orchestrator makes that call and writes its reasoning into a follow-up issue, which takes the remaining findings and links back to the ticket.
-6. **Full suite per batch.** Green, reviewed tickets go onto one combined branch for a single full Python and Flutter run. Fall back to per-ticket suites only to find a failure.
-7. **Land.** Merge each PR to master with `python scripts/merge_pr.py <PR>`, deploy staging, then send Thomas what changed and what to test.
-8. **Production.** Only with Thomas's explicit OK.
+6. **Full suite per batch.** Green, reviewed tickets go onto one combined branch for a single full Python and Flutter run. Fall back to per-ticket suites only to find a failure. The full GitHub run on the exact commit is the gate before production, and the test server (`release-runner test`) is the backup for it.
+7. **Land and stage.** Merge each PR to master with `python scripts/merge_pr.py <PR>`, run the Player check on the exact commit being staged (`release-runner test run <sha> tests/test_player_check.py --label logic`; see [docs/agents/player-check.md](docs/agents/player-check.md) for the rule that a fix for a reported logic bug adds a conversation), deploy staging with `release-runner stage <commit> --label <label> --tickets <tickets>`, then send Thomas what changed and what to test. Thomas reviews staging before production (`release-runner stage --reviewed ok` or `release-runner stage --reviewed problem --note "<note>"`).
+8. **Production.** Only after staging is reviewed, `tests/test_player_check.py` has passed on the server for that exact commit, and with Thomas's explicit OK for that exact commit, using `release-runner ship <commit>` (preview) and `release-runner ship <commit> --approved "<approval>"`. Going back uses `release-runner rollback` (preview) and `release-runner rollback --reason "<reason>"`.
 
 ## Owner
 

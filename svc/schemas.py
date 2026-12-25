@@ -1280,6 +1280,7 @@ class BodyCompositionTestIn(BaseModel):
     fat_free_mass_kg: float | None = Field(default=None, gt=0, le=300, allow_inf_nan=False)
     bmr_kcal: int | None = Field(default=None, ge=500, le=6000)
     visceral_fat_level: float | None = Field(default=None, ge=1, le=60, allow_inf_nan=False)
+    card_tap: bool = False
 
 
 class WeightEntryIn(BaseModel):
@@ -1454,6 +1455,7 @@ class ChatFoodItemsIn(BaseModel):
     entry_date: date
     meal_label: Literal["breakfast", "lunch", "dinner", "snack"]
     items: list[ChatFoodItemIn] = Field(min_length=1, max_length=20)
+    card_tap: bool = False
 
 
 class PersonalFoodIn(BaseModel):

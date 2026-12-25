@@ -698,6 +698,10 @@ class FakeMayosApi {
   bool chatNutritionUpdated = false;
   Map<String, dynamic>? chatRequestSuggestion;
   Map<String, dynamic>? chatProgramEditPreview;
+  // Optional server outcome lines for card saves (#1107); null simulates older servers.
+  String? chatProgramEditDecisionMessage;
+  String? chatFoodItemsMessage;
+  String? bodyCompositionChatMessage;
   // Confirm-before-save cards on the next done frame (#901 §3).
   List<Map<String, dynamic>> chatPhotoProposals = <Map<String, dynamic>>[];
   // Structured reply actions on the next done frame & stored assistant turn (#1013).
@@ -706,6 +710,7 @@ class FakeMayosApi {
   bool chatFoodItemsFails = false;
   // Confirmed body composition tests, oldest first (#901).
   final List<Map<String, dynamic>> bodyCompositionTests = <Map<String, dynamic>>[];
+  final List<Map<String, dynamic>> bodyCompositionRequests = <Map<String, dynamic>>[];
   int _bodyCompositionSeq = 0;
   Map<String, dynamic>? chatDoneAllowance;
   List<String> chatStatuses = <String>[];
@@ -899,7 +904,20 @@ class FakeMayosApi {
         return const FakeResponse(503, <String, dynamic>{'detail': 'Food log unavailable.'});
       }
       chatFoodItemRequests.add(Map<String, dynamic>.from(request.body));
-      return const FakeResponse(201, <String, dynamic>{'entries': <dynamic>[]});
+      final bool cardTap = request.body['card_tap'] == true;
+      final String? outcome = cardTap ? chatFoodItemsMessage : null;
+      if (outcome != null) {
+        chatHistory.add(<String, dynamic>{
+          'id': 'food-card-${chatHistory.length + 1}',
+          'role': 'assistant',
+          'content': outcome,
+          'created_at': '2026-12-01T10:05:00Z',
+        });
+      }
+      return FakeResponse(201, <String, dynamic>{
+        'entries': <dynamic>[],
+        if (outcome != null) 'chat_message': outcome,
+      });
     }
     if (path.startsWith('/self-alerts/') && path.endsWith('/dismiss')) {
       final String kind = path.split('/')[2];
@@ -1137,9 +1155,19 @@ class FakeMayosApi {
       return FakeResponse(200, playerTone);
     }
     if (path == '/chat/program-edit-previews/decision') {
+      final String? outcome = chatProgramEditDecisionMessage;
+      if (outcome != null) {
+        chatHistory.add(<String, dynamic>{
+          'id': 'program-edit-outcome-${chatHistory.length + 1}',
+          'role': 'assistant',
+          'content': outcome,
+          'created_at': '2026-12-01T10:05:00Z',
+        });
+      }
       return FakeResponse(200, <String, dynamic>{
         'cancelled': request.body['confirm'] != true,
         'version': 2,
+        if (outcome != null) 'chat_message': outcome,
       });
     }
     if (path == '/chat/capabilities') {
@@ -4729,6 +4757,10 @@ class FakeMayosApi {
           : const FakeResponse(204, null);
     }
     if (request.method == 'POST') {
+      bodyCompositionRequests.add(Map<String, dynamic>.from(request.body));
+      final bool cardTap = request.body['card_tap'] == true;
+      final Map<String, dynamic> cleaned = Map<String, dynamic>.from(request.body)
+        ..remove('card_tap');
       final Map<String, dynamic> test = <String, dynamic>{
         'id': 'bc-${++_bodyCompositionSeq}',
         'skeletal_muscle_kg': null,
@@ -4737,12 +4769,24 @@ class FakeMayosApi {
         'fat_free_mass_kg': null,
         'bmr_kcal': null,
         'visceral_fat_level': null,
-        ...request.body,
+        ...cleaned,
       };
       bodyCompositionTests.add(test);
       bodyCompositionTests.sort((Map<String, dynamic> a, Map<String, dynamic> b) =>
           '${a['test_date']}'.compareTo('${b['test_date']}'));
-      return FakeResponse(201, test);
+      final String? outcome = cardTap ? bodyCompositionChatMessage : null;
+      if (outcome != null) {
+        chatHistory.add(<String, dynamic>{
+          'id': 'body-comp-outcome-${chatHistory.length + 1}',
+          'role': 'assistant',
+          'content': outcome,
+          'created_at': '2026-12-01T10:05:00Z',
+        });
+      }
+      return FakeResponse(201, <String, dynamic>{
+        ...test,
+        if (outcome != null) 'chat_message': outcome,
+      });
     }
     return FakeResponse(200, <String, dynamic>{'tests': bodyCompositionTests});
   }

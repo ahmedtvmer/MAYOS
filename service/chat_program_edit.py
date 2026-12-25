@@ -1001,20 +1001,68 @@ def _is_upper_day(db, day):
     return re.search(r"\b(?:upper|push|pull|chest|lats|traps|arms?)\b", str(day.get("day_name", "")), re.IGNORECASE) is not None
 
 
+def preview_language(pending: dict[str, Any] | None) -> str:
+    """Language of a stored Program edit preview from its shown text (#1107)."""
+    offer_text = str((pending or {}).get("offer_text") or "")
+    return "ar" if _ARABIC_SCRIPT.search(offer_text) else "en"
+
+
+def program_edit_outcome_message(result: dict[str, Any], language: str) -> str | None:
+    """Fixed assistant chat line for a resolved chat Program edit (#1107).
+
+    Shared between the card-button endpoint and the typed confirmation path.
+    """
+    if result.get("error") or result.get("code"):
+        return None
+    is_ar = language == "ar"
+    if result.get("cancelled"):
+        return "تمام، ألغيت تعديل البرنامج." if is_ar else "Okay, I cancelled the Program edit."
+    if result.get("changed", True):
+        return (
+            "حفظت تعديل البرنامج في إصدار جديد واحد."
+            if is_ar
+            else "I saved the Program edit as one new version."
+        )
+    return (
+        "برنامجك مطابق بالفعل. لا يوجد شيء لتغييره."
+        if is_ar
+        else "Your Program already matches this. There is nothing to change."
+    )
+
+
 def resolve_chat_program_edit(
     db: Any, ledger: Any, player_account_id: str, preview_id: str,
     *, confirm: bool, include_optional: list[str] | None = None,
+    record_chat_message: bool = False,
 ) -> dict[str, Any]:
     with ledger.ledger_transaction(immediate=True):
         return _resolve_chat_program_edit_in_transaction(
             db, ledger, player_account_id, preview_id,
             confirm=confirm, include_optional=include_optional,
+            record_chat_message=record_chat_message,
         )
+
+
+def _record_program_edit_outcome_chat_message(
+    ledger: Any, pending: dict[str, Any], result: dict[str, Any]
+) -> str | None:
+    language = preview_language(pending)
+    chat_message = program_edit_outcome_message(result, language)
+    if not chat_message:
+        return None
+    ledger.add_chat_message(
+        "assistant",
+        chat_message,
+        feedback_metadata={"language": language, "route": "program_edit_card"},
+        actions=[],
+    )
+    return chat_message
 
 
 def _resolve_chat_program_edit_in_transaction(
     db: Any, ledger: Any, player_account_id: str, preview_id: str,
     *, confirm: bool, include_optional: list[str] | None,
+    record_chat_message: bool = False,
 ) -> dict[str, Any]:
     pending = ledger.get_pending_chat_program_edit()
     if pending is None or pending["offer_id"] != preview_id:
@@ -1023,7 +1071,15 @@ def _resolve_chat_program_edit_in_transaction(
     if not confirm:
         ledger.clear_pending_chat_program_edit()
         active = ledger.get_active_program()
-        return {"cancelled": True, "version": active.version if active is not None else None}
+        outcome: dict[str, Any] = {
+            "cancelled": True,
+            "version": active.version if active is not None else None,
+        }
+        if record_chat_message:
+            chat_message = _record_program_edit_outcome_chat_message(ledger, pending, outcome)
+            if chat_message:
+                outcome["chat_message"] = chat_message
+        return outcome
     active = ledger.get_active_program()
     if active is None or active.version != proposal.get("expected_version"):
         ledger.clear_pending_chat_program_edit()
@@ -1061,8 +1117,15 @@ def _resolve_chat_program_edit_in_transaction(
         ))
     result = edit_active_program_days(db, edit_ledger, edits,
         baseline_program=active if proposal.get("rebuild_base_program") is not None else None)
-    if proposal.get("rebuild_base_program") is not None and "code" not in result and result.get("version") != active.version:
+    if "code" in result:
+        ledger.clear_pending_chat_program_edit()
+        return {"error": result["code"], "message": result.get("message")}
+    if proposal.get("rebuild_base_program") is not None and result.get("version") != active.version:
         ledger.update_player_frequency(int(proposal["rebuild_frequency"]))
     ledger.clear_pending_chat_program_edit()
     result["changed"] = result.get("version") != active.version
+    if record_chat_message:
+        chat_message = _record_program_edit_outcome_chat_message(ledger, pending, result)
+        if chat_message:
+            result["chat_message"] = chat_message
     return result
