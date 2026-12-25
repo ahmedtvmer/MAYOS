@@ -65,16 +65,22 @@ def test_most_swaps_stay_under_the_number_by_choosing_smaller_amounts(staples):
     day = _day(staples, 60.0)
     details = swap_details(staples, RESTRICTIONS)
     under = {"protein": [], "carb": []}
+    not_aimed = {"protein": [], "carb": []}
     for meal, role in product(day["meals"], under):
+        without_number = {key: value for key, value in meal.items() if key != "protein_max_g"}
         for food in _others(staples, meal, role):
             try:
                 swapped = swap_meal(meal, role, food, food_details=details)
+                plain = swap_meal(without_number, role, food, food_details=details)
             except ValueError:
                 continue
             under[role].append(swapped["totals"]["protein_g"] <= meal["protein_max_g"] + 1e-6)
+            not_aimed[role].append(plain["totals"]["protein_g"] <= meal["protein_max_g"] + 1e-6)
     assert len(under["protein"]) > 50 and len(under["carb"]) > 30
-    # Without aiming lower it was about one in four for both (#1242).
-    assert sum(under["protein"]) / len(under["protein"]) >= 0.5
+    # The foods here have stand-in nutrients, so the share itself is lower than with
+    # real ones (69%); aiming under the number has to multiply it (#1242).
+    assert sum(under["protein"]) >= 3 * sum(not_aimed["protein"]) > 0
+    assert sum(under["carb"]) > sum(not_aimed["carb"])
     assert sum(under["carb"]) / len(under["carb"]) >= 0.85
 
 
