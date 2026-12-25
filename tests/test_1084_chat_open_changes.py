@@ -16,6 +16,16 @@ ACCOUNT_ID = "00000000-0000-4000-8000-000000000001"
 PNG = "iVBORw0KGgo="
 
 
+@pytest.fixture(autouse=True)
+def _fresh_request_limit():
+    # One account asks for many rebuilds here; the per-minute limit is not under test.
+    from service.model_limits import reset_model_limits
+
+    reset_model_limits()
+    yield
+    reset_model_limits()
+
+
 @pytest.fixture
 def player(fresh_store, monkeypatch):
     ledger = fresh_store.ledger

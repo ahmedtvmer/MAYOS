@@ -26,6 +26,16 @@ GOAL_LABELS = {
 }
 
 
+@pytest.fixture(autouse=True)
+def _fresh_request_limit():
+    # One account asks for many rebuilds here; the per-minute limit is not under test.
+    from service.model_limits import reset_model_limits
+
+    reset_model_limits()
+    yield
+    reset_model_limits()
+
+
 @pytest.fixture
 def player(fresh_store, monkeypatch):
     ledger = fresh_store.ledger
