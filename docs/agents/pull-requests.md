@@ -21,8 +21,9 @@ evidence below remain orchestrator work after Thomas says yes in chat.
    and does not commit. After completion, the orchestrator reviews the final
    diff against the acceptance criteria and verifies relevant CI results.
    Follow [backend test guidance](backend-tests.md) for backend changes. Any
-   restriction on running programs on the workstation still applies; use CI
-   or the approved server instead.
+   restriction on running programs on the workstation still applies; queue quick
+   checks for changed files (and backup full runs) on the test server with
+   `release-runner test`, and rely on GitHub Actions CI for the full gate.
 
 3. The orchestrator commits the reviewed files on `issue-N` and pushes that
    branch. From its worktree, create a pull request targeting `master`. Write
@@ -76,6 +77,28 @@ evidence below remain orchestrator work after Thomas says yes in chat.
    This is an explicit owner action after reviewing the exact head and CI; the
    orchestrator does not silently use `--admin` to get past a failed gate.
    The bypass permits PR merges only, never direct pushes to master.
+
+6. **Stage and ship through `release-runner`.** The full GitHub Actions run on
+   the exact `master` commit is the gate before production; server runs queued
+   with `release-runner test` cover quick checks for changed files and serve as
+   the backup for full runs, but never satisfy the production gate.
+
+   - **Staging:** deploy a green commit with
+     `release-runner stage <commit> --label <label> --tickets <tickets>`.
+     Staging requires `Production Image Smoke Test` and `Lint` green on the
+     commit; `Mobile Tests` and `Unit, Concurrency & Telemetry Tests` must be
+     green on GitHub or, when missing/pending, covered by passing
+     `release-runner test` runs for that commit (a red check always refuses).
+     Thomas reviews staging before production; record the review with
+     `release-runner stage --reviewed ok` or
+     `release-runner stage --reviewed problem --note "<note>"`.
+   - **Production:** only after Thomas has reviewed staging and given explicit
+     OK for that exact commit. Preview the gate and summary with
+     `release-runner ship <commit>`, then release with
+     `release-runner ship <commit> --approved "<approval>"`.
+   - **Rollback:** preview with `release-runner rollback`, then roll back with
+     `release-runner rollback --reason "<reason>"` (or pass explicit
+     `--server <commit> --web <commit>` targets on `origin/master`).
 
 ## Required check names
 
