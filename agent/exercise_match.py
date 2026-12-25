@@ -22,11 +22,14 @@ from core.arabic import normalize_arabic_text
 from database.exercise_library.lookup import FUZZY_NAME_MATCH_THRESHOLD
 from database.exercise_library.names import near_miss_exercise_ids
 from database.shared import _normalize_exercise_name
+from utils.logger import MayosLogger
+
+logger = MayosLogger().get_logger(__name__)
 
 SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD = 0.70
 SUBSTITUTION_LOOSE_FIT_SCORE = 0.90
 
-_SOURCE_ARTICLE_WORDS = frozenset({"a", "an", "the", "ال"})
+_SOURCE_ARTICLE_WORDS = frozenset({"a", "an", "the", "el", "al", "ال"})
 _SUBSTITUTION_WORD_FIT_SCORE = 0.95
 _SUBSTITUTION_FUZZY_CAP = 0.89
 _LOOSE_FIT_DROPPED_WORDS = frozenset({
@@ -163,10 +166,35 @@ def _rank_ambiguous_sources(
     ]
 
 
+def _query_variants(raw_name: str) -> tuple[str, ...]:
+    """Arabic-translated and abbreviation-expanded forms of a Player's words."""
+    text = str(raw_name or "").strip()
+    if not text:
+        return ()
+    translated = translate_arabic_exercise_name(text) if _ARABIC_SCRIPT_RE.search(text) else text
+    if not translated:
+        translated = text
+    expanded = expand_fitness_abbreviations(translated)
+    variants: list[str] = [translated]
+    if expanded and expanded.casefold() != translated.casefold():
+        variants.append(expanded)
+    return tuple(variants)
+
+
+def _best_program_exercise_similarity(variants: Sequence[str], exercise: Any) -> float:
+    return max(
+        (
+            program_exercise_similarity(variant, clean_movement_stem(variant.lower()), exercise)
+            for variant in variants
+        ),
+        default=0.0,
+    )
+
+
 def resolve_program_exercise(
     days: Sequence[Any], source_name: str
 ) -> ProgramExerciseMatch:
-    """Resolve a swap source across `days` (#1087).
+    """Resolve a swap source across `days` (#1087, #1089).
 
     Exact name (ignoring case, order, punctuation, including equipment) wins at
     1.0; full word fit scores 0.95; loose fit (dropping equipment/filler words)
@@ -175,11 +203,11 @@ def resolve_program_exercise(
     distinct exercises tying at the top score return `ambiguous` instead of
     silently picking one.
     """
-    if not source_name or not source_name.strip():
+    variants = _query_variants(source_name)
+    if not variants:
         return ProgramExerciseMatch()
-    source_stem = clean_movement_stem(source_name.lower())
     scored = [
-        (day, exercise, program_exercise_similarity(source_name, source_stem, exercise))
+        (day, exercise, _best_program_exercise_similarity(variants, exercise))
         for day in days
         for exercise in day.exercises
     ]
@@ -210,7 +238,7 @@ def resolve_program_exercise(
         )
     return ProgramExerciseMatch(
         similarity=best_similarity,
-        ambiguous=tuple(_rank_ambiguous_sources(source_name, distinct)),
+        ambiguous=tuple(_rank_ambiguous_sources(variants[0], distinct)),
         more_than_three=len(distinct) > 3,
     )
 
@@ -401,29 +429,51 @@ def resolve_program_exercise_by_whole_words(
     return WholeWordExerciseMatch()
 
 
+def closest_program_exercises(
+    program: Any, source_name: str, limit: int = 3, preferred: Sequence[Any] = ()
+) -> list[dict[str, str]]:
+    """Up to `limit` program exercises (``{id, name}``) ranked by tier
+    (1.00 / 0.95 / 0.90) then plain spelling similarity without conflict
+    penalties, with `preferred` (top-score tied) exercises first, distinct by id."""
+    variants = _query_variants(source_name)
+    query_for_score = variants[0] if variants else source_name
+    ranked: dict[str, tuple[float, str]] = {}
+    for day in program.days:
+        for exercise in day.exercises:
+            similarity = max(
+                (_suggestion_exercise_similarity(v, exercise) for v in variants),
+                default=_suggestion_exercise_similarity(query_for_score, exercise),
+            )
+            ranked.setdefault(
+                str(exercise.exercise_id), (similarity, exercise.exercise_name)
+            )
+    ordered: list[dict[str, str]] = []
+    for exercise in preferred:
+        ex_id = str(exercise.exercise_id)
+        entry = ranked.pop(ex_id, None)
+        if entry is not None:
+            ordered.append({"id": ex_id, "name": entry[1]})
+    ordered.extend(
+        {"id": ex_id, "name": name}
+        for ex_id, (_score, name) in sorted(
+            ranked.items(), key=lambda item: item[1][0], reverse=True
+        )
+    )
+    return ordered[:limit]
+
+
 def closest_program_exercise_names(
     program: Any, source_name: str, limit: int = 3, preferred: Sequence[Any] = ()
 ) -> list[str]:
     """Up to `limit` program exercise names ranked by tier (1.00 / 0.95 / 0.90)
     then plain spelling similarity without conflict penalties, with `preferred`
     (top-score tied) exercises first, distinct by id."""
-    ranked: dict[str, tuple[float, str]] = {}
-    for day in program.days:
-        for exercise in day.exercises:
-            similarity = _suggestion_exercise_similarity(source_name, exercise)
-            ranked.setdefault(
-                str(exercise.exercise_id), (similarity, exercise.exercise_name)
-            )
-    names: list[str] = []
-    for exercise in preferred:
-        entry = ranked.pop(str(exercise.exercise_id), None)
-        if entry is not None:
-            names.append(entry[1])
-    names.extend(
-        name
-        for _, name in sorted(ranked.values(), key=lambda item: item[0], reverse=True)
-    )
-    return names[:limit]
+    return [
+        item["name"]
+        for item in closest_program_exercises(
+            program, source_name, limit=limit, preferred=preferred
+        )
+    ]
 
 
 def program_has_exercise_named(program: Any, source_name: str) -> bool:
@@ -495,6 +545,26 @@ ARABIC_EXERCISE_TERM_TRANSLATIONS = {
     "سيتد": "seated",
     "رو": "row",
     "لات": "lat",
+    # Common gym terms shared across swaps, set changes, and history (#1089).
+    "دمبل": "dumbbell",
+    "دنبل": "dumbbell",
+    "بلانك": "plank",
+    "ديكلاين": "decline",
+    "فلات": "flat",
+    "كيبل": "cable",
+    "كابل": "cable",
+    "ماشين": "machine",
+    "هامر": "hammer",
+    "فلاي": "fly",
+    "لاترال": "lateral",
+    "ريز": "raise",
+    "تشست": "chest",
+    "بايسبس": "biceps",
+    "ترايسبس": "triceps",
+    "بوش داون": "pushdown",
+    "هيب ثرست": "hip thrust",
+    "سمانة": "calf",
+    "كاف": "calf",
 }
 
 
@@ -546,6 +616,221 @@ def translate_arabic_exercise_name(name: str) -> str:
         )
         words.append(replacement or word)
     return " ".join(words).strip()
+
+
+# --- Reviewed swap target shortcuts (#1089) ---------------------------------
+# Owner-reviewed table (2026-12-20): short gym phrases used as the NEW exercise
+# in a swap resolve to the owner's chosen Exercise library display name.
+# Applies ONLY to the swap target, never to swap sources, set changes, history
+# questions, or injuries.
+
+SWAP_TARGET_SHORTCUTS: dict[str, str] = {
+    "leg press": "45° Leg Press (Plate-Loaded)",
+    "bench press": "Bench Press (Barbell)",
+    "squat": "Back Squat (Barbell)",
+    "back squat": "Back Squat (Barbell)",
+    "front squat": "Front Squat (Barbell)",
+    "hack squat": "Hack Squat (Plate-Loaded)",
+    "goblet squat": "Goblet Squat (Dumbbell)",
+    "deadlift": "Deadlift (Barbell)",
+    "romanian deadlift": "Romanian Deadlift (Barbell)",
+    "rdl": "Romanian Deadlift (Barbell)",
+    "leg extension": "Leg Extension (Machine)",
+    "hip adduction": "Hip Adduction (Machine)",
+    "hip abduction": "Hip Abduction (Machine)",
+    "lat pulldown": "Lat Pulldown (Cable)",
+    "barbell row": "Barbell Bent Over Row",
+    "t-bar row": "T-Bar Row (Plate-Loaded)",
+    "pec deck": "Pec Deck (Machine)",
+    "barbell curl": "Curl (Barbell)",
+    "dumbbell curl": "Biceps Curl (Dumbbell)",
+    "hammer curl": "Hammer Curl (Dumbbell)",
+    "triceps pushdown": "Triceps Pushdown (Cable)",
+    "cable crunch": "Kneeling Crunch (Cable)",
+    "ab wheel": "Ab Wheel Rollout",
+    "back extension": "Back Extension (45°)",
+    "incline bench press": "Incline Bench Press (Dumbbell)",
+    "chest press": "Chest Press (Machine)",
+    "shoulder press": "Iso-Lateral Shoulder Press (Plate-Loaded)",
+    "overhead press": "Standing Overhead Press (Smith Machine)",
+    "military press": "Standing Overhead Press (Smith Machine)",
+    "ohp": "Standing Overhead Press (Smith Machine)",
+    "lateral raise": "Lateral Raise (Dumbbell)",
+    "side raise": "Lateral Raise (Dumbbell)",
+    "leg curl": "Seated Leg Curl (Machine)",
+    "hamstring curl": "Seated Leg Curl (Machine)",
+    "hip thrust": "Hip Thrust (Barbell)",
+    "bulgarian split squat": "Bulgarian Split Squat (Dumbbell)",
+    "bss": "Bulgarian Split Squat (Dumbbell)",
+    "lunge": "Lunge (Dumbbell)",
+    "seated row": "Seated Row (Machine)",
+    "cable row": "Seated Row (Machine)",
+    "dumbbell row": "Single-Arm Row (Dumbbell)",
+    "pullover": "Pullover (Machine)",
+    "reverse curl": "Reverse Curl (Barbell)",
+    "calf raise": "Standing Calf Raise (Machine)",
+    "seated calf raise": "Seated Calf Raise (Plate-Loaded)",
+    "dumbbell fly": "Incline Fly (Dumbbell)",
+    "pull ups": "Pull-Up",
+    "preacher curl": "Preacher Curl (Dumbbell)",
+    "dips": "Chest Dip",
+    "skull crusher": "Barbell Lying Triceps Extension Skull Crusher",
+    "face pull": "Kneeling Face Pull (Cable)",
+    "row": "Seated Row (Machine)",
+    "curl": "Biceps Curl (Dumbbell)",
+    "fly": "Pec Deck (Machine)",
+    "press": "Bench Press (Barbell)",
+    "pulldown": "Lat Pulldown (Cable)",
+    "triceps extension": "Overhead Rope Triceps Extension (Cable)",
+    "plank": "Front Plank (Weighted)",
+}
+
+_ARABIC_SCRIPT_RE = re.compile(r"[\u0600-\u06ff]")
+_WARNED_UNRESOLVED_SHORTCUTS: set[str] = set()
+
+
+def _singularize_shortcut_word(word: str) -> str:
+    if len(word) > 3 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if len(word) > 4 and word.endswith(("ches", "shes", "sses", "xes", "zes")):
+        return word[:-2]
+    if len(word) > 2 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
+        return word[:-1]
+    return word
+
+
+def _normalize_shortcut_phrase(phrase: str) -> str:
+    text = phrase.strip()
+    if not text:
+        return ""
+    if _ARABIC_SCRIPT_RE.search(text):
+        text = translate_arabic_exercise_name(text)
+    words: list[str] = []
+    for raw in re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", text).casefold()):
+        if raw in _SOURCE_ARTICLE_WORDS:
+            continue
+        if raw.startswith("ال") and len(raw) > 2:
+            raw = raw[2:]
+        if raw:
+            words.append(_singularize_shortcut_word(raw))
+    return " ".join(words)
+
+
+_NORMALIZED_SWAP_TARGET_SHORTCUTS: dict[str, str] = {
+    _normalize_shortcut_phrase(phrase): display_name
+    for phrase, display_name in SWAP_TARGET_SHORTCUTS.items()
+}
+
+
+def _warn_unresolved_shortcut_once(display_name: str, count: int) -> None:
+    if display_name in _WARNED_UNRESOLVED_SHORTCUTS:
+        return
+    _WARNED_UNRESOLVED_SHORTCUTS.add(display_name)
+    logger.warning(
+        "Swap target shortcut %r resolved to %d visible library exercises; skipping shortcut.",
+        display_name,
+        count,
+    )
+
+
+def _extract_exact_matches(exact_finder: Any, query: str) -> list[dict[str, Any]] | None:
+    try:
+        result = exact_finder(query, limit=None)
+    except (sqlite3.Error, TypeError, ValueError):
+        return None
+    if not isinstance(result, tuple) or len(result) != 2:
+        return None
+    _, exact_matches = result
+    if not isinstance(exact_matches, (list, tuple)):
+        return None
+    return [match for match in exact_matches if isinstance(match, dict) and match.get("id") is not None]
+
+
+def _has_exact_visible_display_name(phrase: str, store: Any) -> bool:
+    """True when the store holds a visible exercise whose own display name
+    matches `phrase` case-insensitively (Rule 2: exact display name wins)."""
+    exact_finder = getattr(store, "_find_exercises_by_name_with_exact_matches", None)
+    if not callable(exact_finder):
+        return False
+    cleaned = phrase.strip().casefold()
+    if not cleaned:
+        return False
+    exact_matches = _extract_exact_matches(exact_finder, phrase)
+    if exact_matches is None:
+        return False
+    visible_check = getattr(store, "is_exercise_library_exercise_visible", None)
+    return any(
+        str(match.get("name") or "").strip().casefold() == cleaned
+        and (not callable(visible_check) or visible_check(str(match["id"])))
+        for match in exact_matches
+    )
+
+
+def _resolve_shortcut_display_name(display_name: str, store: Any) -> dict[str, Any] | None:
+    """Resolve a shortcut's exact display name to one visible library entry."""
+    visible_check = getattr(store, "is_exercise_library_exercise_visible", None)
+    exact_finder = getattr(store, "_find_exercises_by_name_with_exact_matches", None)
+    matching_ids: list[str] = []
+    exact_matches = _extract_exact_matches(exact_finder, display_name) if callable(exact_finder) else None
+    if exact_matches is not None:
+        visible_matches = [
+            match
+            for match in exact_matches
+            if not callable(visible_check) or visible_check(str(match["id"]))
+        ]
+        target_cf = display_name.strip().casefold()
+        by_display = [
+            match
+            for match in visible_matches
+            if str(match.get("name") or "").strip().casefold() == target_cf
+        ]
+        chosen = by_display if by_display else visible_matches
+        matching_ids = list(dict.fromkeys(str(match["id"]) for match in chosen))
+    else:
+        exercise_id = unique_library_exercise_id(display_name, store)
+        if exercise_id is not None and (
+            not callable(visible_check) or visible_check(exercise_id)
+        ):
+            matching_ids = [exercise_id]
+
+    if len(matching_ids) != 1:
+        _warn_unresolved_shortcut_once(display_name, len(matching_ids))
+        return None
+    getter = getattr(store, "get_exercise_library_entry", None)
+    if not callable(getter):
+        return None
+    try:
+        entry = getter(matching_ids[0])
+    except sqlite3.Error:
+        return None
+    if entry is None:
+        _warn_unresolved_shortcut_once(display_name, 0)
+        return None
+    return entry
+
+
+def resolve_swap_target_shortcut(phrase: str, store: Any) -> dict[str, Any] | None:
+    """Return the reviewed Exercise library entry for a swap target phrase, or None (#1089).
+
+    Matches the whole normalized phrase only (English, Arabic, or mixed after
+    ``translate_arabic_exercise_name``). An exact visible library display name
+    always wins over a shortcut. Logs a warning once and returns None if the
+    configured display name does not resolve to exactly one visible exercise.
+    """
+    if store is None or not phrase or not phrase.strip():
+        return None
+    normalized = _normalize_shortcut_phrase(phrase)
+    if not normalized:
+        return None
+    display_name = _NORMALIZED_SWAP_TARGET_SHORTCUTS.get(normalized)
+    if display_name is None:
+        return None
+    if (
+        phrase.strip().casefold() != display_name.casefold()
+        and _has_exact_visible_display_name(phrase, store)
+    ):
+        return None
+    return _resolve_shortcut_display_name(display_name, store)
 
 
 # --- Exercise library matching ----------------------------------------------
@@ -667,12 +952,14 @@ def library_name_matches(
     )
     exact_ids = frozenset(str(match["id"]) for match in exact_matches)
     candidates = {str(match["id"]): match for match in (*exact_matches, *matches)}
-    # A single fuzzy hit must be close to the request before an Arabic swap can write.
+    # A single fuzzy hit must be close to the request before an Arabic swap can write;
+    # whole-word hits containing every requested word always count (#1089).
     matches = [
         match for exercise_id, match in candidates.items()
         if exercise_id not in near_miss_ids
         and (
             exercise_id in exact_ids
+            or bool(whole_word_name_matches(name, [match]))
             or library_name_similarity(name, match) >= FUZZY_NAME_MATCH_THRESHOLD
         )
     ]
@@ -707,67 +994,227 @@ def target_is_name_like(target_desc: str, candidates: list[dict[str, Any]]) -> b
 
 # --- Workout history matching -----------------------------------------------
 
-def _history_name(name: str) -> str:
-    name = expand_fitness_abbreviations(name).lower()
-    name = re.sub(r"\b(squat|deadlift|curl|row|press|lunge)(?:s|es)\b", r"\1", name)
-    return " ".join(re.findall(r"[a-z0-9]+", name))
+
+@dataclass(frozen=True)
+class HistoryExerciseMatch:
+    """Outcome of matching a history exercise name under the four #1089 rules."""
+
+    exercise_id: str | None = None
+    exercise_name: str | None = None
+    ambiguous: tuple[dict[str, str], ...] = ()
+    more_than_three: bool = False
+    source_tier: str | None = None
 
 
-def history_exercise_matches(target: str, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    normalized = _history_name(target)
-    exact = [ex for ex in entries if str(ex['exercise_id']).lower() == target.lower() or _history_name(ex['name']) == normalized]
-    if exact:
-        return exact
-    tokens = set(normalized.split())
-    return [ex for ex in entries if tokens and tokens <= set(_history_name(ex['name']).split())]
+@dataclass(frozen=True)
+class _EntryAdapter:
+    exercise_id: str
+    exercise_name: str
 
 
-def history_library_matches(store: Any, target: str) -> list[dict[str, Any]]:
-    with store.catalog_locked() as conn:
-        cursor = conn.cursor()
-        cursor.execute("SELECT id, name FROM exercises ORDER BY name COLLATE NOCASE, id")
-        entries = [{"exercise_id": str(row[0]), "name": row[1]} for row in cursor.fetchall()]
-    return history_exercise_matches(target, entries)
+def _entry_name_similarity(variants: Sequence[str], entry: dict[str, Any]) -> float:
+    names = [str(entry.get("name") or "").strip()]
+    source_name = str(entry.get("source_name") or "").strip()
+    if source_name and source_name.casefold() != names[0].casefold():
+        names.append(source_name)
+    best = 0.0
+    for candidate_name in names:
+        if not candidate_name:
+            continue
+        adapter = _EntryAdapter(
+            exercise_id=str(entry.get("exercise_id") or entry.get("id") or ""),
+            exercise_name=candidate_name,
+        )
+        score = _best_program_exercise_similarity(variants, adapter)
+        if score > best:
+            best = score
+    return best
 
 
-def _arabic_history_program_match(program: Any, requested_name: str) -> tuple[str, str] | None:
-    if program:
-        requested = expand_fitness_abbreviations(requested_name.strip())
-        source_stem = clean_movement_stem(requested.lower())
-        candidates = [
-            (exercise, program_exercise_similarity(requested, source_stem, exercise))
+def _resolve_history_entries(
+    entries: Sequence[dict[str, Any]], query_name: str, *, source_tier: str | None = None
+) -> HistoryExerciseMatch:
+    """Apply the four #1089 matching rules to a list of ``{exercise_id, name}`` entries."""
+    cleaned = str(query_name or "").strip()
+    if not cleaned or not entries:
+        return HistoryExerciseMatch()
+    # Direct id lookup (e.g. internal or legacy callers passing an exercise_id).
+    direct_id_hits = [
+        entry for entry in entries
+        if str(entry.get("exercise_id") or entry.get("id") or "").casefold() == cleaned.casefold()
+    ]
+    if len(direct_id_hits) == 1:
+        hit = direct_id_hits[0]
+        return HistoryExerciseMatch(
+            exercise_id=str(hit.get("exercise_id") or hit.get("id")),
+            exercise_name=str(hit.get("name") or ""),
+            source_tier=source_tier,
+        )
+    variants = _query_variants(cleaned)
+    if not variants:
+        return HistoryExerciseMatch()
+    scored_by_id: dict[str, tuple[float, dict[str, Any]]] = {}
+    for entry in entries:
+        ex_id = str(entry.get("exercise_id") or entry.get("id") or "")
+        if not ex_id:
+            continue
+        score = _entry_name_similarity(variants, entry)
+        existing = scored_by_id.get(ex_id)
+        if existing is None or score > existing[0]:
+            scored_by_id[ex_id] = (score, entry)
+    if not scored_by_id:
+        return HistoryExerciseMatch()
+    best_score = max(score for score, _ in scored_by_id.values())
+    if best_score < SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD:
+        return HistoryExerciseMatch()
+    tied_entries = [
+        entry for score, entry in scored_by_id.values() if score == best_score
+    ]
+    if len(tied_entries) == 1:
+        hit = tied_entries[0]
+        return HistoryExerciseMatch(
+            exercise_id=str(hit.get("exercise_id") or hit.get("id")),
+            exercise_name=str(hit.get("name") or ""),
+            source_tier=source_tier,
+        )
+    adapters = [
+        _EntryAdapter(
+            exercise_id=str(entry.get("exercise_id") or entry.get("id")),
+            exercise_name=str(entry.get("name") or ""),
+        )
+        for entry in tied_entries
+    ]
+    ranked = _rank_ambiguous_sources(variants[0], adapters)
+    return HistoryExerciseMatch(
+        ambiguous=tuple(ranked),
+        more_than_three=len(tied_entries) > 3,
+        source_tier=source_tier,
+    )
+
+
+def _visible_library_history_entries(store: Any) -> list[dict[str, str]]:
+    locker = getattr(store, "catalog_locked", None)
+    if not callable(locker):
+        return []
+    visible_check = getattr(store, "is_exercise_library_exercise_visible", None)
+    entries: list[dict[str, str]] = []
+    try:
+        with locker() as conn:
+            cursor = conn.cursor()
+            try:
+                cursor.execute(
+                    "SELECT e.id, COALESCE(d.display_name, e.name), e.name "
+                    "FROM exercises e "
+                    "LEFT JOIN exercise_display_names d ON d.exercise_id = e.id "
+                    "ORDER BY COALESCE(d.display_name, e.name) COLLATE NOCASE, e.id"
+                )
+                rows = cursor.fetchall()
+            except sqlite3.Error:
+                cursor.execute("SELECT id, name FROM exercises ORDER BY name COLLATE NOCASE, id")
+                rows = cursor.fetchall()
+    except sqlite3.Error:
+        return []
+    for row in rows:
+        if not row or len(row) < 2:
+            continue
+        ex_id = str(row[0])
+        if callable(visible_check) and not visible_check(ex_id):
+            continue
+        display_name = str(row[1])
+        entry: dict[str, str] = {"exercise_id": ex_id, "name": display_name}
+        if len(row) >= 3 and row[2] and str(row[2]) != display_name:
+            entry["source_name"] = str(row[2])
+        entries.append(entry)
+    return entries
+
+
+def resolve_history_exercise(
+    query_name: str,
+    *,
+    logged_entries: Sequence[dict[str, Any]] = (),
+    program: Any = None,
+    store: Any = None,
+) -> HistoryExerciseMatch:
+    """Resolve a history exercise in order: logged -> program -> library (#1089)."""
+    if not query_name or not str(query_name).strip():
+        return HistoryExerciseMatch()
+    if logged_entries:
+        logged_hit = _resolve_history_entries(logged_entries, query_name, source_tier="logged")
+        if logged_hit.exercise_id is not None or logged_hit.ambiguous:
+            return logged_hit
+    if program is not None:
+        program_entries = [
+            {"exercise_id": str(exercise.exercise_id), "name": exercise.exercise_name}
             for day in program.days
             for exercise in day.exercises
         ]
-        if candidates:
-            best_score = max(score for _, score in candidates)
-            best = [exercise for exercise, score in candidates if score == best_score]
-            best_ids = {str(exercise.exercise_id) for exercise in best}
-            if best_score >= SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD and len(best_ids) == 1:
-                exercise = best[0]
-                return str(exercise.exercise_id), exercise.exercise_name
-    return None
+        if program_entries:
+            program_hit = _resolve_history_entries(
+                program_entries, query_name, source_tier="program"
+            )
+            if program_hit.exercise_id is not None or program_hit.ambiguous:
+                return program_hit
+    if store is not None:
+        library_entries = _visible_library_history_entries(store)
+        if library_entries:
+            library_hit = _resolve_history_entries(
+                library_entries, query_name, source_tier="library"
+            )
+            if library_hit.exercise_id is not None or library_hit.ambiguous:
+                return library_hit
+        # Fallback for stores that only expose exact/name search without a SQLite catalog.
+        variants = _query_variants(query_name)
+        for variant in variants:
+            exact_id = unique_library_exercise_id(variant, store)
+            if exact_id is not None:
+                entry = (
+                    store.get_exercise_library_entry(exact_id)
+                    if callable(getattr(store, "get_exercise_library_entry", None))
+                    else None
+                )
+                return HistoryExerciseMatch(
+                    exercise_id=exact_id,
+                    exercise_name=str((entry or {}).get("name") or variant),
+                    source_tier="library",
+                )
+    return HistoryExerciseMatch()
 
 
-def _arabic_history_library_match(store: Any, requested_name: str) -> tuple[str, str] | None:
-    if store is None:
-        return None
-    requested = expand_fitness_abbreviations(requested_name.strip())
-    matches, _near_miss_ids, _exact_ids = library_name_matches(store, requested)
-    by_id = {
-        str(entry["id"]): entry
-        for entry in matches
-        if store.is_exercise_library_exercise_visible(str(entry["id"]))
-    }
-    if len(by_id) != 1:
-        return None
-    exercise_id, entry = next(iter(by_id.items()))
-    return exercise_id, str(entry["name"])
+def history_exercise_matches(target: str, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Match ``target`` against ``entries`` using the unified #1089 rules."""
+    resolved = _resolve_history_entries(entries, target)
+    if resolved.exercise_id is not None:
+        return [
+            entry for entry in entries
+            if str(entry.get("exercise_id") or entry.get("id")) == resolved.exercise_id
+        ][:1]
+    if resolved.ambiguous:
+        by_id = {
+            str(entry.get("exercise_id") or entry.get("id")): entry
+            for entry in entries
+        }
+        return [by_id[item["id"]] for item in resolved.ambiguous if item["id"] in by_id]
+    return []
+
+
+def history_library_matches(store: Any, target: str) -> list[dict[str, Any]]:
+    entries = _visible_library_history_entries(store)
+    return history_exercise_matches(target, entries)
 
 
 def resolve_arabic_history_exercise(
-    program: Any, store: Any, requested_name: str
+    program: Any,
+    store: Any,
+    requested_name: str,
+    *,
+    logged_entries: Sequence[dict[str, Any]] = (),
 ) -> tuple[str, str] | None:
-    return _arabic_history_program_match(program, requested_name) or (
-        _arabic_history_library_match(store, requested_name)
+    resolved = resolve_history_exercise(
+        requested_name,
+        logged_entries=logged_entries,
+        program=program,
+        store=store,
     )
+    if resolved.exercise_id is not None and resolved.exercise_name is not None:
+        return resolved.exercise_id, resolved.exercise_name
+    return None

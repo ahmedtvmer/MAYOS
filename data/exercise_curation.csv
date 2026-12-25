@@ -18,6 +18,7 @@ mayos:6,prone T-raise,Prone T-Raise,prone t raise|floor t raise,Shoulder Horizon
 mayos:7,backpack reverse curl,Backpack Reverse Curl,backpack reverse curl|water bottle reverse curl,Elbow Flexion,,Forearms,,,,biceps=0.25
 mayos:8,backpack wrist curl,Backpack Wrist Curl,backpack wrist curl|water bottle wrist curl,Wrist Flexion,,Forearms,,,
 mayos:9,single-leg bodyweight Romanian deadlift,Single-Leg Bodyweight RDL,single leg rdl|single-leg romanian deadlift|bodyweight rdl,Hip Extension,,Hamstrings,,,,hamstrings=1|glutes=0.5
+mayos:10,front plank,Front Plank,front plank|plain plank|forearm plank|elbow plank,Anti-Extension,,Abs,,,
 9,assisted chest dip (kneeling),Assisted Chest Dip (Machine),assisted dip machine,Shoulder Flexion,Elbow Extension,Chest,selectorized,,
 15,assisted parallel close grip pull-up,Assisted Close Neutral-Grip Pull-Up (Machine),,Shoulder Extension,Elbow Flexion,Lats,selectorized,,
 17,assisted pull-up,Assisted Pull-Up (Machine),assisted pull up machine|gravitron,Shoulder Adduction,Elbow Flexion,Lats,selectorized,,

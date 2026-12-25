@@ -777,6 +777,7 @@ def test_mayos_authored_staples_are_searchable_and_have_reviewable_details(seed_
         "mayos:7": ("Backpack Reverse Curl", "backpack reverse curl", "lower arms", "forearms", ("biceps",), "body weight"),
         "mayos:8": ("Backpack Wrist Curl", "backpack wrist curl", "lower arms", "forearms", (), "body weight"),
         "mayos:9": ("Single-Leg Bodyweight RDL", "single leg rdl", "upper legs", "hamstrings", ("glutes",), "body weight"),
+        "mayos:10": ("Front Plank", "front plank", "waist", "abs", ("glutes", "obliques"), "body weight"),
     }
     query_vector = [1.0] + [0.0] * (EMBEDDING_DIM - 1)
     for exercise_id, (display_name, alias, body_part, target, secondary, equipment) in expected.items():
@@ -797,6 +798,88 @@ def test_mayos_authored_staples_are_searchable_and_have_reviewable_details(seed_
             result["id"] == exercise_id
             for result in fresh_store.search_similar_exercises(query_vector, limit=20)
         )
+
+
+def test_real_front_plank_search_returns_front_plank_first(real_library_store):
+    matches = real_library_store.find_exercises_by_name("front plank", limit=5)
+
+    assert matches
+    assert matches[0]["id"] == "mayos:10"
+    assert matches[0]["name"] == "Front Plank"
+
+
+def test_bodyweight_player_swap_crunch_for_front_plank_chooses_plain_front_plank(
+    real_library_store, monkeypatch
+):
+    from agent.assistant_graph import stream_assistant_turn
+    from langchain_core.messages import HumanMessage
+    from tests.fakes.chat_model import ScriptedChatModel
+
+    real_library_store.ledger.upsert_player_profile({"equipment_access": "Bodyweight only"})
+    real_library_store.ledger.save_training_program(
+        {
+            "program_name": "Bodyweight Plan",
+            "weekly_frequency": 1,
+            "split_type": "Full Body",
+            "days": [
+                {
+                    "day_name": "Full Body 1",
+                    "day_order": 1,
+                    "exercises": [
+                        {
+                            "exercise_id": "mayos:5",
+                            "target_sets": 3,
+                            "target_reps_min": 10,
+                            "target_reps_max": 15,
+                            "target_rpe": 8.0,
+                        },
+                        {
+                            "exercise_id": "mayos:9",
+                            "target_sets": 3,
+                            "target_reps_min": 8,
+                            "target_reps_max": 12,
+                            "target_rpe": 8.0,
+                        },
+                        {
+                            "exercise_id": "274",
+                            "target_sets": 3,
+                            "target_reps_min": 12,
+                            "target_reps_max": 20,
+                            "target_rpe": 8.0,
+                        },
+                    ],
+                }
+            ],
+        }
+    )
+    monkeypatch.setattr(
+        "agent.assistant_graph.llm",
+        ScriptedChatModel([], default_turn="Swapped Crunch for Front Plank."),
+    )
+    state = {
+        "messages": [HumanMessage(content="swap crunch for front plank")],
+        "trainee_id": "issue-1108",
+        "player_account_id": "00000000-0000-4000-8000-000000001108",
+        "coach_tone": "Direct",
+        "custom_instructions": "",
+        "telemetry_context": "",
+        "intent": None,
+        "intent_metadata": {},
+        "program_updated": False,
+        "response_content": None,
+    }
+
+    "".join(
+        stream_assistant_turn(
+            state, ledger=real_library_store.ledger, store=real_library_store
+        )
+    )
+
+    assert state["program_updated"] is True
+    active_program = real_library_store.ledger.get_active_program()
+    exercise_ids = [ex.exercise_id for ex in active_program.days[0].exercises]
+    assert "mayos:10" in exercise_ids
+    assert "274" not in exercise_ids
 
 
 def test_curation_names_and_aliases_are_upserted_on_each_seed(seed_store, tmp_path):

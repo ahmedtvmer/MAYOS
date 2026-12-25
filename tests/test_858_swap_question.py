@@ -19,6 +19,7 @@ from tests.test_808_routing_swaps import (  # noqa: F401 - fixtures used by name
     _scripted,
     _seed_program,
     _turn,
+    incline_plank_variants_store,
     plank_variants_store,
     program_store,
 )
@@ -37,6 +38,13 @@ PLANK_CLASSIFICATION = {
     "intent": "exercise_substitution",
     "source_exercise": "ال crunch",
     "target_exercise": "Plank",
+}
+# Non-shortcut multi-variant target (#1089 maps plain "plank" to Front Plank (Weighted)).
+INCLINE_PLANK_SWAP = "بدل ال crunch بال incline plank"
+INCLINE_PLANK_CLASSIFICATION = {
+    "intent": "exercise_substitution",
+    "source_exercise": "ال crunch",
+    "target_exercise": "Incline Plank",
 }
 
 
@@ -127,52 +135,52 @@ def _crunch_days(program):
     ["لا فرونت", "فرونت", "أقصد الأمامي", "front", "la2 el front"],
     ids=["egyptian-correction", "egyptian", "msa", "english", "franco"],
 )
-def test_target_answer_resumes_the_arabic_swap(plank_variants_store, monkeypatch, answer):
-    store = plank_variants_store
+def test_target_answer_resumes_the_arabic_swap(incline_plank_variants_store, monkeypatch, answer):
+    store = incline_plank_variants_store
     before = store.ledger.get_active_program()
-    _, question = _ask(store, monkeypatch, PLANK_SWAP, PLANK_CLASSIFICATION)
-    assert "**Front Plank (Weighted)**" in question
+    _, question = _ask(store, monkeypatch, INCLINE_PLANK_SWAP, INCLINE_PLANK_CLASSIFICATION)
+    assert "**Front Incline Plank**" in question
 
-    state, response = _answer(store, monkeypatch, PLANK_SWAP, question, answer)
+    state, response = _answer(store, monkeypatch, INCLINE_PLANK_SWAP, question, answer)
 
     after = store.ledger.get_active_program()
     assert state["intent"] == "exercise_substitution"
     assert state["program_updated"] is True
     assert after.version == before.version + 1
     for names in _crunch_days(after):
-        assert "Front Plank (Weighted)" in names
+        assert "Front Incline Plank" in names
         assert "Kneeling Crunch (Cable)" not in names
     assert store.ledger.get_pending_swap_question() is None
 
 
-def test_target_answer_resumes_the_english_swap(plank_variants_store, monkeypatch):
-    store = plank_variants_store
+def test_target_answer_resumes_the_english_swap(incline_plank_variants_store, monkeypatch):
+    store = incline_plank_variants_store
     before = store.ledger.get_active_program()
-    _, question = _ask(store, monkeypatch, "swap the crunch for plank", None)
+    _, question = _ask(store, monkeypatch, "swap the crunch for incline plank", None)
     assert question.startswith("Did you mean ")
 
-    state, _ = _answer(store, monkeypatch, "swap the crunch for plank", question, "the front one")
+    state, _ = _answer(store, monkeypatch, "swap the crunch for incline plank", question, "the front one")
 
     after = store.ledger.get_active_program()
     assert state["program_updated"] is True
     assert after.version == before.version + 1
-    assert all("Front Plank (Weighted)" in names for names in _crunch_days(after))
+    assert all("Front Incline Plank" in names for names in _crunch_days(after))
 
 
-def test_several_remaining_matches_ask_again_then_resume(plank_variants_store, monkeypatch):
-    store = plank_variants_store
+def test_several_remaining_matches_ask_again_then_resume(incline_plank_variants_store, monkeypatch):
+    store = incline_plank_variants_store
     before = store.ledger.get_active_program()
-    _, question = _ask(store, monkeypatch, PLANK_SWAP, PLANK_CLASSIFICATION)
+    _, question = _ask(store, monkeypatch, INCLINE_PLANK_SWAP, INCLINE_PLANK_CLASSIFICATION)
 
-    state, again = _answer(store, monkeypatch, PLANK_SWAP, question, "plank")
+    state, again = _answer(store, monkeypatch, INCLINE_PLANK_SWAP, question, "incline plank")
 
     assert state["program_updated"] is False
     assert again.startswith("هل تقصد ")
     assert store.ledger.get_active_program().version == before.version
-    state, _ = _answer(store, monkeypatch, "plank", again, "سايد")
+    state, _ = _answer(store, monkeypatch, "incline plank", again, "سايد")
     after = store.ledger.get_active_program()
     assert state["program_updated"] is True
-    assert all("Side Plank" in names for names in _crunch_days(after))
+    assert all("Side Incline Plank" in names for names in _crunch_days(after))
 
 
 # --- 3. Source question: the answer resumes with the original target -----------
@@ -222,51 +230,51 @@ def _assert_dropped(store, before, state):
     assert store.ledger.get_pending_swap_question() is None
 
 
-def test_unrelated_message_drops_the_question(plank_variants_store, monkeypatch):
-    store = plank_variants_store
-    _, question = _ask(store, monkeypatch, PLANK_SWAP, PLANK_CLASSIFICATION)
+def test_unrelated_message_drops_the_question(incline_plank_variants_store, monkeypatch):
+    store = incline_plank_variants_store
+    _, question = _ask(store, monkeypatch, INCLINE_PLANK_SWAP, INCLINE_PLANK_CLASSIFICATION)
     before = store.ledger.get_active_program()
 
     state, _ = _answer(
-        store, monkeypatch, PLANK_SWAP, question, "انا تعبان النهارده", turns=[{"intent": "coaching_qa"}]
+        store, monkeypatch, INCLINE_PLANK_SWAP, question, "انا تعبان النهارده", turns=[{"intent": "coaching_qa"}]
     )
 
     _assert_dropped(store, before, state)
 
 
-def test_expired_question_is_dropped(plank_variants_store, monkeypatch):
-    store = plank_variants_store
-    _, question = _ask(store, monkeypatch, PLANK_SWAP, PLANK_CLASSIFICATION)
+def test_expired_question_is_dropped(incline_plank_variants_store, monkeypatch):
+    store = incline_plank_variants_store
+    _, question = _ask(store, monkeypatch, INCLINE_PLANK_SWAP, INCLINE_PLANK_CLASSIFICATION)
     before = store.ledger.get_active_program()
     store.ledger.conn.execute(
         "UPDATE assistant_goal_weak_point_pending SET created_at = ? WHERE kind = 'swap_question'",
         ((datetime.now(UTC) - timedelta(hours=1)).isoformat(),),
     )
 
-    state, _ = _answer(store, monkeypatch, PLANK_SWAP, question, "فرونت", turns=[{"intent": "coaching_qa"}])
+    state, _ = _answer(store, monkeypatch, INCLINE_PLANK_SWAP, question, "فرونت", turns=[{"intent": "coaching_qa"}])
 
     _assert_dropped(store, before, state)
 
 
-def test_rebuilt_program_drops_the_question(plank_variants_store, monkeypatch):
-    store = plank_variants_store
-    _, question = _ask(store, monkeypatch, PLANK_SWAP, PLANK_CLASSIFICATION)
+def test_rebuilt_program_drops_the_question(incline_plank_variants_store, monkeypatch):
+    store = incline_plank_variants_store
+    _, question = _ask(store, monkeypatch, INCLINE_PLANK_SWAP, INCLINE_PLANK_CLASSIFICATION)
     rebuilt = store.ledger.get_active_program().model_dump()
     store.ledger.save_training_program(rebuilt)
     before = store.ledger.get_active_program()
 
-    state, _ = _answer(store, monkeypatch, PLANK_SWAP, question, "فرونت", turns=[{"intent": "coaching_qa"}])
+    state, _ = _answer(store, monkeypatch, INCLINE_PLANK_SWAP, question, "فرونت", turns=[{"intent": "coaching_qa"}])
 
     _assert_dropped(store, before, state)
 
 
-def test_question_not_last_in_chat_is_dropped(plank_variants_store, monkeypatch):
-    store = plank_variants_store
-    _, question = _ask(store, monkeypatch, PLANK_SWAP, PLANK_CLASSIFICATION)
+def test_question_not_last_in_chat_is_dropped(incline_plank_variants_store, monkeypatch):
+    store = incline_plank_variants_store
+    _, question = _ask(store, monkeypatch, INCLINE_PLANK_SWAP, INCLINE_PLANK_CLASSIFICATION)
     before = store.ledger.get_active_program()
 
     state, _ = _answer(
-        store, monkeypatch, PLANK_SWAP, "Something else came after.", "فرونت",
+        store, monkeypatch, INCLINE_PLANK_SWAP, "Something else came after.", "فرونت",
         turns=[{"intent": "coaching_qa"}],
     )
 
@@ -276,16 +284,16 @@ def test_question_not_last_in_chat_is_dropped(plank_variants_store, monkeypatch)
 # --- 5. Program authority is checked again on resume (#860) --------------------
 
 
-def test_coach_controlled_program_refuses_the_resumed_swap(plank_variants_store, monkeypatch):
-    store = plank_variants_store
-    _, question = _ask(store, monkeypatch, PLANK_SWAP, PLANK_CLASSIFICATION)
+def test_coach_controlled_program_refuses_the_resumed_swap(incline_plank_variants_store, monkeypatch):
+    store = incline_plank_variants_store
+    _, question = _ask(store, monkeypatch, INCLINE_PLANK_SWAP, INCLINE_PLANK_CLASSIFICATION)
     before = store.ledger.get_active_program()
     monkeypatch.setattr(assistant_graph, "_program_authority", lambda *_args: "coach")
     monkeypatch.setattr(
         assistant_graph.programs_service, "player_controls_program", lambda *_args, **_kwargs: False
     )
 
-    state, _ = _answer(store, monkeypatch, PLANK_SWAP, question, "فرونت")
+    state, _ = _answer(store, monkeypatch, INCLINE_PLANK_SWAP, question, "فرونت")
 
     assert state["intent"] == "coach_controlled"
     assert state["program_updated"] is False

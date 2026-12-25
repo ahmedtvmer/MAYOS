@@ -142,4 +142,18 @@ MAYOS_AUTHORED_EXERCISES: tuple[AuthoredExercise, ...] = (
             "3. Drive your hips forward to stand back up tall."
         ),
     },
+    {
+        "id": "mayos:10",
+        "name": "front plank",
+        "body_part": "waist",
+        "target_muscle": "abs",
+        "secondary_muscles": ("obliques", "glutes"),
+        "equipment": "body weight",
+        "instructions": (
+            "1. Support yourself on your forearms and toes with your elbows stacked directly under your shoulders.\n"
+            "2. Form a straight line from your head to your heels.\n"
+            "3. Brace your abs and squeeze your glutes to lock your torso in place.\n"
+            "4. Hold the position without letting your hips drop, and keep breathing steadily."
+        ),
+    },
 )

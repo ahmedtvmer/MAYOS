@@ -14,6 +14,7 @@ from agent import assistant_graph
 from agent.exercise_match import singular_exercise_words
 from tests.test_939_routing import _route
 from tests.test_808_routing_swaps import (  # noqa: F401 - pytest fixtures
+    incline_plank_variants_store,
     plank_variants_store,
     program_store,
 )
@@ -143,20 +144,20 @@ def test_singular_exercise_words(name, singular):
 
 
 @pytest.mark.parametrize("answer, installed", [
-    ("front", "Front Plank (Weighted)"),
-    ("the side one", "Side Plank"),
+    ("front", "Front Incline Plank"),
+    ("the side one", "Side Incline Plank"),
 ])
-def test_plural_swap_asks_which_plank_then_resumes(plank_variants_store, monkeypatch, answer, installed):
-    """Eval follow-en-01/02: "swap crunches for planks" went to the model, which
-    guessed a day. The plural names now resolve, code asks which plank, and the
-    answer installs it on every crunch day."""
-    store = plank_variants_store
+def test_plural_swap_asks_which_plank_then_resumes(incline_plank_variants_store, monkeypatch, answer, installed):
+    """Eval follow-en-01/02: plural swap names resolve, code asks which variant,
+    and the answer installs it on every crunch day. Uses a non-shortcut plural
+    target ("incline planks") since #1089 maps plain "planks" to Front Plank (Weighted)."""
+    store = incline_plank_variants_store
     before = store.ledger.get_active_program()
-    _, question = _ask(store, monkeypatch, "swap crunches for planks", None)
+    _, question = _ask(store, monkeypatch, "swap crunches for incline planks", None)
     assert question.startswith("Did you mean ")
     assert f"**{installed}**" in question
 
-    state, _ = _answer(store, monkeypatch, "swap crunches for planks", question, answer)
+    state, _ = _answer(store, monkeypatch, "swap crunches for incline planks", question, answer)
 
     after = store.ledger.get_active_program()
     assert state["program_updated"] is True
