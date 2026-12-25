@@ -94,7 +94,9 @@ class FoodBudgetCard extends StatelessWidget {
                 ? copy.offNote
                 : budget.oneMealRule
                     ? copy.oneMealNote
-                    : copy.fullRuleNote;
+                    : budget.weeklyBudget == null
+                        ? copy.fullRuleNote
+                        : copy.withinBudgetNote;
     final Widget words = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[

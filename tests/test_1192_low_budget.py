@@ -181,7 +181,7 @@ def test_button_on_and_off_follows_the_budget_and_never_moves_targets(budget_sto
     low_budget.set_low_budget(ledger, store, True)
     assert ledger.get_active_nutrition_plan()["id"] == version
 
-    # A budget the full rule can meet puts the full rule back, still at the cheapest cost.
+    # A budget the full rule can meet puts the full rule back.
     low_budget.set_weekly_budget(ledger, store, on["minimum_full_rule"] + 100)
     full = _read(ledger, store)
     assert full["low_budget"] is True and full["rule_in_force"] == "full" and full["over_budget_by"] == 0
@@ -189,10 +189,10 @@ def test_button_on_and_off_follows_the_budget_and_never_moves_targets(budget_sto
         variant = _day(ledger, day)
         assert set(MAIN_SLOTS) & {meal["slot"] for meal in variant["meals"]} <= set(_animal_slots(ledger, variant))
 
-    # A budget change that keeps the same rule keeps the same plan.
+    # A higher budget under the same rule is used too (#1245).
     version = ledger.get_active_nutrition_plan()["id"]
     low_budget.set_weekly_budget(ledger, store, on["minimum_full_rule"] + 200)
-    assert ledger.get_active_nutrition_plan()["id"] == version
+    assert ledger.get_active_nutrition_plan()["id"] != version
 
     # Off: the normal meals come back exactly, the budget stays saved.
     low_budget.set_low_budget(ledger, store, False)

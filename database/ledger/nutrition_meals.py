@@ -239,7 +239,7 @@ def _variant_requests(
 
         fields = builder_fields(ledger, lambda: requests, choice=budget_choice)
         if fields:
-            requests = {day_type: replace(request, **fields) for day_type, request in requests.items()}
+            requests = {day_type: replace(request, **fields[day_type]) for day_type, request in requests.items()}
     return requests, swaps
 
 
@@ -262,6 +262,14 @@ def variant_generation_requests(ledger, plan) -> dict[str, MealGenerationInput]:
     return requests
 
 
+def request_inputs(request) -> dict:
+    """The request as saved and hashed. A plan without a budget keeps its earlier shape and keys (#1245)."""
+    inputs = asdict(request)
+    if inputs["day_budget_egp"] is None:
+        del inputs["day_budget_egp"]
+    return inputs
+
+
 def _variant_fingerprint(
     request,
     replacements,
@@ -273,7 +281,7 @@ def _variant_fingerprint(
 ):
     payload = {
         "version": MEAL_GENERATION_CACHE_VERSION,
-        "request": asdict(request),
+        "request": request_inputs(request),
         "replacements": replacements,
         "checked": checked,
     }
@@ -362,7 +370,7 @@ class _VariantCache:
     setup: dict
     food_identity: str
     staples: list[dict] | None
-    # Low budget builder fields (#1192); empty for the normal builder.
+    # Low budget builder fields per day type (#1192); empty for the normal builder.
     budget_fields: dict = field(default_factory=dict)
     # False for a Coach's plan: the Coach decides the Meal slots (#1176).
     player_plan: bool = True
@@ -381,13 +389,14 @@ class _VariantCache:
         training_snack = (
             _training_snack(self.setup, day_type, before_training_rules) if self.player_plan else None
         )
+        budget_fields = self.budget_fields.get(day_type) or {}
         fingerprint = _meal_cache_fingerprint(
             targets, self.setup, day_type == "training_day", self.food_identity, liver_ok,
             rules_enabled=rules is not None, limits=day_limits, protein_ceiling_g=protein_ceiling_g,
             before_training_rules=before_training_rules,
             animal_protein_rule=animal_protein_rule,
             meal_amount_limits=meal_amount_limits,
-            budget_fields=self.budget_fields,
+            budget_fields=budget_fields,
             training_snack=training_snack,
         )
         cache_key = NutritionMealGenerationCacheKey(
@@ -403,7 +412,7 @@ class _VariantCache:
             animal_protein_rule=animal_protein_rule,
             meal_amount_limits=meal_amount_limits,
             training_snack=training_snack,
-            **self.budget_fields,
+            **budget_fields,
         )
         generation_key = (
             _variant_generation_key(self.ledger, self.entry_date, day_type, fingerprint)
@@ -457,7 +466,7 @@ def generate_variants(
         training_snack=training_snack,
     )
     payload = {"enabled": True, "variants": {}, "swaps": swaps, "targets_changed": False,
-               "generation_requests": {day_type: asdict(request) for day_type, request in requests.items()}}
+               "generation_requests": {day_type: request_inputs(request) for day_type, request in requests.items()}}
     marked = _swaps_from_before_rules(previous, swaps, requests)
     if marked:
         payload["swaps_from_before_rules"] = marked

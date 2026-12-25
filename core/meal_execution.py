@@ -7,7 +7,7 @@ from concurrent.futures import Future, ProcessPoolExecutor
 from copy import deepcopy
 from threading import Lock
 
-from core.meal_generator import MealGenerationInput, generate_meals
+from core.meal_generator import MealGenerationInput, generate_meals, list_budget_days
 
 _CACHE_LIMIT = 128
 _generation_pool = ProcessPoolExecutor(
@@ -44,6 +44,15 @@ def _generation_finished(key, future):
 
 
 def generate_meals_bounded(request: MealGenerationInput, key: str):
+    return _bounded(generate_meals, request, key)
+
+
+def list_budget_days_bounded(request: MealGenerationInput, key: str):
+    """The days a weekly budget can choose from (#1245); the search runs once per ``key``."""
+    return _bounded(list_budget_days, request, f"budget-days:{key}")
+
+
+def _bounded(function, request: MealGenerationInput, key: str):
     with _generation_lock:
         if key in _completed:
             _completed.move_to_end(key)
@@ -51,7 +60,7 @@ def generate_meals_bounded(request: MealGenerationInput, key: str):
         future = _in_flight.get(key)
         if future is None:
             pool = _generation_pool if request.food_prices is None else _cheapest_pool
-            future = pool.submit(generate_meals, request)
+            future = pool.submit(function, request)
             _in_flight[key] = future
             submitted = True
         else:

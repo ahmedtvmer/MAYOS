@@ -28,6 +28,8 @@ _CHEAP_FOODS_PER_PART = 3
 _TUPLES_PER_SCORE = 4
 _PORTIONS_PER_SCORE = 5
 _MEALS_PER_SCORE = 24
+_COST_BANDS = 10
+_MEALS_PER_BAND = 5
 _DAY_STATES = 1000
 _PAIR_ROUNDS = 4
 #: EGP one unit of squared relative error is worth while ranking partial days.
@@ -278,13 +280,14 @@ def _solve_combinations(combinations_, targets, *, keep_low_protein, meal_amount
 
 def cheap_slot_meals(
     combinations_, targets, nutrient_keys, prices, *,
-    keep_low_protein=False, meal_amount_limits=False, keeps_animal=None,
+    keep_low_protein=False, meal_amount_limits=False, keeps_animal=None, every_cost=False,
 ):
     """The meals one slot brings to the day search, cheap ones and best fits.
 
     ``combinations_`` holds ``(order prefix, foods per part, nutrient per part)``.
     With ``keeps_animal`` (the one-meal rule), a test of a meal's foods, meals of
-    both kinds are kept and marked.
+    both kinds are kept and marked. ``every_cost`` also keeps well-fitting meals
+    over the whole range of costs, for plans that use a budget (#1245).
     """
     targets = np.asarray(targets, dtype=float)
     settings = (tuple(targets.tolist()), keep_low_protein, meal_amount_limits)
@@ -323,10 +326,10 @@ def cheap_slot_meals(
     pools = [pool for pool in pools if len(pool[2][0])]
     if not pools:
         return []
-    return _slot_shortlist(pools, targets, keeps_animal)
+    return _slot_shortlist(pools, targets, keeps_animal, every_cost)
 
 
-def _slot_shortlist(pools, targets, keeps_animal):
+def _slot_shortlist(pools, targets, keeps_animal, every_cost):
     totals = np.concatenate([meals[2] for _prefix, _combination, meals in pools])
     costs = np.concatenate([meals[3] for _prefix, _combination, meals in pools])
     places = [(pool, row) for pool, (_p, _c, meals) in enumerate(pools) for row in range(len(meals[0]))]
@@ -361,6 +364,10 @@ def _slot_shortlist(pools, targets, keeps_animal):
         _gaps, errors = _errors(totals[rows], targets)
         ranked = np.lexsort((costs[rows] + _ERROR_PRICES[1] * errors, proteins[rows]))
         kept[ranked[np.unique(proteins[rows][ranked], return_index=True)[1]]] = True
+        if every_cost:
+            by_cost = np.argsort(costs[rows], kind="stable")
+            for band in np.array_split(by_cost, _COST_BANDS):
+                kept[band[np.argsort(errors[band], kind="stable")[:_MEALS_PER_BAND]]] = True
         shortlist += [_priced_meal(pools[places[row][0]], places[row][1], kind) for row in rows[kept].tolist()]
     return shortlist
 
@@ -379,6 +386,16 @@ def _priced_meal(pool, row, keeps_animal):
         float(costs[row]),
         keeps_animal,
     )
+
+
+def limit_caps(limits):
+    """The day's highest ``_limit_columns`` sums."""
+    return np.array([
+        limits["organ_meat_meals_per_day"],
+        limits["red_meat_max_grams_per_day"],
+        limits["oily_fish_max_grams_per_day"],
+        limits["max_whole_eggs_per_day"] * WHOLE_EGG_GRAMS,
+    ], dtype=float) + 1e-6
 
 
 def _limit_columns(meal):
@@ -481,12 +498,7 @@ def choose_cheapest_day(
     ``keeps_animal``; it is how the relaxed rule stays a rule.
     """
     targets = np.asarray(targets, dtype=float)
-    caps = np.array([
-        limits["organ_meat_meals_per_day"],
-        limits["red_meat_max_grams_per_day"],
-        limits["oily_fish_max_grams_per_day"],
-        limits["max_whole_eggs_per_day"] * WHOLE_EGG_GRAMS,
-    ], dtype=float) + 1e-6
+    caps = limit_caps(limits)
     band = _tolerance_band(targets)
     totals = np.zeros((1, 4))
     used = np.zeros((1, 4))

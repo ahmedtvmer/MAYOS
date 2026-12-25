@@ -149,6 +149,11 @@ void main() {
     expect(find.text(_en.fullRuleNote), findsOneWidget);
     expect(find.text(_en.notSet), findsOneWidget);
 
+    await tester.pumpWidget(
+        _card(_budget(weekly: 1000, low: true, cost: 990, over: 0)));
+    expect(find.text(_en.withinBudgetNote), findsOneWidget);
+    expect(find.text(_en.fullRuleNote), findsNothing);
+
     await tester.pumpWidget(_card(_budget(
         weekly: 450, low: true, cost: 690, rule: 'one_meal', over: 240,
         unpriced: <dynamic>[<String, dynamic>{'name': 'Halawa'}],

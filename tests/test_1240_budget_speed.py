@@ -151,11 +151,11 @@ def test_the_one_meal_search_starts_from_the_remembered_full_day(budget_store, m
         return real(*args, **kwargs)
 
     monkeypatch.setattr(meal_generator, "choose_cheapest_day", _counted)
-    monkeypatch.setattr(meal_generator, "_FULL_RULE_DAYS", {})
+    monkeypatch.setattr(meal_generator, "_CHEAPEST_DAYS", {})
     alone = generate_meals(replace(request, one_animal_meal=True))
     assert False in passes and True in passes
 
-    monkeypatch.setattr(meal_generator, "_FULL_RULE_DAYS", {})
+    monkeypatch.setattr(meal_generator, "_CHEAPEST_DAYS", {})
     full = generate_meals(request)
     passes.clear()
     assert generate_meals(replace(request, one_animal_meal=True)) == alone
