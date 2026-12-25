@@ -13,6 +13,9 @@ from tests.player_check.rules import TRUE, Reply, Snapshot, check_turn, is_offer
 #: What the stand-in for the paid model says; a real reply can never contain it.
 PAID_MODEL_REPLY = "The paid model would answer here."
 
+#: Every real Player has an account id; saving a Training program change needs it.
+ACCOUNT_ID = "00000000000040008000000000001154"
+
 
 @dataclass
 class Outcome:
@@ -64,6 +67,7 @@ def play(conversation: Conversation, store, folder, monkeypatch) -> Outcome:
         monkeypatch.setattr("agent.assistant_graph.llm", model)
         state = _turn(message)
         state["display_language"] = conversation.language
+        state["player_account_id"] = ACCOUNT_ID
         history.append(HumanMessage(content=message))
         state["messages"] = list(history)
         text = "".join(stream_assistant_turn(state, ledger=store.ledger, store=store))
