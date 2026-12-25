@@ -7,8 +7,10 @@ import json
 import os
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime
+from functools import partial
 from typing import TYPE_CHECKING
 
+from core.different_meals import MAIN_MEALS, avoid_choices, changed_meals, main_proteins
 from core.food_swap import balanced_swaps_enabled, swap_day, swap_details, swap_meal, swap_sides_enabled
 from core.meal_combinations import (
     animal_protein_slot_mode,
@@ -26,6 +28,7 @@ from core.meal_limits import (
     meal_amount_limits_enabled as _meal_amount_limits_enabled,
     weekly_allowances,
 )
+from core.meal_search import fit_error
 from core.meal_setup import needs_training_snack, restriction_reasons
 from core.meal_execution import generate_meals_bounded
 from database.food_library.lookup import _food
@@ -33,6 +36,11 @@ from database.ledger.nutrition import NutritionMealGenerationCacheKey, Nutrition
 from database.ledger.nutrition_swap_foods import RETIRED_STAPLES, library_food, swap_allowed
 
 MEAL_GENERATION_CACHE_VERSION = 12  # 12: a swap may add one small side and raise cooking fat (#1220); 11: foods with the wrong nutrition record (#1215); 10: per-meal amount maximums for cheese, raw onion, and cooked oats (#1195); 9: animal protein in main meals and eggs at breakfast (#1191); 8: before-training meal rules (#1176); 7: carried-over swaps checked against meal rules (#1185); 6: meal combinations, weekly limits, protein ceiling (#1159); 5: organ-meat limits (2026-12-07); 4: Staple allergens (#967)
+
+
+#: How much further from the targets different meals may be when the current ones already miss them (#1241).
+_OTHER_MEALS_GAP_SLACK = 1e-4
+_RELAXED_FLAGS = ("animal_protein_relaxed", "meal_amount_limits_relaxed")
 
 
 def meal_combinations_enabled() -> bool:
@@ -262,6 +270,14 @@ def variant_generation_requests(ledger, plan) -> dict[str, MealGenerationInput]:
     return requests
 
 
+def _request_fields(request: MealGenerationInput) -> dict:
+    """The builder input as saved and fingerprinted; ``avoid_proteins`` only when it is set (#1241)."""
+    fields = asdict(request)
+    if fields["avoid_proteins"] is None:
+        del fields["avoid_proteins"]
+    return fields
+
+
 def _variant_fingerprint(
     request,
     replacements,
@@ -273,7 +289,7 @@ def _variant_fingerprint(
 ):
     payload = {
         "version": MEAL_GENERATION_CACHE_VERSION,
-        "request": asdict(request),
+        "request": _request_fields(request),
         "replacements": replacements,
         "checked": checked,
     }
@@ -443,7 +459,7 @@ def generate_variants(
         training_snack=training_snack,
     )
     payload = {"enabled": True, "variants": {}, "swaps": swaps, "targets_changed": False,
-               "generation_requests": {day_type: asdict(request) for day_type, request in requests.items()}}
+               "generation_requests": {day_type: _request_fields(request) for day_type, request in requests.items()}}
     marked = _swaps_from_before_rules(previous, swaps, requests)
     if marked:
         payload["swaps_from_before_rules"] = marked
@@ -1065,6 +1081,104 @@ def generate_fresh_meals_payload(ledger, targets, entry_date: str | None = None)
         return None
     payload["variants"] = variants
     return payload
+
+
+def _low_budget_check(ledger, requests, current):
+    """Whether a new day keeps the week inside the Player's food budget (#1192, #1241).
+
+    A plan that already costs more than the budget may not get dearer.
+    """
+    prices = next((request.food_prices for request in requests.values() if request.food_prices), None)
+    budget = ledger.get_nutrition_budget()["weekly_budget_egp"] if prices else None
+    if budget is None:
+        return lambda _chosen: True
+    days = {day_type: day_type_days_per_week(ledger, day_type) for day_type in requests}
+
+    def _weekly(variants):
+        return sum(
+            days[day_type] * prices.get(str(food["id"]), 0.0) * float(food["grams"])
+            for day_type, variant in variants.items() for meal in variant["meals"] for food in meal["foods"]
+        )
+
+    allowed = max(float(budget), _weekly(current)) + 0.01
+    return lambda chosen: _weekly({**current, **chosen}) <= allowed
+
+
+def _different_day(ledger, entry_date, day_type, request, current, acceptable):
+    """The day with the most changed main proteins that fits as well as ``current``, or None (#1241)."""
+    before = main_proteins(current)
+    targets = tuple(float((request.targets or {}).get(key) or 0) for key in TARGET_KEYS)
+
+    def _gap(variant):
+        return fit_error(tuple(float(variant["totals"][key]) for key in TARGET_KEYS), targets)[0]
+
+    current_gap = _gap(current)
+    allowed_gap = current_gap + _OTHER_MEALS_GAP_SLACK if current_gap > 0 else 0.0
+    mains = {slot for slot in MAIN_MEALS if slot in before}
+    best, best_score = None, (0, 0)
+    for avoid in avoid_choices(request.rules, before):
+        pinned = replace(request, avoid_proteins=avoid)
+        variant = _generate_normal(ledger, entry_date, day_type, pinned, [])
+        if (
+            variant.get("status") != "ready"
+            or not variant.get("meals")
+            or _gap(variant) > allowed_gap
+            or any(variant.get(flag) and not current.get(flag) for flag in _RELAXED_FLAGS)
+            or not acceptable(variant)
+        ):
+            continue
+        changed = changed_meals(before, main_proteins(variant))
+        score = (len(changed & mains), len(changed))
+        if score > best_score:
+            best, best_score = (pinned, variant), score
+        if mains <= changed:
+            break
+    return best
+
+
+def generate_different_meals_payload(ledger, targets, current, previous=None, entry_date: str | None = None):
+    """Other meals for the same ``targets``: ``(payload, kept)``, or None when nothing differs (#1241).
+
+    ``current`` holds the ready meals of both day types and ``previous`` their saved
+    payload. ``kept`` names the ``(day_type, slot)`` whose main protein stayed. A day
+    type with no other valid meals keeps its current ones, swaps included.
+    """
+    from service import nutrition as nutrition_service
+
+    payload = generate_variants(ledger, targets, {})
+    entry = entry_date or date.today().isoformat()
+    requests = {
+        day_type: MealGenerationInput(**frozen) for day_type, frozen in payload["generation_requests"].items()
+    }
+    within_budget = _low_budget_check(ledger, requests, current)
+    chosen, kept = {}, []
+
+    def _acceptable(day_type, variant):
+        week = {**chosen, day_type: variant}
+        return within_budget(week) and not nutrition_service.variants_break_meal_rules(ledger, {**current, **week})
+
+    for day_type, request in requests.items():
+        found = _different_day(
+            ledger, entry, day_type, request, current[day_type],
+            partial(_acceptable, day_type),
+        )
+        if found is not None:
+            pinned, chosen[day_type] = found
+            payload["generation_requests"][day_type] = _request_fields(pinned)
+        elif not meals_still_allowed(ledger, current[day_type]["meals"]):
+            return None
+        else:
+            frozen = ((previous or {}).get("generation_requests") or {}).get(day_type)
+            if frozen is not None:
+                payload["generation_requests"][day_type] = frozen
+            payload["swaps"][day_type] = _swaps(current[day_type])
+        before = main_proteins(current[day_type])
+        changed = changed_meals(before, main_proteins(chosen.get(day_type, current[day_type])))
+        kept.extend((day_type, slot) for slot in before if slot not in changed)
+    if not chosen:
+        return None
+    payload["variants"] = {**current, **chosen}
+    return payload, kept
 
 
 def meals_for_version(ledger, plan):

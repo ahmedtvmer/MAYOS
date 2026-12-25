@@ -112,7 +112,7 @@ from agent.player_tools import (
 )
 from agent.context_router import RoutedContext, is_add_food_to_plan_question, route_player_context
 from agent.photo_proposals import build_photo_proposal_tools, just_saved_food_reply
-from agent import food_swap_chat, identify_item, low_budget_chat, physique_notes, reps_preference_chat
+from agent import food_swap_chat, identify_item, low_budget_chat, new_meals_chat, physique_notes, reps_preference_chat
 from agent.ask_choice import build_ask_choice_tool, choice_reply_actions
 from agent.reply_actions import (
     OFFER_DECISION_RE,
@@ -1462,7 +1462,7 @@ def _clinical_candidate_metadata(
         and is_franco_arabic(candidate)
         and not has_deterministic_clinical_signal(candidate)
         and not is_franco_clinical_franco_message(candidate)
-        and _is_nutrition_rebuild_request(candidate, allow_adjust=True)
+        and (_is_nutrition_rebuild_request(candidate, allow_adjust=True) or _insists_on_new_meals(candidate))
     ):
         return None
     is_clinical, clinical_score = evaluate_clinical_semantic_guard(
@@ -5466,11 +5466,12 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         and _is_program_edit_acknowledgement(query)
     )
 
+    new_meals_followup = ledger is not None and _is_new_meals_followup(query, messages)
     clinical = _clinical_turn_metadata(
         query,
         routing_context=routing_context,
         understood_franco=open_food_question_answer or low_budget_question or open_program_edit_ack,
-        blocked_food_plan_request=blocked_food_plan_request,
+        blocked_food_plan_request=blocked_food_plan_request or new_meals_followup,
     )
     if clinical is not None:
         if ledger is not None:
@@ -5535,6 +5536,8 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         nutrition_answer = _pending_nutrition_rebuild_route(query, messages, ledger)
         if nutrition_answer is not None:
             return nutrition_answer
+        if new_meals_followup:
+            return {"intent": "nutrition_rebuild", "intent_metadata": {"insisted": True}}
         budget_answer = _pending_nutrition_budget_route(query, messages, ledger)
         if budget_answer is not None:
             return budget_answer
@@ -10012,7 +10015,7 @@ def _is_nutrition_rebuild_request(query: str, *, allow_adjust: bool = False) -> 
     text = _normalize_nutrition_query(query)
     if not text or _is_nutrition_budget_request(query):
         return False
-    if _match_nutrition_rebuild_normalized(text, allow_adjust=allow_adjust):
+    if _match_nutrition_rebuild_normalized(text, allow_adjust=allow_adjust) or new_meals_chat.asks_for_new_meals(text):
         return True
     return any(
         _match_nutrition_rebuild_normalized(variant, allow_adjust=allow_adjust)
@@ -10035,6 +10038,18 @@ def _plan_held_back_for_doctor_protein(ledger: Any) -> bool:
     )
 
 
+def _insists_on_new_meals(query: str) -> bool:
+    return new_meals_chat.insists(_normalize_nutrition_query(query))
+
+
+def _is_new_meals_followup(query: str, messages: Sequence[BaseMessage]) -> bool:
+    """A short "I do want new meals" right after our reply about the same meals (#1241)."""
+    previous = _latest_assistant_text(messages).strip()
+    return (
+        previous in _NUTRITION_REBUILD_TEXT["unchanged"] or new_meals_chat.is_new_meals_reply(previous)
+    ) and _insists_on_new_meals(query)
+
+
 def _pending_nutrition_rebuild_route(
     query: str, messages: Sequence[BaseMessage], ledger: Any
 ) -> dict[str, Any] | None:
@@ -10053,6 +10068,14 @@ def _pending_nutrition_rebuild_route(
         or latest_assistant.strip() == str(pending.get("offer_text") or "").strip()
         or actions_have_offer_id(_latest_assistant_actions(messages), pending.get("offer_id"))
     )
+    if (
+        answer is None
+        and matches_turn
+        and pending.get("different_meals")
+        and _insists_on_new_meals(query)
+        and new_meals_chat.says_yes(_normalize_nutrition_query(query))
+    ):
+        answer = "yes"
     if answer is not None and matches_turn:
         if answer == "yes":
             return {
@@ -10062,6 +10085,7 @@ def _pending_nutrition_rebuild_route(
                     "plan_id": pending.get("plan_id"),
                     "language": pending.get("language"),
                     "refresh_meals": bool(pending.get("refresh_meals")),
+                    "different_meals": bool(pending.get("different_meals")),
                 },
             }
         ledger.clear_pending_nutrition_rebuild()
@@ -10099,6 +10123,8 @@ _NUTRITION_REBUILD_TEXT = {
         "Your Nutrition plan changed after I showed that rebuild, so nothing changed. Ask again to see a new one.",
         "خطة الأكل اتغيرت بعد ما وريتك إعادة البناء، فمفيش حاجة اتغيرت. اطلبها تاني عشان أوريك واحدة جديدة.",
     ),
+    "meals_off": new_meals_chat.MEALS_OFF,
+    "no_different_meals": new_meals_chat.NOTHING_DIFFERENT,
     "cancelled": (
         "Okay, I cancelled the Nutrition plan rebuild. Nothing changed.",
         "تمام، ألغيت إعادة بناء خطة الأكل. مفيش حاجة اتغيرت.",
@@ -10251,6 +10277,33 @@ def _nutrition_rebuild_reply(
     return _NUTRITION_REBUILD_TEXT[state_name][_language_index(language)]
 
 
+def _offer_different_meals(
+    ledger: Any, preview: dict[str, Any], language: str, *, previous: str, insisted: bool,
+) -> dict[str, Any]:
+    """The targets already match: offer other meals for them instead of a refusal (#1241)."""
+    offer = nutrition_service.new_meals_offer(ledger)
+    if offer["state"] != "ready":
+        state_name = offer["state"] if insisted else "unchanged"
+        return _response(_nutrition_rebuild_reply(state_name, preview, language, ledger=ledger))
+    offer_text = finalize_coach_output(new_meals_chat.offer_text(
+        language, again=new_meals_chat.is_first_offer(previous), may_cost_more=offer["may_cost_more"],
+    ))
+    offer_id = ledger.set_pending_nutrition_rebuild(
+        {"plan_id": preview["plan_id"], "language": language, "different_meals": True}, offer_text
+    )
+    return _response(
+        offer_text,
+        reply_actions=yes_no_actions(
+            offer_id,
+            offer_kind="nutrition_rebuild",
+            yes_en="Yes, new meals",
+            yes_ar="أيوه، وجبات جديدة",
+            no_en="No",
+            no_ar="لا",
+        ),
+    )
+
+
 def nutrition_rebuild_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     """Previews a Nutrition plan rebuild, or saves it after yes (#861, #1180)."""
     ledger, store = _graph_context(config)
@@ -10267,6 +10320,7 @@ def nutrition_rebuild_node(state: AssistantState, config: dict[str, Any] | None 
                 ledger,
                 metadata.get("plan_id"),
                 refresh_meals=bool(metadata.get("refresh_meals")),
+                different_meals=bool(metadata.get("different_meals")),
             )
         except Exception:  # noqa: BLE001
             logger.exception("Nutrition plan rebuild failed after confirmation")
@@ -10275,6 +10329,8 @@ def nutrition_rebuild_node(state: AssistantState, config: dict[str, Any] | None 
             return {**_response(_nutrition_rebuilt_text(result, language)), "nutrition_updated": True}
         if result["state"] == "meals_rebuilt":
             return {**_response(_nutrition_meals_rebuilt_text(language)), "nutrition_updated": True}
+        if result["state"] == "different_meals":
+            return {**_response(new_meals_chat.built_text(language, result["kept"])), "nutrition_updated": True}
         return _response(_nutrition_rebuild_reply(result["state"], result, language, ledger=ledger))
     doctor_offer = _offer_nutrition_rebuild_for_doctor_protein(ledger, language)
     if doctor_offer is not None:
@@ -10295,6 +10351,12 @@ def nutrition_rebuild_node(state: AssistantState, config: dict[str, Any] | None 
                 no_en="No",
                 no_ar="لا",
             ),
+        )
+    if preview["state"] == "unchanged":
+        return _offer_different_meals(
+            ledger, preview, language,
+            previous=_latest_assistant_text(state.get("messages") or []),
+            insisted=bool(metadata.get("insisted")),
         )
     if preview["state"] != "ready":
         return _response(_nutrition_rebuild_reply(preview["state"], preview, language, ledger=ledger))

@@ -1,0 +1,349 @@
+"""#1241: asking the assistant for a new eating plan when the targets already match.
+
+It offers different meals for the same targets, keeps every meal rule, says so
+when nothing else fits, and understands a Player who insists. No test calls a model.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import asdict, replace
+
+import pytest
+from langchain_core.messages import AIMessage, HumanMessage
+
+from agent import new_meals_chat
+from agent.assistant_graph import _is_nutrition_rebuild_request, _normalize_nutrition_query
+from core.different_meals import avoid_choices, changed_meals, main_proteins
+from core.meal_combinations import load_meal_combinations
+from core.meal_generator import generate_meals
+from database.ledger import nutrition_meals
+from database.ledger.nutrition_meals import _variant_fingerprint, _variant_requests, resolve_variant
+from service import low_budget, meals, nutrition
+from tests.player_check import players
+from tests.test_1159_swap_rules import CHICKEN, _seed_combo_store
+from tests.test_1180_rebuild_after_doctor_number import _plans, _run_turn, _seed_coach_plan
+from tests.test_1192_low_budget import _catalog_rows, budget_store  # noqa: F401 - fixture used by name
+from tests.test_808_routing_swaps import program_store  # noqa: F401 - fixture used by name
+
+DAY_TYPES = ("training_day", "rest_day")
+ASK = "make me a new meal plan"
+UNCHANGED = "Your Nutrition targets already match your current profile, so nothing changed."
+
+
+@pytest.fixture
+def meals_store(program_store, tmp_path):  # noqa: F811
+    """One food of every approved group, so each meal has real alternatives."""
+    return _seed_combo_store(program_store, tmp_path, sources=_catalog_rows())
+
+
+def _payload(ledger):
+    return json.loads(ledger.get_active_nutrition_plan()["meals_json"])
+
+
+def _days(ledger):
+    active = ledger.get_active_nutrition_plan()
+    payload = json.loads(active["meals_json"])
+    return {day_type: resolve_variant(ledger, active, payload, day_type) for day_type in DAY_TYPES}
+
+
+def _rebuild(ledger):
+    return nutrition.rebuild(ledger, ledger.get_active_nutrition_plan()["id"], different_meals=True)
+
+
+def _assert_all_new_and_valid(ledger, before, after):
+    for day_type in DAY_TYPES:
+        changed = changed_meals(main_proteins(before[day_type]), main_proteins(after[day_type]))
+        assert {"breakfast", "lunch", "dinner"} <= changed, (day_type, changed)
+        assert not after[day_type].get("animal_protein_relaxed")
+    assert not nutrition.variants_break_meal_rules(ledger, after)
+
+
+def _chat(store, monkeypatch, *messages, language="en"):
+    """Send ``messages`` one after another and return the last state and every reply."""
+    history, replies, state = [], [], {}
+    for message in messages:
+        state, reply = _run_turn(store, monkeypatch, message, history=history, display_language=language)
+        history += [HumanMessage(content=message), AIMessage(content=reply)]
+        replies.append(reply)
+    return state, replies
+
+
+# --- The builder -----------------------------------------------------------------
+
+
+def test_nothing_to_avoid_keeps_the_meals_the_saved_inputs_and_the_cache_keys(meals_store):
+    ledger = meals_store.ledger
+    targets = json.loads(ledger.get_active_nutrition_plan()["targets_json"])
+    requests, _swaps = _variant_requests(ledger, targets, {})
+    for request in requests.values():
+        assert request.avoid_proteins is None
+        assert generate_meals(request) == generate_meals(replace(request, avoid_proteins={}))
+        without = {key: value for key, value in asdict(request).items() if key != "avoid_proteins"}
+        legacy = json.dumps(
+            {
+                "version": nutrition_meals.MEAL_GENERATION_CACHE_VERSION, "request": without,
+                "replacements": [], "checked": False,
+            },
+            sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        )
+        assert _variant_fingerprint(request, []) == hashlib.sha256(legacy.encode("utf-8")).hexdigest()
+        changed = replace(request, avoid_proteins={"lunch": [CHICKEN]})
+        assert _variant_fingerprint(changed, []) != _variant_fingerprint(request, [])
+    assert all("avoid_proteins" not in frozen for frozen in _payload(ledger)["generation_requests"].values())
+
+
+def test_a_meal_with_no_other_protein_keeps_its_own(program_store, tmp_path):  # noqa: F811
+    ledger = _seed_combo_store(program_store, tmp_path).ledger
+    targets = json.loads(ledger.get_active_nutrition_plan()["targets_json"])
+    request = _variant_requests(ledger, targets, {})[0]["rest_day"]
+    everything = [str(food["id"]) for food in request.staples]
+    normal = generate_meals(request)
+    kept = generate_meals(replace(request, avoid_proteins=dict.fromkeys(("breakfast", "lunch", "dinner"), everything)))
+    assert kept == normal
+
+
+def test_choices_start_with_the_whole_food_family():
+    rules = load_meal_combinations()
+    first, *rest = avoid_choices(rules, {"breakfast": "2707154", "lunch": CHICKEN, "dinner": CHICKEN})
+    assert {str(food_id) for food_id in rules["groups"]["chicken"]} <= set(first["lunch"])
+    assert first["lunch"] == first["dinner"]
+    assert {str(food_id) for food_id in rules["groups"]["eggs_cooked"]} <= set(first["breakfast"])
+    assert {"lunch": [CHICKEN]} in rest and {"dinner": [CHICKEN]} in rest
+    assert avoid_choices(None, {}) == []
+
+
+# --- Building and saving -----------------------------------------------------------
+
+
+def test_new_meals_differ_follow_the_rules_and_stay_the_same_later(meals_store):
+    ledger = meals_store.ledger
+    targets = json.loads(ledger.get_active_nutrition_plan()["targets_json"])
+    before = _days(ledger)
+
+    assert _rebuild(ledger) == {"state": "different_meals", "kept": []}
+
+    after = _days(ledger)
+    _assert_all_new_and_valid(ledger, before, after)
+    assert json.loads(ledger.get_active_nutrition_plan()["targets_json"]) == targets
+    payload = _payload(ledger)
+    assert payload["swaps"] == {"training_day": {}, "rest_day": {}}
+    assert all(frozen["avoid_proteins"] for frozen in payload["generation_requests"].values())
+    # Solved again from the pinned inputs alone, the meals are the same ones.
+    unsolved = {**payload, "variants": {}}
+    active = ledger.get_active_nutrition_plan()
+    for day_type in DAY_TYPES:
+        assert resolve_variant(ledger, active, unsolved, day_type)["meals"] == after[day_type]["meals"]
+    assert nutrition.rebuild_preview(ledger)["state"] == "unchanged"
+
+
+def test_asking_again_and_again_always_moves_on(meals_store):
+    ledger = meals_store.ledger
+    for _ in range(4):
+        before = _days(ledger)
+        assert _rebuild(ledger)["state"] == "different_meals"
+        _assert_all_new_and_valid(ledger, before, _days(ledger))
+
+
+@pytest.mark.parametrize("restrictions", [
+    {"vegetarian": True, "vegan": True},
+    {"allergies": ["fish", "eggs"]},
+], ids=["fasting-vegan", "allergies"])
+def test_food_restrictions_hold(meals_store, restrictions):
+    ledger = meals_store.ledger
+    setup = ledger.get_meal_setup()
+    with ledger.ledger_transaction():
+        ledger.save_meal_setup({**setup, "restrictions": {**setup["restrictions"], **restrictions}})
+    # Meals for the new restrictions first, then different ones.
+    assert nutrition.save_refreshed_meals(ledger, ledger.get_active_nutrition_plan())
+    before = _days(ledger)
+    assert _rebuild(ledger)["state"] == "different_meals"
+    after = _days(ledger)
+    for day_type in DAY_TYPES:
+        assert changed_meals(main_proteins(before[day_type]), main_proteins(after[day_type]))
+        assert nutrition_meals.meals_still_allowed(ledger, after[day_type]["meals"])
+    assert not nutrition.variants_break_meal_rules(ledger, after)
+
+
+def test_doctor_protein_number_holds(meals_store):
+    ledger = meals_store.ledger
+    ledger.upsert_health_condition(
+        "kidney_failure", status="saved", step=None, offer_id=None, doctor_protein_g=100, language="en",
+    )
+    plan = nutrition.rebuild_preview(ledger)
+    assert nutrition.rebuild(ledger, plan["plan_id"])["state"] == "rebuilt"
+    before = _days(ledger)
+    result = _rebuild(ledger)
+    after = _days(ledger)
+    assert result["state"] == "different_meals"
+    assert after != before
+    assert all(day["totals"]["protein_g"] <= 100 + 1e-6 for day in after.values())
+
+
+def test_low_budget_keeps_its_rule_and_never_passes_the_budget(budget_store):  # noqa: F811
+    store, ledger = budget_store, budget_store.ledger
+    low_budget.set_low_budget(ledger, store, True)
+    before, cheapest = _days(ledger), low_budget.read(ledger, store)["plan_weekly_cost"]
+
+    assert nutrition.new_meals_offer(ledger) == {"state": "ready", "may_cost_more": True}
+    assert _rebuild(ledger)["state"] == "different_meals"
+    after, cost = _days(ledger), low_budget.read(ledger, store)["plan_weekly_cost"]
+    assert any(changed_meals(main_proteins(before[day]), main_proteins(after[day])) for day in DAY_TYPES)
+    assert all(frozen["food_prices"] for frozen in _payload(ledger)["generation_requests"].values())
+    assert not nutrition.variants_break_meal_rules(ledger, after)
+    assert cost >= cheapest - 1
+
+    # A weekly budget the current plan meets is still met by the next meals.
+    budget = round(cost + 5, 2)
+    low_budget.set_weekly_budget(ledger, store, budget)
+    _rebuild(ledger)
+    state = low_budget.read(ledger, store)
+    assert state["low_budget"] is True and state["rule_in_force"] == "full"
+    assert state["plan_weekly_cost"] <= budget + 1
+
+
+def test_one_animal_meal_a_day_also_gets_other_meals(budget_store):  # noqa: F811
+    store, ledger = budget_store, budget_store.ledger
+    low_budget.set_weekly_budget(ledger, store, 50)
+    low_budget.set_low_budget(ledger, store, True)
+    plan = ledger.get_active_nutrition_plan()["id"]
+    before = low_budget.read(ledger, store)["plan_weekly_cost"]
+    result = _rebuild(ledger)
+    # The budget is already passed, so only meals that cost no more are allowed.
+    if result["state"] == "different_meals":
+        assert not nutrition.variants_break_meal_rules(ledger, _days(ledger))
+        assert low_budget.read(ledger, store)["rule_in_force"] == "one_meal"
+    else:
+        assert result == {"state": "no_different_meals"}
+        assert ledger.get_active_nutrition_plan()["id"] == plan
+    assert low_budget.read(ledger, store)["plan_weekly_cost"] <= before + 1
+
+
+# --- The chat -----------------------------------------------------------------------
+
+
+def test_offer_yes_builds_and_no_keeps(meals_store, monkeypatch):
+    store, ledger = meals_store, meals_store.ledger
+    plans, before = _plans(ledger), _days(ledger)
+    state, (offer,) = _chat(store, monkeypatch, ASK)
+    assert offer == new_meals_chat.offer_text("en")
+    assert "replace your current meals and food swaps" in offer
+    assert [action["label_en"] for action in state["reply_actions"]] == ["Yes, new meals", "No"]
+    assert _plans(ledger) == plans
+
+    state, replies = _chat(store, monkeypatch, ASK, "no")
+    assert "Nothing changed" in replies[-1] and _plans(ledger) == plans
+    assert ledger.get_pending_nutrition_rebuild() is None
+
+    state, replies = _chat(store, monkeypatch, ASK, "yes")
+    assert replies[-1] == new_meals_chat.built_text("en") and state["nutrition_updated"] is True
+    _assert_all_new_and_valid(ledger, before, _days(ledger))
+
+
+def test_the_button_works_and_a_newer_plan_is_stale(meals_store, monkeypatch):
+    store, ledger = meals_store, meals_store.ledger
+    state, (offer,) = _chat(store, monkeypatch, ASK, language="ar")
+    assert offer == new_meals_chat.offer_text("en")  # an English message gets an English reply
+    yes = state["reply_actions"][0]["answer"]
+    meals._save_player_meals(ledger, ledger.get_active_nutrition_plan(), _payload(ledger))
+    plans = _plans(ledger)
+    _state, reply = _run_turn(
+        store, monkeypatch, yes, history=[HumanMessage(content=ASK), AIMessage(content=offer)], display_language="en",
+    )
+    assert "changed after I showed that rebuild" in reply and _plans(ledger) == plans
+
+
+def test_no_other_meals_says_so_and_keeps_the_plan(program_store, tmp_path, monkeypatch):  # noqa: F811
+    store = program_store
+    players.move_in(players.NOTHING_CHEAPER, store, tmp_path)  # one protein food in the whole catalog
+    plans = _plans(store.ledger)
+    _state, replies = _chat(store, monkeypatch, ASK, "yes")
+    assert replies[-1] == new_meals_chat.NOTHING_DIFFERENT[0]
+    assert _plans(store.ledger) == plans
+
+
+def test_a_kept_main_protein_is_named_in_the_reply():
+    english = new_meals_chat.built_text("en", [("rest_day", "lunch"), ("rest_day", "dinner")])
+    assert "for lunch on rest days, dinner on rest days, so it stays the same there" in english
+    arabic = new_meals_chat.built_text("ar", [("training_day", "breakfast")])
+    assert "فطار أيام التمرين" in arabic and "{" not in arabic
+
+
+@pytest.mark.parametrize("message", [
+    "no I want one", "yes give me new meals", "i wnt new mels", "just give me a diffrent plan", "another one please",
+    "la ana 3ayez nezam gdeed", "3awza wagbat tanya", "لا عايزة واحدة جديدة", "بس أنا محتاج وجبات مختلفه",
+])
+@pytest.mark.parametrize("previous", [UNCHANGED, "offer"])
+def test_insisting_reaches_the_offer(meals_store, monkeypatch, message, previous):
+    store, ledger = meals_store, meals_store.ledger
+    if previous == "offer":
+        _state, (previous,) = _chat(store, monkeypatch, ASK)
+    plans = _plans(ledger)
+    state, reply = _run_turn(
+        store, monkeypatch, message, display_language="en",
+        history=[HumanMessage(content=ASK), AIMessage(content=previous)],
+    )
+    assert state["intent"] == "nutrition_rebuild"
+    if previous != UNCHANGED and message.startswith("yes"):
+        assert reply == new_meals_chat.built_text("en")  # a yes to the offer it follows
+        return
+    language = "ar" if any("\u0600" <= char <= "\u06ff" for char in message) else "en"
+    assert reply == new_meals_chat.offer_text(language, again=previous != UNCHANGED)
+    assert reply != previous and _plans(ledger) == plans
+    assert ledger.get_pending_nutrition_rebuild()["different_meals"] is True
+
+
+@pytest.mark.parametrize("message", [
+    "how much protein is in eggs", "thanks", "no thanks", "no need", "I don't want new meals", "no new meals",
+    "give me a new program", "i want chicken", "i want one more set", "why?", "i want meat", "log a new meal",
+    "مش عايز وجبات جديدة", "عايز تمرين جديد", "عايز اكل ارخص", "شكرا", "msh 3ayez wagbat gdeda", "3ayez tamreen gdeed",
+])
+def test_other_messages_are_not_taken_for_insisting(message):
+    assert new_meals_chat.insists(_normalize_nutrition_query(message)) is False
+
+
+def test_insisting_words_mean_nothing_after_another_reply(meals_store):
+    from agent.assistant_graph import _is_new_meals_followup
+
+    history = [HumanMessage(content="hi"), AIMessage(content="Which exercise?"), HumanMessage(content="i want another one")]
+    assert _is_new_meals_followup("i want another one", history) is False
+    history[1] = AIMessage(content=UNCHANGED)
+    assert _is_new_meals_followup("i want another one", history) is True
+
+
+@pytest.mark.parametrize(("message", "expected"), [
+    ("give me new meals", True), ("can you change my meals?", True), ("عايز وجبات جديدة", True),
+    ("غيرلي الوجبات", True), ("3ayez wagbat gdeda", True), ("change my meals to 4", False),
+    ("log new meals", False), ("do i need new meals?", False), ("متغيرش الوجبات", False),
+    ("عايز اكل تاني", False), ("don't change my meals", False),
+])
+def test_new_meals_without_the_word_plan(message, expected):
+    assert _is_nutrition_rebuild_request(message) is expected
+
+
+def test_meals_off_points_to_the_switch(meals_store, monkeypatch):
+    store, ledger = meals_store, meals_store.ledger
+    ledger.set_nutrition_meal_preference(False)
+    _state, replies = _chat(store, monkeypatch, ASK, "no i want one")
+    assert replies == [UNCHANGED, new_meals_chat.MEALS_OFF[0]]
+    assert ledger.get_pending_nutrition_rebuild() is None
+
+
+def test_a_coach_plan_is_never_changed(meals_store, monkeypatch):
+    store, ledger = meals_store, meals_store.ledger
+    _state, (offer,) = _chat(store, monkeypatch, ASK)
+    targets = json.loads(ledger.get_active_nutrition_plan()["targets_json"])
+    _seed_coach_plan(ledger, targets=targets)
+    monkeypatch.setattr(
+        store, "get_active_assignment_for_player", lambda _player: {"assignment_id": "assign-1"}, raising=False,
+    )
+    plans = _plans(ledger)
+    history = [HumanMessage(content=ASK), AIMessage(content=offer)]
+    for message in ("yes", ASK):
+        _state, reply = _run_turn(
+            store, monkeypatch, message, history=history, display_language="en", player_account_id="player-1",
+        )
+        assert "Your Coach controls your Nutrition plan" in reply
+    assert _plans(ledger) == plans
+    assert nutrition.planned_meals(ledger, ledger.get_active_nutrition_plan()) == {}

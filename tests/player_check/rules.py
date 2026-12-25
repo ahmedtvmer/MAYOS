@@ -87,6 +87,11 @@ _UNPRICED = (
     re.compile(r"مش محسوب فيها (.+?): لسه من غير سعر"),
 )
 _OFFER = re.compile(r"Reply yes to |رد بـ «أيوه»")
+#: The offer to replace every meal for the same targets (#1241): it names no single food.
+_ALL_MEALS_OFFER = re.compile(r"replace your current meals and food swaps|مكان وجباتك الحالية والتبديلات")
+_KEPT_A_PROTEIN = re.compile(r"couldn't find another main protein|ملقتش بروتين أساسي تاني")
+#: Two days that both fit the same targets are never further apart than this.
+_SAME_TARGETS_KCAL = 0.05
 _SAVED = re.compile(r"Applied the cheaper plan|I saved the food swap|الأرخص اتطبقت|التبديل اتحفظ")
 
 
@@ -285,7 +290,29 @@ def check_did_it(
         return [*problems, "the Player said yes, but the reply before it offered nothing to save"]
     if not plan_changed:
         return [*problems, "the Player said yes, but nothing was saved"]
+    if _ALL_MEALS_OFFER.search(offer):
+        return [*problems, *_different_meals_problems(reply, before, after)]
     return [*problems, *_saved_is_the_preview(offer, before, after, foods)]
+
+
+def _different_meals_problems(reply: str, before: Snapshot, after: Snapshot) -> list[str]:
+    """Different meals for the same targets: other main proteins, the same calories (#1241)."""
+    problems = []
+    mains = {(food.day_type, food.slot): food.food_id for food in before.plan if food.role == "protein"}
+    saved = {(food.day_type, food.slot): food.food_id for food in after.plan if food.role == "protein"}
+    same = sorted(
+        key for key, food_id in mains.items() if key[1] in ("lunch", "dinner") and saved.get(key) == food_id
+    )
+    if same and not _KEPT_A_PROTEIN.search(reply):
+        meals = ", ".join(f"{slot} on {day_type.replace('_', ' ')}s" for day_type, slot in same)
+        problems.append(f"promised different meals, but {meals} kept the same main protein")
+    if mains == saved:
+        problems.append("promised different meals, but every main protein stayed the same")
+    for day_type, (kcal, _protein) in before.day_totals.items():
+        now = after.day_totals.get(day_type)
+        if now is None or abs(now[0] - kcal) > _SAME_TARGETS_KCAL * kcal:
+            problems.append(f"promised the same targets, but {day_type.replace('_', ' ')}s changed their calories")
+    return problems
 
 
 def _saved_is_the_preview(
