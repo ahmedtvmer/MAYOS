@@ -17,7 +17,8 @@ from agent import new_meals_chat
 from agent.assistant_graph import _is_nutrition_rebuild_request, _normalize_nutrition_query
 from core.different_meals import avoid_choices, changed_meals, main_proteins
 from core.meal_combinations import load_meal_combinations
-from core.meal_generator import MealGenerationInput, generate_meals
+from core.meal_generator import BEFORE_TRAINING_SNACK_MIN_CARBS_G, MealGenerationInput, generate_meals
+from core.meal_limits import FRIED_IDS
 from database.ledger import nutrition_meals
 from database.ledger.nutrition_meals import _variant_fingerprint, _variant_requests, resolve_variant
 from service import low_budget, meals, nutrition
@@ -54,6 +55,7 @@ def _rebuild(ledger):
 
 def _assert_all_new_and_valid(ledger, before, after):
     for day_type in DAY_TYPES:
+        assert not FRIED_IDS & {str(food["id"]) for meal in after[day_type]["meals"] for food in meal["foods"]}
         changed = changed_meals(main_proteins(before[day_type]), main_proteins(after[day_type]))
         assert {"breakfast", "lunch", "dinner"} <= changed, (day_type, changed)
         assert not after[day_type].get("animal_protein_relaxed")
@@ -136,6 +138,19 @@ def test_new_meals_differ_follow_the_rules_and_stay_the_same_later(meals_store):
     for day_type in DAY_TYPES:
         assert resolve_variant(ledger, active, unsolved, day_type)["meals"] == after[day_type]["meals"]
     assert nutrition.rebuild_preview(ledger)["state"] == "unchanged"
+
+
+def test_the_snack_before_evening_training_keeps_enough_carbs(meals_store):
+    ledger = meals_store.ledger
+    with ledger.ledger_transaction():
+        ledger.save_meal_setup({**ledger.get_meal_setup(), "meal_count": 3, "training_time": "evening"})
+    assert nutrition.save_refreshed_meals(ledger, ledger.get_active_nutrition_plan())
+    before = _days(ledger)
+    assert _rebuild(ledger)["state"] == "different_meals"
+    after = _days(ledger)
+    _assert_all_new_and_valid(ledger, before, after)
+    snack = next(meal for meal in after["training_day"]["meals"] if meal["slot"] == "afternoon_snack")
+    assert snack["totals"]["carbs_g"] >= BEFORE_TRAINING_SNACK_MIN_CARBS_G - 1e-6
 
 
 def test_asking_again_and_again_always_moves_on(meals_store):
