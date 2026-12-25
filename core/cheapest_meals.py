@@ -398,7 +398,7 @@ def _priced_meal(pool, row, keeps_animal):
 
 
 def limit_caps(limits):
-    """The day's highest ``_limit_columns`` sums."""
+    """The day's highest ``limit_columns`` sums."""
     return np.array([
         limits["organ_meat_meals_per_day"],
         limits["red_meat_max_grams_per_day"],
@@ -407,7 +407,7 @@ def limit_caps(limits):
     ], dtype=float) + 1e-6
 
 
-def _limit_columns(meal):
+def limit_columns(meal):
     """Organ-meat meal, red meat, oily fish and whole egg amounts of one meal."""
     organ, red, oily, egg = 0.0, 0.0, 0.0, 0.0
     for food, grams in meal.choices:
@@ -520,7 +520,7 @@ def choose_cheapest_day(
     for step, (meals, share) in enumerate(zip(slot_meals, shares)):
         consumed = consumed + np.asarray(share, dtype=float)
         meal_totals = np.asarray([item.meal.totals for item in meals])
-        meal_used = np.asarray([_limit_columns(item.meal) for item in meals])
+        meal_used = np.asarray([limit_columns(item.meal) for item in meals])
         meal_costs = np.asarray([item.cost for item in meals])
         meal_animal = np.asarray([item.keeps_animal for item in meals], dtype=bool)
         slots.append((meal_totals, meal_used, meal_costs, meal_animal))

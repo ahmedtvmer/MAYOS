@@ -17,6 +17,7 @@ from core.cheapest_meals import (
     cheap_slot_meals,
     choose_cheapest_day,
     food_cost_key,
+    limit_columns,
     meal_cost,
 )
 from core.meal_combinations import (
@@ -53,7 +54,7 @@ from core.meal_portions import (
     portion_limits,
     portion_step as portion_step,
 )
-from core.meal_search import TOLERANCES, _shortlist, choose_day, fit_error, meal_candidates
+from core.meal_search import TOLERANCES, _shortlist, choose_day, fit_error, meal_candidates, wide_fit_error
 from core.meal_setup import (
     ADDED_SNACK_SLOT,
     SLOT_MINUTES,
@@ -1203,7 +1204,7 @@ def _generate_meals_with_rules(request, targets, shares, *, _allow_animal_relax=
             ))
         return _BUDGET_DAYS[key]
 
-    def _run_pass(search_shares):
+    def _run_pass(search_shares, *, limited_food=None):
         slot_candidates = []
         for slot in slots:
             cands, fail_reason = _build_slot(slot, search_shares[slot])
@@ -1218,6 +1219,7 @@ def _generate_meals_with_rules(request, targets, shares, *, _allow_animal_relax=
             protein_ceiling=request.protein_ceiling_g,
             tie_penalty=_tie_penalty,
             is_everyday=_state_is_everyday if occasional_ids else None,
+            limited_food=limited_food,
         )
 
     selected, fail_reason = _cheapest_day() if request.food_prices is not None else _run_pass(shares)
@@ -1254,19 +1256,29 @@ def _generate_meals_with_rules(request, targets, shares, *, _allow_animal_relax=
             if window is not None and window.before_kind == "light" and window.before_slot
             else ()
         )
+
+        def _cmp_key(cand):
+            gap, rel_sq = fit_error(cand.totals, day_targets_tuple)
+            pen = _tie_penalty(cand) if gap == 0.0 else ()
+            return (gap, pen, rel_sq, cand.normality, cand.order)
+
         adjusted_shares = _second_pass_shares(
             shares, targets, selected, request.protein_ceiling_g, fixed_slots=fixed_slots,
         )
         if adjusted_shares is not None:
             second, _ = _run_pass(adjusted_shares)
-            if second is not None:
-                def _cmp_key(cand):
-                    gap, rel_sq = fit_error(cand.totals, day_targets_tuple)
-                    pen = _tie_penalty(cand) if gap == 0.0 else ()
-                    return (gap, pen, rel_sq, cand.normality, cand.order)
-
-                if _cmp_key(second) < _cmp_key(selected):
-                    selected = second
+            if second is not None and _cmp_key(second) < _cmp_key(selected):
+                selected = second
+        if fit_error(selected.totals, day_targets_tuple)[0] > 0.0:
+            # Still off target: search the same meals wider before accepting the day (#1225).
+            wider = [
+                _run_pass(sizes, limited_food=limit_columns)[0]
+                for sizes in (shares, adjusted_shares) if sizes is not None
+            ]
+            selected = min(
+                [selected, *(day for day in wider if day is not None)],
+                key=lambda day: (wide_fit_error(day.totals, day_targets_tuple), _cmp_key(day)),
+            )
 
     meals = [_portioned_meal(slot, share, [food for food, _grams in candidate.choices],
                             [grams for _food, grams in candidate.choices])
