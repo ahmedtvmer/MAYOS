@@ -264,19 +264,23 @@ def food_log_totals(app: App) -> None:
         )
 
 
-def _seed_everyday_program(app: App) -> None:
-    """Seed the made-up EVERYDAY Player's program onto this journey's account."""
+def _seed_everyday_program(app: App) -> dict[str, str]:
+    """Seed the made-up EVERYDAY Player's program onto this journey's account.
+
+    Returns ``{seed_name: stored_exercise_name}`` from the seeded program.
+    """
     from agent.ProgramState import GeneratedProgramSchema, ProgramDaySchema
     from tests.test_808_routing_swaps import _exercise_slot
 
-    days = [
-        ProgramDaySchema(
-            day_name=day_name,
-            day_order=day_order,
-            exercises=[_exercise_slot(app.store, name) for name in names],
-        )
-        for day_order, (day_name, names) in enumerate(players.PROGRAM.items(), start=1)
-    ]
+    stored_names: dict[str, str] = {}
+    days = []
+    for day_order, (day_name, names) in enumerate(players.PROGRAM.items(), start=1):
+        slots = []
+        for name in names:
+            slot = _exercise_slot(app.store, name)
+            stored_names[name] = slot.exercise_name
+            slots.append(slot)
+        days.append(ProgramDaySchema(day_name=day_name, day_order=day_order, exercises=slots))
     program = GeneratedProgramSchema(
         program_name="Check everyday program",
         split_type="Upper / Lower",
@@ -286,6 +290,7 @@ def _seed_everyday_program(app: App) -> None:
     with app.ledger() as ledger:
         ledger.upsert_player_profile({**players.PROFILE, "equipment_access": "Commercial gym"})
         ledger.save_training_program(program.model_dump())
+    return stored_names
 
 
 def _day_sets(program: dict, day_name: str) -> list[tuple[str, int]]:
@@ -293,6 +298,18 @@ def _day_sets(program: dict, day_name: str) -> list[tuple[str, int]]:
 
     day = next(item for item in program["days"] if item["day_name"] == day_name)
     return [(item["exercise_name"], program_exercise_working_sets(item)) for item in day["exercises"]]
+
+
+def _exercise_sets(program: dict, day_name: str, exercise_name: str) -> int:
+    day = _day_sets(program, day_name)
+    match = next(
+        (sets for name, sets in day if name.casefold() == exercise_name.casefold()),
+        None,
+    )
+    assert match is not None, (
+        f"{exercise_name!r} not found on {day_name!r} day (exercises: {[name for name, _ in day]})"
+    )
+    return match
 
 
 def _preview_day_sets(preview: dict, day_name: str) -> list[tuple[str, int]]:
@@ -320,10 +337,16 @@ def program_edit_card_outcome(app: App) -> None:
     """#1107: Program edit card confirm/cancel writes one outcome line; open ack keeps edit open."""
     app.outcome.lines.append("  [issue: #1107]")
     app.sign_up()
-    _seed_everyday_program(app)
+    stored_names = _seed_everyday_program(app)
+    leg_press_name = stored_names["leg press"]
+    chest_fly_name = stored_names["Chest Fly"]
 
     # 1. Confirm with the card, then send a short English acknowledgement.
     before_confirm = app.call("opens the program before confirm", "GET", "/programs/active")
+    current_leg_press = _exercise_sets(before_confirm, "Lower", leg_press_name)
+    assert current_leg_press != 4, (
+        f"case 1 must change {leg_press_name!r} sets, but it is already {current_leg_press}"
+    )
     confirm_preview = app.chat("put 4 sets on leg press")
     preview_payload = confirm_preview.get("program_edit_preview")
     assert preview_payload, "expected a program_edit_preview on confirm case"
@@ -356,6 +379,10 @@ def program_edit_card_outcome(app: App) -> None:
 
     # 2. Cancel with the card in Egyptian Arabic, then send a short Arabic acknowledgement.
     before_cancel = app.call("opens the program before cancel", "GET", "/programs/active")
+    current_chest_fly_cancel = _exercise_sets(before_cancel, "Upper", chest_fly_name)
+    assert current_chest_fly_cancel != 4, (
+        f"case 2 must change {chest_fly_name!r} sets, but it is already {current_chest_fly_cancel}"
+    )
     cancel_preview = app.chat("خلي Chest Fly ٤ سيتات")
     cancel_payload = cancel_preview.get("program_edit_preview")
     assert cancel_payload, "expected a program_edit_preview on Arabic cancel case"
@@ -388,7 +415,11 @@ def program_edit_card_outcome(app: App) -> None:
 
     # 3. Acknowledge with a short misspelling while the edit is still open, then type yes.
     before_open_ack = app.call("opens the program before open ack", "GET", "/programs/active")
-    open_preview = app.chat("make Chest Fly 2 sets")
+    current_chest_fly_open = _exercise_sets(before_open_ack, "Upper", chest_fly_name)
+    assert current_chest_fly_open != 3, (
+        f"case 3 must change {chest_fly_name!r} sets, but it is already {current_chest_fly_open}"
+    )
+    open_preview = app.chat("make Chest Fly 3 sets")
     open_payload = open_preview.get("program_edit_preview")
     assert open_payload, "expected a program_edit_preview on open-ack case"
     reprompt = app.chat("ncie")
