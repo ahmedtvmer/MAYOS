@@ -325,6 +325,11 @@ Future<CloseWhileLoadingResult> pumpAndCloseWhileLoading<T extends Widget>(
       () => Future<void>.delayed(const Duration(milliseconds: 10)),
     );
   }
+  // Draft sync runs for as long as the app does, not the screen: it checks again
+  // every minute. Pause it the way the app does in the background.
+  if (container.exists(draftSyncServiceProvider)) {
+    container.read(draftSyncServiceProvider).pauseForeground();
+  }
   // Loads the screen left behind may still hold a time limit (`.timeout`) of a
   // few seconds. Let those run out; a timer that never stops still fails the
   // test, because the test framework allows no pending timers.
