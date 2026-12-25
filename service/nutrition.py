@@ -16,6 +16,7 @@ from core.cardio_prescriptions import parse_legacy_cardio_prescription
 from core.meal_generator import meals_with_food_macros
 from database.ledger.nutrition import NutritionPlanVersion, NutritionSetup
 from database.ledger.nutrition_meals import (
+    generate_different_meals_payload,
     generate_fresh_meals_payload,
     generate_variants,
     lacks_training_snack,
@@ -1544,6 +1545,74 @@ def rebuild_preview(ledger: Any) -> dict[str, Any]:
             "after": {field: after.get(field) for field in REBUILD_TARGET_FIELDS}}
 
 
+def planned_meals(ledger: Any, active_plan: Any) -> dict[str, dict[str, Any]]:
+    """The ready meals of both day types of a Player's plan; empty when any is missing (#1241)."""
+    if active_plan is None or active_plan["author"] == "Coach":
+        return {}
+    payload = json.loads(active_plan["meals_json"]) if active_plan["meals_json"] else None
+    if not meal_switch_enabled(ledger, active_plan, payload):
+        return {}
+    if not payload or not payload.get("enabled"):
+        payload = generate_variants(ledger, json.loads(active_plan["targets_json"]), payload or {})
+    variants = {
+        day_type: resolve_variant(ledger, active_plan, payload, day_type, write_cache=False)
+        for day_type in ("training_day", "rest_day")
+    }
+    ready = all(variant.get("status") == "ready" and variant.get("meals") for variant in variants.values())
+    return variants if ready else {}
+
+
+def new_meals_offer(ledger: Any) -> dict[str, Any]:
+    """Whether different meals can be offered for the active plan's own targets (#1241).
+
+    ``state`` is ``ready`` (with ``may_cost_more``), ``meals_off`` or ``meals_unavailable``.
+    """
+    active_plan = ledger.get_active_nutrition_plan()
+    payload = json.loads(active_plan["meals_json"]) if active_plan["meals_json"] else None
+    if not meal_switch_enabled(ledger, active_plan, payload):
+        return {"state": "meals_off"}
+    if not planned_meals(ledger, active_plan):
+        return {"state": "meals_unavailable"}
+    from service import low_budget
+
+    return {
+        "state": "ready",
+        "may_cost_more": bool(ledger.get_nutrition_budget()["low_budget"] and low_budget.available(ledger)),
+    }
+
+
+def _save_meals_for_same_targets(ledger: Any, active_plan: Any, targets: dict[str, Any], meals: dict[str, Any]) -> bool:
+    """Save ``meals`` as the plan's next version; False when the plan changed meanwhile."""
+    source_snapshot = ledger.get_nutrition_goal_offer_snapshot(active_plan["id"])
+    with ledger.ledger_transaction(immediate=True):
+        current = ledger.get_active_nutrition_plan()
+        if current is None or current["id"] != active_plan["id"]:
+            return False
+        ledger.save_nutrition_plan(NutritionPlanVersion(
+            active_plan["goal"], json.loads(active_plan["goal_reason_data_json"]),
+            active_plan["intensity"], active_plan["daily_activity"], targets,
+            meals=meals,
+            goal_source_snapshot=json.loads(source_snapshot[0]) if source_snapshot else None,
+        ))
+    return True
+
+
+def _rebuild_with_different_meals(ledger: Any, active_plan: Any) -> dict[str, Any]:
+    """Save other meals for the plan's own targets, or say why it stays (#1241)."""
+    current = planned_meals(ledger, active_plan)
+    if not current:
+        return {"state": "meals_unavailable"}
+    targets = json.loads(active_plan["targets_json"])
+    previous = json.loads(active_plan["meals_json"]) if active_plan["meals_json"] else None
+    found = generate_different_meals_payload(ledger, targets, current, previous)
+    if found is None:
+        return {"state": "no_different_meals"}
+    meals, kept = found
+    if not _save_meals_for_same_targets(ledger, active_plan, targets, meals):
+        return {"state": "stale"}
+    return {"state": "different_meals", "kept": kept}
+
+
 def save_refreshed_meals(ledger: Any, active_plan: Any) -> bool:
     """Build new meals for the plan's own targets and save them as its next version (#1180).
 
@@ -1553,29 +1622,25 @@ def save_refreshed_meals(ledger: Any, active_plan: Any) -> bool:
     fresh_meals = generate_fresh_meals_payload(ledger, targets)
     if fresh_meals is None or variants_break_meal_rules(ledger, fresh_meals.get("variants") or {}):
         return False
-    source_snapshot = ledger.get_nutrition_goal_offer_snapshot(active_plan["id"])
-    with ledger.ledger_transaction(immediate=True):
-        current = ledger.get_active_nutrition_plan()
-        if current is None or current["id"] != active_plan["id"]:
-            return False
-        ledger.save_nutrition_plan(NutritionPlanVersion(
-            active_plan["goal"], json.loads(active_plan["goal_reason_data_json"]),
-            active_plan["intensity"], active_plan["daily_activity"], targets,
-            meals=fresh_meals,
-            goal_source_snapshot=json.loads(source_snapshot[0]) if source_snapshot else None,
-        ))
-    return True
+    return _save_meals_for_same_targets(ledger, active_plan, targets, fresh_meals)
 
 
-def rebuild(ledger: Any, plan_id: Any, *, refresh_meals: bool = False) -> dict[str, Any]:
+def rebuild(
+    ledger: Any, plan_id: Any, *, refresh_meals: bool = False, different_meals: bool = False,
+) -> dict[str, Any]:
     """Saves the rebuilt targets (or fresh meals when ``refresh_meals=True``) when the plan is still the one previewed.
 
     ``state`` is ``rebuilt`` (with ``before``, ``after`` and ``meals``), ``meals_rebuilt``,
     ``meals_unavailable``, ``stale`` when the plan changed since the preview, or a ``rebuild_preview`` state.
+    With ``different_meals`` it is ``different_meals`` (with ``kept``) or ``no_different_meals`` instead (#1241).
     """
     current = rebuild_preview(ledger)
     if current.get("plan_id") != plan_id:
         return {"state": "stale"} if current["state"] in {"ready", "unchanged", "meals_refresh"} else current
+    if different_meals:
+        if current["state"] != "unchanged":
+            return {"state": "stale"}
+        return _rebuild_with_different_meals(ledger, ledger.get_active_nutrition_plan())
     if refresh_meals:
         if current["state"] != "meals_refresh":
             return current

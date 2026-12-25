@@ -90,6 +90,19 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     audience: 'lifter',
   ),
   FeatureEntry(
+    id: 'assistant_new_meals',
+    titleEn: 'Ask for different meals',
+    sentenceEn:
+        'Bored of your meals? Ask the assistant for a new eating plan and get different meals for the same calories and protein target. Nothing changes until you say yes.',
+    titleAr: 'اطلب وجبات مختلفة',
+    sentenceAr:
+        'زهقت من وجباتك؟ اطلب من المساعد خطة أكل جديدة وهتاخد وجبات مختلفة بنفس السعرات وهدف البروتين. ومفيش حاجة بتتغير غير لما توافق.',
+    target: 'assistant',
+    location: TourShellTabLocation(tabIndex: 0),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'nutrition_training_snack',
     titleEn: 'A snack before evening training',
     sentenceEn:

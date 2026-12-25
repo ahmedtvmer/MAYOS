@@ -344,3 +344,40 @@ def test_goal_change_rule_checks_saved_goal():
     assert silent == ["Did what it said: rebuilt the Training program for the new goal without saying so"]
     told = "خليت هدفك خسارة دهون. وكمان عملت برنامج التمرين من جديد عشان يناسب هدفك."
     assert _problems(turn, told, before=NOW, after=rebuilt, intent="telemetry_intercept") == []
+
+
+# --- Different meals for the same targets (#1241) -----------------------------
+
+
+ALL_MEALS_OFFER = "They replace your current meals and food swaps.\n\nReply yes to build them, or no to keep your meals."
+CHICKEN_LUNCH = MealFood("training_day", "lunch", "protein", "chicken_breast", 200)
+TUNA_LUNCH = replace(CHICKEN_LUNCH, food_id="tuna")
+
+
+def _after_yes(after, reply="Done. You have different meals now."):
+    return _problems(
+        Turn("yes", answer="yes"), reply, previous=(ALL_MEALS_OFFER,), before=_saved(CHICKEN_LUNCH, RICE),
+        after=after, intent="nutrition_rebuild",
+    )
+
+
+def test_different_meals_have_other_main_proteins_and_the_same_calories():
+    assert _after_yes(_saved(TUNA_LUNCH, RICE, version=2)) == []
+    same = _after_yes(_saved(CHICKEN_LUNCH, RICE, version=2))
+    assert any("lunch on training days kept the same main protein" in problem for problem in same)
+    assert any("every main protein stayed the same" in problem for problem in same)
+    smaller = _after_yes(_saved(TUNA_LUNCH, replace(RICE, grams=100), version=2))
+    assert any("changed their calories" in problem for problem in smaller)
+
+
+def test_a_kept_main_protein_is_fine_only_when_the_reply_says_so():
+    dinner = replace(CHICKEN_LUNCH, slot="dinner")
+    before, after = _saved(CHICKEN_LUNCH, dinner), _saved(CHICKEN_LUNCH, replace(dinner, food_id="tuna"), version=2)
+    turn = Turn("yes", answer="yes")
+    silent = _problems(turn, "Your meals are new.", previous=(ALL_MEALS_OFFER,), before=before, after=after)
+    said = _problems(
+        turn, "I couldn't find another main protein that fits for lunch on training days.",
+        previous=(ALL_MEALS_OFFER,), before=before, after=after,
+    )
+    assert len(silent) == 1 and "lunch on training days" in silent[0]
+    assert said == []

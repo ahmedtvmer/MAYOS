@@ -684,11 +684,13 @@ def test_unchanged_targets_with_rule_breaking_meals_offers_fresh_meals_and_rebui
     excess = meal_rules.limit_excess(variants, day_weights, sex, conditions)
     assert all(val == 0 for val in excess.values())
 
-    # Asking again on the compliant plan says nothing changed.
+    # Asking again on the compliant plan keeps the targets and offers different meals (#1241).
     state3, reply3 = _run_turn(store, monkeypatch, "rebuild my food plan", display_language="en")
     assert state3["intent"] == "nutrition_rebuild"
     assert "already match your current profile" in reply3
-    assert not state3.get("reply_actions")
+    assert "different meals for those targets" in reply3
+    assert [action["label_en"] for action in state3["reply_actions"]] == ["Yes, new meals", "No"]
+    assert _plans(ledger) == plans_after
 
 
 def test_meals_refresh_unavailable_keeps_old_plan_unchanged(program_store, tmp_path, monkeypatch):
