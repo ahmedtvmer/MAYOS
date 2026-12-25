@@ -17,6 +17,7 @@ pyproject.toml
 !/data/food_curation.csv
 !/data/meal_combinations.json
 !/data/food_allergens.csv
+!/data/food_vegan.csv
 !/data/food_prices.csv
 !/data/food_buying.csv
 !/data/food_recipes.csv

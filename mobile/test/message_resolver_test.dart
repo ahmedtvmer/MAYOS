@@ -551,6 +551,11 @@ void main() {
         'لازم وجبة واحدة على الأقل في اليوم يكون فيها بروتين حيواني، ودي الوجبة الوحيدة. اختار بروتين حيواني تاني يناسبها.',
       ),
       (
+        'food_swap.not_for_breakfast.v1',
+        'This food is not for breakfast. Choose another food.',
+        'الأكلة دي مش للفطار. اختار أكلة تانية.',
+      ),
+      (
         'food_swap.breakfast_no_meat.v1',
         'Breakfast cannot include meat, chicken, or fish. Choose another food.',
         'الفطار مينفعش يكون فيه لحمة أو فراخ أو سمك. اختار أكلة تانية.',
@@ -594,6 +599,16 @@ void main() {
         'nutrition_budget.not_available.v1',
         "The food budget isn't available right now.",
         'ميزانية الأكل مش متاحة دلوقتي.',
+      ),
+      (
+        'meal_offer.changed.v1',
+        'Your Nutrition plan changed. Refresh and try again.',
+        'خطة التغذية بتاعتك اتغيرت. حدّث الصفحة وجرّب تاني.',
+      ),
+      (
+        'meal_offer.unavailable.v1',
+        "New meals don't fit your targets and Food restrictions yet, so your meals stay as they are.",
+        'مفيش وجبات جديدة مناسبة لأهدافك وقيودك الغذائية دلوقتي، فوجباتك هتفضل زي ما هي.',
       ),
     ];
 

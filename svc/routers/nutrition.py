@@ -22,6 +22,7 @@ from svc.schemas import (
     NutritionSetupIn,
     LogPlannedMealIn,
     LowBudgetIn,
+    MealOfferAnswerIn,
     ShoppingListTickIn,
     WeeklyBudgetIn,
 )
@@ -292,6 +293,36 @@ async def set_low_budget(request: Request,
         request, player, ledger, db,
         lambda low_budget: low_budget.set_low_budget(ledger, db, body.enabled),
     )
+
+
+@router.get("/meals/offer")
+async def read_meal_offer(ledger: Annotated[Any, Depends(get_ledger)]):
+    """Whether the Player's saved meals can be rebuilt under newer meal rules (#1159)."""
+    from service import meal_offer
+
+    return await asyncio.to_thread(meal_offer.read, ledger)
+
+
+@router.post("/meals/offer")
+async def answer_meal_offer(request: Request,
+                            body: MealOfferAnswerIn,
+                            player: Annotated[Any, Depends(get_verified_player)],
+                            ledger: Annotated[Any, Depends(get_ledger)],
+                            db: Annotated[Any, Depends(get_db)]):
+    """Yes rebuilds the meals for the same targets; No keeps them until the rules change (#1159)."""
+    from service import meal_offer
+    from service.messages import MessageMetadata
+    from svc.errors import message_http_exception
+
+    _today, assignment, _language = _player_context(player, ledger, db, request)
+    _require_player_authority(ledger, assignment)
+    answer = meal_offer.accept if body.accept else meal_offer.decline
+    try:
+        return await asyncio.to_thread(answer, ledger, body.plan_version_id)
+    except meal_offer.MealOfferError as error:
+        raise message_http_exception(
+            409, str(error), MessageMetadata(error.message_code),
+        ) from None
 
 
 @router.post("/meals/enable")

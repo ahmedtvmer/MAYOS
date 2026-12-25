@@ -45,6 +45,8 @@ const Map<String, String> _specificEnglishErrors = <String, String>{
       'At least one meal a day needs animal protein, and this is the only one. Choose another animal protein that fits it.',
   'food_swap.breakfast_no_meat.v1':
       'Breakfast cannot include meat, chicken, or fish. Choose another food.',
+  'food_swap.not_for_breakfast.v1':
+      'This food is not for breakfast. Choose another food.',
   'nutrition_budget.pro_required.v1':
       'The food budget is part of Lifter Pro.',
   'nutrition_budget.coach_plan.v1':
@@ -61,6 +63,10 @@ const Map<String, String> _specificEnglishErrors = <String, String>{
       "MAYOS couldn't build these meals, so your plan stays as it was.",
   'nutrition_budget.not_available.v1':
       "The food budget isn't available right now.",
+  'meal_offer.changed.v1':
+      'Your Nutrition plan changed. Refresh and try again.',
+  'meal_offer.unavailable.v1':
+      "New meals don't fit your targets and Food restrictions yet, so your meals stay as they are.",
 };
 
 const Map<String, ({String english, String arabic})> _programImportMessages =
@@ -835,6 +841,8 @@ const Map<String, String> _specificArabicErrors = <String, String>{
       'لازم وجبة واحدة على الأقل في اليوم يكون فيها بروتين حيواني، ودي الوجبة الوحيدة. اختار بروتين حيواني تاني يناسبها.',
   'food_swap.breakfast_no_meat.v1':
       'الفطار مينفعش يكون فيه لحمة أو فراخ أو سمك. اختار أكلة تانية.',
+  'food_swap.not_for_breakfast.v1':
+      'الأكلة دي مش للفطار. اختار أكلة تانية.',
   'nutrition_budget.pro_required.v1':
       'ميزانية الأكل جزء من Lifter Pro.',
   'nutrition_budget.coach_plan.v1':
@@ -851,6 +859,10 @@ const Map<String, String> _specificArabicErrors = <String, String>{
       'مقدرناش نجهّز الوجبات دي، فخطتك زي ما هي.',
   'nutrition_budget.not_available.v1':
       'ميزانية الأكل مش متاحة دلوقتي.',
+  'meal_offer.changed.v1':
+      'خطة التغذية بتاعتك اتغيرت. حدّث الصفحة وجرّب تاني.',
+  'meal_offer.unavailable.v1':
+      'مفيش وجبات جديدة مناسبة لأهدافك وقيودك الغذائية دلوقتي، فوجباتك هتفضل زي ما هي.',
 };
 
 const String _limitPlaceholder = 'الحد المحدد';

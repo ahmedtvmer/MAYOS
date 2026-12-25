@@ -223,6 +223,7 @@ ERROR_MESSAGE_PARAM_ALLOWLISTS = {
     "food_swap.main_meal_needs_animal_protein.v1": frozenset(),
     "food_swap.last_animal_meal.v1": frozenset(),
     "food_swap.breakfast_no_meat.v1": frozenset(),
+    "food_swap.not_for_breakfast.v1": frozenset(),
     "food_swap.doctor_protein_limit.v1": frozenset(),
     "food_swap.plan_changed.v1": frozenset(),
     "food_swap.day_type_changed.v1": frozenset(),
@@ -241,6 +242,8 @@ ERROR_MESSAGE_PARAM_ALLOWLISTS = {
     "nutrition_budget.no_prices.v1": frozenset(),
     "nutrition_budget.meals_unavailable.v1": frozenset(),
     "nutrition_budget.not_available.v1": frozenset(),
+    "meal_offer.changed.v1": frozenset(),
+    "meal_offer.unavailable.v1": frozenset(),
 }
 INTAKE_COPY_MESSAGE_PARAM_ALLOWLISTS: dict[str, frozenset[str]] = {}
 MESSAGE_PARAM_ALLOWLISTS = {

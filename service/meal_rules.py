@@ -16,7 +16,7 @@ from core.meal_combinations import (
     suggestion_fits_meal,
     swap_breaks_animal_rule as _swap_breaks_animal_rule,
 )
-from core.meal_setup import training_meal_window
+from core.meal_setup import ADDED_SNACK_SLOT, training_meal_window
 from core.meal_limits import (
     MAX_CANNED_TUNA_DAYS_PER_WEEK,
     MAX_OILY_FISH_PORTIONS_FEMALE,
@@ -83,7 +83,9 @@ def before_training_kind_for(
         return None
     if enabled is None and not before_training_meals_enabled():
         return None
-    window = training_meal_window(setup, day_type)
+    # With 3 meals the afternoon snack exists only when it was added before
+    # evening training; the flag changes nothing for 4 or 5 meals.
+    window = training_meal_window(setup, day_type, training_snack=slot == ADDED_SNACK_SLOT)
     if window.before_slot != slot or window.before_kind is None:
         return None
     if staples is not None or ledger is not None:
@@ -295,7 +297,30 @@ def animal_rule_swap_message_code(slot: str, animal_mode: str) -> str:
     return "food_swap.main_meal_needs_animal_protein.v1"
 
 
-class AnimalRuleSwapError(ValueError):
+class MealRuleSwapError(ValueError):
+    """A swap refused by a meal rule, with its reason in both languages."""
+
+    message_code: str
+
+    def message(self, language: str = "en") -> str:
+        raise NotImplementedError
+
+
+class NotForBreakfastError(MealRuleSwapError):
+    """Refused swap that would put a lunch dish such as koshary at breakfast (#1177)."""
+
+    message_code = "food_swap.not_for_breakfast.v1"
+
+    def __init__(self) -> None:
+        super().__init__(self.message("en"))
+
+    def message(self, language: str = "en") -> str:
+        if str(language or "").strip().lower().startswith("ar"):
+            return "الأكلة دي مش للفطار. اختار أكلة تانية."
+        return "This food is not for breakfast. Choose another food."
+
+
+class AnimalRuleSwapError(MealRuleSwapError):
     """Refused swap that would remove required animal protein or breakfast eggs (#1191)."""
 
     def __init__(self, slot: str, animal_mode: str, *, one_meal: bool = False) -> None:

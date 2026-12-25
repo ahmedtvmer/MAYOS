@@ -1,0 +1,257 @@
+id,name,vegan
+2707152,"Egg, whole, raw",false
+2707154,"Egg, whole, boiled or poached",false
+173424,"Egg, whole, cooked, hard-boiled",false
+172183,"Egg, white, raw, fresh",false
+172186,"Egg, whole, cooked, poached",false
+172187,"Egg, whole, cooked, scrambled",false
+2707156,"Egg, whole, fried no added fat",false
+175205,"Broadbeans (fava beans), mature seeds, raw",true
+173798,"Broadbeans (fava beans), mature seeds, cooked, boiled, with salt",true
+173753,"Broadbeans (fava beans), mature seeds, cooked, boiled, without salt",true
+2707367,"Fava beans, cooked",true
+172420,"Lentils, raw",true
+2707425,"Lentils, from dried, no added fat",true
+2707426,"Lentils, from canned",true
+2644282,"Chickpeas, (garbanzo beans, bengal gram), dry",true
+173756,"Chickpeas (garbanzo beans, bengal gram), mature seeds, raw",true
+2707418,"Chickpeas, from canned, no added fat",true
+2707355,"White beans, from dried, no added fat",true
+173746,"Beans, navy, mature seeds, cooked, boiled, without salt",true
+2707361,"Black beans, from dried, no added fat",true
+175237,"Beans, black, mature seeds, cooked, boiled, with salt",true
+2707381,"Kidney beans, from dried, no added fat",true
+2707420,"Split peas, from dried, no added fat",true
+173784,"Vitasoy USA Nasoya, Lite Silken Tofu",true
+168877,"Rice, white, long-grain, regular, raw, enriched",true
+169753,"Rice, white, long-grain, regular, cooked, enriched, with salt",true
+169756,"Rice, white, long-grain, regular, raw, unenriched",true
+168935,"Rice, white, long-grain, regular, cooked, unenriched, with salt",true
+168879,"Rice, white, medium-grain, raw, enriched",true
+168930,"Rice, white, medium-grain, cooked, unenriched",true
+169704,"Rice, brown, long-grain, cooked (Includes foods for USDA's Food Distribution Program)",true
+169705,Oats (Includes foods for USDA's Food Distribution Program),true
+2708489,"Oats, raw",true
+2346396,"Oats, whole grain, rolled, old fashioned",true
+2346397,"Oats, whole grain, steel cut",true
+169736,"Pasta, dry, enriched",true
+2708357,"Pasta, cooked",true
+168927,"Pasta, dry, unenriched",true
+168910,"Pasta, whole-wheat, cooked (Includes foods for USDA's Food Distribution Program)",true
+168915,"Pasta, whole grain, 51% whole wheat, remaining unenriched semolina, dry",true
+2710820,"Bulgur, dry, raw",true
+170287,"Bulgur, cooked",true
+2708441,"Couscous, plain, cooked",true
+170284,"Barley, pearled, raw",true
+170285,"Barley, pearled, cooked",true
+169697,"Cornmeal, whole-grain, yellow",true
+2707730,"Bread, pita, whole wheat",true
+174915,"Bread, pita, white, enriched",true
+2707616,"Bread, pita",true
+172688,"Bread, whole-wheat, commercially prepared",true
+335240,"Bread, whole-wheat, commercially prepared",true
+2707598,"Bread, white",true
+2707709,"Bread, whole wheat",true
+168013,"Bread, multi-grain (includes whole-grain)",true
+172690,"Bread, whole-wheat, prepared from recipe",false
+170111,"Potatoes, baked, flesh and skin, with salt",true
+170093,"Potatoes, baked, flesh and skin, without salt",true
+170112,"Potatoes, baked, flesh, with salt",true
+170114,"Potatoes, boiled, cooked in skin, flesh, with salt",true
+170438,"Potatoes, boiled, cooked in skin, flesh, without salt",true
+170520,"Potatoes, boiled, cooked without skin, flesh, with salt",true
+170032,"Potatoes, raw, skin",true
+2646170,"Chicken, breast, boneless, skinless, raw",false
+2727569,"Chicken, breast, meat and skin, raw",false
+2646171,"Chicken, thigh, boneless, skinless, raw",false
+2727567,"Chicken, thigh, meat and skin, raw",false
+2727566,"Chicken, drumstick, meat and skin, raw",false
+2705956,"Chicken breast, baked, broiled, or roasted, skin not eaten, from raw",false
+2705955,"Chicken breast, baked, broiled, or roasted, skin eaten, from raw",false
+2706029,"Chicken thigh, baked, broiled, or roasted, skin eaten, from raw",false
+2706030,"Chicken thigh, baked, broiled, or roasted, skin not eaten, from raw",false
+2706003,"Chicken drumstick, baked, broiled, or roasted, skin not eaten, from raw",false
+2705853,"Beef, ground, raw",false
+2514744,"Beef, ground, 80% lean meat / 20% fat, raw",false
+2514743,"Beef, ground, 90% lean meat / 10% fat, raw",false
+2705833,"Beef, steak, sirloin, lean and fat eaten",false
+2705827,"Beef, steak, flank",false
+2705847,"Beef, roast",false
+2706153,"Liver, beef",false
+2706154,"Liver, chicken",false
+2706165,Gizzard,false
+174754,"Beef, ground, 93% lean meat / 7% fat, loaf, cooked, baked",false
+169500,"Beef, rib, whole (ribs 6-12), separable lean and fat, trimmed to 1/8"" fat, all grades, cooked, roasted",false
+168679,"Beef, rib, whole (ribs 6-12), separable lean and fat, trimmed to 1/8"" fat, prime, cooked, roasted",false
+2706311,"Fish, tuna, canned",false
+334194,"Fish, tuna, light, canned in water, drained solids",false
+2706310,"Fish, tuna, cooked",false
+2706293,"Fish, sardines, canned",false
+175139,"Fish, sardine, Atlantic, canned in oil, drained solids with bone",false
+175140,"Fish, sardine, Pacific, canned in tomato sauce, drained solids with bone",false
+2706286,"Fish, salmon, baked or broiled",false
+2706287,"Fish, salmon, grilled",false
+2706291,"Fish, salmon, canned",false
+2706319,"Fish, tilapia, baked or broiled",false
+2706320,"Fish, tilapia, grilled",false
+175123,"Fish, mullet, striped, raw",false
+175124,"Fish, mullet, striped, cooked, dry heat",false
+175142,"Fish, sea bass, mixed species, raw",false
+173694,"Fish, sea bass, mixed species, cooked, dry heat",false
+2706241,"Fish, cod, baked or broiled",false
+2706268,"Fish, mackerel, canned",false
+2706264,"Fish, mackerel, baked or broiled",false
+2706322,"Fish, tilapia, fried",false
+2705385,"Milk, whole",false
+2705387,"Milk, low fat (1%)",false
+171269,"Milk, nonfat, fluid, with added vitamin A and vitamin D (fat free or skim)",false
+170886,"Yogurt, plain, low fat",false
+2259793,"Yogurt, plain, whole milk",false
+170887,"Yogurt, plain, skim milk",false
+2705423,"Yogurt, Greek, low fat milk, plain",false
+330137,"Yogurt, Greek, plain, nonfat",false
+173417,"Cheese, cottage, lowfat, 1% milkfat",false
+328841,"Cheese, cottage, lowfat, 2% milkfat",false
+2705714,"Cheese, Feta",false
+2705709,"Cheese, Cheddar",false
+328637,"Cheese, cheddar",false
+2705723,"Cheese, Mozzarella, part skim",false
+2705728,"Cheese, Parmesan, dry grated",false
+173418,"Cheese, cream",false
+323444,"Cheese, ricotta, whole milk",false
+2709719,"Tomatoes, raw",true
+170000,"Onions, raw",true
+2709784,"Cucumber, raw",true
+169248,"Lettuce, iceberg (includes crisphead types), raw",true
+168462,"Spinach, raw",true
+169228,"Eggplant, raw",true
+2709785,"Eggplant, raw",true
+170393,"Carrots, raw",true
+170379,"Broccoli, raw",true
+169975,"Cabbage, raw",true
+2709769,"Green beans, raw",true
+170098,"Okra, cooked, boiled, drained, with salt",true
+2709944,"Okra, fresh, cooked, no added fat",true
+169354,"Jute, potherb, cooked, boiled, drained, with salt",true
+2685568,"Squash, summer, green, zucchini, includes skin, raw",true
+2258588,"Peppers, bell, green, raw",true
+2258590,"Peppers, bell, red, raw",true
+2709647,"Broccoli, NS as to form, cooked",true
+2709872,"Beets, fresh, cooked, no added fat",true
+2709834,"Asparagus, fresh, cooked, no added fat",true
+2709937,"Mushrooms, fresh, cooked, no added fat",true
+2709897,"Cauliflower, fresh, cooked, no added fat",true
+2709881,"Brussels sprouts, fresh, cooked, no added fat",true
+2710010,"Peppers and onions, cooked, no added fat",true
+171688,"Apples, raw, with skin (Includes foods for USDA's Food Distribution Program)",true
+2709196,"Apple, dried",true
+173944,"Bananas, raw",true
+2709171,"Orange, raw",true
+168191,"Dates, medjool",true
+171726,"Dates, deglet noor",true
+2709237,"Grapes, raw",true
+2709242,"Mango, raw",true
+2709270,"Watermelon, raw",true
+2709283,"Strawberries, raw",true
+746773,"Pears, raw, bartlett",true
+171697,"Apricots, raw",true
+2710815,"Apricot, with skin, raw",true
+2710824,"Avocado, Hass, peeled, raw",true
+173946,"Blackberries, raw",true
+2346393,"Nuts, almonds, whole, raw",true
+170158,"Nuts, almonds, dry roasted, without salt added",true
+2707518,"Peanuts, dry roasted, lightly salted",true
+2707519,"Peanuts, dry roasted, unsalted",true
+169421,"Nuts, cashew nuts, dry roasted, with salt added",true
+170571,"Nuts, cashew nuts, dry roasted, without salt added",true
+170188,"Seeds, pumpkin and squash seeds, whole, roasted, without salt",true
+168601,"Seeds, pumpkin and squash seeds, whole, roasted, with salt added",true
+170151,"Seeds, sesame seeds, whole, roasted and toasted",true
+2707582,"Sunflower seeds, plain, unsalted",true
+2707583,"Sunflower seeds, plain, salted",true
+2707587,Tahini,true
+169410,"Seeds, sesame butter, tahini, from raw and stone ground kernels",true
+170189,"Seeds, sesame butter, tahini, from roasted and toasted kernels (most common type)",true
+2262072,"Peanut butter, creamy",true
+2710154,"Butter, NFS",false
+2710186,Olive oil,true
+2710188,Canola oil,true
+2710183,Corn oil,true
+2710168,"Ghee, clarified butter",false
+171314,"Butter, Clarified butter (ghee)",false
+2710281,Honey,false
+2708045,Basbousa,false
+169655,"Sugars, granulated",true
+169715,"Semolina, enriched",true
+2003589,"Flour, semolina, fine",true
+172455,"Falafel, home-prepared",true
+2644288,"Chickpeas (garbanzo beans, bengal gram), canned, sodium added, drained and rinsed",true
+169383,"Peppers, sweet, yellow, raw",true
+2709661,"Carrots, raw, salad",false
+2709775,"Cabbage, red, raw",true
+2685573,"Cauliflower, raw",true
+2709793,"Mushrooms, raw",true
+170105,"Peas, green, frozen, cooked, boiled, drained, with salt",true
+170017,"Peas, green, frozen, cooked, boiled, drained, without salt",true
+2263891,"Grapes, green, seedless, raw",true
+2263890,"Grapes, red, seedless, raw",true
+321359,"Milk, reduced fat, fluid, 2% milkfat, with added vitamin A and vitamin D",false
+2259794,"Yogurt, Greek, plain, whole milk",false
+2705724,"Cheese, Mozzarella, reduced sodium",false
+172179,"Cheese, cottage, creamed, large or small curd",false
+2705386,"Milk, reduced fat (2%)",false
+174158,"Water, bottled, generic",true
+174903,"Biscuits, plain or buttermilk, dry mix, prepared",false
+170034,"Potatoes, baked, skin, without salt",true
+1104647,"Garlic, raw",true
+2709181,"Lemon juice, 100%, freshly squeezed",true
+170054,"Tomato products, canned, sauce",true
+789951,"Flour, wheat, all-purpose, enriched, unbleached",true
+2709777,"Cauliflower, raw",true
+170015,"Peas, green, canned, drained solids, rinsed in tap water",true
+172421,"Lentils, mature seeds, cooked, boiled, without salt",true
+173905,"Cereals, oats, regular and quick, unenriched, cooked with water (includes boiling and microwaving), without salt",true
+171477,"Chicken, broilers or fryers, breast, meat only, cooked, roasted",false
+171075,"Chicken, broilers or fryers, breast, meat and skin, cooked, roasted",false
+172388,"Chicken, broilers or fryers, thigh, meat only, cooked, roasted",false
+173625,"Chicken, broilers or fryers, thigh, meat and skin, cooked, roasted",false
+172376,"Chicken, broilers or fryers, dark meat, drumstick, meat only, cooked, roasted",false
+171800,"Beef, ground, 80% lean meat / 20% fat, loaf, cooked, baked",false
+171795,"Beef, ground, 90% lean meat / 10% fat, loaf, cooked, baked",false
+169252,"Mushrooms, white, cooked, boiled, drained, without salt",true
+2706363,"Shrimp, steamed or boiled",false
+2706333,"Calamari, cooked",false
+2705849,"Beef, stew meat",false
+2705906,"Lamb, chop",false
+2706111,"Turkey, dark meat, roasted, skin not eaten",false
+2706138,"Duck, cooked, skin not eaten",false
+2705912,Rabbit,false
+2707170,"Egg, white, cooked, no added fat",false
+2710794,"Sweet potato, cooked, as ingredient",true
+2709567,"Taro, cooked",true
+2709783,"Corn, raw",true
+2708383,"Oatmeal, regular or quick, made with milk, no added fat",false
+2709203,Date,true
+2709197,"Apricot, dried",true
+2710283,Molasses,true
+2709238,"Guava, raw",true
+2709235,"Fig, raw",true
+2709267,"Pomegranate, raw",true
+2709175,"Tangerine, raw",true
+2709226,"Cantaloupe, raw",true
+2709265,"Plum, raw",true
+2709791,"Lettuce, arugula, raw",true
+172448,"Tofu, firm, prepared with calcium sulfate and magnesium chloride (nigari)",true
+168890,"Wheat, hard red winter",true
+169260,"Okra, raw",true
+169961,"Beans, snap, green, raw",true
+170427,"Peppers, sweet, green, raw",true
+2685577,"Eggplant, raw",true
+2705597,"Cream, heavy",false
+2707451,"Textured vegetable protein, dry",true
+2707501,"Coconut, packaged",true
+2709212,Raisins,true
+2709722,"Tomatoes, canned, cooked",true
+2709796,"Parsley, raw",true
+2710155,"Butter, stick",false
+321360,"Tomatoes, grape, raw",true

@@ -10,7 +10,7 @@ from core.meal_generator import (
     meals_with_food_macros,
     slot_targets,
 )
-from core.meal_setup import SLOT_MINUTES
+from core.meal_setup import ADDED_SNACK_MINUTES, SLOT_MINUTES
 from database.ledger.nutrition_meals import (
     cached_variants_for_plan,
     generate_variants,
@@ -211,6 +211,8 @@ class LogMealCommand:
 def _entry(food, meal, today):
     label = meal.get("log_label") or ("snack" if meal["slot"].endswith("_snack") else meal["slot"])
     minutes = SLOT_MINUTES.get(meal["slot"], SLOT_MINUTES.get(label, 16 * 60 if label == "snack" else 13 * 60))
+    if meal.get("before_training_snack"):
+        minutes = ADDED_SNACK_MINUTES
     return {"id": str(uuid4()), "entry_date": today.isoformat(), "kind": "library_food",
             "food_id": food["id"], "name": food["name"], "arabic_name": food["arabic_name"],
             "grams": food["grams"], "quantity": food["grams"], "unit": "grams",

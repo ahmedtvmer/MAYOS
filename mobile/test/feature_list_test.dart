@@ -249,6 +249,26 @@ void main() {
     );
   });
 
+  test('nutrition_training_snack is bilingual in release 20 on Nutrition', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'nutrition_training_snack',
+    );
+    expect(entry.release, 20);
+    expect(entry.audience, 'lifter');
+    expect(entry.target, 'nutrition_today_swap');
+    expect(entry.location, const TourShellTabLocation(tabIndex: 2));
+    expect(entry.titleEn, 'A snack before evening training');
+    expect(
+      entry.sentenceEn,
+      'With three meals a day and evening training, your training days now include a small snack about an hour before, such as a banana or dates, counted in your calories.',
+    );
+    expect(entry.titleAr, 'سناك قبل التمرين بالليل');
+    expect(
+      entry.sentenceAr,
+      'لو بتاكل 3 وجبات وبتتمرن بالليل، أيام التمرين بقى فيها سناك صغير قبلها بساعة تقريبًا، زي موزة أو بلح، ومحسوب من سعراتك.',
+    );
+  });
+
   test('home_notifications_card is bilingual in release 20 on Home', () {
     final FeatureEntry entry = featureList.singleWhere(
       (FeatureEntry entry) => entry.id == 'home_notifications_card',

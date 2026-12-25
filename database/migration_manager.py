@@ -20,7 +20,7 @@ from utils.equipment_access import (
 logger = MayosLogger().get_logger(__name__)
 
 # Current target schema version for all user ledgers
-CURRENT_LEDGER_SCHEMA_VERSION: int = 84
+CURRENT_LEDGER_SCHEMA_VERSION: int = 85
 
 MEAL_SETUP_DDL: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS meal_setup ("
@@ -1779,6 +1779,14 @@ def _migrate_v83_to_v84(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+def _migrate_v84_to_v85(conn: sqlite3.Connection) -> None:
+    """Adds the Player's "No" to the better meals offer (#1159)."""
+    from database.ledger.nutrition_meal_offer import NUTRITION_MEAL_OFFER_DDL
+
+    for statement in NUTRITION_MEAL_OFFER_DDL:
+        conn.execute(statement)
+
+
 def get_ledger_schema_version(conn: sqlite3.Connection) -> int:
     """Reads the current user_version PRAGMA from the SQLite connection."""
     cursor = conn.cursor()
@@ -1959,6 +1967,7 @@ MIGRATION_REGISTRY: dict[int, MigrationCallable] = {
     81: _migrate_v81_to_v82,
     82: _migrate_v82_to_v83,
     83: _migrate_v83_to_v84,
+    84: _migrate_v84_to_v85,
 }
 
 

@@ -202,3 +202,6 @@ food_id,buy_name_en,buy_name_ar,category,buy_unit,bought_per_plan_gram,source,no
 2709791,Arugula,جرجير,veg,kg,1.666667,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,"40% thrown away (roots, stems and yellowed leaves). Mostly roots and stems; it is usually bought by the bunch."
 mayos:halawa,Halawa,حلاوة طحينية,sweet,kg,1,,Bought and eaten as it is.
 mayos:labneh,Labneh,لبنة,dairy,kg,1,,Bought and eaten as it is.
+mayos:cooked_soya,"Soya mince, dry",مفروم صويا ناشف,grains,kg,0.333333,,1 kg dry with 2 kg water gives 3 kg cooked.
+172448,Tofu,توفو,other,kg,1,,Bought and eaten as it is.
+mayos:koshari,Koshary,كشري,other,kg,1,,Bought ready or cooked at home.

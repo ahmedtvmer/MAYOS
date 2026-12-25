@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'nutrition_training_snack',
+    titleEn: 'A snack before evening training',
+    sentenceEn:
+        'With three meals a day and evening training, your training days now include a small snack about an hour before, such as a banana or dates, counted in your calories.',
+    titleAr: 'سناك قبل التمرين بالليل',
+    sentenceAr:
+        'لو بتاكل 3 وجبات وبتتمرن بالليل، أيام التمرين بقى فيها سناك صغير قبلها بساعة تقريبًا، زي موزة أو بلح، ومحسوب من سعراتك.',
+    target: 'nutrition_today_swap',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'nutrition_food_budget',
     titleEn: 'A plan that fits your food budget',
     sentenceEn:

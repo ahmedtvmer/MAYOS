@@ -1343,6 +1343,13 @@ class WeeklyBudgetIn(BaseModel):
     weekly_budget_egp: float | None = Field(ge=50, le=20_000, allow_inf_nan=False)
 
 
+class MealOfferAnswerIn(BaseModel):
+    """Yes or No to the better meals offer (#1159)."""
+    model_config = ConfigDict(extra="forbid")
+    accept: StrictBool
+    plan_version_id: int
+
+
 class LowBudgetIn(BaseModel):
     """Turn the Low budget button on or off (#1192)."""
     model_config = ConfigDict(extra="forbid")
@@ -1383,6 +1390,8 @@ class FoodRestrictionsIn(BaseModel):
                             "fish", "shellfish", "sesame", "soy"]] = Field(default_factory=list, max_length=9)
     dislikes: list[str] = Field(default_factory=list, max_length=200)
     vegetarian: bool = False
+    #: Missing from older apps, which keep the saved choice (#1177).
+    vegan: bool | None = None
 
     @model_validator(mode="after")
     def normalize_restrictions(self):

@@ -323,6 +323,7 @@ const Map<String, Set<String>> _paramKeys = <String, Set<String>>{
   'food_swap.meals_unavailable.v1': <String>{},
   'food_swap.last_animal_meal.v1': <String>{},
   'food_swap.breakfast_no_meat.v1': <String>{},
+  'food_swap.not_for_breakfast.v1': <String>{},
   'nutrition_budget.pro_required.v1': <String>{},
   'nutrition_budget.coach_plan.v1': <String>{},
   'nutrition_budget.no_plan.v1': <String>{},
@@ -331,6 +332,8 @@ const Map<String, Set<String>> _paramKeys = <String, Set<String>>{
   'nutrition_budget.no_prices.v1': <String>{},
   'nutrition_budget.meals_unavailable.v1': <String>{},
   'nutrition_budget.not_available.v1': <String>{},
+  'meal_offer.changed.v1': <String>{},
+  'meal_offer.unavailable.v1': <String>{},
 };
 
 final Map<String, _MessageTemplate> _templates = <String, _MessageTemplate>{
@@ -441,7 +444,8 @@ bool _isSpecificErrorCode(String code) =>
     code.startsWith('recovery.') ||
     code.startsWith('coach_invite.') ||
     code.startsWith('food_swap.') ||
-    code.startsWith('nutrition_budget.');
+    code.startsWith('nutrition_budget.') ||
+    code.startsWith('meal_offer.');
 
 String? _specificError(
   String code,
