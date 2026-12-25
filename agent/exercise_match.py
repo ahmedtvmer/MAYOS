@@ -512,6 +512,8 @@ ARABIC_EXERCISE_TERM_TRANSLATIONS = {
     "ديد ليف": "deadlift",
     "رفعه ميت": "deadlift",
     "عقله": "pull up",
+    "سحب ظهر": "row",
+    "سحب ضهر": "row",
     "سحب": "row",
     "ليج برس": "leg press",
     "ليج بريس": "leg press",
@@ -595,7 +597,8 @@ def translate_arabic_exercise_name(name: str) -> str:
     text = normalize_arabic_match_text(name)
     # Attached article/particle prefixes: «البنش», «بالبار», «للبنش».
     text = re.sub(r"(?<![\u0600-\u06ff])(?:وال|بال|لل|ال)(?=[\u0600-\u06ff])", " ", text)
-    text = _substitute_arabic_exercise_terms(text)
+    # A stripped article leaves two spaces, which hid two-word terms («سحب الظهر»).
+    text = _substitute_arabic_exercise_terms(" ".join(text.split()))
     words = []
     for word in text.split():
         if word in ARABIC_EXERCISE_TERM_TRANSLATIONS:

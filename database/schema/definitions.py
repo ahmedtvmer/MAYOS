@@ -1130,6 +1130,7 @@ class SchemaMixin:
             self._ensure_model_usage_cached_input_tokens_column()
             self._ensure_linked_sign_in_account_provider()
             self._ensure_google_email_and_product_contact()
+            self._ensure_exercise_technique_translations_schema()
             self._ensure_program_request_week_columns()
             ensure_food_swap_request_schema(self.catalog_conn)
             self._ensure_coach_invites_revoked_at()
@@ -1554,4 +1555,18 @@ class SchemaMixin:
             self.catalog_conn.execute(
                 "CREATE TABLE IF NOT EXISTS product_email_consent ("
                 "account_id TEXT PRIMARY KEY, consented_at TEXT NOT NULL)"
+            )
+
+    def _ensure_exercise_technique_translations_schema(self) -> None:
+        """Shared catalog cache for lazy Egyptian Arabic exercise techniques (ADR 136, #535)."""
+        with self._catalog_lock, self.catalog_conn:
+            self.catalog_conn.execute(
+                "CREATE TABLE IF NOT EXISTS exercise_technique_translations ("
+                "exercise_id TEXT NOT NULL, "
+                "source_hash TEXT NOT NULL, "
+                "arabic_text TEXT NOT NULL, "
+                "reviewed INTEGER NOT NULL DEFAULT 0 CHECK (reviewed IN (0, 1)), "
+                "created_at TEXT NOT NULL, "
+                "updated_at TEXT NOT NULL, "
+                "PRIMARY KEY (exercise_id, source_hash))"
             )
