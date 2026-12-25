@@ -81,20 +81,26 @@ evidence below remain orchestrator work after Thomas says yes in chat.
 6. **Stage and ship through `release-runner`.** The full GitHub Actions run on
    the exact `master` commit is the gate before production; server runs queued
    with `release-runner test` cover quick checks for changed files and serve as
-   the backup for full runs, but never satisfy the production gate.
+   the backup for full runs, but never replace the required GitHub Actions
+   checks for production. Both `stage` and `ship` also require the Player check
+   (`release-runner test run <sha> tests/test_player_check.py --label logic`) to
+   have passed on the server for the exact commit being staged or shipped (see
+   [player-check.md](player-check.md) for the rule that a fix for a reported
+   logic bug adds a conversation).
 
    - **Staging:** deploy a green commit with
      `release-runner stage <commit> --label <label> --tickets <tickets>`.
      Staging requires `Production Image Smoke Test` and `Lint` green on the
-     commit; `Mobile Tests` and `Unit, Concurrency & Telemetry Tests` must be
-     green on GitHub or, when missing/pending, covered by passing
-     `release-runner test` runs for that commit (a red check always refuses).
-     Thomas reviews staging before production; record the review with
-     `release-runner stage --reviewed ok` or
+     commit, plus a passing server Player check on that exact commit; `Mobile
+     Tests` and `Unit, Concurrency & Telemetry Tests` must be green on GitHub
+     or, when missing/pending, covered by passing `release-runner test` runs
+     for that commit (a red check always refuses). Thomas reviews staging before
+     production; record the review with `release-runner stage --reviewed ok` or
      `release-runner stage --reviewed problem --note "<note>"`.
-   - **Production:** only after Thomas has reviewed staging and given explicit
-     OK for that exact commit. Preview the gate and summary with
-     `release-runner ship <commit>`, then release with
+   - **Production:** only after Thomas has reviewed staging,
+     `tests/test_player_check.py` has passed on the server for that exact
+     commit, and Thomas has given explicit OK for that exact commit. Preview the
+     gate and summary with `release-runner ship <commit>`, then release with
      `release-runner ship <commit> --approved "<approval>"`.
    - **Rollback:** preview with `release-runner rollback`, then roll back with
      `release-runner rollback --reason "<reason>"` (or pass explicit

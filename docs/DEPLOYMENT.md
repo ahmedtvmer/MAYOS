@@ -1770,6 +1770,9 @@ release-runner status
 release-runner test run <commit> <test-file> --label <label> --owner <owner>
 release-runner test run <commit> --full app --label <label> --owner <owner> --wait
 
+# Run the Player check on the exact commit being staged or shipped
+release-runner test run <sha> tests/test_player_check.py --label logic
+
 # Deploy a green commit to staging (server + web), then record the owner's review
 release-runner stage <commit> --label <label> --tickets <tickets>
 release-runner stage --reviewed ok
@@ -1793,7 +1796,13 @@ release-runner rollback --reason "<reason>" --server <commit> --web <commit>
   on the commit or an ancestor with identical app code) to be green on that
   exact `origin/master` commit, a matching staging deploy, a kept web build for
   production's current web commit, and the owner's explicit approval. Server
-  test queue runs never satisfy the production gate.
+  test queue runs never replace those GitHub Actions checks.
+- **Player check (#1154):** `release-runner stage` and `release-runner ship`
+  continue only when `tests/test_player_check.py` has passed on the server
+  (`release-runner test run <sha> tests/test_player_check.py --label logic`)
+  for the exact commit being staged or shipped. See
+  [docs/agents/player-check.md](agents/player-check.md) for the rule that a fix
+  for a reported logic bug adds a conversation.
 - **Ledger schema guard:** `release-runner` cannot roll back to an older server
   image after a release that raised `CURRENT_LEDGER_SCHEMA_VERSION`. Both
   automatic post-deploy rollback and manual `release-runner rollback` refuse a
