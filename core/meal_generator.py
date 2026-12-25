@@ -333,8 +333,12 @@ def meal_food_macros(food):
             for target, nutrient in zip(TARGET_KEYS, NUTRIENT_KEYS)}
 
 
+#: Kept with a saved meal for later swaps, never sent to the app.
+MEAL_SWAP_KEYS = frozenset({"swap_base", "cooking_fat_max_g", "protein_max_g"})
+
+
 def meals_with_food_macros(meals):
-    return [{**{key: value for key, value in meal.items() if key not in ("swap_base", "cooking_fat_max_g")},
+    return [{**{key: value for key, value in meal.items() if key not in MEAL_SWAP_KEYS},
              "foods": [{**food, "macros": meal_food_macros(food), "part": food_part(food)}
                        for food in meal["foods"]]}
             for meal in meals]
@@ -1163,6 +1167,11 @@ def _generate_meals_with_rules(request, targets, shares, *, _allow_animal_relax=
         for meal in meals:
             is_light = light_cap is not None and meal["slot"] == window.before_slot
             meal["cooking_fat_max_g"] = light_cap if is_light else float(CATEGORY_LIMITS["oils"][1])
+    if request.protein_ceiling_g is not None:
+        # Swaps in every meal together still stay under the day's protein number (#1242).
+        room = max(0.0, float(request.protein_ceiling_g) - totals["protein_g"]) / len(meals)
+        for meal in meals:
+            meal["protein_max_g"] = meal["totals"]["protein_g"] + room
     result = {"status": "ready", "meals": meals, "totals": totals,
               "gap_note": day_gap_note(totals, targets)}
     if one_animal_meal:
