@@ -35,6 +35,7 @@ from agent.assistant_graph import stream_assistant_turn
 from agent.exercise_match import resolve_library_exercise
 from database.database_manager import DatabaseManager
 from scripts import compare_injury_exercise_matches
+from database.shared import _normalize_exercise_name
 from service import injuries as injuries_service
 from tests.fakes.chat_model import ScriptedChatModel
 
@@ -74,8 +75,9 @@ def _build_small_catalog(
             )
             for alias in aliases:
                 conn.execute(
-                    "INSERT INTO exercise_aliases (exercise_id, alias) VALUES (?, ?)",
-                    (ex_id, alias),
+                    "INSERT INTO exercise_aliases (exercise_id, alias, normalized_alias) "
+                    "VALUES (?, ?, ?)",
+                    (ex_id, alias, _normalize_exercise_name(alias)),
                 )
         conn.commit()
     return db
