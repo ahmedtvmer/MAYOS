@@ -206,14 +206,25 @@ def add_quick_entry(ledger, body, today, current_time):
     return entry
 
 
-def add_chat_items(ledger, body, today, current_time):
+def add_chat_items(
+    ledger,
+    body,
+    today,
+    current_time,
+    *,
+    card_tap: bool = False,
+    return_chat_message: bool = False,
+):
     """Saves the foods a Player confirmed from a chat photo, all or none (#901).
 
     Each food becomes one Quick add that keeps the confirmed name, so the Food
     log shows what was eaten. Nothing from the photo reaches here unconfirmed:
     the app sends only the values the Player saw, edited and accepted.
     """
+    from agent.photo_proposals import chat_card_reply_language, format_saved_food_reply
+
     require_write_day(body["entry_date"], today)
+    record_chat = bool(card_tap or body.get("card_tap", False))
     created_at = datetime.now(UTC).isoformat(timespec="microseconds")
     entries = [
         {"id": str(uuid4()), "entry_date": body["entry_date"].isoformat(),
@@ -225,10 +236,24 @@ def add_chat_items(ledger, body, today, current_time):
          "created_at": created_at}
         for item in body["items"]
     ]
+    chat_message = None
     with ledger.ledger_transaction():
         for entry in entries:
             ledger.insert_food_log_entry(entry)
         recompute_day(ledger, body["entry_date"], today)
+        if record_chat and entries:
+            language = chat_card_reply_language(
+                ledger, [str(entry.get("name") or "") for entry in entries]
+            )
+            chat_message = format_saved_food_reply(entries, language, today=today)
+            ledger.add_chat_message(
+                "assistant",
+                chat_message,
+                feedback_metadata={"language": language, "route": "food_card"},
+                actions=[],
+            )
+    if return_chat_message:
+        return entries, chat_message
     return entries
 
 
