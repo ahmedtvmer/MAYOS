@@ -20,6 +20,7 @@ from tests.test_1151_food_swap_chat import (  # noqa: F401 - fixtures used by na
     program_store,
     swap_store,
 )
+from tests.test_1241_different_meals import meals_store  # noqa: F401 - fixture used by name
 
 ASK = "edit lunch to be 350 gm rice and 150 gm chicken breast roasted and the same amount of current"
 
@@ -56,6 +57,7 @@ def _yes(store, monkeypatch, message, *, answer="yes"):
     "خلي الرز 350 جرام والفراخ 150 جرام في الغدا",
     "عدل الغداء ٣٥٠ جم رز و ١٥٠ جم صدور فراخ",
     "5ali el ghada 350 gm roz w 150 gm ferakh",
+    "khaly el ghada 350g roz we 150g sodor ferakh",
 ])
 def test_set_amounts_are_previewed_then_saved_exactly(rice_store, monkeypatch, message):
     store = rice_store
@@ -104,6 +106,14 @@ def test_a_food_new_to_the_meal_takes_the_place_of_the_same_part(rice_store, mon
         assert foods["chicken_breast"] == before[day]["chicken_breast"]
 
 
+@pytest.mark.parametrize("words, meant", [
+    ("sodor ferakh", "صدور فراخ"), ("roz", "roz"), ("canned tuna", "canned tuna"), ("sedr ferakh", "صدر فراخ"),
+])
+def test_two_franco_words_are_read_as_one_food(words, meant):
+    # Word by word, "sodor ferakh" would match any chicken in the plan.
+    assert meal_amounts_chat._franco_as_arabic(words) == meant
+
+
 def test_without_a_meal_it_asks_which_one(rice_store, monkeypatch):
     _state, reply = _ask(rice_store, monkeypatch, "make my rice 200 g")
     assert reply.startswith("Which meal should I change?")
@@ -138,18 +148,31 @@ def test_other_messages_are_left_alone(message):
     assert meal_amounts_chat.parse(message) is None
 
 
-def test_a_doctor_number_is_never_passed(rice_store, monkeypatch):
-    ledger = rice_store.ledger
-    variants = food_swaps.plan_foods(ledger)["variants"]
-    protein = max(day["totals"]["protein_g"] for day in variants.values())
+def test_a_doctor_number_is_never_passed(meals_store, monkeypatch):  # noqa: F811
+    ledger = meals_store.ledger
     ledger.upsert_health_condition(
-        "kidney_failure", status="saved", step=None, offer_id=None,
-        doctor_protein_g=int(protein) + 5, language="en",
+        "kidney_failure", status="saved", step=None, offer_id=None, doctor_protein_g=100, language="en",
     )
+    assert nutrition.rebuild(ledger, nutrition.rebuild_preview(ledger)["plan_id"])["state"] == "rebuilt"
+    plan = food_swaps.plan_foods(ledger)
+    changes = [
+        {"day_type": day, "slot": "lunch", "role": "protein", "old_id": food["id"], "food_id": food["id"], "grams": 900}
+        for day, variant in plan["variants"].items()
+        for meal in variant["meals"] if meal["slot"] == "lunch"
+        for food in meal["foods"] if food["role"] == "protein"
+    ]
+    before = _lunch(meals_store)
+    assert meal_amounts.preview(ledger, meals_store, changes)["state"] == "protein_cap"
+    assert meal_amounts.apply(ledger, plan["plan_id"], changes)["state"] == "protein_cap"
+    assert _lunch(meals_store) == before
+
+
+def test_over_a_protein_limit_the_reply_says_why(rice_store, monkeypatch):
+    monkeypatch.setattr(food_swaps, "_player_protein_cap", lambda _ledger: 60)
     before = _lunch(rice_store)
-    _state, reply = _ask(rice_store, monkeypatch, "make lunch 600 g chicken")
+    _state, reply = _ask(rice_store, monkeypatch, "make lunch 900 g chicken")
     assert "over your protein limit" in reply
-    assert ledger.get_pending_food_swap() is None and _lunch(rice_store) == before
+    assert rice_store.ledger.get_pending_food_swap() is None and _lunch(rice_store) == before
 
 
 def test_a_plan_changed_after_the_preview_is_not_overwritten(rice_store, monkeypatch):

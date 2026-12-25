@@ -133,6 +133,14 @@ def names_amounts(query: str) -> bool:
     return meal_amounts.feature_enabled() and parse(query) is not None
 
 
+def _franco_as_arabic(phrase: str) -> str:
+    """ "sodor ferakh" as one Arabic name, so it is not matched word by word to any chicken."""
+    known = [swaps._lookup_franco_alias(word) for word in phrase.split()]
+    if len(known) < 2 or not all(known):
+        return phrase
+    return " ".join(dict.fromkeys(word for terms in known for word in terms[0].split()))
+
+
 def _in_plan(phrase: str, foods: list[dict[str, Any]], store: Any) -> dict[str, Any] | None:
     """The planned food a phrase names. "Brown rice" is not the plan's white rice when the library has it."""
     words = phrase.split()
@@ -152,7 +160,7 @@ def _named(request: AmountRequest, foods: list[dict[str, Any]], store: Any) -> l
     for side in (1, 2):
         reading = []
         for amount in request.amounts:
-            words = amount[side]
+            words = _franco_as_arabic(amount[side])
             food = _in_plan(words, foods, store) if words else None
             if food is None and words and swaps._library_has_food(words, store, whole_word=True):
                 food = True
