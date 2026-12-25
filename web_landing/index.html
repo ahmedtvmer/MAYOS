@@ -155,7 +155,7 @@
     html[data-platform="ios"] .ios-install{display:inline-flex}
     html[data-platform="ios"] .ios-install-note{display:block}
 
-    /* Install guide: one sheet, its steps picked by the browser (data-browser on <html>). */
+    /* Install guide: steps picked by data-browser and data-safari on <html>. */
     .install-sheet{width:min(100% - 24px,440px);max-height:calc(100% - 140px);padding:0;border:1px solid var(--line);border-radius:22px;background:var(--surface);color:var(--text);overflow:auto}
     .install-sheet::backdrop{background:rgba(0,0,0,.7)}
     .install-sheet[open]{animation:fade-in .2s ease-out}
@@ -173,10 +173,11 @@
     .step-icon svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
     .install-close{position:absolute;top:8px;inset-inline-end:8px;display:grid;place-items:center;width:44px;height:44px;border:1.5px solid #fff;border-radius:12px;background:transparent;color:#fff;font-size:24px;line-height:1;cursor:pointer}
     .install-close:hover{background:rgba(255,255,255,.1)}
-    .install-desktop,.install-steps .step-top,.install-in-app,.install-arrow{display:none}
+    .install-desktop,.on-more,.on-bar,.on-top,.install-in-app,.install-arrow{display:none}
     html:not([data-platform="ios"]) .install-desktop{display:block;margin-block-start:10px}
-    html[data-browser="top-bar"] .install-steps .step-top{display:flex}
-    html[data-browser="top-bar"] .step-bottom{display:none}
+    /* more: iOS 26. bar: iOS 18 and older, which has no View More. */
+    html[data-safari="more"] .on-menu,html[data-safari="bar"] :is(.step-menu,.step-view-more,.on-share),html[data-browser="top-bar"] :is(.step-menu,.on-share){display:none}
+    html[data-safari="more"] .on-more,html[data-safari="bar"] .on-bar,html[data-browser="top-bar"] .on-top{display:inline}
     html[data-browser="in-app"] .install-in-app{display:block}
     html[data-browser="in-app"] .install-browser{display:none}
     .copy-link{width:100%;margin-block-start:14px;border:1px solid var(--line);background:transparent;color:var(--text);cursor:pointer;overflow-wrap:anywhere}
@@ -184,8 +185,10 @@
     .install-in-app p.install-fallback{margin-block-start:8px;color:var(--muted);font-size:12px;text-align:center}
     /* The arrow points at the browser's Share button: bottom in Safari, top elsewhere. */
     .install-arrow{position:fixed;inset-inline:0;margin-inline:auto;width:32px;height:32px;color:#0A84FF;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
-    /* Safari: ☰ sits at the left end of the bottom address bar, about a quarter of the width in on every iPhone. */
+    /* ☰ is about a quarter of the width in, ⋯ at the right end, older Share in the middle. */
     html[data-browser="safari"] .install-arrow-down{display:block;bottom:calc(8px + env(safe-area-inset-bottom,0px));left:calc(25vw - 16px);right:auto;margin:0;animation:nudge-down 1.2s ease-in-out infinite}
+    html[data-safari="more"] .install-arrow-down{left:auto;right:28px}
+    html[data-safari="bar"] .install-arrow-down{left:calc(50vw - 16px)}
     html[data-browser="top-bar"] .install-arrow-up,html[data-browser="in-app"] .install-arrow-up{display:block;top:12px;left:auto;right:20px;margin:0;animation:nudge-up 1.2s ease-in-out infinite}
     /* Chrome on iPhone keeps Share at the top left. */
     html[data-browser="top-bar"] .install-arrow-up{left:calc(14px + env(safe-area-inset-left,0px));right:auto}
@@ -325,31 +328,32 @@
     </section>
   </main>
 
+  <!-- landing.js fills the text before this can open. -->
   <dialog id="install-sheet" class="install-sheet" aria-labelledby="install-title">
     <div class="install-body">
       <button class="install-close" type="button" data-close-install aria-label="إغلاق" data-label-en="Close" data-label-ar="إغلاق">×</button>
       <div class="install-browser">
-        <h2 id="install-title" class="display" data-copy="install_title" data-en="Install MAYOS first, then create your account" data-ar="ثبّت ميوس أولًا، ثم أنشئ حسابك">ثبّت ميوس أولًا، ثم أنشئ حسابك</h2>
-        <p data-copy="install_why" data-en="On iPhone, signing in from the browser does not carry into the installed app, so start in the app." data-ar="على الآيفون لا ينتقل تسجيل الدخول من المتصفح إلى التطبيق المثبّت، لذلك ابدأ من التطبيق مباشرة.">على الآيفون لا ينتقل تسجيل الدخول من المتصفح إلى التطبيق المثبّت، لذلك ابدأ من التطبيق مباشرة.</p>
-        <p class="install-desktop" data-copy="install_desktop" data-en="On your iPhone, open mayos.online in Safari or Chrome, then:" data-ar="على الآيفون، افتح mayos.online في Safari أو Chrome، ثم:">على الآيفون، افتح mayos.online في Safari أو Chrome، ثم:</p>
+        <h2 id="install-title" class="display" data-copy="install_title" data-en="Install MAYOS first, then create your account" data-ar="ثبّت ميوس أولًا، ثم أنشئ حسابك"></h2>
+        <p data-copy="install_why" data-en="On iPhone, signing in from the browser does not carry into the installed app, so start in the app." data-ar="على الآيفون لا ينتقل تسجيل الدخول من المتصفح إلى التطبيق المثبّت، لذلك ابدأ من التطبيق مباشرة."></p>
+        <p class="install-desktop" data-copy="install_desktop" data-en="On your iPhone, open mayos.online in Safari or Chrome, then:" data-ar="على الآيفون، افتح mayos.online في Safari أو Chrome، ثم:"></p>
         <ol class="install-steps">
-          <li class="step-bottom"><span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg></span><span><b data-copy="install_safari_menu" data-en="Tap ☰ inside the address bar at the bottom" data-ar="اضغط ☰ داخل شريط العنوان في الأسفل">اضغط ☰ داخل شريط العنوان في الأسفل</b><small data-copy="install_safari_menu_hint" data-en="On older iOS, Share is right in the bottom bar: skip this step" data-ar="في الإصدارات الأقدم يظهر زر المشاركة مباشرة في الشريط السفلي، فتخطَّ هذه الخطوة">في الإصدارات الأقدم يظهر زر المشاركة مباشرة في الشريط السفلي، فتخطَّ هذه الخطوة</small></span></li>
-          <li class="step-bottom"><span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9H6.5A1.5 1.5 0 0 0 5 10.5v9A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 17.5 9H16M12 15V3m-3.5 3.5L12 3l3.5 3.5"/></svg></span><span><b data-copy="install_safari_share" data-en="Tap Share" data-ar="اضغط «مشاركة»">اضغط «مشاركة»</b></span></li>
-          <li class="step-top"><span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9H6.5A1.5 1.5 0 0 0 5 10.5v9A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 17.5 9H16M12 15V3m-3.5 3.5L12 3l3.5 3.5"/></svg></span><span><b data-copy="install_share_top" data-en="Tap Share next to the address at the top" data-ar="اضغط زر المشاركة بجانب العنوان في الأعلى">اضغط زر المشاركة بجانب العنوان في الأعلى</b></span></li>
-          <li><span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M12 8.5v7M8.5 12h7"/></svg></span><span><b data-copy="install_add" data-en="Choose Add to Home Screen" data-ar="اختر «إضافة إلى الشاشة الرئيسية»">اختر «إضافة إلى الشاشة الرئيسية»</b><small data-copy="install_add_hint" data-en="If you do not see it, scroll the menu down" data-ar="إذا لم تظهر، مرّر القائمة لأسفل">إذا لم تظهر، مرّر القائمة لأسفل</small></span></li>
-          <li><span class="step-icon"><svg viewBox="56 136 400 240" aria-hidden="true"><polyline points="144,176 256,330 368,176" fill="none" stroke="#B3001B" stroke-width="34"/><rect x="108" y="138" width="72" height="236" rx="36" fill="#B3001B" stroke="none"/><rect x="332" y="138" width="72" height="236" rx="36" fill="#B3001B" stroke="none"/></svg></span><span><b data-copy="install_open" data-en="Open MAYOS from your home screen and create your account" data-ar="افتح ميوس من شاشتك الرئيسية وأنشئ حسابك">افتح ميوس من شاشتك الرئيسية وأنشئ حسابك</b></span></li>
+          <li class="step-menu"><span class="step-icon"><svg class="on-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg><span class="on-more" aria-hidden="true">⋯</span></span><span><b class="on-menu" data-copy="install_safari_menu" data-en="Tap ☰ inside the address bar at the bottom" data-ar="اضغط ☰ داخل شريط العنوان في الأسفل"></b><b class="on-more" data-copy="install_safari_more" data-en="Tap ⋯ next to the address bar at the bottom" data-ar="اضغط ⋯ بجانب شريط العنوان في الأسفل"></b><small data-copy="install_safari_menu_hint" data-en="Skip this if Share is in the bar. If the bar shrank, tap it first." data-ar="تخطَّ هذه الخطوة إذا ظهر زر المشاركة. وإذا كان الشريط مصغّرًا فاضغطه أولًا."></small></span></li>
+          <li><span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9H6.5A1.5 1.5 0 0 0 5 10.5v9A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 17.5 9H16M12 15V3m-3.5 3.5L12 3l3.5 3.5"/></svg></span><span><b class="on-share" data-copy="install_safari_share" data-en="Tap Share" data-ar="اضغط «مشاركة» (Share)"></b><b class="on-bar" data-copy="install_safari_share_bar" data-en="Tap Share in the bottom bar" data-ar="اضغط زر المشاركة (Share) في الشريط السفلي"></b><b class="on-top" data-copy="install_share_top" data-en="Tap Share next to the address at the top" data-ar="اضغط زر المشاركة (Share) بجانب العنوان في الأعلى"></b></span></li>
+          <li class="step-view-more"><span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 10.5l4 4 4-4"/></svg></span><span><b data-copy="install_view_more" data-en="Tap View More" data-ar="اضغط «عرض المزيد» (View More)"></b><small data-copy="install_view_more_hint" data-en="The round arrow button. Skip this if you already see Add to Home Screen." data-ar="زر السهم الدائري. تخطَّ هذه الخطوة إذا ظهرت «إضافة إلى الشاشة الرئيسية»."></small></span></li>
+          <li><span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M12 8.5v7M8.5 12h7"/></svg></span><span><b data-copy="install_add" data-en="Choose Add to Home Screen, then tap Add" data-ar="اختر «إضافة إلى الشاشة الرئيسية» (Add to Home Screen)، ثم «إضافة» (Add)"></b><small data-copy="install_add_hint" data-en="If you do not see it, scroll the menu down" data-ar="إذا لم تظهر، مرّر القائمة لأسفل"></small></span></li>
+          <li><span class="step-icon"><svg viewBox="56 136 400 240" aria-hidden="true"><polyline points="144,176 256,330 368,176" fill="none" stroke="#B3001B" stroke-width="34"/><rect x="108" y="138" width="72" height="236" rx="36" fill="#B3001B" stroke="none"/><rect x="332" y="138" width="72" height="236" rx="36" fill="#B3001B" stroke="none"/></svg></span><span><b data-copy="install_open" data-en="Open MAYOS from your home screen and create your account" data-ar="افتح ميوس من شاشتك الرئيسية وأنشئ حسابك"></b></span></li>
         </ol>
       </div>
       <div class="install-in-app">
-        <h2 class="display" data-copy="in_app_title" data-en="Open MAYOS in Safari to install it" data-ar="افتح ميوس في Safari لتثبيته">افتح ميوس في Safari لتثبيته</h2>
-        <p data-copy="in_app_why" data-en="You are inside another app's browser, which cannot add MAYOS to your home screen." data-ar="أنت الآن داخل متصفح تطبيق آخر، وهو لا يستطيع إضافة ميوس إلى شاشتك الرئيسية.">أنت الآن داخل متصفح تطبيق آخر، وهو لا يستطيع إضافة ميوس إلى شاشتك الرئيسية.</p>
+        <h2 class="display" data-copy="in_app_title" data-en="Open MAYOS in Safari to install it" data-ar="افتح ميوس في Safari لتثبيته"></h2>
+        <p data-copy="in_app_why" data-en="You are inside another app's browser, which cannot add MAYOS to your home screen." data-ar="أنت الآن داخل متصفح تطبيق آخر، وهو لا يستطيع إضافة ميوس إلى شاشتك الرئيسية."></p>
         <ol class="install-steps">
-          <li><span class="step-icon" aria-hidden="true">⋯</span><span><b data-copy="in_app_step_1" data-en="Tap ⋯ at the top of the screen" data-ar="اضغط ⋯ أعلى الشاشة">اضغط ⋯ أعلى الشاشة</b></span></li>
-          <li><span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg></span><span><b data-copy="in_app_step_2" data-en="Choose Open in external browser" data-ar="اختر «فتح في المتصفح الخارجي»">اختر «فتح في المتصفح الخارجي»</b></span></li>
-          <li><span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M12 8.5v7M8.5 12h7"/></svg></span><span><b data-copy="in_app_step_3" data-en="Tap Install MAYOS and follow the steps" data-ar="اضغط «ثبّت ميوس» واتبع الخطوات">اضغط «ثبّت ميوس» واتبع الخطوات</b></span></li>
+          <li><span class="step-icon" aria-hidden="true">⋯</span><span><b data-copy="in_app_step_1" data-en="Tap ⋯ at the top of the screen" data-ar="اضغط ⋯ أعلى الشاشة"></b></span></li>
+          <li><span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg></span><span><b data-copy="in_app_step_2" data-en="Choose Open in external browser" data-ar="اختر «فتح في المتصفح الخارجي»"></b></span></li>
+          <li><span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M12 8.5v7M8.5 12h7"/></svg></span><span><b data-copy="in_app_step_3" data-en="Tap Install MAYOS and follow the steps" data-ar="اضغط «ثبّت ميوس» واتبع الخطوات"></b></span></li>
         </ol>
-        <button id="copy-link" class="btn btn-small copy-link" type="button" data-copy-url="https://mayos.online/" data-copy="copy_link" data-en="Copy link" data-ar="انسخ الرابط" data-done-en="Link copied" data-done-ar="تم نسخ الرابط">انسخ الرابط</button>
-        <p class="install-fallback" data-copy="in_app_fallback" data-en="If you cannot find it, copy the link and paste it in Safari or Chrome." data-ar="إذا لم تجد الخيار، انسخ الرابط والصقه في Safari أو Chrome.">إذا لم تجد الخيار، انسخ الرابط والصقه في Safari أو Chrome.</p>
+        <button id="copy-link" class="btn btn-small copy-link" type="button" data-copy-url="https://mayos.online/" data-copy="copy_link" data-en="Copy link" data-ar="انسخ الرابط" data-done-en="Link copied" data-done-ar="تم نسخ الرابط"></button>
+        <p class="install-fallback" data-copy="in_app_fallback" data-en="If you cannot find it, copy the link and paste it in Safari or Chrome." data-ar="إذا لم تجد الخيار، انسخ الرابط والصقه في Safari أو Chrome."></p>
       </div>
     </div>
     <svg class="install-arrow install-arrow-down" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15m-6-6l6 6 6-6"/></svg>

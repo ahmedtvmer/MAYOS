@@ -19,15 +19,27 @@ class SignupInstallCopy {
   String get safariMenu => _ar
       ? 'اضغط ☰ داخل شريط العنوان في الأسفل'
       : 'Tap ☰ inside the address bar at the bottom';
+  String get safariMore => _ar
+      ? 'اضغط ⋯ بجانب شريط العنوان في الأسفل'
+      : 'Tap ⋯ next to the address bar at the bottom';
   String get safariMenuHint => _ar
-      ? 'في الإصدارات الأقدم يظهر زر المشاركة مباشرة في الشريط السفلي، فتخطَّ هذه الخطوة'
-      : 'On older iOS, Share is right in the bottom bar: skip this step';
-  String get safariShare => _ar ? 'اضغط «مشاركة»' : 'Tap Share';
+      ? 'تخطَّ هذه الخطوة إذا ظهر زر المشاركة. وإذا كان الشريط مصغّرًا فاضغطه أولًا.'
+      : 'Skip this if Share is in the bar. If the bar shrank, tap it first.';
+  String get safariShare => _ar ? 'اضغط «مشاركة» (Share)' : 'Tap Share';
+  String get safariShareBar => _ar
+      ? 'اضغط زر المشاركة (Share) في الشريط السفلي'
+      : 'Tap Share in the bottom bar';
   String get shareTop => _ar
-      ? 'اضغط زر المشاركة بجانب العنوان في الأعلى'
+      ? 'اضغط زر المشاركة (Share) بجانب العنوان في الأعلى'
       : 'Tap Share next to the address at the top';
-  String get addToHomeScreen =>
-      _ar ? 'اختر «إضافة إلى الشاشة الرئيسية»' : 'Choose Add to Home Screen';
+  String get viewMore =>
+      _ar ? 'اضغط «عرض المزيد» (View More)' : 'Tap View More';
+  String get viewMoreHint => _ar
+      ? 'زر السهم الدائري. تخطَّ هذه الخطوة إذا ظهرت «إضافة إلى الشاشة الرئيسية».'
+      : 'The round arrow button. Skip this if you already see Add to Home Screen.';
+  String get addToHomeScreen => _ar
+      ? 'اختر «إضافة إلى الشاشة الرئيسية» (Add to Home Screen)، ثم «إضافة» (Add)'
+      : 'Choose Add to Home Screen, then tap Add';
   String get addHint => _ar
       ? 'إذا لم تظهر، مرّر القائمة لأسفل'
       : 'If you do not see it, scroll the menu down';

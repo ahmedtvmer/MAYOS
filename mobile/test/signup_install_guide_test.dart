@@ -17,6 +17,13 @@ import 'support/fake_mayos_api.dart';
 const String _safari = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) '
     'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 '
     'Safari/604.1';
+/// Safari froze the OS number at 18: iOS 26 and 27 differ only in Version/.
+const String _safari26 = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) '
+    'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.5 Mobile/15E148 '
+    'Safari/604.1';
+const String _safari27 = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) '
+    'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.1 Mobile/15E148 '
+    'Safari/604.1';
 const String _chromeIos = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) '
     'AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.6778.73 '
     'Mobile/15E148 Safari/604.1';
@@ -78,8 +85,12 @@ Future<void> _openSignUp(
 void main() {
   group('signupInstallGuideFor', () {
     test('iPhone and iPad browsers get the guide for their Share button', () {
-      expect(signupInstallGuideFor(isWeb: true, userAgent: _safari),
+      expect(signupInstallGuideFor(isWeb: true, userAgent: _safari27),
           SignupInstallGuide.safari);
+      expect(signupInstallGuideFor(isWeb: true, userAgent: _safari26),
+          SignupInstallGuide.safariMore);
+      expect(signupInstallGuideFor(isWeb: true, userAgent: _safari),
+          SignupInstallGuide.safariBar);
       expect(signupInstallGuideFor(isWeb: true, userAgent: _chromeIos),
           SignupInstallGuide.topBar);
       expect(signupInstallGuideFor(isWeb: true, userAgent: _edgeIpad),
@@ -118,7 +129,7 @@ void main() {
     expect(find.textContaining('Add to Home Screen'), findsNothing);
   });
 
-  testWidgets('Safari shows the bottom-bar steps instead of the form',
+  testWidgets('Safari on iOS 27 shows the ☰ steps instead of the form',
       (WidgetTester tester) async {
     await _openSignUp(tester, guide: SignupInstallGuide.safari);
     expect(find.byKey(const Key('signup_install_guide_safari')), findsOneWidget);
@@ -127,13 +138,38 @@ void main() {
     expect(find.text('1 · Tap ☰ inside the address bar at the bottom'),
         findsOneWidget);
     expect(find.text('2 · Tap Share'), findsOneWidget);
-    expect(find.text('3 · Choose Add to Home Screen'), findsOneWidget);
+    expect(find.text('3 · Tap View More'), findsOneWidget);
+    expect(find.text('4 · Choose Add to Home Screen, then tap Add'),
+        findsOneWidget);
     expect(
-        find.text('4 · Open MAYOS from your home screen and create your account'),
+        find.text('5 · Open MAYOS from your home screen and create your account'),
         findsOneWidget);
     expect(find.byKey(const Key('register_username')), findsNothing);
     expect(find.byKey(const Key('register_submit')), findsNothing);
     expect(find.byKey(const Key('register_google')), findsNothing);
+  });
+
+  testWidgets('Safari on iOS 26 opens the menu with ⋯',
+      (WidgetTester tester) async {
+    await _openSignUp(tester, guide: SignupInstallGuide.safariMore);
+    expect(find.text('1 · Tap ⋯ next to the address bar at the bottom'),
+        findsOneWidget);
+    expect(find.text('2 · Tap Share'), findsOneWidget);
+    expect(find.text('3 · Tap View More'), findsOneWidget);
+    expect(find.text('4 · Choose Add to Home Screen, then tap Add'),
+        findsOneWidget);
+    expect(find.textContaining('☰'), findsNothing);
+    expect(find.byKey(const Key('register_username')), findsNothing);
+  });
+
+  testWidgets('Safari on iOS 18 and older has no menu or View More step',
+      (WidgetTester tester) async {
+    await _openSignUp(tester, guide: SignupInstallGuide.safariBar);
+    expect(find.text('1 · Tap Share in the bottom bar'), findsOneWidget);
+    expect(find.text('2 · Choose Add to Home Screen, then tap Add'),
+        findsOneWidget);
+    expect(find.textContaining('View More'), findsNothing);
+    expect(find.byKey(const Key('register_username')), findsNothing);
   });
 
   testWidgets('Chrome on iPhone shows the top-bar Share step',
@@ -142,6 +178,7 @@ void main() {
     expect(find.byKey(const Key('signup_install_guide_topBar')), findsOneWidget);
     expect(find.text('1 · Tap Share next to the address at the top'),
         findsOneWidget);
+    expect(find.text('2 · Tap View More'), findsOneWidget);
     expect(find.text('1 · Tap ☰ inside the address bar at the bottom'),
         findsNothing);
     expect(find.byKey(const Key('register_username')), findsNothing);
@@ -187,7 +224,11 @@ void main() {
         guide: SignupInstallGuide.safari, language: 'ar');
     expect(find.text('ثبّت ميوس أولًا، ثم أنشئ حسابك'), findsOneWidget);
     expect(find.text('١ · اضغط ☰ داخل شريط العنوان في الأسفل'), findsOneWidget);
-    expect(find.text('٢ · اضغط «مشاركة»'), findsOneWidget);
-    expect(find.text('٣ · اختر «إضافة إلى الشاشة الرئيسية»'), findsOneWidget);
+    expect(find.text('٢ · اضغط «مشاركة» (Share)'), findsOneWidget);
+    expect(find.text('٣ · اضغط «عرض المزيد» (View More)'), findsOneWidget);
+    expect(
+        find.text(
+            '٤ · اختر «إضافة إلى الشاشة الرئيسية» (Add to Home Screen)، ثم «إضافة» (Add)'),
+        findsOneWidget);
   });
 }

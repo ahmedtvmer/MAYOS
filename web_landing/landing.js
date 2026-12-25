@@ -106,6 +106,14 @@
     return /tiktok|musical_ly|trill_|bytedancewebview|instagram|whatsapp|line\/|snapchat|gsa\/|twitter|fb_iab|fbav|fban|facebook|\bgmail\b/i.test(userAgent());
   }
 
+  // iPhone Safari keeps Share under ☰ (iOS 27), under ⋯ (iOS 26) or in the
+  // bottom bar (older). Its OS number is frozen at 18, so read Version/.
+  function safariShare() {
+    var match = /\b(?:iPhone|iPod)\b.*\bVersion\/(\d+)/.exec(userAgent());
+    var version = match ? Number(match[1]) : 27;
+    return version >= 27 ? 'menu' : version === 26 ? 'more' : 'bar';
+  }
+
   function markPlatform() {
     var root = document.documentElement;
     if (isIos()) {
@@ -114,7 +122,10 @@
       // other iOS browsers put it next to the address at the top.
       if (isInAppBrowser()) root.dataset.browser = 'in-app';
       else if (/CriOS|EdgiOS|FxiOS|OPiOS|OPT\/|DuckDuckGo|Ddg\/|YaBrowser/.test(userAgent())) root.dataset.browser = 'top-bar';
-      else root.dataset.browser = 'safari';
+      else {
+        root.dataset.browser = 'safari';
+        root.dataset.safari = safariShare();
+      }
     } else if (/Android/i.test(userAgent())) {
       root.dataset.platform = 'android';
     }

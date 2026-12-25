@@ -82,18 +82,33 @@ class _SignupInstallGuideViewState
             onPressed: () => context.go(carryingLocation(context, loginPath)),
           );
     final List<Widget> steps = switch (widget.guide) {
-      SignupInstallGuide.safari => <Widget>[
-          _Step(copy.step(1), Icons.menu, copy.safariMenu,
-              hint: copy.safariMenuHint),
+      SignupInstallGuide.safari || SignupInstallGuide.safariMore => <Widget>[
+          if (widget.guide == SignupInstallGuide.safari)
+            _Step(copy.step(1), Icons.menu, copy.safariMenu,
+                hint: copy.safariMenuHint)
+          else
+            _Step(copy.step(1), Icons.more_horiz, copy.safariMore,
+                hint: copy.safariMenuHint),
           _Step(copy.step(2), Icons.ios_share, copy.safariShare),
-          _Step(copy.step(3), Icons.add_box_outlined, copy.addToHomeScreen),
-          _Step(copy.step(4), Icons.touch_app_outlined, finalStepText),
+          _Step(copy.step(3), Icons.expand_circle_down_outlined, copy.viewMore,
+              hint: copy.viewMoreHint),
+          _Step(copy.step(4), Icons.add_box_outlined, copy.addToHomeScreen,
+              hint: copy.addHint),
+          _Step(copy.step(5), Icons.touch_app_outlined, finalStepText),
         ],
-      SignupInstallGuide.topBar => <Widget>[
-          _Step(copy.step(1), Icons.ios_share, copy.shareTop),
+      SignupInstallGuide.safariBar => <Widget>[
+          _Step(copy.step(1), Icons.ios_share, copy.safariShareBar),
           _Step(copy.step(2), Icons.add_box_outlined, copy.addToHomeScreen,
               hint: copy.addHint),
           _Step(copy.step(3), Icons.touch_app_outlined, finalStepText),
+        ],
+      SignupInstallGuide.topBar => <Widget>[
+          _Step(copy.step(1), Icons.ios_share, copy.shareTop),
+          _Step(copy.step(2), Icons.expand_circle_down_outlined, copy.viewMore,
+              hint: copy.viewMoreHint),
+          _Step(copy.step(3), Icons.add_box_outlined, copy.addToHomeScreen,
+              hint: copy.addHint),
+          _Step(copy.step(4), Icons.touch_app_outlined, finalStepText),
         ],
       SignupInstallGuide.inAppBrowser => <Widget>[
           _Step(copy.step(1), Icons.more_horiz, copy.inAppStep1),

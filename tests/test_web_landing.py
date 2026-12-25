@@ -137,10 +137,14 @@ def test_assembled_page_has_expected_copy_in_both_languages(tmp_path):
         "install_why": "On iPhone, signing in from the browser does not carry into the installed app, so start in the app.",
         "install_desktop": "On your iPhone, open mayos.online in Safari or Chrome, then:",
         "install_safari_menu": "Tap ☰ inside the address bar at the bottom",
-        "install_safari_menu_hint": "On older iOS, Share is right in the bottom bar: skip this step",
+        "install_safari_menu_hint": "Skip this if Share is in the bar. If the bar shrank, tap it first.",
+        "install_safari_more": "Tap ⋯ next to the address bar at the bottom",
         "install_safari_share": "Tap Share",
+        "install_safari_share_bar": "Tap Share in the bottom bar",
         "install_share_top": "Tap Share next to the address at the top",
-        "install_add": "Choose Add to Home Screen",
+        "install_view_more": "Tap View More",
+        "install_view_more_hint": "The round arrow button. Skip this if you already see Add to Home Screen.",
+        "install_add": "Choose Add to Home Screen, then tap Add",
         "install_add_hint": "If you do not see it, scroll the menu down",
         "install_open": "Open MAYOS from your home screen and create your account",
         "in_app_title": "Open MAYOS in Safari to install it",
@@ -180,10 +184,14 @@ def test_assembled_page_has_expected_copy_in_both_languages(tmp_path):
         "install_why": "على الآيفون لا ينتقل تسجيل الدخول من المتصفح إلى التطبيق المثبّت، لذلك ابدأ من التطبيق مباشرة.",
         "install_desktop": "على الآيفون، افتح mayos.online في Safari أو Chrome، ثم:",
         "install_safari_menu": "اضغط ☰ داخل شريط العنوان في الأسفل",
-        "install_safari_menu_hint": "في الإصدارات الأقدم يظهر زر المشاركة مباشرة في الشريط السفلي، فتخطَّ هذه الخطوة",
-        "install_safari_share": "اضغط «مشاركة»",
-        "install_share_top": "اضغط زر المشاركة بجانب العنوان في الأعلى",
-        "install_add": "اختر «إضافة إلى الشاشة الرئيسية»",
+        "install_safari_menu_hint": "تخطَّ هذه الخطوة إذا ظهر زر المشاركة. وإذا كان الشريط مصغّرًا فاضغطه أولًا.",
+        "install_safari_more": "اضغط ⋯ بجانب شريط العنوان في الأسفل",
+        "install_safari_share": "اضغط «مشاركة» (Share)",
+        "install_safari_share_bar": "اضغط زر المشاركة (Share) في الشريط السفلي",
+        "install_share_top": "اضغط زر المشاركة (Share) بجانب العنوان في الأعلى",
+        "install_view_more": "اضغط «عرض المزيد» (View More)",
+        "install_view_more_hint": "زر السهم الدائري. تخطَّ هذه الخطوة إذا ظهرت «إضافة إلى الشاشة الرئيسية».",
+        "install_add": "اختر «إضافة إلى الشاشة الرئيسية» (Add to Home Screen)، ثم «إضافة» (Add)",
         "install_add_hint": "إذا لم تظهر، مرّر القائمة لأسفل",
         "install_open": "افتح ميوس من شاشتك الرئيسية وأنشئ حسابك",
         "in_app_title": "افتح ميوس في Safari لتثبيته",
@@ -293,7 +301,8 @@ def _run_landing_js(output, scenario):
         process.stdout.write(JSON.stringify({
           storage, replaced: scenario.replaced || null,
           platform: document.documentElement.dataset.platform || null,
-          browser: document.documentElement.dataset.browser || null
+          browser: document.documentElement.dataset.browser || null,
+          safari: document.documentElement.dataset.safari || null
         }));
     """)
     result = subprocess.run(
@@ -549,6 +558,12 @@ IPHONE_SAFARI = (
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 "
     "(KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1"
 )
+# Safari froze the OS number at 18, so iOS 26 and 27 differ only in Version/.
+IPHONE_SAFARI_26 = (
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) Version/26.5 Mobile/15E148 Safari/604.1"
+)
+IPHONE_SAFARI_27 = IPHONE_SAFARI_26.replace("Version/26.5", "Version/27.1")
 IPHONE_CHROME = (
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 "
     "(KHTML, like Gecko) CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1"
@@ -588,6 +603,21 @@ def test_page_marks_platform_and_browser_for_the_install_guide(
     assert result["platform"] == platform
     assert result["browser"] == browser
     assert result["replaced"] is None
+
+
+@pytest.mark.parametrize(("user_agent", "touch_points", "safari"), [
+    (IPHONE_SAFARI_27, 5, "menu"),
+    (IPHONE_SAFARI_26, 5, "more"),
+    (IPHONE_SAFARI, 5, "bar"),
+    (IPAD_DESKTOP, 5, "menu"),
+    (IPHONE_CHROME, 5, None),
+    (IPHONE_INSTAGRAM, 5, None),
+    (ANDROID_CHROME, 5, None),
+])
+def test_page_marks_where_iphone_safari_keeps_share(tmp_path, user_agent, touch_points, safari):
+    output = _assembled(tmp_path)
+    result = _run_landing_js(output, {"userAgent": user_agent, "maxTouchPoints": touch_points})
+    assert result["safari"] == safari
 
 
 def test_home_screen_launch_without_a_session_opens_sign_up(tmp_path):

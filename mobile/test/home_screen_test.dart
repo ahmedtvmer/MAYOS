@@ -808,17 +808,17 @@ void main() {
       analyticsClientProvider.overrideWithValue(analytics),
     ]);
     await tester.pump(const Duration(milliseconds: 1500));
-    expect(find.text('1  Tap Share'), findsOneWidget);
+    expect(find.text('1  Tap Share. In Safari it may be under ☰ or ⋯.'), findsOneWidget);
     expect(
       find.text(
-        '2  Add to Home Screen. For notifications, open the app there on iOS 16.4 or later.',
+        '2  Tap View More if you see it, then Add to Home Screen. For notifications, open the app there on iOS 16.4 or later.',
       ),
       findsOneWidget,
     );
     await tester.tap(find.text('Got it'));
     await tester.pumpAndSettle();
     expect(store.dismissed, isTrue);
-    expect(find.text('1  Tap Share'), findsNothing);
+    expect(find.text('1  Tap Share. In Safari it may be under ☰ or ⋯.'), findsNothing);
     expect(analytics.events.any((event) => event['event'] == 'install_prompt_dismissed'), isTrue);
   });
 
@@ -903,10 +903,10 @@ void main() {
       analyticsClientProvider.overrideWithValue(analytics),
     ]);
     await tester.pump(const Duration(milliseconds: 1500));
-    expect(find.text('١  اضغط على مشاركة'), findsOneWidget);
+    expect(find.text('١  اضغط على مشاركة (Share). في Safari قد تجدها تحت ☰ أو ⋯.'), findsOneWidget);
     expect(
       find.text(
-        '٢  اختر إضافة إلى الشاشة الرئيسية. تتطلب الإشعارات فتح التطبيق منها على iOS 16.4 أو أحدث.',
+        '٢  اضغط «عرض المزيد» (View More) إن ظهر، ثم اختر إضافة إلى الشاشة الرئيسية (Add to Home Screen). تتطلب الإشعارات فتح التطبيق منها على iOS 16.4 أو أحدث.',
       ),
       findsOneWidget,
     );
@@ -914,7 +914,7 @@ void main() {
     store.fireInstalled();
     await tester.pump();
     expect(analytics.events.any((event) => event['event'] == 'app_installed'), isTrue);
-    expect(find.text('١  اضغط على مشاركة'), findsNothing);
+    expect(find.text('١  اضغط على مشاركة (Share). في Safari قد تجدها تحت ☰ أو ⋯.'), findsNothing);
   });
 
   testWidgets('installation before Dart startup is consumed with no variant', (tester) async {
