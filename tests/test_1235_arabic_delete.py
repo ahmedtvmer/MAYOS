@@ -19,6 +19,7 @@ from agent.assistant_graph import (
 )
 from tests.test_808_routing_swaps import (  # noqa: F401 - program_store fixture
     _config,
+    _exercise_slot,
     _scripted,
     _seed_program,
     _turn,
@@ -38,6 +39,26 @@ def _program_snapshot(ledger) -> dict[str, list[str]]:
     return {
         day.day_name: [exercise.exercise_name for exercise in day.exercises]
         for day in active.days
+    }
+
+
+def _shown(store, name: str) -> str:
+    """The Exercise library name the Player sees for a seeded exercise."""
+    exercise_id = _exercise_slot(store, name).exercise_id
+    row = store.catalog_conn.execute(
+        "SELECT display_name FROM exercise_display_names WHERE exercise_id = ?", (exercise_id,)
+    ).fetchone()
+    return str(row[0]) if row else name
+
+
+def _without(snapshot, seeded, removed: dict[str, set[str]]) -> dict[str, list[str]]:
+    """``snapshot`` without the seeded exercises in ``removed``, by position."""
+    return {
+        day: [
+            saved for saved, name in zip(names, seeded[day], strict=True)
+            if name not in removed.get(day, set())
+        ]
+        for day, names in snapshot.items()
     }
 
 
@@ -90,7 +111,7 @@ def test_arabic_delete_phrasings_preview_then_remove_only_target_after_yes(
     assert preview.get("program_edit_preview") is not None
     assert preview["program_updated"] is False
     assert expected_day in preview["response_content"]
-    assert expected_exercise in preview["response_content"]
+    assert _shown(program_store, expected_exercise) in preview["response_content"]
     # Nothing changes before confirmation.
     assert program_store.ledger.get_active_program().version == before_version
     assert _program_snapshot(program_store.ledger) == before_snapshot
@@ -109,11 +130,9 @@ def test_arabic_delete_phrasings_preview_then_remove_only_target_after_yes(
     assert outcome["program_updated"] is True
     assert program_store.ledger.get_active_program().version == before_version + 1
 
-    expected_snapshot = {
-        day: [name for name in exercises if not (day == expected_day and name == expected_exercise)]
-        for day, exercises in before_snapshot.items()
-    }
-    assert _program_snapshot(program_store.ledger) == expected_snapshot
+    assert _program_snapshot(program_store.ledger) == _without(
+        before_snapshot, DEFAULT_DAYS, {expected_day: {expected_exercise}}
+    )
 
 
 def test_arabic_delete_declined_leaves_program_unchanged(program_store, monkeypatch):
@@ -264,7 +283,7 @@ def test_saved_exercise_preference_plus_delete_from_leg_day_goes_to_program(prog
     assert model.calls == []
     assert route["intent"] == "program_edit"
     assert preview.get("program_edit_preview") is not None
-    assert "barbell squat" in preview["response_content"]
+    assert _shown(program_store, "barbell squat") in preview["response_content"]
     assert "Leg Day" in preview["response_content"]
     # Saved preference is untouched and no preference deletion is pending.
     assert ledger.get_pending_assistant_preference_deletion() is None
@@ -343,24 +362,24 @@ def test_muscle_delete_asks_which_exercise_and_lists_matches_without_changing_pr
     assert "مش موجود" not in result["response_content"]
     assert "أنهي تمرين" in result["response_content"]
     for exercise_name in expected_exercises:
-        assert exercise_name in result["response_content"]
+        assert _shown(program_store, exercise_name) in result["response_content"]
     assert program_store.ledger.get_active_program().version == before_version
     assert _program_snapshot(program_store.ledger) == before_snapshot
 
 
-def test_older_muscle_removal_path_preserved_for_biceps_on_leg_day(program_store, monkeypatch):
+def test_short_gym_word_for_biceps_asks_which_exercise(program_store, monkeypatch):
     _seed_program(program_store, {
         "Leg Day": ["biceps curl", "barbell squat", "leg press"],
     })
     model = _scripted(monkeypatch, [])
     before_version = program_store.ledger.get_active_program().version
-    curl_name = _program_snapshot(program_store.ledger)["Leg Day"][0]
 
-    _route, preview = _run_delete_flow(program_store, "شيل الباي من يوم الرجل")
+    _route, result = _run_delete_flow(program_store, "شيل الباي من يوم الرجل")
 
     assert model.calls == []
-    assert preview.get("program_edit_preview") is not None
-    assert curl_name in preview["response_content"]
+    assert result.get("program_edit_preview") is None
+    assert "أنهي تمرين" in result["response_content"]
+    assert _shown(program_store, "biceps curl") in result["response_content"]
     assert program_store.ledger.get_active_program().version == before_version
 
 
@@ -380,7 +399,7 @@ def test_exercise_name_containing_body_part_still_deletes_as_exercise(
     assert model.calls == []
     assert preview.get("program_edit_preview") is not None
     assert expected_day in preview["response_content"]
-    assert expected_exercise in preview["response_content"]
+    assert _shown(program_store, expected_exercise) in preview["response_content"]
     assert program_store.ledger.get_active_program().version == before_version
 
 
@@ -392,7 +411,7 @@ def test_arabic_replace_wording_routes_to_swap_not_delete(
     program_store, monkeypatch, message, source_exercise, target_exercise
 ):
     _seed_program(program_store, {
-        "Leg Day": ["Kneeling Crunch", "barbell squat"],
+        "Leg Day": ["Kneeling Crunch", "barbell squat", "seated leg curl"],
         "Chest Day": ["Bench Press (Barbell)", "Chest Fly", "barbell row"],
     })
     _scripted(monkeypatch, [{
@@ -420,8 +439,8 @@ def test_two_exercises_delete_previews_and_removes_both_after_yes(program_store,
     assert model.calls == []
     assert preview.get("program_edit_preview") is not None
     assert "Leg Day" in preview["response_content"]
-    assert "barbell squat" in preview["response_content"]
-    assert "leg press" in preview["response_content"]
+    assert _shown(program_store, "barbell squat") in preview["response_content"]
+    assert _shown(program_store, "leg press") in preview["response_content"]
     assert program_store.ledger.get_active_program().version == before_version
     assert _program_snapshot(program_store.ledger) == before_snapshot
 
@@ -435,17 +454,18 @@ def test_two_exercises_delete_previews_and_removes_both_after_yes(program_store,
 
     outcome = program_edit_confirmation_node({**confirm_state, **confirm_route}, _config(program_store))
     assert outcome["program_updated"] is True
-    assert _program_snapshot(program_store.ledger) == {
-        "Leg Day": ["Kneeling Crunch"],
-        "Chest Day": before_snapshot["Chest Day"],
-    }
+    assert _program_snapshot(program_store.ledger) == _without(
+        before_snapshot, DEFAULT_DAYS, {"Leg Day": {"barbell squat", "leg press"}}
+    )
 
 
 def test_delete_exercise_on_two_days_without_day_names_both_days_in_preview(program_store, monkeypatch):
-    _seed_program(program_store, {
-        "Leg A": ["barbell squat", "leg press"],
-        "Leg B": ["barbell squat", "Kneeling Crunch"],
-    })
+    seeded = {
+        "Leg A": ["barbell squat", "leg press", "seated leg curl"],
+        "Leg B": ["barbell squat", "Kneeling Crunch", "Plank"],
+    }
+    _seed_program(program_store, seeded)
+    before_snapshot = _program_snapshot(program_store.ledger)
     model = _scripted(monkeypatch, [])
     before_version = program_store.ledger.get_active_program().version
 
@@ -456,7 +476,7 @@ def test_delete_exercise_on_two_days_without_day_names_both_days_in_preview(prog
     assert preview.get("program_edit_preview") is not None
     assert "Leg A" in preview["response_content"]
     assert "Leg B" in preview["response_content"]
-    assert "barbell squat" in preview["response_content"]
+    assert _shown(program_store, "barbell squat") in preview["response_content"]
     assert program_store.ledger.get_active_program().version == before_version
 
     confirm_state = _turn_with_history([
@@ -469,17 +489,19 @@ def test_delete_exercise_on_two_days_without_day_names_both_days_in_preview(prog
 
     outcome = program_edit_confirmation_node({**confirm_state, **confirm_route}, _config(program_store))
     assert outcome["program_updated"] is True
-    assert _program_snapshot(program_store.ledger) == {
-        "Leg A": ["leg press"],
-        "Leg B": ["Kneeling Crunch"],
-    }
+    assert _program_snapshot(program_store.ledger) == _without(
+        before_snapshot, seeded, {"Leg A": {"barbell squat"}, "Leg B": {"barbell squat"}}
+    )
 
 
 def test_delete_only_exercise_on_day_returns_clear_answer_and_saves_no_empty_day(program_store, monkeypatch):
-    _seed_program(program_store, {
-        "Leg Day": ["barbell squat"],
-        "Chest Day": ["Bench Press (Barbell)", "Chest Fly"],
-    })
+    # A generated day needs three exercises; a Player's own edits can leave one.
+    _seed_program(program_store, DEFAULT_DAYS)
+    saved = program_store.ledger.get_active_program().model_dump()
+    for key in ("id", "version", "weeks"):
+        saved.pop(key, None)
+    saved["days"][0]["exercises"] = saved["days"][0]["exercises"][1:2]
+    program_store.ledger.save_training_program(saved)
     model = _scripted(monkeypatch, [])
     before_version = program_store.ledger.get_active_program().version
     before_snapshot = _program_snapshot(program_store.ledger)
