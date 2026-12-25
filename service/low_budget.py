@@ -184,7 +184,6 @@ class _Searches:
             total += self.days[day_type] * _day_cost(variant, self.prices)
         return round(total, 2)
 
-
     def budget_days(self, one_meal: bool) -> dict[str, list] | None:
         """The days a weekly budget can choose from per day type; ``None`` when a day has none (#1245)."""
         from core.meal_execution import list_budget_days_bounded
@@ -312,7 +311,6 @@ class _Minimums:
             return False
         relaxed = self.weekly_cost(one_meal=True)
         return relaxed is not None and relaxed < full
-
 
     def normal_cost(self) -> float | None:
         """Weekly cost of the normal plan; ``None`` when it has no meals or a food without a price."""

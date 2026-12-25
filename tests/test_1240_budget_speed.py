@@ -10,7 +10,7 @@ from dataclasses import replace
 import pytest
 
 from core import meal_execution, meal_generator
-from core.meal_generator import generate_meals
+from core.meal_generator import generate_meals, list_budget_days
 from database.ledger.nutrition_meals import _cheapest_generation_key, _variant_requests
 from service import low_budget
 from tests.test_1192_low_budget import _day, _read, budget_store  # noqa: F401 - fixture used by name
@@ -23,10 +23,11 @@ class _CountingPool:
     def __init__(self) -> None:
         self._pool = ThreadPoolExecutor(max_workers=1)
         self.requests = []
+        self.listed = []
         self.fail = False
 
     def submit(self, function, request) -> Future:
-        self.requests.append(request)
+        (self.listed if function is list_budget_days else self.requests).append(request)
         if self.fail:
             future: Future = Future()
             future.set_exception(RuntimeError("search failed"))
@@ -34,7 +35,17 @@ class _CountingPool:
         return self._pool.submit(function, request)
 
     def searches(self):
-        return [(request.training_day, bool(request.one_animal_meal)) for request in self.requests]
+        """Searches for a lowest cost; a day picked for a budget (#1245) is not one."""
+        return [
+            (request.training_day, bool(request.one_animal_meal))
+            for request in self.requests if request.day_budget_egp is None
+        ]
+
+    def for_budgets(self):
+        return [
+            [(request.training_day, bool(request.one_animal_meal)) for request in requests]
+            for requests in (self.listed, [r for r in self.requests if r.day_budget_egp is not None])
+        ]
 
 
 @pytest.fixture
@@ -63,6 +74,8 @@ def test_minimums_and_saved_meals_share_every_search(budget_store, searches):  #
     assert _read(ledger, store)["rule_in_force"] == "one_meal"
     assert all(_day(ledger, day)["meals"] for day in low_budget.DAY_TYPES)
     assert searches.searches() == ALL_FOUR
+    # Using the budget (#1245) lists each day type's days once and builds each day once.
+    assert searches.for_budgets() == [[(True, True), (False, True)]] * 2
 
 
 def test_first_read_answers_before_the_search_ends(budget_store, searches, monkeypatch):  # noqa: F811
