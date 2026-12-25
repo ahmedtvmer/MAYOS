@@ -28,7 +28,7 @@ services:
       RESET_LINK_BASE_URL: "https://${MAYOS_STAGING_HOSTNAME:?set MAYOS_STAGING_HOSTNAME in /opt/mayos/staging.env}"
     labels:
       online.mayos.staging.commit: "${MAYOS_STAGING_COMMIT:?set staging commit}"
-      online.mayos.staging.ttl-hours: "${MAYOS_STAGING_TTL_HOURS:-4}"
+      online.mayos.staging.ttl-hours: "${MAYOS_STAGING_TTL_HOURS:-9999}"
     expose:
       - "8000"
     volumes:

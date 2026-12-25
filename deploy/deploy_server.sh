@@ -30,7 +30,7 @@ Staging has its own project, images (last 2 kept), lock and state under
 /opt/mayos/state/staging; production containers, image env and history are untouched.
 Staging down stops/removes only its API; status shows running state, commit,
 start and auto-stop times. The server timer checks expiry every 15 minutes:
-4 hours by default, configurable with MAYOS_STAGING_TTL_HOURS in staging.env.
+9999 hours by default, configurable with MAYOS_STAGING_TTL_HOURS in staging.env.
 USAGE
 }
 

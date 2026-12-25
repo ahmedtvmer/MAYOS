@@ -60,13 +60,13 @@ case "$1" in
     case "$3" in
       *State.Running*) printf '%s\n' "${RUNNING:-true}" ;;
       *State.StartedAt*) printf '2026-11-08T00:00:00Z\n' ;;
-      *ttl-hours*) printf '%s\n' "${TTL_HOURS:-4}" ;;
+      *ttl-hours*) printf '%s\n' "${TTL_HOURS:-9999}" ;;
       *staging.commit*) printf '%s\n' "${COMMIT:-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}" ;;
       *) exit 2 ;;
     esac ;;
   compose)
     case " $* " in
-      *' config --format json '*) printf '{"services":{"api-staging":{"labels":{"online.mayos.staging.ttl-hours":"%s"}}}}\n' "${TTL_HOURS:-4}" ;;
+      *' config --format json '*) printf '{"services":{"api-staging":{"labels":{"online.mayos.staging.ttl-hours":"%s"}}}}\n' "${TTL_HOURS:-9999}" ;;
       *' exec -T api-staging '*) printf '{"ready":true}\n' ;;
     esac ;;
   image)
@@ -156,7 +156,7 @@ sed "s|/opt/mayos|$STAGING_ROOT|g; s|/mnt/mayos-data/staging|$STAGING_DATA|g" | 
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.count("Staging running: true") == 1
-    assert "Auto-stops: 2026-11-08T04:00:00Z" in result.stdout
+    assert "Auto-stops: 2027-12-29T15:00:00Z" in result.stdout
     assert "compose.server.yaml" not in log.read_text(encoding="utf-8")
 
 
@@ -259,7 +259,7 @@ def test_staging_status_reports_commit_start_and_expiry(staging_server):
     assert "Staging running: true" in result.stdout
     assert f"Commit: {'a' * 40}" in result.stdout
     assert "Started: 2026-11-08T00:00:00Z" in result.stdout
-    assert "Auto-stops: 2026-11-08T04:00:00Z" in result.stdout
+    assert "Auto-stops: 2027-12-29T15:00:00Z" in result.stdout
     # status reads the renamed api-staging service container, never the
     # pre-rename "api" one (#763).
     calls = log.read_text(encoding="utf-8")
@@ -514,3 +514,13 @@ def test_staging_keeps_its_sentry_key_so_the_sentry_start_up_code_runs_843():
     assert "/opt/mayos/staging.env" in service["env_file"]
     assert "SENTRY_DSN" not in service["environment"]
     assert service["environment"]["SENTRY_ENVIRONMENT"] == "staging"
+
+
+def test_staging_default_ttl_is_9999_hours_and_accepted_by_staging_ttl_seconds():
+    compose = yaml.safe_load((ROOT / "deploy" / "compose.staging.yaml").read_text(encoding="utf-8"))
+    label = compose["services"]["api-staging"]["labels"]["online.mayos.staging.ttl-hours"]
+    assert label == "${MAYOS_STAGING_TTL_HOURS:-9999}"
+    default_hours = label.removeprefix("${MAYOS_STAGING_TTL_HOURS:-").removesuffix("}")
+    result = _run_bash('source "$1"; staging_ttl_seconds "$2"', STAGING, default_hours)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == str(9999 * 3600)

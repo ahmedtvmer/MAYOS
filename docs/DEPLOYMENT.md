@@ -1930,11 +1930,12 @@ Protected data files missing from the checkout are taken from `/opt/mayos/inputs
 
 `status` shows whether the API is running, its commit, container start time and
 auto-stop deadline. `down` stops and removes only the staging API. A systemd
-timer stops it at the first check after four hours (checks every 15 minutes).
-Set a positive whole number `MAYOS_STAGING_TTL_HOURS` in `staging.env` before
-`up` to change that lifetime; each new `up` restarts the clock. Container
-restart is disabled. A failed readiness check leaves staging available for
-inspection until `down` or the timer stops it.
+timer stops it at the first check after `MAYOS_STAGING_TTL_HOURS` (checks every
+15 minutes; default 9999 hours, so staging stays up until `down` unless
+overridden). Set a positive whole number `MAYOS_STAGING_TTL_HOURS` (1–9999) in
+`staging.env` before `up` to change that lifetime; each new `up` restarts the
+clock. Container restart is disabled. A failed readiness check leaves staging
+available for inspection until `down` or the timer stops it.
 
 Staging is at `https://staging.mayos.online`. Configure the existing Cloudflare
 tunnel route for that hostname to `http://api-staging:8000`. The production
