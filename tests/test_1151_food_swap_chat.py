@@ -55,15 +55,15 @@ def _follow(store, monkeypatch, history, message, *, display_language="en"):
 
 
 def _ensure_rice_in_all_meals(store):
-    """Put rice in every meal's carb slot through the swap code so multi-meal
-    and named-meal tests have a deterministic precondition (#10)."""
+    """Put rice in every meal's carb slot, on both days, through the swap code so
+    multi-meal and named-meal tests have a deterministic precondition (#10)."""
     ledger = store.ledger
     pf = food_swaps.plan_foods(ledger)
     assert pf["state"] == "ready"
-    first_variant = next(iter(pf["variants"].values()))
     swaps = [
-        {"slot": meal["slot"], "role": "carb", "food_id": "rice"}
-        for meal in first_variant["meals"]
+        {"slot": meal["slot"], "role": "carb", "day_types": [day_type], "food_id": "rice"}
+        for day_type, variant in pf["variants"].items()
+        for meal in variant["meals"]
         if any(f["role"] == "carb" and f["id"] != "rice" for f in meal["foods"])
     ]
     if swaps:
