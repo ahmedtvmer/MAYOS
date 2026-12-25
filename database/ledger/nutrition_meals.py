@@ -30,7 +30,7 @@ from core.meal_setup import needs_training_snack, restriction_reasons
 from core.meal_execution import generate_meals_bounded
 from database.food_library.lookup import _food
 from database.ledger.nutrition import NutritionMealGenerationCacheKey, NutritionPlanVersion
-from database.ledger.nutrition_swap_foods import library_food, swap_allowed
+from database.ledger.nutrition_swap_foods import RETIRED_STAPLES, library_food, swap_allowed
 
 MEAL_GENERATION_CACHE_VERSION = 12  # 12: a swap may add one small side and raise cooking fat (#1220); 11: foods with the wrong nutrition record (#1215); 10: per-meal amount maximums for cheese, raw onion, and cooked oats (#1195); 9: animal protein in main meals and eggs at breakfast (#1191); 8: before-training meal rules (#1176); 7: carried-over swaps checked against meal rules (#1185); 6: meal combinations, weekly limits, protein ceiling (#1159); 5: organ-meat limits (2026-12-07); 4: Staple allergens (#967)
 
@@ -123,6 +123,11 @@ def _swaps(variant):
 
 def meals_still_allowed(ledger, meals):
     current = {food["id"]: food for food in reviewed_staples(ledger)}
+    for food in (food for meal in meals for food in meal["foods"]):
+        if food["id"] in RETIRED_STAPLES and food["id"] not in current:
+            retired = library_food(ledger, food["id"])
+            if retired is not None:
+                current[food["id"]] = retired
     restrictions = ledger.get_meal_setup()["restrictions"]
     return all(swap_allowed(library_food(ledger, food["id"]), restrictions) if food.get("swapped")
                else food["id"] in current and not (
