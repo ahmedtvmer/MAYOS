@@ -17,9 +17,20 @@ class MealSetupCopy extends FoodLogCopy {
   String get allergyNote => isArabic
     ? 'تعتمد التنبيهات على مسببات الحساسية المراجعة؛ قد لا تتوفر معلومات لكل طعام، لذا تحقق من مكوناته.'
     : 'Warnings use reviewed allergen tags; information may be missing for some foods, so check their ingredients.';
-  String get vegetarian => isArabic ? 'نظام نباتي' : 'Vegetarian';
-  String get vegetarianNote => isArabic ? 'استبعاد اللحوم والدواجن والأسماك من الاقتراحات.'
-    : 'Exclude meat, poultry and fish from suggestions.';
+  String get diet => isArabic ? 'نظام الأكل' : 'What you eat';
+  String get eatsEverything => isArabic ? 'باكل كل حاجة' : 'Everything';
+  String get eatsEverythingNote => isArabic ? 'لحمة وفراخ وسمك وبيض وألبان.'
+    : 'Meat, chicken, fish, eggs and dairy.';
+  String get vegetarian => isArabic ? 'نباتي' : 'Vegetarian';
+  String get vegetarianNote => isArabic ? 'من غير لحمة أو فراخ أو سمك. فيه بيض ولبن وجبنة.'
+    : 'No meat, chicken or fish. Keeps eggs, milk and cheese.';
+  String get vegan => isArabic ? 'صيامي / نباتي بالكامل' : 'Fasting / vegan';
+  String get veganNote => isArabic
+    ? 'من غير أي أكل من أصل حيواني: لا بيض ولا لبن ولا جبنة ولا سمنة ولا عسل.'
+    : 'Nothing from animals: no eggs, milk, cheese, ghee or honey.';
+  String get veganProteinNote => isArabic
+    ? 'أكل البروتين الأساسي هنا: صويا وتوفو وعدس وفول وحمص. الحساسية اللي اخترتها فوق بتتطبّق زي ما هي.'
+    : 'Your main protein foods here: soya, tofu, lentils, foul and chickpeas. The allergies you chose above still apply.';
   String get dislikes => isArabic ? 'أطعمة لا تفضلها' : 'Disliked foods';
   String get addDislike => isArabic ? 'اختر طعامًا لا تفضله' : 'Choose a disliked food';
   String get restricted => isArabic ? 'طعام مقيّد' : 'Restricted food';
@@ -40,6 +51,9 @@ class MealSetupCopy extends FoodLogCopy {
     'sesame' => isArabic ? 'السمسم' : 'Sesame',
     'soy' => isArabic ? 'الصويا' : 'Soy',
     'vegetarian' => isArabic ? 'غير مناسب للنظام النباتي' : 'Not vegetarian',
+    'vegan' => isArabic ? 'غير مناسب للأكل الصيامي / النباتي بالكامل' : 'Not vegan',
+    'vegan_unreviewed' => isArabic
+      ? 'لسه ما راجعناش إذا كان مناسب للصيامي / النباتي بالكامل' : 'Not yet reviewed as vegan',
     'disliked' => isArabic ? 'طعام لا تفضله' : 'Disliked',
     _ => tag,
   };

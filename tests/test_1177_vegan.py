@@ -9,7 +9,7 @@ import pytest
 
 from core.food_swap import swap_role_fits
 from core.meal_combinations import load_meal_combinations
-from core.meal_generator import MealGenerationInput, generate_meals
+from core.meal_generator import MealGenerationInput, generate_meals, vegan_gap_note
 from core.meal_limits import weekly_allowances
 from core.meal_setup import restriction_reasons
 from database.food_library import builder
@@ -19,6 +19,7 @@ from tests.test_808_routing_swaps import program_store  # noqa: F401 - fixture u
 from tests.test_1159_meal_rules import _load_curated_staples
 from tests.test_1159_swap_rules import _seed_combo_store
 from tests.test_food_log_api import food_api  # noqa: F401 - fixture used by name
+from tests.test_meals_api import meals_api  # noqa: F401 - fixture used by name
 from tests.test_nutrition_api import api  # noqa: F401 - fixture used by name
 
 DATA = Path(__file__).resolve().parents[1] / "data"
@@ -190,6 +191,43 @@ def test_koshary_cannot_be_todays_breakfast_either(swap_store):
     target = SwapTarget(plan["id"], nutrition.day_type_for_day(ledger, today), "breakfast", "protein")
     with pytest.raises(meal_rules.NotForBreakfastError):
         food_swaps.make_today_swap(ledger, TodaySwapCommand(target, KOSHARY, today), today)
+
+
+# --- a day short of protein ------------------------------------------------------------
+
+
+def _meals(**totals):
+    targets = {"calories": 2000, "protein_g": 120, "carbs_g": 250, "fat_g": 60}
+    return [{"targets": targets, "totals": {**targets, **totals}}]
+
+
+def test_a_vegan_day_short_of_protein_points_to_a_dietitian():
+    note = vegan_gap_note(_meals(protein_g=90))
+    assert note["en"] == ("About 30 g protein under. The vegan foods that suit you have less protein. "
+                          "Talk to a dietitian if you need to make it up.")
+    assert "30" in note["ar"] and "أخصائي تغذية" in note["ar"]
+    # Other amounts that are off stay named.
+    assert "kcal under" in vegan_gap_note(_meals(protein_g=90, calories=1800))["en"]
+    assert vegan_gap_note(_meals()) is None
+    assert vegan_gap_note(_meals(calories=1800)) is None
+    assert vegan_gap_note(_meals(protein_g=150)) is None
+
+
+@pytest.mark.parametrize("vegan", [True, False])
+def test_the_meals_read_uses_the_vegan_note_only_for_vegans(meals_api, monkeypatch, vegan):  # noqa: F811
+    from service import meals
+
+    client, db, headers, _today = meals_api
+    with db.catalog_locked() as connection:
+        connection.execute("UPDATE foods SET vegan = 1")
+        connection.commit()
+    _save(client, headers, vegetarian=True, vegan=vegan)
+    note = {"en": "vegan note", "ar": "vegan note"}
+    monkeypatch.setattr(meals, "vegan_gap_note", lambda _meals: note)
+    assert client.post("/nutrition/meals/enable", headers=headers).status_code == 200
+    body = client.get("/nutrition/meals", headers=headers).json()
+    assert body["status"] == "ready", body
+    assert (body["gap_note"] == note) is vegan
 
 
 # --- saving the choice ---------------------------------------------------------------

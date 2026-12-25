@@ -191,6 +191,7 @@ const Set<String> _templates = <String>{
   '/nutrition/meals/disable',
   '/nutrition/meals/enable',
   '/nutrition/meals/log',
+  '/nutrition/meals/offer',
   '/nutrition/meals/swap',
   '/nutrition/meals/swap-candidates',
   '/nutrition/day-type',

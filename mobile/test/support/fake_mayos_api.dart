@@ -273,6 +273,15 @@ class FakeMayosApi {
     },
   };
   Map<String, dynamic>? lastPlannedMealLog;
+
+  /// The better meals offer (#1159). By default nothing is offered.
+  Map<String, dynamic> mealOfferState = <String, dynamic>{
+    'offered': false, 'plan_version_id': null,
+  };
+  final List<Map<String, dynamic>> mealOfferAnswers = <Map<String, dynamic>>[];
+
+  /// Answers a yes or no; null accepts it and withdraws the offer.
+  FakeResponse Function(Map<String, dynamic> body)? mealOfferHandler;
   Map<String, dynamic> mealSetupState = <String, dynamic>{
     'meal_count': 3, 'training_time': 'evening',
     'restrictions': <String, dynamic>{'allergies': <String>[], 'dislikes': <String>[], 'vegetarian': false},
@@ -1469,10 +1478,19 @@ class FakeMayosApi {
         if (request.method == 'PUT') {
           if (mealSetupSaveFails) return const FakeResponse(503, <String, dynamic>{'detail': 'Could not save Meal setup.'});
           mealSetupState = <String, dynamic>{...request.body,
+            if (mealSetupState.containsKey('vegan_available')) 'vegan_available': mealSetupState['vegan_available'],
             'disliked_foods': foodSearchResults.where((Map<String, dynamic> food) =>
               (request.body['restrictions']['dislikes'] as List<dynamic>).contains(food['id'])).toList()};
         }
         return FakeResponse(200, mealSetupState);
+      case '/nutrition/meals/offer':
+        if (request.method == 'POST') {
+          final Map<String, dynamic> body = Map<String, dynamic>.from(request.body);
+          mealOfferAnswers.add(body);
+          if (mealOfferHandler != null) return mealOfferHandler!(body);
+          mealOfferState = <String, dynamic>{'offered': false, 'plan_version_id': null};
+        }
+        return FakeResponse(200, mealOfferState);
       case '/nutrition/meals':
         plannedMealsRequests++;
         if (plannedMealsFails) {

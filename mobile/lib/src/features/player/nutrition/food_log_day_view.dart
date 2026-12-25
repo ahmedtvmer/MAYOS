@@ -28,6 +28,7 @@ class FoodLogDayView extends ConsumerStatefulWidget {
     required this.onTodayWaterLoaded,
     required this.targets,
     required this.onShowTargets,
+    this.mealOffer,
     super.key,
   });
   /// Builds the check-in area; [refresh] reloads this day's Food log, e.g.
@@ -36,6 +37,9 @@ class FoodLogDayView extends ConsumerStatefulWidget {
   final ValueChanged<int> onTodayWaterLoaded;
   final Map<String, dynamic>? targets;
   final Future<void> Function() onShowTargets;
+
+  /// The better meals offer, above today's meals (#1159).
+  final Widget? mealOffer;
 
   @override
   ConsumerState<FoodLogDayView> createState() => _FoodLogDayViewState();
@@ -339,6 +343,10 @@ class _FoodLogDayViewState extends ConsumerState<FoodLogDayView>
                   id: 'nutrition',
                   child: NutritionSummaryCard(day: day, copy: copy)),
               const SizedBox(height: MayosSpacing.md),
+              if (day.date == day.today && widget.mealOffer != null) ...<Widget>[
+                widget.mealOffer!,
+                const SizedBox(height: MayosSpacing.md),
+              ],
               if (day.date == day.today ||
                   day.plannedMeals != null) ...<Widget>[
                 TodayMeals(
