@@ -1689,7 +1689,10 @@ def test_arabic_route_table(program_store, tmp_path, monkeypatch, case: RouteCas
     ("message", "expected_when_on", "classifier_turn"),
     [
         ("3ayez a3raf a3mel kam set lel bench", "coaching_qa", {"intent": "coaching_qa"}),
-        ("a5er mara 3amalt leg curl kam kilo?", "coaching_qa", {"intent": "coaching_qa"}),
+        # ADR 083 (#939): no ARABIZI_FUNCTION_WORDS match (core/reply_language.py:55-57),
+        # so _is_arabic_dominant is False and RE_ACTION_HINT (assistant_graph.py:5501)
+        # returns coaching_qa directly in code with empty intent_metadata and no LLM call.
+        ("a5er mara 3amalt leg curl kam kilo?", "coaching_qa", None),
         ("3ayez khaliha arkhas", "nutrition_budget", None),
         ("e3mly nezam akl gedid", "nutrition_rebuild", None),
     ],
@@ -1719,6 +1722,9 @@ def test_franco_non_clinical_refused_when_flag_off_and_routed_when_flag_on(
     assert on_route["intent"] == expected_when_on
     called_classifier = any(call["mode"] == "structured" for call in on_model.calls)
     assert called_classifier is (classifier_turn is not None)
+    if expected_when_on == "coaching_qa" and classifier_turn is None:
+        assert on_route["intent_metadata"] == {}
+        assert on_model.calls == []
 
 
 @pytest.mark.parametrize(
