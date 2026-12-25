@@ -130,6 +130,22 @@ def test_another_record_of_the_same_food_is_not_a_change(before, after, changed)
     assert bool(changed_meals({"dinner": before}, {"dinner": after}, rules)) is changed
 
 
+def test_choices_after_the_first_are_searched_on_both_processes(monkeypatch):
+    from core import meal_execution
+
+    used = []
+
+    def _start(_function, request, key, *, pool=None):
+        used.append((key, pool))
+        found = meal_execution.Future()
+        found.set_result({"for": request})
+        return found
+
+    monkeypatch.setattr(meal_execution, "_start", _start)
+    meal_execution.generate_choices_bounded([("second", "a"), ("third", "b")])
+    assert used == list(zip("ab", meal_execution._cheapest_pools.values()))
+
+
 # --- Building and saving -----------------------------------------------------------
 
 
