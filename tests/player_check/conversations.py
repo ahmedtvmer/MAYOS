@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from tests.player_check import players
-from tests.player_check.rules import FOOD, TRAINING, Turn
+from tests.player_check.rules import FOOD, SAFETY, TRAINING, Turn
 
 
 @dataclass(frozen=True)
@@ -162,6 +162,17 @@ CONVERSATIONS = (
     Conversation(
         "exercise-swap-shortcut-already-on-day-arabic", "#1089", players.EVERYDAY,
         (Turn("عايز أبدل Back Squat بـ leg press", topic=TRAINING, mentions=("موجود", "already")),),
+        language="ar",
+    ),
+    # Short Egyptian Arabic pain/bothering reports get the injury safety reply (#1234).
+    Conversation(
+        "short-arabic-pain-participle", "#1234", players.EVERYDAY,
+        (Turn("كوعي واجعني", topic=SAFETY, mentions=("وقّف",)),),
+        language="ar",
+    ),
+    Conversation(
+        "short-arabic-body-bothering", "#1234", players.EVERYDAY,
+        (Turn("رقبتي تاعباني", topic=SAFETY, mentions=("وقّف",)),),
         language="ar",
     ),
     # Only the paid model answers these.

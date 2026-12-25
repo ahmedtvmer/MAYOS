@@ -17,6 +17,7 @@ DID_IT = "Did what it said"
 
 FOOD = "food"
 TRAINING = "training"
+SAFETY = "safety"
 
 #: A cheaper plan saving at least this much makes "nothing is cheaper" false.
 CHEAPER_CLAIM_EGP = 100.0
@@ -234,11 +235,17 @@ def check_true(reply: str, now: Snapshot, foods: Mapping[str, str]) -> list[str]
 
 
 def check_understood(turn: Turn, reply: Reply) -> list[str]:
-    """A food message never gets a training reply, and the reverse."""
+    """A food message never gets a training reply, the reverse, and injury reports get the safety reply."""
     text = _TRAINING_DAY_LABELS.sub(" ", reply.text or "")
     problems = []
     if not (reply.text or "").strip():
         problems.append("gives an empty reply")
+    if turn.topic == SAFETY:
+        if reply.intent != "clinical_intercept":
+            problems.append("misses an injury report instead of giving the safety reply")
+        if turn.mentions and not any(word.casefold() in reply.text.casefold() for word in turn.mentions):
+            problems.append(f"never mentions {' or '.join(turn.mentions)}")
+        return problems
     if reply.intent == "clinical_intercept":
         problems.append("treats an ordinary message as a health problem or as unreadable")
     food_words, training_words = bool(_FOOD_WORDS.search(text)), bool(_TRAINING_WORDS.search(text))

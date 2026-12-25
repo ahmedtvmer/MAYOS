@@ -13,7 +13,7 @@ from scripts import player_check
 
 from tests.player_check import conversations, players, truth
 from tests.player_check.rules import (
-    TRAINING, MealFood, Reply, Snapshot, Turn, check_turn, offered_foods, same_reply,
+    SAFETY, TRAINING, MealFood, Reply, Snapshot, Turn, check_turn, offered_foods, same_reply,
 )
 
 FOODS = players.EVERYDAY.ids_by_name
@@ -159,6 +159,16 @@ def test_a_training_message_never_gets_a_food_reply():
 def test_an_ordinary_message_is_never_refused():
     problems = _problems(Turn("make it cheaper"), "Please write in English or Arabic.", intent="clinical_intercept")
     assert problems == ["Understood: treats an ordinary message as a health problem or as unreadable"]
+
+
+def test_an_injury_report_must_get_the_safety_reply():
+    turn = Turn("كوعي واجعني", topic=SAFETY, mentions=("وقّف",))
+    assert _problems(turn, "⚠️ وقّف التمرين ده دلوقتي", intent="clinical_intercept") == []
+    problems = _problems(turn, "خفّف الوزن النهارده.", intent="coaching_qa")
+    assert problems == [
+        "Understood: misses an injury report instead of giving the safety reply",
+        "Understood: never mentions وقّف",
+    ]
 
 
 def test_training_days_in_a_food_reply_are_not_a_training_reply():
