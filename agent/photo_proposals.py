@@ -21,6 +21,7 @@ import json
 import math
 import re
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from difflib import SequenceMatcher
 from typing import Any
@@ -558,7 +559,64 @@ def is_food_card_confirmation(text: str) -> bool:
     )
 
 
-def just_saved_food_reply(ledger: Any, query: str, language: str) -> str | None:
+def chat_card_reply_language(ledger: Any, fallback_texts: Sequence[str] = ()) -> str:
+    """Language for a chat-card outcome line from the latest assistant message (#1107)."""
+    history = ledger.get_chat_history(limit=10) or []
+    latest_assistant = next(
+        (
+            str(item.get("content") or "")
+            for item in reversed(history)
+            if item.get("role") == "assistant"
+        ),
+        "",
+    )
+    if latest_assistant:
+        return "ar" if _ARABIC_CHAR_RE.search(latest_assistant) else "en"
+    if any(_ARABIC_CHAR_RE.search(str(text or "")) for text in fallback_texts):
+        return "ar"
+    return "en"
+
+
+def format_saved_body_composition_reply(language: str) -> str:
+    """Fixed assistant chat line for a body composition test saved from a chat card (#1107)."""
+    if language == "ar":
+        return "اتسجّل ✓ نتيجة قياس الجسم بتاعتك بقت في التقدّم."
+    return "Saved ✓ your body composition test is in Progress."
+
+
+def _entry_date(entry: dict[str, Any]) -> date | None:
+    raw = entry.get("entry_date")
+    if isinstance(raw, date) and not isinstance(raw, datetime):
+        return raw
+    if isinstance(raw, str) and raw.strip():
+        try:
+            return date.fromisoformat(raw.strip()[:10])
+        except ValueError:
+            return None
+    return None
+
+
+def format_saved_food_reply(
+    entries: Sequence[dict[str, Any]], language: str, *, today: date | None = None
+) -> str:
+    """Fixed assistant chat line for foods saved from a chat card (#1053, #1107)."""
+    names = "، ".join if language == "ar" else ", ".join
+    listed = names(str(entry["name"]) for entry in entries)
+    kcal = round(sum(
+        _number((entry.get("nutrients") or {}).get("energy_kcal"), 0, 100000) or 0 for entry in entries
+    ))
+    entry_dates = {parsed for entry in entries if (parsed := _entry_date(entry)) is not None}
+    is_yesterday = today is not None and entry_dates == {today - timedelta(days=1)}
+    if language == "ar":
+        day_label = "إمبارح" if is_yesterday else "النهارده"
+        return f"اتسجّل ✓ {listed} في سجل أكل {day_label} (≈ {kcal} kcal)."
+    day_label = "yesterday's" if is_yesterday else "today's"
+    return f"Saved ✓ {listed} {'is' if len(entries) == 1 else 'are'} in {day_label} Food log (≈ {kcal} kcal)."
+
+
+def just_saved_food_reply(
+    ledger: Any, query: str, language: str, *, today: date | None = None
+) -> str | None:
     """The code-made reply after a typed "yes" saved a food card (#1053).
 
     None when nothing was saved from chat in the last moments, so the turn
@@ -579,14 +637,12 @@ def just_saved_food_reply(ledger: Any, query: str, language: str) -> str | None:
         return None
     if not entries:
         return None
-    names = "، ".join if language == "ar" else ", ".join
-    listed = names(str(entry["name"]) for entry in entries)
-    kcal = round(sum(
-        _number((entry.get("nutrients") or {}).get("energy_kcal"), 0, 100000) or 0 for entry in entries
-    ))
-    if language == "ar":
-        return f"اتسجّل ✓ {listed} في سجل أكل النهارده (≈ {kcal} kcal)."
-    return f"Saved ✓ {listed} {'is' if len(entries) == 1 else 'are'} in today's Food log (≈ {kcal} kcal)."
+    resolved_today = today
+    if resolved_today is None:
+        from service.weight_history import player_local_date
+
+        resolved_today = player_local_date(ledger, str(ledger.ledger_id))
+    return format_saved_food_reply(entries, language, today=resolved_today)
 
 
 def _already_logged_result(names: list[str]) -> str:

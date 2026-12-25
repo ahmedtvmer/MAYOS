@@ -293,11 +293,19 @@ async def add_body_composition(
     """Saves one test the Player confirmed, from a chat photo or typed in (#901)."""
     today = player_local_date(ledger, str(player))
     try:
-        return await asyncio.to_thread(
-            body_composition_service.add_test, ledger, body.model_dump(), today
+        saved, chat_message = await asyncio.to_thread(
+            body_composition_service.add_test,
+            ledger,
+            body.model_dump(exclude={"card_tap"}),
+            today,
+            card_tap=body.card_tap,
+            return_chat_message=True,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from None
+    if chat_message:
+        return {**saved, "chat_message": chat_message}
+    return saved
 
 
 @router.delete("/body-composition/{test_id}", status_code=status.HTTP_204_NO_CONTENT)
