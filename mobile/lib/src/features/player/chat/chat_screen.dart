@@ -1327,8 +1327,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
             proposal: proposal,
             arabic: _chatCopy(context).isArabic,
             outcome: _photoProposalOutcomes[proposal['id']],
-            onResolved: (ChatPhotoProposalOutcome outcome) => _setStateIfMounted(
-                () => _photoProposalOutcomes[proposal['id'] as String] = outcome),
+            onResolved: (ChatPhotoProposalOutcome outcome, {String? chatMessage}) {
+              _setStateIfMounted(
+                  () => _photoProposalOutcomes[proposal['id'] as String] = outcome);
+              if (outcome == ChatPhotoProposalOutcome.saved) {
+                _appendCardOutcomeMessage(chatMessage);
+              }
+            },
             onQuickSave: (Future<bool> Function()? save) {
               final String id = proposal['id'] as String;
               _foodCardQuickSaves.remove(id);
@@ -1432,23 +1437,49 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     );
   }
 
+  void _appendCardOutcomeMessage(String? chatMessage) {
+    final String trimmed = (chatMessage ?? '').trim();
+    if (trimmed.isEmpty || !mounted) return;
+    final String? accountId = _accountId;
+    final List<ChatMessage> updated = <ChatMessage>[
+      ..._messages,
+      ChatMessage(
+        id: 'local-card-outcome-${DateTime.now().microsecondsSinceEpoch}',
+        role: 'assistant',
+        content: trimmed,
+      ),
+    ];
+    _setStateIfMounted(() => _messages = updated);
+    if (accountId != null) {
+      unawaited(_store.writeHistory(accountId, updated));
+    }
+  }
+
   Future<bool> _decideProgramEdit(
     Map<String, dynamic> preview,
     bool confirm,
     List<String> selectedOptional,
   ) async {
+    final ApiClient api = ref.read(apiClientProvider);
     try {
-      await ref.read(apiClientProvider).decideChatProgramEditPreview(
-            previewId: preview['id'] as String,
-            confirm: confirm,
-            includeOptional: selectedOptional,
-          );
-      _setStateIfMounted(() =>
-          _resolvedProgramEditPreviews.add(preview['id'] as String));
-      if (confirm) unawaited(_refreshProgramCache());
+      final Map<String, dynamic> result = await api.decideChatProgramEditPreview(
+        previewId: preview['id'] as String,
+        confirm: confirm,
+        includeOptional: selectedOptional,
+      );
+      if (!mounted) return true;
+      final dynamic rawChatMessage = result['chat_message'];
+      final String? chatMessage =
+          rawChatMessage is String && rawChatMessage.trim().isNotEmpty
+              ? rawChatMessage.trim()
+              : null;
+      _setStateIfMounted(
+          () => _resolvedProgramEditPreviews.add(preview['id'] as String));
+      _appendCardOutcomeMessage(chatMessage);
+      if (confirm && mounted) unawaited(_refreshProgramCache());
       return true;
     } on Object {
-      unawaited(_loadHistory());
+      if (mounted) unawaited(_loadHistory());
       return false;
     }
   }

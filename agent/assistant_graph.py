@@ -4987,11 +4987,20 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
     # A fixed reply answers it, so the "write in English or Arabic" refusal is not needed.
     low_budget_on = low_budget_service.feature_enabled()
     low_budget_question = low_budget_on and low_budget_chat.names_low_budget(_normalize_nutrition_query(query))
+    pending_edit_for_franco = (
+        ledger.get_pending_chat_program_edit() if ledger is not None else None
+    )
+    open_program_edit_ack = (
+        pending_edit_for_franco is not None
+        and _pending_program_edit_matches(messages, pending_edit_for_franco)
+        and _program_edit_confirmation_kind(query, pending_edit_for_franco) is None
+        and _is_program_edit_acknowledgement(query)
+    )
 
     clinical = _clinical_turn_metadata(
         query,
         routing_context=routing_context,
-        understood_franco=open_food_question_answer or low_budget_question,
+        understood_franco=open_food_question_answer or low_budget_question or open_program_edit_ack,
         blocked_food_plan_request=blocked_food_plan_request,
     )
     if clinical is not None:
@@ -5117,9 +5126,7 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
     if ledger is not None:
         pending_edit = ledger.get_pending_chat_program_edit()
         if pending_edit is not None:
-            latest_assistant = next((_get_message_text(item) for item in reversed(messages[:-1])
-                                     if isinstance(item, AIMessage)), "")
-            if latest_assistant.strip() == pending_edit["offer_text"].strip():
+            if _pending_program_edit_matches(messages, pending_edit):
                 answer = _program_edit_confirmation_kind(query, pending_edit)
                 if answer in {"yes", "no"}:
                     return {"intent": "program_edit_confirmation", "intent_metadata": {
@@ -5129,6 +5136,11 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
                 if _is_program_edit_clarification(query, pending_edit):
                     return {"intent": "program_edit_reprompt", "intent_metadata": {
                         "preview_id": pending_edit["offer_id"]}}
+                if _is_program_edit_acknowledgement(query):
+                    return {"intent": "program_edit_reprompt", "intent_metadata": {
+                        "preview_id": pending_edit["offer_id"],
+                        "acknowledgement": True,
+                    }}
             ledger.clear_pending_chat_program_edit()
 
     if _positive_rebuild_request(query) and (
@@ -8576,7 +8588,146 @@ def _build_chat_rebuild_preview(query: str, ledger: Any):
     return PersistedProgramSchema.model_validate(generated.model_dump())
 
 
+_PROGRAM_EDIT_ACK_BLOCKED = frozenset({
+    "what", "why", "how", "when", "where", "who", "which", "can", "could", "would",
+    "should", "is", "are", "do", "does", "did", "will", "not", "but", "dont", "don",
+    "no", "never", "without", "except", "instead", "change", "swap", "add", "remove",
+    "delete", "edit", "make", "set", "keep", "skip",
+    "ايه", "ليه", "ازاي", "امتي", "فين", "مين", "كام", "كم", "هل", "ممكن", "ينفع",
+    "مش", "لا", "لأ", "بس", "غير", "بدل", "ضيف", "شيل", "احذف", "خلي",
+})
+_PROGRAM_EDIT_ACK_FRANCO_CORE = frozenset({
+    "gamed", "gamd", "gamda", "gamdin", "7elw", "helw", "7elwa", "helwa", "7lw", "hlw",
+    "kwayes", "kways", "kwys", "3ash", "aash", "eshta", "2eshta", "ishta", "fol", "foll",
+    "to7fa", "tohfa", "hayel", "momtaz", "shokran", "teslam", "tslm",
+})
+_PROGRAM_EDIT_ACK_CORE = frozenset({
+    "nice", "cool", "great", "awesome", "good", "sweet", "perfect", "solid", "neat",
+    "sick", "dope", "fire", "amazing", "wonderful", "fantastic", "super", "clean", "bet",
+    "ok", "okay", "alright", "aight", "thanks", "thank", "thx", "ty", "cheers", "wow",
+    "love", "appreciate",
+    "نايس", "حلو", "حلوه", "حلوين", "جامد", "جامده", "جامدين", "ممتاز", "ممتازه",
+    "رائع", "رائعه", "عظيم", "عظيمه", "جميل", "جميله", "لطيف", "هايل", "هايله",
+    "تحفه", "كويس", "كويسه", "شغال", "قشطه", "فل", "عاش", "برافو", "شكرا", "متشكر",
+    "تسلم", "اوكي", "اوك", "اوكيه", "طيب", "سلام", "ينور",
+    *_PROGRAM_EDIT_ACK_FRANCO_CORE,
+})
+_PROGRAM_EDIT_ACK_CORE_COLLAPSED = frozenset(
+    re.sub(r"(.)\1+", r"\1", word) for word in _PROGRAM_EDIT_ACK_CORE
+)
+_PROGRAM_EDIT_ACK_FILLERS = frozenset({
+    "so", "very", "really", "real", "pretty", "oh", "ah", "ahh", "it", "one",
+    "looks", "sounds", "seems", "got", "you", "bro", "man", "mate", "coach", "that", "thats",
+    "اوي", "جدا", "يا", "زي", "الفل", "الله", "ميه", "خالص", "كده", "ده", "دي", "كوتش",
+    "awy", "awi", "gedan", "gdn", "ya", "zay", "el", "keda", "da", "di", "wallahi", "walahi",
+})
+_PROGRAM_EDIT_ACK_TYPO_TARGETS = frozenset({
+    "nice", "cool", "great", "awesome", "good", "sweet", "perfect", "solid", "amazing",
+    "thanks", "okay", "gamed", "helw", "7elw", "kwayes", "eshta", "shokran", "teslam",
+    "نايس", "جامد", "ممتاز", "كويس", "شكرا", "تسلم", "رائع", "عظيم", "جميل", "اوكي",
+})
+_PROGRAM_EDIT_ACK_TYPO_EXCLUDED = frozenset({
+    "nine", "mice", "rice", "dice", "lice", "vice", "nike", "nile", "pool", "tool", "fool",
+    "coal", "coat", "cook", "cold", "coop", "food", "wood", "mood", "hood", "gold", "goal",
+    "game", "gazed", "gated", "named", "tamed", "famed", "hell", "held", "help", "helm",
+    "heal", "heat", "meat", "seat", "beat", "greet", "treat", "wheat", "sweat",
+})
+
+
+def _within_one_edit(first: str, second: str) -> bool:
+    """True when ``first`` and ``second`` differ by one Damerau-Levenshtein edit."""
+    if first == second:
+        return True
+    len_a, len_b = len(first), len(second)
+    if abs(len_a - len_b) > 1:
+        return False
+    if len_a == len_b:
+        diffs = [idx for idx in range(len_a) if first[idx] != second[idx]]
+        if len(diffs) == 1:
+            return True
+        if len(diffs) == 2:
+            i, j = diffs
+            return j == i + 1 and first[i] == second[j] and first[j] == second[i]
+        return False
+    shorter, longer = (first, second) if len_a < len_b else (second, first)
+    i = j = 0
+    skipped = False
+    while i < len(shorter) and j < len(longer):
+        if shorter[i] == longer[j]:
+            i += 1
+            j += 1
+        elif skipped:
+            return False
+        else:
+            skipped = True
+            j += 1
+    return True
+
+
+def _is_ack_core_token(token: str) -> bool:
+    collapsed = re.sub(r"(.)\1+", r"\1", token)
+    if token in _PROGRAM_EDIT_ACK_CORE or collapsed in _PROGRAM_EDIT_ACK_CORE_COLLAPSED:
+        return True
+    if len(token) < 3 or token in _PROGRAM_EDIT_ACK_TYPO_EXCLUDED:
+        return False
+    return any(_within_one_edit(token, target) for target in _PROGRAM_EDIT_ACK_TYPO_TARGETS)
+
+
+def _pending_program_edit_matches(messages: Sequence[Any], pending_edit: dict[str, Any]) -> bool:
+    latest_assistant = next(
+        (_get_message_text(item) for item in reversed(messages[:-1]) if isinstance(item, AIMessage)),
+        "",
+    )
+    if latest_assistant.strip() == str(pending_edit.get("offer_text") or "").strip():
+        return True
+    return actions_have_offer_id(_latest_assistant_actions(messages), pending_edit.get("offer_id"))
+
+
+def _is_program_edit_acknowledgement(query: str) -> bool:
+    """Short positive acknowledgement while a Program edit preview is still open (#1107).
+
+    Never matches questions, negations, or unrelated requests; existing yes/no
+    words are handled first by ``_program_edit_confirmation_kind``.
+    """
+    raw = unicodedata.normalize("NFKC", str(query or "")).strip()
+    if not raw or "?" in raw or "؟" in raw:
+        return False
+    normalized = normalize_arabic_text(raw.casefold())
+    tokens = re.findall(r"[a-z0-9\u0600-\u06ff]+", normalized)
+    if not tokens or len(tokens) > 4:
+        return False
+    if any(token in _PROGRAM_EDIT_ACK_BLOCKED for token in tokens):
+        return False
+    saw_core = False
+    for token in tokens:
+        if _is_ack_core_token(token):
+            saw_core = True
+        elif token not in _PROGRAM_EDIT_ACK_FILLERS:
+            return False
+    return saw_core
+
+
+def _is_franco_program_edit_acknowledgement(query: str) -> bool:
+    normalized = unicodedata.normalize("NFKC", str(query or "")).strip().casefold()
+    tokens = re.findall(r"[a-z0-9]+", normalized)
+    if not tokens:
+        return False
+    return any(
+        token in _PROGRAM_EDIT_ACK_FRANCO_CORE
+        or re.sub(r"(.)\1+", r"\1", token) in _PROGRAM_EDIT_ACK_FRANCO_CORE
+        or (
+            len(token) >= 4
+            and token not in _PROGRAM_EDIT_ACK_TYPO_EXCLUDED
+            and any(_within_one_edit(token, target) for target in ("gamed", "helw", "7elw", "kwayes", "eshta"))
+        )
+        for token in tokens
+    )
+
+
 def _program_edit_confirmation_kind(query: str, pending: dict[str, Any]) -> str | None:
+    button_decision, is_button = parse_offer_decision(query, pending.get("offer_id"))
+    if is_button:
+        return button_decision
     normalized = unicodedata.normalize("NFKC", query).strip().casefold()
     if re.fullmatch(r"(?:no|cancel|decline|لا|لأ|الغاء|إلغاء|مش\s+عايز)[.!،,\s]*", normalized):
         return "no"
@@ -8620,14 +8771,38 @@ def _is_program_edit_clarification(query: str, pending: dict[str, Any]) -> bool:
 
 def program_edit_reprompt_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     ledger, _store = _graph_context(config)
+    metadata = state.get("intent_metadata", {})
     pending = ledger.get_pending_chat_program_edit() if ledger else None
-    if pending is None or pending["offer_id"] != state.get("intent_metadata", {}).get("preview_id"):
+    if pending is None or pending["offer_id"] != metadata.get("preview_id"):
         return _response("That Program edit preview is no longer available.")
+    query = _get_message_text(state["messages"][-1])
+    if metadata.get("acknowledgement"):
+        from service.chat_program_edit import preview_language
+
+        if ARABIC_SCRIPT_RE.search(query):
+            language = "ar"
+        elif _is_franco_program_edit_acknowledgement(query):
+            language = preview_language(pending)
+        else:
+            language = resolve_reply_language(query, state.get("display_language", "en"))
+        reply = (
+            "I haven't saved this Program edit yet — should I save it? Reply yes or no."
+            if language == "en"
+            else "لسه ما حفظتش تعديل البرنامج ده — أحفظه؟ رد بأيوه أو لا."
+        )
+        ledger.update_pending_chat_program_edit_offer(pending["offer_id"], reply)
+        return _response(
+            reply,
+            reply_actions=yes_no_actions(
+                pending["offer_id"],
+                offer_kind="program_edit",
+            ),
+        )
     preview = _program_edit_preview_payload(pending)
     offered = [item["muscle"].replace("_", " ") for item in pending["proposal"].get("optional", [])]
     optional_names = ", ".join(offered)
     reply = f"Please answer the preview with a clear yes or no. You can also say yes, include {optional_names}." \
-        if resolve_reply_language(_get_message_text(state["messages"][-1]), state.get("display_language", "en")) == "en" \
+        if resolve_reply_language(query, state.get("display_language", "en")) == "en" \
         else f"رد على المعاينة بنعم أو لا بوضوح. وممكن تقول: أيوه، ضيف {optional_names}."
     ledger.update_pending_chat_program_edit_offer(pending["offer_id"], reply)
     return {**_response(reply), "program_edit_preview": preview}
@@ -8665,15 +8840,14 @@ def program_edit_confirmation_node(state: AssistantState, config: dict[str, Any]
     ledger, store = _graph_context(config)
     metadata = state.get("intent_metadata", {})
     query = _get_message_text(state["messages"][-1])
-    language = resolve_reply_language(query, state.get("display_language", "en"))
-    from service.chat_program_edit import resolve_chat_program_edit
+    language = _button_reply_language(query, _latest_assistant_text(state.get("messages", [])), state)
+    from service.chat_program_edit import program_edit_outcome_message, resolve_chat_program_edit
     result = resolve_chat_program_edit(
         store, ledger, state.get("player_account_id"), metadata["preview_id"],
         confirm=bool(metadata.get("confirm")), include_optional=metadata.get("include_optional"),
     )
     if result.get("cancelled"):
-        reply = "Okay, I cancelled the Program edit." if language == "en" else "تمام، ألغيت تعديل البرنامج."
-        return _response(reply)
+        return _response(program_edit_outcome_message(result, language) or "")
     if "error" in result:
         if result.get("original_query") and result["error"] in {"profile_changed", "program_changed"}:
             refreshed_state = dict(state)
@@ -8687,12 +8861,7 @@ def program_edit_confirmation_node(state: AssistantState, config: dict[str, Any]
                  if language == "en" else "المعاينة انتهت أو اتغيرت. مفيش حاجة اتحفظت؛ اطلب معاينة جديدة.")
         return _response(reply)
     changed = result.get("changed", True)
-    if changed:
-        reply = ("I saved the Program edit as one new version." if language == "en"
-                 else "حفظت تعديل البرنامج في إصدار جديد واحد.")
-    else:
-        reply = ("Your Program already matches this. There is nothing to change." if language == "en"
-                 else "برنامجك مطابق بالفعل. لا يوجد شيء لتغييره.")
+    reply = program_edit_outcome_message(result, language) or ""
     return _response(reply, program_updated=changed,
                      program_change="edited" if changed else None)
 
