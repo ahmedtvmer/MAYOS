@@ -365,7 +365,8 @@ def test_delivery_totals_per_type_and_day_without_account_ids(push_env):
         conn.execute(
             "INSERT INTO push_deliveries (event_id, subscription_id, state, attempts, next_attempt) "
             "VALUES ('pending-evt', ?, 'pending', 0, ?)",
-            (sub_id, day1.isoformat()),
+            # Due long after day 2, so the day 2 delivery below doesn't send it.
+            (sub_id, (day2 + timedelta(days=30)).isoformat()),
         )
 
     # Day 2, coach_updates: 1 sent + shown.
