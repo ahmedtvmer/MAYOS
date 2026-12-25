@@ -82,7 +82,9 @@ def test_nothing_to_avoid_keeps_the_meals_the_saved_inputs_and_the_cache_keys(me
     for request in requests.values():
         assert request.avoid_proteins is None
         assert generate_meals(request) == generate_meals(replace(request, avoid_proteins={}))
-        without = {key: value for key, value in asdict(request).items() if key != "avoid_proteins"}
+        # Plans saved before #1241 and #1245 have neither field.
+        newer = {"avoid_proteins", "day_budget_egp"}
+        without = {key: value for key, value in asdict(request).items() if key not in newer}
         legacy = json.dumps(
             {
                 "version": nutrition_meals.MEAL_GENERATION_CACHE_VERSION, "request": without,
