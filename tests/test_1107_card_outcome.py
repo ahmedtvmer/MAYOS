@@ -166,7 +166,7 @@ def test_card_decision_saves_outcome_line_and_next_turn_sees_it(
     headers = _authed(_register(client, username)["access_token"])
     start_version = _seed_program(db, username)
     _stub_classifiers(monkeypatch)
-    model = ScriptedChatModel(["Glad it looks good!", "مبسوط إنه عجبك!"])
+    model = ScriptedChatModel(["مبسوط إنه عجبك!", "Keep your elbows tucked."])
     monkeypatch.setattr(assistant_graph, "llm", model)
 
     preview_done = _request_preview(client, headers, language)
@@ -187,23 +187,30 @@ def test_card_decision_saves_outcome_line_and_next_turn_sees_it(
     assert body["version"] == (start_version + 1 if confirm else start_version)
     assert body["chat_message"] == expected_outcome
 
-    # Follow up with "nice" and «نايس»: the model sees the outcome line after
-    # the preview, and no reply says it is still waiting for confirmation.
+    # With no edit open, "nice" takes the code-decided acknowledgement with no model call.
     first_followup = _send_chat(client, headers, "nice")
-    assert first_followup["response_content"] == "Glad it looks good!"
+    assert first_followup["response_content"] == assistant_graph.ENGLISH_ACKNOWLEDGEMENT_RESPONSE
+    assert not model.calls
     assert "not saved" not in first_followup["response_content"].casefold()
     assert "haven't saved" not in first_followup["response_content"].casefold()
 
-    first_history = _message_contents(model, call_index=0)
-    preview_idx = next(i for i, text in enumerate(first_history) if preview_text in text)
-    outcome_idx = next(i for i, text in enumerate(first_history) if expected_outcome in text)
-    assert outcome_idx > preview_idx
-
+    # «نايس» is not in _ACK_ARABIC_PHRASES, so it reaches the model; the model
+    # sees the outcome line after the preview and never says it is waiting.
     second_followup = _send_chat(client, headers, "نايس")
     assert second_followup["response_content"] == "مبسوط إنه عجبك!"
     assert "لسه ما حفظتش" not in second_followup["response_content"]
-    second_history = _message_contents(model, call_index=1)
-    assert any(expected_outcome in text for text in second_history)
+    arabic_history = _message_contents(model, call_index=0)
+    preview_idx = next(i for i, text in enumerate(arabic_history) if preview_text in text)
+    outcome_idx = next(i for i, text in enumerate(arabic_history) if expected_outcome in text)
+    assert outcome_idx > preview_idx
+
+    # An English coaching question also reaches the model with the outcome after the preview.
+    third_followup = _send_chat(client, headers, "How should I cue my bench?")
+    assert third_followup["response_content"] == "Keep your elbows tucked."
+    english_history = _message_contents(model, call_index=1)
+    en_preview_idx = next(i for i, text in enumerate(english_history) if preview_text in text)
+    en_outcome_idx = next(i for i, text in enumerate(english_history) if expected_outcome in text)
+    assert en_outcome_idx > en_preview_idx
 
 
 @pytest.mark.parametrize("language", ["en", "ar"])
@@ -511,7 +518,8 @@ def test_food_chat_card_tap_records_one_outcome_line_for_next_turn(
         assert len(saved_lines) == 1
 
     # Next turn sees the saved outcome line after the card message.
-    _send_chat(client, headers, "nice" if language == "en" else "نايس")
+    followup = "How should I cue my bench?" if language == "en" else "نايس"
+    _send_chat(client, headers, followup)
     history = _message_contents(model)
     prior_idx = next(i for i, text in enumerate(history) if prior_assistant in text)
     outcome_idx = next(i for i, text in enumerate(history) if chat_message in text)
@@ -673,7 +681,8 @@ def test_body_composition_card_tap_vs_manual_and_rejected_tests(
         ]
         assert len(saved_lines) == 1
 
-    _send_chat(client, tap_headers, "nice" if language == "en" else "نايس")
+    followup = "How should I cue my bench?" if language == "en" else "نايس"
+    _send_chat(client, tap_headers, followup)
     history = _message_contents(model)
     prior_idx = next(i for i, text in enumerate(history) if prior_assistant in text)
     outcome_idx = next(i for i, text in enumerate(history) if expected_message in text)
