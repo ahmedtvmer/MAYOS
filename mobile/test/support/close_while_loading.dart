@@ -321,7 +321,15 @@ Future<CloseWhileLoadingResult> pumpAndCloseWhileLoading<T extends Widget>(
   );
   for (int i = 0; i < 10; i++) {
     await tester.pump(const Duration(milliseconds: 50));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
   }
+  // Loads the screen left behind may still hold a time limit (`.timeout`) of a
+  // few seconds. Let those run out; a timer that never stops still fails the
+  // test, because the test framework allows no pending timers.
+  await tester.pump(const Duration(seconds: 30));
+  await tester.pump();
 
   expect(tester.takeException(), isNull);
 
