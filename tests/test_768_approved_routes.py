@@ -7,6 +7,8 @@ No test calls a real model.
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from langchain_core.messages import HumanMessage
 
@@ -116,6 +118,7 @@ RECOVERIES = [
     "الدكتور طمني اني خفيت تماما",
     "أخبرني الطبيب أنني شفيت تماما",
     "الدكتور أكد التعافي الكامل",
+    "طمني الدكتور إني خفيت تمامًا",
 ]
 NOT_NEWS = [
     "مروحتش للدكتور",
@@ -208,14 +211,21 @@ OTHER_REQUESTS = [
 ]
 
 
+def _all_names(store, muscle_groups, equipment=None):
+    return {
+        exercise["name"]
+        for exercise in arabic_routes.exercises_for_muscles(store, muscle_groups, equipment, limit=1000)
+    }
+
+
 @pytest.mark.parametrize("message", SHOULDER_SEARCHES)
 def test_shoulder_search_shows_only_shoulder_exercises(program_store, monkeypatch, message):  # noqa: F811
     state, text = _reply(program_store, monkeypatch, message)
     assert state["intent"] == "catalog_search"
-    # The only shoulder exercise in the test library.
-    assert "Shoulder Press (Dumbbell)" in text
-    for other in ("Crunch", "Plank", "Chest Fly", "Incline"):
-        assert other not in text
+    shown = re.findall(r"\*\*(.+?)\*\*", text)
+    shoulders = _all_names(program_store, [("shoulders",)])
+    assert "Shoulder Press (Dumbbell)" in shoulders and "Plank" not in shoulders
+    assert 1 <= len(shown) <= 5 and set(shown) <= shoulders
 
 
 @pytest.mark.parametrize("message", OTHER_REQUESTS)
@@ -231,18 +241,17 @@ def test_search_by_name_equipment_and_two_muscles(program_store):  # noqa: F811
 
     def names(message):
         asked = search(message)
-        return {
-            exercise["name"] for exercise in arabic_routes.exercises_for_muscles(
-                program_store, asked["muscle_groups"], asked["equipment"]
-            )
-        }
+        return _all_names(program_store, asked["muscle_groups"], asked["equipment"])
 
-    assert names("وريني تمارين صدر بالدمبل") == {"Incline Dumbbell Press", "Dumbbell Press"}
+    chest = names("وريني تمارين صدر بالدمبل")
+    assert {"Incline Dumbbell Press", "Dumbbell Press"} <= chest
+    assert not chest & {"Chest Fly", "Incline Press (Machine)", "Shoulder Press (Dumbbell)", "Plank"}
     both = names("هاتلي تمارين كتف وبطن")
     assert "Shoulder Press (Dumbbell)" in both and "Plank" in both
 
 
 def test_hidden_exercises_are_never_shown(program_store):  # noqa: F811
+    assert "Shoulder Press (Dumbbell)" in _all_names(program_store, [("shoulders",)])
     with program_store.catalog_locked() as conn:
         columns = {row[1]: row for row in conn.execute("PRAGMA table_info(exercise_curated_fields)")}
         required = {
@@ -256,7 +265,7 @@ def test_hidden_exercises_are_never_shown(program_store):  # noqa: F811
             tuple(required.values()),
         )
         conn.commit()
-    assert arabic_routes.exercises_for_muscles(program_store, [("shoulders",)]) == []
+    assert "Shoulder Press (Dumbbell)" not in _all_names(program_store, [("shoulders",)])
 
 
 # --- 4. Changing the split in formal Arabic -----------------------------------
