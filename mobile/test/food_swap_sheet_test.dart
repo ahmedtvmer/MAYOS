@@ -105,6 +105,106 @@ void main() {
     expect(find.text(const FoodSwapCopy('en').limitWarningNote), findsOneWidget);
   });
 
+  for (final String language in <String>['en', 'ar']) {
+    testWidgets('$language shows an added and a removed side in plain words',
+        (WidgetTester tester) async {
+      final FoodSwapCopy copy = FoodSwapCopy(language);
+      final bool ar = language == 'ar';
+      final _SwapApi api = _SwapApi()
+        ..customStaples = <Map<String, dynamic>>[
+          _candidate('alternative', 'Alternative protein',
+              arabic: 'بديل البروتين',
+              adjustedFoods: <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'role': '',
+                  'food_id': 'oil',
+                  'name': 'Olive oil',
+                  'arabic_name': 'زيت زيتون',
+                  'grams_before': 0,
+                  'grams_after': 10,
+                },
+                <String, dynamic>{
+                  'role': '',
+                  'food_id': 'bread',
+                  'name': 'White pita bread',
+                  'arabic_name': 'عيش شامي',
+                  'grams_before': 45,
+                  'grams_after': 0,
+                },
+              ]),
+        ];
+      await _open(tester, api, language);
+      await _showSwapControl(
+          tester, find.byKey(const Key('food_swap_staple_alternative')));
+      await tester.tap(find.byKey(const Key('food_swap_staple_alternative')));
+      await tester.pump();
+      final String added =
+          ar ? 'هنضيف زيت زيتون: 10 جم' : 'Olive oil: 10 g added';
+      final String removed = ar ? 'هنشيل عيش شامي' : 'White pita bread: removed';
+      expect(find.text(added), findsOneWidget);
+      expect(find.text(removed), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.text(added)).semanticsLabel,
+        copy.adjustedFoodSemantics(ar ? 'زيت زيتون' : 'Olive oil', 0, 10),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('$language says how far the meal ends before the Player chooses',
+        (WidgetTester tester) async {
+      final bool ar = language == 'ar';
+      final _SwapApi api = _SwapApi()
+        ..customStaples = <Map<String, dynamic>>[
+          <String, dynamic>{
+            ..._candidate('far', 'Chicken breast', arabic: 'صدور فراخ'),
+            'meal_gap': <String, dynamic>{
+              'calories': -76.0,
+              'protein_g': 12.8,
+              'carbs_g': -11.0,
+              'fat_g': -10.0,
+            },
+          },
+          <String, dynamic>{
+            ..._candidate('close', 'Tilapia', arabic: 'بلطي'),
+            'meal_gap': null,
+          },
+        ];
+      await _open(tester, api, language);
+      await _showSwapControl(
+          tester, find.byKey(const Key('food_swap_staple_far')));
+      expect(
+        find.text(ar
+            ? 'الوجبة هتبقى أقل بحوالي 75 سعرة، والبروتين أزيد بحوالي 13 جم.'
+            : 'This meal ends about 75 kcal lower, with about 13 g more protein.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('food_swap_gap_close')), findsNothing);
+      await tester.tap(find.byKey(const Key('food_swap_staple_far')));
+      await tester.pump();
+      expect(
+        tester
+            .widget<FilledButton>(find.byKey(const Key('save_food_swap')))
+            .onPressed,
+        isNotNull,
+      );
+    });
+  }
+
+  test('the meal gap line copes with missing values and small differences', () {
+    const FoodSwapCopy copy = FoodSwapCopy('en');
+    expect(FoodSwapMealGap.maybeFromJson(null), isNull);
+    expect(FoodSwapMealGap.maybeFromJson('far'), isNull);
+    String? line(Map<String, dynamic> json) =>
+        copy.mealGapLine(FoodSwapMealGap.maybeFromJson(json)!);
+    expect(line(<String, dynamic>{}), isNull);
+    expect(line(<String, dynamic>{'calories': 62, 'protein_g': null}),
+        'This meal ends about 60 kcal higher.');
+    expect(line(<String, dynamic>{'calories': -60, 'carbs_g': 10}),
+        'This meal ends about 60 kcal lower.');
+    expect(line(<String, dynamic>{'calories': 1, 'carbs_g': -18.4}),
+        'This meal ends with about 18 g less carbs.');
+  });
+
   testWidgets('swap guidance shows a larger actual calorie range when portions need it', (WidgetTester tester) async {
     final _SwapApi api = _SwapApi()..replacementCalories = 650;
     await _open(tester, api, 'en');

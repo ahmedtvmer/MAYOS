@@ -516,6 +516,11 @@ class _FoodSwapSheetState extends ConsumerState<FoodSwapSheet> {
   String? _limitWarning(FoodSwapCandidate candidate, FoodSwapCopy copy) =>
       candidate.allowed ? candidate.limitWarning[copy.languageCode] : null;
 
+  String? _mealGap(FoodSwapCandidate candidate, FoodSwapCopy copy) {
+    final FoodSwapMealGap? gap = candidate.mealGap;
+    return !candidate.allowed || gap == null ? null : copy.mealGapLine(gap);
+  }
+
   Widget _tile(FoodSwapCandidate candidate, FoodSwapCopy copy, String source) {
     final bool isSelected = _selected?.food.id == candidate.food.id;
     final MayosThemeExtension c = MayosTheme.of(context);
@@ -586,6 +591,14 @@ class _FoodSwapSheetState extends ConsumerState<FoodSwapSheet> {
                     )
                   : copy.unavailableSwap,
             ),
+            if (_mealGap(candidate, copy) case final String gap)
+              Padding(
+                padding: const EdgeInsets.only(top: MayosSpacing.xs),
+                child: FoodBudgetNote(
+                  gap,
+                  key: Key('food_swap_gap_${candidate.food.id}'),
+                ),
+              ),
             if (_limitWarning(candidate, copy) case final String warning)
               Padding(
                 padding: const EdgeInsets.only(top: MayosSpacing.xs),
