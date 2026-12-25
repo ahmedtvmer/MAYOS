@@ -288,6 +288,42 @@ def test_franco_goal_respects_franco_setting(player, monkeypatch):
     assert len(asked.get("reply_actions") or []) == 2
 
 
+# A code whose first group reads like a Franco word: one digit, then letters.
+FRANCO_LOOKING_CODE = "3abcdefa-1111-4111-8111-111111111111"
+
+
+def test_goal_button_works_when_its_code_looks_like_franco(player, monkeypatch):
+    player.ledger.upsert_player_profile({"current_goal": "stay_fit"})
+    _stub_model(monkeypatch)
+    query = "هدفي أبقى أسرع"
+    with monkeypatch.context() as patch:
+        patch.setattr("database.ledger.chat.uuid.uuid4", lambda: FRANCO_LOOKING_CODE)
+        asked, _ = _turn(player, [HumanMessage(content=query)], display_language="ar")
+    actions = asked["reply_actions"]
+    assert actions[1]["answer"].endswith(FRANCO_LOOKING_CODE)
+
+    _turn(player, [
+        HumanMessage(content=query),
+        AIMessage(content=asked["response_content"], additional_kwargs={"reply_actions": actions}),
+        HumanMessage(content=actions[1]["answer"]),
+    ], display_language="ar")
+    assert player.ledger.get_player_profile()["current_goal"] == "build_muscle"
+
+
+@pytest.mark.parametrize("answer", ["goal build_muscle", "clearance_choice 12", "yes"])
+def test_button_codes_are_never_screened_as_words(answer):
+    assert assistant_graph.is_franco_arabic(FRANCO_LOOKING_CODE)
+    assert assistant_graph._clinical_turn_metadata(f"{answer} {FRANCO_LOOKING_CODE}") is None
+
+
+@pytest.mark.parametrize("words", ["I have chest pain", "ana 3ayez akol"])
+def test_words_next_to_a_button_code_are_still_screened(words):
+    typed = f"{words} {FRANCO_LOOKING_CODE}"
+    screened = assistant_graph._clinical_turn_metadata(typed)
+    assert screened is not None
+    assert screened["raw_query"] == typed
+
+
 IGNORED_MESSAGES = [
     # Questions
     "هدفي ينفع يكون تنشيف؟",
