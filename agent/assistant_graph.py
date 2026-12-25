@@ -301,6 +301,11 @@ FRANCO_ARABIC_RE = re.compile(
     re.IGNORECASE,
 )
 FRANCO_WORD_RE = re.compile(r"[A-Za-z0-9]+")
+# A button answer carries a random code; about one in seven looks like a Franco word.
+_BUTTON_CODE_RE = re.compile(
+    r"\b(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32})\b",
+    re.IGNORECASE,
+)
 RE_MOVEMENT_RESTRICTION_DECISION = OFFER_DECISION_RE
 FRANCO_COMMON_WORDS = frozenset(
     {
@@ -3720,9 +3725,11 @@ def _clinical_turn_metadata(
     understood_franco: bool = False,
     blocked_food_plan_request: bool = False,
 ) -> dict[str, Any] | None:
-    # Offer IDs are opaque: UUID groups can resemble Franco-Arabic words.
-    if RE_MOVEMENT_RESTRICTION_DECISION.fullmatch(query):
+    # Our own buttons with fixed words need no screening.
+    if RE_MOVEMENT_RESTRICTION_DECISION.fullmatch(query) or _RE_GOAL_CHOICE_DECISION.fullmatch(query):
         return None
+    raw_query = query
+    query = _BUTTON_CODE_RE.sub(" ", query)
     franco_swap_query = _franco_explicit_swap_query(query)
     franco_detected = is_franco_arabic(query)
     franco_clinical_check = (
@@ -3740,7 +3747,7 @@ def _clinical_turn_metadata(
         and not blocked_food_plan_request
         and not franco_understanding_enabled()
     ):
-        return {"raw_query": query, "franco": True}
+        return {"raw_query": raw_query, "franco": True}
     # With FRANCO_UNDERSTANDING_ENABLED, non-clinical Franco still takes every English check below.
     query_for_clinical_screen = franco_swap_query or query
     if _is_mild_today_adjustment_exempt(query_for_clinical_screen):
@@ -3752,7 +3759,7 @@ def _clinical_turn_metadata(
     ]
     for sub in sub_intents:
         if sub.get("intent") == "clinical_intercept":
-            return {**(sub.get("intent_metadata") or {}), "raw_query": query}
+            return {**(sub.get("intent_metadata") or {}), "raw_query": raw_query}
         if sub.get("query"):
             queries.append(sub["query"])
     for index, candidate in enumerate(queries):
@@ -3770,7 +3777,7 @@ def _clinical_turn_metadata(
             blocked_food_plan_request=blocked_food_plan_request,
         )
         if clinical_metadata is not None:
-            return {"raw_query": query, **clinical_metadata}
+            return {"raw_query": raw_query, **clinical_metadata}
     return None
 
 
@@ -4564,6 +4571,9 @@ def _save_chat_goal_reply(
     language: str | None = None,
 ) -> dict[str, Any]:
     resolved_state = state if state.get("messages") else {"messages": [HumanMessage(content=query)]}
+    if language is None and is_franco_arabic(query):
+        # Franco is Arabic in Latin letters, so the letters can't pick the language.
+        language = normalize_display_language(state.get("display_language"))
     language = language or _tool_reply_language(resolved_state)
     field, goal = goal_change
     choice = None
@@ -6058,7 +6068,10 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
             query, ledger, _graph_context(config)[1], state
         )
         if goal_write is not None:
-            goal_meta: dict[str, Any] = {"response_content": goal_write["response_content"]}
+            goal_meta: dict[str, Any] = {
+                "response_content": goal_write["response_content"],
+                "program_updated": bool(goal_write.get("program_updated")),
+            }
             if goal_write.get("reply_actions"):
                 goal_meta["reply_actions"] = goal_write["reply_actions"]
             return _player_data_route(
