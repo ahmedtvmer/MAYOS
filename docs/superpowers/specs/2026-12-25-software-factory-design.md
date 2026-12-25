@@ -1,6 +1,6 @@
 # Software factory: design
 
-Status: waiting for Thomas's approval. Answers #1075 and replaces the parts of
+Status: approved by Thomas on 2026-12-25. Answers #1075 and replaces the parts of
 spec #585 and ADR 098 that named Codex, `/debate-review` and Telegram.
 
 ## Why
