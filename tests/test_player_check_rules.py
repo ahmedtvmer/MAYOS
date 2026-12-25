@@ -322,3 +322,18 @@ def test_the_command_passes_only_with_the_whole_result(tmp_path):
     assert text.endswith("PASS: Player check: 1 conversations passed, 1 skipped")
     _text, passed = player_check.summarize(_report(tmp_path, PASSED, SKIPPED), whole_run=True, show_all=False)
     assert passed is False
+
+
+def test_goal_change_rule_checks_saved_goal():
+    turn = Turn("هدفي أنشف", topic=TRAINING, goal="lose_fat", mentions=("خسارة دهون",))
+    saved = replace(NOW, goal="lose_fat")
+    assert _problems(turn, "خليت هدفك خسارة دهون.", before=NOW, after=saved, intent="telemetry_intercept") == []
+
+    unsaved = _problems(turn, "خليت هدفك خسارة دهون.", before=NOW, after=NOW, intent="telemetry_intercept")
+    assert any(problem.startswith("Did what it said: was asked to set the goal") for problem in unsaved)
+
+    unasked = _problems(
+        Turn("how is my squat?", topic=TRAINING), "Your squat looks solid.",
+        before=NOW, after=saved, intent="coaching_qa",
+    )
+    assert any(problem.startswith("Did what it said: changed the Player's goal") for problem in unasked)
