@@ -574,3 +574,470 @@ def test_shortcut_not_applied_to_history_question(real_library_store):
     content = result["response_content"]
     assert "Lying Leg Curl (Machine)" in content
     assert "Seated Leg Curl (Machine)" not in content
+
+
+# --- 6. Ruled-out shortcuts report the real reason (never generic / not-found) ---
+
+
+def test_ruled_out_already_on_day_arabic_gives_reason(real_library_store, monkeypatch):
+    leg_press = _exact_entry(real_library_store, "45° Leg Press (Plate-Loaded)")
+    before = _seed_program(
+        real_library_store,
+        {
+            "Leg Day": [
+                "Back Squat (Barbell)",
+                "45° Leg Press (Plate-Loaded)",
+                "Standing Calf Raise (Machine)",
+            ]
+        },
+    )
+    _scripted(monkeypatch, default_turn=COACHING_REPLY)
+    state = _turn("استبدل Back Squat (Barbell) بـ Leg Press")
+
+    reply = "".join(
+        stream_assistant_turn(state, ledger=real_library_store.ledger, store=real_library_store)
+    )
+
+    after = real_library_store.ledger.get_active_program()
+    assert state["program_updated"] is False
+    assert after.version == before.version
+    assert "أنهي تمرين عايز تغيّره؟" not in reply
+    assert "موجود فعلاً في نفس اليوم" in reply
+    assert str(leg_press["id"]) not in reply
+
+
+def test_ruled_out_already_on_day_english_gives_reason(real_library_store, monkeypatch):
+    leg_press = _exact_entry(real_library_store, "45° Leg Press (Plate-Loaded)")
+    before = _seed_program(
+        real_library_store,
+        {
+            "Leg Day": [
+                "Back Squat (Barbell)",
+                "45° Leg Press (Plate-Loaded)",
+                "Standing Calf Raise (Machine)",
+            ]
+        },
+    )
+    _scripted(monkeypatch, default_turn=COACHING_REPLY)
+    state = _turn("swap Back Squat (Barbell) for leg press")
+
+    reply = "".join(
+        stream_assistant_turn(state, ledger=real_library_store.ledger, store=real_library_store)
+    )
+
+    after = real_library_store.ledger.get_active_program()
+    assert state["program_updated"] is False
+    assert after.version == before.version
+    assert "already on the target day" in reply.lower()
+    assert str(leg_press["id"]) not in reply
+
+
+def test_ruled_out_movement_restriction_english_gives_reason(real_library_store, monkeypatch):
+    leg_press = _exact_entry(real_library_store, "45° Leg Press (Plate-Loaded)")
+    real_library_store.ledger.upsert_player_profile(
+        {
+            "equipment_access": "commercial_gym",
+            "movement_restrictions": ["Knee extension"],
+        }
+    )
+    before = _seed_program(
+        real_library_store,
+        {
+            "Leg Day": [
+                "Hack Squat (Plate-Loaded)",
+                "Lying Leg Curl (Machine)",
+                "Standing Calf Raise (Machine)",
+            ]
+        },
+    )
+    _scripted(monkeypatch, default_turn=COACHING_REPLY)
+    state = _turn("swap hack squat for leg press")
+
+    reply = "".join(
+        stream_assistant_turn(state, ledger=real_library_store.ledger, store=real_library_store)
+    )
+
+    after = real_library_store.ledger.get_active_program()
+    assert state["program_updated"] is False
+    assert after.version == before.version
+    assert "movement restriction" in reply.lower()
+    assert str(leg_press["id"]) not in reply
+
+
+def test_ruled_out_movement_restriction_arabic_gives_reason(real_library_store, monkeypatch):
+    leg_press = _exact_entry(real_library_store, "45° Leg Press (Plate-Loaded)")
+    real_library_store.ledger.upsert_player_profile(
+        {
+            "equipment_access": "commercial_gym",
+            "movement_restrictions": ["Knee extension"],
+        }
+    )
+    before = _seed_program(
+        real_library_store,
+        {
+            "Leg Day": [
+                "Hack Squat (Plate-Loaded)",
+                "Lying Leg Curl (Machine)",
+                "Standing Calf Raise (Machine)",
+            ]
+        },
+    )
+    _scripted(
+        monkeypatch,
+        [
+            {
+                "intent": "exercise_substitution",
+                "source_exercise": "الهاك سكوات",
+                "target_exercise": "ليج برس",
+            }
+        ],
+        default_turn=COACHING_REPLY,
+    )
+    state = _turn("بدل الهاك سكوات بالليج برس")
+
+    reply = "".join(
+        stream_assistant_turn(state, ledger=real_library_store.ledger, store=real_library_store)
+    )
+
+    after = real_library_store.ledger.get_active_program()
+    assert state["program_updated"] is False
+    assert after.version == before.version
+    assert "أنهي تمرين عايز تغيّره؟" not in reply
+    assert "حركة ممنوعة" in reply
+    assert str(leg_press["id"]) not in reply
+
+
+def test_ruled_out_equipment_english_gives_reason(real_library_store, monkeypatch):
+    leg_press = _exact_entry(real_library_store, "45° Leg Press (Plate-Loaded)")
+    real_library_store.ledger.upsert_player_profile({"equipment_access": "bodyweight_only"})
+    before = _seed_program(
+        real_library_store,
+        {
+            "Leg Day": [
+                "Hack Squat (Plate-Loaded)",
+                "Lying Leg Curl (Machine)",
+                "Standing Calf Raise (Machine)",
+            ]
+        },
+    )
+    _scripted(monkeypatch, default_turn=COACHING_REPLY)
+    state = _turn("swap hack squat for leg press")
+
+    reply = "".join(
+        stream_assistant_turn(state, ledger=real_library_store.ledger, store=real_library_store)
+    )
+
+    after = real_library_store.ledger.get_active_program()
+    assert state["program_updated"] is False
+    assert after.version == before.version
+    assert "equipment access" in reply.lower()
+    assert "45° Leg Press (Plate-Loaded)" in reply
+    assert str(leg_press["id"]) not in reply
+
+
+def test_ruled_out_equipment_arabic_gives_reason(real_library_store, monkeypatch):
+    leg_press = _exact_entry(real_library_store, "45° Leg Press (Plate-Loaded)")
+    real_library_store.ledger.upsert_player_profile({"equipment_access": "bodyweight_only"})
+    before = _seed_program(
+        real_library_store,
+        {
+            "Leg Day": [
+                "Hack Squat (Plate-Loaded)",
+                "Lying Leg Curl (Machine)",
+                "Standing Calf Raise (Machine)",
+            ]
+        },
+    )
+    _scripted(
+        monkeypatch,
+        [
+            {
+                "intent": "exercise_substitution",
+                "source_exercise": "الهاك سكوات",
+                "target_exercise": "ليج برس",
+            }
+        ],
+        default_turn=COACHING_REPLY,
+    )
+    state = _turn("بدل الهاك سكوات بالليج برس")
+
+    reply = "".join(
+        stream_assistant_turn(state, ledger=real_library_store.ledger, store=real_library_store)
+    )
+
+    after = real_library_store.ledger.get_active_program()
+    assert state["program_updated"] is False
+    assert after.version == before.version
+    assert "أنهي تمرين عايز تغيّره؟" not in reply
+    assert "المعدات اللي عندك" in reply
+    assert "45° Leg Press (Plate-Loaded)" in reply
+    assert str(leg_press["id"]) not in reply
+
+
+def test_ruled_out_skipped_exercise_english_gives_reason(real_library_store, monkeypatch):
+    leg_press = _exact_entry(real_library_store, "45° Leg Press (Plate-Loaded)")
+    real_library_store.ledger.upsert_player_profile(
+        {
+            "equipment_access": "commercial_gym",
+            "skipped_exercises": [
+                {"exercise_id": str(leg_press["id"]), "exercise_name": leg_press["name"]}
+            ],
+        }
+    )
+    before = _seed_program(
+        real_library_store,
+        {
+            "Leg Day": [
+                "Hack Squat (Plate-Loaded)",
+                "Lying Leg Curl (Machine)",
+                "Standing Calf Raise (Machine)",
+            ]
+        },
+    )
+    _scripted(monkeypatch, default_turn=COACHING_REPLY)
+    state = _turn("swap hack squat for leg press")
+
+    reply = "".join(
+        stream_assistant_turn(state, ledger=real_library_store.ledger, store=real_library_store)
+    )
+
+    after = real_library_store.ledger.get_active_program()
+    assert state["program_updated"] is False
+    assert after.version == before.version
+    assert "exercises to skip" in reply.lower()
+    assert "45° Leg Press (Plate-Loaded)" in reply
+    assert str(leg_press["id"]) not in reply
+
+
+def test_ruled_out_skipped_exercise_arabic_gives_reason(real_library_store, monkeypatch):
+    leg_press = _exact_entry(real_library_store, "45° Leg Press (Plate-Loaded)")
+    real_library_store.ledger.upsert_player_profile(
+        {
+            "equipment_access": "commercial_gym",
+            "skipped_exercises": [
+                {"exercise_id": str(leg_press["id"]), "exercise_name": leg_press["name"]}
+            ],
+        }
+    )
+    before = _seed_program(
+        real_library_store,
+        {
+            "Leg Day": [
+                "Hack Squat (Plate-Loaded)",
+                "Lying Leg Curl (Machine)",
+                "Standing Calf Raise (Machine)",
+            ]
+        },
+    )
+    _scripted(
+        monkeypatch,
+        [
+            {
+                "intent": "exercise_substitution",
+                "source_exercise": "الهاك سكوات",
+                "target_exercise": "ليج برس",
+            }
+        ],
+        default_turn=COACHING_REPLY,
+    )
+    state = _turn("بدل الهاك سكوات بالليج برس")
+
+    reply = "".join(
+        stream_assistant_turn(state, ledger=real_library_store.ledger, store=real_library_store)
+    )
+
+    after = real_library_store.ledger.get_active_program()
+    assert state["program_updated"] is False
+    assert after.version == before.version
+    assert "أنهي تمرين عايز تغيّره؟" not in reply
+    assert "تمارين تتجنبها" in reply
+    assert "45° Leg Press (Plate-Loaded)" in reply
+    assert str(leg_press["id"]) not in reply
+
+
+def test_ruled_out_injury_english_gives_reason(real_library_store, monkeypatch):
+    leg_press = _exact_entry(real_library_store, "45° Leg Press (Plate-Loaded)")
+    injury = real_library_store.ledger.create_injury_record("knee", "Knee pain on leg press")
+    real_library_store.ledger.create_exercise_clearance(
+        injury_id=injury["id"],
+        exercise_id=str(leg_press["id"]),
+        exercise_name=leg_press["name"],
+        original_wording="Doctor said no leg press.",
+        verdict="not_cleared",
+    )
+    before = _seed_program(
+        real_library_store,
+        {
+            "Leg Day": [
+                "Hack Squat (Plate-Loaded)",
+                "Lying Leg Curl (Machine)",
+                "Standing Calf Raise (Machine)",
+            ]
+        },
+    )
+    _scripted(monkeypatch, default_turn=COACHING_REPLY)
+    state = _turn("swap hack squat for leg press")
+
+    reply = "".join(
+        stream_assistant_turn(state, ledger=real_library_store.ledger, store=real_library_store)
+    )
+
+    after = real_library_store.ledger.get_active_program()
+    assert state["program_updated"] is False
+    assert after.version == before.version
+    assert "injury" in reply.lower()
+    assert "45° Leg Press (Plate-Loaded)" in reply
+    assert str(leg_press["id"]) not in reply
+
+
+def test_ruled_out_injury_arabic_gives_reason(real_library_store, monkeypatch):
+    leg_press = _exact_entry(real_library_store, "45° Leg Press (Plate-Loaded)")
+    injury = real_library_store.ledger.create_injury_record("knee", "Knee pain on leg press")
+    real_library_store.ledger.create_exercise_clearance(
+        injury_id=injury["id"],
+        exercise_id=str(leg_press["id"]),
+        exercise_name=leg_press["name"],
+        original_wording="Doctor said no leg press.",
+        verdict="not_cleared",
+    )
+    before = _seed_program(
+        real_library_store,
+        {
+            "Leg Day": [
+                "Hack Squat (Plate-Loaded)",
+                "Lying Leg Curl (Machine)",
+                "Standing Calf Raise (Machine)",
+            ]
+        },
+    )
+    _scripted(
+        monkeypatch,
+        [
+            {
+                "intent": "exercise_substitution",
+                "source_exercise": "الهاك سكوات",
+                "target_exercise": "ليج برس",
+            }
+        ],
+        default_turn=COACHING_REPLY,
+    )
+    state = _turn("بدل الهاك سكوات بالليج برس")
+
+    reply = "".join(
+        stream_assistant_turn(state, ledger=real_library_store.ledger, store=real_library_store)
+    )
+
+    after = real_library_store.ledger.get_active_program()
+    assert state["program_updated"] is False
+    assert after.version == before.version
+    assert "أنهي تمرين عايز تغيّره؟" not in reply
+    assert "الإصابة" in reply
+    assert "الدكتور" in reply
+    assert "45° Leg Press (Plate-Loaded)" in reply
+    assert str(leg_press["id"]) not in reply
+
+
+def test_ruled_out_shortcut_keeps_choice_buttons_when_other_exercises_fit_english(
+    real_library_store, monkeypatch
+):
+    seated_curl = _exact_entry(real_library_store, "Seated Leg Curl (Machine)")
+    before = _seed_program(
+        real_library_store,
+        {
+            "Leg Day": [
+                "Romanian Deadlift (Barbell)",
+                "Seated Leg Curl (Machine)",
+                "Standing Calf Raise (Machine)",
+            ]
+        },
+    )
+    _scripted(monkeypatch, default_turn=COACHING_REPLY)
+    state = _turn("swap Romanian Deadlift (Barbell) for leg curl")
+
+    reply = "".join(
+        stream_assistant_turn(state, ledger=real_library_store.ledger, store=real_library_store)
+    )
+
+    after = real_library_store.ledger.get_active_program()
+    actions = state.get("reply_actions") or []
+    assert state["program_updated"] is False
+    assert after.version == before.version
+    assert 2 <= len(actions) <= 3
+    labels = {action["label_en"] for action in actions}
+    assert "Seated Leg Curl (Machine)" not in labels
+    assert "Lying Leg Curl (Machine)" in labels
+    assert str(seated_curl["id"]) not in reply
+
+
+def test_ruled_out_shortcut_keeps_choice_buttons_when_other_exercises_fit_arabic(
+    real_library_store, monkeypatch
+):
+    seated_curl = _exact_entry(real_library_store, "Seated Leg Curl (Machine)")
+    before = _seed_program(
+        real_library_store,
+        {
+            "Leg Day": [
+                "Romanian Deadlift (Barbell)",
+                "Seated Leg Curl (Machine)",
+                "Standing Calf Raise (Machine)",
+            ]
+        },
+    )
+    _scripted(monkeypatch, default_turn=COACHING_REPLY)
+    state = _turn("استبدل Romanian Deadlift (Barbell) بـ leg curl")
+
+    reply = "".join(
+        stream_assistant_turn(state, ledger=real_library_store.ledger, store=real_library_store)
+    )
+
+    after = real_library_store.ledger.get_active_program()
+    actions = state.get("reply_actions") or []
+    assert state["program_updated"] is False
+    assert after.version == before.version
+    assert "أنهي تمرين عايز تغيّره؟" not in reply
+    assert 2 <= len(actions) <= 3
+    labels = {action["label_en"] for action in actions}
+    assert "Seated Leg Curl (Machine)" not in labels
+    assert "Lying Leg Curl (Machine)" in labels
+    assert str(seated_curl["id"]) not in reply
+
+
+def test_every_substitution_error_code_matches_player_language():
+    import re
+
+    from agent.assistant_graph import (
+        ARABIC_SWAP_CLARIFICATION_RESPONSE,
+        _SUBSTITUTION_ERRORS_AR,
+        _SUBSTITUTION_FALLBACK_AR,
+        _substitution_error_message,
+    )
+    from service.program_substitution import SUBSTITUTION_ERRORS, SubstitutionErrorCode
+
+    arabic_re = re.compile(r"[\u0600-\u06FF]")
+    latin_re = re.compile(r"[A-Za-z]")
+    sample_name = "45° Leg Press (Plate-Loaded)"
+
+    assert set(_SUBSTITUTION_ERRORS_AR) == set(SubstitutionErrorCode)
+
+    for code in SubstitutionErrorCode:
+        payload = {"ok": False, "code": code, "error": SUBSTITUTION_ERRORS[code]}
+
+        ar_reply = _substitution_error_message(payload, target_name=sample_name, language="ar")
+        assert ar_reply != _SUBSTITUTION_FALLBACK_AR, f"{code} fell back to generic Arabic"
+        assert arabic_re.search(ar_reply), f"{code} Arabic reply lacks Arabic letters: {ar_reply!r}"
+        assert not latin_re.search(ar_reply.replace(sample_name, "")), (
+            f"{code} Arabic reply contains English text: {ar_reply!r}"
+        )
+
+        en_reply = _substitution_error_message(payload, target_name=sample_name, language="en")
+        assert en_reply
+        assert not arabic_re.search(en_reply), f"{code} English reply contains Arabic: {en_reply!r}"
+
+    unknown_ar = _substitution_error_message({"ok": False, "code": "unknown_code", "error": "English error"}, language="ar")
+    assert arabic_re.search(unknown_ar)
+    assert not latin_re.search(unknown_ar)
+
+    unknown_en = _substitution_error_message({"ok": False, "code": "unknown_code", "error": ""}, language="en")
+    assert unknown_en
+    assert unknown_en != ARABIC_SWAP_CLARIFICATION_RESPONSE
+    assert not arabic_re.search(unknown_en)

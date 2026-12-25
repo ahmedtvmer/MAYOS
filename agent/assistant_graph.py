@@ -164,7 +164,12 @@ from service import off_topic
 from service import programs as programs_service
 from service import web_search as web_search_service
 from service.program_requests import MAX_REASON_CHARS
-from service.program_substitution import ProgramSubstitution, substitute_program_exercise
+from service.program_substitution import (
+    SUBSTITUTION_ERRORS,
+    ProgramSubstitution,
+    SubstitutionErrorCode,
+    substitute_program_exercise,
+)
 from agent.program_weeks import find_program_day
 from utils.logger import MayosLogger
 from utils.equipment_access import COMMERCIAL_GYM, equipment_access_allows, map_equipment_access
@@ -2200,6 +2205,9 @@ class _ArabicTargetResolution:
     clarification_candidates: tuple[dict[str, Any], ...] = ()
     # True when the catalog has no hit for the requested target at all (#808).
     not_found: bool = False
+    # Set when a shortcut's exercise was ruled out and the remaining search
+    # produced neither a target nor choices: (target_id, entry, reason) (#1089).
+    ruled_out_target: tuple[str, dict[str, Any], str] | None = None
 
 
 @dataclass(frozen=True)
@@ -2237,7 +2245,17 @@ def _exercise_blocked_by_injuries(
     return False
 
 
-def _shortcut_is_ruled_out(
+# Ruled-out shortcut reasons that substitute_program_exercise validates and
+# refuses on its own (#1089). Other reasons (equipment, skipped_exercise,
+# injury) are NOT checked by substitute_program_exercise and must return a
+# fixed refusal without calling it.
+_SUBSTITUTION_VALIDATED_RULED_OUT_REASONS = frozenset({
+    "already_on_day",
+    "movement_restriction",
+})
+
+
+def _shortcut_ruled_out_reason(
     entry: dict[str, Any],
     *,
     ledger: Any,
@@ -2246,13 +2264,13 @@ def _shortcut_is_ruled_out(
     program: Any = None,
     all_occurrences: bool = True,
     player_profile: dict[str, Any] | None = None,
-) -> bool:
-    """Rule 5 (#1089): skip a shortcut when the chosen exercise is ruled out
-    for this Player (equipment access, injuries, movement restrictions,
-    skipped exercises, or already on the target day)."""
+) -> str | None:
+    """Rule 5 (#1089): return the reason a shortcut exercise is ruled out
+    for this Player (equipment, movement_restriction, skipped_exercise,
+    injury, or already_on_day), or None when allowed."""
     entry_id = str(entry.get("id") or "")
     if not entry_id:
-        return True
+        return "invalid"
     profile = player_profile
     if (
         profile is None
@@ -2271,14 +2289,14 @@ def _shortcut_is_ruled_out(
     if equipment_access != COMMERCIAL_GYM and not equipment_access_allows(
         equipment_access, entry.get("equipment")
     ):
-        return True
+        return "equipment"
 
     restrictions = profile.get("movement_restrictions") or ()
     if restrictions:
         from core.movement_restrictions import is_movement_restricted
 
         if is_movement_restricted(entry, "", restrictions):
-            return True
+            return "movement_restriction"
 
     skipped_ids = {
         str(item.get("exercise_id"))
@@ -2286,10 +2304,10 @@ def _shortcut_is_ruled_out(
         if isinstance(item, dict) and item.get("exercise_id") is not None
     }
     if entry_id in skipped_ids:
-        return True
+        return "skipped_exercise"
 
     if _exercise_blocked_by_injuries(ledger, profile, entry):
-        return True
+        return "injury"
 
     if entry_id != str(source_exercise_id):
         target_days: list[Any] = []
@@ -2306,9 +2324,99 @@ def _shortcut_is_ruled_out(
             target_days = [source_day]
         for day in target_days:
             if any(str(ex.exercise_id) == entry_id for ex in day.exercises):
-                return True
+                return "already_on_day"
 
-    return False
+    return None
+
+
+def _shortcut_is_ruled_out(
+    entry: dict[str, Any],
+    *,
+    ledger: Any,
+    source_day: Any,
+    source_exercise_id: str,
+    program: Any = None,
+    all_occurrences: bool = True,
+    player_profile: dict[str, Any] | None = None,
+) -> bool:
+    """Rule 5 (#1089): skip a shortcut when the chosen exercise is ruled out
+    for this Player (equipment access, injuries, movement restrictions,
+    skipped exercises, or already on the target day)."""
+    return (
+        _shortcut_ruled_out_reason(
+            entry,
+            ledger=ledger,
+            source_day=source_day,
+            source_exercise_id=source_exercise_id,
+            program=program,
+            all_occurrences=all_occurrences,
+            player_profile=player_profile,
+        )
+        is not None
+    )
+
+
+_SUBSTITUTION_ERRORS_AR: dict[SubstitutionErrorCode, str] = {
+    SubstitutionErrorCode.DAY_NOT_FOUND: "اليوم ده مش موجود في برنامجك الحالي.",
+    SubstitutionErrorCode.SOURCE_NOT_ON_DAY: "التمرين ده مش موجود في اليوم ده في برنامجك الحالي.",
+    SubstitutionErrorCode.REPLACEMENT_IS_SOURCE: "اختار تمرين بديل غير نفس التمرين.",
+    SubstitutionErrorCode.REPLACEMENT_NOT_FOUND: "مش لاقي التمرين البديل ده في مكتبة التمارين.",
+    SubstitutionErrorCode.REPLACEMENT_ALREADY_ON_DAY: "التمرين ده موجود فعلاً في نفس اليوم في برنامجك التدريبي.",
+    SubstitutionErrorCode.COACH_CONTROLLED: "برنامجك من الكوتش، فمقدرش أغيّره من هنا. مفيش حاجة اتغيرت.",
+    SubstitutionErrorCode.NO_ACTIVE_PROGRAM: "مفيش برنامج تدريبي شغال دلوقتي.",
+    SubstitutionErrorCode.RESTORE_VERSION_NOT_FOUND: "مش لاقي النسخة دي من البرنامج عشان أرجّعها.",
+    SubstitutionErrorCode.PROGRAM_CHANGED: "البرنامج التدريبي اتغيّر، جرّب التبديل تاني.",
+    SubstitutionErrorCode.MOVEMENT_RESTRICTED: "مش هقدر أضيف التمرين ده عشان فيه حركة ممنوعة عندك في ملفك التدريبي.",
+}
+_SUBSTITUTION_FALLBACK_AR = "مش هقدر أعمل التبديل ده دلوقتي."
+_SUBSTITUTION_FALLBACK_EN = "I couldn't apply that exercise swap right now."
+
+
+def _ruled_out_shortcut_message(
+    target_name: str, reason: str, language: str
+) -> str:
+    """Fixed English / Egyptian Arabic refusal for ruled-out shortcut reasons
+    that substitute_program_exercise does not validate itself (#1089)."""
+    name = str(target_name or "").strip()
+    if language == "ar":
+        label = name or "التمرين ده"
+        if reason == "equipment":
+            return f"مش هقدر أضيف {label} عشان مش مناسب للمعدات اللي عندك في ملفك التدريبي."
+        if reason == "skipped_exercise":
+            return f"مش هقدر أضيف {label} عشان موجود في قايمة تمارين تتجنبها في ملفك التدريبي."
+        if reason == "injury":
+            return f"مش هقدر أضيف {label} عشان الإصابة أو اللي الدكتور قاله عن التمرين ده في ملفك التدريبي."
+        return f"مش هقدر أبدّل بـ {label}." if name else "مش هقدر أبدّل بالتمرين ده."
+    label = name or "that exercise"
+    if reason == "equipment":
+        return f"I can't swap in {label} because it doesn't match your Equipment access in your Training profile."
+    if reason == "skipped_exercise":
+        return f"I can't swap in {label} because it's in your Exercises to skip list in your Training profile."
+    if reason == "injury":
+        return f"I can't swap in {label} because it's blocked by an injury or Exercise clearance in your profile."
+    return f"I couldn't swap in {label}."
+
+
+def _substitution_error_message(
+    substitution: dict[str, Any], *, target_name: str = "", language: str = "en"
+) -> str:
+    """Player-facing refusal for a failed substitute_program_exercise call."""
+    code = substitution.get("code")
+    if language == "ar":
+        name = str(target_name or "").strip()
+        if code == SubstitutionErrorCode.REPLACEMENT_ALREADY_ON_DAY and name:
+            return f"تمرين {name} موجود فعلاً في نفس اليوم في برنامجك التدريبي."
+        if code == SubstitutionErrorCode.MOVEMENT_RESTRICTED and name:
+            return f"مش هقدر أضيف {name} عشان فيه حركة ممنوعة عندك في ملفك التدريبي."
+        if isinstance(code, SubstitutionErrorCode) and code in _SUBSTITUTION_ERRORS_AR:
+            return _SUBSTITUTION_ERRORS_AR[code]
+        return _SUBSTITUTION_FALLBACK_AR
+    error = str(substitution.get("error") or "").strip()
+    if error:
+        return error
+    if isinstance(code, SubstitutionErrorCode) and code in SUBSTITUTION_ERRORS:
+        return SUBSTITUTION_ERRORS[code]
+    return _SUBSTITUTION_FALLBACK_EN
 
 
 def _compatible_arabic_targets(
@@ -2520,17 +2628,24 @@ def _resolve_arabic_target(
         return _ArabicTargetResolution()
     raw_name = requested_name.strip()
     excluded_ids: frozenset[str] = frozenset()
+    ruled_out_shortcut: tuple[str, dict[str, Any], str] | None = None
     shortcut_entry = resolve_swap_target_shortcut(raw_name, context.store)
     if shortcut_entry is not None:
-        if _shortcut_is_ruled_out(
+        ruled_out_reason = _shortcut_ruled_out_reason(
             shortcut_entry,
             ledger=context.training_ledger,
             source_day=context.source_day,
             source_exercise_id=str(context.source.exercise_id),
             program=context.program,
             all_occurrences=context.all_occurrences,
-        ):
+        )
+        if ruled_out_reason is not None:
             excluded_ids = frozenset({str(shortcut_entry["id"])})
+            ruled_out_shortcut = (
+                str(shortcut_entry["id"]),
+                shortcut_entry,
+                ruled_out_reason,
+            )
         else:
             target_id = str(shortcut_entry["id"])
             if target_id == str(context.source.exercise_id):
@@ -2567,7 +2682,12 @@ def _resolve_arabic_target(
             # reporting the target as missing.
             not_found = True
             continue
-        return resolution
+        if resolution.target is not None or resolution.clarification_candidates:
+            return resolution
+        if ruled_out_shortcut is None:
+            return resolution
+    if ruled_out_shortcut is not None:
+        return _ArabicTargetResolution(ruled_out_target=ruled_out_shortcut)
     return _ArabicTargetResolution(not_found=not_found)
 
 
@@ -2757,6 +2877,22 @@ def _validated_arabic_swap(
             "swap_question": _target_swap_question(
                 source_day, source, source_resolution.all_occurrences
             ),
+        }
+    if resolution.ruled_out_target is not None:
+        target_id, target_entry, reason = resolution.ruled_out_target
+        if reason in _SUBSTITUTION_VALIDATED_RULED_OUT_REASONS:
+            return _arabic_swap_metadata(
+                source_day,
+                source,
+                target_id,
+                target_entry,
+                source_resolution.all_occurrences,
+            )
+        return {
+            "clarification_kind": "shortcut_ruled_out",
+            "ruled_out_reason": reason,
+            "target_exercise": target_entry["name"],
+            "source_exercise": source.exercise_name,
         }
     if resolution.target is None:
         if resolution.not_found:
@@ -3479,6 +3615,16 @@ def arabic_swap_clarification_node(
         return _source_not_in_program_reply(state, metadata)
     if kind == "target_not_found":
         return _target_not_found_reply(state, metadata)
+    if kind == "shortcut_ruled_out":
+        query = _get_message_text(state["messages"][-1]) if state.get("messages") else ""
+        language = resolve_reply_language(query, state.get("display_language", "ar"))
+        return _response(
+            _ruled_out_shortcut_message(
+                str(metadata.get("target_exercise") or ""),
+                str(metadata.get("ruled_out_reason") or ""),
+                language,
+            )
+        )
     if kind == "target_missing":
         # #900: the source is settled; the swap still needs its target.
         source = str(metadata.get("source_exercise") or "").strip()
@@ -8372,7 +8518,14 @@ def _apply_validated_swap(
         return _response(ARABIC_SWAP_CLARIFICATION_RESPONSE)
     substitution = _persist_validated_swap(ledger, store, active_program, metadata)
     if not substitution["ok"]:
-        return _response(ARABIC_SWAP_CLARIFICATION_RESPONSE)
+        language = resolve_reply_language(query, state.get("display_language", "ar"))
+        return _response(
+            _substitution_error_message(
+                substitution,
+                target_name=str(metadata.get("target_exercise") or ""),
+                language=language,
+            )
+        )
     return _validated_swap_success(state, metadata, substitution, ledger)
 
 
@@ -8701,8 +8854,10 @@ def exercise_substitution_node(state: AssistantState, config: dict[str, Any] | N
         not resolve_text or len(resolve_text) < 3 or resolve_text.lower() in PRONOUNS | UNSPECIFIC_CHOICE_WORDS
     )
     excluded_shortcut_id: str | None = None
+    ruled_out_shortcut_entry: dict[str, Any] | None = None
+    ruled_out_shortcut_reason: str | None = None
     if shortcut_entry is not None:
-        if _shortcut_is_ruled_out(
+        reason = _shortcut_ruled_out_reason(
             shortcut_entry,
             ledger=ledger,
             source_day=target_day,
@@ -8710,13 +8865,20 @@ def exercise_substitution_node(state: AssistantState, config: dict[str, Any] | N
             program=active_program,
             all_occurrences=all_occurrences,
             player_profile=player_profile,
-        ):
+        )
+        if reason is not None:
             excluded_shortcut_id = str(shortcut_entry["id"])
+            ruled_out_shortcut_entry = shortcut_entry
+            ruled_out_shortcut_reason = reason
             shortcut_entry = None
 
     # A near-miss name (ADR 053) never resolves to its look-alike row; it refuses
     # unless the library holds the real exercise under that name or alias.
-    near_miss_ids = frozenset() if shortcut_entry is not None else near_miss_exercise_ids(resolve_text)
+    near_miss_ids = (
+        frozenset()
+        if shortcut_entry is not None or excluded_shortcut_id is not None
+        else near_miss_exercise_ids(resolve_text)
+    )
 
     name_matches: list[dict[str, Any]] = []
     if shortcut_entry is not None:
@@ -8799,7 +8961,23 @@ def exercise_substitution_node(state: AssistantState, config: dict[str, Any] | N
     replacement = None
     valid_replacements: list[dict[str, Any]] = []
 
-    if compatible_name_match is not None:
+    if (
+        ruled_out_shortcut_entry is not None
+        and ruled_out_shortcut_reason is not None
+    ):
+        if ruled_out_shortcut_reason not in _SUBSTITUTION_VALIDATED_RULED_OUT_REASONS:
+            msg = _ruled_out_shortcut_message(
+                str(ruled_out_shortcut_entry.get("name") or ""),
+                ruled_out_shortcut_reason,
+                language,
+            )
+            return {
+                "program_updated": False,
+                "response_content": msg,
+                "messages": [AIMessage(content=msg)],
+            }
+        replacement = ruled_out_shortcut_entry
+    elif compatible_name_match is not None:
         replacement = compatible_name_match
     elif name_matches:
         slot_candidates = _slot_alternatives(
@@ -8958,7 +9136,11 @@ def exercise_substitution_node(state: AssistantState, config: dict[str, Any] | N
             "messages": [AIMessage(content=msg)],
         }
 
-    msg = substitution["error"]
+    msg = _substitution_error_message(
+        substitution,
+        target_name=str(replacement.get("name") or ""),
+        language=language,
+    )
     return {"program_updated": False, "response_content": msg, "messages": [AIMessage(content=msg)]}
 
 

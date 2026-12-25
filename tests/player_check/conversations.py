@@ -159,6 +159,11 @@ CONVERSATIONS = (
         "exercise-swap-partial-name", "#808", players.EVERYDAY,
         (Turn("swap the crunch for plank", topic=TRAINING, program_swap=("Kneeling Crunch", "Plank")),),
     ),
+    Conversation(
+        "exercise-swap-shortcut-already-on-day-arabic", "#1089", players.EVERYDAY,
+        (Turn("عايز أبدل Back Squat بـ leg press", topic=TRAINING, mentions=("موجود", "already")),),
+        language="ar",
+    ),
     # Only the paid model answers these.
     Conversation(
         "days-swap-is-not-a-food-swap", "#1151", players.EVERYDAY,
