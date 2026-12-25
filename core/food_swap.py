@@ -80,6 +80,10 @@ _GAP_TOLD_OVER = (50.0, 10.0)
 #: A side has to earn its place in the meal.
 SIDE_PENALTY = 0.004
 _SIDES_REBALANCED = 4
+#: How often a swap tries smaller protein amounts to stay under the meal's protein number (#1242).
+_PROTEIN_CAP_TRIES = 8
+#: The aim may go below zero, which only means "as little protein as the other numbers allow".
+_PROTEIN_CAP_LOWEST_AIM = 100.0
 _MAX_COOKING_FAT_G = 15.0
 _BEFORE_TRAINING_COOKING_FAT_G = 5.0
 
@@ -863,7 +867,27 @@ class MealSwapBalancer:
         return not (side_id == _YOGURT_SIDE and groups & _FISH_GROUPS)
 
     def balance(self, replacement: Mapping[str, Any]) -> dict[str, Any]:
-        """The meal with ``replacement``, and one small side when it is still off without it (#1220)."""
+        """The meal with ``replacement``, under the meal's own protein number when it has one (#1242).
+
+        A meal that cannot stay under it is returned as it is; the day check refuses it.
+        """
+        result = self._balance_with_side(replacement)
+        cap = self.meal.get("protein_max_g")
+        if cap is None:
+            return result
+        aim = copy.copy(self)
+        for step in range(_PROTEIN_CAP_TRIES):
+            over = result["totals"]["protein_g"] - float(cap)
+            if over <= 1e-6 or aim.ref_vec[1] <= -_PROTEIN_CAP_LOWEST_AIM:
+                break
+            lower = aim.ref_vec.copy()
+            lower[1] = max(-_PROTEIN_CAP_LOWEST_AIM, lower[1] - max(1.0, over) * (1.0 + step))
+            aim.ref_vec = lower
+            result = aim._balance_with_side(replacement)
+        return result
+
+    def _balance_with_side(self, replacement: Mapping[str, Any]) -> dict[str, Any]:
+        """The balanced meal, and one small side when it is still off without it (#1220)."""
         result = self._balance_foods(replacement)
         if not self.sides or "swap_base" not in result and self.swap_base is not None:
             return result  # no side to offer, or back to the first meal

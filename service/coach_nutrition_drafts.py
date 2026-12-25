@@ -7,6 +7,7 @@ from database.ledger import nutrition_drafts as storage
 from database.ledger.nutrition import NutritionPlanVersion
 from database.ledger.nutrition_meals import generate_variants, resolve_variant, reviewed_staples
 from database.ledger import push as ledger_push
+from core.meal_generator import MEAL_SWAP_KEYS
 from core.meal_setup import MEAL_LAYOUTS
 from service import nutrition
 from service.assignments import authorized_player_ledger
@@ -60,7 +61,7 @@ def _copied_variants(payload):
         if variant["status"] != "ready":
             raise ValueError("Generated meals are unavailable. Start from blank instead.")
         variants[day] = [
-            {**{k: v for k, v in meal.items() if k not in ("swap_base", "cooking_fat_max_g")}, "log_label": _log_label(meal)}
+            {**{k: v for k, v in meal.items() if k not in MEAL_SWAP_KEYS}, "log_label": _log_label(meal)}
             for meal in variant["meals"]
         ]
     return variants
