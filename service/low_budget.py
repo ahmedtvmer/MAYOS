@@ -174,11 +174,10 @@ class _Searches:
 
     def weekly_cost(self, one_meal: bool) -> float | None:
         """``None`` when no plan fits this Player under that rule."""
-        from core.meal_execution import generate_meals_bounded
+        from core.meal_execution import generate_days_bounded
 
         total = 0.0
-        for day_type, (request, key) in self.solves[one_meal].items():
-            variant = generate_meals_bounded(request, key)
+        for day_type, variant in generate_days_bounded(self.solves[one_meal]).items():
             if variant.get("status") != "ready":
                 return None
             total += self.days[day_type] * _day_cost(variant, self.prices)
@@ -188,10 +187,7 @@ class _Searches:
         """The days a weekly budget can choose from per day type; ``None`` when a day has none (#1245)."""
         from core.meal_execution import list_budget_days_bounded
 
-        days = {
-            day_type: list_budget_days_bounded(request, key)
-            for day_type, (request, key) in self.solves[one_meal].items()
-        }
+        days = list_budget_days_bounded(self.solves[one_meal])
         return days if days and all(days.values()) else None
 
 

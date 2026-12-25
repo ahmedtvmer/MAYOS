@@ -3,7 +3,8 @@
 Score realistic portions, then choose meals together against daily targets.
 """
 
-from dataclasses import dataclass, field, replace
+import json
+from dataclasses import asdict, dataclass, field, replace
 from functools import partial
 from hashlib import sha256
 from math import floor, isfinite
@@ -973,8 +974,13 @@ def _remember(memory, key, value):
     memory[key] = value
 
 
-def _inputs_key(*inputs):
-    return sha256(repr(inputs).encode("utf-8")).hexdigest()
+def _inputs_key(request, *inputs):
+    """The same key for the same search, also for a request read back from a saved plan."""
+    swaps = {slot: roles for slot, roles in (request.swaps or {}).items() if roles}
+    searched = replace(request, swaps=swaps, swap_foods=request.swap_foods if swaps else {})
+    return sha256(
+        json.dumps([asdict(searched), *inputs], sort_keys=True, default=str).encode("utf-8")
+    ).hexdigest()
 
 
 def _sizes_of(day, slots, day_targets):
