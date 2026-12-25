@@ -25,9 +25,13 @@ from service import account_deletion as deletion_service
 from service import analytics as analytics_service
 from service.display_language import DisplayLanguage, render_localized, request_language
 from service.privacy_policy import policy_body_html
+from service.product_email_unsubscribe import (
+    unsubscribe_account_by_token,
+    verify_unsubscribe_token,
+)
 from svc.dependencies import get_db
 from svc.html import self_contained_html
-from svc.rate_limit import _ip_key, PASSWORD_LIMIT, limiter
+from svc.rate_limit import _ip_key, PASSWORD_LIMIT, UNSUBSCRIBE_LIMIT, limiter
 
 router = APIRouter(tags=["public"])
 
@@ -308,3 +312,133 @@ async def delete_request_submit(request: Request, db: Annotated[Any, Depends(get
     if not result["ok"]:
         return _form_page(_RESULT_PAGE, language=language, message=copy["failure"])
     return _form_page(_RESULT_PAGE, language=language, message=copy["success"])
+
+
+# --------------------------------------------------------------------------
+# Product-email unsubscribe pages (#1206; never cached, noindex, no-referrer).
+# --------------------------------------------------------------------------
+
+_UNSUBSCRIBE_FORM_PAGE = _FORM_HEAD + """<h1>{{title}}</h1>
+<p>{{intro}}</p>
+<form method="post" action="/email/unsubscribe">
+<input type="hidden" name="token" value="{{token}}">
+<input type="hidden" name="display_language" value="{{lang}}">
+<button type="submit">{{action}}</button>
+</form>
+<footer><a href="/privacy">{{privacy_link}}</a></footer>
+</main>
+</body>
+</html>
+"""
+
+_UNSUBSCRIBE_RESULT_PAGE = _FORM_HEAD + """<h1>{{done_title}}</h1>
+<p id="m" role="status">{{done_message}}</p>
+<footer><a href="/privacy">{{privacy_link}}</a></footer>
+</main>
+</body>
+</html>
+"""
+
+_UNSUBSCRIBE_INVALID_PAGE = _FORM_HEAD + """<h1>{{invalid_title}}</h1>
+<p id="m" role="status">{{invalid_message}}</p>
+<footer><a href="/privacy">{{privacy_link}}</a></footer>
+</main>
+</body>
+</html>
+"""
+
+_UNSUBSCRIBE_COPY = {
+    "en": {
+        "title": "Unsubscribe from MAYOS product emails",
+        "intro": (
+            "Stop receiving optional product emails from MAYOS. "
+            "Important account and security notices are not affected."
+        ),
+        "action": "Unsubscribe",
+        "done_title": "You're unsubscribed",
+        "done_message": (
+            "You won't receive MAYOS product emails anymore. "
+            "You can turn them back on anytime in Settings."
+        ),
+        "invalid_title": "This unsubscribe link does not work",
+        "invalid_message": (
+            "This link is incomplete or invalid, so nothing was changed. "
+            "You can turn off product emails anytime in Settings in MAYOS."
+        ),
+        "privacy_link": "Privacy policy",
+    },
+    "ar": {
+        "title": "وقف رسائل المنتجات من MAYOS",
+        "intro": (
+            "لو مش عايز توصلك رسائل المنتجات من MAYOS تاني، دوس على الزرار تحت. "
+            "رسايل الحساب والأمان المهمة مش هتتأثر."
+        ),
+        "action": "وقّف رسائل المنتجات",
+        "done_title": "خلاص، وقّفنا رسائل المنتجات",
+        "done_message": (
+            "مش هتوصلك رسائل المنتجات من MAYOS تاني. "
+            "لو غيرت رأيك، تقدر تشغّلها تاني في أي وقت من الإعدادات."
+        ),
+        "invalid_title": "الرابط ده مش شغّال",
+        "invalid_message": (
+            "رابط وقف رسائل المنتجات ده ناقص أو مش صح، وما غيّرناش أي حاجة. "
+            "تقدر توقّف رسائل المنتجات بنفسك في أي وقت من الإعدادات في تطبيق MAYOS."
+        ),
+        "privacy_link": "سياسة الخصوصية",
+    },
+}
+
+
+def _unsubscribe_page(
+    template: str,
+    *,
+    language: DisplayLanguage,
+    token: str = "",
+    status_code: int = 200,
+) -> HTMLResponse:
+    """One nonce-scoped, never-cached, noindex response for product-email unsubscribe."""
+    nonce = secrets.token_urlsafe(16)
+    copy = {**_UNSUBSCRIBE_COPY[language], "nonce": nonce, "token": token}
+    page = render_localized(template, copy, language)
+    return self_contained_html(
+        page,
+        cache_control="no-store",
+        style_src=f"nonce-{nonce}",
+        form_action="self",
+        status_code=status_code,
+    )
+
+
+@router.get("/email/unsubscribe", response_class=HTMLResponse, name="email_unsubscribe_page")
+async def email_unsubscribe_page(request: Request):
+    """Renders the product-email unsubscribe confirmation button without changing state (#1206)."""
+    language = request_language(request, request.query_params.get("display_language"))
+    token = request.query_params.get("token")
+    if verify_unsubscribe_token(token) is None:
+        return _unsubscribe_page(_UNSUBSCRIBE_INVALID_PAGE, language=language, status_code=400)
+    return _unsubscribe_page(_UNSUBSCRIBE_FORM_PAGE, language=language, token=token or "")
+
+
+@router.post("/email/unsubscribe", response_class=HTMLResponse, name="email_unsubscribe_submit")
+@limiter.limit(UNSUBSCRIBE_LIMIT, key_func=_ip_key)
+async def email_unsubscribe_submit(request: Request, db: Annotated[Any, Depends(get_db)]):
+    """Turns product emails off for a valid token; supports RFC 8058 one-click POST (#1206)."""
+    content_type = (request.headers.get("content-type") or "").lower()
+    form_token: str | None = None
+    form_language: object = None
+    if "application/x-www-form-urlencoded" in content_type or "multipart/form-data" in content_type:
+        form = await request.form()
+        raw_form_token = form.get("token")
+        if isinstance(raw_form_token, str) and raw_form_token:
+            form_token = raw_form_token
+        form_language = form.get("display_language")
+
+    token = form_token or request.query_params.get("token")
+    language = request_language(
+        request,
+        form_language if form_language is not None else request.query_params.get("display_language"),
+    )
+    if verify_unsubscribe_token(token) is None:
+        return _unsubscribe_page(_UNSUBSCRIBE_INVALID_PAGE, language=language, status_code=400)
+    await asyncio.to_thread(unsubscribe_account_by_token, db, token)
+    return _unsubscribe_page(_UNSUBSCRIBE_RESULT_PAGE, language=language)
