@@ -15,6 +15,7 @@ import '../../../core/theme/mayos_spacing.dart';
 import '../../../core/theme/mayos_theme.dart';
 import '../../../core/ui/mayos_segment_button.dart';
 import '../../../providers.dart';
+import 'food_budget_card.dart';
 import 'food_profile_screen.dart';
 import 'food_restriction_badge.dart';
 import 'meal_part_tag.dart';
@@ -481,7 +482,22 @@ class _FoodSwapSheetState extends ConsumerState<FoodSwapSheet> {
       for (final FoodSwapCandidate candidate in _candidates!.staples)
         _tile(candidate, copy, 'staple'),
     ];
-    if (!searching) return staples;
+    final List<Widget> warningNote = <Widget>[
+      if (<FoodSwapCandidate>[..._candidates!.staples, ..._candidates!.search]
+          .any((FoodSwapCandidate candidate) =>
+              _limitWarning(candidate, copy) != null))
+        Padding(
+          padding: const EdgeInsets.only(top: MayosSpacing.xs),
+          child: Text(
+            copy.limitWarningNote,
+            key: const Key('food_swap_limit_note'),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: MayosTheme.of(context).textSecondary,
+                ),
+          ),
+        ),
+    ];
+    if (!searching) return <Widget>[...staples, ...warningNote];
     return <Widget>[
       Text(
         copy.searchResults,
@@ -493,8 +509,12 @@ class _FoodSwapSheetState extends ConsumerState<FoodSwapSheet> {
         _tile(candidate, copy, 'search'),
       const SizedBox(height: MayosSpacing.sm),
       ...staples,
+      ...warningNote,
     ];
   }
+
+  String? _limitWarning(FoodSwapCandidate candidate, FoodSwapCopy copy) =>
+      candidate.allowed ? candidate.limitWarning[copy.languageCode] : null;
 
   Widget _tile(FoodSwapCandidate candidate, FoodSwapCopy copy, String source) {
     final bool isSelected = _selected?.food.id == candidate.food.id;
@@ -566,6 +586,14 @@ class _FoodSwapSheetState extends ConsumerState<FoodSwapSheet> {
                     )
                   : copy.unavailableSwap,
             ),
+            if (_limitWarning(candidate, copy) case final String warning)
+              Padding(
+                padding: const EdgeInsets.only(top: MayosSpacing.xs),
+                child: FoodBudgetNote(
+                  warning,
+                  key: Key('food_swap_limit_${candidate.food.id}'),
+                ),
+              ),
             if (isSelected &&
                 candidate.allowed &&
                 candidate.adjustedFoods.isNotEmpty) ...<Widget>[

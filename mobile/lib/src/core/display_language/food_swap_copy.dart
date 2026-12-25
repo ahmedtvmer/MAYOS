@@ -53,6 +53,10 @@ class FoodSwapCopy extends MealSetupCopy {
       ? '${grams.toStringAsFixed(1)} غ · إجمالي الوجبة: ${calories.round()} سعرة · ${protein.toStringAsFixed(1)} غ بروتين'
       : '${grams.toStringAsFixed(1)} g · Meal total: ${calories.round()} kcal · ${protein.toStringAsFixed(1)} g protein';
 
+  String get limitWarningNote => isArabic
+      ? 'التنبيه للعلم بس. تقدر تختار الأكل عادي.'
+      : 'The note is just so you know. You can still choose the food.';
+
   String get adjustedFoodsLabel => isArabic
       ? 'عشان الوجبة تفضل زي ما هي، دول كمان هيتغيروا:'
       : 'To keep the meal the same, these change too:';
