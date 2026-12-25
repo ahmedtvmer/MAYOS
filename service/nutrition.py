@@ -544,6 +544,10 @@ def read(
         )
         nutrition_state = _read_active_plan(active_plan, answers, training_day)
         _read_plan_meals(ledger, active_plan, nutrition_state, today)
+        if targets_blocked(ledger) or plan_exceeds_doctor_protein(ledger, active_plan):
+            # Building meals takes seconds without a lock, so a health answer can
+            # arrive meanwhile. Start over: the checks above now see it.
+            return read(ledger, language, today=today)
         profile = ledger.get_nutrition_profile()
         if profile and _profile_is_complete(profile):
             _fill_fiber_water_defaults(nutrition_state, float(profile["weight_kg"]))
