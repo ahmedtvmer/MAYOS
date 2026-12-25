@@ -61,6 +61,37 @@ class FoodSwapAdjustedFood {
   String displayName(bool arabic) => arabic ? arabicName ?? name : name;
 }
 
+/// How far the meal ends from the original after a swap that cannot stay close
+/// (#1220): the new meal minus the original meal.
+class FoodSwapMealGap {
+  const FoodSwapMealGap({
+    this.calories = 0,
+    this.protein = 0,
+    this.carbs = 0,
+    this.fat = 0,
+  });
+
+  static FoodSwapMealGap? maybeFromJson(dynamic raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    double value(String key) {
+      final dynamic number = raw[key];
+      return number is num && number.isFinite ? number.toDouble() : 0;
+    }
+
+    return FoodSwapMealGap(
+      calories: value('calories'),
+      protein: value('protein_g'),
+      carbs: value('carbs_g'),
+      fat: value('fat_g'),
+    );
+  }
+
+  final double calories;
+  final double protein;
+  final double carbs;
+  final double fat;
+}
+
 class FoodSwapCandidate {
   const FoodSwapCandidate({
     required this.food,
@@ -71,6 +102,7 @@ class FoodSwapCandidate {
     this.adjustedFoods = const <FoodSwapAdjustedFood>[],
     this.price,
     this.limitWarning = const <String, String>{},
+    this.mealGap,
   });
   factory FoodSwapCandidate.fromJson(Map<String, dynamic> json) {
     final Map<String, dynamic>? totals = json['totals'] as Map<String, dynamic>?;
@@ -97,6 +129,7 @@ class FoodSwapCandidate {
             if (warning[language] case final String text when text.isNotEmpty)
               language: text,
       },
+      mealGap: FoodSwapMealGap.maybeFromJson(json['meal_gap']),
     );
   }
   final FoodLibraryItem food;
@@ -111,6 +144,9 @@ class FoodSwapCandidate {
   /// Heads-up by language when this food goes over a food limit (#1159);
   /// empty when it does not. The Player can still choose the food.
   final Map<String, String> limitWarning;
+
+  /// Set only when the meal cannot stay close to the original (#1220).
+  final FoodSwapMealGap? mealGap;
 }
 
 class FoodSwapCandidates {
