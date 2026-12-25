@@ -236,6 +236,26 @@ def test_same_reply_ignores_spacing_and_digits():
     assert not same_reply("It costs 1200 EGP", "It costs 1300 EGP")
 
 
+def test_program_remove_checks_exact_day_and_exercise():
+    before = replace(
+        NOW,
+        program=(("Upper", ("Chest Fly",)), ("Lower", ("Kneeling Crunch", "barbell squat", "leg press"))),
+    )
+    removed = replace(
+        NOW,
+        program=(("Upper", ("Chest Fly",)), ("Lower", ("Kneeling Crunch", "barbell squat"))),
+    )
+    turn = Turn("أيوه", topic=TRAINING, program_remove=("Lower", "leg press"))
+    assert _problems(
+        turn, "حفظت تعديل البرنامج في إصدار جديد واحد.", before=before, after=removed,
+        intent="program_edit_confirmation",
+    ) == []
+    assert _problems(
+        turn, "حفظت تعديل البرنامج في إصدار جديد واحد.", before=before, after=before,
+        intent="program_edit_confirmation",
+    ) == ["Did what it said: was asked to remove leg press from Lower, but the saved program says something else"]
+
+
 # --- The set itself -----------------------------------------------------------------
 
 

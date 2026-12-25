@@ -512,6 +512,8 @@ ARABIC_EXERCISE_TERM_TRANSLATIONS = {
     "ديد ليف": "deadlift",
     "رفعه ميت": "deadlift",
     "عقله": "pull up",
+    "سحب ظهر": "row",
+    "سحب ضهر": "row",
     "سحب": "row",
     "ليج برس": "leg press",
     "ليج بريس": "leg press",
