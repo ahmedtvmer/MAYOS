@@ -22,7 +22,7 @@ def _food(role, kcal, protein, carbs, fat, name="Food"):  # nutrients per 100 g
     (_food("vegetable_fat", 15, 0.7, 3.6, 0.1), "fiber"),    # cucumber
     (_food("vegetable_fat", 884, 0, 0, 100), "fat"),         # oil
     # The biggest macro in grams decides, not the place in the meal (#1252).
-    (_food("protein", 110, 7.6, 19.7, 0.4), "carb"),         # fava beans
+    (_food("protein", 110, 7.6, 19.7, 0.4), "carb"),         # a food outside the bean list
     (_food("protein", 409, 23, 2, 34), "fat"),               # cheddar
     (_food("protein", 143, 12.4, 1, 10), "protein"),         # boiled egg, more calories from fat
     (_food("vegetable_fat", 143, 12.4, 1, 10), "protein"),
