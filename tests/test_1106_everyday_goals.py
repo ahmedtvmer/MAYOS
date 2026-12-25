@@ -316,7 +316,7 @@ def test_button_codes_are_never_screened_as_words(answer):
     assert assistant_graph._clinical_turn_metadata(f"{answer} {FRANCO_LOOKING_CODE}") is None
 
 
-@pytest.mark.parametrize("words", ["I have chest pain", "ana 3ayez akol"])
+@pytest.mark.parametrize("words", ["I tore my rotator cuff", "ana 3ayez akol"])
 def test_words_next_to_a_button_code_are_still_screened(words):
     typed = f"{words} {FRANCO_LOOKING_CODE}"
     screened = assistant_graph._clinical_turn_metadata(typed)
