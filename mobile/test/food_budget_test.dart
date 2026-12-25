@@ -154,6 +154,12 @@ void main() {
     expect(find.text(_en.withinBudgetNote), findsOneWidget);
     expect(find.text(_en.fullRuleNote), findsNothing);
 
+    // A budget below the lowest cost is not one the plan fits.
+    await tester.pumpWidget(
+        _card(_budget(weekly: 900, low: true, cost: 990, over: 90)));
+    expect(find.text(_en.withinBudgetNote), findsNothing);
+    expect(find.text(_en.fullRuleNote), findsOneWidget);
+
     await tester.pumpWidget(_card(_budget(
         weekly: 450, low: true, cost: 690, rule: 'one_meal', over: 240,
         unpriced: <dynamic>[<String, dynamic>{'name': 'Halawa'}],

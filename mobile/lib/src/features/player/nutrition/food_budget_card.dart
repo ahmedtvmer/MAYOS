@@ -94,7 +94,8 @@ class FoodBudgetCard extends StatelessWidget {
                 ? copy.offNote
                 : budget.oneMealRule
                     ? copy.oneMealNote
-                    : budget.weeklyBudget == null
+                    : budget.weeklyBudget == null ||
+                            (budget.overBudgetBy ?? 0) >= 1
                         ? copy.fullRuleNote
                         : copy.withinBudgetNote;
     final Widget words = Column(

@@ -23,8 +23,8 @@ class FoodBudgetCopy {
       ? 'البروتين الحيواني في وجبة واحدة على الأقل كل يوم، وأكتر على قد ما ميزانيتك تسمح. اقفلها عشان يرجع في كل وجبة أساسية.'
       : 'Animal protein in at least one meal a day, and in more when your budget allows. Turn it off to bring it back to every main meal.';
   String get fullRuleNote => isArabic
-      ? 'أرخص خطة ببروتين حيواني في كل وجبة أساسية. حدد ميزانيتك عشان نعمل الخطة على قدها.'
-      : 'The cheapest plan with animal protein in every main meal. Set your budget to get a plan that uses it.';
+      ? 'أرخص خطة ببروتين حيواني في كل وجبة أساسية.'
+      : 'The cheapest plan with animal protein in every main meal.';
   String get withinBudgetNote => isArabic
       ? 'خطة على قد ميزانيتك، ببروتين حيواني في كل وجبة أساسية.'
       : 'A plan that fits your budget, with animal protein in every main meal.';
