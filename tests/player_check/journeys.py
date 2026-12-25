@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+import json
 from uuid import uuid4
 
 from tests.player_check import players, truth
@@ -63,6 +64,26 @@ class App:
             f"{step}: {method} {path} answered {response.status_code}: {response.text[:300]}"
         )
         return response.json() if response.content else None
+
+    def chat(self, message: str) -> dict:
+        response = self.client.post("/chat/messages", headers=self.headers, json={"content": message})
+        self.outcome.lines.append(f"Player: {message}")
+        assert response.status_code == 200, (
+            f"chat {message!r}: POST /chat/messages answered {response.status_code}: {response.text[:300]}"
+        )
+        payloads = [
+            json.loads(line.removeprefix("data: "))
+            for line in response.text.splitlines()
+            if line.startswith("data: ")
+        ]
+        done = next((payload for payload in payloads if payload.get("done")), None)
+        assert done is not None, f"chat {message!r}: missing done frame in SSE stream"
+        reply = str(done.get("response_content") or "")
+        self.outcome.lines.append("MAYOS: " + reply.replace("\n", "\n       "))
+        actions = done.get("actions") or []
+        if actions:
+            self.outcome.lines.append("  [buttons: " + " | ".join(b["label_en"] for b in actions) + "]")
+        return done
 
     def expect(self, what: str, shown, real, tolerance: float = 0.01) -> None:
         number = isinstance(shown, (int, float)) and isinstance(real, (int, float))
@@ -243,10 +264,162 @@ def food_log_totals(app: App) -> None:
         )
 
 
+def _seed_everyday_program(app: App) -> None:
+    """Seed the made-up EVERYDAY Player's program onto this journey's account."""
+    from agent.ProgramState import GeneratedProgramSchema, ProgramDaySchema
+    from tests.test_808_routing_swaps import _exercise_slot
+
+    days = [
+        ProgramDaySchema(
+            day_name=day_name,
+            day_order=day_order,
+            exercises=[_exercise_slot(app.store, name) for name in names],
+        )
+        for day_order, (day_name, names) in enumerate(players.PROGRAM.items(), start=1)
+    ]
+    program = GeneratedProgramSchema(
+        program_name="Check everyday program",
+        split_type="Upper / Lower",
+        weekly_frequency=len(days),
+        days=days,
+    )
+    with app.ledger() as ledger:
+        ledger.upsert_player_profile({**players.PROFILE, "equipment_access": "Commercial gym"})
+        ledger.save_training_program(program.model_dump())
+
+
+def _day_sets(program: dict, day_name: str) -> list[tuple[str, int]]:
+    from agent.ProgramState import program_exercise_working_sets
+
+    day = next(item for item in program["days"] if item["day_name"] == day_name)
+    return [(item["exercise_name"], program_exercise_working_sets(item)) for item in day["exercises"]]
+
+
+def _preview_day_sets(preview: dict, day_name: str) -> list[tuple[str, int]]:
+    day = next(item for item in preview["days"] if item["day_name"] == day_name)
+    return [(item["name"], int(item["sets"])) for item in day["exercises"]]
+
+
+def _outcome_lines_between(history: list[dict], preview_text: str, user_text: str) -> list[str]:
+    preview_idx = next(
+        idx for idx in range(len(history) - 1, -1, -1)
+        if history[idx]["role"] == "assistant" and history[idx]["content"].strip() == preview_text.strip()
+    )
+    user_idx = next(
+        idx for idx in range(preview_idx + 1, len(history))
+        if history[idx]["role"] == "user" and history[idx]["content"] == user_text
+    )
+    return [
+        item["content"]
+        for item in history[preview_idx + 1 : user_idx]
+        if item["role"] == "assistant"
+    ]
+
+
+def program_edit_card_outcome(app: App) -> None:
+    """#1107: Program edit card confirm/cancel writes one outcome line; open ack keeps edit open."""
+    app.outcome.lines.append("  [issue: #1107]")
+    app.sign_up()
+    _seed_everyday_program(app)
+
+    # 1. Confirm with the card, then send a short English acknowledgement.
+    before_confirm = app.call("opens the program before confirm", "GET", "/programs/active")
+    confirm_preview = app.chat("put 4 sets on leg press")
+    preview_payload = confirm_preview.get("program_edit_preview")
+    assert preview_payload, "expected a program_edit_preview on confirm case"
+    decision = app.call(
+        "confirms the Program edit with the card button",
+        "POST",
+        "/chat/program-edit-previews/decision",
+        json={"preview_id": preview_payload["id"], "confirm": True},
+    )
+    ack_after_confirm = app.chat("cool")
+    after_confirm = app.call("opens the program after card confirm", "GET", "/programs/active")
+    history_after_confirm = app.call("loads chat history after card confirm", "GET", "/chat/history")
+    confirm_outcomes = _outcome_lines_between(
+        history_after_confirm, confirm_preview["response_content"], "cool"
+    )
+    app.expect("version after card confirm", after_confirm["version"], before_confirm["version"] + 1)
+    app.expect("saved Lower day matches preview", _day_sets(after_confirm, "Lower"), _preview_day_sets(preview_payload, "Lower"))
+    app.expect("outcome lines after confirm preview", len(confirm_outcomes), 1)
+    app.expect(
+        "confirm outcome line wording",
+        confirm_outcomes[0] if confirm_outcomes else None,
+        "I saved the Program edit as one new version.",
+    )
+    app.expect("confirm endpoint chat_message", decision.get("chat_message"), "I saved the Program edit as one new version.")
+    waiting_confirm = any(
+        phrase in str(ack_after_confirm.get("response_content") or "").casefold()
+        for phrase in ("not saved", "haven't saved", "confirm or cancel")
+    )
+    app.expect("reply after confirm claims it is still waiting", waiting_confirm, False)
+
+    # 2. Cancel with the card in Egyptian Arabic, then send a short Arabic acknowledgement.
+    before_cancel = app.call("opens the program before cancel", "GET", "/programs/active")
+    cancel_preview = app.chat("خلي Chest Fly ٤ سيتات")
+    cancel_payload = cancel_preview.get("program_edit_preview")
+    assert cancel_payload, "expected a program_edit_preview on Arabic cancel case"
+    cancel_decision = app.call(
+        "cancels the Program edit with the card button",
+        "POST",
+        "/chat/program-edit-previews/decision",
+        json={"preview_id": cancel_payload["id"], "confirm": False},
+    )
+    ack_after_cancel = app.chat("تمام")
+    after_cancel = app.call("opens the program after card cancel", "GET", "/programs/active")
+    history_after_cancel = app.call("loads chat history after card cancel", "GET", "/chat/history")
+    cancel_outcomes = _outcome_lines_between(
+        history_after_cancel, cancel_preview["response_content"], "تمام"
+    )
+    app.expect("version unchanged after card cancel", after_cancel["version"], before_cancel["version"])
+    app.expect("Upper day unchanged after card cancel", _day_sets(after_cancel, "Upper"), _day_sets(before_cancel, "Upper"))
+    app.expect("outcome lines after cancel preview", len(cancel_outcomes), 1)
+    app.expect(
+        "cancel outcome line wording",
+        cancel_outcomes[0] if cancel_outcomes else None,
+        "تمام، ألغيت تعديل البرنامج.",
+    )
+    app.expect("cancel endpoint chat_message", cancel_decision.get("chat_message"), "تمام، ألغيت تعديل البرنامج.")
+    waiting_cancel = any(
+        phrase in str(ack_after_cancel.get("response_content") or "")
+        for phrase in ("لسه ما حفظتش", "أكد أو ألغِ")
+    )
+    app.expect("reply after cancel claims it is still waiting", waiting_cancel, False)
+
+    # 3. Acknowledge with a short misspelling while the edit is still open, then type yes.
+    before_open_ack = app.call("opens the program before open ack", "GET", "/programs/active")
+    open_preview = app.chat("make Chest Fly 2 sets")
+    open_payload = open_preview.get("program_edit_preview")
+    assert open_payload, "expected a program_edit_preview on open-ack case"
+    reprompt = app.chat("ncie")
+    mid_program = app.call("checks program is still unchanged after open ack", "GET", "/programs/active")
+    app.expect("version still unchanged after open ack", mid_program["version"], before_open_ack["version"])
+    reprompt_actions = reprompt.get("actions") or []
+    app.expect(
+        "open-ack reply buttons",
+        [action["answer"] for action in reprompt_actions],
+        [f"yes {open_payload['id']}", f"no {open_payload['id']}"],
+    )
+    saved_reply = app.chat("yes")
+    after_open_ack = app.call("opens the program after typed yes", "GET", "/programs/active")
+    app.expect("version saved after open ack then yes", after_open_ack["version"], before_open_ack["version"] + 1)
+    app.expect(
+        "saved Upper day matches preview after open ack",
+        _day_sets(after_open_ack, "Upper"),
+        _preview_day_sets(open_payload, "Upper"),
+    )
+    app.expect(
+        "typed yes outcome wording after open ack",
+        saved_reply.get("response_content"),
+        "I saved the Program edit as one new version.",
+    )
+
+
 JOURNEYS = {
     "sign-up-and-onboarding": sign_up_and_onboarding,
     "training-volume": training_volume,
     "personal-records": personal_records,
     "weekly-food-cost": weekly_food_cost,
     "food-log-totals": food_log_totals,
+    "program-edit-card-outcome": program_edit_card_outcome,
 }
