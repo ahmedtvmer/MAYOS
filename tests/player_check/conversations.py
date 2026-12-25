@@ -168,7 +168,7 @@ CONVERSATIONS = (
         "delete-exercise-from-day-arabic", "#1235", players.EVERYDAY,
         (
             Turn("امسح الليج برس من يوم الرجل", topic=TRAINING, mentions=("leg press",)),
-            Turn("أيوه", topic=TRAINING, program_remove=("Lower", "leg press")),
+            Turn("أيوه", topic=TRAINING, program_remove=("Lower", "45° Leg Press (Plate-Loaded)")),
         ),
         language="ar",
     ),
