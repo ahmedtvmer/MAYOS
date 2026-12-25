@@ -1616,6 +1616,137 @@ void main() {
 
     expect(find.text(needsConnectionMessage), findsOneWidget);
   });
+
+  for (final ({String lang, bool confirm, String prompt, String outcome}) tc
+      in <({String lang, bool confirm, String prompt, String outcome})>[
+    (
+      lang: 'en',
+      confirm: true,
+      prompt: 'make Squat 4 sets',
+      outcome: 'I saved the Program edit as one new version.',
+    ),
+    (
+      lang: 'en',
+      confirm: false,
+      prompt: 'make Squat 4 sets',
+      outcome: 'Okay, I cancelled the Program edit.',
+    ),
+    (
+      lang: 'ar',
+      confirm: true,
+      prompt: 'خلي Squat ٤ مجموعات',
+      outcome: 'حفظت تعديل البرنامج في إصدار جديد واحد.',
+    ),
+    (
+      lang: 'ar',
+      confirm: false,
+      prompt: 'خلي Squat ٤ مجموعات',
+      outcome: 'تمام، ألغيت تعديل البرنامج.',
+    ),
+  ]) {
+    testWidgets(
+        'program edit ${tc.confirm ? 'confirm' : 'cancel'} shows chat_message once and stays once after reload (${tc.lang}, #1107)',
+        (tester) async {
+      final FakeMayosApi fake =
+          _fakePlayer('program-edit-outcome-${tc.lang}-${tc.confirm}')
+            ..chatProgramEditPreview = <String, dynamic>{
+              'id': 'preview-${tc.lang}-${tc.confirm}',
+              'days': <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'day_name': 'Leg A',
+                  'week_order': 1,
+                  'exercises': <Map<String, dynamic>>[
+                    <String, dynamic>{
+                      'name': 'Squat',
+                      'sets': 4,
+                      'reps_min': 8,
+                      'reps_max': 12,
+                      'rir': 2,
+                      'rest_seconds': 120,
+                      'optional': false,
+                    },
+                  ],
+                },
+              ],
+              'warnings': <dynamic>[],
+              'optional': <dynamic>[],
+            }
+            ..chatProgramEditDecisionMessage = tc.outcome;
+      final InMemoryChatCacheStore store = InMemoryChatCacheStore();
+      await _pumpChat(tester, fake, store: store, languageCode: tc.lang);
+      await _acceptDisclosure(tester);
+      await tester.enterText(find.byKey(const Key('chat_composer')), tc.prompt);
+      await tester.tap(find.byKey(const Key('chat_send')));
+      await _pumpUntilFound(
+          tester, find.byKey(const Key('chat_program_edit_preview')));
+      // Clear preview so a reloaded history reflects the resolved server state.
+      fake.chatProgramEditPreview = null;
+
+      await tester.tap(find.byKey(Key(tc.confirm
+          ? 'chat_program_edit_confirm'
+          : 'chat_program_edit_cancel')));
+      await _pumpUntilFound(tester, _chatMarkdown(tc.outcome));
+
+      expect(_chatMarkdown(tc.outcome), findsOneWidget);
+      expect(find.byKey(const Key('chat_program_edit_preview')), findsNothing);
+      // No feedback bar for the local outcome line (no server message id yet).
+      expect(find.byTooltip(tc.lang == 'ar' ? 'رد مفيد' : 'Helpful reply'),
+          findsNothing);
+
+      // Reopen chat to reload server history: outcome still appears once.
+      await _pumpChat(
+        tester,
+        fake,
+        store: store,
+        languageCode: tc.lang,
+        scopeKey: UniqueKey(),
+      );
+      await _pumpUntilFound(tester, _chatMarkdown(tc.outcome));
+      expect(_chatMarkdown(tc.outcome), findsOneWidget);
+    });
+  }
+
+  testWidgets(
+      'program edit decision without chat_message adds no extra message (#1107)',
+      (tester) async {
+    final FakeMayosApi fake = _fakePlayer('program-edit-no-outcome')
+      ..chatProgramEditPreview = <String, dynamic>{
+        'id': 'preview-legacy',
+        'days': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'day_name': 'Leg A',
+            'exercises': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'name': 'Squat',
+                'sets': 4,
+                'reps_min': 8,
+                'reps_max': 12,
+                'rir': 2,
+                'rest_seconds': 120,
+                'optional': false,
+              },
+            ],
+          },
+        ],
+        'warnings': <dynamic>[],
+        'optional': <dynamic>[],
+      }
+      ..chatProgramEditDecisionMessage = null;
+    final InMemoryChatCacheStore store = InMemoryChatCacheStore();
+    await _pumpChat(tester, fake, store: store);
+    await _acceptDisclosure(tester);
+    await tester.enterText(
+        find.byKey(const Key('chat_composer')), 'make Squat 4 sets');
+    await tester.tap(find.byKey(const Key('chat_send')));
+    await _pumpUntilFound(
+        tester, find.byKey(const Key('chat_program_edit_preview')));
+
+    await tester.tap(find.byKey(const Key('chat_program_edit_confirm')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('chat_program_edit_preview')), findsNothing);
+    expect(_renderedMarkdownText('I saved the Program edit'), findsNothing);
+  });
 }
 
 /// Streams a fixed set of byte chunks through the real dio stream path, so a

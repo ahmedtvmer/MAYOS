@@ -2893,15 +2893,32 @@ class ApiClient {
       'The service returned invalid Food log data.');
   }
 
+  String? _optionalChatMessage(dynamic data) {
+    if (data is! Map<String, dynamic>) return null;
+    final dynamic value = data['chat_message'];
+    if (value is! String) return null;
+    final String trimmed = value.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
   /// Saves the foods a Player confirmed from a chat photo card, all or none
   /// (#901). Each becomes a named Quick add in [mealLabel] on [day].
-  Future<void> saveChatFoodItems({
+  /// Returns the server's fixed outcome line when [cardTap] is true (#1107).
+  Future<String?> saveChatFoodItems({
     required String day,
     required String mealLabel,
     required List<Map<String, dynamic>> items,
+    bool cardTap = false,
   }) async {
-    await _send(() => _dio.post<dynamic>('/nutrition/food-log/chat-items',
-      data: <String, dynamic>{'entry_date': day, 'meal_label': mealLabel, 'items': items}));
+    final Map<String, dynamic> payload = <String, dynamic>{
+      'entry_date': day,
+      'meal_label': mealLabel,
+      'items': items,
+      if (cardTap) 'card_tap': true,
+    };
+    final response = await _send(() => _dio.post<dynamic>(
+        '/nutrition/food-log/chat-items', data: payload));
+    return _optionalChatMessage(response.data);
   }
 
   Future<FoodLibraryItem> createPersonalFood(Map<String, dynamic> body) async {
@@ -3349,8 +3366,18 @@ class ApiClient {
   }
 
   /// Saves one body composition test the Player confirmed (#901).
-  Future<void> saveBodyCompositionTest(Map<String, dynamic> body) async {
-    await _send(() => _dio.post<dynamic>('/profile/body-composition', data: body));
+  /// Returns the server's fixed outcome line when [cardTap] is true (#1107).
+  Future<String?> saveBodyCompositionTest(
+    Map<String, dynamic> body, {
+    bool cardTap = false,
+  }) async {
+    final Map<String, dynamic> payload = <String, dynamic>{
+      ...body,
+      if (cardTap) 'card_tap': true,
+    };
+    final response = await _send(
+        () => _dio.post<dynamic>('/profile/body-composition', data: payload));
+    return _optionalChatMessage(response.data);
   }
 
   Future<void> deleteBodyCompositionTest(String testId) async {
