@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
+from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from core.injuries import (
     INJURY_BODY_AREAS,
@@ -19,6 +20,12 @@ from core.injuries import (
 from database.shared import _normalize_exercise_name
 from service import profile_change_alerts
 from service.text_normalization import normalize_digits
+from utils.logger import MayosLogger
+
+if TYPE_CHECKING:
+    from agent.exercise_match import LibraryExerciseMatch
+
+logger = MayosLogger().get_logger(__name__)
 
 MAX_INJURY_DESCRIPTION_LENGTH = 2000
 LEGACY_INJURY_SOURCE_EVENT_KEY = "migration:v28:legacy-profile"
@@ -670,16 +677,62 @@ def select_injury_for_clearance(
     return active[0]
 
 
-def resolve_exercise_matches(store: Any, exercise_name: str) -> list[dict[str, Any]]:
+#: How close a meaning match had to be under the rule before #1090.
+_OLD_RULE_MAX_DISTANCE = 0.27
+
+
+def old_rule_exercise_matches(
+    store: Any, exercise_name: str, embed_query: Callable[[str], list[float]] | None = None
+) -> list[dict[str, Any]]:
+    """The injury lookup as it was before #1090: by name, then by meaning."""
+    if not str(exercise_name or "").strip():
+        return []
     matches = store.find_exercises_by_name(exercise_name, limit=None)
     if matches:
         return _distinct_exercises(matches)
-    from core.embeddings import get_embedding_model
+    if embed_query is None:
+        from core.embeddings import get_embedding_model
 
-    candidates = store.search_similar_exercises(
-        get_embedding_model().embed_query(exercise_name), limit=12
-    )
-    return [candidate for candidate in candidates if float(candidate.get("distance", 1.0)) <= 0.27]
+        embed_query = get_embedding_model().embed_query
+    candidates = store.search_similar_exercises(embed_query(exercise_name), limit=12)
+    return [
+        candidate for candidate in candidates
+        if float(candidate.get("distance", 1.0)) <= _OLD_RULE_MAX_DISTANCE
+    ]
+
+
+def careful_exercise_matches(
+    resolved: LibraryExerciseMatch, old_matches: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The matches injuries use: a new single never replaces a different old answer (#1090)."""
+    if resolved.exercise is None:
+        return list(resolved.all_matches or resolved.candidates)
+    new_id = str(resolved.exercise.get("id"))
+    if old_matches and {str(item.get("id")) for item in old_matches} != {new_id}:
+        return old_matches
+    return [resolved.exercise]
+
+
+def resolve_exercise_matches(store: Any, exercise_name: str) -> list[dict[str, Any]]:
+    from agent.exercise_match import resolve_library_exercise
+
+    resolved = resolve_library_exercise(store, exercise_name)
+    if resolved.exercise is None:
+        return careful_exercise_matches(resolved, [])
+    try:
+        old_matches = old_rule_exercise_matches(store, exercise_name)
+    except Exception as error:
+        # Unconfirmed: name nothing, so the Player is asked and nothing is cleared.
+        logger.warning("Injury exercise match could not be confirmed (%s)", type(error).__name__)
+        return []
+    matches = careful_exercise_matches(resolved, old_matches)
+    if matches is old_matches:
+        # Ids only: the words came from the Player.
+        logger.info(
+            "Injury exercise match kept the careful old result: old=%s new=%s",
+            [str(item.get("id")) for item in old_matches], str(resolved.exercise.get("id")),
+        )
+    return matches
 
 
 def _distinct_exercises(matches: list[dict[str, Any]]) -> list[dict[str, Any]]:

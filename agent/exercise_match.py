@@ -968,6 +968,190 @@ def library_name_matches(
     return matches, near_miss_ids, exact_ids
 
 
+@dataclass(frozen=True)
+class LibraryExerciseMatch:
+    """Outcome of matching a Player's words against the Exercise library under
+    the four #1089 rules (#1090).
+
+    - Rule 1 (exact name wins): ``exercise`` is set, ``candidates`` is empty.
+    - Rule 2 (one fit): ``exercise`` is set, ``candidates`` is empty.
+    - Rule 3 (two or three fits): ``exercise`` is None, ``candidates`` holds
+      the 2-3 fits, ``more_than_three`` is False.
+    - Rule 4 (more than three fits): ``exercise`` is None, ``candidates`` holds
+      the closest 3 fits, ``more_than_three`` is True.
+    - No fit: ``exercise`` is None, ``candidates`` is empty,
+      ``more_than_three`` is False.
+    """
+
+    exercise: dict[str, Any] | None = None
+    candidates: tuple[dict[str, Any], ...] = ()
+    more_than_three: bool = False
+    all_matches: tuple[dict[str, Any], ...] = ()
+
+
+def _library_query_variants(raw_name: str) -> tuple[str, ...]:
+    """Arabic-translated, singularized, and abbreviation-expanded query forms."""
+    text = str(raw_name or "").strip()
+    if not text:
+        return ()
+    has_arabic = bool(_ARABIC_SCRIPT_RE.search(text))
+    translated = translate_arabic_exercise_name(text) if has_arabic else text
+    if not translated:
+        translated = text
+    singular = singular_exercise_words(translated)
+    expanded = expand_fitness_abbreviations(translated)
+    expanded_singular = singular_exercise_words(expanded)
+    raw_candidates = [translated, singular, expanded, expanded_singular]
+    if has_arabic and text.casefold() != translated.casefold():
+        raw_candidates.append(text)
+    variants: list[str] = []
+    seen: set[str] = set()
+    for candidate in raw_candidates:
+        cleaned = str(candidate or "").strip()
+        key = cleaned.casefold()
+        if cleaned and key not in seen:
+            seen.add(key)
+            variants.append(cleaned)
+    return tuple(variants)
+
+
+def _rank_library_candidates(
+    query: str, candidates: Sequence[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    if len(candidates) <= 3:
+        return list(candidates)
+    return [
+        candidate
+        for _, candidate in sorted(
+            enumerate(candidates),
+            key=lambda item: (-library_name_similarity(query, item[1]), item[0]),
+        )
+    ]
+
+
+def _is_exact_library_candidate(query: str, candidate: dict[str, Any]) -> bool:
+    return is_exact_exercise_match(query, str(candidate.get("name") or "")) or (
+        is_exact_exercise_match(query, str(candidate.get("source_name") or ""))
+    )
+
+
+def resolve_library_exercise(store: Any, exercise_name: str) -> LibraryExerciseMatch:
+    """Resolve a Player's words against the Exercise library under the four rules (#1090).
+
+    1. Exact name wins (including normalized display/source/alias matches and
+       word-order/case/punctuation-insensitive exact matches).
+    2. One fit is used directly.
+    3. Two or three fits ask with those candidates.
+    4. More than three fits ask for a fuller name and return the closest three.
+    """
+    if store is None:
+        return LibraryExerciseMatch()
+    variants = _library_query_variants(exercise_name)
+    if not variants:
+        return LibraryExerciseMatch()
+
+    visible_check = getattr(store, "is_exercise_library_exercise_visible", None)
+    has_exact_finder = callable(
+        getattr(store, "_find_exercises_by_name_with_exact_matches", None)
+    )
+    name_searcher = getattr(store, "find_exercises_by_name", None)
+
+    def _is_visible(candidate: dict[str, Any]) -> bool:
+        ex_id = str(candidate.get("id") or "")
+        return bool(ex_id) and (not callable(visible_check) or visible_check(ex_id))
+
+    def _dedupe(items: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+        unique: dict[str, dict[str, Any]] = {}
+        for item in items:
+            if _is_visible(item):
+                unique.setdefault(str(item["id"]), item)
+        return list(unique.values())
+
+    def _to_match(query: str, fits: Sequence[dict[str, Any]]) -> LibraryExerciseMatch:
+        unique = _dedupe(fits)
+        if not unique:
+            return LibraryExerciseMatch()
+        if len(unique) == 1:
+            return LibraryExerciseMatch(exercise=unique[0], all_matches=(unique[0],))
+        if len(unique) <= 3:
+            return LibraryExerciseMatch(
+                candidates=tuple(unique),
+                more_than_three=False,
+                all_matches=tuple(unique),
+            )
+        ranked = _rank_library_candidates(query, unique)
+        return LibraryExerciseMatch(
+            candidates=tuple(ranked[:3]),
+            more_than_three=True,
+            all_matches=tuple(ranked),
+        )
+
+    cached_name_matches: dict[str, list[dict[str, Any]]] = {}
+    cached_whole_word: dict[str, list[dict[str, Any]]] = {}
+
+    # Rule 1: exact name wins across translated/singular/expanded variants.
+    for variant in variants:
+        near_miss_ids = near_miss_exercise_ids(variant)
+        ww_hits = [
+            hit
+            for hit in whole_word_library_hits(variant, store)
+            if str(hit.get("id") or "") not in near_miss_ids and _is_visible(hit)
+        ]
+        cached_whole_word[variant] = ww_hits
+        exact_hits: list[dict[str, Any]] = []
+        if has_exact_finder:
+            matches, _, exact_ids = library_name_matches(store, variant)
+            visible_matches = [m for m in matches if _is_visible(m)]
+            cached_name_matches[variant] = visible_matches
+            exact_hits.extend(
+                m
+                for m in visible_matches
+                if str(m["id"]) in exact_ids or _is_exact_library_candidate(variant, m)
+            )
+        elif callable(name_searcher):
+            try:
+                raw_hits = name_searcher(variant, limit=None)
+            except sqlite3.Error:
+                raw_hits = []
+            filtered_hits = [
+                m
+                for m in raw_hits
+                if str(m.get("id") or "") not in near_miss_ids
+                and _is_visible(m)
+                and (
+                    _is_exact_library_candidate(variant, m)
+                    or bool(whole_word_name_matches(variant, [m]))
+                    or library_name_similarity(variant, m) >= FUZZY_NAME_MATCH_THRESHOLD
+                )
+            ]
+            cached_name_matches[variant] = filtered_hits
+            exact_hits.extend(
+                m for m in filtered_hits if _is_exact_library_candidate(variant, m)
+            )
+        exact_hits.extend(
+            m for m in ww_hits if _is_exact_library_candidate(variant, m)
+        )
+        deduped_exact = _dedupe(exact_hits)
+        if deduped_exact:
+            return _to_match(variant, deduped_exact)
+
+    # Rules 2-4: prefer whole-word hits (keeps alias-only false hits out);
+    # fall back to library_name_matches for typos or alias-only queries.
+    combined_ww: list[dict[str, Any]] = []
+    for variant in variants:
+        combined_ww.extend(cached_whole_word.get(variant, ()))
+    if combined_ww:
+        return _to_match(variants[0], combined_ww)
+
+    combined_name: list[dict[str, Any]] = []
+    for variant in variants:
+        combined_name.extend(cached_name_matches.get(variant, ()))
+    if combined_name:
+        return _to_match(variants[0], combined_name)
+
+    return LibraryExerciseMatch()
+
+
 def target_has_latin_words(name: str) -> bool:
     """True when the requested target contains a Latin word. Library names and
     source names are English, so an Arabic-script target can only match through
