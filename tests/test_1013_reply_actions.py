@@ -38,6 +38,7 @@ from tests.test_808_routing_swaps import (  # noqa: F401 - fixtures used by name
     _scripted,
     _seed_program,
     _turn,
+    incline_plank_variants_store,
     plank_variants_store,
     program_store,
 )
@@ -432,14 +433,20 @@ def test_player_fact_offer_actions_in_en_and_ar(
 @pytest.mark.parametrize(
     ("message", "turns", "language"),
     [
-        ("بدل ال crunch بال plank", (PLANK_CLASSIFICATION,), "ar"),
-        ("swap the crunch for plank", (), "en"),
+        (
+            "بدل ال crunch بال incline plank",
+            ({"intent": "exercise_substitution", "source_exercise": "ال crunch", "target_exercise": "Incline Plank"},),
+            "ar",
+        ),
+        ("swap the crunch for incline plank", (), "en"),
     ],
 )
 def test_swap_choice_question_emits_one_button_per_option_and_tap_resolves(
-    plank_variants_store, monkeypatch, message, turns, language
+    incline_plank_variants_store, monkeypatch, message, turns, language
 ):
-    store = plank_variants_store
+    # #1089 maps plain "plank" directly to Front Plank (Weighted); use a
+    # non-shortcut multi-variant target to test the choice-button flow.
+    store = incline_plank_variants_store
     before = store.ledger.get_active_program()
 
     question_state, _ = _run_turn(
@@ -448,7 +455,7 @@ def test_swap_choice_question_emits_one_button_per_option_and_tap_resolves(
     actions = question_state["reply_actions"]
     assert len(actions) == 3
     names = [action["answer"] for action in actions]
-    assert set(names) == {"Side Plank", "Power Point Plank", "Front Plank (Weighted)"}
+    assert set(names) == {"Side Incline Plank", "Power Point Incline Plank", "Front Incline Plank"}
     for action in actions:
         assert action["kind"] == "reply"
         assert action["offer_kind"] == "swap_choice"
@@ -456,8 +463,8 @@ def test_swap_choice_question_emits_one_button_per_option_and_tap_resolves(
         assert action["label_en"] == action["label_ar"] == action["answer"]
         assert action["offer_id"] == actions[0]["offer_id"]
 
-    # Tapping "Front Plank (Weighted)" answers the clarification deterministically.
-    front = next(action for action in actions if action["answer"] == "Front Plank (Weighted)")
+    # Tapping "Front Incline Plank" answers the clarification deterministically.
+    front = next(action for action in actions if action["answer"] == "Front Incline Plank")
     reply_state, _ = _run_turn(
         store,
         monkeypatch,

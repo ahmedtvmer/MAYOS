@@ -117,9 +117,27 @@ _NO_SET_CHANGE_OPERATION = {
 def plan_chat_program_edit(
     db: Any, ledger: Any, player_account_id: str, query: str,
     *, base_program: Any | None = None,
+    resolved_set_change: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if not player_controls_program(db, ledger, player_account_id):
         return {"error": "coach_controls"}
+    if resolved_set_change is not None:
+        context = _active_program_edit_context(ledger, base_program)
+        if context is None:
+            return {"error": "no_program"}
+        return _plan_set_change(
+            db, ledger, player_account_id, query, context,
+            {
+                "requested_name": str(resolved_set_change.get("exercise_name") or ""),
+                "resolved_name": str(resolved_set_change.get("exercise_name") or ""),
+                "target_sets": resolved_set_change.get("target_sets"),
+                "delta": resolved_set_change.get("delta"),
+                "day_phrase": resolved_set_change.get("day_phrase"),
+                "arabic": resolved_set_change.get("language") == "ar",
+                "resolved_exercise_id": str(resolved_set_change.get("exercise_id") or ""),
+                "resolved_exercise_name": str(resolved_set_change.get("exercise_name") or ""),
+            },
+        )
     set_change = parse_set_change_request(query)
     if set_change is not None:
         context = _active_program_edit_context(ledger, base_program)
@@ -640,7 +658,9 @@ def parse_set_change_request(query: str) -> Any | None:
 
 
 def _set_change_reply_language(query: str) -> str:
-    return "ar" if _ARABIC_SCRIPT.search(query) else "en"
+    from core.reply_language import resolve_reply_language
+
+    return resolve_reply_language(query, "en")
 
 
 def _as_written(query: str, name: str) -> str:
@@ -652,23 +672,49 @@ def _as_written(query: str, name: str) -> str:
 
 def _set_change_fixed_reply(query: str, resolution: dict[str, Any], change: dict[str, Any]) -> dict[str, Any]:
     change = {**change, "resolved_name": _as_written(query, change["requested_name"])}
+    language = _set_change_reply_language(query)
     if resolution["kind"] == "ambiguous":
-        names = "، ".join(resolution["names"]) if _set_change_reply_language(query) == "ar" \
-            else ", ".join(resolution["names"])
-        if _set_change_reply_language(query) == "ar":
-            message = f"في أكتر من تمرين مطابق لـ{change['resolved_name']}: {names}. تقصد أنهي واحد؟"
+        names = "، ".join(resolution["names"]) if language == "ar" else ", ".join(resolution["names"])
+        more_than_three = bool(resolution.get("more_than_three"))
+        if language == "ar":
+            if more_than_three:
+                message = (
+                    f"في أكتر من تمرين مطابق لـ{change['resolved_name']}، الأقرب: {names}. "
+                    "تقصد أنهي واحد؟ اكتب اسم التمرين كامل."
+                )
+            else:
+                message = f"في أكتر من تمرين مطابق لـ{change['resolved_name']}: {names}. تقصد أنهي واحد؟"
         else:
-            message = (f"Several program exercises match {change['resolved_name']}: "
-                       f"{names}. Which one did you mean?")
-        return {"error": "set_change_ambiguous", "message": message}
+            if more_than_three:
+                message = (
+                    f"Several program exercises match {change['resolved_name']} — closest are {names}. "
+                    "Which one did you mean? Please share a fuller name."
+                )
+            else:
+                message = (
+                    f"Several program exercises match {change['resolved_name']}: "
+                    f"{names}. Which one did you mean?"
+                )
+        return {
+            "error": "set_change_ambiguous",
+            "message": message,
+            "candidates": list(resolution.get("candidates") or ()),
+            "more_than_three": more_than_three,
+            "set_change": change,
+        }
     closest = resolution.get("closest") or []
-    if _set_change_reply_language(query) == "ar":
+    if language == "ar":
         near = f" الأقرب: {'، '.join(closest)}." if closest else ""
         message = f"{change['resolved_name']} مش موجود في برنامجك.{near} تقصد أنهي واحد؟"
     else:
         near = f" Closest: {', '.join(closest)}." if closest else ""
         message = f"{change['resolved_name']} isn't in your program.{near} Which one did you mean?"
-    return {"error": "set_change_not_in_program", "message": message}
+    return {
+        "error": "set_change_not_in_program",
+        "message": message,
+        "candidates": list(resolution.get("candidates") or ()),
+        "set_change": change,
+    }
 
 
 def _set_change_already_reply(query: str, name: str, count: int) -> dict[str, Any]:
@@ -689,29 +735,54 @@ def _set_change_range_reply(query: str) -> dict[str, Any]:
 
 
 def _resolve_set_change_exercise(days: Any, resolved_name: str) -> dict[str, Any]:
-    """Place the named exercise on the given program days (#900).
+    """Place the named exercise on the given program days (#900, #1089).
 
-    The swap source resolvers are reused: similarity first, then whole words,
-    then the closest program names for the not-in-program reply (#808).
+    Uses the unified #1089 rules: exact name wins, one fit uses it, two or
+    three fits return candidates for buttons, more than three fits ask for a
+    fuller name with the closest three, and no fit returns the closest three.
     """
     from agent.exercise_match import (
-        closest_program_exercise_names,
-        resolve_arabic_program_exercise,
+        SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD,
+        closest_program_exercises,
+        resolve_program_exercise,
         resolve_program_exercise_by_whole_words,
     )
 
     view = days if hasattr(days, "days") else SimpleNamespace(days=list(days))
-    match = resolve_arabic_program_exercise(view, resolved_name)
-    if match is not None:
-        return _set_change_resolved(view, str(match[1].exercise_id), match[1].exercise_name)
+    resolved = resolve_program_exercise(list(view.days), resolved_name)
+    if resolved.ambiguous:
+        candidates = list(resolved.ambiguous)
+        return {
+            "kind": "ambiguous",
+            "names": [item["name"] for item in candidates],
+            "candidates": candidates,
+            "more_than_three": resolved.more_than_three,
+        }
+    if (
+        resolved.exercise is not None
+        and resolved.similarity >= SUBSTITUTION_SOURCE_SIMILARITY_THRESHOLD
+    ):
+        return _set_change_resolved(
+            view, str(resolved.exercise.exercise_id), resolved.exercise.exercise_name
+        )
     whole = resolve_program_exercise_by_whole_words(list(view.days), resolved_name)
     if whole.source is not None:
         exercise = whole.source[1]
         return _set_change_resolved(view, str(exercise.exercise_id), exercise.exercise_name)
     if whole.candidates:
-        return {"kind": "ambiguous", "names": [item["name"] for item in whole.candidates]}
-    return {"kind": "missing",
-            "closest": closest_program_exercise_names(view, resolved_name, limit=3)}
+        candidates = list(whole.candidates)
+        return {
+            "kind": "ambiguous",
+            "names": [item["name"] for item in candidates],
+            "candidates": candidates,
+            "more_than_three": False,
+        }
+    closest = closest_program_exercises(view, resolved_name, limit=3)
+    return {
+        "kind": "missing",
+        "closest": [item["name"] for item in closest],
+        "candidates": closest,
+    }
 
 
 def _set_change_resolved(view: Any, exercise_id: str, exercise_name: str) -> dict[str, Any]:
@@ -743,14 +814,31 @@ def _plan_set_change(
         scope = [requested_day]
     else:
         scope = week_days
-    resolved = _resolve_set_change_exercise(scope, change["resolved_name"])
-    if resolved["kind"] != "resolved" and requested_day is not None:
-        # Swap precedent (#808, owner decision 2026-11-24): when the named day
-        # lacks the exercise, change it on every day that holds it.
-        scope = week_days
+    if change.get("resolved_exercise_id"):
+        resolved = _set_change_resolved(
+            SimpleNamespace(days=scope),
+            str(change["resolved_exercise_id"]),
+            str(change.get("resolved_exercise_name") or change["resolved_name"]),
+        )
+        if not resolved["day_orders"] and requested_day is not None:
+            scope = week_days
+            resolved = _set_change_resolved(
+                SimpleNamespace(days=scope),
+                str(change["resolved_exercise_id"]),
+                str(change.get("resolved_exercise_name") or change["resolved_name"]),
+            )
+        if not resolved["day_orders"]:
+            closest = _resolve_set_change_exercise(scope, change["resolved_name"])
+            return _set_change_fixed_reply(query, closest, change)
+    else:
         resolved = _resolve_set_change_exercise(scope, change["resolved_name"])
-    if resolved["kind"] != "resolved":
-        return _set_change_fixed_reply(query, resolved, change)
+        if resolved["kind"] != "resolved" and requested_day is not None:
+            # Swap precedent (#808, owner decision 2026-11-24): when the named day
+            # lacks the exercise, change it on every day that holds it.
+            scope = week_days
+            resolved = _resolve_set_change_exercise(scope, change["resolved_name"])
+        if resolved["kind"] != "resolved":
+            return _set_change_fixed_reply(query, resolved, change)
     if change["target_sets"] is not None and not 1 <= change["target_sets"] <= MAX_PROGRAM_SETS:
         return _set_change_range_reply(query)
     holding = [

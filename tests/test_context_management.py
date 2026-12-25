@@ -214,7 +214,8 @@ def test_reported_two_turn_session_review(graph, comparison, mode):
     assert "12 working sets" in first["response_content"]
     second = turn(state("what about leg curl", first["messages"]))
     assert second["intent"] == "exercise_history"
-    assert "Lying Leg Curl [ex-1]" in second["response_content"]
+    assert "Lying Leg Curl" in second["response_content"]
+    assert "[ex-1]" not in second["response_content"]
     assert "Set 1: 90 kg × 8 reps @ RIR 2" in second["response_content"]
     assert "Set 2: 85 kg × 10 reps @ RIR 2" in second["response_content"]
     assert "Baseline: 2026-09-11" in second["response_content"]
@@ -500,7 +501,8 @@ def test_comparison_all_exercises_deterministic(graph, comparison, query, mode):
 def test_exercise_latest_scope_uses_current_ids_first(graph, comparison, target):
     request = state(f"how did I do on {target} last session?")
     result = graph.assistant_graph.invoke(request, config={"configurable": {"ledger": graph.db, "store": graph.db}})["response_content"]
-    assert "Barbell Bench Press [ex-0]" in result
+    assert "Barbell Bench Press" in result
+    assert "ex-0" not in result
     assert "Set 1: 100 kg × 8 reps @ RIR 2" in result
     assert "Set 2: 95 kg × 10 reps @ RIR 2" in result
     assert "Baseline: 2026-09-10" in result
@@ -511,7 +513,7 @@ def test_exercise_latest_scope_uses_current_ids_first(graph, comparison, target)
     graph.db.get_last_performance.assert_not_called()
 
 
-@pytest.mark.parametrize("target", ["incline barbell bench press", "squat", "bench pres"])
+@pytest.mark.parametrize("target", ["incline barbell bench press", "squat", "decline bench press"])
 def test_latest_scope_never_substitutes_old_or_wrong_variant(graph, comparison, target):
     graph.db.catalog_conn.cursor.return_value.fetchall.return_value = [("old", "Incline Barbell Bench Press"), ("squat", "Squat")]
     graph.db.get_last_performance.return_value = [{"set_index": 1, "weight_kg": 900, "reps": 10, "rpe": 8}]
@@ -525,9 +527,11 @@ def test_latest_scope_never_substitutes_old_or_wrong_variant(graph, comparison, 
 @pytest.mark.parametrize("duplicate_name", ["Incline Barbell Bench Press", "Barbell Bench Press"])
 def test_ambiguous_current_variants_require_id(graph, comparison, duplicate_name):
     comparison["exercises"].append({**comparison["exercises"][0], "exercise_id": "other", "name": duplicate_name})
-    result = graph.exercise_history_node(state("how did I do on bench press last session?"), {"configurable": {"ledger": graph.db, "store": graph.db}})["response_content"]
-    assert "Which exercise variant" in result
-    assert "[ex-0]" in result and "[other]" in result
+    outcome = graph.exercise_history_node(state("how did I do on bench press last session?"), {"configurable": {"ledger": graph.db, "store": graph.db}})
+    result = outcome["response_content"]
+    assert "Did you mean" in result
+    assert "Barbell Bench Press" in result and duplicate_name in result
+    assert "ex-0" not in result and "other" not in result
     graph.db.get_last_performance.assert_not_called()
 
 

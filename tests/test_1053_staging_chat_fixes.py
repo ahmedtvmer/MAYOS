@@ -20,6 +20,7 @@ from tests.test_808_routing_swaps import (  # noqa: F401 - fixtures used by name
     COACHING_REPLY,
     _scripted,
     _turn,
+    incline_plank_variants_store,
     plank_variants_store,
     program_store,
 )
@@ -173,8 +174,10 @@ def test_free_target_text(answer, expected):
     assert free_target_text(answer) == expected
 
 
-def test_arabic_target_answer_resumes_the_swap_with_choice_buttons(plank_variants_store, monkeypatch):
-    store = plank_variants_store
+def test_arabic_target_answer_resumes_the_swap_with_choice_buttons(incline_plank_variants_store, monkeypatch):
+    # #1089 maps plain "plank" directly to Front Plank (Weighted); use a
+    # non-shortcut multi-variant target ("انكلاين بلانك") to test choice buttons.
+    store = incline_plank_variants_store
     before = store.ledger.get_active_program()
     _scripted(monkeypatch, [KNEELING_CLASSIFICATION], default_turn=COACHING_REPLY)
     first = _turn(KNEELING_SWAP)
@@ -183,7 +186,7 @@ def test_arabic_target_answer_resumes_the_swap_with_choice_buttons(plank_variant
     assert store.ledger.get_pending_swap_question() is not None
 
     history = [HumanMessage(content=KNEELING_SWAP), AIMessage(content=question)]
-    state, again = _turn_after(store, monkeypatch, history, "بلانك")
+    state, again = _turn_after(store, monkeypatch, history, "انكلاين بلانك")
 
     assert state["program_updated"] is False
     assert again.startswith("هل تقصد ")
@@ -191,13 +194,13 @@ def test_arabic_target_answer_resumes_the_swap_with_choice_buttons(plank_variant
     assert {action["offer_kind"] for action in state["reply_actions"]} == {"swap_choice"}
     assert store.ledger.get_active_program().version == before.version
 
-    history = [*history, HumanMessage(content="بلانك"), AIMessage(content=again)]
+    history = [*history, HumanMessage(content="انكلاين بلانك"), AIMessage(content=again)]
     state, _ = _turn_after(store, monkeypatch, history, "فرونت")
 
     after = store.ledger.get_active_program()
     assert state["program_updated"] is True
     assert after.version == before.version + 1
-    assert all("Front Plank (Weighted)" in names for names in _crunch_days(after))
+    assert all("Front Incline Plank" in names for names in _crunch_days(after))
 
 
 def test_new_question_after_target_question_drops_it(plank_variants_store, monkeypatch):
@@ -380,10 +383,12 @@ def test_last_meal_question_is_not_routed_to_workout_history(program_store, monk
     assert not str(state["intent"]).startswith("exercise_history")
 
 
-def test_model_swap_command_with_several_targets_becomes_choice_buttons(plank_variants_store, monkeypatch):
-    store = plank_variants_store
+def test_model_swap_command_with_several_targets_becomes_choice_buttons(incline_plank_variants_store, monkeypatch):
+    # #1089 maps plain "Plank" directly to Front Plank (Weighted); use a
+    # 1-word non-shortcut multi-variant target ("Hollow") to test choice buttons.
+    store = incline_plank_variants_store
     before = store.ledger.get_active_program()
-    reply = 'Planks train the abs without flexion. To make the change, send "swap Kneeling Crunch for Plank".'
+    reply = 'Hollow holds train the abs without flexion. To make the change, send "swap Kneeling Crunch for Hollow".'
     _scripted(monkeypatch, default_turn=reply)
     first = _turn("any tips for my abs?")
     first["messages"] = [HumanMessage(content="any tips for my abs?")]
@@ -400,7 +405,7 @@ def test_model_swap_command_with_several_targets_becomes_choice_buttons(plank_va
 
     after = store.ledger.get_active_program()
     assert state["program_updated"] is True
-    assert all("Front Plank (Weighted)" in names for names in _crunch_days(after))
+    assert all("Front Hollow" in names for names in _crunch_days(after))
     assert text
 
 
