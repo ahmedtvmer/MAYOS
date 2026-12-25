@@ -1,6 +1,7 @@
 """Approximate day fit with fixed food, portion-neighborhood and beam budgets."""
 
 from dataclasses import dataclass
+from functools import partial
 from itertools import product
 from math import floor
 
@@ -14,6 +15,10 @@ FOODS_PER_ROLE = 4
 PORTION_SWEEPS = 12
 MEAL_CANDIDATES = 16
 DAY_BEAM = 32
+#: Partial days kept for each amount of limited food in the wider search (#1225).
+LIMIT_GROUP_BEAM = 3
+#: The wider search counts every calorie missing below this share of the target once more (#1225).
+FAR_BELOW_CALORIES = .9
 
 
 @dataclass(frozen=True)
@@ -39,6 +44,11 @@ def fit_error(totals, targets):
     relative = [abs(amount - target) / max(target, 1) for amount, target in zip(totals, targets)]
     gap = sum(max(0, error - tolerance - 1e-9) ** 2 for error, tolerance in zip(relative, TOLERANCES))
     return gap, sum(error ** 2 for error in relative)
+
+
+def wide_fit_error(totals, targets):
+    """The fit gap, plus how far the day is under 90% of its calories (#1225)."""
+    return fit_error(totals, targets)[0] + max(0.0, FAR_BELOW_CALORIES - totals[0] / max(targets[0], 1))
 
 
 def _rank(candidate, targets):
@@ -366,6 +376,22 @@ def meal_candidates(
     )
 
 
+def _shortlist_by_limited_food(states, targets, limited_food, **options):
+    """The closest partial days for each amount of limited food they use.
+
+    Without this, the closest partial days can all use up a limit (4 whole
+    eggs), and no meal that needs it can join any more (#1225).
+    """
+    groups = {}
+    for state in states:
+        used = tuple(sum(column) for column in zip(*(limited_food(meal) for meal in state.choices)))
+        groups.setdefault(used, []).append(state)
+    return [
+        state for used in sorted(groups)
+        for state in _shortlist(groups[used], targets, LIMIT_GROUP_BEAM, **options)
+    ]
+
+
 def choose_day(
     candidates,
     targets,
@@ -377,6 +403,7 @@ def choose_day(
     protein_ceiling=None,
     tie_penalty=None,
     is_everyday=None,
+    limited_food=None,
 ):
     """Best day under the beam.
 
@@ -388,50 +415,68 @@ def choose_day(
     Constrained mode (``state_allowed`` or ``protein_ceiling`` set): hard
     constraints are never broken as a fallback. Returns ``(candidate, None)``
     when a valid day exists, or ``(None, reason)`` where ``reason`` is
-    ``"protein_limit"`` or ``"limits"``.
+    ``"protein_limit"`` or ``"limits"``. ``limited_food`` (one meal's amounts
+    of the foods with a day limit) makes the wider, slower search that keeps
+    room under those limits (#1225).
     """
-    constrained = state_allowed is not None or protein_ceiling is not None
-    states = [Candidate((0.,) * 4, 0., (), ())]
-    consumed_targets = [0.] * 4
-    last_index = len(candidates) - 1
-    for step, (meals, share) in enumerate(zip(candidates, shares)):
-        consumed_targets = [amount + target for amount, target in zip(consumed_targets, share)]
-        combined = [Candidate(tuple(a + b for a, b in zip(state.totals, meal.totals)),
-                              state.normality + meal.normality, state.order + (meal.order,), state.choices + (meal,))
-                    for state in states for meal in meals]
-        if not constrained:
-            if counted is not None and limit is not None:
-                kept = [state for state in combined if sum(1 for meal in state.choices if counted(meal)) <= limit]
-                combined = kept or combined
-            states = _shortlist(combined, consumed_targets, DAY_BEAM)
-            continue
-
-        # Constrained mode: hard pruning, never break limits as a fallback.
-        if state_allowed is not None:
-            combined = [state for state in combined if state_allowed(state)]
-            if not combined:
-                return None, "limits"
-        if protein_ceiling is not None:
-            combined = [state for state in combined if state.totals[1] <= protein_ceiling + 1e-6]
-            if not combined:
-                return None, "protein_limit"
-        if step == last_index:
-            states = combined
-        else:
-            states = _shortlist(
-                combined,
-                consumed_targets,
-                DAY_BEAM,
-                keep_low_protein=protein_ceiling is not None,
-                is_everyday=is_everyday,
-            )
-
-    if not constrained:
-        return min(states, key=lambda candidate: _rank(candidate, targets))
+    if state_allowed is None and protein_ceiling is None:
+        return _closest_day(candidates, targets, shares, counted, limit)
 
     def _final_rank(candidate):
         gap, rel_sq = fit_error(candidate.totals, targets)
         penalty = tie_penalty(candidate) if (gap == 0.0 and tie_penalty is not None) else ()
         return (gap, penalty, rel_sq, candidate.normality, candidate.order)
 
+    shortlist = (
+        partial(_shortlist, limit=DAY_BEAM) if limited_food is None
+        else partial(_shortlist_by_limited_food, limited_food=limited_food)
+    )
+    states, reason = _days_within_limits(
+        candidates, shares, state_allowed, protein_ceiling,
+        partial(shortlist, keep_low_protein=protein_ceiling is not None, is_everyday=is_everyday),
+    )
+    if states is None:
+        return None, reason
+    if limited_food is not None:
+        return min(states, key=lambda state: (wide_fit_error(state.totals, targets), _final_rank(state))), None
     return min(states, key=_final_rank), None
+
+
+def _joined_days(states, meals):
+    return [Candidate(tuple(a + b for a, b in zip(state.totals, meal.totals)),
+                      state.normality + meal.normality, state.order + (meal.order,), state.choices + (meal,))
+            for state in states for meal in meals]
+
+
+def _closest_day(candidates, targets, shares, counted, limit):
+    states = [Candidate((0.,) * 4, 0., (), ())]
+    consumed_targets = [0.] * 4
+    for meals, share in zip(candidates, shares):
+        consumed_targets = [amount + target for amount, target in zip(consumed_targets, share)]
+        combined = _joined_days(states, meals)
+        if counted is not None and limit is not None:
+            kept = [state for state in combined if sum(1 for meal in state.choices if counted(meal)) <= limit]
+            combined = kept or combined
+        states = _shortlist(combined, consumed_targets, DAY_BEAM)
+    return min(states, key=lambda candidate: _rank(candidate, targets))
+
+
+def _days_within_limits(candidates, shares, state_allowed, protein_ceiling, shortlist):
+    """``(days, None)``, or ``(None, reason)``. The hard limits are never broken as a fallback."""
+    states = [Candidate((0.,) * 4, 0., (), ())]
+    consumed_targets = [0.] * 4
+    last_index = len(candidates) - 1
+    for step, (meals, share) in enumerate(zip(candidates, shares)):
+        consumed_targets = [amount + target for amount, target in zip(consumed_targets, share)]
+        states = _joined_days(states, meals)
+        if state_allowed is not None:
+            states = [state for state in states if state_allowed(state)]
+            if not states:
+                return None, "limits"
+        if protein_ceiling is not None:
+            states = [state for state in states if state.totals[1] <= protein_ceiling + 1e-6]
+            if not states:
+                return None, "protein_limit"
+        if step != last_index:
+            states = shortlist(states, consumed_targets)
+    return states, None

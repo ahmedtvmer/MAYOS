@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from core.cheapest_meals import UNPRICED_COST, _errors, _limit_columns, _lowest, limit_caps
+from core.cheapest_meals import UNPRICED_COST, _errors, _lowest, limit_caps, limit_columns
 from core.meal_search import Candidate
 
 #: A plan should end at most this far under the weekly budget (Thomas, 2026-12-25).
@@ -67,7 +67,7 @@ def _fitting_days(slot_meals, slots, targets, shares, caps, most_gap, *, animal_
         flag = {"lunch": 4, "dinner": 2}.get(slot, 1) if slot in animal_slots else 0
         left = np.repeat(np.arange(len(costs)), len(meals))
         right = np.tile(np.arange(len(meals)), len(costs))
-        next_used = used[left] + np.asarray([_limit_columns(item.meal) for item in meals])[right]
+        next_used = used[left] + np.asarray([limit_columns(item.meal) for item in meals])[right]
         next_totals = totals[left] + np.asarray([item.meal.totals for item in meals])[right]
         allowed = (next_used <= caps).all(axis=1)
         if protein_ceiling is not None:
