@@ -126,6 +126,7 @@ class FakeMayosApi {
 
   /// Open self-coach slip alerts served at GET /self-alerts (#741).
   List<Map<String, dynamic>> selfAlerts = <Map<String, dynamic>>[];
+  int selfAlertsRequests = 0;
 
   /// Training paused on doctor's orders (#1038), served at
   /// /profile/injury-followup/status; resume clears it.
@@ -139,6 +140,15 @@ class FakeMayosApi {
   /// Push preferences served at /push; null keeps /push unknown (404), so
   /// only tests that opt in see the Android reminder prompt.
   Map<String, dynamic>? pushPreferences;
+  bool pushEnabled = false;
+  bool fcmEnabled = false;
+  bool pushSubscribed = false;
+  String? pushPublicKey;
+  bool pushSaveFails = false;
+  final List<Map<String, dynamic>> savedPushSubscriptions =
+      <Map<String, dynamic>>[];
+  final List<Map<String, dynamic>> registeredFcmTokens =
+      <Map<String, dynamic>>[];
   final Map<String, int> waterGlassesByDay = <String, int>{};
   final Map<String, Map<String, dynamic>> foodLogPlannedMeals = <String, Map<String, dynamic>>{};
   bool waterChangeFails = false;
@@ -149,6 +159,23 @@ class FakeMayosApi {
   bool foodLogFails = false;
   bool foodWriteFails = false;
   bool mealSetupSaveFails = false;
+  bool plannedMealsFails = false;
+  int plannedMealsRequests = 0;
+  int nutritionRequests = 0;
+  int setDayTypeRequests = 0;
+  int clearDayTypeRequests = 0;
+  Map<String, dynamic>? lastSetDayTypeRequest;
+  String? lastClearDayTypeDate;
+  int? dayTypeStatusCode;
+  String dayTypeErrorDetail = 'The day changed. Refresh and try again.';
+  Map<String, Map<String, dynamic>>? plannedMealsByDayType;
+  Map<String, Map<String, dynamic>>? nutritionTargetsByDayType;
+  Map<String, dynamic>? dayComparisonState;
+  bool dayComparisonFails = false;
+  int dayComparisonRequests = 0;
+  int trainingDaysPromptSeenRequests = 0;
+  bool trainingDaysPromptSeenFails = false;
+  bool scheduleSaveFails = false;
   Map<String, dynamic> plannedMealsState = <String, dynamic>{
     'status': 'unavailable', 'reason': 'staples', 'enabled': false, 'meals': <dynamic>[],
   };
@@ -156,13 +183,105 @@ class FakeMayosApi {
     'staples': <dynamic>[],
     'search': <dynamic>[],
   };
+  final List<Map<String, dynamic>> foodSwapCandidateQueries =
+      <Map<String, dynamic>>[];
   List<Map<String, dynamic>> generatedMeals = <Map<String, dynamic>>[];
   Map<String, dynamic>? lastFoodSwapRequest;
+  String? lastFoodSwapScope;
+  Map<String, dynamic>? lastTodaySwapUndoQuery;
+  bool undoTodaySwapFails = false;
   /// Food profiles by food id for `GET /nutrition/foods/{id}/profile` (#999).
   Map<String, Map<String, dynamic>> foodProfiles = <String, Map<String, dynamic>>{};
   final List<String> foodProfileRequests = <String>[];
   final List<Map<String, dynamic>> foodPriceWrites = <Map<String, dynamic>>[];
+  final List<String> foodPriceDeleteWrites = <String>[];
+  Map<String, Map<String, dynamic>> foodPriceDetails = <String, Map<String, dynamic>>{};
+  final List<bool> shoppingListRequests = <bool>[];
+  final List<Map<String, dynamic>> shoppingListTickWrites = <Map<String, dynamic>>[];
+  int shoppingListStartCount = 0;
+  bool shoppingListFails = false;
+  bool shoppingListTickFails = false;
+  FakeResponse Function(String key, bool ticked)? shoppingListTickHandler;
+  /// The weekly food budget (#1192). The default is a Lifter without Pro, so
+  /// Nutrition setup has no budget step to show.
+  Map<String, dynamic> foodBudgetState = <String, dynamic>{
+    'available': false,
+    'state': 'ready',
+    'low_budget': false,
+    'plan_weekly_cost': 980.0,
+    'rule_in_force': 'full',
+    'unpriced': <dynamic>[],
+    'stale_prices': false,
+  };
+  final List<Map<String, dynamic>> foodBudgetWrites = <Map<String, dynamic>>[];
+
+  /// Answers a budget or button write; null merges the body into the state.
+  FakeResponse Function(Map<String, dynamic> body)? foodBudgetHandler;
+
+  Map<String, dynamic> shoppingListState = <String, dynamic>{
+    'state': 'ready',
+    'start_date': '2026-12-24',
+    'end_date': '2026-12-30',
+    'days': 7,
+    'missing_days': 0,
+    'total_egp': 1088.0,
+    'unpriced_count': 0,
+    'categories': <Map<String, dynamic>>[
+      <String, dynamic>{
+        'category': 'meat',
+        'items': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'key': 'buy:Chicken breast fillet, raw',
+            'name_en': 'Chicken breast fillet, raw',
+            'name_ar': 'صدور فراخ مخلية نية',
+            'category': 'meat',
+            'amount': 1600.0,
+            'unit': 'g',
+            'amount_basis': 'bought',
+            'plan_grams': 1200.0,
+            'cost_egp': 304.0,
+            'price_label': 'MAYOS list',
+            'needs_basis_check': false,
+            'food_ids': <String>['2705956'],
+            'ticked': false,
+          },
+        ],
+      },
+    ],
+    'unpriced_items': <Map<String, dynamic>>[],
+    'items': <Map<String, dynamic>>[
+      <String, dynamic>{
+        'key': 'buy:Chicken breast fillet, raw',
+        'name_en': 'Chicken breast fillet, raw',
+        'name_ar': 'صدور فراخ مخلية نية',
+        'category': 'meat',
+        'amount': 1600.0,
+        'unit': 'g',
+        'amount_basis': 'bought',
+        'plan_grams': 1200.0,
+        'cost_egp': 304.0,
+        'price_label': 'MAYOS list',
+        'needs_basis_check': false,
+        'food_ids': <String>['2705956'],
+        'ticked': false,
+      },
+    ],
+    'today_changes': <String, dynamic>{
+      'day_type_switched': false,
+      'day_type': 'rest_day',
+      'swaps': <Map<String, dynamic>>[],
+    },
+  };
   Map<String, dynamic>? lastPlannedMealLog;
+
+  /// The better meals offer (#1159). By default nothing is offered.
+  Map<String, dynamic> mealOfferState = <String, dynamic>{
+    'offered': false, 'plan_version_id': null,
+  };
+  final List<Map<String, dynamic>> mealOfferAnswers = <Map<String, dynamic>>[];
+
+  /// Answers a yes or no; null accepts it and withdraws the offer.
+  FakeResponse Function(Map<String, dynamic> body)? mealOfferHandler;
   Map<String, dynamic> mealSetupState = <String, dynamic>{
     'meal_count': 3, 'training_time': 'evening',
     'restrictions': <String, dynamic>{'allergies': <String>[], 'dislikes': <String>[], 'vegetarian': false},
@@ -623,6 +742,11 @@ class FakeMayosApi {
   int _pauseSeq = 0;
   // When true the player has no schedule yet, so no version is current.
   bool scheduleEmpty = false;
+  int scheduleRequests = 0;
+  int moveWorkoutToTomorrowRequests = 0;
+  int moveWorkoutToTomorrowStatusCode = 200;
+  void Function()? onMoveWorkoutToTomorrow;
+  int localReminderRequests = 0;
 
   // Coach drill-down (#25). Denied mirrors a revoked/foreign assignment.
   bool coachHistoryDenied = false;
@@ -797,10 +921,92 @@ class FakeMayosApi {
           ? const FakeResponse(404, <String, dynamic>{'detail': "This food isn't in the Food library."})
           : FakeResponse(200, profile);
     }
+    if (path == '/nutrition/budget' && request.method == 'GET') {
+      return FakeResponse(200, foodBudgetState);
+    }
+    if (path.startsWith('/nutrition/budget') && request.method == 'PUT') {
+      final Map<String, dynamic> body = Map<String, dynamic>.from(request.body);
+      foodBudgetWrites.add(body);
+      if (foodBudgetHandler != null) return foodBudgetHandler!(body);
+      foodBudgetState = <String, dynamic>{
+        ...foodBudgetState,
+        if (body.containsKey('weekly_budget_egp'))
+          'weekly_budget_egp': body['weekly_budget_egp'],
+        if (body.containsKey('enabled')) 'low_budget': body['enabled'],
+      };
+      return FakeResponse(200, foodBudgetState);
+    }
+    if (path == '/nutrition/shopping-list' && request.method == 'GET') {
+      final bool isPreview = '${request.query['preview']}' == 'true';
+      shoppingListRequests.add(isPreview);
+      if (shoppingListFails) {
+        return const FakeResponse(503, <String, dynamic>{'detail': 'Shopping list unavailable.'});
+      }
+      return FakeResponse(200, shoppingListState);
+    }
+    if (path == '/nutrition/shopping-list/items' && request.method == 'PUT') {
+      final String key = '${request.body['key']}';
+      final bool ticked = request.body['ticked'] == true;
+      shoppingListTickWrites.add(<String, dynamic>{'key': key, 'ticked': ticked});
+      if (shoppingListTickHandler != null) {
+        return shoppingListTickHandler!(key, ticked);
+      }
+      if (shoppingListTickFails) {
+        return const FakeResponse(503, <String, dynamic>{'detail': 'Could not save tick.'});
+      }
+      shoppingListState = _withShoppingTick(shoppingListState, key, ticked);
+      return FakeResponse(200, shoppingListState);
+    }
+    if (path == '/nutrition/shopping-list/start' && request.method == 'POST') {
+      shoppingListStartCount++;
+      shoppingListState = _clearShoppingTicks(shoppingListState);
+      return FakeResponse(200, shoppingListState);
+    }
+    if (path.startsWith('/nutrition/food-prices/') && request.method == 'GET') {
+      final String foodId = Uri.decodeComponent(path.substring('/nutrition/food-prices/'.length));
+      final Map<String, dynamic>? detail = foodPriceDetails[foodId];
+      if (detail != null) return FakeResponse(200, detail);
+      final Map<String, dynamic>? profile = foodProfiles[foodId];
+      if (profile != null) {
+        final Map<String, dynamic> food = profile['food'] as Map<String, dynamic>? ?? <String, dynamic>{};
+        return FakeResponse(200, <String, dynamic>{
+          'food_id': foodId,
+          'buy_name_en': food['name'] ?? foodId,
+          'buy_name_ar': food['arabic_name'] ?? food['name'] ?? foodId,
+          'category': null,
+          'buy_unit': null,
+          'bought_per_plan_gram': null,
+          'your_price': null,
+          'mayos_price': null,
+        });
+      }
+      return const FakeResponse(404, <String, dynamic>{'detail': 'Food not found.'});
+    }
+    if (path.startsWith('/nutrition/food-prices/') && request.method == 'DELETE') {
+      final String foodId = Uri.decodeComponent(path.substring('/nutrition/food-prices/'.length));
+      foodPriceDeleteWrites.add(foodId);
+      final Map<String, dynamic>? detail = foodPriceDetails[foodId];
+      if (detail != null) {
+        foodPriceDetails[foodId] = <String, dynamic>{...detail, 'your_price': null};
+      }
+      return const FakeResponse(200, <String, dynamic>{'deleted': true});
+    }
     if (path.startsWith('/nutrition/food-prices/') && request.method == 'PUT') {
       final String foodId = Uri.decodeComponent(path.substring('/nutrition/food-prices/'.length));
       final Map<String, dynamic> body = Map<String, dynamic>.from(request.body);
       foodPriceWrites.add(<String, dynamic>{'food_id': foodId, ...body});
+      final Map<String, dynamic>? detail = foodPriceDetails[foodId];
+      if (detail != null) {
+        foodPriceDetails[foodId] = <String, dynamic>{
+          ...detail,
+          'your_price': <String, dynamic>{
+            'price_egp': body['price_egp'],
+            'unit': body['unit'] ?? 'kg',
+            'basis': body['basis'] ?? 'plan',
+            'needs_basis_check': false,
+          },
+        };
+      }
       final Map<String, dynamic>? profile = foodProfiles[foodId];
       if (profile != null) {
         foodProfiles[foodId] = <String, dynamic>{...profile, 'price': <String, dynamic>{
@@ -1257,6 +1463,7 @@ class FakeMayosApi {
       case '/profile/weight/trend':
         return _weightTrend(request);
       case '/nutrition':
+        nutritionRequests++;
         return !_authorized(request)
             ? const FakeResponse(401, <String, dynamic>{'detail': 'Token has been revoked.'})
             : nutritionLoadFails
@@ -1271,17 +1478,97 @@ class FakeMayosApi {
         if (request.method == 'PUT') {
           if (mealSetupSaveFails) return const FakeResponse(503, <String, dynamic>{'detail': 'Could not save Meal setup.'});
           mealSetupState = <String, dynamic>{...request.body,
+            if (mealSetupState.containsKey('vegan_available')) 'vegan_available': mealSetupState['vegan_available'],
             'disliked_foods': foodSearchResults.where((Map<String, dynamic> food) =>
               (request.body['restrictions']['dislikes'] as List<dynamic>).contains(food['id'])).toList()};
         }
         return FakeResponse(200, mealSetupState);
+      case '/nutrition/meals/offer':
+        if (request.method == 'POST') {
+          final Map<String, dynamic> body = Map<String, dynamic>.from(request.body);
+          mealOfferAnswers.add(body);
+          if (mealOfferHandler != null) return mealOfferHandler!(body);
+          mealOfferState = <String, dynamic>{'offered': false, 'plan_version_id': null};
+        }
+        return FakeResponse(200, mealOfferState);
       case '/nutrition/meals':
+        plannedMealsRequests++;
+        if (plannedMealsFails) {
+          return const FakeResponse(503, <String, dynamic>{'detail': 'Could not load meals.'});
+        }
         return FakeResponse(200, <String, dynamic>{'date': foodLogToday, ...plannedMealsState});
+      case '/nutrition/day-type':
+        return _nutritionDayType(request);
+      case '/nutrition/day-comparison':
+        dayComparisonRequests++;
+        if (dayComparisonFails) {
+          return const FakeResponse(503, <String, dynamic>{'detail': 'Could not load comparison.'});
+        }
+        return FakeResponse(200, dayComparisonState ?? <String, dynamic>{
+          'training_days': <int>[6, 1, 2, 4],
+          'training_time': 'morning',
+          'days': <String, dynamic>{
+            'training_day': <String, dynamic>{
+              'calories': 2080, 'protein_g': 155, 'carbs_g': 258, 'fat_g': 47,
+              'water_ml': 3250, 'water_glasses': 13,
+              'slots': <Map<String, dynamic>>[
+                <String, dynamic>{'slot': 'breakfast', 'carbs_g': 97},
+                <String, dynamic>{'slot': 'lunch', 'carbs_g': 97},
+                <String, dynamic>{'slot': 'dinner', 'carbs_g': 64},
+              ],
+            },
+            'rest_day': <String, dynamic>{
+              'calories': 2080, 'protein_g': 155, 'carbs_g': 258, 'fat_g': 47,
+              'water_ml': 2750, 'water_glasses': 11,
+              'slots': <Map<String, dynamic>>[
+                <String, dynamic>{'slot': 'breakfast', 'carbs_g': 86},
+                <String, dynamic>{'slot': 'lunch', 'carbs_g': 86},
+                <String, dynamic>{'slot': 'dinner', 'carbs_g': 86},
+              ],
+            },
+          },
+        });
+      case '/nutrition/training-days-prompt/seen':
+        trainingDaysPromptSeenRequests++;
+        if (trainingDaysPromptSeenFails) {
+          return const FakeResponse(503, <String, dynamic>{'detail': 'Could not record prompt seen.'});
+        }
+        if (plannedMealsState.containsKey('training_days_prompt_seen')) {
+          plannedMealsState = <String, dynamic>{
+            ...plannedMealsState,
+            'training_days_prompt_seen': true,
+          };
+        }
+        return const FakeResponse(204);
       case '/nutrition/meals/swap-candidates':
+        foodSwapCandidateQueries.add(Map<String, dynamic>.from(request.query));
         return FakeResponse(200, foodSwapCandidatesState);
       case '/nutrition/meals/swap':
+        if (request.method == 'DELETE') {
+          lastTodaySwapUndoQuery = Map<String, dynamic>.from(request.query);
+          if (undoTodaySwapFails) {
+            return const FakeResponse(
+              503,
+              <String, dynamic>{'detail': 'Could not undo Food swap.'},
+            );
+          }
+          return FakeResponse(
+            200,
+            <String, dynamic>{
+              'plan_version_id': plannedMealsState['plan_version_id'] ?? 2,
+            },
+          );
+        }
         lastFoodSwapRequest = Map<String, dynamic>.from(request.body);
-        return FakeResponse(201, <String, dynamic>{'plan_version_id': 3});
+        lastFoodSwapScope = request.body['scope'] as String?;
+        return FakeResponse(
+          201,
+          <String, dynamic>{
+            'plan_version_id': request.body['scope'] == 'today'
+                ? (plannedMealsState['plan_version_id'] ?? 2)
+                : 3,
+          },
+        );
       case '/nutrition/meals/enable':
         if (foodWriteFails) return const FakeResponse(503, <String, dynamic>{'detail': 'Could not update meals.'});
         if (plannedMealsState['author'] == 'Coach') return const FakeResponse(403,
@@ -1345,6 +1632,7 @@ class FakeMayosApi {
       case '/nutrition/food-log':
         return _foodLog(request);
       case '/self-alerts':
+        selfAlertsRequests += 1;
         return FakeResponse(200, <String, dynamic>{'alerts': selfAlerts});
       case '/profile/injury-followup/status':
         return FakeResponse(200, <String, dynamic>{
@@ -1360,14 +1648,46 @@ class FakeMayosApi {
         final Map<String, dynamic>? prefs = pushPreferences;
         if (prefs == null) return const FakeResponse(404, <String, dynamic>{'detail': 'Not found.'});
         return FakeResponse(200, <String, dynamic>{
-          'enabled': false, 'fcm_enabled': false, 'subscribed': false, 'public_key': null,
+          'enabled': pushEnabled,
+          'fcm_enabled': fcmEnabled,
+          'subscribed': pushSubscribed,
+          'public_key': pushPublicKey,
           'preferences': prefs,
         });
+      case '/push/subscriptions':
+        if (pushSaveFails) {
+          return const FakeResponse(503, <String, dynamic>{'detail': 'offline'});
+        }
+        savedPushSubscriptions.add(Map<String, dynamic>.from(request.body));
+        pushSubscribed = true;
+        return const FakeResponse(200, <String, dynamic>{'ok': true});
+      case '/push/fcm-tokens':
+        if (pushSaveFails) {
+          return const FakeResponse(503, <String, dynamic>{'detail': 'offline'});
+        }
+        registeredFcmTokens.add(Map<String, dynamic>.from(request.body));
+        return const FakeResponse(200, <String, dynamic>{'ok': true});
       case '/push/preferences':
         if (pushPreferences == null) return const FakeResponse(404, <String, dynamic>{'detail': 'Not found.'});
+        if (pushSaveFails) {
+          return const FakeResponse(503, <String, dynamic>{'detail': 'offline'});
+        }
         pushPreferences = Map<String, dynamic>.from(request.body);
         return FakeResponse(200, pushPreferences!);
+      case '/nudges/tomorrow':
+        if (!_authorized(request)) {
+          return const FakeResponse(
+              401, <String, dynamic>{'detail': 'Token has been revoked.'});
+        }
+        moveWorkoutToTomorrowRequests += 1;
+        if (moveWorkoutToTomorrowStatusCode != 200) {
+          return FakeResponse(moveWorkoutToTomorrowStatusCode,
+              const <String, dynamic>{'detail': 'Already logged.'});
+        }
+        onMoveWorkoutToTomorrow?.call();
+        return const FakeResponse(200, <String, dynamic>{'ok': true});
       case '/push/local-reminders':
+        localReminderRequests += 1;
         return const FakeResponse(200, <String, dynamic>{'timezone': 'UTC', 'reminders': <Object>[]});
       case '/nutrition/water':
         if (waterChangeFails) {
@@ -4702,6 +5022,7 @@ class FakeMayosApi {
     if (request.method == 'PUT') {
       return _setSchedule(request);
     }
+    scheduleRequests += 1;
     final Map<String, dynamic>? current =
         (scheduleEmpty || scheduleVersions.isEmpty)
             ? null
@@ -4716,6 +5037,11 @@ class FakeMayosApi {
   }
 
   FakeResponse _setSchedule(FakeRequest request) {
+    if (scheduleSaveFails) {
+      return const FakeResponse(503, <String, dynamic>{
+        'detail': 'Could not save training schedule.',
+      });
+    }
     final dynamic raw = request.body['weekdays'];
     final String timezone = (request.body['timezone'] as String?)?.trim() ?? '';
     if (raw is! List<dynamic> || raw.isEmpty) {
@@ -4753,8 +5079,85 @@ class FakeMayosApi {
     };
     scheduleVersions.insert(0, version);
     scheduleEmpty = false;
+    if (plannedMealsState.containsKey('has_training_schedule')) {
+      plannedMealsState = <String, dynamic>{
+        ...plannedMealsState,
+        'has_training_schedule': true,
+      };
+    }
     return FakeResponse(
         200, <String, dynamic>{'version': version, 'current': version});
+  }
+
+  FakeResponse _nutritionDayType(FakeRequest request) {
+    if (request.method == 'PUT') {
+      setDayTypeRequests++;
+      lastSetDayTypeRequest = Map<String, dynamic>.from(request.body);
+      if (dayTypeStatusCode != null) {
+        return FakeResponse(
+          dayTypeStatusCode!,
+          <String, dynamic>{'detail': dayTypeErrorDetail},
+        );
+      }
+      final String dayType = request.body['day_type'] as String;
+      final String scheduled =
+          plannedMealsState['scheduled_day_type'] as String? ?? 'training_day';
+      final Map<String, dynamic>? override = plannedMealsByDayType?[dayType];
+      plannedMealsState = <String, dynamic>{
+        ...plannedMealsState,
+        if (override != null) ...override,
+        'date': foodLogToday,
+        'day_type': dayType,
+        'scheduled_day_type': scheduled,
+        'day_type_changed': dayType != scheduled,
+        'plan_version_id':
+            (override?['plan_version_id'] as num? ??
+                    ((plannedMealsState['plan_version_id'] as num? ?? 1)
+                            .toInt() +
+                        1))
+                .toInt(),
+      };
+      final Map<String, dynamic>? targets = nutritionTargetsByDayType?[dayType];
+      if (targets != null) {
+        nutritionState = <String, dynamic>{
+          ...nutritionState,
+          'targets': targets,
+        };
+      }
+      return FakeResponse(200, plannedMealsState);
+    }
+    clearDayTypeRequests++;
+    lastClearDayTypeDate = request.query['date'];
+    if (dayTypeStatusCode != null) {
+      return FakeResponse(
+        dayTypeStatusCode!,
+        <String, dynamic>{'detail': dayTypeErrorDetail},
+      );
+    }
+    final String scheduled =
+        plannedMealsState['scheduled_day_type'] as String? ?? 'training_day';
+    final Map<String, dynamic>? override = plannedMealsByDayType?[scheduled];
+    plannedMealsState = <String, dynamic>{
+      ...plannedMealsState,
+      if (override != null) ...override,
+      'date': foodLogToday,
+      'day_type': scheduled,
+      'scheduled_day_type': scheduled,
+      'day_type_changed': false,
+      'plan_version_id':
+          (override?['plan_version_id'] as num? ??
+                  ((plannedMealsState['plan_version_id'] as num? ?? 1).toInt() +
+                      1))
+              .toInt(),
+    };
+    final Map<String, dynamic>? targets = nutritionTargetsByDayType?[scheduled];
+    if (targets != null) {
+      nutritionState = <String, dynamic>{
+        ...nutritionState,
+        'targets': targets,
+      };
+    }
+    return FakeResponse(200, plannedMealsState);
   }
 
   FakeResponse _schedulePauses(FakeRequest request) {
@@ -6615,6 +7018,7 @@ class FakeMayosApi {
       'protein_g': 'protein_g', 'carbohydrate_g': 'carbs_g', 'fat_g': 'fat_g'};
     final DateTime today = DateTime.parse(foodLogToday);
     final DateTime selected = DateTime.parse(date);
+    final String? state = nutritionState['state'] as String?;
     return FakeResponse(200, <String, dynamic>{'date': date, 'today': foodLogToday,
       'editable': selected == today || selected == DateTime(today.year, today.month, today.day - 1),
       'entries': entries, 'totals': totals, 'targets': targets,
@@ -6628,6 +7032,12 @@ class FakeMayosApi {
         for (final String key in targetKeys.keys)
           key: (targets[targetKeys[key]] as num? ?? 0) - (totals[key] as num),
       },
+      if (selected == today && (state == 'blocked' || state == 'under_18'))
+        'nutrition_state': state,
+      if (selected == today &&
+          state == 'blocked' &&
+          nutritionState['blocked_reason'] != null)
+        'blocked_reason': nutritionState['blocked_reason'],
     });
   }
 
@@ -6696,6 +7106,68 @@ class FakeMayosApi {
     };
     foodLogEntries.putIfAbsent(entry['entry_date'] as String, () => <Map<String, dynamic>>[]).add(entry);
     return FakeResponse(201, entry);
+  }
+
+  Map<String, dynamic> _withShoppingTick(
+    Map<String, dynamic> state,
+    String key,
+    bool ticked,
+  ) {
+    Map<String, dynamic> mapItem(Map<String, dynamic> item) =>
+        item['key'] == key ? <String, dynamic>{...item, 'ticked': ticked} : item;
+    return <String, dynamic>{
+      ...state,
+      'categories': (state['categories'] as List<dynamic>? ?? const <dynamic>[])
+          .whereType<Map<String, dynamic>>()
+          .map(
+            (Map<String, dynamic> group) => <String, dynamic>{
+              ...group,
+              'items': (group['items'] as List<dynamic>? ?? const <dynamic>[])
+                  .whereType<Map<String, dynamic>>()
+                  .map(mapItem)
+                  .toList(),
+            },
+          )
+          .toList(),
+      'unpriced_items':
+          (state['unpriced_items'] as List<dynamic>? ?? const <dynamic>[])
+              .whereType<Map<String, dynamic>>()
+              .map(mapItem)
+              .toList(),
+      'items': (state['items'] as List<dynamic>? ?? const <dynamic>[])
+          .whereType<Map<String, dynamic>>()
+          .map(mapItem)
+          .toList(),
+    };
+  }
+
+  Map<String, dynamic> _clearShoppingTicks(Map<String, dynamic> state) {
+    Map<String, dynamic> clearItem(Map<String, dynamic> item) =>
+        <String, dynamic>{...item, 'ticked': false};
+    return <String, dynamic>{
+      ...state,
+      'categories': (state['categories'] as List<dynamic>? ?? const <dynamic>[])
+          .whereType<Map<String, dynamic>>()
+          .map(
+            (Map<String, dynamic> group) => <String, dynamic>{
+              ...group,
+              'items': (group['items'] as List<dynamic>? ?? const <dynamic>[])
+                  .whereType<Map<String, dynamic>>()
+                  .map(clearItem)
+                  .toList(),
+            },
+          )
+          .toList(),
+      'unpriced_items':
+          (state['unpriced_items'] as List<dynamic>? ?? const <dynamic>[])
+              .whereType<Map<String, dynamic>>()
+              .map(clearItem)
+              .toList(),
+      'items': (state['items'] as List<dynamic>? ?? const <dynamic>[])
+          .whereType<Map<String, dynamic>>()
+          .map(clearItem)
+          .toList(),
+    };
   }
 
   bool _authorized(FakeRequest request) {

@@ -50,10 +50,16 @@ def _now():
 
 
 def _coach_plan(ledger, assignment_id, target):
+    from service import nutrition as nutrition_service
+
+    if nutrition_service.targets_blocked(ledger):
+        raise ValueError(nutrition_service.blocked_message(ledger, "en"))
     active = ledger.get_active_nutrition_plan()
     if (active is None or active["author"] != "Coach"
             or active["authority_assignment_id"] != assignment_id):
         raise PermissionError("Food swap requests require a Nutrition plan set by your current Coach.")
+    if nutrition_service.coach_plan_exceeds_doctor_protein(ledger, active):
+        raise ValueError(nutrition_service._message("blocked_coach_protein", "en"))
     if active["id"] != target["plan_version_id"]:
         raise RequestConflict("The Nutrition plan changed. Refresh meals before requesting or applying a swap.")
     payload = json.loads(active["meals_json"]) if active["meals_json"] else {}

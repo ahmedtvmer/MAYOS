@@ -28,6 +28,7 @@ const int maxProgramRequestReasonChars = 500;
 class NutritionPlanState {
   const NutritionPlanState({required this.state, this.goal, this.goalReason,
     this.intensity, this.dailyActivity, this.targets, this.message,
+    this.blockedReason,
     this.screening, this.sex, this.todayAdherence, this.todayWaterGlasses = 0,
     this.adherenceDays = const <Map<String, dynamic>>[],
     this.latestWeight, this.targetWeight, this.coachSeesAdherence = false,
@@ -49,6 +50,7 @@ class NutritionPlanState {
       dailyActivity: json['daily_activity'] as String?,
       targets: rawTargets is Map<String, dynamic> ? rawTargets : null,
       message: json['message'] as String?,
+      blockedReason: json['blocked_reason'] as String?,
       healthNote: json['health_note'] as String?,
       screening: rawScreening is Map<String, dynamic> ? rawScreening : null,
       sex: json['sex'] as String?,
@@ -76,6 +78,7 @@ class NutritionPlanState {
   final String? dailyActivity;
   final Map<String, dynamic>? targets;
   final String? message;
+  final String? blockedReason;
   final Map<String, dynamic>? screening;
   final String? sex;
   final String? todayAdherence;
@@ -96,7 +99,7 @@ class NutritionPlanState {
 class WeeklyCostLine {
   const WeeklyCostLine({required this.foodId, required this.name,
     required this.grams, required this.cost, required this.label,
-    this.checkedOn, this.stale = false});
+    this.priceSource, this.playersCount, this.checkedOn, this.stale = false});
 
   factory WeeklyCostLine.fromJson(Map<String, dynamic> json) => WeeklyCostLine(
     foodId: json['food_id'] as String? ?? '',
@@ -104,6 +107,8 @@ class WeeklyCostLine {
     grams: (json['grams'] as num?)?.toDouble() ?? 0,
     cost: (json['cost'] as num?)?.toDouble() ?? 0,
     label: json['label'] as String? ?? '',
+    priceSource: json['price_source'] as String?,
+    playersCount: (json['players_count'] as num?)?.toInt(),
     checkedOn: json['checked_on'] as String?,
     stale: json['stale'] == true,
   );
@@ -113,6 +118,8 @@ class WeeklyCostLine {
   final double grams;
   final double cost;
   final String label;
+  final String? priceSource;
+  final int? playersCount;
   final String? checkedOn;
   final bool stale;
 }
@@ -150,22 +157,44 @@ class WeeklyFoodCost {
   final List<WeeklyCostLine> lines;
 }
 
-/// The lifter's own price for one food; it overrides the MAYOS list (#978).
+/// The lifter's own price for one food; it overrides the MAYOS list (#978, #1157).
 class FoodPriceOverride {
-  const FoodPriceOverride({required this.foodId, required this.priceEgp,
-    required this.unit, this.updatedAt});
+  const FoodPriceOverride({
+    required this.foodId,
+    required this.priceEgp,
+    required this.unit,
+    this.updatedAt,
+    this.basis,
+    this.buyNameEn,
+    this.buyNameAr,
+    this.buyUnit,
+    this.boughtPerPlanGram,
+    this.needsBasisCheck,
+  });
 
   factory FoodPriceOverride.fromJson(Map<String, dynamic> json) => FoodPriceOverride(
     foodId: json['food_id'] as String? ?? '',
     priceEgp: (json['price_egp'] as num?)?.toDouble() ?? 0,
     unit: json['unit'] as String? ?? 'kg',
     updatedAt: json['updated_at'] as String?,
+    basis: json['basis'] as String?,
+    buyNameEn: json['buy_name_en'] as String?,
+    buyNameAr: json['buy_name_ar'] as String?,
+    buyUnit: json['buy_unit'] as String?,
+    boughtPerPlanGram: (json['bought_per_plan_gram'] as num?)?.toDouble(),
+    needsBasisCheck: json['needs_basis_check'] as bool?,
   );
 
   final String foodId;
   final double priceEgp;
   final String unit;
   final String? updatedAt;
+  final String? basis;
+  final String? buyNameEn;
+  final String? buyNameAr;
+  final String? buyUnit;
+  final double? boughtPerPlanGram;
+  final bool? needsBasisCheck;
 }
 
 class CoachNutritionState {
@@ -2618,6 +2647,7 @@ class ScheduledPause {
     required this.startsOn,
     required this.endsOn,
     required this.createdAt,
+    this.movedTo,
   });
 
   factory ScheduledPause.fromJson(Map<String, dynamic> json) => ScheduledPause(
@@ -2625,12 +2655,20 @@ class ScheduledPause {
         startsOn: json['starts_on'] as String,
         endsOn: json['ends_on'] as String,
         createdAt: json['created_at'] as String,
+        movedTo: switch (json['moved_to']) {
+          final String value when value.isNotEmpty => value,
+          _ => null,
+        },
       );
 
   final String pauseId;
   final String startsOn;
   final String endsOn;
   final String createdAt;
+
+  /// When this pause moved a workout to another day (#1196), that ISO date;
+  /// null for an ordinary pause or a payload from an older server.
+  final String? movedTo;
 }
 
 /// `GET /profile/schedule`: the current version, every version, and active pauses.

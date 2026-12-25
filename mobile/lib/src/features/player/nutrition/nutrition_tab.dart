@@ -2,12 +2,19 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/api_client.dart';
 import '../../../core/refetch_on_reconnect.dart';
 import '../../../core/display_language/controller.dart';
+import '../../../core/display_language/food_budget_copy.dart';
+import '../../../core/display_language/meal_offer_copy.dart';
 import '../../../core/display_language/nutrition_copy.dart';
+import '../../../core/display_language/shopping_list_copy.dart';
+import '../../../core/food_budget_models.dart';
+import '../../../core/meal_offer_models.dart';
 import '../../../core/models.dart';
+import '../../../core/shopping_list_models.dart';
 import '../../../core/food_log_models.dart';
 import '../../../core/theme/mayos_spacing.dart';
 import 'nutrition_check_in_card.dart';
@@ -16,11 +23,17 @@ import '../../../core/display_language/supplements_copy.dart';
 import '../../settings/push_settings_card.dart';
 import 'nutrition_tile.dart';
 import '../../../providers.dart';
+import '../../../router.dart';
 import '../../nutrition/pace_proposal_card.dart';
 import '../tour/tour_targets.dart';
 import 'nutrition_pace_dial.dart';
 import 'food_log_day_view.dart';
 import 'nutrition_targets_view.dart';
+import 'food_budget_card.dart';
+import 'food_budget_screen.dart';
+import 'food_price_sheet.dart';
+import 'meal_offer_card.dart';
+import 'shopping_list_screen.dart';
 import 'weekly_cost_card.dart';
 import '../../../core/connectivity_message.dart';
 import '../../../core/display_language/copy_context.dart';
@@ -64,6 +77,17 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
   /// The plan's weekly food cost, best-effort: the tab renders without it (#978).
   WeeklyFoodCost? _cost;
 
+  /// The 7-day shopping list preview, best-effort: the tab renders without it (#1157).
+  ShoppingListData? _shoppingList;
+
+  /// The weekly food budget, best-effort: the tab renders without it (#1192).
+  FoodBudget? _budget;
+  bool _budgetBusy = false;
+
+  /// Better meals for an older saved plan, best-effort like the cards (#1159).
+  MealOffer? _mealOffer;
+  MealOfferStage _mealOfferStage = MealOfferStage.asking;
+
   @override
   void initState() {
     super.initState();
@@ -86,7 +110,12 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
         });
       }
       // The tab may have closed while the plan loaded (Sentry MAYOS-APP-3).
-      if (mounted) unawaited(_loadCost());
+      if (mounted) {
+        unawaited(_loadCost());
+        unawaited(_loadShoppingList());
+        unawaited(_loadBudget());
+        if (!widget.targetsOnly) unawaited(_loadMealOffer());
+      }
     } on ApiException catch (error) {
       if (mounted)
         setState(() {
@@ -109,14 +138,153 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
     }
   }
 
-  Future<void> _setFoodPrice(WeeklyCostLine line) async {
-    final NutritionCopy copy = NutritionCopy(ref.read(displayLanguageProvider));
-    await showFoodPriceEditor(
-      context, copy, line.name,
-      onSave: (double price, String unit) =>
-          ref.read(apiClientProvider).setFoodPrice(line.foodId, price, unit),
+  Future<void> _loadShoppingList() async {
+    if (!mounted) return;
+    try {
+      final ShoppingListData preview =
+          await ref.read(apiClientProvider).shoppingList(preview: true);
+      if (mounted) setState(() => _shoppingList = preview);
+    } on ApiException {
+      // Supplementary card: a failed load hides it and never breaks the tab (#1157).
+      if (mounted) setState(() => _shoppingList = null);
+    }
+  }
+
+  Future<void> _loadBudget() async {
+    if (!mounted) return;
+    try {
+      final FoodBudget budget = await ref.read(apiClientProvider).foodBudget();
+      if (mounted && !_budgetBusy) setState(() => _budget = budget);
+    } on ApiException {
+      // Supplementary card: a failed load hides it and never breaks the tab.
+      if (mounted && !_budgetBusy) setState(() => _budget = null);
+    }
+  }
+
+  Future<void> _loadMealOffer() async {
+    if (!mounted || _mealOfferStage != MealOfferStage.asking) return;
+    MealOffer? offer;
+    try {
+      offer = await ref.read(apiClientProvider).mealOffer();
+    } on ApiException {
+      // Supplementary card: a failed load hides it and never breaks the tab.
+    }
+    if (mounted && _mealOfferStage == MealOfferStage.asking) {
+      setState(() => _mealOffer = offer);
+    }
+  }
+
+  Future<void> _answerMealOffer(bool accept) async {
+    final int planVersionId = _mealOffer!.planVersionId!;
+    // A No is saved in the background; only a Yes builds something.
+    setState(() {
+      if (accept) {
+        _mealOfferStage = MealOfferStage.building;
+      } else {
+        _mealOffer = null;
+      }
+    });
+    try {
+      await ref
+          .read(apiClientProvider)
+          .answerMealOffer(planVersionId, accept: accept);
+      if (!mounted || !accept) return;
+      _closeMealOffer();
+      ref.read(playerNutritionRevisionProvider.notifier).state++;
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      if (error.messageCode == 'meal_offer.unavailable.v1') {
+        setState(() => _mealOfferStage = MealOfferStage.kept);
+        return;
+      }
+      setState(() => _mealOfferStage = MealOfferStage.asking);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(
+              displayCopyOf(context).failureMessage(apiFailureMessage(error)))));
+      // The plan may have changed, or a slow rebuild may have finished: ask
+      // the server again and show its meals.
+      ref.read(playerNutritionRevisionProvider.notifier).state++;
+    }
+  }
+
+  void _closeMealOffer() => setState(() {
+        _mealOffer = null;
+        _mealOfferStage = MealOfferStage.asking;
+      });
+
+  Widget? _mealOfferCard() => _mealOffer?.offered == true
+      ? MealOfferCard(
+          stage: _mealOfferStage,
+          copy: MealOfferCopy(ref.watch(displayLanguageProvider)),
+          onAnswer: _answerMealOffer,
+          onClose: _closeMealOffer)
+      : null;
+
+  /// The server has already rebuilt the meals: show them everywhere.
+  void _budgetSaved(FoodBudget budget) {
+    setState(() {
+      _budget = budget;
+      _budgetBusy = false;
+    });
+    ref.read(playerNutritionRevisionProvider.notifier).state++;
+  }
+
+  Future<void> _setLowBudget(bool enabled) async {
+    setState(() => _budgetBusy = true);
+    try {
+      final FoodBudget budget =
+          await ref.read(apiClientProvider).setLowBudget(enabled);
+      if (mounted) _budgetSaved(budget);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _budgetBusy = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(
+              displayCopyOf(context).failureMessage(apiFailureMessage(error)))));
+    }
+  }
+
+  Future<void> _editBudget() async {
+    final FoodBudget? saved = await Navigator.of(context).push<FoodBudget>(
+        MaterialPageRoute<FoodBudget>(
+            builder: (_) => FoodBudgetScreen(initial: _budget)));
+    if (saved != null && mounted) _budgetSaved(saved);
+  }
+
+  Widget _budgetCard() => TourTarget(
+      id: 'nutrition_food_budget',
+      child: FoodBudgetCard(
+          budget: _budget!,
+          copy: FoodBudgetCopy(ref.watch(displayLanguageProvider)),
+          busy: _budgetBusy,
+          onLowBudgetChanged: _setLowBudget,
+          onEditBudget: _editBudget));
+
+  Future<void> _openShoppingList() async {
+    Future<void> pendingTicks = Future<void>.value();
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => ShoppingListScreen(
+          onPendingTicksChanged: (Future<void> queue) => pendingTicks = queue,
+        ),
+      ),
     );
-    if (mounted) await _loadCost();
+    await pendingTicks.catchError((Object _) {});
+    if (!mounted) return;
+    await Future.wait<void>(
+        <Future<void>>[_loadShoppingList(), _loadCost(), _loadBudget()]);
+  }
+
+  Future<void> _setFoodPrice(WeeklyCostLine line) async {
+    final bool changed = await showFoodPriceSheet(
+      context,
+      foodId: line.foodId,
+      fallbackName: line.name,
+    );
+    if (changed && mounted) {
+      await Future.wait<void>(
+          <Future<void>>[_loadCost(), _loadShoppingList(), _loadBudget()]);
+    }
   }
 
   Future<void> _save() async {
@@ -146,6 +314,12 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
           _saving = false;
         });
       if (mounted && plan.state == 'ready' && !widget.targetsOnly) {
+        // The last, optional setup step; it closes itself when it has
+        // nothing to ask (#1192).
+        await Navigator.of(context).push<FoodBudget>(
+            MaterialPageRoute<FoodBudget>(
+                builder: (_) => const FoodBudgetScreen()));
+        if (!mounted) return;
         await _showTargets(NutritionCopy(ref.read(displayLanguageProvider)));
       }
     } on ApiException catch (error) {
@@ -380,6 +554,40 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
                               subtitle: Text(copy.activityExample(activity))))),
               ])));
 
+  static const List<String> _conditionKeys = <String>[
+    'blood_pressure',
+    'diabetes',
+    'kidney',
+    'kidney_failure',
+    'liver',
+    'liver_failure',
+    'anemia',
+    'other',
+  ];
+
+  static const Map<String, String> _exclusiveConditionPairs = <String, String>{
+    'kidney': 'kidney_failure',
+    'kidney_failure': 'kidney',
+    'liver': 'liver_failure',
+    'liver_failure': 'liver',
+  };
+
+  bool get _hasFailureCondition =>
+      _conditions.contains('kidney_failure') ||
+      _conditions.contains('liver_failure');
+
+  void _toggleCondition(String key, bool selected) {
+    setState(() {
+      if (selected) {
+        _conditions.add(key);
+        final String? opposite = _exclusiveConditionPairs[key];
+        if (opposite != null) _conditions.remove(opposite);
+      } else {
+        _conditions.remove(key);
+      }
+    });
+  }
+
   Widget _healthCheck(NutritionCopy copy) => NutritionCard(
           child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -406,23 +614,35 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
               Padding(
                 key: const Key('nutrition_condition_choices'),
                 padding: const EdgeInsets.only(bottom: MayosSpacing.sm),
-                child: Wrap(
-                  spacing: MayosSpacing.xs,
-                  runSpacing: MayosSpacing.xs,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
-                    for (final String key in <String>[
-                      'blood_pressure', 'diabetes', 'kidney', 'liver', 'anemia', 'other',
-                    ])
-                      FilterChip(
-                        key: Key('nutrition_condition_$key'),
-                        label: Text(copy.conditionName(key)),
-                        selected: _conditions.contains(key),
-                        onSelected: _saving
-                            ? null
-                            : (bool on) => setState(() => on
-                                ? _conditions.add(key)
-                                : _conditions.remove(key)),
+                    Wrap(
+                      spacing: MayosSpacing.xs,
+                      runSpacing: MayosSpacing.xs,
+                      children: <Widget>[
+                        for (final String key in _conditionKeys)
+                          FilterChip(
+                            key: Key('nutrition_condition_$key'),
+                            label: Text(
+                              copy.conditionName(key),
+                              softWrap: true,
+                            ),
+                            selected: _conditions.contains(key),
+                            onSelected: _saving
+                                ? null
+                                : (bool on) => _toggleCondition(key, on),
+                          ),
+                      ],
+                    ),
+                    if (_hasFailureCondition) ...<Widget>[
+                      const SizedBox(height: MayosSpacing.xs),
+                      Text(
+                        key: const Key('nutrition_failure_protein_note'),
+                        copy.failureProteinNote,
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
+                    ],
                   ],
                 ),
               ),
@@ -440,38 +660,118 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
 
   Widget _setupButton(NutritionCopy copy) => TourTarget(
       // No supplements UI or meals exist before Nutrition setup, so the setup
-      // button carries both TourTarget ids the way it carries `food_log`
-      // (#748); the Add supplement button (#975) and the meal hints button
-      // (#974) own them again once the day view loads; the first food name
+      // button carries these TourTarget ids the way it carries `food_log`
+      // (#748); the Add supplement button (#975), the meal hints button
+      // (#974), the day-type switch (#1155), and the first swap/undo button
+      // (#1156) own them again once the day view loads; the first food name
       // in the meal table owns `food_profile` (#999).
       id: 'supplements',
       child: TourTarget(
-          id: 'meal_part_hints',
+          id: 'nutrition_food_budget',
           child: TourTarget(
-              id: 'food_profile',
+          id: 'nutrition_shopping_list',
+          child: TourTarget(
+              id: 'nutrition_today_swap',
+          child: TourTarget(
+              id: 'nutrition_day_switch',
               child: TourTarget(
-                  id: 'meal_setup',
+                  id: 'meal_part_hints',
                   child: TourTarget(
-                      id: 'food_log',
-                      child: FilledButton(
-                          key: const Key('food_log_entry_point'),
-                          onPressed: _saving ? null : _save,
-                          child: Text(
-                              _saving ? copy.saving : copy.showTargets)))))));
+                      id: 'food_profile',
+                      child: TourTarget(
+                          id: 'meal_setup',
+                          child: TourTarget(
+                              id: 'food_log',
+                              child: FilledButton(
+                                  key: const Key('food_log_entry_point'),
+                                  onPressed: _saving ? null : _save,
+                                  child: Text(_saving
+                                      ? copy.saving
+                                      : copy.showTargets)))))))))));
 
-  Widget _blocked(BuildContext context, NutritionCopy copy) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(
-              _plan?.state == 'under_18' ? copy.under18 : copy.dietitian,
-              textAlign: TextAlign.center),
-        ),
-      );
+  void _openBlockedChat({String? prefill}) {
+    if (prefill != null && prefill.isNotEmpty) {
+      ref.read(chatComposerPrefillProvider.notifier).state = prefill;
+    }
+    unawaited(context.push(chatPath));
+  }
+
+  Widget _blocked(BuildContext context, NutritionCopy copy) {
+    final String? reason =
+        _plan?.state == 'under_18' ? null : _plan?.blockedReason;
+    final String? title = copy.blockedTitle(reason);
+    final String? body = copy.blockedBody(reason);
+    final String? actionLabel = copy.blockedActionLabel(reason);
+    final Widget content = title != null && body != null
+        ? NutritionCard(
+            key: const Key('nutrition_blocked_card'),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Semantics(
+                  header: true,
+                  child: Text(
+                    title,
+                    style: Theme.of(context).textTheme.titleLarge,
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+                const SizedBox(height: MayosSpacing.sm),
+                Text(
+                  body,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                  textAlign: TextAlign.center,
+                ),
+                if (actionLabel != null) ...<Widget>[
+                  const SizedBox(height: MayosSpacing.md),
+                  FilledButton(
+                    key: const Key('nutrition_blocked_action'),
+                    onPressed: () => _openBlockedChat(
+                      prefill: switch (reason) {
+                        'doctor_number_missing' => copy.doctorNumberChatPrefill,
+                        'plan_above_doctor_number' =>
+                          copy.rebuildPlanChatPrefill,
+                        _ => null,
+                      },
+                    ),
+                    child: Text(actionLabel, textAlign: TextAlign.center),
+                  ),
+                ],
+              ],
+            ),
+          )
+        : Text(
+            _plan?.state == 'under_18' ? copy.under18 : copy.dietitian,
+            textAlign: TextAlign.center,
+          );
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final double minHeight = constraints.hasBoundedHeight
+            ? (constraints.maxHeight - MayosSpacing.lg * 2)
+                .clamp(0.0, double.infinity)
+            : 0.0;
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(MayosSpacing.lg),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: minHeight),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: content,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   Widget _targets(BuildContext context, NutritionCopy copy) {
     if (widget.targetsOnly) return _targetDetails(copy);
     return FoodLogDayView(
         targets: _plan!.targets,
+        mealOffer: _mealOfferCard(),
         onTodayWaterLoaded: (int count) {
           if (!_waterSaving) setState(() => _waterGlasses = count);
         },
@@ -508,6 +808,19 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
                   SupplementsCard(
                       entryDate: day.date.toIso8601String().substring(0, 10),
                       onFoodLogChanged: refreshFoodLog),
+                ],
+                if (_shoppingList?.state == 'ready') ...<Widget>[
+                  const SizedBox(height: MayosSpacing.md),
+                  TourTarget(
+                      id: 'nutrition_shopping_list',
+                      child: ShoppingListCard(
+                          data: _shoppingList!,
+                          copy: ShoppingListCopy(ref.watch(displayLanguageProvider)),
+                          onTap: _openShoppingList)),
+                ],
+                if (_budget != null && _budget!.isReady) ...<Widget>[
+                  const SizedBox(height: MayosSpacing.md),
+                  _budgetCard(),
                 ],
               ],
             ),
@@ -579,6 +892,19 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
               padding: const EdgeInsets.only(top: MayosSpacing.sm),
               child: WeeklyCostCard(
                   cost: _cost!, copy: copy, onSetPrice: _setFoodPrice)),
+        if (_shoppingList?.state == 'ready')
+          Padding(
+              padding: const EdgeInsets.only(top: MayosSpacing.sm),
+              child: TourTarget(
+                  id: 'nutrition_shopping_list',
+                  child: ShoppingListCard(
+                      data: _shoppingList!,
+                      copy: ShoppingListCopy(ref.watch(displayLanguageProvider)),
+                      onTap: _openShoppingList))),
+        if (_budget != null && _budget!.isReady)
+          Padding(
+              padding: const EdgeInsets.only(top: MayosSpacing.sm),
+              child: _budgetCard()),
       ]));
 
   Future<void> _adjustGoal({String? initialGoal}) async {

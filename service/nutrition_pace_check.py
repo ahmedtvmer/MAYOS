@@ -25,6 +25,10 @@ class PaceCheckContext:
 
 
 def evaluate(ledger: Any, today: date) -> dict[str, Any] | None:
+    from service import nutrition
+
+    if nutrition.targets_blocked(ledger):
+        return None
     plan = ledger.get_active_nutrition_target_plan()
     if plan is None:
         return None

@@ -154,8 +154,14 @@ String? redirectFor(AuthState auth, String location, AppModeState mode,
       }
       // A cold deep link reaches here from splash with its validated target.
       // Never remember the current authenticated route on logout: that could
-      // carry one account's page into the next account's sign-in.
-      final String? target = path == splashPath ? _carriedTarget(from) : null;
+      // carry one account's page into the next account's sign-in. Explicit
+      // notification destinations (e.g. a nudge tapped while signed out) are
+      // still carried until Home opens (#1196).
+      final String? target = path == splashPath
+          ? _carriedTarget(from)
+          : isNotificationDestination(location)
+              ? location
+              : null;
       return target == null ? loginPath : _locationWithCarry(loginPath, target);
     case AuthStatus.authenticated:
       // Password recovery is public; it must work even for a signed-in device,
@@ -189,6 +195,9 @@ String? redirectFor(AuthState auth, String location, AppModeState mode,
       if (!mode.isResolvedFor(accountSession.account.accountId)) {
         if (path == sharedProgramPath) {
           return splashHold(sharedProgramPath);
+        }
+        if (isNotificationDestination(location)) {
+          return splashHold(location);
         }
         // On a splash hold the query is the only record of the carried deep
         // link, so staying must not rewrite the location to plain splash (#127).

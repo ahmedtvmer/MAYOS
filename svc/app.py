@@ -31,6 +31,10 @@ from service.app_version import (
 from service.admin_auth import AdminSecurity, partial_secret_configuration
 from service.messages import MessageMetadata, ai_limit_message, http_error_message
 from service import account_deletion as account_deletion_service
+from service.account_activity import (
+    AccountActivityBuffer,
+    flush_loop as account_activity_flush_loop,
+)
 from service.analytics import register_analytics_preference_reader, register_configured_sink
 from service.model_limits import ModelLimitExceeded
 from service.model_metering import record_model_usage
@@ -42,13 +46,16 @@ from service.periodic_status import (
     configured_interval_seconds,
     record_run,
 )
+from svc.account_activity import AccountActivityMiddleware
 from svc.connection_failures import ConnectionFailureMetrics, registered_route_templates
 from svc.dependencies import AccountDeletedError
 from svc.error_tracking import ServerErrorCaptureMiddleware, initialize_sentry
+from svc.gc_tuning import freeze_long_lived_objects, is_gc_freeze_enabled
 from svc.monitoring.alerts import CardAlerts, store_path
 from svc.monitoring.runtime import Monitoring, flush_loop
 from svc.monitoring.store import MetricsStore
 from svc.request_metrics import RequestMetrics, RequestMetricsMiddleware, summary_loop
+from svc.stall_recorder import StallRecorder, StallRecorderMiddleware
 from svc.rate_limit import limiter
 from svc.routers import (
     admin,
@@ -87,6 +94,7 @@ from svc.schemas import HealthOut
 
 logger = logging.getLogger(__name__)
 REQUEST_FAILURE_DETAIL = "Request failed. Please try again."
+_GC_WARMUP_FREEZE_TIMEOUT_SECONDS = 120.0
 _APP_VERSION_POLICY_EXEMPT_PATHS = frozenset(
     {
         "/healthz",
@@ -148,7 +156,14 @@ def web_origins() -> list[str]:
     raw = os.getenv("UI_BASE_URL", "http://localhost:7357")
     return [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
 
-_ready = {"model": False, "catalog": False, "storage": False, "draining": False, "food_staples": "ok"}
+_ready = {
+    "model": False,
+    "catalog": False,
+    "storage": False,
+    "draining": False,
+    "food_staples": "ok",
+    "meal_combinations": True,
+}
 
 
 class RedactResetTokenFilter(logging.Filter):
@@ -242,13 +257,21 @@ def _register_model_metering() -> None:
     model_metering.set_recorder(record_model_usage)
 
 
-async def _periodic_loop(db: object, interval_seconds: float, step: object, job: str) -> None:
+async def _periodic_loop(
+    db: object,
+    interval_seconds: float,
+    step: object,
+    job: str,
+    *,
+    first_run_done: asyncio.Event | None = None,
+) -> None:
     """Runs ``step(db)`` once at startup, then every interval, until cancelled.
 
     One generic loop backs both the alert sweep and the daily backup. Either job
     is idempotent on its own schedule, so a restart-biased cadence only repeats a
     step that is already a no-op. A failure is logged and never stops the loop.
     """
+    first_done_event = first_run_done
     while True:
         try:
             await asyncio.to_thread(step, db)
@@ -259,7 +282,31 @@ async def _periodic_loop(db: object, interval_seconds: float, step: object, job:
             logger.exception("%s iteration failed; the loop continues", job)
         else:
             record_run(job, interval_seconds, True, None)
+        if first_done_event is not None:
+            first_done_event.set()
+            first_done_event = None
         await asyncio.sleep(interval_seconds)
+
+
+async def _freeze_after_warmup(
+    events: tuple[asyncio.Event, ...],
+    *,
+    timeout_seconds: float = _GC_WARMUP_FREEZE_TIMEOUT_SECONDS,
+) -> None:
+    """Wait for warmup loops' first iterations, then freeze on the event loop."""
+
+    async def _wait_all() -> None:
+        for event in events:
+            await event.wait()
+
+    try:
+        await asyncio.wait_for(_wait_all(), timeout=timeout_seconds)
+    except asyncio.TimeoutError:
+        logger.warning(
+            "GC warmup freeze timed out after %.1fs waiting for warmup loops; freezing anyway.",
+            timeout_seconds,
+        )
+    freeze_long_lived_objects(collect=False, stage="warmup")
 
 
 def record_food_staples_readiness(db: object) -> None:
@@ -285,6 +332,24 @@ def record_food_staples_readiness(db: object) -> None:
         )
 
 
+def check_runtime_data_readiness() -> bool:
+    """Validate runtime data files once at startup without crashing the API (#1179)."""
+    from core.meal_combinations import COMBINATIONS_PATH, load_meal_combinations
+    from database.ledger.nutrition_meals import meal_combinations_enabled
+
+    if not meal_combinations_enabled():
+        return True
+    try:
+        load_meal_combinations()
+    except Exception:
+        logger.exception(
+            "Required runtime data file %s is missing or invalid; marking API not ready.",
+            COMBINATIONS_PATH,
+        )
+        return False
+    return True
+
+
 def readiness_snapshot() -> tuple[str, dict[str, bool | str]]:
     """Return API-local readiness shared by /readyz and the dashboard.
 
@@ -293,7 +358,12 @@ def readiness_snapshot() -> tuple[str, dict[str, bool | str]]:
     """
     storage_ok, storage_detail = storage_status()
     details = {**_ready, "storage": storage_ok, "storage_detail": storage_detail}
-    if _ready["draining"] or not (_ready["model"] and _ready["catalog"] and storage_ok):
+    if _ready["draining"] or not (
+        _ready["model"]
+        and _ready["catalog"]
+        and storage_ok
+        and _ready["meal_combinations"]
+    ):
         return "not_ready", details
     return "ready", details
 
@@ -316,14 +386,26 @@ async def lifespan(app: FastAPI):
     from database.storage import StorageNotReady, validate_data_root
     from svc.llm import warmup_llm
 
-    _ready.update(model=False, catalog=False, storage=False, draining=False, food_staples="ok")
+    _ready.update(
+        model=False,
+        catalog=False,
+        storage=False,
+        draining=False,
+        food_staples="ok",
+        meal_combinations=False,
+    )
+    _ready["meal_combinations"] = check_runtime_data_readiness()
     sweep_task: asyncio.Task[None] | None = None
     push_task: asyncio.Task[None] | None = None
     backup_task: asyncio.Task[None] | None = None
     food_search_task: asyncio.Task[None] | None = None
+    onboarding_choices_task: asyncio.Task[None] | None = None
+    gc_warmup_freeze_task: asyncio.Task[None] | None = None
+    warmup_freeze_events: tuple[asyncio.Event, ...] | None = None
     feedback_task: asyncio.Task[None] | None = None
     metrics_task: asyncio.Task[None] | None = None
     metrics_flush_task: asyncio.Task[None] | None = None
+    activity_flush_task: asyncio.Task[None] | None = None
     unit_test_mode = os.getenv("SKIP_LLM_LOAD") == "true"
     # Coach AI is opt-in: with COACH_AI_ENABLED on, a recorded passing privacy
     # and evaluation report for the current prompt version is required, or the
@@ -410,11 +492,30 @@ async def lifespan(app: FastAPI):
     loops_enabled = _ready["catalog"] and _ready["storage"] and not unit_test_mode
     if loops_enabled:
         from database.food_library.lookup import warm_food_search
+        from service.intake import warm_common_skipped_exercises
 
+        food_search_first_run = asyncio.Event()
+        onboarding_choices_first_run = asyncio.Event()
+        warmup_freeze_events = (food_search_first_run, onboarding_choices_first_run)
         # The first iteration warms immediately off the event loop; later ones
         # pick up reseeds by other processes without waiting for a search.
         food_search_task = asyncio.create_task(
-            _periodic_loop(app.state.db, 60.0, warm_food_search, "Food search")
+            _periodic_loop(
+                app.state.db,
+                60.0,
+                warm_food_search,
+                "Food search",
+                first_run_done=food_search_first_run,
+            )
+        )
+        onboarding_choices_task = asyncio.create_task(
+            _periodic_loop(
+                app.state.db,
+                60.0,
+                warm_common_skipped_exercises,
+                "Onboarding choices",
+                first_run_done=onboarding_choices_first_run,
+            )
         )
 
     # The alert sweep runs in-process; its evaluations are idempotent and due-ness
@@ -465,20 +566,49 @@ async def lifespan(app: FastAPI):
         app.state.monitoring.store = MetricsStore(app.state.db.catalog_path)
         alerts = CardAlerts(store_path(app.state.monitoring))
         metrics_flush_task = asyncio.create_task(flush_loop(app.state.monitoring, alerts))
+    activity_flush_task = asyncio.create_task(
+        account_activity_flush_loop(app.state.account_activity, lambda: app.state.db)
+    )
+    try:
+        await app.state.stall_recorder.start()
+    except Exception:
+        logger.exception("Stall recorder startup failed")
 
+    if warmup_freeze_events is not None and is_gc_freeze_enabled():
+        gc_warmup_freeze_task = asyncio.create_task(
+            _freeze_after_warmup(warmup_freeze_events)
+        )
+    freeze_long_lived_objects(collect=True, stage="startup")
     logger.info(
-        "Lifespan startup complete (model=%s catalog=%s storage=%s).",
+        "Lifespan startup complete (model=%s catalog=%s storage=%s meal_combinations=%s).",
         _ready["model"],
         _ready["catalog"],
         _ready["storage"],
+        _ready["meal_combinations"],
     )
     yield
     _ready["draining"] = True
+    try:
+        await app.state.stall_recorder.stop()
+    except Exception:
+        logger.exception("Stall recorder shutdown failed")
+    # Flush account activity first so a failed background loop cannot skip saving buffered counts.
+    try:
+        await _cancel_loop(activity_flush_task, "account activity flush")
+    except Exception:
+        logger.exception("Account activity flush task failed before shutdown")
+    if app.state.db is not None:
+        try:
+            await asyncio.to_thread(app.state.account_activity.flush, app.state.db)
+        except Exception:
+            logger.exception("Account activity shutdown flush failed")
     await _cancel_loop(sweep_task, ALERT_SWEEP_JOB)
     await _cancel_loop(push_task, PUSH_SWEEP_JOB)
     await _cancel_loop(backup_task, DAILY_BACKUP_JOB)
     await _cancel_loop(feedback_task, FEEDBACK_MAINTENANCE_JOB)
+    await _cancel_loop(gc_warmup_freeze_task, "GC warmup freeze")
     await _cancel_loop(food_search_task, "Food search")
+    await _cancel_loop(onboarding_choices_task, "Onboarding choices")
     await _cancel_loop(metrics_task, "request metrics summary")
     await _cancel_loop(metrics_flush_task, "monitoring flush")
     if app.state.monitoring.store is not None:
@@ -495,6 +625,8 @@ def create_app(*, sentry_transport=None) -> FastAPI:
     app.state.limiter = limiter
     app.state.db = None
     app.state.request_metrics = RequestMetrics()
+    app.state.stall_recorder = StallRecorder()
+    app.state.account_activity = AccountActivityBuffer()
     app.state.connection_failure_metrics = ConnectionFailureMetrics()
     app.state.monitoring = Monitoring(app)
     app.state.admin_security = AdminSecurity(db_provider=lambda: app.state.db)
@@ -640,7 +772,9 @@ def create_app(*, sentry_transport=None) -> FastAPI:
         allow_headers=["*"],
     )
     app.add_middleware(ServerErrorCaptureMiddleware)
+    app.add_middleware(AccountActivityMiddleware, buffer=app.state.account_activity)
     app.add_middleware(RequestMetricsMiddleware, metrics=app.state.request_metrics)
+    app.add_middleware(StallRecorderMiddleware, recorder=app.state.stall_recorder)
 
     @app.exception_handler(Exception)
     async def unhandled_handler(request: Request, exc: Exception):

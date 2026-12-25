@@ -59,7 +59,10 @@ def _copied_variants(payload):
     for day, variant in payload["variants"].items():
         if variant["status"] != "ready":
             raise ValueError("Generated meals are unavailable. Start from blank instead.")
-        variants[day] = [{**meal, "log_label": _log_label(meal)} for meal in variant["meals"]]
+        variants[day] = [
+            {**{k: v for k, v in meal.items() if k not in ("swap_base", "cooking_fat_max_g")}, "log_label": _log_label(meal)}
+            for meal in variant["meals"]
+        ]
     return variants
 
 
@@ -67,7 +70,7 @@ def _source_payload(ledger, active, source):
     if active is None:
         raise ValueError("The Player has no current Nutrition plan.")
     if source == "generated":
-        payload = generate_variants(ledger, _active_targets(ledger), {})
+        payload = generate_variants(ledger, _active_targets(ledger), {}, low_budget=False, training_snack=False)
     else:
         payload = json.loads(active["meals_json"]) if active["meals_json"] else None
     if payload and payload.get("enabled"):
@@ -166,6 +169,8 @@ def search(ledger, query):
 
 
 def publish(ledger, assignment_id, body):
+    if nutrition.targets_blocked(ledger):
+        raise ValueError(nutrition.blocked_message(ledger, "en"))
     record = _record(ledger, assignment_id)
     if record["revision"] != body["revision"]:
         raise DraftConflict("The draft changed. Review it before publishing.")

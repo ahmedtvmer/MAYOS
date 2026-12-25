@@ -716,6 +716,12 @@ final StateProvider<int> playerNutritionRevisionProvider = StateProvider<int>(
   (ref) => 0,
 );
 
+/// Bumped when the training schedule or a pause changes (#1196). Home and
+/// the needs-attention card listen and reload without reloading on every
+/// logged meal.
+final StateProvider<int> trainingScheduleRevisionProvider =
+    StateProvider<int>((ref) => 0);
+
 /// Bumped when a body composition test is saved (#901), so Progress reloads.
 final StateProvider<int> bodyCompositionRevisionProvider = StateProvider<int>(
   (ref) => 0,

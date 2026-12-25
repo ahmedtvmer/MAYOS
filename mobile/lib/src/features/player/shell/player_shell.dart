@@ -144,6 +144,8 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
   String? _whatsNewAttemptedAccountId;
   bool _whatsNewRetryReady = false;
   bool _startupNoticesComplete = false;
+  bool _startupNoticesRunning = false;
+  bool _nudgeInProgress = false;
   String? _tourAttemptedAccountId;
   GoRouter? _observedRouter;
 
@@ -160,6 +162,12 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
 
   void _onRouteChanged() {
     if (mounted) setState(() {});
+    if (mounted &&
+        !_startupNoticesComplete &&
+        !_startupNoticesRunning &&
+        !_nudgeInProgress) {
+      unawaited(_offerStartupNotices());
+    }
     _maybeShowRankUp();
   }
 
@@ -168,9 +176,13 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
   /// Shows a pending rank-up once the Player is back on Home (#796), so the
   /// celebration follows the saved summary rather than covering it.
   void _maybeShowRankUp() {
-    if (_rankUpShowing || ref.read(pendingRankUpProvider) == null) return;
+    if (_rankUpShowing ||
+        _nudgeInProgress ||
+        ref.read(pendingRankUpProvider) == null) {
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted || _rankUpShowing) return;
+      if (!mounted || _rankUpShowing || _nudgeInProgress) return;
       final PlayerRank? rank = ref.read(pendingRankUpProvider);
       final String path =
           GoRouter.of(context).routeInformationProvider.value.uri.path;
@@ -193,23 +205,43 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
     // The stored Active workout may already have been restored before the
     // shell mounted; check once off the first frame, then rely on the listener
     // below for a restore that lands later.
-    Future<void>.microtask(() {
-      if (mounted) {
-        _openPushTab();
-        _runNudge();
-        _offerStartupNotices();
-      }
-    });
+    Future<void>.microtask(_startup);
+  }
+
+  Future<void> _startup() async {
+    if (!mounted) return;
+    _openPushTab();
+    if (widget.nudge != null || widget.voice != null) {
+      await _runNudge();
+      if (!mounted) return;
+    }
+    await _offerStartupNotices();
   }
 
   /// Runs a notification button once, then leaves plain Home in the address
   /// bar so a rebuild or reload never runs it twice.
-  void _runNudge() {
-    if (!mounted || (widget.nudge == null && widget.voice == null)) return;
+  Future<String?> _runNudge() async {
+    if (!mounted || (widget.nudge == null && widget.voice == null)) {
+      return null;
+    }
     final String? nudge = widget.nudge;
     final String? voice = widget.voice;
+    setState(() => _nudgeInProgress = true);
     context.go(homePath);
-    unawaited(runNudgeAction(context, ref, nudge: nudge, voice: voice));
+    try {
+      final String? ran =
+          await runNudgeAction(context, ref, nudge: nudge, voice: voice);
+      if (ran == 'short') {
+        _offeredResume = true;
+      }
+      return ran;
+    } finally {
+      if (mounted) {
+        setState(() => _nudgeInProgress = false);
+      } else {
+        _nudgeInProgress = false;
+      }
+    }
   }
 
   void _openPushTab() {
@@ -234,23 +266,40 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
       Future<void>.microtask(_openPushTab);
     }
     if (oldWidget.nudge != widget.nudge || oldWidget.voice != widget.voice) {
-      Future<void>.microtask(_runNudge);
+      if (widget.nudge != null || widget.voice != null) {
+        Future<void>.microtask(_runNudge);
+      }
     }
   }
 
   Future<void> _offerStartupNotices() async {
-    final Account? account =
-        ref.read(authControllerProvider).session?.account;
-    final AppModeState mode = ref.read(appModeControllerProvider);
-    if (account != null &&
-        mode.isResolvedFor(account.accountId) &&
-        mode.mode == AppMode.player) {
-      unawaited(_retryPendingWhatsNewSeen());
+    if (_startupNoticesComplete ||
+        _startupNoticesRunning ||
+        _nudgeInProgress) {
+      return;
     }
-    await _offerRosterAiDisclosure();
-    if (mounted) {
-      setState(() => _startupNoticesComplete = true);
-      _offerResume(ref.read(activeWorkoutControllerProvider));
+    final String currentPath =
+        GoRouter.of(context).routeInformationProvider.value.uri.path;
+    if (currentPath != homePath) {
+      return;
+    }
+    _startupNoticesRunning = true;
+    try {
+      final Account? account =
+          ref.read(authControllerProvider).session?.account;
+      final AppModeState mode = ref.read(appModeControllerProvider);
+      if (account != null &&
+          mode.isResolvedFor(account.accountId) &&
+          mode.mode == AppMode.player) {
+        unawaited(_retryPendingWhatsNewSeen());
+      }
+      await _offerRosterAiDisclosure();
+      if (mounted) {
+        setState(() => _startupNoticesComplete = true);
+        _offerResume(ref.read(activeWorkoutControllerProvider));
+      }
+    } finally {
+      _startupNoticesRunning = false;
     }
   }
 
@@ -295,6 +344,9 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
     }
     if (!homeIsCurrent ||
         !_startupNoticesComplete ||
+        _nudgeInProgress ||
+        widget.nudge != null ||
+        widget.voice != null ||
         ref.read(installPromptDialogActiveProvider) ||
         !workout.ready ||
         workout.hasWorkout ||
@@ -340,6 +392,7 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
           ref.read(activeWorkoutControllerProvider);
       if (!currentWorkout.ready ||
           currentWorkout.hasWorkout ||
+          _nudgeInProgress ||
           ref.read(installPromptDialogActiveProvider) ||
           ref.read(playerChatStreamingProvider)) {
         return;
@@ -354,6 +407,7 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
     ProgramFeatureAvailability programAvailability,
   ) {
     if (!_startupNoticesComplete ||
+        _nudgeInProgress ||
         !_whatsNewRetryReady ||
         programAvailability.accountId != account.accountId ||
         programAvailability.playerControlsProgram == null ||
@@ -364,7 +418,11 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
       return;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _whatsNewAttemptedAccountId == account.accountId) return;
+      if (!mounted ||
+          _nudgeInProgress ||
+          _whatsNewAttemptedAccountId == account.accountId) {
+        return;
+      }
       final ActiveWorkoutState workout = ref.read(activeWorkoutControllerProvider);
       final bool canShow = workout.ready &&
           !workout.hasWorkout &&
@@ -527,6 +585,9 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
   /// the offer. Web resumes its browser-stored workout too.
   void _offerResume(ActiveWorkoutState active) {
     if (!_startupNoticesComplete ||
+        _nudgeInProgress ||
+        widget.nudge != null ||
+        widget.voice != null ||
         _offeredResume ||
         !active.ready ||
         !active.restoredFromDevice ||
@@ -535,7 +596,7 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
     }
     _offeredResume = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) {
+      if (!mounted || _nudgeInProgress) {
         return;
       }
       unawaited(offerActiveWorkoutOnOpen(context, ref));

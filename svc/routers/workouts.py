@@ -336,6 +336,7 @@ async def commit_session(
             },
         )
     if not result.created:
+        request.state.activity_skip = True
         return JSONResponse(status_code=status.HTTP_200_OK, content=result.body)
     return result.body
 

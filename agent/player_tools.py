@@ -27,7 +27,7 @@ from core.muscle_volume import (
 from service.injuries import render_public_injury_record
 from service.nutrition import (
     assistant_projection,
-    screening_blocks_targets,
+    targets_blocked,
     targets_for_day as nutrition_targets_for_day,
 )
 from service.nutrition_assistant_meals import meal_page
@@ -442,7 +442,7 @@ def _read_saved_nutrition_targets(ledger: Any, args: PlayerNutritionArgs, today:
         )
     except ValueError:
         return _invalid_recent_date(today)
-    if screening_blocks_targets(ledger):
+    if targets_blocked(ledger):
         # A positive screening withholds every day's targets; say so instead
         # of "no_data", as the unscoped read does (#757).
         return {"status": "blocked", "start_date": start.isoformat(),
@@ -1299,7 +1299,19 @@ def _run_web_search(ledger: Any, args: WebSearchArgs, store: Any, player_account
 
 def _propose_player_fact(ledger: Any, args: PlayerFactProposalArgs) -> dict[str, Any]:
     """Holds the fact for the Player's yes or no; nothing is saved here (#899)."""
+    from agent import player_facts
+
     fact = " ".join(args.fact.split())
+    if player_facts.is_refused_protein_limit_fact(ledger, fact):
+        return {
+            "status": "refused",
+            "reason": "doctor_protein_limit",
+            "note": (
+                "Doctor's protein limits are stored on the saved kidney/liver condition, not as a Player fact. "
+                "Never say a number was noted or saved; ask the Player to send it as "
+                '"my doctor said N g of protein a day".'
+            ),
+        }
     saved = {" ".join(item["text"].casefold().split()) for item in ledger.list_player_facts()}
     if fact.casefold() in saved:
         return {"status": "already_saved"}

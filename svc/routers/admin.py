@@ -20,12 +20,14 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
+from service import activity_report as activity_report_service
 from service import admin_accounts as admin_accounts_service
 from service import account_deletion as account_deletion_service
 from service import analytics as analytics_service
 from service import coach as coach_service
 from service import model_metering as model_metering_service
 from service import admin_auth, audit_log, email_sender, password_reset as password_reset_service, periodic_status
+from svc import admin_activity as admin_activity_view
 from svc.dependencies import get_db
 from svc.html import self_contained_html
 from svc.rate_limit import _ip_key, LOGIN_LIMIT, client_ip, client_ip_bucket, limiter
@@ -61,13 +63,14 @@ _ADMIN_ASSET_DIR = Path(__file__).resolve().parents[1] / "static" / "admin"
 _ADMIN_ASSET_TYPES = {
     "admin.css": "text/css",
     "Inter-Variable.ttf": "font/ttf",
-    "PlayfairDisplay-Variable.ttf": "font/ttf",
-    "mayos-logo-blue.png": "image/png",
-    "mayos-logo-white.png": "image/png",
+    "BaiJamjuree-SemiBold.ttf": "font/ttf",
+    "BaiJamjuree-Bold.ttf": "font/ttf",
+    "mark-red.svg": "image/svg+xml",
+    "mark-bright-red.svg": "image/svg+xml",
     "favicon.png": "image/png",
     "apple-touch-icon.png": "image/png",
     "OFL-Inter.txt": "text/plain",
-    "OFL-PlayfairDisplay.txt": "text/plain",
+    "OFL-BaiJamjuree.txt": "text/plain",
 }
 _ADMIN_ASSETS = {
     asset_name: (content_type, (_ADMIN_ASSET_DIR / asset_name).read_bytes())
@@ -79,6 +82,7 @@ _ADMIN_ASSET_VERSIONS = {
 }
 _ADMIN_HOME_SECTIONS = (
     ("Accounts", "/admin/accounts", "Review accounts, plans, and activity."),
+    ("Activity", "/admin/activity", "Review visitors, retention, and feature totals."),
     ("Invites", "/admin/invites", "Issue and manage coach invites."),
     ("Usage", "/admin/usage", "Review model usage, limits, and spend."),
     ("Audit log", "/admin/audit", "Review owner actions and sign-ins."),
@@ -278,6 +282,23 @@ async def admin_product_email_contacts(request: Request, db: Annotated[Any, Depe
 
 def _spreadsheet_safe_cell(cell: str) -> str:
     return "'" + cell if cell.startswith(("=", "+", "-", "@", "\t", "\r")) else cell
+
+
+@router.get("/activity", response_class=HTMLResponse, include_in_schema=False)
+async def admin_activity_page(
+    request: Request,
+    db: Annotated[Any, Depends(get_db)],
+    period: str = "30",
+):
+    security = request.app.state.admin_security
+    session = security.get_session(session_token_for_request(request))
+    if session is None:
+        return not_found_response()
+    report = await asyncio.to_thread(activity_report_service.activity_report, db, period, _utc_now())
+    body = _admin_nav(session.csrf_token, security.login_alert_failed, "activity") + admin_activity_view.activity_page(
+        report
+    )
+    return _document("Activity", body)
 
 
 @router.get("/usage", response_class=HTMLResponse, include_in_schema=False)
@@ -495,6 +516,30 @@ async def admin_account_analytics_off(
         admin_accounts_service.turn_off_analytics,
         db,
         account_id,
+        _owner_actor(request.app.state.admin_security),
+        _source_ip(request),
+    )
+    if changed is None:
+        return not_found_response()
+    return RedirectResponse(f"/admin/accounts/{account_id}", status_code=303)
+
+
+@router.post("/accounts/{account_id}/activity-counting", include_in_schema=False)
+async def admin_account_activity_counting(
+    request: Request, account_id: str, db: Annotated[Any, Depends(get_db)]
+):
+    form = await request.form()
+    access = await _admin_account_action_access(request, account_id, db, form)
+    if isinstance(access, Response):
+        return access
+    excluded_raw = _form_text(form, "excluded")
+    if excluded_raw not in {"0", "1"}:
+        return HTMLResponse("Invalid activity counting choice.", status_code=400)
+    changed = await asyncio.to_thread(
+        admin_accounts_service.set_activity_counting,
+        db,
+        account_id,
+        excluded_raw == "1",
         _owner_actor(request.app.state.admin_security),
         _source_ip(request),
     )
@@ -978,8 +1023,8 @@ def _brand_lockup() -> str:
     return (
         '<div class="brand-lockup" role="img" aria-label="MAYOS">'
         "<picture>"
-        f'<source media="(prefers-color-scheme: dark)" srcset="{_asset_url("mayos-logo-white.png")}">'
-        f'<img src="{_asset_url("mayos-logo-blue.png")}" alt="">'
+        f'<source media="(prefers-color-scheme: dark)" srcset="{_asset_url("mark-bright-red.svg")}">'
+        f'<img src="{_asset_url("mark-red.svg")}" alt="">'
         '</picture><span class="brand-wordmark" aria-hidden="true">MAYOS</span></div>'
     )
 
@@ -992,6 +1037,7 @@ def _admin_nav(csrf_token: str, alert_failed: bool, active_page: str) -> str:
         + _brand_lockup()
         + '</a><div class="admin-nav-links">'
         + _admin_nav_link("Accounts", "/admin/accounts", "accounts", active_page)
+        + _admin_nav_link("Activity", "/admin/activity", "activity", active_page)
         + _admin_nav_link("Invites", "/admin/invites", "invites", active_page)
         + _admin_nav_link("Usage", "/admin/usage", "usage", active_page)
         + _admin_nav_link("Monitoring", "/admin/monitoring", "monitoring", active_page)
@@ -1701,9 +1747,34 @@ def _account_detail_page(
         + _password_card(account, metadata, csrf_token, reset_result)
         + _coach_access_card(account, csrf_token, coach_invites, coach_email_result)
         + _account_data_card(account)
+        + _account_activity_counting_card(account, metadata, csrf_token)
         + _account_analytics_card(account, csrf_token)
         + _account_delete_card(account)
         + "</main>"
+    )
+
+
+def _account_activity_counting_card(
+    account: dict[str, Any], metadata: dict[str, Any], csrf_token: str
+) -> str:
+    account_id = html.escape(account["account_id"], quote=True)
+    csrf = html.escape(csrf_token, quote=True)
+    excluded = bool(metadata.get("activity_excluded"))
+    state_html = (
+        '<p role="status">Not counted in Activity totals.</p>'
+        if excluded
+        else "<p>Counted in Activity totals.</p>"
+    )
+    next_value = "0" if excluded else "1"
+    button_label = "Count this account again" if excluded else "Don't count this account"
+    return (
+        '<section class="health-panel"><h2>Activity page totals</h2>'
+        + state_html
+        + "<p>This only changes the Activity page totals; the account itself is not affected.</p>"
+        + f'<form method="post" action="/admin/accounts/{account_id}/activity-counting">'
+        + f'<input type="hidden" name="csrf_token" value="{csrf}">'
+        + f'<input type="hidden" name="excluded" value="{next_value}">'
+        + f'<button type="submit">{html.escape(button_label)}</button></form></section>'
     )
 
 
@@ -2006,7 +2077,8 @@ def _account_metadata_fields(account: dict[str, Any], metadata: dict[str, Any]) 
         _metadata_field("Username", account["username"])
         + f"<dt>Immutable id</dt><dd>{account_id}{_analytics_person_link(account['account_id'])}</dd>"
         + _metadata_field("Created", account["created_at"])
-        + _metadata_field("Last active day", account["last_seen_at"] or "Never")
+        + _metadata_field("Days used", metadata["activity_days_used"])
+        + _metadata_field("Last visit", metadata["last_visit"] or account["last_seen_at"] or "Never")
         + _metadata_field("Last app build", _last_app_build(account))
         + _metadata_field("Capabilities", ", ".join(_capability_labels(account)) or "None")
         + _metadata_field("Plans", ", ".join(_plan_labels(metadata["plans"])) or "None")

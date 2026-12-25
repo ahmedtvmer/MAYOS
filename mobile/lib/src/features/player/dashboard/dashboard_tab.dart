@@ -13,6 +13,7 @@ import '../../../core/analytics_client.dart';
 import '../../../core/display_language/catalog.dart';
 import '../../../core/display_language/controller.dart';
 import '../../../core/display_language/copy_context.dart';
+import '../../../core/display_language/nutrition_copy.dart';
 import '../../../core/models.dart';
 import '../../../core/food_log_models.dart';
 import '../../../core/personal_records.dart';
@@ -29,11 +30,11 @@ import '../auth/auth_controller.dart';
 import '../workout/workout_share_card.dart';
 import '../workout/active_workout_prompt.dart';
 import 'home_planning.dart';
+import 'home_question_card.dart';
 import 'needs_attention_card.dart';
 import 'training_paused_card.dart';
 import '../../shared/app_update_banner.dart';
 import '../../shared/install_prompt.dart';
-import '../../settings/push_settings_card.dart';
 import '../exercise/exercise_detail_screen.dart';
 import '../tour/tour_targets.dart';
 import '../xp/xp_widgets.dart';
@@ -469,6 +470,9 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
         _assignmentOverride = update?.assignment;
       });
     });
+    ref.listen<int>(trainingScheduleRevisionProvider, (_, __) {
+      unawaited(_refresh());
+    });
     return FutureBuilder<_DashboardData>(
       // A new account starts from an empty snapshot, never the previous
       // account's data.
@@ -596,11 +600,11 @@ class _HomeBody extends StatelessWidget {
     final TrainingProgram? activeProgram = program;
     final ProgramDay? nextDay =
         activeProgram == null ? null : selectNextDay(activeProgram, trainedDays);
-    final List<int> weekdays = scheduledWeekdays(data.schedule);
-    final bool restDay = weekdays.isNotEmpty && !weekdays.contains(now.weekday);
-    final int? nextWeekday = weekdays.isEmpty
-        ? null
-        : nextScheduledWeekday(weekdays, now.add(const Duration(days: 1)));
+    final bool restDay = !isTrainingDay(data.schedule, now);
+    final int? nextWeekday = nextTrainingWeekday(
+      data.schedule,
+      DateTime(now.year, now.month, now.day + 1),
+    );
     final bool coachPreparing = assignment?.coachPreparingProgram == true;
     final LatestSession? latest = data.latestSession;
     final bool? latestIsToday = _recentSessionDay(latest, now);
@@ -655,9 +659,13 @@ class _HomeBody extends StatelessWidget {
           const NeedsAttentionCard(),
           // Training paused on doctor's orders (#1038); nothing while training is on.
           const TrainingPausedCard(),
-          // Reminders: shown only while they are available, off and not
-          // dismissed (the card decides).
-          PushSettingsCard(compact: true, hasTrained: latest != null),
+          // Notifications or product emails: at most one question card on Home
+          // after the first finished workout (#1199).
+          HomeQuestionCard(
+            hasTrained: latest != null,
+            schedule: data.schedule,
+            latestSession: latest,
+          ),
           // Rank, XP and Weekly streak, directly above the session (#796).
           if (trainingStatus case final TrainingStatus status
               when status.rank != null) ...<Widget>[
@@ -928,7 +936,14 @@ class _NutritionTodayTile extends StatelessWidget {
             const SizedBox(height: MayosSpacing.xs),
             Text(copy.homeProtein(day.totals.protein, proteinTarget),
                 style: type.bodySecondary.copyWith(color: c.textSecondary)),
-          ] else ...<Widget>[
+          ] else if (day.nutritionState == 'blocked') ...<Widget>[
+            if (NutritionCopy(copy.languageCode).blockedTitle(day.blockedReason)
+                case final String blockedTitle) ...<Widget>[
+              const SizedBox(height: MayosSpacing.xxs),
+              Text(blockedTitle,
+                  style: type.bodySecondary.copyWith(color: c.textSecondary)),
+            ],
+          ] else if (day.nutritionState != 'under_18') ...<Widget>[
             const SizedBox(height: MayosSpacing.xxs),
             Text(copy.homeSetNutritionTargets,
                 style: type.bodySecondary.copyWith(color: c.textSecondary)),

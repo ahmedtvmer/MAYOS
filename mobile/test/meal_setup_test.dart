@@ -38,8 +38,8 @@ void main() {
         await tester.pumpAndSettle();
         await scrollToControl(tester, find.byKey(const Key('allergy_eggs')));
         await tester.tap(find.byKey(const Key('allergy_eggs')));
-        await scrollToControl(tester, find.byKey(const Key('meal_vegetarian')));
-        await tester.tap(find.byKey(const Key('meal_vegetarian')));
+        await scrollToControl(tester, find.byKey(const Key('meal_diet_vegetarian')));
+        await tester.tap(find.byKey(const Key('meal_diet_vegetarian')));
         await scrollToControl(tester, find.byKey(const Key('add_disliked_food')));
         await tester.tap(find.byKey(const Key('add_disliked_food')));
         await tester.pumpAndSettle();
@@ -55,8 +55,8 @@ void main() {
         expect(tester.widget<ChoiceChip>(find.byKey(const Key('meal_count_5'))).selected, isTrue);
         expect(find.text(copy.timeLabel('afternoon')), findsOneWidget);
         expect(tester.widget<FilterChip>(find.byKey(const Key('allergy_eggs'))).selected, isTrue);
-        await scrollToControl(tester, find.byKey(const Key('meal_vegetarian')));
-        expect(tester.widget<SwitchListTile>(find.byKey(const Key('meal_vegetarian'))).value, isTrue);
+        await scrollToControl(tester, find.byKey(const Key('meal_diet_vegetarian')));
+        expect(_diet(tester), 'vegetarian');
         await scrollToControl(tester, find.text(language == 'ar' ? 'بيضة' : 'Egg'));
         expect(find.text(language == 'ar' ? 'بيضة' : 'Egg'), findsOneWidget);
         expect(tester.takeException(), isNull);
@@ -83,6 +83,92 @@ void main() {
     }
   }
 
+  for (final String language in <String>['en', 'ar']) {
+    testWidgets('$language saves Fasting / vegan and can go back', (WidgetTester tester) async {
+      final MealSetupCopy copy = MealSetupCopy(language);
+      final FakeMayosApi fake = _fake();
+      fake.mealSetupState = <String, dynamic>{...fake.mealSetupState, 'vegan_available': true};
+      await tester.pumpWidget(_app(fake, language, Brightness.light, const MealSetupEntry()));
+
+      Future<void> choose(String diet) async {
+        await tester.tap(find.byKey(const Key('meal_setup_entry')));
+        await tester.pumpAndSettle();
+        await scrollToControl(tester, find.byKey(Key('meal_diet_$diet')));
+        await tester.tap(find.byKey(Key('meal_diet_$diet')));
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> save() async {
+        await scrollToControl(tester, find.byKey(const Key('save_meal_setup')));
+        await tester.tap(find.byKey(const Key('save_meal_setup')));
+        await tester.pumpAndSettle();
+      }
+
+      await choose('vegan');
+      expect(find.text(copy.veganProteinNote), findsOneWidget);
+      await save();
+      expect(fake.mealSetupState['restrictions']['vegan'], isTrue);
+      expect(fake.mealSetupState['restrictions']['vegetarian'], isTrue);
+
+      await choose('vegetarian');
+      expect(find.text(copy.veganProteinNote), findsNothing);
+      await save();
+      // The server keeps vegan unless the app says no to it.
+      expect(fake.mealSetupState['restrictions']['vegan'], isFalse);
+      expect(fake.mealSetupState['restrictions']['vegetarian'], isTrue);
+
+      await choose('everything');
+      await save();
+      expect(fake.mealSetupState['restrictions']['vegetarian'], isFalse);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('a server without the vegan option offers two choices', (WidgetTester tester) async {
+    final FakeMayosApi fake = _fake();
+    await tester.pumpWidget(_app(fake, 'en', Brightness.light, const MealSetupEntry()));
+    await tester.tap(find.byKey(const Key('meal_setup_entry')));
+    await tester.pumpAndSettle();
+    await scrollToControl(tester, find.byKey(const Key('meal_diet_vegetarian')));
+    expect(find.byKey(const Key('meal_diet_vegan')), findsNothing);
+    await scrollToControl(tester, find.byKey(const Key('save_meal_setup')));
+    await tester.tap(find.byKey(const Key('save_meal_setup')));
+    await tester.pumpAndSettle();
+    expect((fake.mealSetupState['restrictions'] as Map<String, dynamic>).containsKey('vegan'), isFalse);
+  });
+
+  for (final String language in <String>['en', 'ar']) {
+    testWidgets('$language explains the training snack only for 3 meals in the evening',
+        (WidgetTester tester) async {
+      final MealSetupCopy copy = MealSetupCopy(language);
+      final FakeMayosApi fake = _fake();
+      fake.mealSetupState = <String, dynamic>{
+        ...fake.mealSetupState,
+        'meal_count': 3,
+        'training_time': 'evening',
+        'training_snack_available': true,
+      };
+      await tester.pumpWidget(_app(fake, language, Brightness.dark, const MealSetupEntry()));
+      await tester.tap(find.byKey(const Key('meal_setup_entry')));
+      await tester.pumpAndSettle();
+      expect(find.text(copy.trainingSnackNote), findsOneWidget);
+      await tester.tap(find.byKey(const Key('meal_count_4')));
+      await tester.pump();
+      expect(find.text(copy.trainingSnackNote), findsNothing);
+    });
+  }
+
+  testWidgets('a server without the training snack shows no note', (WidgetTester tester) async {
+    final FakeMayosApi fake = _fake();
+    fake.mealSetupState = <String, dynamic>{
+      ...fake.mealSetupState, 'meal_count': 3, 'training_time': 'evening',
+    };
+    await tester.pumpWidget(_app(fake, 'en', Brightness.light, const MealSetupEntry()));
+    await tester.tap(find.byKey(const Key('meal_setup_entry')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('meal_training_snack_note')), findsNothing);
+  });
+
   testWidgets('failed Meal setup save keeps edits for retry', (WidgetTester tester) async {
     final FakeMayosApi fake = _fake()..mealSetupSaveFails = true;
     await tester.pumpWidget(_app(fake, 'en', Brightness.light, const MealSetupEntry()));
@@ -104,6 +190,9 @@ void main() {
     expect(tester.widget<ChoiceChip>(find.byKey(const Key('meal_count_4'))).selected, isTrue);
   });
 }
+
+String? _diet(WidgetTester tester) => tester
+  .widget<RadioGroup<String>>(find.byType(RadioGroup<String>)).groupValue;
 
 FakeMayosApi _fake() => FakeMayosApi()
   ..issuedToken = 'meal-token'

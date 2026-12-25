@@ -130,6 +130,8 @@ export JWT_SECRET="$(python -c 'import secrets; print(secrets.token_hex(32))')"
 | `ANDROID_APP_PACKAGE` | `com.mayos.mayos_mobile` | App Link `assetlinks.json` package |
 | `ANDROID_APP_SHA256_CERT_FINGERPRINTS` | unset (⇒ 404) | App Link signing-cert SHA-256 fingerprints (case/colons optional; normalised) |
 | `MAYOS_CLIENT_IP_HEADER` | unset | Single trusted caller-IP header; set to `cf-connecting-ip` behind Cloudflare Tunnel |
+| `MAYOS_STALL_RECORDER` | on (`true`) | In-process stall and slow-request stack recorder (#1134); set to `0`, `false`, `off`, or `no` to disable completely (also stays off when `SKIP_LLM_LOAD=true`) |
+| `MAYOS_GC_FREEZE` | on (`true`) | Freezes long-lived objects (`gc.freeze()`) after startup and warmup loops to avoid long full GC pauses (#1134); set to `0`, `false`, `off`, or `no` to disable (also off when `SKIP_LLM_LOAD=true`) |
 | `MIN_ANDROID_BUILD` | `0` | Manual override of the minimum Android `versionCode`; `0` or unset uses `ANDROID_RELEASED_BUILDS` |
 | `ANDROID_RELEASED_BUILDS` | empty | Comma list of Android builds live on Play for everyone, e.g. `3,4,5,7,8,9,11,12,13`; drives the update banner and the forced update (#1020) |
 | `ANDROID_STORE_URL` | `https://play.google.com/store/apps/details?id=com.mayos.mayos_mobile` | Play Store link returned by `/app/version-policy` and HTTP 426 responses |
@@ -665,7 +667,7 @@ docker compose run --rm mayos-api python scripts/seed_vectors.py
 
 The account-recovery tables (`trainee_emails`, `password_reset_tokens`) and per-user schema are provisioned automatically on boot; no manual step is required.
 
-The shared Food library also refreshes on every API startup: the boot sequence hashes the shipped Food inputs (`data/food_library.csv`, `food_portions.csv`, `food_curation.csv`, `food_recipes.csv`, `food_allergens.csv`), compares the hash with the one recorded in the catalog's `food_library_meta` table, and re-runs the Food library seed only when they differ. Deploying an updated `data/food_curation.csv` (for example, newly reviewed staples) therefore reaches existing catalogs on the next restart without re-running the one-time initializer; unchanged inputs do no work, food ids are stable, and Player food logs and Personal foods are never touched. Missing input files (a partial deployment) are skipped with a startup warning. A catalog that ends up with foods but zero reviewed, visible staples logs a warning and reports `"food_staples": "missing"` in the `/readyz` details without failing readiness.
+The shared Food library also refreshes on every API startup: the boot sequence hashes the shipped Food inputs (`data/food_library.csv`, `food_portions.csv`, `food_curation.csv`, `food_recipes.csv`, `food_allergens.csv`, `food_vegan.csv`), compares the hash with the one recorded in the catalog's `food_library_meta` table, and re-runs the Food library seed only when they differ. Deploying an updated `data/food_curation.csv` (for example, newly reviewed staples) therefore reaches existing catalogs on the next restart without re-running the one-time initializer; unchanged inputs do no work, food ids are stable, and Player food logs and Personal foods are never touched. Missing input files (a partial deployment) are skipped with a startup warning. A catalog that ends up with foods but zero reviewed, visible staples logs a warning and reports `"food_staples": "missing"` in the `/readyz` details without failing readiness.
 
 ### Verification
 
@@ -702,6 +704,54 @@ docker compose exec mayos-api grep "\[PERF DEGRADATION\]" /app/logs/mayos.log
 # On-demand latency & throughput audit
 docker compose exec mayos-api python scripts/check_engine_health.py
 ```
+
+#### Stall recorder (#1134)
+
+The API runs an in-process stall recorder by default (`svc/stall_recorder.py`).
+When the event loop stalls for more than 1 s, the watcher thread itself wakes
+more than 1 s late (`process pause`), or an HTTP request stays in flight for
+more than 3 s before response headers start, it logs a `WARNING` record prefixed
+with `[STALL_RECORDER]`. Each entry includes the event kind, elapsed time,
+process CPU time, Linux host CPU steal/iowait share (when `/proc/stat` is
+readable), in-flight request count and up to 10 `METHOD /route/template` ages,
+and privacy-safe thread stacks (thread name plus shortened file, line, and
+function name only — no source lines, local variables, raw paths, query
+strings, headers, account ids, SQL, or tokens). On Linux, `cpu_by_thread=[...]`
+lists up to five threads that used at least 0.05 s of CPU since the last
+healthy baseline (highest first, with unknown threads shown as `native` and
+each matching stack annotated with `cpu=...s`), and `gc=... gc_runs=...
+gc_longest=.../genN` appears when Python garbage collection spent at least
+0.05 s over that window. If threads that exited before sampling account for at
+least 0.20 s of process CPU, `cpu_ended_threads=...s` reports that remainder
+right after `cpu_by_thread`. Read them together: one thread with nearly all of the
+pause means its stack names the cause, `gc` close to the pause means garbage
+collection, and both small alongside high `host_iowait` points to the disk.
+Rate limits cap loop stalls
+and process pauses at 1/min (20/hour) and slow requests at 1/route/10 min
+(20/hour).
+
+Read entries from the running container logs (each entry is a multi-line log
+record; the indented lines below the `[STALL_RECORDER]` header are the thread
+stacks):
+
+```bash
+sudo docker logs -t mayos-api-1 2>&1 | grep -A 200 "\[STALL_RECORDER\]"
+```
+
+A deploy replaces the `mayos-api-1` container and its container logs, so read
+or save any stall entries **before** deploying.
+
+To turn the recorder off completely (no watcher thread, no heartbeat task, and
+pass-through middleware), set `MAYOS_STALL_RECORDER=false` (or `0`, `off`,
+`no`) in `/opt/mayos/.env` and restart the API. It also stays off automatically
+when `SKIP_LLM_LOAD=true`.
+
+By default the API also calls `gc.freeze()` after lifespan startup (following
+one full collection) and again once the food-search and onboarding-choices
+warmup loops finish their first run, keeping long-lived process objects out of
+later full garbage collections. Set `MAYOS_GC_FREEZE=false` (or `0`, `off`,
+`no`) in `/opt/mayos/.env` and restart the API to disable GC freezing (it also
+stays off when `SKIP_LLM_LOAD=true`).
 
 ### Password & Account Recovery Operations
 
@@ -1083,6 +1133,19 @@ sudo docker exec mayos-api-1 ls /data/backups/restore-pending.json   # must be a
 immediately for local/offline use, keeping the current `/data/deletions.db`. See
 [§9](#9-backup-disaster-recovery--wal-checkpointing) for the full procedure and
 the deletion-replay guarantees.
+
+### 10.7a Backfill daily activity counts (#1136)
+
+Run `scripts/backfill_account_activity.py` inside the API container beside the
+live API to populate past UTC days in `account_daily_activity` from the daily
+catalog snapshots and live ledgers. It opens backups and ledgers read-only,
+skips today (UTC), never overwrites live counts, is safe to run more than once,
+and prints aggregate totals only:
+
+```bash
+sudo docker exec mayos-api-1 python scripts/backfill_account_activity.py --dry-run
+sudo docker exec mayos-api-1 python scripts/backfill_account_activity.py
+```
 
 ### 10.8 Exercise catalog pictures and GIFs served by `/media` (issues #161, #53, #165)
 

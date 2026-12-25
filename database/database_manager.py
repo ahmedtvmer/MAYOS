@@ -44,6 +44,8 @@ from database.registry.assignments import RegistryAssignmentsMixin
 from database.registry.program_requests import RegistryProgramRequestsMixin
 from database.registry.coach_alerts import RegistryCoachAlertsMixin
 from database.registry.coach_analytics import RegistryCoachAnalyticsMixin
+from database.registry.account_activity import RegistryAccountActivityMixin
+from database.registry.player_food_prices import RegistryPlayerFoodPricesMixin
 from database.registry.check_ins import RegistryCheckInsMixin
 from database.registry.model_usage import RegistryModelUsageMixin
 from database.registry.web_search import RegistryWebSearchCacheMixin
@@ -85,6 +87,8 @@ class DatabaseManager(
     RegistryProgramRequestsMixin,
     RegistryCoachAlertsMixin,
     RegistryCoachAnalyticsMixin,
+    RegistryAccountActivityMixin,
+    RegistryPlayerFoodPricesMixin,
     RegistryCheckInsMixin,
     RegistryModelUsageMixin,
     RegistryWebSearchCacheMixin,
@@ -131,6 +135,8 @@ class DatabaseManager(
         self._food_search_lock = threading.Lock()
         self._food_search_cache = None
         self._food_search_unseeded_warned = False
+        self._common_skipped_exercises_lock = threading.Lock()
+        self._common_skipped_exercises_cache = None
         # Catalog transaction depth is per-instance and per-thread. There is no
         # mounted-ledger state on the store: ledgers live on explicit handles.
         self._local = threading.local()

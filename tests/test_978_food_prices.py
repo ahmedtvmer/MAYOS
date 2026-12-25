@@ -7,14 +7,16 @@ price older than 45 days reads as stale.
 """
 
 import csv
+import json
+from datetime import date
 
 import pytest
 
-from database.food_library.builder import build_food_prices
+from core.meal_combinations import COMBINATIONS_PATH
+from database.food_library.builder import CURATION_PATH, PRICE_PATH, build_food_prices
 from database.food_library.lookup import FOOD_PRICE_STALE_DAYS
 from database.food_library.seeding import _seed_food_prices
 from database.ledger.food_prices import MAX_PRICE_EGP, clean_price_egp
-from datetime import date
 
 PRICE_FIELDS = ["food_id", "price_egp", "unit", "checked_on", "source"]
 
@@ -137,3 +139,33 @@ def test_an_unlisted_food_reads_as_no_price(fresh_store):
 
 def test_the_staleness_bar_is_45_days():
     assert FOOD_PRICE_STALE_DAYS == 45
+
+
+def test_every_food_a_plan_can_use_has_a_shipped_price():
+    priced_ids = {row["food_id"] for row in build_food_prices(PRICE_PATH)}
+    combos = json.loads(COMBINATIONS_PATH.read_text(encoding="utf-8"))
+    group_ids = {
+        str(food_id).strip()
+        for members in combos["groups"].values()
+        for food_id in members
+    }
+
+    missing = []
+    with CURATION_PATH.open(newline="", encoding="utf-8-sig") as stream:
+        for row in csv.DictReader(stream):
+            food_id = (row.get("id") or "").strip()
+            if not food_id:
+                continue
+            hidden = (row.get("hidden") or "").strip().casefold() == "true"
+            has_staple_role = any(
+                part.strip()
+                for part in (row.get("staple_roles") or "").replace(";", "|").split("|")
+            )
+            if not hidden and (has_staple_role or food_id in group_ids):
+                if food_id not in priced_ids:
+                    name = (row.get("display_name") or "").strip() or food_id
+                    missing.append(f"{food_id} ({name})")
+
+    assert missing == [], (
+        "Plan foods missing from data/food_prices.csv: " + ", ".join(missing)
+    )

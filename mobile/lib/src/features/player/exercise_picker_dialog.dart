@@ -54,15 +54,24 @@ class ExercisePickerDialog extends ConsumerStatefulWidget {
     this.suggestedSubstitutes = const <SuggestedSubstitute>[],
     this.emptyFilteredMessage,
     this.allowShowAllEquipment = false,
+    this.pushPreviewDirectly = false,
+    this.showPreviewHistory = true,
   });
 
-  static Future<(ExerciseCatalogEntry, bool)?> show(BuildContext context, {required Set<String> excludeExerciseIds}) =>
+  static Future<(ExerciseCatalogEntry, bool)?> show(
+    BuildContext context, {
+    required Set<String> excludeExerciseIds,
+    bool pushPreviewDirectly = false,
+    bool showPreviewHistory = true,
+  }) =>
       showDialog<(ExerciseCatalogEntry, bool)>(
         context: context,
         builder: (BuildContext context) => ExercisePickerDialog(
           title: displayCopyOf(context).addProgramExercise,
           excludeExerciseIds: excludeExerciseIds,
           allowShowAllEquipment: true,
+          pushPreviewDirectly: pushPreviewDirectly,
+          showPreviewHistory: showPreviewHistory,
         ),
       );
 
@@ -85,6 +94,8 @@ class ExercisePickerDialog extends ConsumerStatefulWidget {
 
   final String? emptyFilteredMessage;
   final bool allowShowAllEquipment;
+  final bool pushPreviewDirectly;
+  final bool showPreviewHistory;
 
   @override
   ConsumerState<ExercisePickerDialog> createState() =>
@@ -364,9 +375,11 @@ class _ExercisePickerDialogState extends ConsumerState<ExercisePickerDialog>
     final ExerciseDetailResult? result = await openExerciseDetail(
       context,
       selection.$1.id,
-      const ExerciseDetailOptions(
+      ExerciseDetailOptions(
         showProgram: false,
+        showHistory: widget.showPreviewHistory,
         offer: ExerciseDetailOffer.use,
+        pushDirectly: widget.pushPreviewDirectly,
       ),
     );
     if (result == ExerciseDetailResult.use && mounted) {

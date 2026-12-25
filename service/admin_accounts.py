@@ -33,6 +33,39 @@ def turn_off_analytics(db: Any, account_id: str, actor: str, source_ip: str | No
     return changed
 
 
+def set_activity_counting(
+    db: Any,
+    account_id: str,
+    excluded: bool,
+    actor: str,
+    source_ip: str | None,
+) -> bool | None:
+    """Atomically updates Activity page exclusion and writes an audit entry on change.
+
+    Returns None for a non-live Account, False if already in that state, or True on change.
+    """
+    action = "account_activity_excluded" if excluded else "account_activity_included"
+    reason = (
+        "Excluded account from Activity page totals"
+        if excluded
+        else "Included account in Activity page totals"
+    )
+    with db.catalog_transaction(immediate=True):
+        changed = db.set_account_activity_excluded(account_id, excluded)
+        if changed:
+            audit_log.write_audit_entry(
+                db,
+                audit_log.AuditEvent(
+                    actor=actor,
+                    action=action,
+                    target_account_id=account_id,
+                    source_ip=source_ip,
+                    reason=reason,
+                ),
+            )
+    return changed
+
+
 class AccountListQuery(BaseModel):
     q: str = Field(default="", max_length=64)
     coach: bool = False
@@ -142,6 +175,7 @@ def account_metadata(db: Any, account: dict[str, Any], now: datetime | None = No
     moment = (now or datetime.now(UTC)).astimezone(UTC)
     month_start, month_end = model_metering.month_bounds(moment)
     account_id = account["account_id"]
+    activity_summary = db.account_activity_summary(account_id)
     return {
         "onboarded": account_onboarded(db, account),
         "plans": plans_service.plans_for_account(db, account),
@@ -150,6 +184,9 @@ def account_metadata(db: Any, account: dict[str, Any], now: datetime | None = No
         "recovery_email_masked": mask_recovery_email(db.get_account_email(account_id)),
         "google_email": db.get_linked_sign_in_email(account_id) or "Not set",
         "recovery_email_verified": db.is_recovery_email_verified(account_id),
+        "activity_days_used": activity_summary["days_used"],
+        "last_visit": activity_summary["last_visit"],
+        "activity_excluded": activity_summary["excluded"],
         "usage_month": model_metering.account_usage_totals(
             db, account_id, month_start.isoformat(), month_end.isoformat()
         ),

@@ -42,6 +42,7 @@ from core.injuries import (
     body_area_in_text,
     clarification_body_area_in_text,
     injury_body_area_label,
+    injury_body_parts,
     injury_status_label,
 )
 from core.deload_choices import DELOAD_CHOICE_APPLY, DELOAD_CHOICE_UNDO, DELOAD_CHOICES
@@ -58,6 +59,7 @@ from agent.clinical_guard import (
     has_pain_or_ache_mention,
     is_franco_clinical,
     is_franco_clinical_franco_message,
+    is_mild_ache_without_red_flags,
     reply_mentions_doctor_or_physio,
 )
 from agent.fitness_abbreviations import (
@@ -110,7 +112,7 @@ from agent.player_tools import (
 )
 from agent.context_router import RoutedContext, is_add_food_to_plan_question, route_player_context
 from agent.photo_proposals import build_photo_proposal_tools, just_saved_food_reply
-from agent import identify_item, physique_notes, reps_preference_chat
+from agent import food_swap_chat, identify_item, low_budget_chat, physique_notes, reps_preference_chat
 from agent.ask_choice import build_ask_choice_tool, choice_reply_actions
 from agent.reply_actions import (
     OFFER_DECISION_RE,
@@ -156,6 +158,7 @@ from database.exercise_library.schema import exercise_library_visible_sql
 from service.exercise_context import describe_exercise, describe_exercises
 from service.inference_metrics import record_failure, record_first_token
 from database.exercise_library.names import near_miss_exercise_ids
+from service import low_budget as low_budget_service
 from service import nutrition as nutrition_service
 from service import off_topic
 from service import programs as programs_service
@@ -1390,12 +1393,36 @@ def _action_command(query: str) -> str:
     return "" if RE_INQUISITIVE_PREFIX.search(command) else command
 
 
+def _is_mild_today_adjustment_exempt(text: str) -> bool:
+    """Mild post-training ache + today-adjustment question with no red flags
+    routes to coaching_qa (with the doctor line appended) instead of the
+    stop-training clinical intercept (#958)."""
+    if not _is_today_training_adjustment_question(text):
+        return False
+    if _acute_injury_hit(text):
+        return False
+    if RE_DIAGNOSIS.search(text) or (
+        ARABIC_SCRIPT_RE.search(text) and RE_ARABIC_DIAGNOSIS.search(text)
+    ):
+        return False
+    return is_mild_ache_without_red_flags(text)
+
+
 def _clinical_candidate_metadata(
     candidate: str,
     routing_context: _SwapRoutingContext | None = None,
+    *,
+    understood_franco: bool = False,
+    blocked_food_plan_request: bool = False,
 ) -> dict[str, Any] | None:
     if is_franco_arabic(candidate) and (
-        (not franco_understanding_enabled() and not _is_franco_food_log_request(candidate))
+        (
+            not franco_understanding_enabled()
+            and not _is_franco_food_log_request(candidate)
+            and not food_swap_chat.is_franco_food_swap_request(candidate)
+            and not understood_franco
+            and not blocked_food_plan_request
+        )
         or is_franco_clinical_franco_message(candidate)
         # Mixed English-Franco with a symptom word is always clinical (ADR 083).
         or has_deterministic_clinical_signal(candidate)
@@ -1407,6 +1434,8 @@ def _clinical_candidate_metadata(
         ARABIC_SCRIPT_RE.search(candidate) and RE_ARABIC_DIAGNOSIS.search(candidate)
     ):
         return {"mode": "diagnosis"}
+    if _is_mild_today_adjustment_exempt(candidate):
+        return None
     # Tier-1 embeddings can mistake exercise names for symptoms; exempt only a
     # clean swap whose two names uniquely identify different catalog exercises.
     if (
@@ -1414,6 +1443,21 @@ def _clinical_candidate_metadata(
         and routing_context.allow_catalog_swap_exemption
         and _is_validated_catalog_swap(candidate, routing_context)
         and not has_deterministic_clinical_signal(candidate)
+    ):
+        return None
+    if (
+        food_swap_chat.is_franco_food_swap_request(candidate)
+        and not has_deterministic_clinical_signal(candidate)
+        and not is_franco_clinical_franco_message(candidate)
+        and food_swap_chat.franco_food_swap_reason_is_benign(candidate)
+    ):
+        return None
+    if (
+        blocked_food_plan_request
+        and is_franco_arabic(candidate)
+        and not has_deterministic_clinical_signal(candidate)
+        and not is_franco_clinical_franco_message(candidate)
+        and _is_nutrition_rebuild_request(candidate, allow_adjust=True)
     ):
         return None
     is_clinical, clinical_score = evaluate_clinical_semantic_guard(
@@ -1986,6 +2030,8 @@ _RE_ARABIC_BODY_DAY_STRUCTURE = re.compile(
 def _is_program_change_request(query: str) -> bool:
     """True for a directive to change the Training program, in either language (#860)."""
     if ARABIC_SCRIPT_RE.search(query):
+        if food_swap_chat.is_food_naming_arabic_request(query):
+            return False
         normalized = RE_ARABIC_DIACRITICS.sub("", query)
         return bool(
             _arabic_program_change_is_directive(query)
@@ -3490,6 +3536,9 @@ def _clinical_turn_metadata(
     query: str,
     sub_intents=(),
     routing_context: _SwapRoutingContext | None = None,
+    *,
+    understood_franco: bool = False,
+    blocked_food_plan_request: bool = False,
 ) -> dict[str, Any] | None:
     # Offer IDs are opaque: UUID groups can resemble Franco-Arabic words.
     if RE_MOVEMENT_RESTRICTION_DECISION.fullmatch(query):
@@ -3506,11 +3555,16 @@ def _clinical_turn_metadata(
         franco_detected
         and franco_swap_query is None
         and not _is_franco_food_log_request(query)
+        and not food_swap_chat.is_franco_food_swap_request(query)
+        and not understood_franco
+        and not blocked_food_plan_request
         and not franco_understanding_enabled()
     ):
         return {"raw_query": query, "franco": True}
     # With FRANCO_UNDERSTANDING_ENABLED, non-clinical Franco still takes every English check below.
     query_for_clinical_screen = franco_swap_query or query
+    if _is_mild_today_adjustment_exempt(query_for_clinical_screen):
+        return None
     queries = [query_for_clinical_screen] + [
         part.strip()
         for part in RE_CLAUSE_SPLIT.split(query_for_clinical_screen)
@@ -3530,7 +3584,10 @@ def _clinical_turn_metadata(
                 allow_catalog_swap_exemption=False,
             )
         clinical_metadata = _clinical_candidate_metadata(
-            candidate, candidate_context
+            candidate,
+            candidate_context,
+            understood_franco=understood_franco,
+            blocked_food_plan_request=blocked_food_plan_request,
         )
         if clinical_metadata is not None:
             return {"raw_query": query, **clinical_metadata}
@@ -3591,6 +3648,36 @@ def _previous_assistant_message_asks_for_physician_advice(
         return False
     previous = _get_message_text(messages[-2])
     return "What did your physician say about" in previous or "الدكتور قال إيه" in previous
+
+
+def _previous_assistant_message_is_doctor_or_clearance(
+    messages: Sequence[BaseMessage],
+) -> bool:
+    if len(messages) < 2 or _message_role(messages[-2]) != "assistant":
+        return False
+    previous = _get_message_text(messages[-2])
+    if not previous:
+        return False
+    if (
+        "What did your physician say about" in previous
+        or "الدكتور قال إيه" in previous
+        or "Which exercise did you mean?" in previous
+        or "أنهي تمرين تقصد؟" in previous
+        or "Type the exact exercise name." in previous
+        or "اكتب اسم التمرين بالظبط." in previous
+        or "Recorded the physician's advice" in previous
+        or "سجلت توصية الطبيب" in previous
+        or "Only your doctor can decide that" in previous
+        or "القرار ده عند دكتورك" in previous
+    ):
+        return True
+    return bool(
+        re.search(
+            r"\b(?:doctor|physician|physio(?:therapist)?|clinician)\b|دكتور|طبيب",
+            previous,
+            re.IGNORECASE,
+        )
+    )
 
 
 def _memory_write_request(query: str) -> tuple[str, str] | None:
@@ -5124,10 +5211,11 @@ def _health_condition_turn(
     """A medical condition told in chat is answered in code (#1061)."""
     from service import health_conditions
 
+    language = resolve_reply_language(query, state.get("display_language", "en"))
     try:
         reply = health_conditions.handle_turn(
             store, ledger, query,
-            language=resolve_reply_language(query, state.get("display_language", "en")),
+            language=language,
             player_account_id=state.get("player_account_id"),
         )
     except Exception:  # noqa: BLE001 - a failed condition step must not fail the chat turn
@@ -5135,17 +5223,39 @@ def _health_condition_turn(
         return None
     if reply is None:
         return None
+    reapplied = False
     if reply.get("nutrition_changed"):
         try:
             # The Nutrition plan follows the saved condition right away (#1061).
             from datetime import date as _today_date
 
-            nutrition_service.reapply_health_rules(ledger, _today_date.today())
+            reapplied = bool(nutrition_service.reapply_health_rules(ledger, _today_date.today()))
         except Exception:  # noqa: BLE001
             logger.exception("Nutrition plan could not follow the saved condition")
-    metadata: dict[str, Any] = {"response_content": reply["content"]}
-    if reply.get("reply_actions"):
-        metadata["reply_actions"] = reply["reply_actions"]
+    content = reply["content"]
+    reply_actions = reply.get("reply_actions")
+    if reply.get("doctor_protein_saved") and not nutrition_service.screening_blocks_targets(ledger):
+        follow_lang = "ar" if str(reply.get("language") or language).startswith("ar") else "en"
+        if nutrition_service.plan_exceeds_doctor_protein(ledger):
+            offer = _offer_nutrition_rebuild_for_doctor_protein(ledger, follow_lang, prefix=content)
+            if offer is not None:
+                content = offer["response_content"]
+                reply_actions = offer["reply_actions"]
+            else:
+                note = nutrition_service.blocked_message(ledger, follow_lang)
+                if note and note not in content:
+                    content = f"{content}\n\n{note}"
+        elif reapplied:
+            followed_note = (
+                "خطة الأكل اتحدثت دلوقتي على رقم دكتورك."
+                if follow_lang == "ar"
+                else "Your food plan now follows your doctor's number."
+            )
+            if followed_note not in content:
+                content = f"{content}\n\n{followed_note}"
+    metadata: dict[str, Any] = {"response_content": content}
+    if reply_actions:
+        metadata["reply_actions"] = reply_actions
     return {"intent": "telemetry_intercept", "intent_metadata": metadata, "active_intents": []}
 
 
@@ -5183,7 +5293,30 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
 
         pending = injuries_service.pending_clarification(ledger)
 
-    clinical = _clinical_turn_metadata(query, routing_context=routing_context)
+    deferred_food_swap_q = (
+        food_swap_chat.peek_matching_open_question(messages, ledger)
+        if ledger is not None
+        else None
+    )
+    open_food_question_answer = (
+        deferred_food_swap_q is not None
+        and food_swap_chat.is_open_question_answer(query, deferred_food_swap_q, ledger, _store)
+    )
+    blocked_food_plan_request = (
+        _plan_held_back_for_doctor_protein(ledger)
+        and _is_nutrition_rebuild_request(query, allow_adjust=True)
+    )
+
+    # A fixed reply answers it, so the "write in English or Arabic" refusal is not needed.
+    low_budget_on = low_budget_service.feature_enabled()
+    low_budget_question = low_budget_on and low_budget_chat.names_low_budget(_normalize_nutrition_query(query))
+
+    clinical = _clinical_turn_metadata(
+        query,
+        routing_context=routing_context,
+        understood_franco=open_food_question_answer or low_budget_question,
+        blocked_food_plan_request=blocked_food_plan_request,
+    )
     if clinical is not None:
         if ledger is not None:
             ledger.clear_pending_assistant_preference_deletion()
@@ -5199,7 +5332,9 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
             injuries_service.consume_pending_clarification(ledger, pending["id"])
         return {"intent": "clinical_intercept", "intent_metadata": clinical, "active_intents": []}
 
-    if franco_swap_query:
+    food_swap_route = food_swap_chat.route_food_swap(query, ledger, _store, active_program)
+
+    if franco_swap_query and food_swap_route is None:
         classified = _classify_single_clause(
             franco_swap_query, telemetry, messages, routing_context
         )
@@ -5248,16 +5383,56 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         budget_answer = _pending_nutrition_budget_route(query, messages, ledger)
         if budget_answer is not None:
             return budget_answer
+        food_swap_answer = food_swap_chat.pending_route(
+            query, messages, ledger, _program_rebuild_answer
+        )
+        if food_swap_answer is not None:
+            return food_swap_answer
+
+    prev_assistant = _latest_assistant_text(messages)
+    nutrition_text = _normalize_nutrition_query(query)
+    if low_budget_on and (
+        low_budget_question
+        or low_budget_chat.follows_up(nutrition_text, prev_assistant)
+    ):
+        return low_budget_chat.route(_tool_reply_language(state))
+
+    if (
+        _plan_held_back_for_doctor_protein(ledger)
+        and (
+            food_swap_route is None
+            or (food_swap_route.get("intent_metadata") or {}).get("action") == "whole_diet_question"
+        )
+        and _is_nutrition_rebuild_request(query, allow_adjust=True)
+    ):
+        return {"intent": "nutrition_rebuild", "intent_metadata": {}}
+
+    if food_swap_route is not None:
+        return food_swap_route
 
     budget_request = _is_nutrition_budget_request(query)
     if budget_request:
+        budget_meta: dict[str, Any] = {"weekly_budget": _budget_amount(query)}
+        stage = food_swap_chat.budget_followup_stage(prev_assistant)
+        if stage is not None:
+            budget_meta["budget_followup"] = stage
         return {
             "intent": "nutrition_budget",
-            "intent_metadata": {"weekly_budget": _budget_amount(query)},
+            "intent_metadata": budget_meta,
+        }
+
+    budget_followup = food_swap_chat.is_budget_unchanged_followup(query, prev_assistant)
+    if budget_followup is not None:
+        return {
+            "intent": "nutrition_budget",
+            "intent_metadata": {"budget_followup": budget_followup},
         }
 
     if _is_nutrition_cost_question(query):
         return {"intent": "nutrition_budget", "intent_metadata": {"cost_question": True}}
+
+    if low_budget_on and low_budget_chat.asks_saved_budget(nutrition_text):
+        return low_budget_chat.route(_tool_reply_language(state))
 
     if _is_nutrition_rebuild_request(query):
         return {"intent": "nutrition_rebuild", "intent_metadata": {}}
@@ -5440,6 +5615,12 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
             if pending_exercise and _previous_assistant_message_asks_for_physician_advice(messages)
             else None
         )
+        doctor_context = bool(
+            _previous_assistant_message_is_doctor_or_clearance(messages)
+            or pending_clearance is not None
+            or physician_followup_answer is not None
+            or pending_exercise is not None
+        )
         if injuries_service.full_physician_clearance(query):
             injury = ledger.get_latest_active_injury(body_area_in_text(query))
             if injury is not None:
@@ -5449,30 +5630,50 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
                     "intent_metadata": {"mode": "ask_resolution", "injury_id": injury["id"]},
                     "active_intents": [],
                 }
-        clearance = injuries_service.parse_clearance_statement(query, pending_exercise_name)
+        clearance = injuries_service.parse_clearance_statement(
+            query, pending_exercise_name, doctor_context=doctor_context
+        )
         if (
             clearance
             and _store is not None
-            and injuries_service.is_ordinary_wording(query, clearance, pending_exercise_name)
+            and not injuries_service.is_clearance_demonstrative(clearance["exercise_name"])
+            and injuries_service.is_ordinary_wording(
+                query, clearance, pending_exercise_name, doctor_context=doctor_context
+            )
             and not injuries_service.names_library_exercise(_store, clearance["exercise_name"])
         ):
             clearance = None
         if clearance:
             ledger.clear_pending_assistant_preference_deletion()
             area = body_area_in_text(query)
+            answered_pending = bool(
+                pending_exercise is not None
+                and pending_exercise_name
+                and clearance.get("exercise_name") == pending_exercise_name
+            )
             injury = (
-                pending_exercise if area is None and pending_exercise is not None
+                pending_exercise
+                if area is None and answered_pending
                 else ledger.get_latest_active_injury(area)
             )
             return {
                 "intent": "exercise_clearance_update",
                 "intent_metadata": {
                     **clearance,
+                    **(
+                        {"exercise_id": str(pending_exercise["pending_exercise_id"])}
+                        if answered_pending and pending_exercise.get("pending_exercise_id")
+                        else {}
+                    ),
                     "injury_id": injury["id"] if injury else None,
+                    "query_area": area,
                     "original_wording": query,
                 },
                 "active_intents": [],
             }
+        # Any non-answer ends an open exercise follow-up and is handled normally (#991).
+        if pending_exercise is not None:
+            ledger.clear_pending_exercise_followup(str(pending_exercise["id"]))
         if is_doctor_permission_question(query):
             ledger.clear_pending_assistant_preference_deletion()
             return {
@@ -5483,18 +5684,6 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         if injuries_service.has_matching_status_update(ledger, query):
             ledger.clear_pending_assistant_preference_deletion()
             return {"intent": "injury_status_update", "intent_metadata": {}, "active_intents": []}
-        if (
-            pending_exercise is not None
-            and pending_exercise.get("pending_exercise_id")
-            and int(pending_exercise.get("exercise_followup_asked_count") or 0)
-            < injuries_service.MAX_EXERCISE_FOLLOWUP_QUESTIONS
-        ):
-            ledger.clear_pending_assistant_preference_deletion()
-            return {
-                "intent": "injury_physician_followup",
-                "intent_metadata": {"injury_id": pending_exercise["id"], "exercise_followup": True},
-                "active_intents": [],
-            }
     elif is_doctor_permission_question(query):
         return {
             "intent": "injury_doctor_permission",
@@ -5572,6 +5761,17 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
             # gate turns this coaching_qa route into the fixed change-help
             # reply, or the Coach refusal under a Coach-controlled program.
             return {"intent": "coaching_qa", "intent_metadata": {}, "active_intents": []}
+        if (
+            deferred_food_swap_q is not None
+            and not _is_food_log_query(query)
+            and not _is_program_change_request(query)
+            and _classify_explicit_latin_named_arabic_swap(query, active_program, _store) is None
+        ):
+            deferred_route = food_swap_chat.fallback_pending_question_route(
+                query, deferred_food_swap_q, ledger, _store
+            )
+            if deferred_route is not None:
+                return deferred_route
         return _classify_arabic_intent(query, config, messages[:-1])
 
     # Clause Splitting for Compound / Multi-Intent Queries
@@ -5622,6 +5822,12 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         or classified["intent_metadata"].get("advice_request")
     ):
         return {k: v for k, v in classified.items() if k != "query"}
+    if deferred_food_swap_q is not None and not _is_food_log_query(query):
+        deferred_route = food_swap_chat.fallback_pending_question_route(
+            query, deferred_food_swap_q, ledger, _store
+        )
+        if deferred_route is not None:
+            return deferred_route
     if not RE_ACTION_HINT.search(query) or not _action_command(query):
         return {"intent": "coaching_qa", "intent_metadata": {}}
 
@@ -5792,11 +5998,18 @@ def _clearance_verdict_label(verdict: str, arabic: bool) -> str:
 
 
 def _ask_next_clearance_exercise(
-    ledger: Any, store: Any, injury: dict[str, Any], *, arabic: bool
+    ledger: Any,
+    store: Any,
+    injury: dict[str, Any],
+    *,
+    arabic: bool,
+    exclude_exercise_ids: set[str] | frozenset[str] = frozenset(),
 ) -> str | None:
     from service import injuries as injuries_service
 
-    exercise = injuries_service.matching_program_exercise(ledger, store, injury)
+    exercise = injuries_service.matching_program_exercise(
+        ledger, store, injury, exclude_exercise_ids=exclude_exercise_ids
+    )
     if (
         exercise is None
         or int(injury.get("exercise_followup_asked_count") or 0)
@@ -5859,6 +6072,71 @@ def _order_clearance_candidates(
     return program_matches, library_matches
 
 
+def _resolve_clearance_candidates(
+    ledger: Any, store: Any, lookup_name: str
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Resolve clearance exercise matches with active-program exercises first,
+    guaranteeing any program exercise matching the requested word(s) is included."""
+    from agent.exercise_match import whole_word_program_matches
+    from service import injuries as injuries_service
+
+    matches = injuries_service.resolve_exercise_matches(store, lookup_name) if lookup_name else []
+    program_matches, library_matches = _order_clearance_candidates(ledger, matches)
+    get_program = getattr(ledger, "get_active_program_view", None)
+    program = get_program() if callable(get_program) else None
+    if program is not None and lookup_name:
+        seen_prog = {item["id"] for item in program_matches}
+        for _day, ex in whole_word_program_matches(
+            getattr(program, "days", ()) or (), lookup_name
+        ):
+            ex_id = str(getattr(ex, "exercise_id", "") or "").strip()
+            if ex_id and ex_id not in seen_prog:
+                seen_prog.add(ex_id)
+                program_matches.append({
+                    "id": ex_id,
+                    "name": str(getattr(ex, "exercise_name", "") or ex_id),
+                    "in_program": True,
+                })
+        if seen_prog:
+            library_matches = [
+                item for item in library_matches if item["id"] not in seen_prog
+            ]
+    return program_matches, library_matches
+
+
+def _active_program_fallback_candidates(
+    ledger: Any, store: Any, injury: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Active program exercises as fallback choices when an exercise name cannot
+    be resolved, ordered with exercises matching the injury's body area first."""
+    get_program = getattr(ledger, "get_active_program_view", None)
+    program = get_program() if callable(get_program) else None
+    if program is None:
+        return []
+    area_parts = {p.casefold() for p in injury_body_parts(injury.get("body_area"))}
+    matching: list[dict[str, Any]] = []
+    other: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for day in getattr(program, "days", ()) or ():
+        for ex in getattr(day, "exercises", ()) or ():
+            ex_id = str(getattr(ex, "exercise_id", "") or "").strip()
+            if not ex_id or ex_id in seen:
+                continue
+            seen.add(ex_id)
+            item = {
+                "id": ex_id,
+                "name": str(getattr(ex, "exercise_name", "") or ex_id),
+                "in_program": True,
+            }
+            entry = store.get_exercise_library_entry(ex_id) if store is not None else None
+            ex_part = str((entry or {}).get("body_part") or "").casefold()
+            if area_parts and ex_part in area_parts:
+                matching.append(item)
+            else:
+                other.append(item)
+    return matching + other
+
+
 def _clearance_ambiguity_message(candidates: list[dict[str, Any]], *, arabic: bool) -> str:
     del candidates
     return "أنهي تمرين تقصد؟" if arabic else "Which exercise did you mean?"
@@ -5904,8 +6182,9 @@ def _ask_clearance_choices(
     arabic: bool,
     query_term: str,
     other_retry_used: bool = False,
+    allow_all: bool = True,
 ) -> dict[str, Any]:
-    include_all = len(program_matches) >= 2
+    include_all = allow_all and len(program_matches) >= 2
     max_exercises = 3 if include_all else 4
     shown_candidates = (program_matches + library_matches)[:max_exercises]
     offer_id = uuid.uuid4().hex
@@ -5915,7 +6194,7 @@ def _ask_clearance_choices(
         verdict=verdict,
         note=note,
         candidates=shown_candidates,
-        program_candidates=program_matches,
+        program_candidates=program_matches if allow_all else [],
         offer_id=offer_id,
         awaiting_other=False,
         other_retry_used=other_retry_used,
@@ -5930,6 +6209,29 @@ def _ask_clearance_choices(
     )
 
 
+def _program_matches_allow_all(
+    lookup_name: str, program_matches: list[dict[str, Any]]
+) -> bool:
+    """Only offer 'All of them in my program' when 2+ program exercises genuinely
+    match the requested exercise name (never for unrelated embedding hits)."""
+    if len(program_matches) < 2:
+        return False
+    if not lookup_name or not lookup_name.strip():
+        return True
+    from agent.exercise_match import (
+        _is_loose_fit_source_match,
+        _is_word_fit_source_match,
+    )
+
+    related = [
+        item
+        for item in program_matches
+        if _is_word_fit_source_match(lookup_name, str(item.get("name") or ""))
+        or _is_loose_fit_source_match(lookup_name, str(item.get("name") or ""))
+    ]
+    return len(related) >= 2
+
+
 def _save_clearance_targets(
     store: Any,
     ledger: Any,
@@ -5942,8 +6244,21 @@ def _save_clearance_targets(
     note: str | None,
     query: str,
     arabic: bool,
+    query_area: str | None = None,
+    messages: Sequence[BaseMessage] = (),
 ) -> dict[str, Any]:
     from service import injuries as injuries_service
+
+    target_ids = [str(t["id"]) for t in targets if t.get("id") is not None]
+    if target_ids:
+        area_for_select = (
+            query_area if query_area is not None else body_area_in_text(original_wording)
+        )
+        matched_injury = injuries_service.select_injury_for_clearance(
+            ledger, store, query_area=area_for_select, exercise_ids=target_ids, current=injury
+        )
+        if matched_injury is not None:
+            injury = matched_injury
 
     injury_id = str(injury["id"])
     if injury.get("status") == "reported":
@@ -5985,12 +6300,35 @@ def _save_clearance_targets(
                 saved_ids.add(ex_id)
     if not saved_names:
         return _response("لم أستطع حفظ التوصية." if arabic else "I couldn't save that clearance.")
+    for other in ledger.list_injury_records():
+        if str(other["id"]) != injury_id and other.get("pending_exercise_id"):
+            ledger.clear_pending_exercise_followup(str(other["id"]))
+    skipped_followup_ids: set[str] = set()
     pending_ex_id = str(injury.get("pending_exercise_id") or "")
-    if len(targets) > 1 or (pending_ex_id and pending_ex_id in saved_ids):
+    asked_prev_turn = _previous_assistant_message_asks_for_physician_advice(messages)
+    if asked_prev_turn:
+        if pending_ex_id and pending_ex_id not in saved_ids:
+            skipped_followup_ids.add(pending_ex_id)
+        prev_text = _latest_assistant_text(messages)
+        for line in prev_text.splitlines():
+            if "What did your physician say about" in line or "الدكتور قال إيه" in line:
+                for named in injuries_service.extract_exercises_from_assistant_message(
+                    line, ledger, store
+                ):
+                    named_id = str(named.get("id") or "")
+                    if named_id and named_id not in saved_ids:
+                        skipped_followup_ids.add(named_id)
+    if len(targets) > 1 or (pending_ex_id and (pending_ex_id in saved_ids or asked_prev_turn)):
         injury = ledger.clear_pending_exercise_followup(injury_id) or injury
     ledger.reset_exercise_followup_asked_count(injury_id)
     injury = ledger.get_injury_record(injury_id) or injury
-    next_question = _ask_next_clearance_exercise(ledger, store, injury, arabic=arabic)
+    next_question = _ask_next_clearance_exercise(
+        ledger,
+        store,
+        injury,
+        arabic=arabic,
+        exclude_exercise_ids=saved_ids | skipped_followup_ids,
+    )
     verdict_label = _clearance_verdict_label(verdict, arabic)
     if len(saved_names) == 1:
         display_name = _isolate_latin_for_arabic(saved_names[0]) if arabic else saved_names[0]
@@ -6032,24 +6370,79 @@ def injury_clearance_update_node(
         return _response("لم أجد سجل الإصابة." if arabic else "I couldn't find that injury record.")
 
     raw_exercise_name = str(meta.get("exercise_name") or "").strip()
-    lookup_name = (
-        translate_arabic_exercise_name(raw_exercise_name)
-        if raw_exercise_name and ARABIC_SCRIPT_RE.search(raw_exercise_name)
-        else raw_exercise_name
-    )
-    matches = injuries_service.resolve_exercise_matches(store, lookup_name) if lookup_name else []
-    program_matches, library_matches = _order_clearance_candidates(ledger, matches)
     original_wording = str(meta.get("original_wording") or query)
     verdict = str(meta.get("verdict"))
     note = meta.get("note") or None
+    query_area = meta.get("query_area")
+    pending_ex_id = meta.get("exercise_id")
+    if pending_ex_id:
+        return _save_clearance_targets(
+            store,
+            ledger,
+            injury,
+            [{"id": str(pending_ex_id), "name": raw_exercise_name or str(pending_ex_id)}],
+            player_account_id=state.get("player_account_id"),
+            original_wording=original_wording,
+            verdict=verdict,
+            note=note,
+            query=query,
+            arabic=arabic,
+            query_area=query_area,
+            messages=state.get("messages", ()),
+        )
+    lookup_name = ""
+
+    if injuries_service.is_clearance_demonstrative(raw_exercise_name):
+        prev_assistant = _latest_assistant_text(state.get("messages", []))
+        named = injuries_service.extract_exercises_from_assistant_message(
+            prev_assistant, ledger, store
+        )
+        if len(named) == 1:
+            program_matches = [named[0]] if named[0].get("in_program") else []
+            library_matches = [] if named[0].get("in_program") else [named[0]]
+        elif len(named) >= 2:
+            program_matches = [item for item in named if item.get("in_program")]
+            library_matches = [item for item in named if not item.get("in_program")]
+        else:
+            program_matches, library_matches = [], []
+    else:
+        lookup_name = (
+            translate_arabic_exercise_name(raw_exercise_name)
+            if raw_exercise_name and ARABIC_SCRIPT_RE.search(raw_exercise_name)
+            else raw_exercise_name
+        )
+        program_matches, library_matches = _resolve_clearance_candidates(
+            ledger, store, lookup_name
+        )
 
     if len(program_matches) == 1:
         targets = [program_matches[0]]
     elif len(program_matches) == 0 and len(library_matches) == 1:
         targets = [library_matches[0]]
     elif len(program_matches) == 0 and len(library_matches) == 0:
-        targets = [{"id": None, "name": raw_exercise_name}]
+        fallback_program = _active_program_fallback_candidates(ledger, store, injury)
+        return _ask_clearance_choices(
+            ledger,
+            injury_id,
+            original_wording=original_wording,
+            verdict=verdict,
+            note=note,
+            program_matches=fallback_program,
+            library_matches=[],
+            arabic=arabic,
+            query_term=raw_exercise_name,
+            allow_all=False,
+        )
     else:
+        choice_pool = program_matches or library_matches
+        choice_ids = [item["id"] for item in choice_pool if item.get("id")]
+        if choice_ids:
+            matched_injury = injuries_service.select_injury_for_clearance(
+                ledger, store, query_area=query_area, exercise_ids=choice_ids, current=injury
+            )
+            if matched_injury is not None:
+                injury = matched_injury
+                injury_id = str(injury["id"])
         return _ask_clearance_choices(
             ledger,
             injury_id,
@@ -6060,6 +6453,7 @@ def injury_clearance_update_node(
             library_matches=library_matches,
             arabic=arabic,
             query_term=raw_exercise_name,
+            allow_all=_program_matches_allow_all(lookup_name, program_matches),
         )
 
     return _save_clearance_targets(
@@ -6073,6 +6467,8 @@ def injury_clearance_update_node(
         note=note,
         query=query,
         arabic=arabic,
+        query_area=query_area,
+        messages=state.get("messages", ()),
     )
 
 
@@ -6091,6 +6487,7 @@ def exercise_clearance_disambiguation_node(
         )
         return _response("لم أعد بحاجة لاختيار تمرين." if arabic else "There is no pending exercise choice.")
     injury, pending = pending_pair
+    pending_injury_id = str(injury["id"])
     arabic = bool(ARABIC_SCRIPT_RE.search(query)) or (
         not ARABIC_SCRIPT_RE.search(query)
         and (
@@ -6107,14 +6504,26 @@ def exercise_clearance_disambiguation_node(
         pending, query, store=store
     )
     if answer is None:
-        ledger.clear_pending_exercise_clearance(str(injury["id"]))
+        ledger.clear_pending_exercise_clearance(pending_injury_id)
         return _response("لم أعد بحاجة لاختيار تمرين." if arabic else "There is no pending exercise choice.")
+
+    def _target_injury(targets_list: list[dict[str, Any]]) -> dict[str, Any]:
+        target_ids = [item["id"] for item in targets_list if item.get("id")]
+        if not target_ids:
+            return injury
+        orig_area = body_area_in_text(str(pending.get("original_wording") or ""))
+        return (
+            injuries_service.select_injury_for_clearance(
+                ledger, store, query_area=orig_area, exercise_ids=target_ids, current=injury
+            )
+            or injury
+        )
 
     kind = answer.get("kind")
     if kind == "other":
         offer_id = uuid.uuid4().hex
         ledger.set_pending_exercise_clearance(
-            str(injury["id"]),
+            pending_injury_id,
             original_wording=str(pending["original_wording"]),
             verdict=str(pending["verdict"]),
             note=pending.get("note"),
@@ -6130,10 +6539,63 @@ def exercise_clearance_disambiguation_node(
             "اكتب اسم التمرين بالظبط." if arabic else "Type the exact exercise name."
         )
 
+    if kind == "all_matching":
+        lookup_name = str(answer.get("lookup_name") or answer.get("term") or "").strip()
+        program_matches, library_matches = _resolve_clearance_candidates(
+            ledger, store, lookup_name
+        )
+        if program_matches:
+            targets = program_matches
+        elif len(library_matches) == 1:
+            targets = [library_matches[0]]
+        elif len(library_matches) > 1:
+            return _ask_clearance_choices(
+                ledger,
+                pending_injury_id,
+                original_wording=str(pending["original_wording"]),
+                verdict=str(pending["verdict"]),
+                note=pending.get("note"),
+                program_matches=[],
+                library_matches=library_matches,
+                arabic=arabic,
+                query_term=str(answer.get("term") or lookup_name),
+                other_retry_used=True,
+                allow_all=False,
+            )
+        else:
+            fallback_program = _active_program_fallback_candidates(ledger, store, injury)
+            return _ask_clearance_choices(
+                ledger,
+                pending_injury_id,
+                original_wording=str(pending["original_wording"]),
+                verdict=str(pending["verdict"]),
+                note=pending.get("note"),
+                program_matches=fallback_program,
+                library_matches=[],
+                arabic=arabic,
+                query_term=str(answer.get("term") or lookup_name),
+                other_retry_used=True,
+                allow_all=False,
+            )
+        ledger.clear_pending_exercise_clearance(pending_injury_id)
+        return _save_clearance_targets(
+            store,
+            ledger,
+            _target_injury(targets),
+            targets,
+            player_account_id=state.get("player_account_id"),
+            original_wording=str(pending["original_wording"]),
+            verdict=str(pending["verdict"]),
+            note=pending.get("note"),
+            query=query,
+            arabic=arabic,
+        )
+
     if kind == "other_name":
         lookup_name = str(answer.get("lookup_name") or answer.get("text") or "").strip()
-        matches = injuries_service.resolve_exercise_matches(store, lookup_name) if lookup_name else []
-        program_matches, library_matches = _order_clearance_candidates(ledger, matches)
+        program_matches, library_matches = _resolve_clearance_candidates(
+            ledger, store, lookup_name
+        )
         if len(program_matches) == 1:
             targets = [program_matches[0]]
         elif len(program_matches) == 0 and len(library_matches) == 1:
@@ -6141,7 +6603,7 @@ def exercise_clearance_disambiguation_node(
         elif len(program_matches) + len(library_matches) > 1:
             return _ask_clearance_choices(
                 ledger,
-                str(injury["id"]),
+                pending_injury_id,
                 original_wording=str(pending["original_wording"]),
                 verdict=str(pending["verdict"]),
                 note=pending.get("note"),
@@ -6150,14 +6612,28 @@ def exercise_clearance_disambiguation_node(
                 arabic=arabic,
                 query_term=str(answer.get("text") or lookup_name),
                 other_retry_used=True,
+                allow_all=_program_matches_allow_all(lookup_name, program_matches),
             )
         else:
-            targets = [{"id": None, "name": str(answer.get("text") or query)}]
-        ledger.clear_pending_exercise_clearance(str(injury["id"]))
+            fallback_program = _active_program_fallback_candidates(ledger, store, injury)
+            return _ask_clearance_choices(
+                ledger,
+                pending_injury_id,
+                original_wording=str(pending["original_wording"]),
+                verdict=str(pending["verdict"]),
+                note=pending.get("note"),
+                program_matches=fallback_program,
+                library_matches=[],
+                arabic=arabic,
+                query_term=str(answer.get("text") or lookup_name),
+                other_retry_used=True,
+                allow_all=False,
+            )
+        ledger.clear_pending_exercise_clearance(pending_injury_id)
         return _save_clearance_targets(
             store,
             ledger,
-            injury,
+            _target_injury(targets),
             targets,
             player_account_id=state.get("player_account_id"),
             original_wording=str(pending["original_wording"]),
@@ -6170,13 +6646,13 @@ def exercise_clearance_disambiguation_node(
     if kind == "all":
         targets = list(pending.get("program_candidates") or [])
         if not targets:
-            ledger.clear_pending_exercise_clearance(str(injury["id"]))
+            ledger.clear_pending_exercise_clearance(pending_injury_id)
             return _response("لم أعد بحاجة لاختيار تمرين." if arabic else "There is no pending exercise choice.")
-        ledger.clear_pending_exercise_clearance(str(injury["id"]))
+        ledger.clear_pending_exercise_clearance(pending_injury_id)
         return _save_clearance_targets(
             store,
             ledger,
-            injury,
+            _target_injury(targets),
             targets,
             player_account_id=state.get("player_account_id"),
             original_wording=str(pending["original_wording"]),
@@ -6188,13 +6664,13 @@ def exercise_clearance_disambiguation_node(
 
     selected = answer.get("candidate")
     if not isinstance(selected, dict):
-        ledger.clear_pending_exercise_clearance(str(injury["id"]))
+        ledger.clear_pending_exercise_clearance(pending_injury_id)
         return _response("لم أعد بحاجة لاختيار تمرين." if arabic else "There is no pending exercise choice.")
-    ledger.clear_pending_exercise_clearance(str(injury["id"]))
+    ledger.clear_pending_exercise_clearance(pending_injury_id)
     return _save_clearance_targets(
         store,
         ledger,
-        injury,
+        _target_injury([selected]),
         [selected],
         player_account_id=state.get("player_account_id"),
         original_wording=str(pending["original_wording"]),
@@ -8963,42 +9439,179 @@ def _pending_program_rebuild_route(
     return None
 
 
-# Nutrition plan rebuild from chat (#861). Deterministic: a rebuild request
-# never reaches the model, and nothing changes until the Player says yes.
+# Nutrition plan rebuild from chat (#861, #1174, #1180). Deterministic: a rebuild
+# request never reaches the model, and nothing changes until the Player says yes.
 _RE_NUTRITION_REBUILD_EN = re.compile(
     r"\b(?:rebuild|redo|recalculate|recalc|regenerate|remake|recompute|reset)\s+"
-    r"(?:(?:my|the|our)\s+)?(?:(?:nutrition|diet|meal|eating)\s+(?:plan|targets?)|nutrition|diet|"
+    r"(?:(?:my|your|the|our)\s+)?(?:(?:nutrition|diet|meal|food|eating)\s+(?:plan|targets?)|nutrition|diet|"
     r"macros?(?:\s+targets?)?|calories(?:\s+targets?)?|calorie\s+targets?)\b"
-    r"|\b(?:update|refresh)\s+(?:(?:my|the)\s+)?(?:nutrition|diet)\s+(?:plan|targets?)\b"
-    r"|\bnew\s+(?:nutrition|diet|meal)\s+plan\b",
+    r"|\b(?:update|refresh)\s+(?:(?:my|your|the)\s+)?(?:nutrition|diet|food|meal)\s+(?:plan|targets?)\b"
+    r"|\b(?:make|build|create|write|give)\s+(?:me\s+)?(?:a|an)\s+(?:new\s+)?(?:meal|food|diet|nutrition|eating)\s+plan(?:\s+for\s+me)?\b"
+    r"|\bnew\s+(?:nutrition|diet|meal|food|eating)\s+plan\b",
+    re.IGNORECASE,
+)
+_RE_NUTRITION_ADJUST_EN = re.compile(
+    r"\b(?:make|build|create|write|change|switch|update)\s+(?:me\s+)?(?:a\s+|an\s+|my\s+|your\s+|the\s+|our\s+)?"
+    r"(?:new\s+)?(?:meal|food|diet|nutrition|eating)\s+plan(?:\s+for\s+me)?\b"
+    r"|\b(?:change|switch)\s+(?:my\s+|your\s+|the\s+|our\s+)?(?:diet|meal\s+plan|food\s+plan)\b",
     re.IGNORECASE,
 )
 _RE_NUTRITION_REBUILD_EN_BLOCK = re.compile(
     r"\b(?:don'?t|do\s+not|never|no\s+need\s+to|not)\s+(?:\w+\s+){0,2}"
-    r"(?:rebuild|redo|recalculate|recalc|regenerate|remake|recompute|reset|update|refresh|make|need|want)\b"
-    r"|^\s*(?:how|what|why|when|which|should|shall|is|are|does|do|did|was|will\s+it)\b",
+    r"(?:rebuild|redo|recalculate|recalc|regenerate|remake|recompute|reset|update|refresh|make|need|want|change|switch)\b"
+    r"|^\s*(?:how|what|why|when|which|should|shall|is|are|does|do|did|was|will\s+it|(?:may|can|could)\s+i)\b"
+    r"|\b(?:ate|drank|logged|meal\s+log|add|include)\b"
+    r"|\b(?:in|into|to)\s+(?:my|your|the|our)\s+(?:new\s+)?(?:meal|food|diet|nutrition|eating)\s+plan\b"
+    r"|\bdiet\s+(?:coke|cola|pepsi|soda|sprite|7up|drinks?)\b",
     re.IGNORECASE,
 )
 _RE_EN_REQUEST_QUESTION = re.compile(
     r"^\s*(?:please\s+)?(?:can|could|would|will)\s+you\b", re.IGNORECASE
 )
-_RE_NUTRITION_OBJECT_AR = re.compile(
-    r"خطه\s+(?:ال)?(?:اكل|تغذيه|دايت)|نظام(?:ي)?\s+(?:ال)?غذائي|(?:^|\s)(?:ال)?دايت(?:\s|$)"
+_AR_WORD_END = r"(?=\s|$|[.!،,؟?])"
+_AR_PLAN_OBJECT = (
+    r"(?:(?:ال)?خطه\s+(?:ال)?(?:اكلي?|تغذيه|دايت)"
+    r"|(?:ال)?نظام(?:ي)?\s+(?:ال)?(?:غذائي|اكلي?|تغذيه|دايت)"
+    rf"|(?:ال)?دايت{_AR_WORD_END}(?!\s*(?:كولا|بيبسي|صودا|سبرايت|سفن)))"
 )
-_RE_NUTRITION_STRONG_VERB_AR = re.compile(
-    r"(?:^|\s)(?:ت?عيد|اعيد|اعد|عيد)\s+(?:بناء|بنا|حساب)|(?:^|\s)(?:ت?بني|ابني|ابنى)"
-    r"|(?:^|\s)(?:ت?جدد|جدد)|(?:^|\s)(?:ت?حدث|حدث)"
+_AR_FILLER_WORD = r"(?:لي|ليا|لنا|منك|انا|بقي|كمان|دلوقتي)"
+_AR_FILLERS = rf"(?:{_AR_FILLER_WORD}\s+){{0,2}}"
+_AR_PLAN_DESC = (
+    r"(?:\s+(?:بتاعي|بتاعتي|صحي|صحيه|كامل|كامله|شامل|شامله|مظبوط|مظبوطه|متوازن|متوازنه"
+    r"|مناسب|مناسبه|رياضي|رياضيه|مختلف|مختلفه|بسيط|بسيطه|سريع|سريعه|خفيف|خفيفه|عملي|عمليه"
+    r"|تاني|تانيه|تخسيس|تنشيف|ضخامه|تضخيم|نباتي|اقتصادي|اقتصاديه|يومي|يوميه|اسبوعي|اسبوعيه|مخصص|مخصصه))?"
 )
-_RE_NUTRITION_WEAK_VERB_AR = re.compile(
-    r"(?:^|\s)(?:ت?ظبط|اظبط|ت?عمل|اعمل|ت?عدل|عدل|ت?حسب|احسب|ت?غير|غير|ت?ظبطلي)"
+_AR_STRONG_VERB = (
+    r"(?:(?:ت?عيد|اعيد|اعد|عيد|اعاده)\s+(?:بناء|بنا|حساب)"
+    r"|(?:ت?بني|ابني|ابنى|ت?جدد|جدد|ت?حدث|حدث)\S{0,3})"
 )
-_RE_NUTRITION_FRESH_AR = re.compile(r"من\s+(?:جديد|الاول)|(?:^|\s)تاني(?:\s|$)|جديده|جديد(?:\s|$)")
+_AR_WEAK_VERB = (
+    r"(?:(?:ت?ظبط|اظبط|ت?عمل|اعمل|ت?عدل|عدل|ت?حسب|احسب|ت?غير|غير)\S{0,3}"
+    r"|(?:عايزه?|عاوزه?|محتاجه?))"
+)
+_AR_FRESH_TAIL = rf"(?:جديده?|من\s+(?:جديد|الاول)|تاني){_AR_WORD_END}"
+_AR_PLAN_FIRST_VERB = (
+    r"(?:(?:عايزه?|عاوزه?|محتاجه?|ممكن|تقدر)\s+)?"
+    r"(?:ت?بني|ابني|ت?عمل|اعمل|ت?غير|غير|ت?ظبط|اظبط|ت?عدل|عدل|ت?جدد|جدد|ت?حدث|حدث|ت?عيد|اعيد|عيد)"
+    r"(?:ها|ه|هالي|هولي)"
+)
+_AR_PLAN_FIRST_FRESH = rf"(?:من\s+(?:جديد|الاول)|تاني){_AR_WORD_END}"
+_RE_NUTRITION_STRONG_AR = re.compile(rf"(?:^|\s){_AR_STRONG_VERB}\s+{_AR_FILLERS}{_AR_PLAN_OBJECT}")
+_RE_NUTRITION_MAKE_INDEFINITE_AR = re.compile(
+    rf"(?:^|\s)(?:ت?عمل|اعمل|ت?بني|ابني|ابنى|ت?كتب|اكتب)\S{{0,3}}\s+{_AR_FILLERS}"
+    rf"(?:خطه\s+(?:اكل|تغذيه|دايت)|نظام\s+(?:غذائي|اكل|تغذيه|دايت)){_AR_WORD_END}"
+)
+_RE_NUTRITION_WEAK_FRESH_AR = re.compile(
+    rf"(?:^|\s){_AR_WEAK_VERB}\s+{_AR_FILLERS}{_AR_PLAN_OBJECT}{_AR_PLAN_DESC}\s+{_AR_FRESH_TAIL}"
+)
+_RE_NUTRITION_WEAK_ADJUST_AR = re.compile(rf"(?:^|\s){_AR_WEAK_VERB}\s+{_AR_FILLERS}{_AR_PLAN_OBJECT}")
+_RE_NUTRITION_PLAN_FIRST_AR = re.compile(
+    rf"(?:^|\s){_AR_PLAN_OBJECT}\s+{_AR_FILLERS}{_AR_PLAN_FIRST_VERB}\s+{_AR_PLAN_FIRST_FRESH}"
+)
 _RE_NUTRITION_BLOCK_AR = re.compile(
     r"(?:^|\s)(?:متعملش|ماتعملش|متغيرش|ماتغيرش|متجددش|بلاش|مش\s+(?:عايز|عاوز|محتاج|لازم)|لا\s+ت\S+|ما\s+ت\S+ش)"
     r"|(?:^|\s)(?:ليه|ازاي|هل|امتي|امتى|ايه|المفروض)(?:\s|$)"
     r"|(?:^|\s)(?:ممكن|ينفع|اقدر)\s+ا"
+    r"|(?:^|\s)(?:اكلت|كلت|شربت|فطرت|اتغديت|اتعشيت)(?:\s|$)"
+    r"|(?:دايت\s+(?:كولا|بيبسي|صودا|سبرايت|سفن)|(?:كولا|بيبسي|صودا)\s+دايت)"
 )
 _RE_AR_REQUEST_QUESTION = re.compile(r"(?:^|\s)(?:ممكن|تقدر|لو\s+سمحت)\s+")
+
+_FRANCO_FILLER_WORD = r"(?:ly|li|lya|lia|lena|mennak|menak|ana|ba2a|kaman|delwa2ty)"
+_FRANCO_FILLERS = rf"(?:{_FRANCO_FILLER_WORD}\s+){{0,2}}"
+_FRANCO_PLAN_DESC = (
+    r"(?:\s+(?:sehy|se7y|s7y|kamel|kamla|mazboot|mazbot|motawazen|monaseb|mokhtalef"
+    r"|khafif|bta3y|beta3y|takhsees|tansheef|dakhama|nabaty|healthy|clean|full|complete|balanced|custom|daily|weekly))?"
+)
+_RE_NUTRITION_FRANCO_OBJECT = (
+    r"(?:(?:el|il)\s+)?"
+    r"(?:(?:nezam|nizam|nezaam)\s+(?:(?:el|il)\s+)?(?:akl|akil|akle|diet|gheza2[iy]|ghaza2[iy])|"
+    r"khot+(?:a|et)\s+(?:(?:el|il)\s+)?(?:akl|akil|diet)|"
+    r"(?:diet|dayet)(?!\s+(?:coke|cola|pepsi|soda|sprite|7up|drinks?))|"
+    r"meal\s+plan|food\s+plan)"
+)
+_RE_NUTRITION_FRANCO_STRONG = re.compile(
+    rf"\b(?:gadd?ed(?:l?[iy])?|(?:e3|3)ed\s+bena2)\s+{_FRANCO_FILLERS}{_RE_NUTRITION_FRANCO_OBJECT}\b",
+    re.IGNORECASE,
+)
+_RE_NUTRITION_FRANCO_MAKE_INDEFINITE = re.compile(
+    rf"\b[ea]?3m[ei]?l(?:l?[iy])?\s+{_FRANCO_FILLERS}"
+    r"(?:(?:nezam|nizam|nezaam)\s+(?:akl|akil|akle|diet|gheza2[iy]|ghaza2[iy])"
+    r"|khot+(?:a|et)\s+(?:akl|akil|diet)"
+    r"|(?:a\s+)?(?:meal|food)\s+plan)\b",
+    re.IGNORECASE,
+)
+_RE_NUTRITION_FRANCO_WEAK_BASE = (
+    r"\b(?:[ea]?3m[ei]?l(?:l?[iy])?|"
+    r"(?:gh|8)a?y+a?r(?:l?[iy])?|"
+    r"za?ba?t(?:l?[iy])?|"
+    r"3a(?:y[ei]?z|w[ei]?z)a?)\s+"
+    rf"{_FRANCO_FILLERS}{_RE_NUTRITION_FRANCO_OBJECT}\b"
+)
+_RE_NUTRITION_FRANCO_WEAK = re.compile(_RE_NUTRITION_FRANCO_WEAK_BASE, re.IGNORECASE)
+_RE_NUTRITION_FRANCO_WEAK_FRESH = re.compile(
+    rf"{_RE_NUTRITION_FRANCO_WEAK_BASE}{_FRANCO_PLAN_DESC}\s+"
+    r"(?:g[ei]?d[ei]+d[ah]?|gad[ei]+d[ah]?|men\s+g[ei]?d[ei]+d|mn\s+g[ei]?d[ei]+d|tan[iy]|new)\b",
+    re.IGNORECASE,
+)
+_RE_NUTRITION_FRANCO_BLOCK = re.compile(
+    r"\b(?:mat3m[ei]?lsh|(?:msh|mesh|mish)\s+3a(?:y[ei]?z|w[ei]?z)a?|balash|leh|ezay|izay|eh"
+    r"|akalt|kalet|sherebt|ashof|ashouf|a3raf|a3ref|wariny|wareny)\b"
+    r"|\bdiet\s+(?:coke|cola|pepsi|soda|sprite|7up|drinks?)\b",
+    re.IGNORECASE,
+)
+_RE_FRANCO_REQUEST_QUESTION = re.compile(r"^\s*(?:momken|mumkin|yenfa3|te2dar)\b", re.IGNORECASE)
+
+_NUTRITION_PLAN_TYPO_TARGETS = ("نظام", "خطه", "تغذيه", "nezam", "nutrition")
+_NUTRITION_TYPO_NEIGHBOUR_BLOCKLIST = frozenset({
+    "نظم", "عظام", "انظام",
+    "خطوه", "خطا", "خط", "خطي", "خطف", "حطه", "بطه", "قطه", "نطه",
+})
+_RE_TYPO_TOKEN = re.compile(r"[^\W\d_]+")
+
+
+def _edit_distance_le_1(left: str, right: str) -> bool:
+    """True when ``left`` and ``right`` differ by at most one substitution, insertion, or deletion."""
+    if left == right:
+        return True
+    if abs(len(left) - len(right)) > 1:
+        return False
+    if len(left) == len(right):
+        return sum(a != b for a, b in zip(left, right)) == 1
+    shorter, longer = (left, right) if len(left) < len(right) else (right, left)
+    i = j = diffs = 0
+    while i < len(shorter) and j < len(longer):
+        if shorter[i] == longer[j]:
+            i += 1
+            j += 1
+        else:
+            diffs += 1
+            if diffs > 1:
+                return False
+            j += 1
+    return True
+
+
+def _typo_normalized_variants(text: str) -> list[str]:
+    """Return single-token typo fixes for plan words, skipping unrelated real-word neighbours."""
+    variants: list[str] = []
+    for match in _RE_TYPO_TOKEN.finditer(text):
+        token = match.group(0)
+        if len(token) < 3 or token in _NUTRITION_TYPO_NEIGHBOUR_BLOCKLIST:
+            continue
+        for target in _NUTRITION_PLAN_TYPO_TARGETS:
+            if target.isascii() != token.isascii():
+                continue
+            prefix = ""
+            bare = token
+            if not target.isascii() and token.startswith("ال") and len(token) >= 5:
+                prefix = "ال"
+                bare = token[2:]
+            if bare == target or bare in _NUTRITION_TYPO_NEIGHBOUR_BLOCKLIST:
+                continue
+            if _edit_distance_le_1(bare, target):
+                variants.append(text[:match.start()] + prefix + target + text[match.end():])
+    return variants
 
 
 def _normalize_nutrition_query(query: str) -> str:
@@ -9009,25 +9622,66 @@ def _normalize_nutrition_query(query: str) -> str:
     )
 
 
-def _is_nutrition_rebuild_request(query: str) -> bool:
-    """A Nutrition plan rebuild request, in code (#861). Questions about the
-    plan, negations and "may I" forms are never a rebuild."""
-    text = _normalize_nutrition_query(query)
-    if not text:
-        return False
+def _match_nutrition_rebuild_normalized(text: str, *, allow_adjust: bool) -> bool:
     asks = "?" in text or "؟" in text
-    if _RE_NUTRITION_REBUILD_EN.search(text):
+    if _RE_NUTRITION_REBUILD_EN.search(text) or (allow_adjust and _RE_NUTRITION_ADJUST_EN.search(text)):
         if _RE_NUTRITION_REBUILD_EN_BLOCK.search(text):
             return False
         return not asks or bool(_RE_EN_REQUEST_QUESTION.search(text))
-    if not _RE_NUTRITION_OBJECT_AR.search(text) or _RE_NUTRITION_BLOCK_AR.search(text):
+    if (
+        _RE_NUTRITION_FRANCO_STRONG.search(text)
+        or _RE_NUTRITION_FRANCO_MAKE_INDEFINITE.search(text)
+        or _RE_NUTRITION_FRANCO_WEAK_FRESH.search(text)
+        or (allow_adjust and _RE_NUTRITION_FRANCO_WEAK.search(text))
+    ):
+        if _RE_NUTRITION_FRANCO_BLOCK.search(text):
+            return False
+        return not asks or bool(_RE_FRANCO_REQUEST_QUESTION.search(text))
+    if _RE_NUTRITION_BLOCK_AR.search(text):
         return False
     if not (
-        _RE_NUTRITION_STRONG_VERB_AR.search(text)
-        or (_RE_NUTRITION_WEAK_VERB_AR.search(text) and _RE_NUTRITION_FRESH_AR.search(text))
+        _RE_NUTRITION_STRONG_AR.search(text)
+        or _RE_NUTRITION_MAKE_INDEFINITE_AR.search(text)
+        or _RE_NUTRITION_WEAK_FRESH_AR.search(text)
+        or _RE_NUTRITION_PLAN_FIRST_AR.search(text)
+        or (allow_adjust and _RE_NUTRITION_WEAK_ADJUST_AR.search(text))
     ):
         return False
     return not asks or bool(_RE_AR_REQUEST_QUESTION.search(text))
+
+
+def _is_nutrition_rebuild_request(query: str, *, allow_adjust: bool = False) -> bool:
+    """A Nutrition plan make/change/rebuild request, in code (#861, #1174, #1180).
+
+    Questions about the plan, negations, food logs, cheaper-plan requests,
+    training-program requests and "may I" forms are never a rebuild.
+    When ``allow_adjust`` is True (used while the plan is held back for a
+    doctor's protein number), adjust requests without a "new" word also match.
+    """
+    text = _normalize_nutrition_query(query)
+    if not text or _is_nutrition_budget_request(query):
+        return False
+    if _match_nutrition_rebuild_normalized(text, allow_adjust=allow_adjust):
+        return True
+    return any(
+        _match_nutrition_rebuild_normalized(variant, allow_adjust=allow_adjust)
+        for variant in _typo_normalized_variants(text)
+    )
+
+
+def _is_blocked_food_plan_request(query: str) -> bool:
+    """Food plan make/change/rebuild request while the plan is held back (#1174, #1180)."""
+    return _is_nutrition_rebuild_request(query, allow_adjust=True)
+
+
+def _plan_held_back_for_doctor_protein(ledger: Any) -> bool:
+    """True when the plan is withheld for a missing or exceeded doctor's protein number."""
+    if ledger is None:
+        return False
+    return bool(
+        nutrition_service.needs_doctor_protein(ledger)
+        or nutrition_service.plan_exceeds_doctor_protein(ledger)
+    )
 
 
 def _pending_nutrition_rebuild_route(
@@ -9056,6 +9710,7 @@ def _pending_nutrition_rebuild_route(
                     "confirmed": True,
                     "plan_id": pending.get("plan_id"),
                     "language": pending.get("language"),
+                    "refresh_meals": bool(pending.get("refresh_meals")),
                 },
             }
         ledger.clear_pending_nutrition_rebuild()
@@ -9067,6 +9722,12 @@ def _pending_nutrition_rebuild_route(
 
 
 _NUTRITION_REBUILD_TEXT = {
+    "blocked": (
+        "MAYOS needs your doctor's daily protein number before setting targets or meals. "
+        "Send it in chat, and speak with your doctor or dietitian.",
+        "MAYOS محتاج رقم البروتين اليومي من دكتورك قبل ما يحدد أهداف أو وجبات. "
+        "ابعته في الشات، وتابع مع دكتورك أو أخصائي التغذية.",
+    ),
     "coach": (
         "Your Coach controls your Nutrition plan, so I can't rebuild it. Ask your Coach to change it.",
         "الكوتش بتاعك هو اللي ماسك خطة الأكل، فمقدرش أعيد بناءها. اطلب منه يغيرها.",
@@ -9078,6 +9739,10 @@ _NUTRITION_REBUILD_TEXT = {
     "unchanged": (
         "Your Nutrition targets already match your current profile, so nothing changed.",
         "أهدافك الغذائية متظبطة على بياناتك الحالية، فمفيش حاجة اتغيرت.",
+    ),
+    "meals_unavailable": (
+        "I couldn't generate new meals with your current meal settings right now, so your old food plan stayed unchanged.",
+        "مقدرتش أعمل وجبات جديدة دلوقتي على إعداداتك الحالية، فخطة الأكل القديمة فضلت زي ما هي.",
     ),
     "stale": (
         "Your Nutrition plan changed after I showed that rebuild, so nothing changed. Ask again to see a new one.",
@@ -9125,6 +9790,53 @@ def _nutrition_rebuild_preview_text(preview: dict[str, Any], language: str) -> s
     )
 
 
+def _nutrition_doctor_protein_offer_text(preview: dict[str, Any], language: str) -> str:
+    changes = _nutrition_change_lines(preview["before"], preview["after"], language)
+    if language == "ar":
+        return (
+            f"خطة الأكل الحالية أعلى من رقم دكتورك. دي أهداف خطة الأكل الجديدة على حسب رقم دكتورك وبياناتك الحالية:\n{changes}\n\n"
+            "دي هتستبدل أهداف خطة الأكل الحالية. رد بـ «أيوه» عشان أبنيها، أو «لا» عشان ألغيها."
+        )
+    return (
+        f"Your current food plan is above your doctor's number. Here are your new food plan targets:\n{changes}\n\n"
+        "This replaces your current food plan targets. Reply yes to rebuild it, or no to cancel."
+    )
+
+
+def _nutrition_meals_refresh_preview_text(language: str) -> str:
+    if language == "ar":
+        return (
+            "أهداف خطة الأكل متظبطة على بياناتك الحالية، لكن وجباتك القديمة مش ماشية مع قواعد الوجبات الحالية. "
+            "تحب أعملك وجبات جديدة على نفس الأهداف؟ خلي بالك التبديلات القديمة مش هتتنقل للوجبات الجديدة.\n\n"
+            "رد بـ «أيوه» عشان أعملها، أو «لا» عشان ألغيها."
+        )
+    return (
+        "Your food plan targets already match your profile, but your saved meals don't match the current meal rules. "
+        "Want fresh meals for the same targets? Your old swaps won't carry over.\n\n"
+        "Reply yes to build them, or no to cancel."
+    )
+
+
+def _nutrition_meals_rebuilt_text(language: str) -> str:
+    if language == "ar":
+        return "عملتلك وجبات جديدة على نفس أهداف خطة الأكل."
+    return "Built fresh meals for your current food plan targets."
+
+
+def _nutrition_rebuild_failed_text(ledger: Any, language: str) -> str:
+    held_back = ledger is not None and nutrition_service.plan_exceeds_doctor_protein(ledger)
+    if language == "ar":
+        if held_back:
+            return "مقدرتش أبني خطة الأكل دلوقتي، وخطة الأكل هتفضل واقفة عشان سلامتك. خطتك الحالية متغيرتش."
+        return "مقدرتش أبني خطة الأكل دلوقتي. خطتك الحالية متغيرتش."
+    if held_back:
+        return (
+            "I couldn't build your food plan right now, so your plan stays held back for safety. "
+            "Your current plan was not changed."
+        )
+    return "I couldn't build your food plan right now. Your current plan was not changed."
+
+
 def _nutrition_rebuilt_text(result: dict[str, Any], language: str) -> str:
     changes = _nutrition_change_lines(result["before"], result["after"], language)
     if language == "ar":
@@ -9134,15 +9846,62 @@ def _nutrition_rebuilt_text(result: dict[str, Any], language: str) -> str:
     return f"Rebuilt your Nutrition plan:\n{changes}{meals}"
 
 
-def _nutrition_rebuild_reply(state_name: str, result: dict[str, Any], language: str) -> str:
-    setup_message = nutrition_service.rebuild_setup_message(state_name, language)
+def _offer_nutrition_rebuild_for_doctor_protein(
+    ledger: Any,
+    language: str,
+    *,
+    prefix: str = "",
+) -> dict[str, Any] | None:
+    """Offer a Player-plan rebuild with Yes/No buttons instead of ``blocked_player_protein`` (#1180)."""
+    if ledger is None:
+        return None
+    if nutrition_service.screening_blocks_targets(ledger) or nutrition_service.needs_doctor_protein(ledger):
+        return None
+    active = ledger.get_active_nutrition_plan()
+    if active is None or active["author"] == "Coach":
+        return None
+    if not nutrition_service.plan_exceeds_doctor_protein(ledger, active):
+        return None
+    lang = "ar" if str(language or "").startswith("ar") else "en"
+    preview = nutrition_service.rebuild_preview(ledger)
+    if preview["state"] != "ready":
+        return None
+    body = _nutrition_doctor_protein_offer_text(preview, lang)
+    combined = f"{prefix}\n\n{body}" if prefix else body
+    offer_text = finalize_coach_output(combined)
+    offer_id = ledger.set_pending_nutrition_rebuild(
+        {"plan_id": preview["plan_id"], "language": lang}, offer_text
+    )
+    return {
+        "response_content": offer_text,
+        "reply_actions": yes_no_actions(
+            offer_id,
+            offer_kind="nutrition_rebuild",
+            yes_en="Yes, rebuild it",
+            yes_ar="أيوه، ابنيها",
+            no_en="No",
+            no_ar="لا",
+        ),
+    }
+
+
+def _nutrition_rebuild_reply(
+    state_name: str, result: dict[str, Any], language: str, ledger: Any = None
+) -> str:
+    setup_message = nutrition_service.rebuild_setup_message(
+        state_name, language, blocked_reason=result.get("blocked_reason")
+    )
     if setup_message is not None:
+        if state_name == "blocked" and result.get("blocked_reason") == "doctor_protein" and ledger is not None:
+            from service import health_conditions
+
+            health_conditions.open_failure_limit_step(ledger, "ar" if language == "ar" else "en")
         return setup_message
     return _NUTRITION_REBUILD_TEXT[state_name][_language_index(language)]
 
 
 def nutrition_rebuild_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Previews a Nutrition plan rebuild, or saves it after yes (#861)."""
+    """Previews a Nutrition plan rebuild, or saves it after yes (#861, #1180)."""
     ledger, store = _graph_context(config)
     metadata = state.get("intent_metadata") or {}
     query = _get_message_text(state["messages"][-1]) if state.get("messages") else ""
@@ -9152,13 +9911,42 @@ def nutrition_rebuild_node(state: AssistantState, config: dict[str, Any] | None 
         return _response(_NUTRITION_REBUILD_TEXT["coach"][_language_index(language)])
     if metadata.get("confirmed"):
         ledger.clear_pending_nutrition_rebuild()
-        result = nutrition_service.rebuild(ledger, metadata.get("plan_id"))
+        try:
+            result = nutrition_service.rebuild(
+                ledger,
+                metadata.get("plan_id"),
+                refresh_meals=bool(metadata.get("refresh_meals")),
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("Nutrition plan rebuild failed after confirmation")
+            return _response(_nutrition_rebuild_failed_text(ledger, language))
         if result["state"] == "rebuilt":
             return {**_response(_nutrition_rebuilt_text(result, language)), "nutrition_updated": True}
-        return _response(_nutrition_rebuild_reply(result["state"], result, language))
+        if result["state"] == "meals_rebuilt":
+            return {**_response(_nutrition_meals_rebuilt_text(language)), "nutrition_updated": True}
+        return _response(_nutrition_rebuild_reply(result["state"], result, language, ledger=ledger))
+    doctor_offer = _offer_nutrition_rebuild_for_doctor_protein(ledger, language)
+    if doctor_offer is not None:
+        return _response(doctor_offer["response_content"], reply_actions=doctor_offer["reply_actions"])
     preview = nutrition_service.rebuild_preview(ledger)
+    if preview["state"] == "meals_refresh":
+        offer_text = finalize_coach_output(_nutrition_meals_refresh_preview_text(language))
+        offer_id = ledger.set_pending_nutrition_rebuild(
+            {"plan_id": preview["plan_id"], "language": language, "refresh_meals": True}, offer_text
+        )
+        return _response(
+            offer_text,
+            reply_actions=yes_no_actions(
+                offer_id,
+                offer_kind="nutrition_rebuild",
+                yes_en="Yes, rebuild meals",
+                yes_ar="أيوه، اعمل وجبات جديدة",
+                no_en="No",
+                no_ar="لا",
+            ),
+        )
     if preview["state"] != "ready":
-        return _response(_nutrition_rebuild_reply(preview["state"], preview, language))
+        return _response(_nutrition_rebuild_reply(preview["state"], preview, language, ledger=ledger))
     offer_text = finalize_coach_output(_nutrition_rebuild_preview_text(preview, language))
     offer_id = ledger.set_pending_nutrition_rebuild(
         {"plan_id": preview["plan_id"], "language": language}, offer_text
@@ -9244,25 +10032,68 @@ def _budget_amount(query: str) -> float | None:
     return float(value) if 50 <= value <= 500_000 else None
 
 
+_RE_REPEAT_LETTER = re.compile(r"([^\W\d_])\1+")
+_RE_PATTERN_REPEAT_LETTER = re.compile(r"(?<!\\)([^\W\d_])\1+")
+
+
+def _collapse_repeated_letters(text: str) -> str:
+    """Shorten every run of the same letter to one (#1171)."""
+    return _RE_REPEAT_LETTER.sub(r"\1", text)
+
+
+def _collapse_regex_letters(pattern: re.Pattern[str]) -> re.Pattern[str]:
+    return re.compile(_RE_PATTERN_REPEAT_LETTER.sub(r"\1", pattern.pattern), pattern.flags)
+
+
+_RE_BUDGET_CHEAPER_EN_COLLAPSED = _collapse_regex_letters(_RE_BUDGET_CHEAPER_EN)
+_RE_BUDGET_CHEAPER_FRANCO_COLLAPSED = _collapse_regex_letters(_RE_BUDGET_CHEAPER_FRANCO)
+_RE_BUDGET_CHEAPER_AR_COLLAPSED = _collapse_regex_letters(_RE_BUDGET_CHEAPER_AR)
+_RE_BUDGET_AMOUNT_CONTEXT_COLLAPSED = _collapse_regex_letters(_RE_BUDGET_AMOUNT_CONTEXT)
+_RE_BUDGET_BLOCK_EN_COLLAPSED = _collapse_regex_letters(_RE_BUDGET_BLOCK_EN)
+_RE_BUDGET_BLOCK_AR_COLLAPSED = _collapse_regex_letters(_RE_BUDGET_BLOCK_AR)
+_RE_NUTRITION_BLOCK_AR_COLLAPSED = _collapse_regex_letters(_RE_NUTRITION_BLOCK_AR)
+_RE_EN_REQUEST_QUESTION_COLLAPSED = _collapse_regex_letters(_RE_EN_REQUEST_QUESTION)
+_RE_AR_REQUEST_QUESTION_COLLAPSED = _collapse_regex_letters(_RE_AR_REQUEST_QUESTION)
+
+
 def _is_nutrition_budget_request(query: str) -> bool:
-    """A cheaper-plan or budget request, in code (#978). Questions about cost,
+    """A cheaper-plan or budget request, in code (#978, #1171). Questions about cost,
     negations and "may I" forms follow the rebuild request's rules."""
     text = _normalize_nutrition_query(query)
     if not text:
         return False
+    collapsed = _collapse_repeated_letters(text)
     asks = "?" in text or "؟" in text
     cheaper = (
         _RE_BUDGET_CHEAPER_EN.search(text)
         or _RE_BUDGET_CHEAPER_FRANCO.search(text)
         or _RE_BUDGET_CHEAPER_AR.search(text)
+        or _RE_BUDGET_CHEAPER_EN_COLLAPSED.search(collapsed)
+        or _RE_BUDGET_CHEAPER_FRANCO_COLLAPSED.search(collapsed)
+        or _RE_BUDGET_CHEAPER_AR_COLLAPSED.search(collapsed)
     )
     amount = _budget_amount(query)
-    if not cheaper and (amount is None or not _RE_BUDGET_AMOUNT_CONTEXT.search(text)):
+    has_amount_context = (
+        _RE_BUDGET_AMOUNT_CONTEXT.search(text)
+        or _RE_BUDGET_AMOUNT_CONTEXT_COLLAPSED.search(collapsed)
+    )
+    if not cheaper and (amount is None or not has_amount_context):
         return False
-    if _RE_BUDGET_BLOCK_EN.search(text) or _RE_NUTRITION_BLOCK_AR.search(text) \
-            or _RE_BUDGET_BLOCK_AR.search(text):
+    if (
+        _RE_BUDGET_BLOCK_EN.search(text)
+        or _RE_NUTRITION_BLOCK_AR.search(text)
+        or _RE_BUDGET_BLOCK_AR.search(text)
+        or _RE_BUDGET_BLOCK_EN_COLLAPSED.search(collapsed)
+        or _RE_NUTRITION_BLOCK_AR_COLLAPSED.search(collapsed)
+        or _RE_BUDGET_BLOCK_AR_COLLAPSED.search(collapsed)
+    ):
         return False
-    return not asks or bool(_RE_EN_REQUEST_QUESTION.search(text) or _RE_AR_REQUEST_QUESTION.search(text))
+    return not asks or bool(
+        _RE_EN_REQUEST_QUESTION.search(text)
+        or _RE_AR_REQUEST_QUESTION.search(text)
+        or _RE_EN_REQUEST_QUESTION_COLLAPSED.search(collapsed)
+        or _RE_AR_REQUEST_QUESTION_COLLAPSED.search(collapsed)
+    )
 
 
 #: "What does my plan cost a week?" is answered by code from the plan's
@@ -9355,6 +10186,12 @@ def _pending_nutrition_budget_route(
 
 
 _NUTRITION_BUDGET_TEXT = {
+    "blocked": (
+        "MAYOS needs your doctor's daily protein number before setting targets or meals. "
+        "Send it in chat, and speak with your doctor or dietitian.",
+        "MAYOS محتاج رقم البروتين اليومي من دكتورك قبل ما يحدد أهداف أو وجبات. "
+        "ابعته في الشات، وتابع مع دكتورك أو أخصائي التغذية.",
+    ),
     "coach": (
         "Your Coach controls your Nutrition plan, so I can't change it. Ask your Coach to change it.",
         "الكوتش بتاعك هو اللي ماسك خطة الأكل، فمقدرش أغيّرها. اطلب منه يغيرها.",
@@ -9375,9 +10212,8 @@ _NUTRITION_BUDGET_TEXT = {
         "دوس على أي أكلة في صفحة التغذية وحط سعرها.",
     ),
     "unchanged": (
-        "With the prices I have, your plan is already the cheapest I can build "
-        "while keeping your calories and macros.",
-        "بالأسعار اللي عندي، خطتك أرخص حاجة أقدر أعملها مع الحفاظ على سعراتك وماكروزك.",
+        "With the prices I have, I couldn't find a cheaper swap that keeps your calories and macros.",
+        "بالأسعار اللي عندي، ملقتش بديل أرخص يحافظ على سعراتك وماكروزك.",
     ),
     "stale": (
         "Your Nutrition plan changed after I showed that cheaper plan, so nothing changed. "
@@ -9414,15 +10250,33 @@ def _egp(value: Any) -> str:
     return f"{round(float(value or 0)):,}"
 
 
+def _nutrition_budget_state_response(
+    state_name: str, language: str, result: dict[str, Any] | None = None, ledger: Any = None
+) -> dict[str, Any]:
+    if state_name == "blocked" and ledger is not None:
+        lang = "ar" if language == "ar" else "en"
+        offer = _offer_nutrition_rebuild_for_doctor_protein(ledger, lang)
+        if offer is not None:
+            return _response(offer["response_content"], reply_actions=offer["reply_actions"])
+    return _response(_nutrition_budget_state_text(state_name, language, result, ledger=ledger))
+
+
 def _nutrition_budget_state_text(
-    state_name: str, language: str, result: dict[str, Any] | None = None
+    state_name: str, language: str, result: dict[str, Any] | None = None, ledger: Any = None
 ) -> str:
+    if state_name == "blocked" and ledger is not None:
+        lang = "ar" if language == "ar" else "en"
+        if not nutrition_service.screening_blocks_targets(ledger) and nutrition_service.needs_doctor_protein(ledger):
+            from service import health_conditions
+
+            health_conditions.open_failure_limit_step(ledger, lang)
+        return nutrition_service.blocked_message(ledger, lang)
     if state_name == "no_plan":
         return _NUTRITION_BUDGET_TEXT["no_plan"][_language_index(language)]
     text = _NUTRITION_BUDGET_TEXT.get(
         state_name, _NUTRITION_BUDGET_TEXT["unchanged"]
     )[_language_index(language)]
-    # "Already the cheapest" always says what the plan costs, so a follow-up
+    # An unchanged budget reply always says what the plan costs, so a follow-up
     # "how much a week?" never meets a different answer (Thomas, 2026-12-07).
     if state_name == "unchanged" and result and result.get("weekly") is not None:
         arabic = language == "ar"
@@ -9430,7 +10284,11 @@ def _nutrition_budget_state_text(
             f"تكلفتها حوالي {_egp(result['weekly'])} جنيه في الأسبوع."
             if arabic else f"It costs about {_egp(result['weekly'])} EGP a week."
         )
-        text = " ".join(part for part in (text, cost, _unpriced_note(result.get("unpriced"), language)) if part)
+        unpriced_names = (
+            (result.get("unpriced_ar") or result.get("unpriced"))
+            if arabic else result.get("unpriced")
+        )
+        text = " ".join(part for part in (text, cost, _unpriced_note(unpriced_names, language)) if part)
     return text
 
 
@@ -9448,10 +10306,10 @@ def _unpriced_note(names: Any, language: str) -> str:
     return f"Not counted, because they have no price yet: {shown}{rest}. Tap a food in Nutrition to set its price."
 
 
-def _nutrition_weekly_cost_text(cost: dict[str, Any], language: str) -> str:
+def _nutrition_weekly_cost_text(cost: dict[str, Any], language: str, ledger: Any = None) -> str:
     """What the Player's Nutrition plan costs a week, computed by code."""
     if cost["state"] != "ready":
-        return _nutrition_budget_state_text(cost["state"], language)
+        return _nutrition_budget_state_text(cost["state"], language, ledger=ledger)
     arabic = language == "ar"
     weekly = _egp(cost["weekly"])
     day_costs = cost.get("day_costs") or {}
@@ -9470,7 +10328,11 @@ def _nutrition_weekly_cost_text(cost: dict[str, Any], language: str) -> str:
         if arabic else f"Your Nutrition plan costs about {weekly} EGP a week{split}."
     )
     tail = "عايزها أرخص؟ قول «خلي الأكل أرخص»." if arabic else "Want it cheaper? Say: make it cheaper."
-    return " ".join(part for part in (head, _unpriced_note(cost.get("unpriced"), language), tail) if part)
+    unpriced_names = (
+        (cost.get("unpriced_ar") or cost.get("unpriced"))
+        if arabic else cost.get("unpriced")
+    )
+    return " ".join(part for part in (head, _unpriced_note(unpriced_names, language), tail) if part)
 
 
 def _nutrition_budget_preview_text(preview: dict[str, Any], language: str) -> str:
@@ -9485,16 +10347,23 @@ def _nutrition_budget_preview_text(preview: dict[str, Any], language: str) -> st
         part = parts.get(swap["role"], swap["role"])
         note = swap["price_note"] + (" (may be out of date)" if swap.get("stale") else "") \
             if not arabic else \
-            swap["price_note"].replace("MAYOS list", "قايمة MAYOS") + \
+            swap["price_note"].replace("MAYOS list", "قايمة MAYOS").replace("Players' price", "سعر اللاعبين") + \
             (" (ممكن تكون قديمة)" if swap.get("stale") else "")
-        replaces = swap.get("replaces_name") or ""
+        replaces = (
+            swap.get("replaces_arabic_name") or swap.get("replaces_name") or ""
+            if arabic else (swap.get("replaces_name") or "")
+        )
+        target_name = (
+            swap.get("food_arabic_name") or swap["food_name"]
+            if arabic else swap["food_name"]
+        )
         if arabic:
             lines.append(
-                f"• {day} — {slot} ({part}): بدّل «{replaces}» بـ «{swap['food_name']}» ({note})"
+                f"• {day} — {slot} ({part}): بدّل «{replaces}» بـ «{target_name}» ({note})"
             )
         else:
             lines.append(
-                f"- {day}, {slot} ({part}): {replaces} → {swap['food_name']} ({note})"
+                f"- {day}, {slot} ({part}): {replaces} → {target_name} ({note})"
             )
     body = "\n".join(lines)
     before, after = _egp(preview["before"]["weekly"]), _egp(preview["after"]["weekly"])
@@ -9527,7 +10396,11 @@ def _nutrition_budget_preview_text(preview: dict[str, Any], language: str) -> st
                 "دي جوه ميزانيتك." if arabic else f"It's within your {preview['budget']:.0f} EGP budget."
             )
     if preview.get("unpriced"):
-        names = "، ".join(preview["unpriced"][:4])
+        unpriced_list = (
+            (preview.get("unpriced_ar") or preview["unpriced"])
+            if arabic else preview["unpriced"]
+        )
+        names = "، ".join(unpriced_list[:4]) if arabic else ", ".join(unpriced_list[:4])
         notes.append(
             f"مفيش سعر لسه لـ: {names} — مش محسوبة في التكلفة."
             if arabic else
@@ -9561,7 +10434,10 @@ def nutrition_budget_node(state: AssistantState, config: dict[str, Any] | None =
         ledger.clear_pending_nutrition_budget()
         return _response(_NUTRITION_BUDGET_TEXT["coach"][_language_index(language)])
     if metadata.get("cost_question"):
-        return _response(_nutrition_weekly_cost_text(food_budget.weekly_food_cost(ledger, store), language))
+        cost = food_budget.weekly_food_cost(ledger, store)
+        if cost["state"] != "ready":
+            return _nutrition_budget_state_response(cost["state"], language, ledger=ledger)
+        return _response(_nutrition_weekly_cost_text(cost, language, ledger=ledger))
     if metadata.get("confirmed"):
         ledger.clear_pending_nutrition_budget()
         result = food_budget.apply_budget(
@@ -9569,10 +10445,17 @@ def nutrition_budget_node(state: AssistantState, config: dict[str, Any] | None =
         )
         if result["state"] == "applied":
             return {**_response(_nutrition_budget_applied_text(result, language)), "nutrition_updated": True}
-        return _response(_nutrition_budget_state_text(result["state"], language, result))
+        return _nutrition_budget_state_response(result["state"], language, result, ledger=ledger)
+    followup_mode = metadata.get("budget_followup")
+    if followup_mode in {"third", "fourth"}:
+        reply = food_swap_chat.budget_followup_reply(ledger, store, language, stage=followup_mode)
+        return _response(reply["response_content"], reply_actions=reply.get("reply_actions"))
     preview = food_budget.budget_preview(ledger, store, metadata.get("weekly_budget"))
     if preview["state"] != "ready":
-        return _response(_nutrition_budget_state_text(preview["state"], language, preview))
+        if preview["state"] == "unchanged" and followup_mode == "options":
+            reply = food_swap_chat.budget_followup_reply(ledger, store, language, stage="options")
+            return _response(reply["response_content"], reply_actions=reply.get("reply_actions"))
+        return _nutrition_budget_state_response(preview["state"], language, preview, ledger=ledger)
     offer_text = finalize_coach_output(_nutrition_budget_preview_text(preview, language))
     offer_id = ledger.set_pending_nutrition_budget(
         {"plan_id": preview["plan_id"], "language": language, "weekly_budget": preview.get("budget")},
@@ -9589,6 +10472,21 @@ def nutrition_budget_node(state: AssistantState, config: dict[str, Any] | None =
             no_ar="لا",
         ),
     )
+
+
+def food_swap_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Handles chat food swaps deterministically (#1151)."""
+    ledger, store = _graph_context(config)
+    metadata = state.get("intent_metadata") or {}
+    query = _get_message_text(state["messages"][-1]) if state.get("messages") else ""
+    language = metadata.get("language") or resolve_reply_language(query, state.get("display_language", "en"))
+    reply = food_swap_chat.food_swap_reply(
+        metadata, ledger, store, state.get("player_account_id"), language
+    )
+    out = _response(reply["response_content"], reply_actions=reply.get("reply_actions"))
+    if reply.get("nutrition_updated"):
+        out["nutrition_updated"] = True
+    return out
 
 
 def deload_choice_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -10436,6 +11334,7 @@ def _invoke_player_tool_loop(
     photo_proposals: list[dict[str, Any]] | None = None,
     model_choices: list[dict[str, Any]] | None = None,
     identified: list[dict[str, Any]] | None = None,
+    model_messages_out: list[Any] | None = None,
 ) -> Any:
     """Invokes the same bounded read-tool loop for non-streaming graph callers."""
     ledger, _store = _graph_context(config)
@@ -10474,6 +11373,8 @@ def _invoke_player_tool_loop(
             response = _invoke_without_reasoning_leak(bound_model, messages)
             tool_calls = list(getattr(response, "tool_calls", ()) or ())
             if not tool_calls:
+                if model_messages_out is not None:
+                    model_messages_out[:] = messages
                 return response, _web_search_turn_context(messages)
             model_fetched_more = True
             _ensure_tool_call_ids(tool_calls)
@@ -10483,6 +11384,8 @@ def _invoke_player_tool_loop(
             )
             tool_messages = cap_tool_results_for_prompt([*messages, response], tool_messages)
             messages.extend([response, *tool_messages])
+        if model_messages_out is not None:
+            model_messages_out[:] = messages
         return _invoke_without_reasoning_leak(llm, messages), _web_search_turn_context(messages)
     finally:
         _record_context_retrieval(context, model_fetched_more)
@@ -10587,6 +11490,12 @@ def _pipeline_error_reply(state: AssistantState) -> str:
 
 PAIN_DOCTOR_LINE_AR = "لو الوجع كمّل أو زاد، اكشف عند دكتور أو أخصائي علاج طبيعي."
 PAIN_DOCTOR_LINE_EN = "If the pain continues or gets worse, see a doctor or physiotherapist."
+# Common Arabic keyboard typo for «واجعاني» (ل next to ا) and post-training
+# soreness words with a body part («رجلي متكسرة») so the #958 doctor line
+# still appends on coaching_qa without touching plain DOMS messages.
+_ARABIC_PAIN_TYPO_RE = re.compile(
+    r"(?<![\u0621-\u064a])(?:واجعل(?:ني|نى|ك|ه|ها)|متكسر(?:ة|ه)?|مشدود(?:ة|ه)?)(?![\u0621-\u064a])"
+)
 
 
 def _pain_doctor_line_chunk(intent: str, query: str, reply: str) -> str | None:
@@ -10594,7 +11503,10 @@ def _pain_doctor_line_chunk(intent: str, query: str, reply: str) -> str | None:
     latest message mentions pain or an ache and the reply doesn't already (#958)."""
     if intent != "coaching_qa" or not reply or not reply.strip():
         return None
-    if not has_pain_or_ache_mention(query, franco_message=is_franco_arabic(query)):
+    if not (
+        has_pain_or_ache_mention(query, franco_message=is_franco_arabic(query))
+        or _ARABIC_PAIN_TYPO_RE.search(query or "")
+    ):
         return None
     if reply_mentions_doctor_or_physio(reply):
         return None
@@ -10620,15 +11532,141 @@ def _stream_pain_doctor_line(
     return content + chunk
 
 
+_NUTRITION_OR_FOOD_TOOLS = frozenset({
+    "get_player_nutrition",
+    "get_player_nutrition_trend",
+    "get_player_food_log",
+    "get_food_price",
+    "propose_food_log",
+})
+
+_RE_FOOD_SWAP_OR_BUDGET_CONTEXT_EN = re.compile(
+    r"\b(?:food\s+library|food\s+swap|closest\s+foods|planned\s+meals|"
+    r"cheaper|cheapest|budget|food\s+cost|weekly\s+cost|save\s+money|spend\s+less|"
+    r"(?:swap|replace|switch|change|substitute)\b.{0,40}\b(?:food|meal|plan|diet|chicken|rice|egg|eggs|tuna|fish|meat|protein|carb|breakfast|lunch|dinner|snack|cheese|liver|gizzard|gizzards|pasta|bread|oats|banana|potato))\b",
+    re.IGNORECASE,
+)
+_RE_FOOD_SWAP_OR_BUDGET_CONTEXT_AR = re.compile(
+    r"(?:مكتبه\s+الاكل|تبديل\s+الاكل|بدل\s+الاكل|اقرب\s+حاجات|وجباتك|خطه\s+الاكل|ملقتش|"
+    r"بدل|تبديل|بديل|بدائل|ارخص|رخيص|رخص|تكلفه|ميزانيه|مصاريف|غالي|سعر|اسعار|وفر|توفير|"
+    r"بانيه|صدور|فراخ|قوانص|بيض|تونه|كبده|رز|مكرونه|جبنه)"
+)
+_RE_FOOD_SWAP_OR_BUDGET_CONTEXT_FRANCO = re.compile(
+    r"\b(?:badel|badal|ghayar|sheel|arkhas|rakhas|rakhis|taklfa|se3r|floos|"
+    r"panee|pane|baneh|sodor|ferakh|awanes|beid|roz|makarona|kebda|gebna|tuna)\b",
+    re.IGNORECASE,
+)
+
+_RE_CLAIM_LIBRARY_AR = re.compile(r"(?:مكتبه\s+الاكل|المكتبه|قاعده\s+البيانات|القائمه)")
+_RE_CLAIM_NOT_FOUND_AR = re.compile(
+    r"(?:مش\s+موجود|غير\s+موجود|مفيش|مافيش|ملقتش|مش\s+في|ليست?\s+في|"
+    r"مش\s+لاق[يي]|معنديش|ما\s+عنديش|غير\s+متوفر|مش\s+متوفر|مش\s+متاح)"
+)
+_RE_CLAIM_LIBRARY_EN = re.compile(
+    r"\b(?:food\s+library|the\s+library|our\s+library|database|catalog)\b", re.IGNORECASE
+)
+_RE_CLAIM_NOT_FOUND_EN = re.compile(
+    r"\b(?:not\s+(?:in|found\s+in|listed\s+in|available\s+in)|"
+    r"(?:isn'?t|aren'?t)\s+(?:in|available\s+in)|"
+    r"doesn'?t\s+(?:have|include|contain)|don'?t\s+have|"
+    r"(?:couldn'?t|cannot|can'?t)\s+find|missing\s+from|no\s+such)\b",
+    re.IGNORECASE,
+)
+
+_RE_CLAIM_PLAN_AR = re.compile(r"(?:الخطه|خطتك|الدايت|النظام|الاكل|الوجبات)")
+_RE_CLAIM_CHEAPEST_AR = re.compile(
+    r"(?:بالفعل\s+(?:ارخص|الارخص)|اصلا\s+(?:ارخص|الارخص)|(?:هي|ده|دي)\s+(?:ارخص|الارخص)|"
+    r"ارخص\s+(?:حاجه|شيء|خيار|بديل|ممكن|نسخه|خطه)|"
+    r"(?:مفيش|لا\s+يوجد)\s+(?:بديل\s+|خيار\s+)?ارخص|"
+    r"(?:مش\s+هينفع|مقدرش|لا\s+يمكن)\s+(?:تبق[يي]|يبق[يي]|نخليها|تكون|ارخص).*?ارخص|"
+    r"مقدرش\s+ارخص)"
+)
+_RE_CLAIM_PLAN_EN = re.compile(
+    r"\b(?:plan|meals?|diet|foods?|groceries|options?|version)\b", re.IGNORECASE
+)
+_RE_CLAIM_CHEAPEST_EN = re.compile(
+    r"\b(?:already\s+(?:the\s+)?cheapest|"
+    r"already\s+(?:at\s+)?(?:the\s+)?(?:lowest|minimum)\s+(?:cost|price)|"
+    r"(?:can'?t|cannot)\s+(?:be|make\s+it|get)\s+(?:any\s+)?cheaper|"
+    r"no\s+cheaper\s+(?:option|options|plan|swap|swaps|alternative|alternatives|food|foods)|"
+    r"nothing\s+cheaper)\b",
+    re.IGNORECASE,
+)
+
+_UNVERIFIED_LIBRARY_REPLY_AR = "قولّي اسم الأكلة اللي عايز تغيّرها والبديل، وأنا أدوّر عليها في مكتبة الأكل."
+_UNVERIFIED_LIBRARY_REPLY_EN = "Tell me the food you want to change and what to use instead, and I'll look it up in the Food library."
+_UNVERIFIED_CHEAPEST_REPLY_AR = "قول «خلي الأكل أرخص» وأنا أحسبلك لو فيه أرخص."
+_UNVERIFIED_CHEAPEST_REPLY_EN = 'Say "make it cheaper" and I\'ll work out if there is a cheaper plan.'
+
+
+def _nutrition_or_food_tool_ran(model_messages: Sequence[Any]) -> bool:
+    return any(
+        isinstance(message, ToolMessage)
+        and str(getattr(message, "name", "")) in _NUTRITION_OR_FOOD_TOOLS
+        for message in model_messages
+    )
+
+
+def _is_food_swap_or_budget_context(query: str, previous_assistant_text: str) -> bool:
+    for raw in (query, previous_assistant_text):
+        norm = _normalize_nutrition_query(raw or "")
+        if not norm:
+            continue
+        if (
+            _RE_FOOD_SWAP_OR_BUDGET_CONTEXT_EN.search(norm)
+            or _RE_FOOD_SWAP_OR_BUDGET_CONTEXT_AR.search(norm)
+            or _RE_FOOD_SWAP_OR_BUDGET_CONTEXT_FRANCO.search(norm)
+        ):
+            return True
+    return False
+
+
+def _guard_unverified_food_claims(
+    reply: str,
+    query: str,
+    previous_assistant_text: str,
+    model_messages: Sequence[Any],
+    language: str,
+) -> str:
+    """Replace unverified 'not in Food library' or 'already cheapest' claims when no
+    nutrition or food tool ran in this turn (#1171)."""
+    if not reply or not reply.strip():
+        return reply
+    if _nutrition_or_food_tool_ran(model_messages):
+        return reply
+    if not _is_food_swap_or_budget_context(query, previous_assistant_text):
+        return reply
+
+    norm_reply = _normalize_nutrition_query(reply)
+    arabic = str(language or "").startswith("ar") or bool(ARABIC_SCRIPT_RE.search(reply))
+
+    claims_not_in_library = (
+        (_RE_CLAIM_LIBRARY_AR.search(norm_reply) and _RE_CLAIM_NOT_FOUND_AR.search(norm_reply))
+        or (_RE_CLAIM_LIBRARY_EN.search(reply) and _RE_CLAIM_NOT_FOUND_EN.search(reply))
+    )
+    if claims_not_in_library:
+        return _UNVERIFIED_LIBRARY_REPLY_AR if arabic else _UNVERIFIED_LIBRARY_REPLY_EN
+
+    claims_already_cheapest = (
+        (_RE_CLAIM_PLAN_AR.search(norm_reply) and _RE_CLAIM_CHEAPEST_AR.search(norm_reply))
+        or (_RE_CLAIM_PLAN_EN.search(reply) and _RE_CLAIM_CHEAPEST_EN.search(reply))
+    )
+    if claims_already_cheapest:
+        return _UNVERIFIED_CHEAPEST_REPLY_AR if arabic else _UNVERIFIED_CHEAPEST_REPLY_EN
+
+    return reply
+
+
 def generation_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     try:
         payload = build_prompt_payload(state, config)
         proposals: list[dict[str, Any]] = []
         model_choices: list[dict[str, Any]] = []
         identified: list[dict[str, Any]] = []
+        turn_messages: list[Any] = []
         response, web_context = _invoke_player_tool_loop(
             state, config, payload, photo_proposals=proposals, model_choices=model_choices,
-            identified=identified,
+            identified=identified, model_messages_out=turn_messages,
         )
         content = finalize_coach_output(response.content)
         if off_topic.is_marker(content):
@@ -10648,6 +11686,17 @@ def generation_node(state: AssistantState, config: dict[str, Any] | None = None)
         if offered is not None:
             content, reply_actions = offered
         language = _tool_reply_language(state)
+        latest_query = _get_message_text(list(state.get("messages", []))[-1]) if state.get("messages") else ""
+        guarded_food = _guard_unverified_food_claims(
+            content,
+            latest_query,
+            _latest_assistant_text(list(state.get("messages", []))),
+            turn_messages,
+            language,
+        )
+        if guarded_food != content:
+            content = guarded_food
+            reply_actions = []
         if web_context.results:
             # #976, #1011: cite returned sources, keep only prices shown in the
             # cited snippets, fix Arabic web wording, or replace with the fixed line.
@@ -10662,7 +11711,6 @@ def generation_node(state: AssistantState, config: dict[str, Any] | None = None)
                 reply_actions = []
         else:
             content = web_search_service.normalize_web_reply_wording(content, language)
-        latest_query = _get_message_text(list(state.get("messages", []))[-1]) if state.get("messages") else ""
         doctor_chunk = _pain_doctor_line_chunk(
             state.get("intent") or "coaching_qa", latest_query, content
         )
@@ -10879,6 +11927,7 @@ builder.add_node("coach_controlled", _safe_node(coach_controlled_node))
 builder.add_node("change_help", _safe_node(change_help_node))
 builder.add_node("nutrition_rebuild", _safe_node(nutrition_rebuild_node))
 builder.add_node("nutrition_budget", _safe_node(nutrition_budget_node))
+builder.add_node("food_swap", _safe_node(food_swap_node))
 builder.add_node("generation", _safe_node(generation_node))
 
 builder.set_entry_point("hydrate_context")
@@ -10912,6 +11961,7 @@ builder.add_conditional_edges(
         "change_help": "change_help",
         "nutrition_rebuild": "nutrition_rebuild",
         "nutrition_budget": "nutrition_budget",
+        "food_swap": "food_swap",
         "coaching_qa": "generation",
     },
 )
@@ -10922,7 +11972,7 @@ for node in [
     "catalog_search", "injury_area_clarification", "injury_status_update",
     "injury_physician_followup", "injury_doctor_permission", "exercise_clearance_update", "exercise_clearance_disambiguation",
     "assistant_preference_delete_confirmed",
-    "composite_intent", "coach_controlled", "change_help", "nutrition_rebuild", "nutrition_budget", "generation",
+    "composite_intent", "coach_controlled", "change_help", "nutrition_rebuild", "nutrition_budget", "food_swap", "generation",
 ]:
     builder.add_edge(node, END)
 
@@ -11011,6 +12061,9 @@ def _can_append_physician_followup(
     if pending_area_clarification or intent == "clinical_intercept":
         return False
     if intent.startswith(("injury_", "exercise_clearance_")) or "clarification" in intent:
+        return False
+    # A food answer is no place for an injury question (#1221); it waits for the next other turn.
+    if intent.startswith(("nutrition_", "food_")):
         return False
     reply = content.strip()
     if not reply or any(
@@ -11146,6 +12199,7 @@ def stream_assistant_turn(
             "change_help": change_help_node,
             "nutrition_rebuild": nutrition_rebuild_node,
             "nutrition_budget": nutrition_budget_node,
+            "food_swap": food_swap_node,
         }
         if intent == "exercise_history":
             result = exercise_history_node(state, config)
@@ -11317,6 +12371,18 @@ def stream_assistant_turn(
             visible[:] = [content]
     if result is None:
         language = _tool_reply_language(state)
+        if routed_context is not None:
+            guarded_food = _guard_unverified_food_claims(
+                content,
+                query,
+                _latest_assistant_text(original_messages),
+                model_messages,
+                language,
+            )
+            if guarded_food != content:
+                content = guarded_food
+                visible[:] = [content]
+                reply_actions = []
         if web_context is not None and web_context.results:
             # #976, #1011: a reply that used web results either cites a returned
             # source with snippet-backed prices (and normalized Arabic wording)

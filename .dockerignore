@@ -34,9 +34,12 @@ data/videos/
 !data/food_library.csv
 !data/food_portions.csv
 !data/food_curation.csv
+!data/meal_combinations.json
 !data/food_recipes.csv
 !data/food_allergens.csv
+!data/food_vegan.csv
 !data/food_prices.csv
+!data/food_buying.csv
 
 # Future Flutter client (not part of the API image)
 mobile/

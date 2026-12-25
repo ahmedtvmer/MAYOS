@@ -14,7 +14,9 @@ def target_validation(ledger, draft):
     if not draft["targets"]:
         raise ValueError("Set Nutrition targets.")
     fields = {"daily": "targets", "training_day": "training_day_targets", "rest_day": "rest_day_targets"}
-    normalized = {day: nutrition._validate_coach_target(fields[day], target, profile, baseline)
+    max_protein_g = nutrition.failure_doctor_protein_limit(ledger)
+    normalized = {day: nutrition._validate_coach_target(fields[day], target, profile, baseline,
+                                                        max_protein_g=max_protein_g)
                   for day, target in draft["targets"].items()}
     return normalized, baseline.calorie_floor
 
@@ -46,8 +48,10 @@ def _meal_snapshot(meal, catalog, restrictions):
             continue
         if portion["grams"] <= 0:
             errors.append("Food grams must be greater than zero.")
-        if set(snapshot["restriction_reasons"]) & {*ALLERGENS, "vegetarian", "allergens_unreviewed"}:
-            errors.append("A food conflicts with an allergy or vegetarian restriction, or has unreviewed allergens.")
+        if set(snapshot["restriction_reasons"]) & {
+            *ALLERGENS, "vegetarian", "vegan", "vegan_unreviewed", "allergens_unreviewed",
+        }:
+            errors.append("A food conflicts with an allergy or a vegetarian or vegan restriction, or has unreviewed allergens.")
         foods.append(snapshot)
     if not foods:
         errors.append("Add at least one food to each Meal slot.")

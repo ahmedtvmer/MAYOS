@@ -36,6 +36,8 @@ from database.ledger.push import LedgerPushMixin
 from database.ledger.food_log import LedgerFoodLogMixin
 from database.ledger.meal_setup import LedgerMealSetupMixin
 from database.ledger.food_prices import LedgerFoodPriceMixin
+from database.ledger.nutrition_budget import LedgerNutritionBudgetMixin
+from database.ledger.nutrition_meal_offer import LedgerNutritionMealOfferMixin
 from database.ledger.profile import LedgerProfileMixin
 from database.ledger.schedule import LedgerScheduleMixin
 from database.ledger.supplements import LedgerSupplementsMixin
@@ -44,6 +46,9 @@ from database.ledger.injury_followup import LedgerInjuryFollowupMixin
 from database.ledger.physique_notes import LedgerPhysiqueNotesMixin
 from database.ledger.health_conditions import LedgerHealthConditionsMixin
 from database.ledger.chat_consent import LedgerChatConsentMixin
+from database.ledger.nutrition_day_type import LedgerNutritionDayTypeMixin
+from database.ledger.nutrition_today_swaps import LedgerNutritionTodaySwapsMixin
+from database.ledger.shopping_list import LedgerShoppingListMixin
 from database.ledger.training_program import LedgerTrainingProgramMixin
 from database.ledger.volume_reviews import LedgerVolumeReviewsMixin
 from database.ledger.workouts import LedgerWorkoutsMixin
@@ -70,11 +75,16 @@ class TrainingLedger(
     LedgerBodyCompositionMixin,
     LedgerMealSetupMixin,
     LedgerFoodPriceMixin,
+    LedgerNutritionBudgetMixin,
+    LedgerNutritionMealOfferMixin,
     LedgerSelfAlertsMixin,
     LedgerInjuryFollowupMixin,
     LedgerPhysiqueNotesMixin,
     LedgerHealthConditionsMixin,
     LedgerChatConsentMixin,
+    LedgerNutritionDayTypeMixin,
+    LedgerNutritionTodaySwapsMixin,
+    LedgerShoppingListMixin,
 ):
     """One player's ledger: a single connection plus the ledger operations on it."""
 

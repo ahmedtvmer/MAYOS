@@ -15,6 +15,8 @@ CATEGORY_LIMITS = {
     "vegetables": (100, 300),
     "fruit": (150, 300),
 }
+#: Served dishes portioned finer than one whole plate (#1177).
+DISH_STEP_GRAMS = {"mayos:koshari": 50, "mayos:cooked_soya": 25}
 COUNT_LIMITS = {"eggs": (2, 4), "bread": (.5, 2), "fruit": (1, 2)}
 
 
@@ -24,7 +26,10 @@ def limit_category(food):
     label = (food.get("portion_label") or "").casefold()
     if re.search(r"\beggs?\b", name) and not re.search(r"\b(whites?|noodles?|pasta)\b", name):
         return "eggs"
-    if re.search(r"\b(bread|pita|baladi|loaf)\b", name + " " + label):
+    text = name + " " + label
+    if re.search(r"\b(bread|pita|loaf)\b", text) or (
+        re.search(r"\bbaladi\b", text) and not re.search(r"\bcheese\b", name)
+    ):
         return "bread"
     if (any(word in category for word in ("meat", "poultry", "fish", "beef", "lamb"))
             or re.search(r"\b(chicken|turkey|beef|lamb|fish|tuna|salmon|sardines?|tilapia|shrimp|mackerel)\b", name)):
@@ -55,6 +60,10 @@ def portion_limits(food):
 
 
 def portion_step(food):
+    if food.get("step_grams") is not None:
+        return float(food["step_grams"])
+    if str(food.get("id")) in DISH_STEP_GRAMS:
+        return DISH_STEP_GRAMS[str(food["id"])]
     portion = food.get("portion_grams")
     if portion is not None:
         return portion / 2 if limit_category(food) in COUNT_LIMITS else portion
@@ -91,6 +100,24 @@ def portion_amounts(food):
     first, last, step = units
     return tuple(round(unit * step, 6)
                  for unit in range(first, last + 1))
+
+
+def portion_bounds_with_cap(food, cap):
+    """Return ``(lower, upper)`` clamped to ``cap`` while keeping practical steps (#1195)."""
+    lower, upper = portion_limits(food)
+    step = portion_step(food)
+    if (not all(isfinite(value) for value in (lower, upper, step, cap))
+            or cap <= 0 or step <= 0):
+        return None
+    upper = min(upper, float(cap))
+    last_step = floor(upper / step + 1e-9) * step
+    if last_step <= 0:
+        return None
+    if lower > last_step + 1e-9:
+        lower = min(last_step, step)
+    if lower <= 0 or upper < lower:
+        return None
+    return lower, upper
 
 
 def portion_normality(food, grams):

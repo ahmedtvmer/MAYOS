@@ -308,12 +308,20 @@ def _recent_exercises_line(ledger: Any, today: date) -> str:
 
 
 def _status_line(ledger: Any, today: date) -> str | None:
+    from service.attendance import moved_workouts_enabled
+
     notes = []
     pauses = ledger.list_active_or_upcoming_training_pauses(ledger.ledger_id, today.isoformat())
+    today_iso = today.isoformat()
+    moves_on = moved_workouts_enabled()
     for pause in pauses[:2]:
         starts, ends = str(pause.get("starts_on")), str(pause.get("ends_on"))
-        state = "active" if starts <= today.isoformat() else "planned"
-        notes.append(f"training pause {state} {starts} to {ends}")
+        moved_to = pause.get("moved_to") if moves_on else None
+        if moved_to:
+            notes.append(f"workout moved from {starts} to {moved_to}")
+        else:
+            state = "active" if starts <= today_iso else "planned"
+            notes.append(f"training pause {state} {starts} to {ends}")
     choice = ledger.get_deload_choice() if callable(getattr(ledger, "get_deload_choice", None)) else None
     if choice == "apply":
         notes.append("deload applied to the next workout")
@@ -383,7 +391,14 @@ def _nutrition(ledger: Any, today: date) -> str:
     if state.get("state") == "under_18":
         targets_text = "no automatic targets (Player is under 18)"
     elif state.get("state") == "blocked":
-        targets_text = "targets withheld by the health screening"
+        if not nutrition.screening_blocks_targets(ledger) and nutrition.needs_doctor_protein(ledger):
+            targets_text = "targets withheld until the Player gives their doctor's daily protein number"
+        elif not nutrition.screening_blocks_targets(ledger) and nutrition.coach_plan_exceeds_doctor_protein(ledger):
+            targets_text = "targets withheld until the Coach updates the plan to the doctor's daily protein number"
+        elif not nutrition.screening_blocks_targets(ledger) and nutrition.plan_exceeds_doctor_protein(ledger):
+            targets_text = "targets withheld until the Nutrition plan is rebuilt to the doctor's daily protein number"
+        else:
+            targets_text = "targets withheld by the health screening"
     elif targets:
         targets_text = (
             f"targets {targets.get('calories'):g} kcal, protein {targets.get('protein_g'):g} g,"

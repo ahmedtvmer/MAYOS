@@ -5,17 +5,26 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from uuid import uuid4
 
-from core.meal_generator import meals_with_food_macros
-from core.meal_setup import SLOT_MINUTES
+from core.meal_generator import (
+    TARGET_KEYS,
+    meals_with_food_macros,
+    slot_targets,
+    vegan_gap_note,
+)
+from core.meal_setup import ADDED_SNACK_MINUTES, SLOT_MINUTES
 from database.ledger.nutrition_meals import (
     cached_variants_for_plan,
     generate_variants,
     meal_switch_enabled,
     resolve_variant,
     save_meal_version,
+    sync_payload_swaps,
+    variant_generation_requests,
 )
 from service import nutrition
+from service.daily_reminders import GLASS_ML
 from service.food_log_adherence import recompute_day
+from service.today_swaps import apply_today_swaps
 from service.weight_history import player_local_date
 
 
@@ -34,10 +43,20 @@ def read(ledger, today):
     active = ledger.get_active_nutrition_plan()
     payload = json.loads(active["meals_json"]) if active["meals_json"] else None
     enabled = meal_switch_enabled(ledger, active, payload)
-    context = {"date": today.isoformat(), "plan_version_id": active["id"], "author": active["author"],
-               "day_type": state["target_day_type"], "enabled": enabled,
-               "targets": state["targets"],
-               "can_swap": active["author"] == "Player"}
+    schedule = ledger.get_schedule_effective_on(ledger.ledger_id, today.isoformat())
+    scheduled_day_type = nutrition.scheduled_day_type(ledger, today)
+    stored_day_type = ledger.get_nutrition_day_type(today)
+    context = {
+        "date": today.isoformat(), "plan_version_id": active["id"], "author": active["author"],
+        "day_type": state["target_day_type"],
+        "scheduled_day_type": scheduled_day_type,
+        "day_type_changed": stored_day_type is not None and stored_day_type != scheduled_day_type,
+        "has_training_schedule": bool(schedule and schedule["weekdays"]),
+        "training_days_prompt_seen": ledger.training_days_prompt_seen_at() is not None,
+        "enabled": enabled,
+        "targets": state["targets"],
+        "can_swap": active["author"] == "Player",
+    }
     if not enabled:
         if active["author"] == "Coach":
             return {**context, "status": "unavailable", "reason": "coach", "meals": []}
@@ -49,16 +68,66 @@ def read(ledger, today):
     else:
         available = cached_variants_for_plan(ledger, active, today, state["target_day_type"])
         variant = available["variants"][state["target_day_type"]]
+    if active["author"] == "Player":
+        variant = apply_today_swaps(
+            ledger, variant, today, state["target_day_type"], check_restrictions=True
+        )
     if variant["status"] == "ready" and not state.get("meals"):
         variant = {"status": "unavailable", "reason": "staples", "meals": []}
     result = {**variant, **context, "targets_changed": bool(payload and payload.get("targets_changed", False))}
     result["meals"] = meals_with_food_macros(result["meals"])
     result["day_totals"] = variant.get("totals")
+    if (variant["status"] == "ready" and active["author"] == "Player"
+            and ledger.get_meal_setup()["restrictions"].get("vegan")):
+        result["gap_note"] = vegan_gap_note(variant["meals"]) or variant.get("gap_note")
     # An unavailable read reports the switch off even for default-on (#845), while
     # the saved preference and meals_json keep an explicit Player or Coach choice.
     if result["status"] == "unavailable":
         result["enabled"] = False
     return result
+
+
+def day_comparison(ledger, today):
+    """Compare training-day and rest-day targets and per-slot carbs for Player plans."""
+    if nutrition.screening_blocks_targets(ledger):
+        raise ValueError("Nutrition targets are unavailable while health screening blocks targets.")
+    if nutrition.needs_doctor_protein(ledger) or nutrition.plan_exceeds_doctor_protein(ledger):
+        raise ValueError(nutrition.blocked_message(ledger, "en"))
+    active = ledger.get_active_nutrition_plan()
+    if active is None:
+        raise ValueError("An active Nutrition plan is required.")
+    if active["author"] != "Player":
+        raise ValueError("Day comparison is only available for Player-authored Nutrition plans.")
+    schedule = ledger.get_schedule_effective_on(ledger.ledger_id, today.isoformat())
+    payload = json.loads(active["meals_json"]) if active["meals_json"] else None
+    saved_variants = (payload or {}).get("variants") or {}
+    requests = variant_generation_requests(ledger, active)
+    days = {}
+    for day_type in ("training_day", "rest_day"):
+        targets = nutrition.plan_targets_for_day_type(ledger, active, day_type)
+        request = requests[day_type]
+        saved_variant = saved_variants.get(day_type)
+        if (saved_variant is not None and saved_variant.get("status") != "ready") or not request.staples:
+            slots = []
+        else:
+            slot_input_targets = {key: targets.get(key) or 0 for key in TARGET_KEYS}
+            shares = slot_targets(request, slot_input_targets)
+            slots = [{"slot": slot, "carbs_g": round(share["carbs_g"])} for slot, share in shares.items()]
+        water_ml = int(targets["water_ml"]) if targets.get("water_ml") is not None else None
+        days[day_type] = {
+            "calories": targets["calories"],
+            "protein_g": targets["protein_g"],
+            "carbs_g": targets["carbs_g"],
+            "fat_g": targets["fat_g"],
+            "water_ml": water_ml,
+            "water_glasses": water_ml // GLASS_ML if water_ml is not None else None,
+            "slots": slots,
+        }
+    return {
+        "training_days": list(schedule["weekdays"]) if schedule else [],
+        "training_time": requests["training_day"].setup.get("training_time"),
+        "days": days,
+    }
 
 
 def _save_player_meals(ledger, active, payload):
@@ -80,6 +149,8 @@ def _unavailable_message(variant):
 
 def enable(ledger, today):
     with ledger.ledger_transaction(immediate=True):
+        if nutrition.needs_doctor_protein(ledger) or nutrition.plan_exceeds_doctor_protein(ledger):
+            raise ValueError(nutrition.blocked_message(ledger, "en"))
         state = read(ledger, today)
         if state.get("enabled"):
             if ledger.get_nutrition_meal_preference() is None:
@@ -117,6 +188,8 @@ def disable(ledger, today):
 
 
 def refresh_setup(ledger):
+    if nutrition.targets_blocked(ledger):
+        return
     active = ledger.get_active_nutrition_plan()
     if active is None or active["author"] != "Player":
         return
@@ -127,6 +200,7 @@ def refresh_setup(ledger):
     today = player_local_date(ledger, str(ledger.ledger_id))
     day_type = "training_day" if nutrition._is_training_day(ledger, today) else "rest_day"
     payload["variants"][day_type] = resolve_variant(ledger, active, payload, day_type)
+    sync_payload_swaps(payload, day_type, payload["variants"][day_type])
     _save_player_meals(ledger, active, payload)
 
 
@@ -141,6 +215,8 @@ class LogMealCommand:
 def _entry(food, meal, today):
     label = meal.get("log_label") or ("snack" if meal["slot"].endswith("_snack") else meal["slot"])
     minutes = SLOT_MINUTES.get(meal["slot"], SLOT_MINUTES.get(label, 16 * 60 if label == "snack" else 13 * 60))
+    if meal.get("before_training_snack"):
+        minutes = ADDED_SNACK_MINUTES
     return {"id": str(uuid4()), "entry_date": today.isoformat(), "kind": "library_food",
             "food_id": food["id"], "name": food["name"], "arabic_name": food["arabic_name"],
             "grams": food["grams"], "quantity": food["grams"], "unit": "grams",
@@ -156,6 +232,8 @@ def _entry(food, meal, today):
 
 def log_meal(ledger, command):
     with ledger.ledger_transaction(immediate=True):
+        if nutrition.needs_doctor_protein(ledger) or nutrition.plan_exceeds_doctor_protein(ledger):
+            raise ValueError(nutrition.blocked_message(ledger, "en"))
         state = read(ledger, command.today)
         if (command.entry_date != command.today or state.get("plan_version_id") != command.plan_version_id):
             raise ValueError("The day or Nutrition plan changed. Refresh meals and try again.")

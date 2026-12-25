@@ -533,3 +533,134 @@ def test_the_start_up_check_imports_the_app_in_the_new_image_842():
     build = script[script.index("build_image() {"):script.index("\n}\n", script.index("build_image() {"))]
     assert "run --rm --no-deps -T --entrypoint python api -c 'import svc.app'" in build
     assert "up -d" not in build
+
+
+def test_build_data_rsync_filters_includes_every_dockerignore_data_file_1179():
+    repo_root = SCRIPT.parent.parent
+    expected_names = [
+        line.removeprefix("!data/")
+        for line in (repo_root / ".dockerignore").read_text(encoding="utf-8").splitlines()
+        if line.startswith("!data/")
+    ]
+    assert "meal_combinations.json" in expected_names
+
+    result = subprocess.run(
+        ["bash", "-c", 'source "$1"; repo_root="$2"; build_data_rsync_filters', "test", str(SCRIPT), _bash_path(repo_root)],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    lines = result.stdout.splitlines()
+    assert lines[0] == "--filter=+ /data/"
+    assert lines[-1] == "--filter=- /data/***"
+    assert lines[1:-1] == [f"--filter=+ /data/{name}" for name in expected_names]
+
+
+def test_upload_build_input_stops_before_rsync_when_listed_data_file_is_missing_1179(tmp_path):
+    (tmp_path / ".dockerignore").write_text(
+        "data/*\n!data/food_curation.csv\n!data/meal_combinations.json\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "food_curation.csv").write_text("id\n", encoding="utf-8")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    rsync_marker = tmp_path / "rsync_ran"
+    rsync_stub = bin_dir / "rsync"
+    rsync_stub.write_text(f"#!/usr/bin/env bash\ntouch '{_bash_path(rsync_marker)}'\n", encoding="utf-8")
+    rsync_stub.chmod(0o755)
+    env = os.environ.copy()
+    env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
+
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            'source "$1"; repo_root="$2"; ssh_target=selftest; upload_build_input /tmp/dest',
+            "test",
+            str(SCRIPT),
+            _bash_path(tmp_path),
+        ],
+        text=True,
+        capture_output=True,
+        env=env,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "meal_combinations.json" in result.stderr
+    assert not rsync_marker.exists()
+
+
+def test_build_data_rsync_filters_handles_crlf_dockerignore_1179(tmp_path):
+    (tmp_path / ".dockerignore").write_bytes(
+        b"data/*\r\n!data/meal_combinations.json\r\n!data/food_curation.csv\r\n"
+    )
+    result = subprocess.run(
+        ["bash", "-c", 'source "$1"; repo_root="$2"; build_data_rsync_filters', "test", str(SCRIPT), _bash_path(tmp_path)],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [
+        "--filter=+ /data/",
+        "--filter=+ /data/meal_combinations.json",
+        "--filter=+ /data/food_curation.csv",
+        "--filter=- /data/***",
+    ]
+
+
+@pytest.mark.parametrize("bad_rule", ["!data/../x", "!data/sub/x", "!data/", "!data/..", "!data/bad name.csv"])
+def test_build_data_rsync_filters_refuses_invalid_data_rules_1179(tmp_path, bad_rule):
+    (tmp_path / ".dockerignore").write_text(f"data/*\n{bad_rule}\n", encoding="utf-8")
+    result = subprocess.run(
+        ["bash", "-c", 'source "$1"; repo_root="$2"; build_data_rsync_filters', "test", str(SCRIPT), _bash_path(tmp_path)],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "invalid !data/ rule" in result.stderr
+
+
+def test_build_data_rsync_filters_refuses_empty_data_list_1179(tmp_path):
+    (tmp_path / ".dockerignore").write_text("data/*\n", encoding="utf-8")
+    result = subprocess.run(
+        ["bash", "-c", 'source "$1"; repo_root="$2"; build_data_rsync_filters', "test", str(SCRIPT), _bash_path(tmp_path)],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "no !data/ rules" in result.stderr
+
+
+def test_upload_build_input_stops_inside_condition_on_invalid_data_rule_1179(tmp_path):
+    (tmp_path / ".dockerignore").write_text("data/*\n!data/../escape\n", encoding="utf-8")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    rsync_marker = tmp_path / "rsync_ran"
+    rsync_stub = bin_dir / "rsync"
+    rsync_stub.write_text(f"#!/usr/bin/env bash\ntouch '{_bash_path(rsync_marker)}'\n", encoding="utf-8")
+    rsync_stub.chmod(0o755)
+    env = os.environ.copy()
+    env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
+
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            'source "$1"; repo_root="$2"; ssh_target=selftest; if upload_build_input /tmp/dest; then echo CONTINUED; fi',
+            "test",
+            str(SCRIPT),
+            _bash_path(tmp_path),
+        ],
+        text=True,
+        capture_output=True,
+        env=env,
+        check=False,
+    )
+    assert "CONTINUED" not in result.stdout
+    assert "invalid !data/ rule" in result.stderr
+    assert not rsync_marker.exists()

@@ -6,8 +6,11 @@ import '../../../core/display_language/controller.dart';
 import '../../../core/display_language/meal_setup_copy.dart';
 import '../../../core/food_log_models.dart';
 import '../../../core/meal_setup_models.dart';
+import '../../../core/theme/mayos_spacing.dart';
+import '../../../core/theme/mayos_theme.dart';
 import '../../../providers.dart';
 import '../tour/tour_targets.dart';
+import 'food_budget_card.dart';
 import 'food_search_screen.dart';
 import '../../../core/connectivity_message.dart';
 import '../../../core/display_language/copy_context.dart';
@@ -48,7 +51,10 @@ class _MealSetupScreenState extends ConsumerState<MealSetupScreen> {
   int _count = 3;
   String _trainingTime = 'evening';
   final Set<String> _allergies = <String>{};
-  bool _vegetarian = false;
+  /// 'everything', 'vegetarian' or 'vegan' (#1177).
+  String _diet = 'everything';
+  bool _veganAvailable = false;
+  bool _trainingSnackAvailable = false;
   final Map<String, Map<String, dynamic>> _dislikes =
       <String, Map<String, dynamic>>{};
 
@@ -73,7 +79,13 @@ class _MealSetupScreenState extends ConsumerState<MealSetupScreen> {
         _allergies
           ..clear()
           ..addAll(setup.allergies);
-        _vegetarian = setup.vegetarian;
+        _veganAvailable = setup.veganAvailable;
+        _diet = setup.vegan && setup.veganAvailable
+            ? 'vegan'
+            : setup.vegetarian
+                ? 'vegetarian'
+                : 'everything';
+        _trainingSnackAvailable = setup.trainingSnackAvailable;
         _dislikes
           ..clear()
           ..addAll(setup.dislikes);
@@ -99,7 +111,9 @@ class _MealSetupScreenState extends ConsumerState<MealSetupScreen> {
           mealCount: _count,
           trainingTime: _trainingTime,
           allergies: _allergies,
-          vegetarian: _vegetarian,
+          vegetarian: _diet != 'everything',
+          vegan: _diet == 'vegan',
+          veganAvailable: _veganAvailable,
           dislikes: _dislikes));
       if (mounted) Navigator.of(context).pop(true);
     } on ApiException catch (error) {
@@ -178,6 +192,11 @@ class _MealSetupScreenState extends ConsumerState<MealSetupScreen> {
             onChanged: (String? time) {
               if (time != null) setState(() => _trainingTime = time);
             }),
+        if (_trainingSnackAvailable && _count == 3 && _trainingTime == 'evening')
+          Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(copy.trainingSnackNote,
+                  key: const Key('meal_training_snack_note'))),
         const SizedBox(height: 24),
         Text(copy.restrictions, style: Theme.of(context).textTheme.titleLarge),
         Text(copy.allergies, style: Theme.of(context).textTheme.titleMedium),
@@ -196,14 +215,9 @@ class _MealSetupScreenState extends ConsumerState<MealSetupScreen> {
                       }
                     })),
         ]),
-        SwitchListTile(
-            key: const Key('meal_vegetarian'),
-            contentPadding: EdgeInsets.zero,
-            title: Text(copy.vegetarian),
-            subtitle: Text(copy.vegetarianNote),
-            value: _vegetarian,
-            onChanged: (bool selected) =>
-                setState(() => _vegetarian = selected)),
+        const SizedBox(height: 16),
+        _dietChoice(copy),
+        const SizedBox(height: 16),
         _dislikedFoods(copy),
         if (_error != null)
           MayosErrorText(_error!),
@@ -213,6 +227,42 @@ class _MealSetupScreenState extends ConsumerState<MealSetupScreen> {
             onPressed: _saving ? null : _save,
             child: Text(_saving ? copy.saving : copy.save)),
       ]);
+
+  /// What the Player eats: everything, vegetarian, or fasting / vegan (#1177).
+  Widget _dietChoice(MealSetupCopy copy) => RadioGroup<String>(
+      groupValue: _diet,
+      onChanged: (String? diet) {
+        if (diet != null) setState(() => _diet = diet);
+      },
+      child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(copy.diet, style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: MayosSpacing.xs),
+            _dietOption('everything', copy.eatsEverything,
+                copy.eatsEverythingNote),
+            _dietOption('vegetarian', copy.vegetarian, copy.vegetarianNote),
+            if (_veganAvailable)
+              _dietOption('vegan', copy.vegan, copy.veganNote),
+            if (_diet == 'vegan')
+              FoodBudgetNote(copy.veganProteinNote,
+                  key: const Key('meal_vegan_protein_note')),
+          ]));
+
+  Widget _dietOption(String diet, String title, String note) {
+    final MayosThemeExtension c = MayosTheme.of(context);
+    return Padding(
+        padding: const EdgeInsets.only(bottom: MayosSpacing.xs),
+        child: RadioListTile<String>(
+            key: Key('meal_diet_$diet'),
+            value: diet,
+            shape: RoundedRectangleBorder(
+                borderRadius: MayosRadii.mediumRadius,
+                side: BorderSide(
+                    color: _diet == diet ? c.selectedBorder : c.border)),
+            title: Text(title),
+            subtitle: Text(note)));
+  }
 
   Widget _dislikedFoods(MealSetupCopy copy) =>
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[

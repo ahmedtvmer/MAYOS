@@ -97,6 +97,9 @@ A named subset of the Player's saved profile facts: Body, Goals, Training setup,
 **Active account**:
 An account that completed a workout or recorded a coaching action in the previous 30 days. A login alone does not make an account active.
 
+**Visitor**:
+An account that signed in and opened the app or did anything on a given day. A visit does not by itself make an account an Active account.
+
 **Coaching action**:
 A recorded act of coaching by a coach for a player on an active assignment: recording a check-in, publishing a program, resolving a program request, or acknowledging or resolving a coach alert. Issuing invites and reading player history are not coaching actions.
 
@@ -442,6 +445,10 @@ A workout the player has recorded on their Android device but has not yet commit
 The weekdays on which a player expects to train, interpreted in the player's timezone. It is separate from the ordered training days in a program.
 _Arabic_: جدول التدريب
 
+**Nutrition day type**:
+Whether a Player-local date uses the training-day or rest-day targets and meals. It comes from the Training schedule unless the Player switched that date. A switch is for today only and never changes the schedule, attendance or streak.
+_Arabic_: نوع يوم التغذية
+
 **Schedule pause**:
 An interval during which the player's expected training days do not count as missed days.
 
@@ -560,6 +567,10 @@ _Arabic_: قيود غذائية
 A permanent change of one food in the Player's own Nutrition plan, made while they hold Nutrition authority. What a Player actually eats on a day goes in the Food log and never changes the plan.
 _Arabic_: تبديل طعام في الخطة
 
+**Today's swap**:
+A Player replaces one planned food for the current Player-local date only. The Nutrition plan does not change, and the original food is back the next day.
+_Arabic_: تبديل النهارده بس
+
 **Food swap request**:
 A Player's request for their Coach to replace a food in a Coach-authored Nutrition plan. The plan does not change until the Coach applies a replacement.
 _Arabic_: طلب تبديل طعام من المدرب
@@ -593,3 +604,18 @@ _Arabic_: هدف الماء
 **Water log**:
 The number of 250 ml glasses a Player taps in for a Player-local day. An active Coach can read it.
 _Arabic_: سجل الماء
+
+**Shopping list**:
+A 7-day dated list of foods to buy for a Player's Nutrition plan, grouped by shop category with Bought amounts, EGP cost, and saved ticks. Each day resolves its own schedule version, day-type switch, plan version (for past days), and Today's swaps. Starting a new list restarts at the Player's local today and clears ticks.
+_Arabic_: قايمة المشتريات
+
+**Buying amount**:
+The shop quantity for a planned food, computed from plan grams multiplied by the reviewed `bought_per_plan_gram` factor in `data/food_buying.csv` (raw/dry grams, or whole eggs rounded up per line). When a food has no reliable factor, MAYOS shows plan grams labelled as cooked weight and never guesses. Cost always uses plan grams times the plan price (ADR 131).
+
+**Weekly food budget**:
+The amount in EGP a Lifter Pro wants to spend on food each week. On its own it only shows how far the plan is from it; it changes meals only while Low budget is on.
+_Arabic_: ميزانية الأكل
+
+**Low budget**:
+A button in the Nutrition tab that switches the plan to the cheapest meals for the same Nutrition targets. If those still cost more than the Weekly food budget, animal protein is required in at least one meal a day instead of every main meal.
+_Arabic_: ميزانية قليلة

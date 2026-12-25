@@ -58,6 +58,8 @@ ACTIONS = {
 }
 # Reminders closer than this come as one notification (#983, option B).
 MERGE_WINDOW = timedelta(minutes=30)
+# Minimum spacing between a workout reminder and water/supplement reminders (#1196).
+WORKOUT_REMINDER_GAP = timedelta(minutes=15)
 
 
 def _sleep_at(at: datetime, prefs: dict[str, Any]) -> datetime:
@@ -140,10 +142,16 @@ def ledger_facts(ledger: Any, account: dict[str, Any], today: date, days: int) -
     pauses = ledger.list_training_pauses(account["ledger_id"])
     targets = nutrition.targets_for_day(ledger, today) or {}
     water_ml = targets.get("water_ml")
+    expected = {
+        today + timedelta(days=offset): is_expected_day(versions, pauses, today + timedelta(days=offset))
+        for offset in range(days)
+    }
+    chosen_today = ledger.get_nutrition_day_type(today)
+    if chosen_today is not None and today in expected:
+        expected[today] = chosen_today == "training_day"
     return {
         "supplements": ledger.list_supplements(),
-        "expected": {today + timedelta(days=offset): is_expected_day(versions, pauses, today + timedelta(days=offset))
-                     for offset in range(days)},
+        "expected": expected,
         "target_glasses": int(water_ml) // GLASS_ML if water_ml else None,
         "glasses": ledger.get_water_glasses(today),
         "taken": {(dose["supplement_id"], dose["dose"]) for dose in ledger.list_supplement_doses(today)},

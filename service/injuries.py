@@ -208,8 +208,48 @@ _CLEARANCE_POSITIVE_RE = re.compile(
     r"\b(?:cleared|approved|okay\s+to|ok\s+to|allowed\s+to|can\s+do|safe\s+to)\b|مسموح",
     re.IGNORECASE,
 )
+_LEADING_YES_NO_RE = re.compile(
+    r"^(?:"
+    r"(?:أيوة|أيوه|ايوة|ايوه|آه|اه|اها|نعم|تمام|ماشي|طيب|لأ|لا|لاء|والله|بص|"
+    r"بردو|برضو|برضه|برده|برضة|كمان|وكمان|وبردو|وبرضه|وبرضو)(?:[\s,،:]+)"
+    r"|(?:yes|yeah|yep|yup|ok|okay|sure|well|actually|also|and\s+also|plus)(?:[\s,:]+)"
+    r"|(?:no|nope|nah)(?:[\s,:]+(?=(?:(?:my|the)\s+)?(?:physician|doctor|doc|physio(?:therapist)?|clinician|he|she|they)\b|[\u0600-\u06ff]))"
+    r")",
+    re.IGNORECASE,
+)
+_TRAILING_FILLER_RE = re.compile(
+    r"(?:[\s,،]+)(?:"
+    r"(?:(?:هو|هي)\s+)?(?:بردو|برضو|برضه|برده|برضة|كمان|أيضاً|أيضا|ايضا|كذلك|كده|خالص|نهائي|نهائيا|أبدا|ابدا)"
+    r"|\b(?:as\s+well|too|also|either|anymore|at\s+all)\b"
+    r")[\s.,!?؟،]*$",
+    re.IGNORECASE,
+)
+_ARABIC_DOCTOR_NOUN = r"(?:ال)?(?:دكتور(?:ة|ه|ي|ى)?|طبيب(?:ة|ه|ي|ى)?)"
+_ARABIC_DOCTOR_VERB = (
+    r"(?:(?:قال|فال)(?:لي|لى|تلي|تلى|ت|ي|ى|\s*لي(?:ا)?)?"
+    r"|قل(?:ي|ى)"
+    r"|سمح(?:ت)?(?:لي|لى|\s*لي(?:ا)?)?"
+    r"|منع(?:ت)?(?:ني|نى)?(?:\s+(?:من|عن))?"
+    r"|(?:أكد|اكد)(?:لي|لى|\s*لي(?:ا)?)?"
+    r"|نصح(?:ني|نى)|وصا(?:ني|نى))"
+)
+_ARABIC_PHYSICIAN_PREFIX_RE = re.compile(
+    rf"^(?:(?:هو|هي|هيا)\s+)?{_ARABIC_DOCTOR_NOUN}\s+{_ARABIC_DOCTOR_VERB}\s+(?:(?:إن|ان|أن)\s+)?"
+)
+_ARABIC_PRONOUN_SAID_PREFIX_RE = re.compile(
+    r"^(?:(?:هو|هي|هيا)\s+)?"
+    r"(?:(?:قال|فال)(?:لي|لى|تلي|تلى|ت|ي|ى|\s*لي(?:ا)?)?|قل(?:ي|ى)|"
+    r"سمح(?:ت)?(?:لي|لى|\s*لي(?:ا)?)?|منع(?:ت)?(?:ني|نى)?(?:\s+(?:من|عن))?)"
+    r"\s+(?:(?:إن|ان|أن)\s+)?"
+)
+_ENGLISH_PRONOUN_SAID_PREFIX_RE = re.compile(
+    r"^(?:he|she|they)\s+(?:also\s+)?(?:said|told\s+me|advised\s+me|cleared(?:\s+me)?\s+to|"
+    r"cleared|approved|forbade\s+me(?:\s+from)?|banned\s+me(?:\s+from)?)\s+",
+    re.IGNORECASE,
+)
 _PHYSICIAN_PREFIX_RE = re.compile(
-    r"^(?:(?:my|the)\s+)?(?:physician|doctor|clinician)\s+(?:said|told\s+me|advised\s+me|cleared(?:\s+me)?\s+to|cleared|approved)\s+",
+    r"^(?:(?:my|the)\s+)?(?:physician|doctor|doc|physio(?:therapist)?|clinician)\s+"
+    r"(?:also\s+)?(?:said|told\s+me|advised\s+me|cleared(?:\s+me)?\s+to|cleared|approved)\s+",
     re.IGNORECASE,
 )
 
@@ -226,11 +266,15 @@ _QUESTION_LEAD_RE = re.compile(
     re.IGNORECASE,
 )
 _REPORTED_ADVICE_RE = re.compile(
-    r"^(?:(?:my|the)\s+)?(?:physician|doctor|clinician)\s+(?:said|told|advised|cleared|approved)\b"
-    r"|^(?:ال)?(?:دكتور|طبيب)(?:ي)?\s+(?:قال|سمح|منع|أكد)",
+    r"^(?:(?:yes|yeah|yep|no|ok|okay|ايوة|أيوه|ايوه|أيوة|اه|آه|لا|لأ)[\s,،]+)*"
+    r"(?:(?:(?:my|the)\s+)?(?:physician|doctor|doc|physio(?:therapist)?|clinician)\s+(?:said|told|advised|cleared|approved)\b"
+    rf"|{_ARABIC_DOCTOR_NOUN}\s+{_ARABIC_DOCTOR_VERB}(?=\s))",
     re.IGNORECASE,
 )
-_PHYSICIAN_RE = re.compile(r"\b(?:physician|doctor|clinician)\b|دكتور|طبيب", re.IGNORECASE)
+_PHYSICIAN_RE = re.compile(
+    r"\b(?:physician|doctor|doc|physio(?:therapist)?|clinician)\b|دكتور|طبيب",
+    re.IGNORECASE,
+)
 _EXPLICIT_RESTRICTION_RE = re.compile(r"\bforbidden\b|" + _NEGATED_PERMISSION, re.IGNORECASE)
 # Wording a Player also uses in ordinary messages; it counts only for a real exercise.
 _EXERCISE_BOUND_RE = re.compile(
@@ -241,19 +285,28 @@ _UNSURE_RE = re.compile(
     re.IGNORECASE,
 )
 _SHORT_ANSWER_RE = re.compile(
-    r"(?:(?:he|she|they|(?:(?:my|the)\s+)?(?:physician|doctor|clinician))\s+said\s+)?"
+    r"(?:(?:yes|yeah|no|ايوة|أيوه|ايوه|أيوة|اه|آه|لا|لأ)[\s,،]+)*"
+    r"(?:(?:(?:he|she|they|(?:(?:my|the)\s+)?(?:physician|doctor|doc|physio(?:therapist)?|clinician))\s+(?:said|told\s+me)\s+)?"
     r"(?:it(?:['’]?s|\s+is|\s+was)?\s+|i(?:['’]?m|\s+am)\s+)?"
     r"(?:(?:not\s+)?(?:cleared|allowed|approved)(?:\s+with\s+limits?)?|avoid(?:\s+it)?|forbidden|with\s+limits?|limited|"
     r"(?:only\s+)?(?:light\s+weight|partial\s+range)(?:\s+only)?|modif(?:y\s+it|ied))"
-    r"|(?:(?:ال)?(?:دكتور|طبيب)\s+)?(?:قال(?:ي|ى|\s+لي)?\s+)?"
-    r"(?:(?:مش\s+|غير\s+)?مسموح(?:\s+بحدود)?|ممنوع|بلاش|(?:ما\s*|م)(?:تلعبش|العبش|ألعبش|لعبش)|بحدود|بأوزان\s+خفيفة)",
+    rf"|(?:(?:(?:هو|هي)\s+)?(?:{_ARABIC_DOCTOR_NOUN}\s+)?{_ARABIC_DOCTOR_VERB}\s+)?"
+    r"(?:(?:مش\s+|غير\s+)?مسموح(?:\s+بحدود)?|ممنوع|بلاش|(?:ما\s*|م)(?:تلعبش|العبش|ألعبش|لعبش)|بحدود|بأوزان\s+خفيفة))",
     re.IGNORECASE,
 )
 _ARABIC_VERDICT_WORDS_RE = re.compile(
-    r"^(?:ال)?(?:دكتور|طبيب)(?:ي|ى)?\s+(?:قال(?:ي|ى|\s*لي(?:ا)?)?|سمح(?:\s*لي(?:ا)?|لي(?:ا)?)?|منع(?:ني|نى)?(?:\s+(?:من|عن))?|أكد(?:\s*لي(?:ا)?)?)\s+(?:(?:إن|ان)\s+)?"
+    rf"{_ARABIC_DOCTOR_NOUN}\s+{_ARABIC_DOCTOR_VERB}\s+(?:(?:إن|ان|أن)\s+)?"
     r"|(?:(?:مش|غير|مو)\s+)?(?:مسموح|آمن)(?:ش)?(?:\s+(?:لي|ليا|بيه|بيها))?|ممنوع(?:ة)?(?:\s+(?:عليا|علي|عليّ))?"
     r"|بلاش(?:\s+(?:تلعب|العب|ألعب|لعب))?|(?:ما\s*|م)(?:تلعبش|العبش|ألعبش|لعبش)|بحدود|بأوزان\s+خفيفة"
 )
+_CLEARANCE_DEMONSTRATIVE_AR = frozenset({
+    "ده", "دي", "دا", "دول", "دولت", "هذا", "هذه", "ذلك", "هؤلاء",
+    "التمرين ده", "التمرين دي", "التمرين دا", "اللي فات", "التمرين اللي فات",
+})
+_CLEARANCE_DEMONSTRATIVE_EN = frozenset({
+    "this", "this one", "that", "that one", "it", "them", "those", "these",
+    "this exercise", "that exercise",
+})
 _EQUIPMENT_WORDS = frozenset(
     "barbell dumbbell cable machine smith band kettlebell plate loaded ez bar".split()
 )
@@ -324,7 +377,42 @@ def _asked_sentences_removed(message: str) -> str:
     )
 
 
-def parse_clearance_statement(message: str, pending_exercise_name: str | None = None) -> dict[str, str] | None:
+def _strip_leading_yes_no(text: str) -> str:
+    stripped = text.strip()
+    while True:
+        updated = _LEADING_YES_NO_RE.sub("", stripped, count=1).strip()
+        if updated == stripped:
+            return stripped
+        stripped = updated
+
+
+def _has_pronoun_said_prefix(text: str) -> bool:
+    stripped = _strip_leading_yes_no(text)
+    return bool(
+        _ARABIC_PRONOUN_SAID_PREFIX_RE.match(stripped)
+        or _ENGLISH_PRONOUN_SAID_PREFIX_RE.match(stripped)
+    )
+
+
+def is_clearance_demonstrative(exercise_name: str) -> bool:
+    """True when the extracted exercise phrase is a demonstrative like ده / this one."""
+    cleaned = str(exercise_name or "").strip(" .!?؟،,")
+    if not cleaned:
+        return False
+    if re.search(r"[\u0600-\u06ff]", cleaned):
+        from core.arabic import normalize_arabic_text
+
+        norm = " ".join(normalize_arabic_text(cleaned).split())
+        return norm in _CLEARANCE_DEMONSTRATIVE_AR
+    return " ".join(cleaned.casefold().split()) in _CLEARANCE_DEMONSTRATIVE_EN
+
+
+def parse_clearance_statement(
+    message: str,
+    pending_exercise_name: str | None = None,
+    *,
+    doctor_context: bool = False,
+) -> dict[str, str] | None:
     """Extracts only explicit player wording; the model never supplies this verdict."""
     text = _reported_wording(message)
     if not text:
@@ -336,13 +424,18 @@ def parse_clearance_statement(message: str, pending_exercise_name: str | None = 
         return None
     if pending_exercise_name and _SHORT_ANSWER_RE.fullmatch(text.strip(" .,!؟?")):
         return {"exercise_name": pending_exercise_name, "verdict": verdict, "note": note or ""}
+    has_doctor_signal = bool(
+        _PHYSICIAN_RE.search(text)
+        or (doctor_context and _has_pronoun_said_prefix(text))
+    )
     if not (
-        _PHYSICIAN_RE.search(text) or _EXPLICIT_RESTRICTION_RE.search(text) or _EXERCISE_BOUND_RE.search(text)
+        has_doctor_signal or _EXPLICIT_RESTRICTION_RE.search(text) or _EXERCISE_BOUND_RE.search(text)
     ):
         return None
     exercise = _clearance_exercise(text)
     if not exercise or re.match(
-        r"^(?:i|me|my|we|you|he|she|they|no|physician|doctor|clinician|injury|pain)\b",
+        r"^(?:i|me|my|we|you|he|she|they|no|physician|doctor|doc|physio|clinician|injury|pain)\b"
+        rf"|^{_ARABIC_DOCTOR_NOUN}(?:\s|$)",
         exercise,
         re.I,
     ):
@@ -363,11 +456,26 @@ def _clearance_verdict(text: str) -> tuple[str | None, str | None]:
     return None, None
 
 
+def _strip_trailing_fillers(text: str) -> str:
+    stripped = text.strip(" .,!?؟،")
+    while True:
+        updated = _TRAILING_FILLER_RE.sub("", stripped).strip(" .,!?؟،")
+        if updated == stripped:
+            return stripped
+        stripped = updated
+
+
 def _clearance_exercise(text: str) -> str:
     """The exercise words left once the advice wording is removed."""
-    exercise = _PHYSICIAN_PREFIX_RE.sub("", text)
+    exercise = _strip_leading_yes_no(text)
+    exercise = _PHYSICIAN_PREFIX_RE.sub("", exercise)
+    exercise = _ARABIC_PHYSICIAN_PREFIX_RE.sub("", exercise)
+    exercise = _ENGLISH_PRONOUN_SAID_PREFIX_RE.sub("", exercise)
+    exercise = _ARABIC_PRONOUN_SAID_PREFIX_RE.sub("", exercise)
+    exercise = _strip_leading_yes_no(exercise)
     exercise = re.sub(
-        r"^(?:(?:my|the)\s+)?(?:physician|doctor|clinician)\s+(?:(?:has|have|had|did)(?:n['’]?t|\s+not|\s+never)|never)\s+"
+        r"^(?:(?:my|the)\s+)?(?:physician|doctor|doc|physio(?:therapist)?|clinician)\s+"
+        r"(?:(?:has|have|had|did)(?:n['’]?t|\s+not|\s+never)|never)\s+"
         r"(?:\w+\s+)?(?:cleared|clear|allowed|allow|approved|approve)(?:\s+me)?\s+(?:to\s+|for\s+)?",
         "", exercise, flags=re.I,
     )
@@ -389,18 +497,27 @@ def _clearance_exercise(text: str) -> str:
     )
     exercise = re.sub(r"\s+", " ", _ARABIC_VERDICT_WORDS_RE.sub("", exercise.strip())).strip(" .,!?؟،")
     exercise = _TRAILING_REASON_RE.sub("", exercise).strip(" .,!?؟،")
-    return re.sub(r"^(?:me\s+to|to|for)\s+(?:do\s+)?|^(?:do|doing)\s+", "", exercise, flags=re.I)
+    exercise = _strip_leading_yes_no(exercise)
+    exercise = re.sub(r"^(?:me\s+to|to|for)\s+(?:do\s+)?|^(?:do|doing)\s+", "", exercise, flags=re.I).strip(" .,!?؟،")
+    return _strip_trailing_fillers(exercise)
 
 
-def is_ordinary_wording(message: str, clearance: dict[str, str], pending_exercise_name: str | None) -> bool:
-    """Advice wording with no physician behind it. Arabic restrictions are kept
-    as written: the library lookup cannot read every Arabic exercise name."""
+def is_ordinary_wording(
+    message: str,
+    clearance: dict[str, str],
+    pending_exercise_name: str | None,
+    *,
+    doctor_context: bool = False,
+) -> bool:
+    """Advice wording with no physician behind it."""
     text = _reported_wording(message)
     if pending_exercise_name and clearance.get("exercise_name") == pending_exercise_name:
         return False
     if _PHYSICIAN_RE.search(text):
         return False
-    return not (_EXPLICIT_RESTRICTION_RE.search(text) and re.search(r"[\u0600-\u06ff]", text))
+    if doctor_context and _has_pronoun_said_prefix(text):
+        return False
+    return True
 
 
 def names_library_exercise(store: Any, exercise_name: str) -> bool:
@@ -416,7 +533,8 @@ def names_library_exercise(store: Any, exercise_name: str) -> bool:
     def words(value: str) -> set[str]:
         return {stem(word) for word in re.findall(r"[^\W\d_]+", str(value or "").casefold())}
 
-    lookup = re.sub(r"^(?:do|doing|perform|performing)\s+", "", exercise_name, flags=re.I)
+    translated = _translate_if_arabic(exercise_name)
+    lookup = re.sub(r"^(?:do|doing|perform|performing)\s+", "", translated, flags=re.I)
     wanted = words(lookup)
     if not wanted - _EQUIPMENT_WORDS:
         return False
@@ -425,6 +543,131 @@ def names_library_exercise(store: Any, exercise_name: str) -> bool:
         for query in dict.fromkeys((lookup, " ".join(sorted(wanted, key=lookup.casefold().find))))
         for match in store.find_exercises_by_name(query, limit=20)
     )
+
+
+def extract_exercises_from_assistant_message(
+    text: str, ledger: Any, store: Any
+) -> list[dict[str, Any]]:
+    """Return distinct real exercises named in the previous assistant reply, in order."""
+    cleaned = re.sub(r"[\u2066\u2069\u200e\u200f]", "", str(text or ""))
+    if not cleaned.strip():
+        return []
+    cleaned_lower = cleaned.casefold()
+    pool: dict[str, dict[str, Any]] = {}
+    program_ids: set[str] = set()
+    get_program = getattr(ledger, "get_active_program_view", None) if ledger is not None else None
+    program = get_program() if callable(get_program) else None
+    if program is not None:
+        for day in getattr(program, "days", ()) or ():
+            for ex in getattr(day, "exercises", ()) or ():
+                ex_id = str(getattr(ex, "exercise_id", "") or "").strip()
+                ex_name = str(getattr(ex, "exercise_name", "") or "").strip()
+                if ex_id and ex_name:
+                    program_ids.add(ex_id)
+                    pool.setdefault(ex_id, {"id": ex_id, "name": ex_name, "in_program": True})
+    catalog_locked = getattr(store, "catalog_locked", None) if store is not None else None
+    if callable(catalog_locked):
+        from database.exercise_library.schema import (
+            effective_exercise_name_sql,
+            exercise_library_visible_sql,
+        )
+
+        name_expr, display_join = effective_exercise_name_sql()
+        visible_sql = exercise_library_visible_sql("e.id")
+        with catalog_locked() as conn:
+            rows = conn.execute(
+                f"SELECT e.id, {name_expr} AS display_name "
+                f"FROM exercises e {display_join} "
+                f"WHERE ({visible_sql}) AND INSTR(?, LOWER({name_expr})) > 0",
+                (cleaned_lower,),
+            ).fetchall()
+        for row in rows:
+            ex_id = str(row[0]).strip()
+            ex_name = str(row[1] or "").strip()
+            if ex_id and ex_name:
+                pool.setdefault(
+                    ex_id,
+                    {"id": ex_id, "name": ex_name, "in_program": ex_id in program_ids},
+                )
+
+    ordered_pool = sorted(
+        pool.values(),
+        key=lambda item: (-len(item["name"]), 0 if item["in_program"] else 1),
+    )
+    claimed_spans: list[tuple[int, int]] = []
+    found: list[tuple[int, dict[str, Any]]] = []
+    for item in ordered_pool:
+        pattern = re.compile(
+            rf"(?<![A-Za-z0-9]){re.escape(item['name'])}(?![A-Za-z0-9])",
+            re.IGNORECASE,
+        )
+        for match in pattern.finditer(cleaned):
+            start, end = match.span()
+            if any(not (end <= s or start >= e) for s, e in claimed_spans):
+                continue
+            claimed_spans.append((start, end))
+            found.append((start, item))
+            break
+
+    found.sort(key=lambda pair: pair[0])
+    return [item for _, item in found]
+
+
+def select_injury_for_clearance(
+    ledger: Any,
+    store: Any,
+    *,
+    query_area: str | None = None,
+    exercise_ids: list[str] | tuple[str, ...] = (),
+    current: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Pick the active injury that fits the clearance:
+    1. Explicit body area named by the Player, if an active injury has that area.
+    2. If ``current`` already fits the exercises' body parts, keep ``current``.
+    3. Else if any active injury fits the exercises' body parts, use the newest
+       fitting one (preferring ``current`` when several fit).
+    4. Else keep ``current`` when provided; only fall back to the newest active
+       injury when no ``current`` injury was supplied.
+    """
+    active = [
+        inj for inj in ledger.list_injury_records() if inj.get("status") != "resolved"
+    ]
+    if not active:
+        return current
+    current_id = str(current["id"]) if current and current.get("id") is not None else None
+    if query_area is not None:
+        area_match = next(
+            (inj for inj in active if normalize_body_area(inj.get("body_area")) == query_area),
+            None,
+        )
+        if area_match is not None:
+            return area_match
+    if exercise_ids and store is not None:
+        ex_parts: set[str] = set()
+        for ex_id in exercise_ids:
+            if not ex_id:
+                continue
+            entry = store.get_exercise_library_entry(str(ex_id))
+            if entry and entry.get("body_part"):
+                ex_parts.add(str(entry["body_part"]).casefold())
+        if ex_parts:
+            part_matches = [
+                inj
+                for inj in active
+                if {p.casefold() for p in injury_body_parts(inj.get("body_area"))} & ex_parts
+            ]
+            if part_matches:
+                if current_id is not None:
+                    kept = next(
+                        (inj for inj in part_matches if str(inj["id"]) == current_id),
+                        None,
+                    )
+                    if kept is not None:
+                        return kept
+                return part_matches[0]
+    if current is not None:
+        return current
+    return active[0]
 
 
 def resolve_exercise_matches(store: Any, exercise_name: str) -> list[dict[str, Any]]:
@@ -511,7 +754,7 @@ _CLEARANCE_ALL_AR_STANDALONE_SET = frozenset({
     "الاثنين",
 })
 _CLEARANCE_ALL_AR_QUALIFIED_RE = re.compile(
-    r"^(?:اي|كل)\s+(?:ال)?(?:تمارين\s+)?(?P<term>[\u0621-\u064a\s]{2,30})$"
+    r"^(?:اي|كل)\s+(?:ال)?(?:تمارين\s+)?(?P<term>[\u0621-\u064aA-Za-z\s-]{2,30})$"
 )
 _ARABIC_DOC_PERM_EXTRACT_RE = re.compile(
     r"(?:يسمح|تسمح|بيسمح|بتسمح|هيسمح|هتسمح|سيسمح|ستسمح|سمح|"
@@ -534,14 +777,13 @@ _ENGLISH_DOC_PERM_EXTRACT_RE = re.compile(
 )
 
 
-def _is_pending_clearance_expired(
-    pending: dict[str, Any], *, now: datetime | None = None
+def _is_timestamp_expired(
+    timestamp: Any, *, now: datetime | None = None
 ) -> bool:
-    updated_at = pending.get("updated_at")
-    if not updated_at:
+    if not timestamp:
         return False
     try:
-        raw = str(updated_at).strip()
+        raw = str(timestamp).strip()
         if raw.endswith("Z"):
             raw = raw[:-1] + "+00:00"
         updated_dt = datetime.fromisoformat(raw)
@@ -551,6 +793,12 @@ def _is_pending_clearance_expired(
         return False
     current = now if now is not None else datetime.now(UTC)
     return (current - updated_dt).total_seconds() > PENDING_CLEARANCE_TTL_SECONDS
+
+
+def _is_pending_clearance_expired(
+    pending: dict[str, Any], *, now: datetime | None = None
+) -> bool:
+    return _is_timestamp_expired(pending.get("updated_at"), now=now)
 
 
 def pending_clearance_question(
@@ -566,12 +814,18 @@ def pending_clearance_question(
     return None
 
 
-def pending_exercise_followup(ledger: Any) -> dict[str, Any] | None:
-    return next(
-        (injury for injury in ledger.list_injury_records()
-         if injury.get("status") != "resolved" and injury.get("pending_exercise_id")),
-        None,
-    )
+def pending_exercise_followup(
+    ledger: Any, *, now: datetime | None = None
+) -> dict[str, Any] | None:
+    for injury in ledger.list_injury_records():
+        if injury.get("status") == "resolved" or not injury.get("pending_exercise_id"):
+            continue
+        timestamp = injury.get("physician_followup_asked_at") or injury.get("reported_at")
+        if _is_timestamp_expired(timestamp, now=now):
+            ledger.clear_pending_exercise_followup(str(injury["id"]))
+            continue
+        return injury
+    return None
 
 
 def _singular_tokens(value: str) -> list[str]:
@@ -680,24 +934,44 @@ def _term_matches_pending(term: str, pending: dict[str, Any]) -> bool:
     return bool(term_tokens & pool_tokens)
 
 
-def _is_all_program_reply(text: str, pending: dict[str, Any]) -> bool:
+def _is_all_standalone_reply(text: str) -> bool:
     stripped = text.strip(" .!?؟،,")
     if not stripped:
         return False
     if _CLEARANCE_ALL_EN_STANDALONE_RE.fullmatch(stripped):
         return True
-    en_match = _CLEARANCE_ALL_EN_QUALIFIED_RE.fullmatch(stripped)
-    if en_match is not None:
-        return _term_matches_pending(en_match.group("term"), pending)
     if re.search(r"[\u0600-\u06ff]", stripped):
         from core.arabic import normalize_arabic_text
 
         norm = " ".join(normalize_arabic_text(stripped).split())
         if norm in _CLEARANCE_ALL_AR_STANDALONE_SET:
             return True
+    return False
+
+
+def _extract_all_matching_term(text: str) -> str | None:
+    stripped = text.strip(" .!?؟،,")
+    if not stripped:
+        return None
+    en_match = _CLEARANCE_ALL_EN_QUALIFIED_RE.fullmatch(stripped)
+    if en_match is not None:
+        return en_match.group("term").strip(" .!?؟،,")
+    if re.search(r"[\u0600-\u06ff]", stripped):
+        from core.arabic import normalize_arabic_text
+
+        norm = " ".join(normalize_arabic_text(stripped).split())
         ar_match = _CLEARANCE_ALL_AR_QUALIFIED_RE.fullmatch(norm)
         if ar_match is not None:
-            return _term_matches_pending(ar_match.group("term"), pending)
+            return ar_match.group("term").strip(" .!?؟،,")
+    return None
+
+
+def _is_all_program_reply(text: str, pending: dict[str, Any]) -> bool:
+    if _is_all_standalone_reply(text):
+        return True
+    term = _extract_all_matching_term(text)
+    if term is not None:
+        return _term_matches_pending(term, pending)
     return False
 
 
@@ -738,6 +1012,21 @@ def match_clearance_question_answer(
             or parse_clearance_statement(text) is not None
         ):
             return None
+        if _is_all_standalone_reply(text):
+            if program_candidates:
+                return {"kind": "all"}
+            query_term = str(pending.get("query_term") or "").strip()
+            if query_term:
+                lookup_name = _translate_if_arabic(query_term)
+                if store is None or resolve_exercise_matches(store, lookup_name):
+                    return {"kind": "all_matching", "term": query_term, "lookup_name": lookup_name}
+            return None
+        all_term = _extract_all_matching_term(text)
+        if all_term is not None:
+            lookup_name = _translate_if_arabic(all_term)
+            if store is not None and not (lookup_name and resolve_exercise_matches(store, lookup_name)):
+                return None
+            return {"kind": "all_matching", "term": all_term, "lookup_name": lookup_name}
         cleaned = _CLEARANCE_LEAD_IN_RE.sub("", text).strip(" .!?؟،,")
         if not cleaned:
             return None
@@ -753,6 +1042,12 @@ def match_clearance_question_answer(
 
     if len(program_candidates) >= 2 and _is_all_program_reply(text, pending):
         return {"kind": "all"}
+
+    all_term = _extract_all_matching_term(text)
+    if all_term is not None:
+        lookup_name = _translate_if_arabic(all_term)
+        if store is None or (lookup_name and resolve_exercise_matches(store, lookup_name)):
+            return {"kind": "all_matching", "term": all_term, "lookup_name": lookup_name}
 
     selected = choose_clearance_candidate(candidates, text)
     if selected is not None:
@@ -791,18 +1086,41 @@ def extract_doctor_permission_exercise(query: str) -> str:
     return exercise
 
 
-def matching_program_exercise(ledger: Any, store: Any, injury: dict[str, Any]) -> dict[str, Any] | None:
+def matching_program_exercise(
+    ledger: Any,
+    store: Any,
+    injury: dict[str, Any],
+    *,
+    exclude_exercise_ids: set[str] | frozenset[str] = frozenset(),
+) -> dict[str, Any] | None:
     area = normalize_body_area(injury.get("body_area"))
     body_parts = {part.casefold() for part in injury_body_parts(area)}
     program = ledger.get_active_program_view()
     if program is None or not body_parts:
         return None
-    cleared = {
-        str(item.get("exercise_id")) for item in ledger.list_exercise_clearances(str(injury["id"]))
-        if item.get("exercise_id")
-    }
+    cleared: set[str] = set(exclude_exercise_ids)
+    seen_injury_ids: set[str] = set()
+    for record in ledger.list_injury_records():
+        rec_id = str(record.get("id") or "")
+        if not rec_id or rec_id in seen_injury_ids:
+            continue
+        seen_injury_ids.add(rec_id)
+        for item in ledger.list_exercise_clearances(rec_id):
+            if item.get("exercise_id"):
+                cleared.add(str(item["exercise_id"]))
+    injury_id = str(injury["id"])
+    if injury_id not in seen_injury_ids:
+        for item in ledger.list_exercise_clearances(injury_id):
+            if item.get("exercise_id"):
+                cleared.add(str(item["exercise_id"]))
     pending_id = injury.get("pending_exercise_id")
-    if pending_id:
+    if (
+        pending_id
+        and str(pending_id) not in cleared
+        and not _is_timestamp_expired(
+            injury.get("physician_followup_asked_at") or injury.get("reported_at")
+        )
+    ):
         return {"id": str(pending_id), "name": injury.get("pending_exercise_name") or str(pending_id)}
     for day in getattr(program, "days", ()) or ():
         for exercise in getattr(day, "exercises", ()) or ():

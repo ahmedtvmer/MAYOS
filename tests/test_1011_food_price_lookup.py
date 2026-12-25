@@ -24,7 +24,7 @@ from core.food_search import food_match_rank, normalize_food_query
 from database.food_library.builder import CURATION_PATH, NUTRIENTS, PRICE_PATH, build_food_prices
 from database.food_library.seeding import FoodLibraryPaths, seed_food_library
 from service import web_search
-from service.food_budget import lookup_food_price
+from service.food_budget import lookup_food_price, shown_price
 from service.web_search import WebSearchResult
 from tests.fakes.chat_model import ScriptedChatModel, ToolCallsTurn
 
@@ -145,14 +145,14 @@ def priced_store(fresh_store, tmp_path):
         [
             {
                 "food_id": "2706165",
-                "price_egp": "65.0",
+                "price_egp": str(round(65.0 * 1.818182, 2)),
                 "unit": "kg",
                 "checked_on": TODAY,
                 "source": "Sah24, consumer poultry prices from the Cabinet information centre (cleaned gizzards 65 EGP/kg)",
             },
             {
                 "food_id": "2705956",
-                "price_egp": "253.33",
+                "price_egp": str(round(253.33 * 1.388889, 2)),
                 "unit": "kg",
                 "checked_on": "2026-01-01",
                 "source": "Cairo Mubasher, chicken parts in shops",
@@ -245,8 +245,14 @@ def test_gizzards_queries_including_arabic_al_match_shipped_curation(query):
     assert food_match_rank(names, aliases, normalize_food_query(query)) is not None
 
     shipped_prices = {item["food_id"]: item for item in build_food_prices(PRICE_PATH)}
-    assert shipped_prices["2706165"]["price_egp"] == 65.0
+    assert shipped_prices["2706165"]["price_egp"] == 118.18
     assert shipped_prices["2706165"]["unit"] == "kg"
+    displayed = shown_price(
+        "2706165",
+        {**shipped_prices["2706165"], "label": "MAYOS list", "stale": False},
+    )
+    assert displayed["price_egp"] == 65.0
+    assert displayed["unit"] == "kg"
 
 
 # --- Read-only get_food_price tool --------------------------------------------

@@ -5,7 +5,7 @@ from math import isfinite
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, computed_field, field_validator, model_validator
 from core.weak_points import validate_weak_points
 from core.movement_restrictions import validate_movement_restrictions
 from service import plans as plans_service
@@ -209,6 +209,7 @@ __all__ = [
     "ScheduledPauseOut",
     "SessionCommitIn",
     "SetPasswordIn",
+    "ShoppingListTickIn",
     "TraineeIn",
     "TrainingPauseCreateOut",
     "TrainingPauseIn",
@@ -1304,8 +1305,11 @@ class NutritionScreeningIn(BaseModel):
     # True only for a condition outside the pick list (#1061): that still blocks targets.
     medical_condition: bool
     eating_disorder: bool
-    # Conditions the cautious plan follows (#1061); saved like a chat condition.
-    conditions: list[Literal["blood_pressure", "diabetes", "kidney", "liver", "anemia"]] = []
+    # Conditions the cautious plan follows (#1061, #1161); saved like a chat condition.
+    conditions: list[Literal[
+        "blood_pressure", "diabetes", "kidney", "liver",
+        "kidney_failure", "liver_failure", "anemia",
+    ]] = []
 
 
 class NutritionSetupIn(BaseModel):
@@ -1326,10 +1330,37 @@ class NutritionActivityIn(BaseModel):
 
 
 class FoodPriceIn(BaseModel):
-    """The lifter's own price for one food; it overrides the MAYOS list (#978)."""
+    """The lifter's own price for one food; it overrides the MAYOS list (#978, #1157)."""
     model_config = ConfigDict(extra="forbid")
     price_egp: float = Field(gt=0, le=100_000)
-    unit: Literal["kg", "unit"] = "kg"
+    unit: Literal["kg", "unit"] | None = None
+    basis: Literal["plan", "bought"] = "plan"
+
+
+class WeeklyBudgetIn(BaseModel):
+    """The Player's weekly food budget in EGP; null removes it (#1192)."""
+    model_config = ConfigDict(extra="forbid")
+    weekly_budget_egp: float | None = Field(ge=50, le=20_000, allow_inf_nan=False)
+
+
+class MealOfferAnswerIn(BaseModel):
+    """Yes or No to the better meals offer (#1159)."""
+    model_config = ConfigDict(extra="forbid")
+    accept: StrictBool
+    plan_version_id: int
+
+
+class LowBudgetIn(BaseModel):
+    """Turn the Low budget button on or off (#1192)."""
+    model_config = ConfigDict(extra="forbid")
+    enabled: StrictBool
+
+
+class ShoppingListTickIn(BaseModel):
+    """Tick or untick one shopping-list item (#1157)."""
+    model_config = ConfigDict(extra="forbid")
+    key: str = Field(min_length=1, max_length=200)
+    ticked: bool
 
 
 class NutritionAdherenceIn(BaseModel):
@@ -1338,12 +1369,29 @@ class NutritionAdherenceIn(BaseModel):
     entry_date: date | None = None
 
 
+class NutritionDayTypeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    date: date
+    day_type: Literal["training_day", "rest_day"]
+
+    @field_validator("date", mode="before")
+    @classmethod
+    def require_iso_date_string(cls, value: Any) -> Any:
+        if isinstance(value, date) and not isinstance(value, datetime):
+            return value
+        if isinstance(value, str) and len(value) == 10:
+            return date.fromisoformat(value)
+        raise ValueError("date must be YYYY-MM-DD")
+
+
 class FoodRestrictionsIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     allergies: list[Literal["milk", "eggs", "wheat_gluten", "peanuts", "tree_nuts",
                             "fish", "shellfish", "sesame", "soy"]] = Field(default_factory=list, max_length=9)
     dislikes: list[str] = Field(default_factory=list, max_length=200)
     vegetarian: bool = False
+    #: Missing from older apps, which keep the saved choice (#1177).
+    vegan: bool | None = None
 
     @model_validator(mode="after")
     def normalize_restrictions(self):
@@ -1513,6 +1561,7 @@ class ScheduledPauseOut(BaseModel):
     starts_on: str
     ends_on: str
     created_at: str
+    moved_to: str | None = None
 
 
 class TrainingScheduleOut(BaseModel):

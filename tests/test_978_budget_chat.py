@@ -19,6 +19,10 @@ from agent.assistant_graph import (
     _is_nutrition_cost_question,
     stream_assistant_turn,
 )
+from core.food_swap import swap_day
+from core.meal_generator import TARGET_KEYS
+from core.meal_limits import MAX_ORGAN_MEAT_MEALS_PER_DAY, ORGAN_MEAT_IDS
+from core.meal_search import fit_error
 from database.food_library.builder import NUTRIENTS
 from database.food_library.seeding import FoodLibraryPaths, seed_food_library
 from database.ledger.nutrition_meals import resolve_variant, reviewed_staples
@@ -374,6 +378,57 @@ def test_a_changed_plan_makes_the_offer_stale(budget_store, monkeypatch):
     assert state["nutrition_updated"] is not True
 
 
+def _day_fit_gap(variant):
+    targets = {
+        key: sum(meal["targets"].get(key, 0.0) for meal in variant.get("meals", []))
+        for key in TARGET_KEYS
+    }
+    return fit_error(
+        [variant.get("totals", {}).get(key, 0.0) for key in TARGET_KEYS],
+        [targets[key] for key in TARGET_KEYS],
+    )[0]
+
+
+def _custom_budget_store(program_store, tmp_path, sources, prices_by_id):
+    """Build a store with explicit staples and per-food prices."""
+    store = program_store
+    ledger = store.ledger
+    paths = FoodLibraryPaths(*(tmp_path / name for name in (
+        "budget_foods.csv", "budget_portions.csv", "budget_curation.csv",
+        "budget_recipes.csv", "budget_allergens.csv")))
+    _csv(paths.foods, ["id", "name", "category", "source", *NUTRIENTS], [
+        {**dict.fromkeys(NUTRIENTS, 0), "category": "Food", "source": "SR Legacy",
+         **{k: v for k, v in row.items() if k not in ("role", "portion_label", "portion_grams")}}
+        for row in sources
+    ])
+    _csv(paths.curation, ["id", "display_name", "reviewed", "hidden", "staple_roles", "portion_label", "portion_grams"], [
+        {
+            "id": row["id"], "display_name": row["name"], "reviewed": "true", "hidden": "false",
+            "staple_roles": row["role"],
+            "portion_label": row.get("portion_label"),
+            "portion_grams": row.get("portion_grams"),
+        }
+        for row in sources
+    ])
+    _csv(paths.portions, ["food_id", "label", "gram_weight"], [])
+    _csv(paths.recipes, ["id", "display_name", "ingredient_fdc_id", "grams"], [])
+    _csv(paths.allergens, ["id", "allergens", "reviewed"], [])
+    with store.catalog_locked() as connection:
+        seed_food_library(connection, paths)
+    ledger.upsert_player_profile(PROFILE)
+    assert nutrition.setup(ledger, SETUP)["state"] == "ready"
+    rows = [(food_id, price, "kg", TODAY, "test list") for food_id, price in prices_by_id.items()]
+    with store._catalog_lock:
+        store.catalog_conn.execute("DELETE FROM food_prices")
+        store.catalog_conn.executemany(
+            "INSERT OR REPLACE INTO food_prices (food_id, price_egp, unit, checked_on, source)"
+            " VALUES (?, ?, ?, ?, ?)",
+            rows,
+        )
+        store._commit_catalog()
+    return store
+
+
 def test_no_cheaper_alternative_is_unchanged(budget_store, monkeypatch):
     store, ledger = budget_store, budget_store.ledger
     # Every alternative costs the same as the plan's foods: nothing to save.
@@ -381,12 +436,168 @@ def test_no_cheaper_alternative_is_unchanged(budget_store, monkeypatch):
 
     state, reply = _ask(store, monkeypatch, "make it cheaper")
 
-    assert "already the cheapest" in reply
+    assert "With the prices I have, I couldn't find a cheaper swap that keeps your calories and macros." in reply
     # It says what the plan costs, so "how much a week?" can't contradict it.
     weekly = weekly_food_cost(ledger, store)["weekly"]
     assert f"It costs about {round(weekly):,} EGP a week." in reply
     assert ledger.get_pending_nutrition_budget() is None
     assert state["nutrition_updated"] is not True
+
+
+def test_no_cheaper_alternative_is_unchanged_in_arabic(budget_store, monkeypatch):
+    store, ledger = budget_store, budget_store.ledger
+    _seed_prices(store, ledger, plan_ids_expensive=(), expensive=100.0, cheap=100.0)
+    weekly = weekly_food_cost(ledger, store)["weekly"]
+
+    _scripted(monkeypatch, [{"intent": "coaching_qa"}], default_turn=COACHING_REPLY)
+    state = _turn("خليها أرخص")
+    reply = "".join(stream_assistant_turn(state, ledger=ledger, store=store))
+
+    assert "بالأسعار اللي عندي، ملقتش بديل أرخص يحافظ على سعراتك وماكروزك." in reply
+    assert f"تكلفتها حوالي {round(weekly):,} جنيه في الأسبوع." in reply
+    assert ledger.get_pending_nutrition_budget() is None
+    assert state["nutrition_updated"] is not True
+
+
+def test_cheapest_candidate_breaking_fit_falls_back_to_second_cheapest(program_store, tmp_path):
+    """#1150: a cheaper candidate that breaks day fit must not block the second cheapest."""
+    sources = [
+        {"id": "protein", "name": "Chicken breast", "role": "protein",
+         "protein_g": 18.5, "fat_g": 6, "energy_kcal": 128},
+        {"id": "carb", "name": "Rice", "role": "carb",
+         "carbohydrate_g": 50, "energy_kcal": 200},
+        {"id": "fat", "name": "Olive oil", "role": "vegetable_fat",
+         "fat_g": 100, "energy_kcal": 900, "portion_label": "local portion", "portion_grams": 1},
+        {"id": "bad_cheap_protein", "name": "Fatty mince", "role": "protein",
+         "protein_g": 10, "fat_g": 25, "energy_kcal": 265},
+        {"id": "good_alt_protein", "name": "Turkey breast", "role": "protein",
+         "protein_g": 18.5, "fat_g": 6, "energy_kcal": 128},
+    ]
+    store = _custom_budget_store(
+        program_store, tmp_path, sources,
+        {"protein": 200.0, "carb": 100.0, "fat": 100.0, "bad_cheap_protein": 5.0, "good_alt_protein": 50.0},
+    )
+    ledger = store.ledger
+    active, payload = food_budget._active_payload(ledger)
+    assert "protein" in _plan_food_ids(ledger, store)
+
+    bad_food = next(s for s in reviewed_staples(ledger) if s["id"] == "bad_cheap_protein")
+    originals = {}
+    for day_type in payload["generation_requests"]:
+        variant = resolve_variant(ledger, active, payload, day_type)
+        originals[day_type] = variant
+        baseline = _day_fit_gap(variant)
+        first_slot = variant["meals"][0]["slot"]
+        broken = swap_day(variant, [{"slot": first_slot, "role": "protein", "food": bad_food}])
+        assert _day_fit_gap(broken) > baseline + 1e-9
+
+    preview = food_budget.budget_preview(ledger, store)
+    assert preview["state"] == "ready"
+    protein_swaps = [s for s in preview["swaps"] if s["role"] == "protein"]
+    assert protein_swaps
+    assert all(s["food_id"] == "good_alt_protein" for s in protein_swaps)
+    assert all(s["food_id"] != "bad_cheap_protein" for s in preview["swaps"])
+
+    for day_type, original in originals.items():
+        updated = resolve_variant(ledger, active, preview["payload"], day_type)
+        assert _day_fit_gap(updated) <= _day_fit_gap(original) + 1e-9
+
+
+def test_bad_first_part_candidate_does_not_drop_good_later_swaps(program_store, tmp_path):
+    """#1150: a rejected first-part candidate never drops good swaps on later parts."""
+    sources = [
+        {"id": "protein", "name": "Chicken breast", "role": "protein",
+         "protein_g": 18.5, "fat_g": 6, "energy_kcal": 128},
+        {"id": "carb", "name": "Rice", "role": "carb",
+         "carbohydrate_g": 50, "energy_kcal": 200},
+        {"id": "fat", "name": "Olive oil", "role": "vegetable_fat",
+         "fat_g": 100, "energy_kcal": 900, "portion_label": "local portion", "portion_grams": 1},
+        {"id": "bad_cheap_protein", "name": "Fatty mince", "role": "protein",
+         "protein_g": 10, "fat_g": 25, "energy_kcal": 265},
+        {"id": "alt_carb", "name": "Pasta", "role": "carb",
+         "carbohydrate_g": 50, "energy_kcal": 200},
+    ]
+    store = _custom_budget_store(
+        program_store, tmp_path, sources,
+        {"protein": 200.0, "carb": 200.0, "fat": 100.0, "bad_cheap_protein": 5.0, "alt_carb": 20.0},
+    )
+    ledger = store.ledger
+    active, payload = food_budget._active_payload(ledger)
+    bad_food = next(s for s in reviewed_staples(ledger) if s["id"] == "bad_cheap_protein")
+    originals = {}
+    for day_type in payload["generation_requests"]:
+        variant = resolve_variant(ledger, active, payload, day_type)
+        originals[day_type] = variant
+        first_slot = variant["meals"][0]["slot"]
+        broken = swap_day(variant, [{"slot": first_slot, "role": "protein", "food": bad_food}])
+        assert _day_fit_gap(broken) > _day_fit_gap(variant) + 1e-9
+
+    preview = food_budget.budget_preview(ledger, store)
+    assert preview["state"] == "ready"
+    chosen_ids = {s["food_id"] for s in preview["swaps"]}
+    assert "bad_cheap_protein" not in chosen_ids
+    assert "alt_carb" in chosen_ids
+
+    for day_type, original in originals.items():
+        updated = resolve_variant(ledger, active, preview["payload"], day_type)
+        assert _day_fit_gap(updated) <= _day_fit_gap(original) + 1e-9
+
+
+def test_preview_is_deterministic_and_yes_saves_exact_previewed_plan(budget_store, monkeypatch):
+    """#1150: repeated previews match in order, and yes saves that exact plan and cost."""
+    store, ledger = budget_store, budget_store.ledger
+    first = food_budget.budget_preview(ledger, store)
+    second = food_budget.budget_preview(ledger, store)
+
+    assert first["state"] == "ready"
+    assert first["swaps"] == second["swaps"]
+    assert first["after"]["weekly"] == second["after"]["weekly"]
+    assert first["payload"] == second["payload"]
+
+    state, offer = _ask(store, monkeypatch, "make my plan cheaper")
+    state, _reply = _answer(store, monkeypatch, "make my plan cheaper", offer, "yes")
+
+    assert state["nutrition_updated"] is True
+    saved = _plans(ledger)[-1]
+    assert json.loads(saved["meals_json"]) == first["payload"]
+    assert weekly_food_cost(ledger, store)["weekly"] == first["after"]["weekly"]
+
+
+def test_organ_meat_limit_holds_across_multiple_passes(program_store, tmp_path):
+    """#1150: organ meat stays in at most one meal a day even across multiple passes."""
+    sources = [
+        {"id": "protein", "name": "Chicken breast", "role": "protein",
+         "protein_g": 18.5, "fat_g": 6, "energy_kcal": 128},
+        {"id": "2706165", "name": "Chicken gizzards", "role": "protein",
+         "protein_g": 18.5, "fat_g": 6, "energy_kcal": 128},
+        {"id": "carb", "name": "Rice", "role": "carb",
+         "carbohydrate_g": 50, "energy_kcal": 200},
+        {"id": "alt_carb", "name": "Pasta", "role": "carb",
+         "carbohydrate_g": 50, "energy_kcal": 200},
+        {"id": "fat", "name": "Olive oil", "role": "vegetable_fat",
+         "fat_g": 100, "energy_kcal": 900, "portion_label": "local portion", "portion_grams": 1},
+    ]
+    store = _custom_budget_store(
+        program_store, tmp_path, sources,
+        {"protein": 200.0, "2706165": 10.0, "carb": 200.0, "alt_carb": 20.0, "fat": 100.0},
+    )
+    ledger = store.ledger
+    active, payload = food_budget._active_payload(ledger)
+
+    preview = food_budget.budget_preview(ledger, store)
+    assert preview["state"] == "ready"
+    for day_type in payload["generation_requests"]:
+        organ_swaps = [
+            s for s in preview["swaps"]
+            if s["day_type"] == day_type and s["food_id"] in ORGAN_MEAT_IDS
+        ]
+        assert len(organ_swaps) == MAX_ORGAN_MEAT_MEALS_PER_DAY
+        updated = resolve_variant(ledger, active, preview["payload"], day_type)
+        organ_meals = sum(
+            1 for meal in updated["meals"]
+            if any(food["id"] in ORGAN_MEAT_IDS for food in meal["foods"])
+        )
+        assert organ_meals == MAX_ORGAN_MEAT_MEALS_PER_DAY
 
 
 # --- what the plan costs a week (Thomas, 2026-12-07) ------------------------------

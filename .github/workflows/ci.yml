@@ -56,6 +56,12 @@ jobs:
 
       - name: Install System Dependencies
         run: |
+          # Drop preinstalled Microsoft apt sources so 403s from packages.microsoft.com do not break apt-get update.
+          for f in /etc/apt/sources.list.d/*; do
+            if [ -f "$f" ] && sudo grep -Fq "packages.microsoft.com" "$f"; then
+              sudo rm -f "$f"
+            fi
+          done
           for attempt in 1 2 3; do
             if sudo apt-get update && sudo apt-get install -y libgomp1 sqlite3; then
               exit 0
@@ -159,6 +165,12 @@ jobs:
 
       - name: Install System Dependencies
         run: |
+          # Drop preinstalled Microsoft apt sources so 403s from packages.microsoft.com do not break apt-get update.
+          for f in /etc/apt/sources.list.d/*; do
+            if [ -f "$f" ] && sudo grep -Fq "packages.microsoft.com" "$f"; then
+              sudo rm -f "$f"
+            fi
+          done
           for attempt in 1 2 3; do
             if sudo apt-get update && sudo apt-get install -y libgomp1 sqlite3; then
               exit 0
@@ -336,6 +348,24 @@ jobs:
           cp tests/fixtures/smoke_food_library.csv data/food_library.csv
           cp tests/fixtures/smoke_food_portions.csv data/food_portions.csv
           docker build --file Dockerfile.fly --tag mayos-engine:smoke .
+
+      - name: Verify tracked data files in image
+        run: |
+          set -euo pipefail
+          mapfile -t tracked_data < <(git ls-files data)
+          if [ "${#tracked_data[@]}" -eq 0 ]; then
+            echo "Expected tracked files under data/, found none." >&2
+            exit 1
+          fi
+          docker run --rm --network none --entrypoint bash mayos-engine:smoke -euo pipefail -c '
+            for rel in "$@"; do
+              target="/app/$rel"
+              if [ ! -f "$target" ]; then
+                echo "Missing tracked data file in production image: $target" >&2
+                exit 1
+              fi
+            done
+          ' _ "${tracked_data[@]}"
 
       - name: Boot image and run API scenario
         env:

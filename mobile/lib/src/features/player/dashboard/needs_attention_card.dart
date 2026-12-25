@@ -13,6 +13,7 @@ import '../../../core/ui/mayos_card.dart';
 import '../../../providers.dart';
 import '../../../router.dart';
 import '../shell/nudge_actions.dart';
+import 'home_question_store.dart';
 
 /// Home's "Needs attention" cards: self-coach slip alerts for a lifter
 /// without a Coach (#741, ADR 123).
@@ -44,7 +45,11 @@ class _NeedsAttentionCardState extends ConsumerState<NeedsAttentionCard> {
     try {
       final List<Map<String, dynamic>> alerts =
           await ref.read(apiClientProvider).selfAlerts();
-      if (mounted) setState(() => _alerts = alerts);
+      if (mounted) {
+        setState(() => _alerts = alerts);
+        ref.read(needsAttentionVisibleProvider.notifier).state =
+            alerts.isNotEmpty;
+      }
     } on Object {
       // Home stays usable without the card.
     }
@@ -52,14 +57,20 @@ class _NeedsAttentionCardState extends ConsumerState<NeedsAttentionCard> {
 
   Future<void> _dismiss(String kind) async {
     final List<Map<String, dynamic>> before = _alerts;
-    setState(() => _alerts = <Map<String, dynamic>>[
-          for (final Map<String, dynamic> alert in _alerts)
-            if (alert['kind'] != kind) alert,
-        ]);
+    final List<Map<String, dynamic>> after = <Map<String, dynamic>>[
+      for (final Map<String, dynamic> alert in _alerts)
+        if (alert['kind'] != kind) alert,
+    ];
+    setState(() => _alerts = after);
+    ref.read(needsAttentionVisibleProvider.notifier).state = after.isNotEmpty;
     try {
       await ref.read(apiClientProvider).dismissSelfAlert(kind);
     } on Object {
-      if (mounted) setState(() => _alerts = before);
+      if (mounted) {
+        setState(() => _alerts = before);
+        ref.read(needsAttentionVisibleProvider.notifier).state =
+            before.isNotEmpty;
+      }
     }
   }
 
@@ -68,6 +79,9 @@ class _NeedsAttentionCardState extends ConsumerState<NeedsAttentionCard> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<int>(trainingScheduleRevisionProvider, (_, __) {
+      unawaited(_load());
+    });
     if (_alerts.isEmpty) return const SizedBox.shrink();
     final bool ar = displayCopyOf(context).isArabic;
     final MayosThemeExtension c = MayosTheme.of(context);
@@ -102,8 +116,10 @@ class _NeedsAttentionCardState extends ConsumerState<NeedsAttentionCard> {
       case 'short':
         await runNudgeAction(context, ref, nudge: 'short');
       case 'tomorrow':
-        await runNudgeAction(context, ref, nudge: 'tomorrow');
-        await _dismiss(kind);
+        final String? ran = await runNudgeAction(context, ref, nudge: 'tomorrow');
+        if (ran == 'tomorrow') {
+          await _dismiss(kind);
+        }
       case 'pause_week':
         final bool ar = displayCopyOf(context).isArabic;
         final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(context);

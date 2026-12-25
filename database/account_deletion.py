@@ -398,6 +398,9 @@ class AccountDeletionMixin:
                 (account_id, account_id),
             )
             cursor.execute("DELETE FROM off_topic_days WHERE account_id = ?", (account_id,))
+            cursor.execute("DELETE FROM account_daily_activity WHERE account_id = ?", (account_id,))
+            cursor.execute("DELETE FROM account_activity_exclusions WHERE account_id = ?", (account_id,))
+            cursor.execute("DELETE FROM player_food_prices WHERE account_id = ?", (account_id,))
             if assignment_ids:
                 placeholders = ",".join("?" for _ in assignment_ids)
                 cursor.execute(

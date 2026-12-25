@@ -10,6 +10,7 @@ import '../../core/recovery_email_reminder_store.dart';
 import '../../providers.dart';
 import '../../router.dart';
 import '../player/auth/auth_controller.dart';
+import '../player/dashboard/home_question_store.dart';
 
 const Duration recoveryEmailReminderCooldown = Duration(days: 7);
 
@@ -105,6 +106,7 @@ class _RecoveryEmailLaunchReminderState
           ref.read(recoveryEmailReminderStoreProvider);
       remindedAccounts.add(accountId);
       unawaited(_recordShown(store, accountId, now));
+      ref.read(recoveryEmailDialogActiveProvider.notifier).state = true;
       unawaited(
         showDialog<void>(
           context: context,
@@ -117,7 +119,11 @@ class _RecoveryEmailLaunchReminderState
               router.go(recoveryEmailPath);
             },
           ),
-        ),
+        ).whenComplete(() {
+          if (mounted) {
+            ref.read(recoveryEmailDialogActiveProvider.notifier).state = false;
+          }
+        }),
       );
     } finally {
       if (_scheduledAccountId == accountId) {

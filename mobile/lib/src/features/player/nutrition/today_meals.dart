@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api_client.dart';
 import '../../../core/display_language/controller.dart';
+import '../../../core/display_language/day_type_copy.dart';
 import '../../../core/display_language/food_swap_copy.dart';
 import '../../../core/display_language/food_swap_request_copy.dart';
 import '../../../core/display_language/nutrition_copy.dart';
@@ -11,14 +14,19 @@ import '../../../core/food_log_models.dart';
 import '../../../core/food_swap_models.dart';
 import '../../../core/planned_meals_models.dart';
 import '../../../core/theme/mayos_spacing.dart';
+import '../../../core/theme/mayos_theme.dart';
 import '../../../providers.dart';
+import 'day_comparison_sheet.dart';
+import 'day_type_switch.dart';
 import 'food_swap_requests.dart';
 import 'fit_two_lines_text.dart';
 import 'food_profile_screen.dart';
 import 'food_swap_sheet.dart';
 import 'meal_part_tag.dart';
+import '../tour/tour_controller.dart';
 import '../tour/tour_targets.dart';
 import 'nutrition_tile.dart';
+import 'training_days_sheet.dart';
 import '../../../core/connectivity_message.dart';
 import '../../../core/display_language/copy_context.dart';
 
@@ -46,6 +54,9 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
   bool _busy = false;
   bool _showHints = false;
   int _request = 0;
+  int? _ownNutritionRevision;
+  bool _promptScheduled = false;
+  bool _promptOpen = false;
   final Set<String> _loggedSlots = <String>{};
 
   @override
@@ -59,11 +70,25 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (ModalRoute.of(context)?.isCurrent == false) {
+      _ownNutritionRevision = null;
+    }
+    _maybeScheduleTrainingDaysPrompt();
+  }
+
+  @override
   void didUpdateWidget(TodayMeals oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.pastPlan != null) {
       _plan = widget.pastPlan;
     } else if (oldWidget.revision != widget.revision) {
+      if (_ownNutritionRevision != null &&
+          ref.read(playerNutritionRevisionProvider) == _ownNutritionRevision) {
+        return;
+      }
+      _ownNutritionRevision = null;
       _loggedSlots.clear();
       _load();
     }
@@ -74,11 +99,11 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     super.dispose();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool preserveError = false}) async {
     final int request = ++_request;
     setState(() {
       _busy = true;
-      _error = null;
+      if (!preserveError) _error = null;
     });
     try {
       final PlannedMeals plan = await ref
@@ -92,6 +117,7 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
           }
           _plan = plan;
         });
+        _maybeScheduleTrainingDaysPrompt();
       }
     } on ApiException catch (error) {
       if (mounted && request == _request)
@@ -99,6 +125,140 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     } finally {
       if (mounted && request == _request) setState(() => _busy = false);
     }
+  }
+
+  bool _isNutritionVisible() {
+    if (!mounted) return false;
+    if (!TickerMode.of(context)) return false;
+    final ModalRoute<dynamic>? route = ModalRoute.of(context);
+    return route == null || route.isCurrent;
+  }
+
+  bool _shouldAutoOpenTrainingDaysPrompt() {
+    final PlannedMeals? plan = _plan;
+    if (widget.pastPlan != null || _error != null || plan == null) return false;
+    if (plan.status != 'ready' || plan.author != 'Player') return false;
+    if (plan.hasTrainingSchedule != false || plan.trainingDaysPromptSeen) {
+      return false;
+    }
+    if (ref.read(trainingDaysPromptShownInSessionProvider)) return false;
+    if (ref.read(tourControllerProvider) != null) return false;
+    return _isNutritionVisible();
+  }
+
+  void _maybeScheduleTrainingDaysPrompt() {
+    if (_promptScheduled || _promptOpen) return;
+    if (!_shouldAutoOpenTrainingDaysPrompt()) return;
+    _promptScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      _promptScheduled = false;
+      if (!mounted || _promptOpen || !_shouldAutoOpenTrainingDaysPrompt()) {
+        return;
+      }
+      _promptOpen = true;
+      ref.read(trainingDaysPromptShownInSessionProvider.notifier).state = true;
+      unawaited(
+        ref
+            .read(apiClientProvider)
+            .markTrainingDaysPromptSeen()
+            .catchError((Object _) {}),
+      );
+      try {
+        final bool? saved = await showTrainingDaysSheet(context);
+        if (saved == true && mounted) {
+          _afterTrainingDaysSaved();
+        }
+      } finally {
+        _promptOpen = false;
+      }
+    });
+  }
+
+  Future<void> _switchDayType(String dayType) async {
+    final PlannedMeals? plan = _plan;
+    if (_busy || plan == null || plan.date == null || plan.dayType == dayType) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final PlannedMeals updated = await ref
+          .read(apiClientProvider)
+          .setNutritionDayType(plan.date!, dayType);
+      if (!mounted) return;
+      _applyDayTypeUpdate(updated);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = displayCopyOf(context).failureMessage(apiFailureMessage(error));
+        _busy = false;
+      });
+      if (error.statusCode == 409) {
+        await _load(preserveError: true);
+      }
+    }
+  }
+
+  Future<void> _undoDayType() async {
+    final PlannedMeals? plan = _plan;
+    if (_busy || plan == null || plan.date == null) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final PlannedMeals updated = await ref
+          .read(apiClientProvider)
+          .clearNutritionDayType(plan.date!);
+      if (!mounted) return;
+      _applyDayTypeUpdate(updated);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = displayCopyOf(context).failureMessage(apiFailureMessage(error));
+        _busy = false;
+      });
+      if (error.statusCode == 409) {
+        await _load(preserveError: true);
+      }
+    }
+  }
+
+  void _applyDayTypeUpdate(PlannedMeals updated) {
+    _request++;
+    setState(() {
+      _plan = updated;
+      _loggedSlots.clear();
+      _busy = false;
+    });
+    final int nextRevision = ref.read(playerNutritionRevisionProvider) + 1;
+    _ownNutritionRevision = nextRevision;
+    ref.read(playerNutritionRevisionProvider.notifier).state = nextRevision;
+    resyncLocalReminders(ref);
+  }
+
+  Future<void> _openComparisonSheet() async {
+    await showDayComparisonSheet(
+      context,
+      onSetTrainingDays: _openTrainingDaysSheet,
+    );
+  }
+
+  Future<void> _openTrainingDaysSheet() async {
+    final bool? saved = await showTrainingDaysSheet(context);
+    if (saved == true && mounted) {
+      _afterTrainingDaysSaved();
+    }
+  }
+
+  void _afterTrainingDaysSaved() {
+    final int nextRevision = ref.read(playerNutritionRevisionProvider) + 1;
+    _ownNutritionRevision = nextRevision;
+    ref.read(playerNutritionRevisionProvider.notifier).state = nextRevision;
+    resyncLocalReminders(ref);
+    _load();
   }
 
   Future<void> _log(String slot, PlannedMealsCopy copy) async {
@@ -128,7 +288,7 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
       slot: meal.slot,
       role: food.role,
     );
-    final bool? saved = await showModalBottomSheet<bool>(
+    final FoodSwapScope? scope = await showModalBottomSheet<FoodSwapScope>(
       context: context,
       isScrollControlled: true,
       isDismissible: false,
@@ -136,15 +296,52 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
       builder: (_) => FoodSwapSheet(target: target),
     );
     if (!mounted) return;
-    if (saved == true) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(copy.saved)));
+    if (scope != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            scope == FoodSwapScope.today ? copy.savedToday : copy.saved,
+          ),
+        ),
+      );
     }
     await _load();
   }
 
+  Future<void> _undoTodaySwap(PlannedMeal meal, PlannedFood food) async {
+    final PlannedMeals? plan = _plan;
+    if (_busy || plan == null || plan.date == null || plan.dayType == null) {
+      return;
+    }
+    final FoodSwapCopy copy = FoodSwapCopy(ref.read(displayLanguageProvider));
+    final FoodSwapTarget target = FoodSwapTarget(
+      plan: plan,
+      slot: meal.slot,
+      role: food.role,
+    );
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref.read(apiClientProvider).undoTodaySwap(target);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(copy.undone)),
+      );
+      await _load();
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = displayCopyOf(context).failureMessage(apiFailureMessage(error));
+        _busy = false;
+      });
+      await _load(preserveError: true);
+    }
+  }
+
   Future<void> _openProfile(PlannedMeal meal, PlannedFood food) async {
-    final bool swapped = await openFoodProfile(
+    final FoodSwapScope? scope = await openFoodProfile(
       context,
       foodId: food.id,
       plannedGrams: food.grams,
@@ -152,9 +349,15 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
           ? FoodSwapTarget(plan: _plan!, slot: meal.slot, role: food.role)
           : null,
     );
-    if (!mounted || !swapped) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(FoodSwapCopy(ref.read(displayLanguageProvider)).saved)));
+    if (!mounted || scope == null) return;
+    final FoodSwapCopy copy = FoodSwapCopy(ref.read(displayLanguageProvider));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          scope == FoodSwapScope.today ? copy.savedToday : copy.saved,
+        ),
+      ),
+    );
     await _load();
   }
 
@@ -177,13 +380,34 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<TourSession?>(tourControllerProvider, (
+      TourSession? previous,
+      TourSession? next,
+    ) {
+      if (previous != null && next == null) {
+        _maybeScheduleTrainingDaysPrompt();
+      }
+    });
     final PlannedMealsCopy copy = PlannedMealsCopy(
       ref.watch(displayLanguageProvider),
     );
+    final bool showSwitch =
+        widget.pastPlan == null &&
+        _plan != null &&
+        _plan!.scheduledDayType != null &&
+        (_plan!.status == 'ready' ||
+            (_plan!.dayTypeChanged && _plan!.status != 'disabled'));
     if (_error == null &&
-        (_plan == null || (_plan!.status != 'ready' && !_plan!.enabled))) {
-      return const SizedBox.shrink();
+        (_plan == null ||
+            (_plan!.status != 'ready' && !_plan!.enabled && !showSwitch))) {
+      return widget.pastPlan == null
+          ? const TourTarget(id: 'nutrition_day_switch', child: SizedBox.shrink())
+          : const SizedBox.shrink();
     }
+    final Widget heading = Text(
+      copy.title,
+      style: Theme.of(context).textTheme.titleLarge,
+    );
     return Padding(
       padding: const EdgeInsets.only(bottom: MayosSpacing.md),
       child: Directionality(
@@ -195,10 +419,9 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
               Row(
                 children: <Widget>[
                   Expanded(
-                    child: Text(
-                      copy.title,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
+                    child: !showSwitch && widget.pastPlan == null
+                        ? TourTarget(id: 'nutrition_day_switch', child: heading)
+                        : heading,
                   ),
                   if (widget.pastPlan == null && _plan?.canRequestSwap == true)
                     const FoodSwapRequestsEntry(),
@@ -215,7 +438,7 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
                   child: Text(copy.retry),
                 ),
               ],
-              if (_plan != null) ..._contents(copy),
+              if (_plan != null) ..._contents(copy, showSwitch: showSwitch),
             ],
           ),
         ),
@@ -223,52 +446,100 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     );
   }
 
-  List<Widget> _contents(PlannedMealsCopy copy) {
+  List<Widget> _contents(
+    PlannedMealsCopy copy, {
+    required bool showSwitch,
+  }) {
     final PlannedMeals plan = _plan!;
-    final List<Widget> contents = _planNotices(plan, copy);
-    if (plan.status == 'ready') contents.addAll(_tableContents(plan, copy));
+    final List<Widget> contents = <Widget>[
+      if (showSwitch && plan.status != 'ready') ...<Widget>[
+        if (plan.author == 'Coach') Text(copy.coach),
+        _dayTypeSwitch(plan, copy, showHintsButton: false),
+        const SizedBox(height: MayosSpacing.xs),
+      ],
+      ..._planNotices(plan, copy, includeCoachLabel: !showSwitch),
+    ];
+    if (plan.status == 'ready') {
+      contents.addAll(_tableContents(plan, copy, showSwitch: showSwitch));
+    }
     return contents;
   }
 
-  List<Widget> _planNotices(PlannedMeals plan, PlannedMealsCopy copy) =>
-      <Widget>[
-        if (plan.author == 'Coach' && plan.status != 'ready') Text(copy.coach),
-        if (plan.targetsChanged) Text(copy.targetsChanged),
-        if (plan.status == 'unavailable')
-          Text(
-            plan.reason == 'targets'
-                ? copy.targetsNeeded
-                : plan.reason == 'coach'
-                ? copy.coachTargetsOnly
-                : plan.reason == 'staples' &&
-                      plan.missingSlot != null &&
-                      plan.missingRole != null
-                ? copy.missingFood(plan.missingSlot!, plan.missingRole!)
-                : copy.unavailable,
-          ),
-      ];
+  List<Widget> _planNotices(
+    PlannedMeals plan,
+    PlannedMealsCopy copy, {
+    bool includeCoachLabel = true,
+  }) => <Widget>[
+    if (includeCoachLabel && plan.author == 'Coach' && plan.status != 'ready')
+      Text(copy.coach),
+    if (plan.targetsChanged) Text(copy.targetsChanged),
+    if (plan.status == 'unavailable')
+      Text(
+        plan.reason == 'targets'
+            ? copy.targetsNeeded
+            : plan.reason == 'coach'
+            ? copy.coachTargetsOnly
+            : plan.reason == 'protein_limit'
+            ? copy.proteinLimit
+            : plan.reason == 'limits'
+            ? copy.limitsReached
+            : plan.reason == 'before_training'
+            ? copy.beforeTraining
+            : plan.reason == 'staples' &&
+                  plan.missingSlot != null &&
+                  plan.missingRole != null
+            ? copy.missingFood(plan.missingSlot!, plan.missingRole!)
+            : copy.unavailable,
+      ),
+  ];
+
+  Widget _dayTypeSwitch(
+    PlannedMeals plan,
+    PlannedMealsCopy copy, {
+    required bool showHintsButton,
+  }) => DayTypeSwitch(
+    dayType: plan.dayType ?? plan.scheduledDayType ?? 'rest_day',
+    dayTypeChanged: plan.dayTypeChanged,
+    isCoachPlan: plan.author == 'Coach',
+    hasTrainingSchedule: plan.hasTrainingSchedule,
+    busy: _busy,
+    copy: DayTypeCopy(copy.language),
+    hintsButton: showHintsButton ? _hintsButton(copy) : null,
+    onSelect: _switchDayType,
+    onUndo: _undoDayType,
+    onOpenComparison: _openComparisonSheet,
+    onOpenTrainingDays: _openTrainingDaysSheet,
+  );
 
   List<Widget> _tableContents(
     PlannedMeals plan,
-    PlannedMealsCopy copy,
-  ) => <Widget>[
-    if (plan.author == 'Coach') Text(copy.coach),
-    Row(
-      children: <Widget>[
-        Expanded(
-          child: Text(
-            plan.dayType == 'training_day' ? copy.trainingDay : copy.restDay,
-          ),
+    PlannedMealsCopy copy, {
+    required bool showSwitch,
+  }) {
+    return <Widget>[
+      if (plan.author == 'Coach') Text(copy.coach),
+      if (showSwitch)
+        _dayTypeSwitch(plan, copy, showHintsButton: true)
+      else
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                plan.dayType == 'training_day'
+                    ? copy.trainingDay
+                    : copy.restDay,
+              ),
+            ),
+            _hintsButton(copy),
+          ],
         ),
-        _hintsButton(copy),
-      ],
-    ),
-    if (_showHints) _hintsBox(copy),
-    if (plan.author == 'Player') ..._playerMealNotes(plan, copy),
-    for (final PlannedMeal meal in plan.meals) ..._mealNotes(plan, meal, copy),
-    const SizedBox(height: MayosSpacing.xs),
-    _mealTable(plan, copy),
-  ];
+      if (_showHints) _hintsBox(copy),
+      if (plan.author == 'Player') ..._playerMealNotes(plan, copy),
+      for (final PlannedMeal meal in plan.meals) ..._mealNotes(plan, meal, copy),
+      const SizedBox(height: MayosSpacing.xs),
+      _mealTable(plan, copy),
+    ];
+  }
 
   List<Widget> _playerMealNotes(
     PlannedMeals plan,
@@ -371,10 +642,21 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     PlannedMeals plan,
     PlannedMealsCopy copy,
   ) sync* {
+    bool taggedSwapTour = false;
     for (final PlannedMeal meal in plan.meals) {
       yield _mealSummaryRow(meal, copy);
       for (final (int index, PlannedFood food) in meal.foods.indexed) {
-        yield _foodRow(meal, food, index, copy);
+        final bool isSwapOrUndo =
+            _canUndoTodaySwap(meal, food) || _canSwapFood(meal, food);
+        final bool wrapSwapTour = isSwapOrUndo && !taggedSwapTour;
+        if (wrapSwapTour) taggedSwapTour = true;
+        yield _foodRow(
+          meal,
+          food,
+          index,
+          copy,
+          wrapSwapTourTarget: wrapSwapTour,
+        );
       }
     }
   }
@@ -394,8 +676,9 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     PlannedMeal meal,
     PlannedFood food,
     int index,
-    PlannedMealsCopy copy,
-  ) => _MealTableRow(
+    PlannedMealsCopy copy, {
+    bool wrapSwapTourTarget = false,
+  }) => _MealTableRow(
     id: 'food_${meal.slot}_$index',
     food: _foodCell(meal, food, copy),
     values: <String>[
@@ -404,7 +687,13 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     ],
     // Swap sits under the amount, so the name keeps the food column (Thomas,
     // 2026-12-07).
-    amountAction: _foodActionFor(meal, food, index, copy),
+    amountAction: _foodActionFor(
+      meal,
+      food,
+      index,
+      copy,
+      wrapSwapTourTarget: wrapSwapTourTarget,
+    ),
     kind: _MealTableRowKind.food,
     muted: _isLogged(meal),
   );
@@ -491,23 +780,58 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
 
   Widget _foodCell(PlannedMeal meal, PlannedFood food, PlannedMealsCopy copy) {
     // The name takes the whole cell width with its part tag under it; the
-    // swap button is in the amount column (Thomas, 2026-12-07).
+    // swap or undo button is in the amount column (Thomas, 2026-12-07).
     final String label = copy.partLabel(food.part);
     final Widget name = _foodName(meal, food, copy);
-    if (label.isEmpty) return name;
+    final PlannedFoodTodaySwap? todaySwap = food.todaySwap;
+    if (label.isEmpty && todaySwap == null) return name;
+    final FoodSwapCopy swapCopy = FoodSwapCopy(copy.language);
+    final MayosThemeExtension c = MayosTheme.of(context);
+    final TextTheme text = Theme.of(context).textTheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         name,
-        const SizedBox(height: 2),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: MealPartTag(part: food.part, label: label),
+        if (label.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 2),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: MealPartTag(part: food.part, label: label),
+            ),
           ),
-        ),
+        ],
+        if (todaySwap != null) ...<Widget>[
+          const SizedBox(height: 4),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Container(
+              key: Key('today_swap_badge_${meal.slot}_${food.role}'),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: c.selectedSurface,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                widget.pastPlan != null
+                    ? swapCopy.thatDayOnly
+                    : swapCopy.todayOnly,
+                style: text.labelSmall?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: c.textPrimary,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            swapCopy.insteadOf(todaySwap.displayName(copy.arabic)),
+            key: Key('today_swap_original_${meal.slot}_${food.role}'),
+            style: text.bodySmall?.copyWith(color: c.textSecondary),
+          ),
+        ],
       ],
     );
   }
@@ -619,15 +943,37 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     PlannedMeal meal,
     PlannedFood food,
     int foodIndex,
-    PlannedMealsCopy copy,
-  ) {
+    PlannedMealsCopy copy, {
+    bool wrapSwapTourTarget = false,
+  }) {
+    if (_canUndoTodaySwap(meal, food)) {
+      final FoodSwapCopy swapCopy = FoodSwapCopy(copy.language);
+      final String currentName =
+          copy.arabic ? (food.arabicName ?? food.name) : food.name;
+      final String originalName = food.todaySwap!.displayName(copy.arabic);
+      final Widget button = _foodAction(
+        key: Key('undo_today_swap_${meal.slot}_${food.role}'),
+        tooltip: swapCopy.undoSwapLabel(
+          currentFood: currentName,
+          originalFood: originalName,
+        ),
+        icon: Icons.undo,
+        onPressed: _busy ? null : () => _undoTodaySwap(meal, food),
+      );
+      return wrapSwapTourTarget
+          ? TourTarget(id: 'nutrition_today_swap', child: button)
+          : button;
+    }
     if (_canSwapFood(meal, food)) {
-      return _foodAction(
+      final Widget button = _foodAction(
         key: Key('swap_${meal.slot}_${food.role}'),
         tooltip: FoodSwapCopy(copy.language).swap,
         icon: Icons.swap_horiz,
         onPressed: _busy ? null : () => _swap(meal, food),
       );
+      return wrapSwapTourTarget
+          ? TourTarget(id: 'nutrition_today_swap', child: button)
+          : button;
     }
     if (_canRequestFoodSwap(meal)) {
       return _foodAction(
@@ -640,12 +986,21 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     return null;
   }
 
+  bool _canUndoTodaySwap(PlannedMeal meal, PlannedFood food) =>
+      !_isLogged(meal) &&
+      widget.pastPlan == null &&
+      _plan!.canSwap &&
+      _plan!.author == 'Player' &&
+      food.role.isNotEmpty &&
+      food.todaySwap != null;
+
   bool _canSwapFood(PlannedMeal meal, PlannedFood food) =>
       !_isLogged(meal) &&
       widget.pastPlan == null &&
       _plan!.canSwap &&
       _plan!.author == 'Player' &&
-      food.role.isNotEmpty;
+      food.role.isNotEmpty &&
+      food.todaySwap == null;
 
   bool _canRequestFoodSwap(PlannedMeal meal) =>
       !_isLogged(meal) && widget.pastPlan == null && _plan!.canRequestSwap;
@@ -813,7 +1168,7 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
   String _formatMacro(double? amount) => amount?.round().toString() ?? '—';
 
   String _mealName(PlannedMeal meal, PlannedMealsCopy copy) =>
-      meal.name.isEmpty ? copy.slot(meal.slot) : meal.name;
+      copy.mealName(meal);
 }
 
 class _MealTableRow {

@@ -161,6 +161,8 @@ class FoodLogDay {
     this.waterGlasses,
     this.adherence,
     this.plannedMeals,
+    this.nutritionState,
+    this.blockedReason,
   });
 
   factory FoodLogDay.fromJson(Map<String, dynamic> json) => FoodLogDay(
@@ -185,6 +187,8 @@ class FoodLogDay {
             ? null
             : PlannedMeals.fromJson(
                 json['planned_meals'] as Map<String, dynamic>),
+        nutritionState: json['nutrition_state'] as String?,
+        blockedReason: json['blocked_reason'] as String?,
       );
 
   final DateTime date;
@@ -198,4 +202,6 @@ class FoodLogDay {
   final int? waterGlasses;
   final String? adherence;
   final PlannedMeals? plannedMeals;
+  final String? nutritionState;
+  final String? blockedReason;
 }

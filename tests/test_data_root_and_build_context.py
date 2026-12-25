@@ -11,6 +11,8 @@ and GIFs are served from R2, and only the seed and curation CSVs ship under
 
 import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -209,7 +211,7 @@ def test_build_context_excludes_catalog_media_and_ships_required_csvs():
     assert not _in_build_context("data/videos/0001-2gPfomN.gif", rules)
     assert _in_build_context("data/processed_exercises.csv", rules)
     assert _in_build_context("data/exercise_curation.csv", rules)
-    for food_file in ("food_library.csv", "food_portions.csv", "food_curation.csv", "food_recipes.csv", "food_prices.csv"):
+    for food_file in ("food_library.csv", "food_portions.csv", "food_curation.csv", "food_recipes.csv", "food_prices.csv", "food_buying.csv"):
         assert _in_build_context(f"data/{food_file}", rules)
 
     assert not _in_build_context("data/catalog.db", rules)
@@ -240,7 +242,7 @@ def test_dockerfile_fly_does_not_copy_catalog_media():
     assert re.search(r"^COPY \. \.$", dockerfile, re.M)
     assert re.search(r"^COPY data/processed_exercises\.csv ", dockerfile, re.M)
     assert re.search(r"^COPY data/exercise_curation\.csv ", dockerfile, re.M)
-    for food_file in ("food_library.csv", "food_portions.csv", "food_curation.csv", "food_recipes.csv", "food_prices.csv"):
+    for food_file in ("food_library.csv", "food_portions.csv", "food_curation.csv", "food_recipes.csv", "food_prices.csv", "food_buying.csv"):
         assert re.search(rf"^COPY data/{re.escape(food_file)} ", dockerfile, re.M)
 
 
@@ -262,3 +264,100 @@ def test_real_checkout_catalog_media_are_excluded_from_the_context():
     for file in files:
         relative = file.relative_to(REPO_ROOT).as_posix()
         assert not _in_build_context(relative, rules), relative
+
+
+def test_every_tracked_data_file_has_dockerignore_allow_rule_1179():
+    """Every Git-tracked file under data/ must have an explicit !data/ rule (#1179)."""
+    if shutil.which("git") is None:
+        pytest.skip("git is not available in this test environment")
+    tracked_result = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "ls-files", "data"],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if tracked_result.returncode != 0:
+        pytest.skip(f"git repository metadata is unavailable: {tracked_result.stderr.strip()}")
+    tracked = [line.strip() for line in tracked_result.stdout.splitlines() if line.strip()]
+    assert tracked, "expected tracked files under data/"
+
+    allow_rules = {
+        line.strip()
+        for line in (REPO_ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+        if line.strip().startswith("!data/")
+    }
+    missing = [path for path in tracked if f"!{path}" not in allow_rules]
+    assert not missing, f"tracked data files missing !data/ rules in .dockerignore: {missing}"
+
+
+@pytest.mark.parametrize("failure_mode", ["missing", "invalid_json", "invalid_schema"])
+def test_readyz_returns_503_when_meal_combinations_missing_or_invalid_1179(
+    clean_db, monkeypatch, tmp_path, failure_mode
+):
+    import core.meal_combinations as mc
+    from svc import app as api
+
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    _prepare_env(monkeypatch, data_dir)
+    monkeypatch.setenv("MEAL_COMBINATIONS_ENABLED", "1")
+    if failure_mode == "missing":
+        bad_path = tmp_path / "missing_meal_combinations.json"
+    elif failure_mode == "invalid_json":
+        bad_path = tmp_path / "bad_meal_combinations.json"
+        bad_path.write_text("{not-json", encoding="utf-8")
+    else:
+        bad_path = tmp_path / "empty_meal_combinations.json"
+        bad_path.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(mc, "COMBINATIONS_PATH", bad_path)
+    mc.load_meal_combinations.cache_clear()
+    try:
+        with TestClient(create_app(), raise_server_exceptions=False) as client:
+            assert client.get("/healthz").status_code == 200
+            response = client.get("/readyz")
+        assert response.status_code == 503
+        body = response.json()
+        assert body["status"] == "not_ready"
+        assert body["details"]["meal_combinations"] is False
+    finally:
+        mc.load_meal_combinations.cache_clear()
+        api._ready["meal_combinations"] = True
+
+
+def test_readyz_returns_200_when_meal_combinations_disabled_1179(clean_db, monkeypatch, tmp_path):
+    import core.meal_combinations as mc
+
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    _prepare_env(monkeypatch, data_dir)
+    monkeypatch.setenv("MEAL_COMBINATIONS_ENABLED", "0")
+    monkeypatch.setattr(mc, "COMBINATIONS_PATH", tmp_path / "missing_meal_combinations.json")
+    mc.load_meal_combinations.cache_clear()
+    try:
+        with TestClient(create_app(), raise_server_exceptions=False) as client:
+            response = client.get("/readyz")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["status"] == "ready"
+        assert body["details"]["meal_combinations"] is True
+    finally:
+        mc.load_meal_combinations.cache_clear()
+
+
+def test_readyz_returns_200_with_real_meal_combinations_file_1179(clean_db, monkeypatch, tmp_path):
+    import core.meal_combinations as mc
+
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    _prepare_env(monkeypatch, data_dir)
+    monkeypatch.delenv("MEAL_COMBINATIONS_ENABLED", raising=False)
+    mc.load_meal_combinations.cache_clear()
+    try:
+        with TestClient(create_app(), raise_server_exceptions=False) as client:
+            response = client.get("/readyz")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["status"] == "ready"
+        assert body["details"]["meal_combinations"] is True
+    finally:
+        mc.load_meal_combinations.cache_clear()

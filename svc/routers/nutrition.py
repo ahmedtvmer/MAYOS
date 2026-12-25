@@ -2,10 +2,10 @@
 
 import asyncio
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from service import analytics, nutrition as nutrition_service
 from service import nutrition_alerts, meals
@@ -15,11 +15,16 @@ from svc.schemas import (
     FoodPriceIn,
     NutritionActivityIn,
     NutritionAdherenceIn,
+    NutritionDayTypeIn,
     NutritionGoalSaveIn,
     NutritionPaceIn,
     NutritionPaceProposalDecisionIn,
     NutritionSetupIn,
     LogPlannedMealIn,
+    LowBudgetIn,
+    MealOfferAnswerIn,
+    ShoppingListTickIn,
+    WeeklyBudgetIn,
 )
 
 router = APIRouter(prefix="/nutrition", tags=["nutrition"])
@@ -34,7 +39,69 @@ async def read_meals(request: Request,
     today, assignment, _language = _player_context(player, ledger, db, request)
     state = await asyncio.to_thread(meals.read, ledger, today)
     _apply_meal_permissions(state, ledger, assignment)
+    if state.get("status") != "ready":
+        request.state.activity_skip = True
     return state
+
+
+@router.put("/day-type")
+async def set_day_type(
+    request: Request,
+    body: NutritionDayTypeIn,
+    player: Annotated[Any, Depends(get_verified_player)],
+    ledger: Annotated[Any, Depends(get_ledger)],
+    db: Annotated[Any, Depends(get_db)],
+):
+    today, assignment, _language = _player_context(player, ledger, db, request)
+    try:
+        await asyncio.to_thread(
+            nutrition_service.set_day_type, ledger, today, body.date, body.day_type
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from None
+    state = await asyncio.to_thread(meals.read, ledger, today)
+    _apply_meal_permissions(state, ledger, assignment)
+    return state
+
+
+@router.delete("/day-type")
+async def clear_day_type(
+    request: Request,
+    entry_date: Annotated[date, Query(alias="date")],
+    player: Annotated[Any, Depends(get_verified_player)],
+    ledger: Annotated[Any, Depends(get_ledger)],
+    db: Annotated[Any, Depends(get_db)],
+):
+    today, assignment, _language = _player_context(player, ledger, db, request)
+    try:
+        await asyncio.to_thread(nutrition_service.clear_day_type, ledger, today, entry_date)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from None
+    state = await asyncio.to_thread(meals.read, ledger, today)
+    _apply_meal_permissions(state, ledger, assignment)
+    return state
+
+
+@router.get("/day-comparison")
+async def read_day_comparison(
+    request: Request,
+    player: Annotated[Any, Depends(get_verified_player)],
+    ledger: Annotated[Any, Depends(get_ledger)],
+    db: Annotated[Any, Depends(get_db)],
+):
+    today, _assignment, _language = _player_context(player, ledger, db, request)
+    try:
+        return await asyncio.to_thread(meals.day_comparison, ledger, today)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from None
+
+
+@router.post("/training-days-prompt/seen", status_code=204)
+async def mark_training_days_prompt_seen(
+    ledger: Annotated[Any, Depends(get_ledger)],
+):
+    await asyncio.to_thread(ledger.record_training_days_prompt_seen)
+    return Response(status_code=204)
 
 
 @router.get("/weekly-cost")
@@ -47,31 +114,215 @@ async def read_weekly_cost(player: Annotated[Any, Depends(get_verified_player)],
     return await asyncio.to_thread(food_budget.weekly_food_cost, ledger, db)
 
 
+@router.get("/shopping-list")
+async def read_shopping_list(
+    request: Request,
+    player: Annotated[Any, Depends(get_verified_player)],
+    ledger: Annotated[Any, Depends(get_ledger)],
+    db: Annotated[Any, Depends(get_db)],
+    preview: Annotated[bool, Query()] = False,
+):
+    """7-day Shopping list from the Player's Nutrition plan (#1157)."""
+    from service import shopping_list
+
+    def _run():
+        today = player_local_date(ledger, str(player))
+        return shopping_list.read_shopping_list(ledger, db, today, preview=preview)
+
+    result = await asyncio.to_thread(_run)
+    if preview or result.get("state") != "ready":
+        request.state.activity_skip = True
+    return result
+
+
+@router.put("/shopping-list/items")
+async def set_shopping_list_item(
+    body: ShoppingListTickIn,
+    player: Annotated[Any, Depends(get_verified_player)],
+    ledger: Annotated[Any, Depends(get_ledger)],
+    db: Annotated[Any, Depends(get_db)],
+):
+    """Tick or untick one item on the Shopping list (#1157)."""
+    from service import shopping_list
+
+    def _run():
+        today = player_local_date(ledger, str(player))
+        return shopping_list.set_shopping_list_item_tick(
+            ledger, db, today, body.key, body.ticked
+        )
+
+    try:
+        return await asyncio.to_thread(_run)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.post("/shopping-list/start")
+async def start_shopping_list(
+    player: Annotated[Any, Depends(get_verified_player)],
+    ledger: Annotated[Any, Depends(get_ledger)],
+    db: Annotated[Any, Depends(get_db)],
+):
+    """Start a fresh 7-day Shopping list at today and clear ticks (#1157)."""
+    from service import shopping_list
+
+    def _run():
+        today = player_local_date(ledger, str(player))
+        return shopping_list.start_new_shopping_list(ledger, db, today)
+
+    return await asyncio.to_thread(_run)
+
+
 @router.get("/food-prices")
 async def list_food_prices(ledger: Annotated[Any, Depends(get_ledger)]):
-    """The lifter's own food prices; each overrides the MAYOS list (#978)."""
-    return {"prices": await asyncio.to_thread(ledger.list_food_price_overrides)}
+    """The lifter's own food prices; each overrides the MAYOS list (#978, #1157)."""
+    from service import food_budget
+
+    return {"prices": await asyncio.to_thread(food_budget.list_player_food_prices, ledger)}
+
+
+@router.get("/food-prices/{food_id}")
+async def read_food_price(
+    food_id: str,
+    ledger: Annotated[Any, Depends(get_ledger)],
+    db: Annotated[Any, Depends(get_db)],
+):
+    """Price-sheet details for one food (#1157)."""
+    from service import food_budget
+
+    try:
+        return await asyncio.to_thread(food_budget.food_price_detail, ledger, db, food_id)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
 
 
 @router.put("/food-prices/{food_id}")
 async def set_food_price(body: FoodPriceIn,
                          food_id: str,
-                         ledger: Annotated[Any, Depends(get_ledger)]):
-    try:
-        return await asyncio.to_thread(
-            ledger.upsert_food_price_override, food_id, body.price_egp, unit=body.unit
+                         player: Annotated[Any, Depends(get_verified_player)],
+                         ledger: Annotated[Any, Depends(get_ledger)],
+                         db: Annotated[Any, Depends(get_db)]):
+    from service import players_prices
+
+    def _run():
+        saved = ledger.upsert_food_price_override(
+            food_id,
+            body.price_egp,
+            unit=body.unit,
+            basis=body.basis,
         )
+        players_prices.sync_player_price_change(db, account_id_of(player), ledger, food_id)
+        return saved
+
+    try:
+        return await asyncio.to_thread(_run)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from None
 
 
 @router.delete("/food-prices/{food_id}")
 async def delete_food_price(food_id: str,
-                            ledger: Annotated[Any, Depends(get_ledger)]):
-    deleted = await asyncio.to_thread(ledger.delete_food_price_override, food_id)
+                            player: Annotated[Any, Depends(get_verified_player)],
+                            ledger: Annotated[Any, Depends(get_ledger)],
+                            db: Annotated[Any, Depends(get_db)]):
+    from service import players_prices
+
+    def _run():
+        deleted = ledger.delete_food_price_override(food_id)
+        if deleted:
+            players_prices.sync_player_price_change(db, account_id_of(player), ledger, food_id)
+        return deleted
+
+    deleted = await asyncio.to_thread(_run)
     if not deleted:
         raise HTTPException(status_code=404, detail="No price set for this food.")
     return {"deleted": True}
+
+
+@router.get("/budget")
+async def read_budget(
+    ledger: Annotated[Any, Depends(get_ledger)],
+    db: Annotated[Any, Depends(get_db)],
+):
+    """The weekly food budget, the Low budget button and what each rule costs (#1192)."""
+    from service import low_budget
+
+    return await asyncio.to_thread(low_budget.read, ledger, db)
+
+
+async def _change_budget(request: Request, player: Any, ledger: Any, db: Any, change) -> dict[str, Any]:
+    """Run one budget change off the event loop and return the budget as it is now."""
+    from service import low_budget
+    from service.messages import MessageMetadata
+    from svc.errors import message_http_exception
+
+    _today, assignment, _language = _player_context(player, ledger, db, request)
+    _require_player_authority(ledger, assignment)
+
+    def _run():
+        change(low_budget)
+        return low_budget.read(ledger, db)
+
+    try:
+        return await asyncio.to_thread(_run)
+    except low_budget.LowBudgetError as error:
+        raise message_http_exception(
+            error.status_code, str(error), MessageMetadata(error.message_code),
+        ) from None
+
+
+@router.put("/budget")
+async def set_budget(request: Request,
+                     body: WeeklyBudgetIn,
+                     player: Annotated[Any, Depends(get_verified_player)],
+                     ledger: Annotated[Any, Depends(get_ledger)],
+                     db: Annotated[Any, Depends(get_db)]):
+    return await _change_budget(
+        request, player, ledger, db,
+        lambda low_budget: low_budget.set_weekly_budget(ledger, db, body.weekly_budget_egp),
+    )
+
+
+@router.put("/budget/low")
+async def set_low_budget(request: Request,
+                         body: LowBudgetIn,
+                         player: Annotated[Any, Depends(get_verified_player)],
+                         ledger: Annotated[Any, Depends(get_ledger)],
+                         db: Annotated[Any, Depends(get_db)]):
+    return await _change_budget(
+        request, player, ledger, db,
+        lambda low_budget: low_budget.set_low_budget(ledger, db, body.enabled),
+    )
+
+
+@router.get("/meals/offer")
+async def read_meal_offer(ledger: Annotated[Any, Depends(get_ledger)]):
+    """Whether the Player's saved meals can be rebuilt under newer meal rules (#1159)."""
+    from service import meal_offer
+
+    return await asyncio.to_thread(meal_offer.read, ledger)
+
+
+@router.post("/meals/offer")
+async def answer_meal_offer(request: Request,
+                            body: MealOfferAnswerIn,
+                            player: Annotated[Any, Depends(get_verified_player)],
+                            ledger: Annotated[Any, Depends(get_ledger)],
+                            db: Annotated[Any, Depends(get_db)]):
+    """Yes rebuilds the meals for the same targets; No keeps them until the rules change (#1159)."""
+    from service import meal_offer
+    from service.messages import MessageMetadata
+    from svc.errors import message_http_exception
+
+    _today, assignment, _language = _player_context(player, ledger, db, request)
+    _require_player_authority(ledger, assignment)
+    answer = meal_offer.accept if body.accept else meal_offer.decline
+    try:
+        return await asyncio.to_thread(answer, ledger, body.plan_version_id)
+    except meal_offer.MealOfferError as error:
+        raise message_http_exception(
+            409, str(error), MessageMetadata(error.message_code),
+        ) from None
 
 
 @router.post("/meals/enable")

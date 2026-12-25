@@ -26,6 +26,8 @@ from database.migration_manager import EQUIPMENT_ACCESS_DDL
 from database.migration_manager import CHECKPOINT_REVIEWS_DDL
 from database.ledger.nutrition_drafts import NUTRITION_DRAFTS_DDL
 from database.ledger.food_prices import FOOD_PRICE_OVERRIDES_DDL
+from database.ledger.nutrition_budget import NUTRITION_BUDGET_DDL
+from database.ledger.nutrition_meal_offer import NUTRITION_MEAL_OFFER_DDL
 from database.ledger.nutrition import (
     NUTRITION_MEAL_GENERATION_CACHE_DDL,
     NUTRITION_MEAL_PREFERENCE_DDL,
@@ -36,6 +38,9 @@ from database.ledger.injury_followup import INJURY_FOLLOWUP_DDL
 from database.ledger.physique_notes import PHYSIQUE_NOTES_DDL
 from database.ledger.health_conditions import HEALTH_CONDITIONS_DDL
 from database.ledger.chat_consent import CHAT_CONSENT_DDL
+from database.ledger.nutrition_day_type import NUTRITION_DAY_TYPE_DDL
+from database.ledger.nutrition_today_swaps import NUTRITION_TODAY_SWAPS_DDL
+from database.ledger.shopping_list import SHOPPING_LIST_DDL
 from database.ledger.xp import XP_DDL
 from database.ledger.push import PUSH_INTENTS_DDL
 from database.migration_manager import DELOAD_CHOICES_DDL
@@ -413,7 +418,8 @@ class SchemaMixin:
                 trainee_id TEXT NOT NULL,
                 starts_on TEXT NOT NULL,
                 ends_on TEXT NOT NULL,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                moved_to TEXT
             );
             CREATE INDEX IF NOT EXISTS idx_training_pauses_trainee ON training_pauses(trainee_id);
 
@@ -489,6 +495,11 @@ class SchemaMixin:
                 *PHYSIQUE_NOTES_DDL,
                 *HEALTH_CONDITIONS_DDL,
                 *CHAT_CONSENT_DDL,
+                *NUTRITION_DAY_TYPE_DDL,
+                *NUTRITION_TODAY_SWAPS_DDL,
+                *SHOPPING_LIST_DDL,
+                *NUTRITION_BUDGET_DDL,
+                *NUTRITION_MEAL_OFFER_DDL,
             )
         ))
         ensure_revision_schema(
@@ -885,6 +896,47 @@ class SchemaMixin:
                 );
                 CREATE INDEX IF NOT EXISTS idx_coach_analytics_daily_markers_day
                     ON coach_analytics_daily_markers(utc_day);
+
+                -- Daily per-account activity counts (ADR 130, #1136). Counts only
+                -- (no message text, weights, meals or exercise names); retained for
+                -- 365 days and removed with the account.
+                CREATE TABLE IF NOT EXISTS account_daily_activity (
+                    account_id TEXT NOT NULL,
+                    utc_day TEXT NOT NULL,
+                    activity TEXT NOT NULL,
+                    count INTEGER NOT NULL,
+                    PRIMARY KEY (account_id, utc_day, activity)
+                );
+                CREATE INDEX IF NOT EXISTS idx_account_daily_activity_day
+                    ON account_daily_activity(utc_day);
+
+                -- Accounts excluded from Owner dashboard Activity page totals (#1137).
+                -- Removed with the account on deletion.
+                CREATE TABLE IF NOT EXISTS account_activity_exclusions (
+                    account_id TEXT PRIMARY KEY
+                );
+
+                -- Crowdsourced Player shop prices per food (ADR 132, #1158).
+                -- Mirrors eligible bought-basis overrides from live ledgers so
+                -- computing the Players' median price never opens other ledgers.
+                -- Removed with the account on deletion.
+                CREATE TABLE IF NOT EXISTS player_food_prices (
+                    account_id TEXT NOT NULL,
+                    food_id TEXT NOT NULL,
+                    price_egp REAL NOT NULL CHECK (price_egp > 0),
+                    unit TEXT NOT NULL CHECK (unit IN ('kg', 'unit')),
+                    set_at TEXT NOT NULL,
+                    is_cairo INTEGER NOT NULL DEFAULT 0 CHECK (is_cairo IN (0, 1)),
+                    PRIMARY KEY (account_id, food_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_player_food_prices_food
+                    ON player_food_prices(food_id, set_at);
+
+                -- Daily sweep watermark for player_food_prices repair (#1158).
+                CREATE TABLE IF NOT EXISTS player_food_prices_sync_state (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    last_synced_day TEXT NOT NULL
+                );
 
                 -- Catalog-side episode state for the progression alerts (ADR 032,
                 -- ticket #33). ``subject`` is '' for the systemic deload signal and

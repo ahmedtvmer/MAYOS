@@ -207,6 +207,25 @@ id, the player/coach role, the model, the purpose, input/output token counts
 and the estimated cost. These rows carry **no username and no contact details**
 and are kept after deletion for cost reconciliation.
 
+### Daily activity counts
+
+To understand on how many days people use MAYOS and which features they use, we
+keep a small daily tally in the shared account store for each account and UTC
+calendar day: whether you visited the app and how many times you completed
+certain actions (chat, workout, meal plan opened, meal ticked, food logged,
+water logged, weight logged, injury reported, program changed, or setup
+finished). Only counts are stored — never message text, weights, meals, or
+exercise names. Entries are removed automatically after **365 days** and are
+deleted when you delete your account.
+
+### Players' food prices
+
+The price you set for a food, with those of at least four other Players, may set
+the typical price MAYOS shows; nobody sees your price or your name; removing
+your price or deleting your account takes it out.
+
+السعر اللي بتحدده لأي أكلة، مع أسعار أربعة لاعبين تانيين على الأقل، ممكن يحدد السعر المعتاد اللي مايوس بيعرضه؛ محدش بيشوف سعرك ولا اسمك؛ لو شلت سعرك أو مسحت حسابك بيتشال.
+
 ### MAYOS access
 
 MAYOS can read all of your data through an admin-only page: your account
@@ -571,6 +590,8 @@ Food log stays empty (at most 3 a week), good news, and Coach updates.
   cannot bring you back.
 - **Model usage rows** stay after deletion, keyed only by the opaque account
   id, for cost reconciliation.
+- **Daily activity counts** are kept for **365 days** and removed automatically
+  after that, or immediately when you delete your account.
 - **Product analytics**: deleting your account removes your registration-source
   record and your analytics choice, and asks PostHog to delete your analytics
   person and its events. If PostHog cannot be reached, MAYOS keeps retrying
@@ -602,7 +623,9 @@ You can delete your account yourself, without contacting anyone:
   form without having the app installed: our public website links it from
   its **Delete account** page.
 
-Deletion is immediate and irreversible. We never tell you whether a given
+Deletion is immediate and irreversible. Deleting your account also removes your
+daily activity counts, and any counts still held in memory are not written
+afterwards. We never tell you whether a given
 username exists: an unknown username, a wrong password, and a password-less
 account all produce the same generic answer. If you have forgotten your
 password, reset it first from the app ("Forgot password") or contact
@@ -634,6 +657,14 @@ policy. When we change what the service collects or how it is used — for
 example by enabling product analytics or adding a new AI feature — we will
 update this page and bump the version before the change takes effect.
 
+- **1.26 (2026-12-24)**: added Players' food prices (the price you set for a
+  food, with those of at least four other Players, may set the typical price
+  MAYOS shows; nobody sees your price or your name; removing your price or
+  deleting your account takes it out).
+- **1.25 (2026-12-22)**: added daily activity counts (whether you visited on a
+  UTC day and how many times you used core features, with no message text,
+  weights, meals, or exercise names), kept for 365 days and deleted with your
+  account.
 - **1.24 (2026-12-16)**: Notifications may show a lift PR you set (weight and
   reps) to challenge you to beat it; body weight, body composition and health
   details still never appear.

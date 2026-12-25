@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mayos_mobile/src/core/display_language/message_copy.dart';
+import 'package:mayos_mobile/src/core/display_language/message_resolution.dart'
+    show resolveCatalogMessage;
 import 'package:mayos_mobile/src/core/display_language/message_resolver.dart';
 import 'package:mayos_mobile/src/core/models.dart';
 
@@ -474,5 +476,180 @@ void main() {
     expect(description, contains('2026-09-21: 72 kg'));
     expect(description, contains('2026-10-05: 74 kg'));
     expect(description, contains('الوزن المستهدف: 70 kg'));
+  });
+
+  test('food swap refusal codes render in English and Arabic and unknown codes fall back', () {
+    const List<(String, String, String)> cases = <(String, String, String)>[
+      (
+        'food_swap.breakfast_needs_eggs.v1',
+        'Breakfast needs eggs and cannot include meat, chicken, or fish. Choose eggs.',
+        'الفطار لازم يكون فيه بيض ومينفعش يكون فيه لحمة أو فراخ أو سمك. اختار بيض.',
+      ),
+      (
+        'food_swap.breakfast_needs_dairy.v1',
+        'Breakfast needs dairy and cannot include meat, chicken, or fish. Choose milk, yogurt, or cheese.',
+        'الفطار لازم يكون فيه ألبان ومينفعش يكون فيه لحمة أو فراخ أو سمك. اختار لبن أو زبادي أو جبنة.',
+      ),
+      (
+        'food_swap.main_meal_needs_animal_protein.v1',
+        'Lunch and dinner need an animal protein. Choose meat, chicken, fish, eggs, or dairy.',
+        'الغدا والعشا لازم يكون فيهم بروتين حيواني. اختار لحمة أو فراخ أو سمك أو بيض أو ألبان.',
+      ),
+      (
+        'food_swap.doctor_protein_limit.v1',
+        "This food would take the day over your doctor's protein limit. Choose a different food.",
+        'الأكلة دي هتعدّي حد البروتين اللي الدكتور حدده لليوم. اختار أكلة تانية.',
+      ),
+      (
+        'food_swap.plan_changed.v1',
+        'The Nutrition plan changed. Refresh meals and try again.',
+        'خطة التغذية اتغيرت. حدّث الوجبات وجرّب تاني.',
+      ),
+      (
+        'food_swap.day_type_changed.v1',
+        'The day type changed. Refresh meals and try again.',
+        'نوع اليوم اتغير. حدّث الوجبات وجرّب تاني.',
+      ),
+      (
+        'food_swap.restrictions_or_library_changed.v1',
+        'Food restrictions or the Food library changed. Refresh meals and try again.',
+        'قيود الأكل أو مكتبة الأكلات اتغيرت. حدّث الوجبات وجرّب تاني.',
+      ),
+      (
+        'food_swap.food_not_allowed.v1',
+        'This food is restricted, hidden, or is not a reviewed Staple food.',
+        'الأكلة دي مش مسموحة في التبديل أو عليها قيد غذائي.',
+      ),
+      (
+        'food_swap.wrong_meal_part.v1',
+        'Choose a food for this part of the meal.',
+        'اختار أكلة مناسبة للجزء ده من الوجبة.',
+      ),
+      (
+        'food_swap.same_food.v1',
+        'Choose a different food for the Food swap.',
+        'اختار أكلة مختلفة للتبديل.',
+      ),
+      (
+        'food_swap.only_for_today.v1',
+        "Today's swap can only be made for today.",
+        'تبديل النهارده ينفع لليوم ده بس.',
+      ),
+      (
+        'food_swap.not_own_plan.v1',
+        'Food swaps require your own Nutrition plan and Nutrition authority.',
+        'التبديل متاح بس لما تكون إنت اللي بتتحكم في خطة التغذية بتاعتك.',
+      ),
+      (
+        'food_swap.meals_unavailable.v1',
+        "Meals aren't available yet.",
+        'الوجبات مش متاحة دلوقتي.',
+      ),
+      (
+        'food_swap.last_animal_meal.v1',
+        'At least one meal a day needs animal protein, and this is the only one. Choose another animal protein that fits it.',
+        'لازم وجبة واحدة على الأقل في اليوم يكون فيها بروتين حيواني، ودي الوجبة الوحيدة. اختار بروتين حيواني تاني يناسبها.',
+      ),
+      (
+        'food_swap.not_for_breakfast.v1',
+        'This food is not for breakfast. Choose another food.',
+        'الأكلة دي مش للفطار. اختار أكلة تانية.',
+      ),
+      (
+        'food_swap.breakfast_no_meat.v1',
+        'Breakfast cannot include meat, chicken, or fish. Choose another food.',
+        'الفطار مينفعش يكون فيه لحمة أو فراخ أو سمك. اختار أكلة تانية.',
+      ),
+      (
+        'nutrition_budget.pro_required.v1',
+        'The food budget is part of Lifter Pro.',
+        'ميزانية الأكل جزء من Lifter Pro.',
+      ),
+      (
+        'nutrition_budget.coach_plan.v1',
+        'Your Coach sets your meals.',
+        'الكوتش بتاعك هو اللي بيحدد وجباتك.',
+      ),
+      (
+        'nutrition_budget.no_plan.v1',
+        'Set up your Nutrition plan first.',
+        'جهّز خطة التغذية بتاعتك الأول.',
+      ),
+      (
+        'nutrition_budget.plan_on_hold.v1',
+        'Your Nutrition plan is on hold.',
+        'خطة التغذية بتاعتك واقفة دلوقتي.',
+      ),
+      (
+        'nutrition_budget.meals_off.v1',
+        'Turn on planned meals first.',
+        'شغّل الوجبات المخططة الأول.',
+      ),
+      (
+        'nutrition_budget.no_prices.v1',
+        'There are no food prices for this plan yet.',
+        'لسه مفيش أسعار للأكل اللي في الخطة دي.',
+      ),
+      (
+        'nutrition_budget.meals_unavailable.v1',
+        "MAYOS couldn't build these meals, so your plan stays as it was.",
+        'مقدرناش نجهّز الوجبات دي، فخطتك زي ما هي.',
+      ),
+      (
+        'nutrition_budget.not_available.v1',
+        "The food budget isn't available right now.",
+        'ميزانية الأكل مش متاحة دلوقتي.',
+      ),
+      (
+        'meal_offer.changed.v1',
+        'Your Nutrition plan changed. Refresh and try again.',
+        'خطة التغذية بتاعتك اتغيرت. حدّث الصفحة وجرّب تاني.',
+      ),
+      (
+        'meal_offer.unavailable.v1',
+        "New meals don't fit your targets and Food restrictions yet, so your meals stay as they are.",
+        'مفيش وجبات جديدة مناسبة لأهدافك وقيودك الغذائية دلوقتي، فوجباتك هتفضل زي ما هي.',
+      ),
+    ];
+
+    for (final (String code, String english, String arabic) in cases) {
+      expect(
+        resolveCatalogMessage(
+          messageCode: code,
+          messageParams: const <String, dynamic>{},
+          displayLanguage: 'en',
+        ),
+        english,
+      );
+      expect(
+        resolveStructuredMessage(
+          messageCode: code,
+          messageParams: const <String, dynamic>{},
+          englishFallback: english,
+          displayLanguage: 'en',
+        ),
+        english,
+      );
+      expect(_resolve(code, const <String, dynamic>{}), arabic);
+    }
+
+    expect(
+      resolveStructuredMessage(
+        messageCode: 'food_swap.unknown_future_refusal.v1',
+        messageParams: const <String, dynamic>{},
+        englishFallback: 'Future food swap refusal.',
+        displayLanguage: 'en',
+      ),
+      'Future food swap refusal.',
+    );
+    expect(
+      resolveStructuredMessage(
+        messageCode: 'food_swap.unknown_future_refusal.v1',
+        messageParams: const <String, dynamic>{},
+        englishFallback: 'Future food swap refusal.',
+        displayLanguage: 'ar',
+      ),
+      'Future food swap refusal.',
+    );
   });
 }

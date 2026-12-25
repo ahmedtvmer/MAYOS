@@ -15,6 +15,58 @@ const Map<String, String> _specificEnglishErrors = <String, String>{
       'A training day can have at most 10 working-set exercises.',
   'program.movement_restricted.v1':
       'That exercise conflicts with a Movement restriction in your profile.',
+  'food_swap.breakfast_needs_eggs.v1':
+      'Breakfast needs eggs and cannot include meat, chicken, or fish. Choose eggs.',
+  'food_swap.breakfast_needs_dairy.v1':
+      'Breakfast needs dairy and cannot include meat, chicken, or fish. Choose milk, yogurt, or cheese.',
+  'food_swap.main_meal_needs_animal_protein.v1':
+      'Lunch and dinner need an animal protein. Choose meat, chicken, fish, eggs, or dairy.',
+  'food_swap.doctor_protein_limit.v1':
+      "This food would take the day over your doctor's protein limit. Choose a different food.",
+  'food_swap.plan_changed.v1':
+      'The Nutrition plan changed. Refresh meals and try again.',
+  'food_swap.day_type_changed.v1':
+      'The day type changed. Refresh meals and try again.',
+  'food_swap.restrictions_or_library_changed.v1':
+      'Food restrictions or the Food library changed. Refresh meals and try again.',
+  'food_swap.food_not_allowed.v1':
+      'This food is restricted, hidden, or is not a reviewed Staple food.',
+  'food_swap.wrong_meal_part.v1':
+      'Choose a food for this part of the meal.',
+  'food_swap.same_food.v1':
+      'Choose a different food for the Food swap.',
+  'food_swap.only_for_today.v1':
+      "Today's swap can only be made for today.",
+  'food_swap.not_own_plan.v1':
+      'Food swaps require your own Nutrition plan and Nutrition authority.',
+  'food_swap.meals_unavailable.v1':
+      "Meals aren't available yet.",
+  'food_swap.last_animal_meal.v1':
+      'At least one meal a day needs animal protein, and this is the only one. Choose another animal protein that fits it.',
+  'food_swap.breakfast_no_meat.v1':
+      'Breakfast cannot include meat, chicken, or fish. Choose another food.',
+  'food_swap.not_for_breakfast.v1':
+      'This food is not for breakfast. Choose another food.',
+  'nutrition_budget.pro_required.v1':
+      'The food budget is part of Lifter Pro.',
+  'nutrition_budget.coach_plan.v1':
+      'Your Coach sets your meals.',
+  'nutrition_budget.no_plan.v1':
+      'Set up your Nutrition plan first.',
+  'nutrition_budget.plan_on_hold.v1':
+      'Your Nutrition plan is on hold.',
+  'nutrition_budget.meals_off.v1':
+      'Turn on planned meals first.',
+  'nutrition_budget.no_prices.v1':
+      'There are no food prices for this plan yet.',
+  'nutrition_budget.meals_unavailable.v1':
+      "MAYOS couldn't build these meals, so your plan stays as it was.",
+  'nutrition_budget.not_available.v1':
+      "The food budget isn't available right now.",
+  'meal_offer.changed.v1':
+      'Your Nutrition plan changed. Refresh and try again.',
+  'meal_offer.unavailable.v1':
+      "New meals don't fit your targets and Food restrictions yet, so your meals stay as they are.",
 };
 
 const Map<String, ({String english, String arabic})> _programImportMessages =
@@ -759,6 +811,58 @@ const Map<String, String> _specificArabicErrors = <String, String>{
   'recovery.invalid_or_expired_token.v1':
       'رابط إعادة تعيين كلمة المرور غير صالح أو انتهت صلاحيته.',
   'coach_invite.invalid_code.v1': 'رمز دعوة تفعيل دور المدرب غير صالح أو انتهت صلاحيته.',
+  'food_swap.breakfast_needs_eggs.v1':
+      'الفطار لازم يكون فيه بيض ومينفعش يكون فيه لحمة أو فراخ أو سمك. اختار بيض.',
+  'food_swap.breakfast_needs_dairy.v1':
+      'الفطار لازم يكون فيه ألبان ومينفعش يكون فيه لحمة أو فراخ أو سمك. اختار لبن أو زبادي أو جبنة.',
+  'food_swap.main_meal_needs_animal_protein.v1':
+      'الغدا والعشا لازم يكون فيهم بروتين حيواني. اختار لحمة أو فراخ أو سمك أو بيض أو ألبان.',
+  'food_swap.doctor_protein_limit.v1':
+      'الأكلة دي هتعدّي حد البروتين اللي الدكتور حدده لليوم. اختار أكلة تانية.',
+  'food_swap.plan_changed.v1':
+      'خطة التغذية اتغيرت. حدّث الوجبات وجرّب تاني.',
+  'food_swap.day_type_changed.v1':
+      'نوع اليوم اتغير. حدّث الوجبات وجرّب تاني.',
+  'food_swap.restrictions_or_library_changed.v1':
+      'قيود الأكل أو مكتبة الأكلات اتغيرت. حدّث الوجبات وجرّب تاني.',
+  'food_swap.food_not_allowed.v1':
+      'الأكلة دي مش مسموحة في التبديل أو عليها قيد غذائي.',
+  'food_swap.wrong_meal_part.v1':
+      'اختار أكلة مناسبة للجزء ده من الوجبة.',
+  'food_swap.same_food.v1':
+      'اختار أكلة مختلفة للتبديل.',
+  'food_swap.only_for_today.v1':
+      'تبديل النهارده ينفع لليوم ده بس.',
+  'food_swap.not_own_plan.v1':
+      'التبديل متاح بس لما تكون إنت اللي بتتحكم في خطة التغذية بتاعتك.',
+  'food_swap.meals_unavailable.v1':
+      'الوجبات مش متاحة دلوقتي.',
+  'food_swap.last_animal_meal.v1':
+      'لازم وجبة واحدة على الأقل في اليوم يكون فيها بروتين حيواني، ودي الوجبة الوحيدة. اختار بروتين حيواني تاني يناسبها.',
+  'food_swap.breakfast_no_meat.v1':
+      'الفطار مينفعش يكون فيه لحمة أو فراخ أو سمك. اختار أكلة تانية.',
+  'food_swap.not_for_breakfast.v1':
+      'الأكلة دي مش للفطار. اختار أكلة تانية.',
+  'nutrition_budget.pro_required.v1':
+      'ميزانية الأكل جزء من Lifter Pro.',
+  'nutrition_budget.coach_plan.v1':
+      'الكوتش بتاعك هو اللي بيحدد وجباتك.',
+  'nutrition_budget.no_plan.v1':
+      'جهّز خطة التغذية بتاعتك الأول.',
+  'nutrition_budget.plan_on_hold.v1':
+      'خطة التغذية بتاعتك واقفة دلوقتي.',
+  'nutrition_budget.meals_off.v1':
+      'شغّل الوجبات المخططة الأول.',
+  'nutrition_budget.no_prices.v1':
+      'لسه مفيش أسعار للأكل اللي في الخطة دي.',
+  'nutrition_budget.meals_unavailable.v1':
+      'مقدرناش نجهّز الوجبات دي، فخطتك زي ما هي.',
+  'nutrition_budget.not_available.v1':
+      'ميزانية الأكل مش متاحة دلوقتي.',
+  'meal_offer.changed.v1':
+      'خطة التغذية بتاعتك اتغيرت. حدّث الصفحة وجرّب تاني.',
+  'meal_offer.unavailable.v1':
+      'مفيش وجبات جديدة مناسبة لأهدافك وقيودك الغذائية دلوقتي، فوجباتك هتفضل زي ما هي.',
 };
 
 const String _limitPlaceholder = 'الحد المحدد';

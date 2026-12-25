@@ -9,7 +9,7 @@ from core.food_swap import swap_meal
     ("Areesh", 134, {}, 125),
     ("Egg", 78, {}, 100),
     ("Baladi", 130, {"portion_label": "baladi loaf", "portion_grams": 90}, 135),
-    ("Local", 65, {"portion_label": "cup", "portion_grams": 40}, 120),
+    ("Local", 65, {"portion_label": "cup", "portion_grams": 40}, 80),  # meat may go down to 75 g (#1220)
 ])
 def test_replacement_uses_closest_practical_portion(name, grams, portion, expected):
     nutrients = {"energy_kcal": 120, "protein_g": 30, "carbohydrate_g": 0, "fat_g": 0}
@@ -42,8 +42,9 @@ def test_replacement_balances_meal_calories_and_protein_instead_of_matching_calo
 @pytest.mark.parametrize("name,role,portion,expected", [
     ("Chicken", "protein", {}, 250),
     ("Atlantic sardines in oil", "protein", {"category": "Finfish and Shellfish Products"}, 250),
-    ("Cooked rice", "carb", {}, 300),
-    ("Egg noodles, cooked", "carb", {"category": "Cereal Grains and Pasta"}, 300),
+    # A swap may go past the builder's 300 g for grains (#1220).
+    ("Cooked rice", "carb", {}, 350),
+    ("Egg noodles, cooked", "carb", {"category": "Cereal Grains and Pasta"}, 350),
     ("Boiled egg", "protein", {"portion_grams": 50}, 200),
     ("White pita", "carb", {"portion_grams": 90}, 180),
     ("Banana", "carb", {"portion_grams": 120}, 240),

@@ -139,6 +139,12 @@ class FirebasePushMessagingGateway implements PushMessagingGateway {
             // Same background handler as the reminders, or a later init drops it.
             onDidReceiveBackgroundNotificationResponse: dailyReminderBackgroundAction,
           );
+          // A kind-push shown while closed is a local notification; its tap or
+          // action button arrives through launch details, not FCM's
+          // getInitialMessage (#1196).
+          deliverLaunchNotification(
+            await _local.getNotificationAppLaunchDetails(),
+          );
           await _local
               .resolvePlatformSpecificImplementation<
                   AndroidFlutterLocalNotificationsPlugin>()

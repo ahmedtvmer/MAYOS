@@ -20,7 +20,7 @@ from utils.equipment_access import (
 logger = MayosLogger().get_logger(__name__)
 
 # Current target schema version for all user ledgers
-CURRENT_LEDGER_SCHEMA_VERSION: int = 79
+CURRENT_LEDGER_SCHEMA_VERSION: int = 85
 
 MEAL_SETUP_DDL: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS meal_setup ("
@@ -1723,6 +1723,70 @@ def _migrate_v78_to_v79(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+def _migrate_v79_to_v80(conn: sqlite3.Connection) -> None:
+    """Adds Nutrition day-type overrides and the training-days prompt flag (#1155)."""
+    from database.ledger.nutrition_day_type import NUTRITION_DAY_TYPE_DDL
+
+    for statement in NUTRITION_DAY_TYPE_DDL:
+        conn.execute(statement)
+
+
+def _migrate_v80_to_v81(conn: sqlite3.Connection) -> None:
+    """Adds Nutrition today-only Food swap overlays (#1156)."""
+    from database.ledger.nutrition_today_swaps import NUTRITION_TODAY_SWAPS_DDL
+
+    for statement in NUTRITION_TODAY_SWAPS_DDL:
+        conn.execute(statement)
+
+
+def _migrate_v81_to_v82(conn: sqlite3.Connection) -> None:
+    """Adds Shopping list tables and price basis column on food_price_overrides (#1157)."""
+    from database.ledger.food_prices import FOOD_PRICE_OVERRIDES_DDL
+    from database.ledger.shopping_list import SHOPPING_LIST_DDL
+
+    for statement in SHOPPING_LIST_DDL:
+        conn.execute(statement)
+
+    columns = {
+        str(row[1])
+        for row in conn.execute("PRAGMA table_info(food_price_overrides)").fetchall()
+    }
+    if not columns:
+        for statement in FOOD_PRICE_OVERRIDES_DDL:
+            conn.execute(statement)
+    elif "basis" not in columns:
+        conn.execute(
+            "ALTER TABLE food_price_overrides ADD COLUMN basis TEXT NOT NULL DEFAULT 'plan' "
+            "CHECK (basis IN ('plan', 'bought'))"
+        )
+
+
+def _migrate_v82_to_v83(conn: sqlite3.Connection) -> None:
+    """Adds moved_to date column on training_pauses for moved workouts (#1196)."""
+    columns = {
+        str(row[1])
+        for row in conn.execute("PRAGMA table_info(training_pauses)").fetchall()
+    }
+    if columns and "moved_to" not in columns:
+        conn.execute("ALTER TABLE training_pauses ADD COLUMN moved_to TEXT")
+
+
+def _migrate_v83_to_v84(conn: sqlite3.Connection) -> None:
+    """Adds the weekly food budget, the Low budget button and their cached minimums (#1192)."""
+    from database.ledger.nutrition_budget import NUTRITION_BUDGET_DDL
+
+    for statement in NUTRITION_BUDGET_DDL:
+        conn.execute(statement)
+
+
+def _migrate_v84_to_v85(conn: sqlite3.Connection) -> None:
+    """Adds the Player's "No" to the better meals offer (#1159)."""
+    from database.ledger.nutrition_meal_offer import NUTRITION_MEAL_OFFER_DDL
+
+    for statement in NUTRITION_MEAL_OFFER_DDL:
+        conn.execute(statement)
+
+
 def get_ledger_schema_version(conn: sqlite3.Connection) -> int:
     """Reads the current user_version PRAGMA from the SQLite connection."""
     cursor = conn.cursor()
@@ -1898,6 +1962,12 @@ MIGRATION_REGISTRY: dict[int, MigrationCallable] = {
     76: _migrate_v76_to_v77,
     77: _migrate_v77_to_v78,
     78: _migrate_v78_to_v79,
+    79: _migrate_v79_to_v80,
+    80: _migrate_v80_to_v81,
+    81: _migrate_v81_to_v82,
+    82: _migrate_v82_to_v83,
+    83: _migrate_v83_to_v84,
+    84: _migrate_v84_to_v85,
 }
 
 

@@ -39,9 +39,13 @@ final Provider<String> signupInstallLinkProvider =
 /// Install first, then sign up: the steps for this browser, with no browser
 /// sign-up form. Existing accounts still reach the login page.
 class SignupInstallGuideView extends ConsumerStatefulWidget {
-  const SignupInstallGuideView({super.key, required this.guide});
+  const SignupInstallGuideView({super.key, required this.guide, this.onDone});
 
   final SignupInstallGuide guide;
+
+  /// When opened from Home for an already signed-in Player (#1199), replaces
+  /// the login link with a Done button that closes the guide.
+  final VoidCallback? onDone;
 
   @override
   ConsumerState<SignupInstallGuideView> createState() =>
@@ -64,24 +68,32 @@ class _SignupInstallGuideViewState
     final SignupInstallCopy copy = SignupInstallCopy(language);
     final MayosCopy appCopy = MayosCopy(language);
     final bool inApp = widget.guide == SignupInstallGuide.inAppBrowser;
-    final AuthLink logIn = AuthLink(
-      key: const Key('signup_install_login'),
-      label: appCopy.alreadyHaveAccount,
-      onPressed: () => context.go(carryingLocation(context, loginPath)),
-    );
+    final bool fromHome = widget.onDone != null;
+    final String finalStepText = fromHome ? copy.openAndLogIn : copy.openAndSignUp;
+    final Widget secondaryAction = fromHome
+        ? MayosButton(
+            key: const Key('signup_install_done'),
+            label: language.startsWith('ar') ? 'تمام' : 'Done',
+            onPressed: widget.onDone,
+          )
+        : AuthLink(
+            key: const Key('signup_install_login'),
+            label: appCopy.alreadyHaveAccount,
+            onPressed: () => context.go(carryingLocation(context, loginPath)),
+          );
     final List<Widget> steps = switch (widget.guide) {
       SignupInstallGuide.safari => <Widget>[
           _Step(copy.step(1), Icons.menu, copy.safariMenu,
               hint: copy.safariMenuHint),
           _Step(copy.step(2), Icons.ios_share, copy.safariShare),
           _Step(copy.step(3), Icons.add_box_outlined, copy.addToHomeScreen),
-          _Step(copy.step(4), Icons.touch_app_outlined, copy.openAndSignUp),
+          _Step(copy.step(4), Icons.touch_app_outlined, finalStepText),
         ],
       SignupInstallGuide.topBar => <Widget>[
           _Step(copy.step(1), Icons.ios_share, copy.shareTop),
           _Step(copy.step(2), Icons.add_box_outlined, copy.addToHomeScreen,
               hint: copy.addHint),
-          _Step(copy.step(3), Icons.touch_app_outlined, copy.openAndSignUp),
+          _Step(copy.step(3), Icons.touch_app_outlined, finalStepText),
         ],
       SignupInstallGuide.inAppBrowser => <Widget>[
           _Step(copy.step(1), Icons.more_horiz, copy.inAppStep1),
@@ -91,8 +103,8 @@ class _SignupInstallGuideViewState
     };
     return AuthScaffold(
       key: Key('signup_install_guide_${widget.guide.name}'),
-      title: inApp ? copy.inAppTitle : copy.title,
-      lead: inApp ? copy.inAppWhy : copy.why,
+      title: inApp ? copy.inAppTitle : (fromHome ? copy.homeTitle : copy.title),
+      lead: inApp ? copy.inAppWhy : (fromHome ? copy.homeWhy : copy.why),
       wallpaper: true,
       primary: inApp
           ? MayosButton(
@@ -101,8 +113,8 @@ class _SignupInstallGuideViewState
               icon: Icons.link,
               onPressed: _copyLink,
             )
-          : logIn,
-      links: inApp ? <Widget>[logIn] : const <Widget>[],
+          : secondaryAction,
+      links: inApp ? <Widget>[secondaryAction] : const <Widget>[],
       children: <Widget>[
         ...steps,
         if (inApp) ...<Widget>[

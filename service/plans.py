@@ -27,6 +27,7 @@ PLANS = (PLAN_FREE, PLAN_PRO)
 
 DEFAULT_STATUS = "active"
 COACH_CLOSED_TRIAL_OVERRIDE_ENV = "COACH_CLOSED_TRIAL_OVERRIDE"
+LIFTER_CLOSED_TRIAL_OVERRIDE_ENV = "LIFTER_CLOSED_TRIAL_OVERRIDE"
 
 # Which durable capability makes a plan eligible for an account.
 _CAPABILITY_FLAG = {
@@ -77,6 +78,14 @@ def effective_coach_plan(
     plans = stored_plans if stored_plans is not None else plans_for_account(db, account)
     coach_plan = plans[CAPABILITY_COACH]
     return coach_plan["plan"] if coach_plan is not None else None
+
+
+def lifter_closed_trial_override() -> bool:
+    """Whether the closed trial counts every Lifter as Pro for the food budget (#1192).
+
+    Only the food budget reads this. Assistant allowances keep the stored plan.
+    """
+    return env_flag(LIFTER_CLOSED_TRIAL_OVERRIDE_ENV, True)
 
 
 def coach_roster_ai_available(effective_plan: str | None) -> bool:

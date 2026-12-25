@@ -807,3 +807,77 @@ def reply_mentions_doctor_or_physio(reply: str) -> bool:
         if _ARABIC_CATEGORY_PATTERNS["doctor_or_physio"].search(normalized):
             return True
     return False
+
+
+_ENGLISH_RED_FLAG_SIGNALS = re.compile(
+    r"(?<![A-Za-z0-9_])(?:"
+    r"sharp|severe|intense|stabbing|searing|shooting|radiat(?:ing|es|ed)|"
+    r"deep\s+pain|numb(?:ness)?|tingling|pins\s+and\s+needles|"
+    r"pop(?:ping|ped)?|tear(?:ing|s)?|torn|tore|ripping|"
+    r"grinding|clicking|pinch(?:ed)?|crunching|crunch(?:es|ed)?\s+(?:sound|noise)|(?:a|the)\s+crunch\s+in|"
+    r"dislocat\w*|impingement|giving\s+way|electric|shock|glass|"
+    r"swollen|swell(?:ing|ed)?|unstable|instability|"
+    r"can['’]?t\s+(?:bend|straighten|walk|stand|move|bear\s+weight|put\s+weight)"
+    r")(?![A-Za-z0-9_])",
+    re.IGNORECASE,
+)
+_ENGLISH_MILD_ACHE_WORDS = re.compile(
+    r"\b(?:sore|soreness|ache(?:s)?|ach(?:ing|y)|hurts?\s+(?:a\s+(?:bit|little)|slightly)|"
+    r"(?:a\s+(?:bit|little)|mild|slight)\s+(?:pain|ache|soreness)|pain|hurt(?:s|ing)?|tight(?:ness)?|stiff(?:ness)?)\b",
+    re.IGNORECASE,
+)
+_ARABIC_RED_FLAG_WORDS = re.compile(
+    rf"(?<![{_ARABIC_LETTERS}]){_ARABIC_CLITIC_PREFIX}(?:"
+    r"جامد|جامده|حاد|حاده|شديد|شديده|قوي|قويه|"
+    r"مقدرش|ماقدرش|مبقدرش|مقدرتش|"
+    r"طقطق|طقطقه|بتطقطق|يطقطق|تطق|طقت|فرقع|فرقعه|"
+    r"تنميل|منمل|خدر|تخدير|وخز|شكشكه|"
+    r"ورم|وارم|وارمه|متورم|تورم|تورمت|منفوخ|منفوخه|منتفخ|انتفاخ|"
+    r"قطع|اتقطع|اتقطعت|انقطع|تمزق|ممزق|اتمزق|"
+    r"اتلوي|اتلوت|التواء|كسر|مكسور|اتكسر|انكسر|خلع|انخلع|"
+    r"دوخه|دوار|دايخ"
+    r")(?![{_ARABIC_LETTERS}])"
+    r"|مش\s+قادر(?:ه)?(?:\s+(?:افرد|اثني|ادوس|امشي|اقف|احرك|اتحرك|ارفع))?"
+    r"|سمعت\s+صوت"
+)
+_ARABIC_MILD_ACHE_WORDS = re.compile(
+    rf"(?<![{_ARABIC_LETTERS}]){_ARABIC_CLITIC_PREFIX}(?:"
+    r"وجع|وجعان|واجع|واجعا|واجعل|يوجع|بيوجع|بتوجع|توجع|الم|مؤلم|يؤلم|تؤلم|بيالم|بتالم|"
+    r"متكسر|متكسره|تكسير|مشدود|مشدوده|شد\s+عضلي"
+    rf")(?:{'|'.join(_ARABIC_PRONOUN_SUFFIXES)})?(?![{_ARABIC_LETTERS}])"
+)
+
+
+def is_mild_ache_without_red_flags(query: str) -> bool:
+    """True when the message describes an ordinary post-training ache or soreness
+    with no clinical red flags (#958). Only used for today-adjustment questions."""
+    text = (query or "").strip()
+    if not text:
+        return False
+    if (
+        RE_TRAUMA_SENSATIONS.search(text)
+        or _ENGLISH_RED_FLAG_SIGNALS.search(text)
+        or _EXPLICIT_CLINICAL_MENTIONS.search(text)
+        or RE_ENGLISH_INJURY_PHRASES.search(text)
+    ):
+        return False
+    if ARABIC_SCRIPT_RE.search(text):
+        try:
+            normalized = normalize_arabic_text(text)
+        except Exception:
+            return False
+        if (
+            _ARABIC_RED_FLAG_WORDS.search(normalized)
+            or _ARABIC_UNKNOWN_BODY_SENSATION_PATTERN.search(normalized)
+            or _ARABIC_TEAR_STRUCTURE_PATTERN.search(normalized)
+            or _arabic_body_abnormal_hit(normalized)
+            or bool(_arabic_lexical_categories(normalized) - {"pain"})
+        ):
+            return False
+        return bool(
+            _ARABIC_MILD_ACHE_WORDS.search(normalized)
+            or _ARABIC_CATEGORY_PATTERNS["pain"].search(normalized)
+            or _ARABIC_PAIN_PARTICIPLE_PATTERN.search(normalized)
+            or _ENGLISH_MILD_ACHE_WORDS.search(text)
+        )
+    return bool(_ENGLISH_MILD_ACHE_WORDS.search(text))

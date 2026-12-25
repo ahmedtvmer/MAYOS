@@ -1,3 +1,5 @@
+import 'arabic_count.dart';
+
 class NutritionCopy {
   const NutritionCopy(this.languageCode);
   final String languageCode;
@@ -23,11 +25,18 @@ class NutritionCopy {
   String conditionName(String key) => switch (key) {
         'blood_pressure' => isArabic ? 'الضغط' : 'Blood pressure',
         'diabetes' => isArabic ? 'السكر' : 'Diabetes',
-        'kidney' => isArabic ? 'الكلى' : 'Kidney',
-        'liver' => isArabic ? 'الكبد' : 'Liver',
+        'kidney' => isArabic ? 'مشكلة في الكلى' : 'Kidney problem',
+        'kidney_failure' =>
+          isArabic ? 'فشل كلوي أو غسيل كلى' : 'Kidney failure or dialysis',
+        'liver' => isArabic ? 'مشكلة في الكبد' : 'Liver problem',
+        'liver_failure' =>
+          isArabic ? 'فشل كبدي أو تليف كبد' : 'Liver failure or cirrhosis',
         'anemia' => isArabic ? 'أنيميا / نقص حديد' : 'Anemia / low iron',
         _ => isArabic ? 'حالة تانية' : 'Other condition',
       };
+  String get failureProteinNote => isArabic
+      ? 'هتحتاج رقم البروتين اليومي من دكتورك قبل ما مايوس يحدد أهداف أو وجبات.'
+      : "You will need your doctor's daily protein number before MAYOS sets targets or meals.";
   String get condition => isArabic ? 'هل لديك حالة صحية تؤثر في الغذاء؟' : 'Do you have a medical condition that affects diet?';
   String get eatingDisorder => isArabic ? 'هل عانيت من اضطراب في الأكل؟' : 'Do you have a current or past eating disorder?';
   String get showTargets => isArabic ? 'عرض الأهداف الغذائية' : 'Show my targets';
@@ -96,6 +105,15 @@ class NutritionCopy {
     'portions' => isArabic ? 'تحتاج إلى حصص عملية' : 'Needs practical portions',
     'coach' => isArabic ? 'مدربك يحدد وجباتك' : 'Your Coach sets your meals',
     'targets' => isArabic ? 'حدّد أهدافك أولًا' : 'Set your targets first',
+    'protein_limit' => isArabic
+        ? 'مفيش وجبات مناسبة لرقم البروتين بتاع دكتورك'
+        : "No meals fit your doctor's protein number",
+    'limits' => isArabic
+        ? 'مفيش وجبات تناسب قيودك وحدود الأكل الأسبوعية'
+        : 'No meals fit your restrictions and the weekly food limits',
+    'before_training' => isArabic
+        ? 'مفيش وجبة قبل التمرين تناسب قيودك'
+        : 'No meal before training fits your restrictions',
     _ => isArabic ? 'الوجبات غير متاحة بعد' : 'Meals are not available yet',
   };
   String get foodRestrictions => isArabic ? 'القيود الغذائية' : 'Food restrictions';
@@ -148,6 +166,29 @@ class NutritionCopy {
       ? '$training يوم تمرين و $rest يوم راحة'
       : '$training training days and $rest rest days';
   String get yourPrice => isArabic ? 'سعرك أنت' : 'your price';
+  String playersPriceNote(int? count) {
+    final String title = isArabic ? 'سعر اللاعيبة' : "Players' price";
+    if (count == null) return title;
+    return isArabic
+        ? '$title، ${arabicCountPhrase(count, ArabicCountNoun.player)}'
+        : '$title, $count players';
+  }
+
+  /// Where a price comes from, in the Player's language (#1158). [source] is
+  /// null from an older server, which only sends [label].
+  String priceOrigin({
+    required String? source,
+    required String label,
+    int? playersCount,
+    String? checkedOn,
+  }) {
+    if (source == 'players') return playersPriceNote(playersCount);
+    if (source == 'own' || (source == null && label == 'your price')) {
+      return yourPrice;
+    }
+    return priceListNote(checkedOn);
+  }
+
   String priceListNote(String? date) => isArabic
       ? 'قايمة MAYOS${date != null ? '، $date' : ''}'
       : 'MAYOS list${date != null ? ', $date' : ''}';
@@ -188,6 +229,40 @@ class NutritionCopy {
   String stop(String goalValue, String pace) => '${goal(goalValue)} · ${isArabic ? <String, String>{'light': 'خفيف', 'moderate': 'متوسط', 'aggressive': 'قوي'}[pace] : pace[0].toUpperCase() + pace.substring(1)}';
   String get dietitian => isArabic ? 'لن يحدد ميوس أهدافًا غذائية. يُرجى التحدث إلى اختصاصي تغذية مسجل.' : 'MAYOS will not set calorie targets. Please speak with a registered dietitian.';
   String get under18 => isArabic ? 'لا يحدد ميوس أهدافًا غذائية تلقائية لمن هم دون 18 عامًا.' : 'MAYOS does not set automatic Nutrition targets for players under 18.';
+  String? blockedTitle(String? reason) => switch (reason) {
+        'doctor_number_missing' => isArabic
+            ? 'محتاجين رقم البروتين من دكتورك'
+            : "Your doctor's protein number is needed",
+        'plan_above_doctor_number' => isArabic
+            ? 'خطة الأكل محتاجة تحديث'
+            : 'Your food plan needs an update',
+        'coach_plan_above_doctor_number' => isArabic
+            ? 'مدربك محتاج يحدّث خطتك'
+            : 'Your Coach needs to update your plan',
+        _ => null,
+      };
+  String? blockedBody(String? reason) => switch (reason) {
+        'doctor_number_missing' => isArabic
+            ? 'ابعت رقم البروتين اليومي اللي قاله دكتورك في الشات، وMAYOS هيظبط أهدافك ووجباتك.'
+            : "Send your doctor's daily protein number in chat, and MAYOS will set your targets and meals.",
+        'plan_above_doctor_number' => isArabic
+            ? 'البروتين في خطتك الحالية أعلى من رقم دكتورك، فوقفناها عشان سلامتك.'
+            : "Your current plan has more protein than your doctor's number, so it's paused for your safety.",
+        'coach_plan_above_doctor_number' => isArabic
+            ? 'البروتين في الخطة أعلى من رقم دكتورك، فوقفناها عشان سلامتك. اطلب من مدربك يحدّثها.'
+            : "The plan has more protein than your doctor's number, so it's paused for your safety. Ask your Coach to update it.",
+        _ => null,
+      };
+  String? blockedActionLabel(String? reason) => switch (reason) {
+        'doctor_number_missing' => isArabic ? 'ابعته في الشات' : 'Send it in chat',
+        'plan_above_doctor_number' => isArabic ? 'حدّث خطتي' : 'Update my plan',
+        _ => null,
+      };
+  String get doctorNumberChatPrefill => isArabic
+      ? 'رقم البروتين اليومي من دكتوري هو '
+      : "My doctor's daily protein number is ";
+  String get rebuildPlanChatPrefill =>
+      isArabic ? 'اعمل خطة أكل جديدة' : 'Rebuild my nutrition plan';
   String get incomplete => isArabic ? 'أكمل الملف التدريبي قبل إعداد الأهداف الغذائية.' : 'Complete your Training profile before setting Nutrition targets.';
   String get coachSetByPlayer => isArabic ? 'حدده اللاعب' : 'Set by player';
   String get coachSetByYou => isArabic ? 'حددته أنت' : 'Set by you';

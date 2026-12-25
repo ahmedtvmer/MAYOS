@@ -228,6 +228,124 @@ void main() {
     expect(entry.audience, 'lifter');
   });
 
+  test('home_move_workout is bilingual in release 20 on Home', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'home_move_workout',
+    );
+    expect(entry.release, 20);
+    expect(currentFeatureRelease, greaterThanOrEqualTo(20));
+    expect(entry.audience, 'lifter');
+    expect(entry.target, 'home');
+    expect(entry.location, const TourShellTabLocation(tabIndex: 0));
+    expect(entry.titleEn, "Move today's workout to tomorrow");
+    expect(
+      entry.sentenceEn,
+      'Busy day? Tap Tomorrow on Home or on the notification, and tomorrow becomes your training day, meals included; or tap 20 min for a short session without cardio.',
+    );
+    expect(entry.titleAr, 'أجّل تمرين النهارده لبكرة');
+    expect(
+      entry.sentenceAr,
+      'يومك زحمة؟ دوس بكرة من الرئيسية أو من الإشعار، وبكرة يبقى يوم تمرينك بوجباته؛ أو دوس 20 دقيقة لتمرينة سريعة من غير كارديو.',
+    );
+  });
+
+  test('nutrition_training_snack is bilingual in release 20 on Nutrition', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'nutrition_training_snack',
+    );
+    expect(entry.release, 20);
+    expect(entry.audience, 'lifter');
+    expect(entry.target, 'nutrition_today_swap');
+    expect(entry.location, const TourShellTabLocation(tabIndex: 2));
+    expect(entry.titleEn, 'A snack before evening training');
+    expect(
+      entry.sentenceEn,
+      'With three meals a day and evening training, your training days now include a small snack about an hour before, such as a banana or dates, counted in your calories.',
+    );
+    expect(entry.titleAr, 'سناك قبل التمرين بالليل');
+    expect(
+      entry.sentenceAr,
+      'لو بتاكل 3 وجبات وبتتمرن بالليل، أيام التمرين بقى فيها سناك صغير قبلها بساعة تقريبًا، زي موزة أو بلح، ومحسوب من سعراتك.',
+    );
+  });
+
+  test('home_notifications_card is bilingual in release 20 on Home', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'home_notifications_card',
+    );
+    expect(entry.release, 20);
+    expect(currentFeatureRelease, greaterThanOrEqualTo(20));
+    expect(entry.audience, 'lifter');
+    expect(entry.target, 'home');
+    expect(entry.location, const TourShellTabLocation(tabIndex: 0));
+    expect(entry.titleEn, isNotEmpty);
+    expect(entry.sentenceEn, isNotEmpty);
+    expect(entry.titleAr, isNotEmpty);
+    expect(entry.sentenceAr, isNotEmpty);
+  });
+
+  test('kidney_liver_safety is bilingual in release 20 on Nutrition', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'kidney_liver_safety',
+    );
+    expect(entry.release, 20);
+    expect(currentFeatureRelease, greaterThanOrEqualTo(20));
+    expect(entry.audience, 'lifter');
+    expect(entry.target, 'nutrition');
+    expect(entry.location, const TourShellTabLocation(tabIndex: 2));
+    expect(entry.titleEn, 'Safer plans for kidney or liver failure');
+    expect(
+      entry.sentenceEn,
+      "Tell MAYOS in Nutrition setup or in chat, and it waits for your doctor's daily protein number before setting targets or meals, then stays under it.",
+    );
+    expect(entry.titleAr, 'خطط أأمن لمرضى الكلى والكبد');
+    expect(
+      entry.sentenceAr,
+      'قول لمايوس في إعداد التغذية أو في الشات، وهيستنى رقم البروتين اليومي من دكتورك قبل ما يحدد أهداف أو وجبات، وبعدها مش هيعدّيه.',
+    );
+  });
+
+  test('nutrition_players_prices is bilingual in release 20 on Nutrition', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'nutrition_players_prices',
+    );
+    expect(entry.release, 20);
+    expect(entry.audience, 'lifter');
+    expect(entry.target, 'nutrition_today_swap');
+    expect(entry.location, const TourShellTabLocation(tabIndex: 2));
+    expect(entry.titleEn, 'Prices players really pay');
+    expect(
+      entry.sentenceEn,
+      'When you set no price, MAYOS uses what at least five players paid in the last 60 days. Nobody sees your price or your name.',
+    );
+    expect(entry.titleAr, 'أسعار اللاعيبة الحقيقية');
+    expect(
+      entry.sentenceAr,
+      'لو ما حطيتش سعر، مايوس بيستخدم اللي دفعه خمس لاعيبة على الأقل في آخر 60 يوم. ومحدش بيشوف سعرك ولا اسمك.',
+    );
+  });
+
+  test('nutrition_animal_protein_meals is bilingual in release 20 on Nutrition', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'nutrition_animal_protein_meals',
+    );
+    expect(entry.release, 20);
+    expect(currentFeatureRelease, greaterThanOrEqualTo(20));
+    expect(entry.audience, 'lifter');
+    expect(entry.target, 'nutrition_today_swap');
+    expect(entry.location, const TourShellTabLocation(tabIndex: 2));
+    expect(entry.titleEn, 'Real protein in every main meal');
+    expect(
+      entry.sentenceEn,
+      "Breakfast comes with eggs, or dairy if you don't eat eggs. Lunch and dinner come with meat, chicken, fish, eggs or dairy. Swaps keep that too.",
+    );
+    expect(entry.titleAr, 'بروتين حيواني في كل وجبة أساسية');
+    expect(
+      entry.sentenceAr,
+      'الفطار فيه بيض، أو ألبان لو مش بتاكل بيض. والغدا والعشا فيهم لحمة أو فراخ أو سمك أو بيض أو ألبان. والتبديل بيحافظ على ده.',
+    );
+  });
+
   test('Feature list copy, targets, and Tour stop ids are valid', () {
     final Set<String> targetIds = _registeredTargetIds();
     final Set<String> ids = featureList.map((FeatureEntry entry) => entry.id).toSet();

@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 19;
+const int currentFeatureRelease = 20;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -63,6 +63,175 @@ List<String> validateFeatureEntries(
 }
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
+  FeatureEntry(
+    id: 'nutrition_training_snack',
+    titleEn: 'A snack before evening training',
+    sentenceEn:
+        'With three meals a day and evening training, your training days now include a small snack about an hour before, such as a banana or dates, counted in your calories.',
+    titleAr: 'سناك قبل التمرين بالليل',
+    sentenceAr:
+        'لو بتاكل 3 وجبات وبتتمرن بالليل، أيام التمرين بقى فيها سناك صغير قبلها بساعة تقريبًا، زي موزة أو بلح، ومحسوب من سعراتك.',
+    target: 'nutrition_today_swap',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'nutrition_better_meals',
+    titleEn: 'Better meals, only if you want them',
+    sentenceEn:
+        'If your saved meals are from before our new meal rules, Nutrition offers new ones with the same calories and protein target. Food swaps also tell you when a food goes over a weekly limit.',
+    titleAr: 'وجبات أحسن، لو تحب',
+    sentenceAr:
+        'لو وجباتك معمولة قبل قواعد الوجبات الجديدة، صفحة التغذية بتعرض عليك وجبات جديدة بنفس سعراتك وهدف البروتين. وتبديل الأكل بينبهك لو الأكل عدّى الحد الأسبوعي.',
+    target: 'nutrition_today_swap',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'nutrition_fasting_vegan',
+    titleEn: 'Fasting / vegan meals',
+    sentenceEn:
+        'Choose Fasting / vegan in Meal setup for a plan with nothing from animals. Vegetarian keeps eggs, milk and cheese.',
+    titleAr: 'وجبات صيامي / نباتي بالكامل',
+    sentenceAr:
+        'اختار «صيامي / نباتي بالكامل» من إعداد الوجبات وهتاخد خطة من غير أي أكل من أصل حيواني. واختيار «نباتي» فيه بيض ولبن وجبنة.',
+    target: 'meal_setup',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'nutrition_food_budget',
+    titleEn: 'A plan that fits your food budget',
+    sentenceEn:
+        'Set what you spend on food each week. If it is not enough, turn on Low budget for a cheaper plan with the same calories and protein target. Part of Lifter Pro.',
+    titleAr: 'خطة على قد ميزانية أكلك',
+    sentenceAr:
+        'حدد هتصرف كام على الأكل في الأسبوع. ولو مش كفاية، شغّل «ميزانية قليلة» وهتاخد خطة أرخص بنفس سعراتك وهدف البروتين. متاحة في Lifter Pro.',
+    target: 'nutrition_food_budget',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'home_notifications_card',
+    titleEn: 'Turn on reminders from Home',
+    sentenceEn:
+        'After your first workout, Home offers to turn on workout reminders — or lets you say Not now — and asks once if you want MAYOS news by email.',
+    titleAr: 'شغّل التذكيرات من الرئيسية',
+    sentenceAr:
+        'بعد أول تمرين ليك، الرئيسية بتعرض عليك تشغّل تذكيرات التمرين أو تقول مش دلوقتي، وبتسألك مرة واحدة لو تحب أخبار مايوس توصلك بالإيميل.',
+    target: 'home',
+    location: TourShellTabLocation(tabIndex: 0),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'kidney_liver_safety',
+    titleEn: 'Safer plans for kidney or liver failure',
+    sentenceEn:
+        "Tell MAYOS in Nutrition setup or in chat, and it waits for your doctor's daily protein number before setting targets or meals, then stays under it.",
+    titleAr: 'خطط أأمن لمرضى الكلى والكبد',
+    sentenceAr:
+        'قول لمايوس في إعداد التغذية أو في الشات، وهيستنى رقم البروتين اليومي من دكتورك قبل ما يحدد أهداف أو وجبات، وبعدها مش هيعدّيه.',
+    target: 'nutrition',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'nutrition_players_prices',
+    titleEn: 'Prices players really pay',
+    sentenceEn:
+        'When you set no price, MAYOS uses what at least five players paid in the last 60 days. Nobody sees your price or your name.',
+    titleAr: 'أسعار اللاعيبة الحقيقية',
+    sentenceAr:
+        'لو ما حطيتش سعر، مايوس بيستخدم اللي دفعه خمس لاعيبة على الأقل في آخر 60 يوم. ومحدش بيشوف سعرك ولا اسمك.',
+    target: 'nutrition_today_swap',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'nutrition_animal_protein_meals',
+    titleEn: 'Real protein in every main meal',
+    sentenceEn:
+        "Breakfast comes with eggs, or dairy if you don't eat eggs. Lunch and dinner come with meat, chicken, fish, eggs or dairy. Swaps keep that too.",
+    titleAr: 'بروتين حيواني في كل وجبة أساسية',
+    sentenceAr:
+        'الفطار فيه بيض، أو ألبان لو مش بتاكل بيض. والغدا والعشا فيهم لحمة أو فراخ أو سمك أو بيض أو ألبان. والتبديل بيحافظ على ده.',
+    target: 'nutrition_today_swap',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'nutrition_balanced_swap',
+    titleEn: "Swaps keep your meal's calories",
+    sentenceEn:
+        'Swap one food and MAYOS adjusts the others, and may add one small side, so the meal stays close to its calories and macros. If it cannot get close, you see the difference first.',
+    titleAr: 'التبديل بيحافظ على سعرات وجبتك',
+    sentenceAr:
+        'بدّل أكلة واحدة ومايوس بيظبّط كميات الباقي، وممكن يضيف حاجة صغيرة جنبها، عشان الوجبة تفضل قريبة من سعراتها وماكروزها. ولو مش هتقرب، هتشوف الفرق قبل ما تأكد.',
+    target: 'nutrition_today_swap',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'home_move_workout',
+    titleEn: "Move today's workout to tomorrow",
+    sentenceEn:
+        'Busy day? Tap Tomorrow on Home or on the notification, and tomorrow becomes your training day, meals included; or tap 20 min for a short session without cardio.',
+    titleAr: 'أجّل تمرين النهارده لبكرة',
+    sentenceAr:
+        'يومك زحمة؟ دوس بكرة من الرئيسية أو من الإشعار، وبكرة يبقى يوم تمرينك بوجباته؛ أو دوس 20 دقيقة لتمرينة سريعة من غير كارديو.',
+    target: 'home',
+    location: TourShellTabLocation(tabIndex: 0),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'nutrition_shopping_list',
+    titleEn: 'Your shopping list for the week',
+    sentenceEn:
+        'Everything your meals need for 7 days, with amounts as you buy them and the cost; tick what you bought and share the rest.',
+    titleAr: 'قايمة مشتريات الأسبوع',
+    sentenceAr:
+        'كل اللي وجباتك محتاجاه لمدة 7 أيام، بالكميات اللي هتشتريها وتكلفتها؛ علّم على اللي اشتريته وشارك الباقي.',
+    target: 'nutrition_shopping_list',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'nutrition_today_swap',
+    titleEn: 'Swap a food for today only',
+    sentenceEn:
+        'Out of chicken? Swap it just for today, and tomorrow your plan is back as it was.',
+    titleAr: 'بدّل أكلة النهارده بس',
+    sentenceAr:
+        'الفراخ خلصت؟ بدّلها النهارده بس، وبكرة خطتك ترجع زي ما كانت.',
+    target: 'nutrition_today_swap',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'nutrition_day_switch',
+    titleEn: 'Change today to a rest or training day',
+    sentenceEn:
+        'Plans changed? One tap on the Nutrition tab gives you the right meals and water for today; your training schedule stays the same.',
+    titleAr: 'غيّر النهارده ليوم راحة أو تدريب',
+    sentenceAr:
+        'يومك اتغير؟ دوسة واحدة في التغذية تديك وجبات وماية النهارده الصح؛ وجدول تمرينك زي ما هو.',
+    target: 'nutrition_day_switch',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 20,
+    audience: 'lifter',
+  ),
   FeatureEntry(
     id: 'bodyweight_full_coverage',
     titleEn: 'Bodyweight programs train every muscle',
@@ -364,10 +533,10 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     id: 'budget_nutrition',
     titleEn: 'Make your Nutrition plan cheaper',
     sentenceEn:
-        'Ask the assistant for a cheaper plan: it swaps foods for what you actually pay, keeps your calories and macros, and shows the weekly saving before anything changes.',
+        'Ask the assistant for a cheaper plan or to swap one food for another in chat: it uses your prices, keeps your calories and macros, and shows the change before anything saves.',
     titleAr: 'خلّي خطة الأكل أرخص',
     sentenceAr:
-        'اطلب من المساعد خطة أرخص: بيبدّل الأكلات بأسعارك الحقيقية، ويحافظ على سعراتك وماكروزك، وبيوريك التوفير في الأسبوع قبل أي تغيير.',
+        'اطلب من المساعد خطة أرخص أو تبديل أكلة بأكلة تانية في الشات: بيستخدم أسعارك، ويحافظ على سعراتك وماكروزك، وبيوريك التغيير قبل أي حفظ.',
     target: 'whats_new_edit_program_chat',
     location: TourRouteLocation(chatPath),
     release: 13,
