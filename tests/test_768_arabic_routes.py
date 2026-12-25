@@ -474,7 +474,7 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
     ),
     RouteCase(
         id="swap-msa-latin-named",
-        message="استبدل Back Squat (Barbell) بـ Leg Press",
+        message="استبدل Back Squat (Barbell) بـ Front Squat (Barbell)",
         script_kind="mixed_arabic_english",
         setup="default_program",
         expected_route="exercise_substitution",
@@ -1074,7 +1074,7 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
     ),
     RouteCase(
         id="composite-egyptian-squat-swap-and-rest",
-        message="عايز أبدّل السكوات بالليج برس وكمان قولي أريح قد إيه",
+        message="عايز أبدّل السكوات بالهاك سكوات وكمان قولي أريح قد إيه",
         script_kind="egyptian",
         setup="default_program",
         expected_route="composite_intent",
@@ -1084,7 +1084,7 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
             "has_swap": True,
             "has_additional_request": True,
             "source_exercise": "Back Squat (Barbell)",
-            "target_exercise": "Leg Press",
+            "target_exercise": "Hack Squat (Plate-Loaded)",
         },
     ),
     # --- coach_controlled -----------------------------------------------------
