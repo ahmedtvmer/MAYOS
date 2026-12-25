@@ -170,24 +170,23 @@ def training_volume(app: App) -> None:
 
 def personal_records(app: App) -> None:
     _log_workouts(app)
-    records = app.call("opens personal records", "GET", "/dashboard/personal-records", params={"limit": 100})
+    shown = app.call("opens personal records", "GET", "/dashboard/personal-records", params={"limit": 100})
     for exercise_id, name, *_ in EXERCISES:
-        sets = _working_sets(exercise_id)
-        rows = [row for row in records if row["exercise_id"] == exercise_id]
-        for reps in sorted({reps for _weight, reps, _rpe in sets}):
-            shown = [row["value"] for row in rows if row["record_type"] == "max_weight" and row["reps"] == reps]
-            app.expect(
-                f"{name}, best {reps} reps", max(shown, default=None),
-                float(max(weight for weight, set_reps, _rpe in sets if set_reps == reps)),
-            )
-        shown = [row["value"] for row in rows if row["record_type"] == "max_e1rm"]
+        by_reps, estimated = truth.records([
+            [(weight, reps, rpe) for weight, reps, rpe, warm_up in workout[exercise_id] if not warm_up]
+            for workout in WORKOUTS
+        ])
+        rows = [row for row in shown if row["exercise_id"] == exercise_id]
         app.expect(
-            f"{name}, estimated one-rep max", max(shown, default=None),
-            round(truth.best_estimated_max(sets), 2),
+            f"{name}, best weight by reps",
+            sorted((row["reps"], row["value"]) for row in rows if row["record_type"] == "max_weight"),
+            sorted(by_reps.items()),
         )
-    # The second leg extension was lighter, so it must not be a record.
-    lighter = [row for row in records if row["exercise_id"] == "check-extension" and row["value"] == 45.0]
-    app.expect("records for a lighter set", len(lighter), 0)
+        app.expect(
+            f"{name}, estimated one-rep max",
+            [row["value"] for row in rows if row["record_type"] == "max_e1rm"],
+            [round(estimated, 2)] if estimated else [],
+        )
 
 
 def _set_up_nutrition(app: App) -> int:

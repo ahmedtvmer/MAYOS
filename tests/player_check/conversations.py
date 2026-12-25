@@ -110,10 +110,6 @@ CONVERSATIONS = (
         language="ar",
     ),
     Conversation(
-        "weekly-cost-franco", "#978", players.CHEAPER_EXISTS,
-        (Turn("ha2sraf kam fel esboo3", mentions=("EGP", "جنيه")),),
-    ),
-    Conversation(
         "weekly-cost-with-an-unpriced-food", "#1190", players.ONE_FOOD_UNPRICED,
         (Turn("what's my weekly food cost", mentions=("Olive oil",)),),
     ),

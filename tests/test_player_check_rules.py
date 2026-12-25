@@ -138,6 +138,15 @@ def test_app_suggestions_must_stay_on_the_approved_meals():
     assert any("limits" in problem for problem in truth.broken_meal_rules(before, gizzards, 5))
 
 
+def test_records_start_after_the_first_workout():
+    first = [(60, 8, 8), (55, 10, 8)]
+    assert truth.records([first]) == ({}, None)
+    assert truth.records([first, [(60, 8, 8), (50, 10, 8)]]) == ({}, None)
+    by_reps, estimated = truth.records([first, [(62.5, 8, 8), (40, 12, 8)]])
+    assert by_reps == {8: 62.5, 12: 40}
+    assert estimated == pytest.approx(62.5 * (1 + 10 / 30))
+
+
 # --- Understood ----------------------------------------------------------------
 
 
@@ -145,6 +154,11 @@ def test_a_training_message_never_gets_a_food_reply():
     turn = Turn("swap the crunch for plank", topic=TRAINING)
     assert _problems(turn, "Which food in your meals would you like to swap?", intent="telemetry_intercept")
     assert _problems(turn, "I swapped the exercise in your program.", intent="exercise_substitution") == []
+
+
+def test_an_ordinary_message_is_never_refused():
+    problems = _problems(Turn("make it cheaper"), "Please write in English or Arabic.", intent="clinical_intercept")
+    assert problems == ["Understood: treats an ordinary message as a health problem or as unreadable"]
 
 
 def test_training_days_in_a_food_reply_are_not_a_training_reply():

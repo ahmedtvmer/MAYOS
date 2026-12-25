@@ -239,6 +239,8 @@ def check_understood(turn: Turn, reply: Reply) -> list[str]:
     problems = []
     if not (reply.text or "").strip():
         problems.append("gives an empty reply")
+    if reply.intent == "clinical_intercept":
+        problems.append("treats an ordinary message as a health problem or as unreadable")
     food_words, training_words = bool(_FOOD_WORDS.search(text)), bool(_TRAINING_WORDS.search(text))
     if turn.topic == FOOD:
         if reply.intent in TRAINING_INTENTS or (training_words and not food_words):

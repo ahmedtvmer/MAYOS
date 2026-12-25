@@ -150,6 +150,28 @@ def _variants(plan: Iterable[MealFood]) -> dict[str, dict]:
     }
 
 
+def records(
+    workouts: Sequence[Sequence[tuple[float, int, float]]],
+) -> tuple[dict[int, float], float | None]:
+    """Best weight per rep count and best estimated max that count as records.
+
+    The first workout of an exercise only sets the starting point (ADR 042).
+    """
+    by_reps: dict[int, float] = {}
+    estimated = None
+    for index, sets in enumerate(workouts):
+        earlier = [item for workout in workouts[:index] for item in workout]
+        if not earlier or not sets:
+            continue
+        for reps in {item[1] for item in sets}:
+            best = max(weight for weight, set_reps, _rpe in sets if set_reps == reps)
+            if best > max((weight for weight, set_reps, _rpe in earlier if set_reps == reps), default=0):
+                by_reps[reps] = best
+        if best_estimated_max(sets) > best_estimated_max(earlier):
+            estimated = best_estimated_max(sets)
+    return by_reps, estimated
+
+
 def best_estimated_max(sets: Iterable[tuple[float, int, float]]) -> float:
     """Epley with reps in reserve: weight × (1 + (reps + 10 − RPE) / 30)."""
     return max(weight * (1 + (reps + 10 - rpe) / 30) for weight, reps, rpe in sets)
