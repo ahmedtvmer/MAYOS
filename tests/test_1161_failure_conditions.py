@@ -768,7 +768,15 @@ def test_player_plan_above_doctor_number_after_failed_rebuild_stays_blocked_and_
     monkeypatch.undo()
     old_plan = ledger.get_active_nutrition_plan()
     # Save a newer active Player plan (e.g. activity change) still with high protein.
+    # It is dated TODAY as well: the real clock has moved past this fixed day.
+    today_created = datetime.combine(TODAY, datetime.min.time(), tzinfo=UTC) + timedelta(hours=10)
+    monkeypatch.setattr(
+        ledger,
+        "save_nutrition_plan",
+        lambda plan: original_save(dataclasses.replace(plan, created_at=today_created.isoformat())),
+    )
     nutrition.update_activity(ledger, "on_feet", TODAY)
+    monkeypatch.undo()
     active_plan = ledger.get_active_nutrition_plan()
     assert active_plan["id"] != old_plan["id"]
 
