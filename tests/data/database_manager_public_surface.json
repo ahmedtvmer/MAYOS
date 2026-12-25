@@ -253,6 +253,10 @@
       "kind": "method",
       "signature": "(self) -> list[tuple[str, str]]"
     },
+    "get_exercise_technique_translation": {
+      "kind": "method",
+      "signature": "(self, exercise_id: 'str', source_hash: 'str') -> 'dict[str, Any] | None'"
+    },
     "get_first_touch_acquisition": {
       "kind": "method",
       "signature": "(self, account_id: str) -> dict[str, str | None] | None"
@@ -644,6 +648,10 @@
     "revoke_coach_invite": {
       "kind": "method",
       "signature": "(self, token_hash: str, now_iso: str) -> dict[str, typing.Any] | None"
+    },
+    "save_exercise_technique_translation": {
+      "kind": "method",
+      "signature": "(self, exercise_id: 'str', source_hash: 'str', arabic_text: 'str', *, reviewed: 'bool' = False, now_iso: 'str | None' = None) -> 'dict[str, Any]'"
     },
     "search_coach_exercises": {
       "kind": "method",
