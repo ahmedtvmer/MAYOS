@@ -29,7 +29,7 @@ from core.meal_limits import (
     without_fried,
 )
 from core.meal_setup import needs_training_snack, restriction_reasons
-from core.meal_execution import generate_meals_bounded
+from core.meal_execution import generate_days_bounded, generate_meals_bounded
 from database.food_library.lookup import _food
 from database.ledger.nutrition import NutritionMealGenerationCacheKey, NutritionPlanVersion
 from database.ledger.nutrition_swap_foods import RETIRED_STAPLES, library_food, swap_allowed
@@ -242,7 +242,7 @@ def _variant_requests(
 
         fields = builder_fields(ledger, lambda: requests, choice=budget_choice)
         if fields:
-            requests = {day_type: replace(request, **fields) for day_type, request in requests.items()}
+            requests = {day_type: replace(request, **fields[day_type]) for day_type, request in requests.items()}
     return requests, swaps
 
 
@@ -265,6 +265,14 @@ def variant_generation_requests(ledger, plan) -> dict[str, MealGenerationInput]:
     return requests
 
 
+def request_inputs(request) -> dict:
+    """The request as saved and hashed. A plan without a budget keeps its earlier shape and keys (#1245)."""
+    inputs = asdict(request)
+    if inputs["day_budget_egp"] is None:
+        del inputs["day_budget_egp"]
+    return inputs
+
+
 def _variant_fingerprint(
     request,
     replacements,
@@ -276,7 +284,7 @@ def _variant_fingerprint(
 ):
     payload = {
         "version": MEAL_GENERATION_CACHE_VERSION,
-        "request": asdict(request),
+        "request": request_inputs(request),
         "replacements": replacements,
         "checked": checked,
     }
@@ -303,6 +311,17 @@ def _ledger_database_identity(ledger):
 def _variant_generation_key(ledger, entry_date, day_type, fingerprint):
     identity = _ledger_database_identity(ledger)
     return f"{ledger.ledger_id}:{identity}:{entry_date}:{day_type}:{fingerprint}"
+
+
+def _cheapest_generation_key(ledger, day_type, request):
+    """One key for one cheapest-day search, whoever asks and on whatever day (#1240).
+
+    The two lowest costs, a changed budget and a later read all ask for the same
+    search; swaps made after it do not change it.
+    """
+    swaps = {slot: roles for slot, roles in (request.swaps or {}).items() if roles}
+    searched = replace(request, swaps=swaps, swap_foods=request.swap_foods if swaps else {})
+    return _variant_generation_key(ledger, "low-budget", day_type, _variant_fingerprint(searched, []))
 
 
 def _save_generation_cache_if_writable(ledger, cache_key, variant):
@@ -354,7 +373,7 @@ class _VariantCache:
     setup: dict
     food_identity: str
     staples: list[dict] | None
-    # Low budget builder fields (#1192); empty for the normal builder.
+    # Low budget builder fields per day type (#1192); empty for the normal builder.
     budget_fields: dict = field(default_factory=dict)
     # False for a Coach's plan: the Coach decides the Meal slots (#1176).
     player_plan: bool = True
@@ -373,13 +392,14 @@ class _VariantCache:
         training_snack = (
             _training_snack(self.setup, day_type, before_training_rules) if self.player_plan else None
         )
+        budget_fields = self.budget_fields.get(day_type) or {}
         fingerprint = _meal_cache_fingerprint(
             targets, self.setup, day_type == "training_day", self.food_identity, liver_ok,
             rules_enabled=rules is not None, limits=day_limits, protein_ceiling_g=protein_ceiling_g,
             before_training_rules=before_training_rules,
             animal_protein_rule=animal_protein_rule,
             meal_amount_limits=meal_amount_limits,
-            budget_fields=self.budget_fields,
+            budget_fields=budget_fields,
             training_snack=training_snack,
         )
         cache_key = NutritionMealGenerationCacheKey(
@@ -395,9 +415,12 @@ class _VariantCache:
             animal_protein_rule=animal_protein_rule,
             meal_amount_limits=meal_amount_limits,
             training_snack=training_snack,
-            **self.budget_fields,
+            **budget_fields,
         )
-        generation_key = _variant_generation_key(self.ledger, self.entry_date, day_type, fingerprint)
+        generation_key = (
+            _variant_generation_key(self.ledger, self.entry_date, day_type, fingerprint)
+            if request.food_prices is None else _cheapest_generation_key(self.ledger, day_type, request)
+        )
         variant = generate_meals_bounded(request, generation_key)
         _save_generation_cache_if_writable(self.ledger, cache_key, variant)
         return variant
@@ -446,7 +469,7 @@ def generate_variants(
         training_snack=training_snack,
     )
     payload = {"enabled": True, "variants": {}, "swaps": swaps, "targets_changed": False,
-               "generation_requests": {day_type: asdict(request) for day_type, request in requests.items()}}
+               "generation_requests": {day_type: request_inputs(request) for day_type, request in requests.items()}}
     marked = _swaps_from_before_rules(previous, swaps, requests)
     if marked:
         payload["swaps_from_before_rules"] = marked
@@ -730,7 +753,10 @@ def _variant_follows_day_rules(
 
 
 def _generate_normal(ledger, entry_date, day_type, request, replacements):
-    key = _variant_generation_key(ledger, entry_date, day_type, _variant_fingerprint(request, replacements))
+    key = (
+        _variant_generation_key(ledger, entry_date, day_type, _variant_fingerprint(request, replacements))
+        if request.food_prices is None else _cheapest_generation_key(ledger, day_type, request)
+    )
     return swap_day(
         generate_meals_bounded(request, key),
         replacements,
@@ -841,6 +867,23 @@ def sync_payload_swaps(payload, day_type, variant):
         marks.pop(day_type, None)
         if not marks:
             payload.pop("swaps_from_before_rules", None)
+
+
+def search_cheapest_days(ledger, plan, payload):
+    """Search both Low budget days side by side, so ``resolve_variant`` finds them ready (#1240)."""
+    solves = {}
+    for day_type in payload.get("generation_requests") or {}:
+        pinned = _pinned_variant_cache_request(ledger, plan, payload, day_type)
+        if pinned is None:
+            continue
+        _cache_key, request, replacements, strict_swaps = pinned
+        if request.food_prices is None:
+            continue
+        if strict_swaps or _has_never_alone_swap(request, replacements):
+            request = replace(request, swaps={}, swap_foods={})
+        solves[day_type] = request, _cheapest_generation_key(ledger, day_type, request)
+    if solves:
+        generate_days_bounded(solves)
 
 
 def resolve_variant(ledger, plan, payload, day_type, *, write_cache: bool = True):
