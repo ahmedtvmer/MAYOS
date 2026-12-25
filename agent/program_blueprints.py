@@ -1822,14 +1822,14 @@ FAT_LOSS_GOAL_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     re.compile(pattern)
     for pattern in (
         r"\bfat\s*loss\b",
-        r"\bloos?(?:e|ing)\s+(?:\w+\s+){0,3}weight\b",
+        r"\bloo?s(?:e|ing)\s+(?:\w+\s+){0,3}weight\b",
         r"\b(?:drop(?:ping)?|shed(?:ding)?)\s+(?:\w+\s+){0,2}weight\b",
         r"\bweight\s*loss\b",
         r"\bcut(?:ting)?\b",
         r"\bget\s+lean\b",
         r"\blean\s+(?:out|down)\b",
         r"\bshred(?:ding)?\b",
-        r"\b(?:burn(?:ing)?|reduc(?:e|ing)|drop(?:ping)?|lower(?:ing)?|shed(?:ding)?|loos?(?:e|ing))\s+"
+        r"\b(?:burn(?:ing)?|reduc(?:e|ing)|drop(?:ping)?|lower(?:ing)?|shed(?:ding)?|loo?s(?:e|ing))\s+"
         r"(?:\w+\s+){0,2}(?:body\s*)?fat\b",
         r"\bfat\s*reduction\b",
         r"\bslim(?:ming)?\s*down\b",

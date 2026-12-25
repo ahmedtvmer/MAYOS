@@ -90,8 +90,10 @@ def _stub_model(monkeypatch, reply: str = PHOTO_REPLY):
     return model
 
 
-def _turn(store, messages, **extra):
+def _turn(store, messages, display_language=None, **extra):
     state = build_turn_state("player", messages, player_account_id=ACCOUNT_ID, **extra)
+    if display_language is not None:
+        state["display_language"] = display_language
     streamed = "".join(
         assistant_graph.stream_assistant_turn(state, ledger=store.ledger, store=store)
     )
