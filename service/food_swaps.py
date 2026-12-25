@@ -1257,6 +1257,20 @@ def _organ_meat_over_limit(variants, replacement_foods):
     return False
 
 
+def _day_totals_change(before_variants, after_variants, day_types):
+    """Calories and protein of each day before and after a change."""
+    return {
+        day_type: {
+            side: {
+                key: round(float((variants[day_type].get("totals") or {}).get(key) or 0.0))
+                for key in ("calories", "protein_g")
+            }
+            for side, variants in (("before", before_variants), ("after", after_variants))
+        }
+        for day_type in day_types
+    }
+
+
 def preview_chat_swaps(ledger, store, swaps):
     """Preview one or more food swaps using the exact save code path (#1151)."""
     from service import food_budget
@@ -1362,20 +1376,7 @@ def preview_chat_swaps(ledger, store, swaps):
                 "arabic_name": food.get("arabic_name"),
             })
 
-    day_totals = {}
-    for day_type in changed_day_types:
-        before_tot = variants[day_type].get("totals") or {}
-        after_tot = after_payload["variants"][day_type].get("totals") or {}
-        day_totals[day_type] = {
-            "before": {
-                "calories": round(float(before_tot.get("calories") or 0.0)),
-                "protein_g": round(float(before_tot.get("protein_g") or 0.0)),
-            },
-            "after": {
-                "calories": round(float(after_tot.get("calories") or 0.0)),
-                "protein_g": round(float(after_tot.get("protein_g") or 0.0)),
-            },
-        }
+    day_totals = _day_totals_change(variants, after_payload["variants"], changed_day_types)
 
     brings_organ = any(is_organ_meat(food) for food in replacement_foods)
     brings_liver = any(is_liver(food) for food in replacement_foods)

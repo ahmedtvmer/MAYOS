@@ -1119,6 +1119,40 @@ def swap_meal(
     return active_balancer.balance(replacement)
 
 
+def set_day_amounts(variant, changes):
+    """The Player's own grams for foods of a day; every other food keeps its amount (#1265).
+
+    A change names the food by ``slot``, ``role`` and ``old_id``; ``food`` takes its
+    place when given. A later swap is balanced against these amounts.
+    """
+    meals = []
+    for meal in variant["meals"]:
+        foods = list(meal["foods"])
+        wanted = [change for change in changes if change["slot"] == meal["slot"]]
+        for change in wanted:
+            role, grams = change["role"], float(change["grams"])
+            index = next(
+                index for index, food in enumerate(foods)
+                if food.get("role") == role and str(food["id"]) == str(change["old_id"])
+            )
+            if change.get("food") is None:
+                foods[index] = {**foods[index], "grams": grams}
+            else:
+                replacement, _amounts, _nutrients = _validate_replacement(role, change["food"])
+                foods[index] = _meal_food({**replacement, "swapped": True}, grams)
+        if wanted:
+            totals = meal_totals(foods)
+            meal = {
+                **meal, "foods": foods, "totals": totals,
+                "target_deviation": meal_target_deviation(totals, meal.get("targets", {})),
+                "swap_base": {**_build_swap_base({"foods": own_foods(foods)}), "totals": totals},
+            }
+        meals.append(meal)
+    totals = {key: sum(meal["totals"][key] for meal in meals) for key in TARGET_KEYS}
+    targets = {key: sum(meal["targets"][key] for meal in meals) for key in TARGET_KEYS}
+    return {**variant, "meals": meals, "totals": totals, "gap_note": day_gap_note(totals, targets)}
+
+
 def swap_day(
     variant,
     replacements,

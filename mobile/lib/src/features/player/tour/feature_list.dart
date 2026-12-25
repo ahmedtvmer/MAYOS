@@ -103,6 +103,19 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     audience: 'lifter',
   ),
   FeatureEntry(
+    id: 'assistant_meal_amounts',
+    titleEn: 'Set your own meal amounts',
+    sentenceEn:
+        'Tell the assistant the grams you want, like "make lunch 200 g rice and 150 g chicken". You see the new calories and protein first, and nothing changes until you say yes.',
+    titleAr: 'حدد كميات وجباتك بنفسك',
+    sentenceAr:
+        'قول للمساعد الجرامات اللي عايزها، زي «خلي الغدا 200 جرام رز و 150 جرام فراخ». هتشوف السعرات والبروتين الجداد الأول، ومفيش حاجة بتتغير غير لما توافق.',
+    target: 'assistant',
+    location: TourShellTabLocation(tabIndex: 0),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'nutrition_training_snack',
     titleEn: 'A snack before evening training',
     sentenceEn:

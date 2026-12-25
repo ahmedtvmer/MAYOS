@@ -114,8 +114,20 @@ def test_choices_start_with_the_whole_food_family():
     assert {str(food_id) for food_id in rules["groups"]["chicken"]} <= set(first["lunch"])
     assert first["lunch"] == first["dinner"]
     assert {str(food_id) for food_id in rules["groups"]["eggs_cooked"]} <= set(first["breakfast"])
-    assert {"lunch": [CHICKEN]} in rest and {"dinner": [CHICKEN]} in rest
+    # Every choice leaves out the whole family, so chicken never comes back as another chicken (#1264).
+    assert {"lunch": first["lunch"]} in rest and {"dinner": first["dinner"]} in rest
     assert avoid_choices(None, {}) == []
+
+
+@pytest.mark.parametrize("before, after, changed", [
+    ("173798", "2707367", False),  # foul as another foul
+    ("2707425", "172421", False),  # lentils as other lentils
+    ("2707154", "2707156", False),  # boiled eggs as an omelette
+    ("173798", "2707425", True),
+])
+def test_another_record_of_the_same_food_is_not_a_change(before, after, changed):
+    rules = load_meal_combinations()
+    assert bool(changed_meals({"dinner": before}, {"dinner": after}, rules)) is changed
 
 
 # --- Building and saving -----------------------------------------------------------
@@ -247,6 +259,32 @@ def test_low_budget_keeps_its_rule_and_never_passes_the_budget(budget_store):  #
     state = low_budget.read(ledger, store)
     assert state["low_budget"] is True and state["rule_in_force"] == "full"
     assert state["plan_weekly_cost"] <= budget + 1
+
+
+def test_one_meal_rule_gives_foods_the_player_calls_different(budget_store):  # noqa: F811
+    """A budget under the full rule's cost keeps animal protein in one meal (#1264)."""
+    store, ledger = budget_store, budget_store.ledger
+    low_budget.set_low_budget(ledger, store, True)
+    full = low_budget.read(ledger, store)["plan_weekly_cost"]
+    budget = round(full * 0.85, 2)
+    low_budget.set_weekly_budget(ledger, store, budget)
+    state = low_budget.read(ledger, store)
+    assert state["rule_in_force"] == "one_meal"
+    before = _days(ledger)
+
+    result = _rebuild(ledger)
+
+    after, rules = _days(ledger), load_meal_combinations()
+    if result["state"] == "no_different_meals":
+        assert after == before
+        return
+    kept = {(day, slot) for day, slot in result["kept"]}
+    for day in DAY_TYPES:
+        mains = main_proteins(before[day])
+        changed = changed_meals(mains, main_proteins(after[day]), rules)
+        assert {slot for slot in mains if slot not in changed} == {slot for kept_day, slot in kept if kept_day == day}
+    assert len(kept) < sum(len(main_proteins(before[day])) for day in DAY_TYPES)
+    assert low_budget.read(ledger, store)["plan_weekly_cost"] <= max(budget, state["plan_weekly_cost"]) + 1
 
 
 def test_a_budget_that_covers_the_normal_plan_also_limits_the_different_meals(budget_store):  # noqa: F811

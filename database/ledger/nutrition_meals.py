@@ -1178,13 +1178,25 @@ def _different_day(ledger, entry_date, day_type, request, current, acceptable):
             or not acceptable(variant)
         ):
             continue
-        changed = changed_meals(before, main_proteins(variant))
+        changed = changed_meals(before, main_proteins(variant), request.rules)
         score = (len(changed & mains), len(changed))
         if score > best_score:
             best, best_score = (pinned, variant), score
         if mains <= changed:
             break
     return best
+
+
+def _search_first_choices(ledger, requests, current):
+    """Search the first choice of both Low budget days side by side, so each is found ready (#1264)."""
+    solves = {}
+    for day_type, request in requests.items():
+        choices = avoid_choices(request.rules, main_proteins(current[day_type]))
+        if request.food_prices is not None and choices:
+            pinned = replace(request, avoid_proteins=choices[0])
+            solves[day_type] = pinned, _cheapest_generation_key(ledger, day_type, pinned)
+    if solves:
+        generate_days_bounded(solves)
 
 
 def generate_different_meals_payload(ledger, targets, current, previous=None, entry_date: str | None = None):
@@ -1208,6 +1220,7 @@ def generate_different_meals_payload(ledger, targets, current, previous=None, en
         week = {**chosen, day_type: variant}
         return within_budget(week) and not nutrition_service.variants_break_meal_rules(ledger, {**current, **week})
 
+    _search_first_choices(ledger, requests, current)
     for day_type, request in requests.items():
         found = _different_day(
             ledger, entry, day_type, request, current[day_type],
@@ -1224,7 +1237,8 @@ def generate_different_meals_payload(ledger, targets, current, previous=None, en
                 payload["generation_requests"][day_type] = frozen
             payload["swaps"][day_type] = _swaps(current[day_type])
         before = main_proteins(current[day_type])
-        changed = changed_meals(before, main_proteins(chosen.get(day_type, current[day_type])))
+        after = main_proteins(chosen.get(day_type, current[day_type]))
+        changed = changed_meals(before, after, request.rules)
         kept.extend((day_type, slot) for slot in before if slot not in changed)
     if not chosen:
         return None

@@ -116,7 +116,15 @@ from agent.player_tools import (
 )
 from agent.context_router import RoutedContext, is_add_food_to_plan_question, route_player_context
 from agent.photo_proposals import build_photo_proposal_tools, just_saved_food_reply
-from agent import food_swap_chat, identify_item, low_budget_chat, new_meals_chat, physique_notes, reps_preference_chat
+from agent import (
+    food_swap_chat,
+    identify_item,
+    low_budget_chat,
+    meal_amounts_chat,
+    new_meals_chat,
+    physique_notes,
+    reps_preference_chat,
+)
 from agent.ask_choice import build_ask_choice_tool, choice_reply_actions
 from agent.reply_actions import (
     OFFER_DECISION_RE,
@@ -5899,7 +5907,10 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
     clinical = _clinical_turn_metadata(
         query,
         routing_context=routing_context,
-        understood_franco=open_food_question_answer or low_budget_question or open_program_edit_ack,
+        understood_franco=(
+            open_food_question_answer or low_budget_question or open_program_edit_ack
+            or meal_amounts_chat.names_amounts(query)
+        ),
         blocked_food_plan_request=blocked_food_plan_request or new_meals_followup,
     )
     if clinical is not None and _reports_doctor_news_on_open_injury(query, ledger):

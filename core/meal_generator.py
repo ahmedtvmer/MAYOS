@@ -1171,7 +1171,9 @@ def _generate_meals_with_rules(request, targets, shares, *, _allow_animal_relax=
         key = _inputs_key(replace(request, one_animal_meal=one_meal or None, day_budget_egp=None), targets, shares)
         if key not in _CHEAPEST_DAYS:
             search = partial(_run_cheapest_pass, one_meal=one_meal)
-            day, reason = _cheapest_day(one_meal=False) if one_meal else (None, None)
+            # Different meals (#1241) only have to fit the budget, so they skip the full-rule start (#1264).
+            starts_full = one_meal and not request.avoid_proteins
+            day, reason = _cheapest_day(one_meal=False) if starts_full else (None, None)
             if day is None:
                 day, reason = search(shares)
             if day is not None:

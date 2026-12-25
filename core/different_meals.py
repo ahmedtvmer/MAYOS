@@ -24,10 +24,6 @@ def main_proteins(variant: Mapping[str, Any]) -> dict[str, str]:
     return found
 
 
-def changed_meals(before: Mapping[str, str], after: Mapping[str, str]) -> frozenset[str]:
-    return frozenset(slot for slot, food_id in after.items() if before.get(slot) != food_id)
-
-
 def _family(rules: Mapping[str, Any] | None, food_id: str) -> set[str]:
     """Foods a Player would call the same one: chicken breast and chicken thigh, or two kinds of eggs."""
     if rules is None:
@@ -38,18 +34,26 @@ def _family(rules: Mapping[str, Any] | None, food_id: str) -> set[str]:
     return {food_id, *(str(member) for name in names for member in (rules.get("groups") or {}).get(name, ()))}
 
 
+def changed_meals(
+    before: Mapping[str, str], after: Mapping[str, str], rules: Mapping[str, Any] | None = None,
+) -> frozenset[str]:
+    """Meals whose main protein is another food to the Player, not another record of the same one (#1264)."""
+    return frozenset(
+        slot for slot, food_id in after.items()
+        if slot not in before or food_id not in _family(rules, before[slot])
+    )
+
+
 def avoid_choices(rules: Mapping[str, Any] | None, current: Mapping[str, str]) -> list[dict[str, list[str]]]:
     """What to leave out, from the biggest change to the smallest."""
     mains = {slot: current[slot] for slot in MAIN_MEALS if slot in current}
     families = {slot: _family(rules, food_id) for slot, food_id in current.items()}
     both = set().union(*(families[slot] for slot in mains)) if mains else set()
-    own = {slot: {food_id} for slot, food_id in current.items()}
     choices: Iterable[dict[str, set[str]]] = (
         {**families, **dict.fromkeys(mains, both)},
-        {**own, **dict.fromkeys(mains, set(mains.values()))},
-        own,
-        {slot: own[slot] for slot in mains},
-        *({slot: own[slot]} for slot in (*mains, *(slot for slot in current if slot not in mains))),
+        families,
+        {slot: families[slot] for slot in mains},
+        *({slot: families[slot]} for slot in (*mains, *(slot for slot in current if slot not in mains))),
     )
     unique: list[dict[str, list[str]]] = []
     for choice in choices:

@@ -289,6 +289,20 @@ void main() {
     );
   });
 
+  test('assistant_meal_amounts is bilingual in release 20 on the assistant', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'assistant_meal_amounts',
+    );
+    expect(entry.release, 20);
+    expect(entry.audience, 'lifter');
+    expect(entry.target, 'assistant');
+    expect(entry.location, const TourShellTabLocation(tabIndex: 0));
+    expect(entry.titleEn, 'Set your own meal amounts');
+    expect(entry.sentenceEn, contains('nothing changes until you say yes'));
+    expect(entry.titleAr, 'حدد كميات وجباتك بنفسك');
+    expect(entry.sentenceAr, contains('غير لما توافق'));
+  });
+
   test('home_notifications_card is bilingual in release 20 on Home', () {
     final FeatureEntry entry = featureList.singleWhere(
       (FeatureEntry entry) => entry.id == 'home_notifications_card',
