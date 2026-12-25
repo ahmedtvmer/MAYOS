@@ -13,6 +13,7 @@ class FoodBudget {
     this.overBudgetBy,
     this.unpricedCount = 0,
     this.stalePrices = false,
+    this.calculating = false,
   });
 
   factory FoodBudget.fromJson(Map<String, dynamic> json) => FoodBudget(
@@ -27,6 +28,7 @@ class FoodBudget {
         overBudgetBy: (json['over_budget_by'] as num?)?.toDouble(),
         unpricedCount: (json['unpriced'] as List<dynamic>?)?.length ?? 0,
         stalePrices: json['stale_prices'] == true,
+        calculating: json['calculating'] == true,
       );
 
   /// False for a Lifter without Pro, a Coach's plan, or when the feature is off.
@@ -47,6 +49,24 @@ class FoodBudget {
   final double? overBudgetBy;
   final int unpricedCount;
   final bool stalePrices;
+
+  /// The server is still working out the two lowest costs (#1240).
+  final bool calculating;
+
+  /// The same budget once the app no longer waits for the lowest costs.
+  FoodBudget settled() => FoodBudget(
+        available: available,
+        state: state,
+        weeklyBudget: weeklyBudget,
+        lowBudget: lowBudget,
+        planWeeklyCost: planWeeklyCost,
+        minimumFullRule: minimumFullRule,
+        minimumLowBudget: minimumLowBudget,
+        oneMealRule: oneMealRule,
+        overBudgetBy: overBudgetBy,
+        unpricedCount: unpricedCount,
+        stalePrices: stalePrices,
+      );
 
   bool get isReady => state == 'ready' && planWeeklyCost != null;
 

@@ -302,6 +302,17 @@ def _variant_generation_key(ledger, entry_date, day_type, fingerprint):
     return f"{ledger.ledger_id}:{identity}:{entry_date}:{day_type}:{fingerprint}"
 
 
+def _cheapest_generation_key(ledger, day_type, request):
+    """One key for one cheapest-day search, whoever asks and on whatever day (#1240).
+
+    The two lowest costs, a changed budget and a later read all ask for the same
+    search; swaps made after it do not change it.
+    """
+    swaps = {slot: roles for slot, roles in (request.swaps or {}).items() if roles}
+    searched = replace(request, swaps=swaps, swap_foods=request.swap_foods if swaps else {})
+    return _variant_generation_key(ledger, "low-budget", day_type, _variant_fingerprint(searched, []))
+
+
 def _save_generation_cache_if_writable(ledger, cache_key, variant):
     if not ledger.conn.execute("PRAGMA query_only").fetchone()[0]:
         ledger.save_nutrition_meal_generation_cache(cache_key, variant)
@@ -394,7 +405,10 @@ class _VariantCache:
             training_snack=training_snack,
             **self.budget_fields,
         )
-        generation_key = _variant_generation_key(self.ledger, self.entry_date, day_type, fingerprint)
+        generation_key = (
+            _variant_generation_key(self.ledger, self.entry_date, day_type, fingerprint)
+            if request.food_prices is None else _cheapest_generation_key(self.ledger, day_type, request)
+        )
         variant = generate_meals_bounded(request, generation_key)
         _save_generation_cache_if_writable(self.ledger, cache_key, variant)
         return variant
@@ -727,7 +741,10 @@ def _variant_follows_day_rules(
 
 
 def _generate_normal(ledger, entry_date, day_type, request, replacements):
-    key = _variant_generation_key(ledger, entry_date, day_type, _variant_fingerprint(request, replacements))
+    key = (
+        _variant_generation_key(ledger, entry_date, day_type, _variant_fingerprint(request, replacements))
+        if request.food_prices is None else _cheapest_generation_key(ledger, day_type, request)
+    )
     return swap_day(
         generate_meals_bounded(request, key),
         replacements,

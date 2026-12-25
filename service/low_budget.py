@@ -15,10 +15,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import threading
+import time
+from collections import OrderedDict
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
-from datetime import date
 from typing import Any
 
 from core.meal_generator import MealGenerationInput
@@ -29,6 +32,9 @@ from utils.env_flags import env_flag
 LOW_BUDGET_ENV = "LOW_BUDGET_ENABLED"
 MIN_WEEKLY_BUDGET_EGP = 50
 MAX_WEEKLY_BUDGET_EGP = 20_000
+logger = logging.getLogger(__name__)
+#: A failed calculation is not tried again for the same inputs before this.
+FAILED_RETRY_SECONDS = 15 * 60
 DAY_TYPES = ("training_day", "rest_day")
 
 
@@ -136,6 +142,95 @@ def _day_cost(variant: dict[str, Any], prices: dict[str, float]) -> float:
     )
 
 
+class _Searches:
+    """What the day searches need, detached from the ledger connection.
+
+    The background thread uses it after the request, and its ledger handle, are gone.
+    """
+
+    def __init__(self, ledger: Any, requests: dict[str, MealGenerationInput], prices: dict[str, float]) -> None:
+        from database.ledger.nutrition_meals import _cheapest_generation_key, day_type_days_per_week
+
+        self.days = {
+            day_type: days for day_type in requests if (days := day_type_days_per_week(ledger, day_type)) > 0
+        }
+        self.prices = prices
+        self._solves: dict[bool, dict[str, tuple[MealGenerationInput, str]]] = {}
+        for one_meal in (False, True):
+            solves = {
+                day_type: replace(requests[day_type], food_prices=prices, one_animal_meal=one_meal or None)
+                for day_type in self.days
+            }
+            self._solves[one_meal] = {
+                day_type: (request, _cheapest_generation_key(ledger, day_type, request))
+                for day_type, request in solves.items()
+            }
+
+    def weekly_cost(self, one_meal: bool) -> float | None:
+        """``None`` when no plan fits this Player under that rule."""
+        from core.meal_execution import generate_meals_bounded
+
+        total = 0.0
+        for day_type, (request, key) in self._solves[one_meal].items():
+            variant = generate_meals_bounded(request, key)
+            if variant.get("status") != "ready":
+                return None
+            total += self.days[day_type] * _day_cost(variant, self.prices)
+        return round(total, 2)
+
+
+class _BackgroundMinimums:
+    """The two lowest costs, worked out after the response has gone (#1240).
+
+    One thread for every Player, so at most one of these searches is queued before
+    a Player who is saving. A result waits here until the next read stores it; a
+    restart loses it and the next read asks again.
+    """
+
+    _KEPT = 256
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="budget-minimums")
+        self._jobs: OrderedDict[str, dict[str, Any]] = OrderedDict()
+
+    def ask(self, name: str, searches: _Searches) -> dict[str, Any]:
+        """The job for these inputs, started when there is none: ``running``, ``ready`` or ``failed``."""
+        with self._lock:
+            job = self._jobs.get(name)
+            if job is not None and job["state"] == "failed" and time.monotonic() >= job["retry_at"]:
+                job = None
+            if job is None:
+                job = {"state": "running", "costs": {}}
+                self._jobs[name] = job
+                self._drop_finished()
+                self._pool.submit(self._run, job, searches)
+            self._jobs.move_to_end(name)
+            return {**job, "costs": dict(job["costs"])}
+
+    def _drop_finished(self) -> None:
+        for name in [name for name, job in self._jobs.items() if job["state"] != "running"]:
+            if len(self._jobs) <= self._KEPT:
+                return
+            del self._jobs[name]
+
+    def _run(self, job: dict[str, Any], searches: _Searches) -> None:
+        try:
+            for name, one_meal in (("full", False), ("one_meal", True)):
+                cost = searches.weekly_cost(one_meal)
+                with self._lock:
+                    job["costs"][name] = cost
+            with self._lock:
+                job["state"] = "ready"
+        except Exception:
+            logger.exception("The lowest food budget costs could not be calculated.")
+            with self._lock:
+                job.update(state="failed", retry_at=time.monotonic() + FAILED_RETRY_SECONDS)
+
+
+_background = _BackgroundMinimums()
+
+
 class _Minimums:
     """Lowest weekly cost under each rule for one set of inputs, kept in the ledger."""
 
@@ -145,40 +240,47 @@ class _Minimums:
         self.handle = ledger
         self.requests = {day_type: _without_swaps(request) for day_type, request in requests.items()}
         self.prices = prices
-        self.days = {day_type: day_type_days_per_week(ledger, day_type) for day_type in self.requests}
+        days = {day_type: day_type_days_per_week(ledger, day_type) for day_type in self.requests}
         self.key = hashlib.sha256(json.dumps(
             {
-                "version": MEAL_GENERATION_CACHE_VERSION, "prices": prices, "days": self.days,
+                "version": MEAL_GENERATION_CACHE_VERSION, "prices": prices, "days": days,
                 "requests": {day_type: asdict(request) for day_type, request in self.requests.items()},
             },
             sort_keys=True, separators=(",", ":"), ensure_ascii=False,
         ).encode("utf-8")).hexdigest()
         self.costs = ledger.get_nutrition_budget_minimums(self.key)
 
+    def _searches(self) -> _Searches:
+        return _Searches(self.handle, self.requests, self.prices)
+
+    def _store(self) -> None:
+        if not self.handle.conn.execute("PRAGMA query_only").fetchone()[0]:
+            self.handle.save_nutrition_budget_minimums(self.key, self.costs)
+
     def weekly_cost(self, *, one_meal: bool) -> float | None:
-        """``None`` when no plan fits this Player under that rule."""
+        """``None`` when no plan fits this Player under that rule. Waits for the search."""
         name = "one_meal" if one_meal else "full"
         if name not in self.costs:
             self.costs[name] = self._solve(one_meal)
-            if not self.handle.conn.execute("PRAGMA query_only").fetchone()[0]:
-                self.handle.save_nutrition_budget_minimums(self.key, self.costs)
+            self._store()
         return self.costs[name]
 
     def _solve(self, one_meal: bool) -> float | None:
-        from database.ledger.nutrition_meals import _generate_normal
+        return self._searches().weekly_cost(one_meal)
 
-        total = 0.0
-        for day_type, days in self.days.items():
-            if days <= 0:
-                continue
-            request = replace(
-                self.requests[day_type], food_prices=self.prices, one_animal_meal=one_meal or None,
-            )
-            variant = _generate_normal(self.handle, date.today().isoformat(), day_type, request, [])
-            if variant.get("status") != "ready":
-                return None
-            total += days * _day_cost(variant, self.prices)
-        return round(total, 2)
+    def in_background(self) -> str:
+        """Fill ``costs`` without waiting: ``ready``, ``running`` or ``failed``."""
+        from database.ledger.nutrition_meals import _ledger_database_identity
+
+        names = {"full", "one_meal"}
+        if names <= set(self.costs):
+            return "ready"
+        name = f"{self.handle.ledger_id}:{_ledger_database_identity(self.handle)}:{self.key}"
+        job = _background.ask(name, self._searches())
+        if set(job["costs"]) - set(self.costs):
+            self.costs.update(job["costs"])
+            self._store()
+        return job["state"]
 
     def relaxed_is_needed(self, weekly_budget: float | None) -> bool:
         """The one place that decides the rule in force while the button is on."""
@@ -233,7 +335,11 @@ def rule_in_force(payload: dict[str, Any] | None) -> str:
 
 
 def read(ledger: Any, store: Any) -> dict[str, Any]:
-    """What the Nutrition tab shows. The first read after a change solves the two minimums."""
+    """What the Nutrition tab shows.
+
+    The two minimums take seconds after a change, so they are worked out in the
+    background; ``calculating`` asks the app to read again.
+    """
     from database.ledger.nutrition_meals import _variant_requests
     from service.food_budget import resolved_prices, weekly_food_cost
 
@@ -258,6 +364,7 @@ def read(ledger: Any, store: Any) -> dict[str, Any]:
         "stale_prices": any(
             price["stale"] for price in resolved_prices(ledger, store, sorted(plan_foods)).values()
         ),
+        "calculating": False,
     }
     if not result["available"]:
         return result
@@ -275,10 +382,12 @@ def read(ledger: Any, store: Any) -> dict[str, Any]:
     prices = plan_gram_prices(ledger, requests["training_day"].staples)
     if requests["training_day"].rules is not None and prices:
         minimums = _Minimums(ledger, requests, prices)
-        full, relaxed = minimums.weekly_cost(one_meal=False), minimums.weekly_cost(one_meal=True)
-        result["minimum_full_rule"] = full
-        known = [amount for amount in (full, relaxed) if amount is not None]
-        result["minimum_low_budget"] = min(known) if known else None
+        # A failed calculation shows the card without the numbers.
+        result["calculating"] = minimums.in_background() == "running"
+        result["minimum_full_rule"] = minimums.costs.get("full")
+        if not result["calculating"]:
+            known = [cost for name in ("full", "one_meal") if (cost := minimums.costs.get(name)) is not None]
+            result["minimum_low_budget"] = min(known) if known else None
     return result
 
 

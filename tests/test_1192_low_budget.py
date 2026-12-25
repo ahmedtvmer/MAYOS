@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import time
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -41,8 +42,21 @@ PRICES_PATH = Path(__file__).resolve().parents[1] / "data" / "food_prices.csv"
 MAIN_SLOTS = ("breakfast", "lunch", "dinner")
 BUDGET_KEYS = {
     "available", "state", "weekly_budget_egp", "low_budget", "plan_weekly_cost", "minimum_full_rule",
-    "minimum_low_budget", "rule_in_force", "over_budget_by", "unpriced", "stale_prices",
+    "minimum_low_budget", "rule_in_force", "over_budget_by", "unpriced", "stale_prices", "calculating",
 }
+
+
+def _settled(read):
+    """The budget once the lowest costs, worked out in the background, are there (#1240)."""
+    deadline = time.monotonic() + 120
+    while (state := read())["calculating"]:
+        assert time.monotonic() < deadline, "the lowest costs never arrived"
+        time.sleep(0.05)
+    return state
+
+
+def _read(ledger, store):
+    return _settled(lambda: low_budget.read(ledger, store))
 
 
 def _small_catalog():
@@ -136,7 +150,7 @@ def _targets_met(variant, targets):
 
 def test_button_on_and_off_follows_the_budget_and_never_moves_targets(budget_store):
     store, ledger = budget_store, budget_store.ledger
-    before = low_budget.read(ledger, store)
+    before = _read(ledger, store)
     assert set(before) == BUDGET_KEYS
     assert before["available"] is True and before["low_budget"] is False
     assert before["rule_in_force"] == "full"
@@ -146,12 +160,12 @@ def test_button_on_and_off_follows_the_budget_and_never_moves_targets(budget_sto
 
     # A budget alone changes nothing in the plan, whatever it is.
     low_budget.set_weekly_budget(ledger, store, before["minimum_low_budget"])
-    assert low_budget.read(ledger, store)["over_budget_by"] > 0
+    assert _read(ledger, store)["over_budget_by"] > 0
     assert {day: _day(ledger, day)["meals"] for day in low_budget.DAY_TYPES} == normal_days
 
     # On, with a budget the full rule cannot meet: one animal meal a day is enough.
     low_budget.set_low_budget(ledger, store, True)
-    on = low_budget.read(ledger, store)
+    on = _read(ledger, store)
     assert on["low_budget"] is True and on["rule_in_force"] == "one_meal"
     assert on["plan_weekly_cost"] == pytest.approx(on["minimum_low_budget"], abs=1.0)
     for day in low_budget.DAY_TYPES:
@@ -169,7 +183,7 @@ def test_button_on_and_off_follows_the_budget_and_never_moves_targets(budget_sto
 
     # A budget the full rule can meet puts the full rule back, still at the cheapest cost.
     low_budget.set_weekly_budget(ledger, store, on["minimum_full_rule"] + 100)
-    full = low_budget.read(ledger, store)
+    full = _read(ledger, store)
     assert full["low_budget"] is True and full["rule_in_force"] == "full" and full["over_budget_by"] == 0
     for day in low_budget.DAY_TYPES:
         variant = _day(ledger, day)
@@ -182,7 +196,7 @@ def test_button_on_and_off_follows_the_budget_and_never_moves_targets(budget_sto
 
     # Off: the normal meals come back exactly, the budget stays saved.
     low_budget.set_low_budget(ledger, store, False)
-    off = low_budget.read(ledger, store)
+    off = _read(ledger, store)
     assert off["low_budget"] is False and off["rule_in_force"] == "full"
     assert off["weekly_budget_egp"] == pytest.approx(on["minimum_full_rule"] + 200)
     assert {day: _day(ledger, day)["meals"] for day in low_budget.DAY_TYPES} == normal_days
@@ -191,17 +205,17 @@ def test_button_on_and_off_follows_the_budget_and_never_moves_targets(budget_sto
 def test_no_budget_keeps_the_full_rule_and_budget_below_the_lowest_says_so(budget_store):
     store, ledger = budget_store, budget_store.ledger
     low_budget.set_low_budget(ledger, store, True)
-    state = low_budget.read(ledger, store)
+    state = _read(ledger, store)
     assert state["rule_in_force"] == "full" and state["over_budget_by"] is None
     low_budget.set_weekly_budget(ledger, store, 50)
-    state = low_budget.read(ledger, store)
+    state = _read(ledger, store)
     assert state["rule_in_force"] == "one_meal"
     assert state["over_budget_by"] == pytest.approx(state["plan_weekly_cost"] - 50)
 
 
 def test_failed_rebuild_changes_neither_the_button_nor_the_plan(budget_store, monkeypatch):
     store, ledger = budget_store, budget_store.ledger
-    low_budget.read(ledger, store)
+    _read(ledger, store)
     version = ledger.get_active_nutrition_plan()["id"]
     real = low_budget._rebuilt_payload
     calls = []
@@ -356,13 +370,13 @@ def test_prices_are_per_plan_gram_and_the_players_own_price_wins(budget_store):
 
 def test_minimums_are_solved_once_for_the_same_inputs(budget_store, monkeypatch):
     store, ledger = budget_store, budget_store.ledger
-    first = low_budget.read(ledger, store)
+    first = _read(ledger, store)
 
     def _no_solve(*_args):
         raise AssertionError("the minimums were solved again")
 
     monkeypatch.setattr(low_budget._Minimums, "_solve", _no_solve)
-    assert low_budget.read(ledger, store) == first
+    assert _read(ledger, store) == first
 
 
 # --- who may use it ------------------------------------------------------------------
@@ -374,7 +388,7 @@ def test_free_lifter_sees_only_the_plan_cost(budget_store, monkeypatch):
     monkeypatch.setattr(
         low_budget._Minimums, "_solve", lambda *_args: pytest.fail("a Free read must not solve minimums"),
     )
-    state = low_budget.read(ledger, store)
+    state = _read(ledger, store)
     assert state["available"] is False and state["plan_weekly_cost"] > 0
     assert state["minimum_full_rule"] is None and state["minimum_low_budget"] is None
     for change in (
@@ -395,7 +409,7 @@ def test_switch_off_ignores_a_saved_choice(budget_store, monkeypatch):
     targets = json.loads(ledger.get_active_nutrition_plan()["targets_json"])
     requests, _swaps = _variant_requests(ledger, targets, {})
     assert all(asdict(request)["food_prices"] is None for request in requests.values())
-    assert low_budget.read(ledger, store)["available"] is False
+    assert _read(ledger, store)["available"] is False
 
 
 # --- API --------------------------------------------------------------------------------
@@ -421,7 +435,11 @@ def test_api_reads_saves_and_refuses(meals_api, monkeypatch):  # noqa: F811
     assert set(saved.json()) == BUDGET_KEYS and saved.json()["weekly_budget_egp"] == 700
     on = client.put("/nutrition/budget/low", headers=headers, json={"enabled": True})
     assert on.status_code == 200 and on.json()["low_budget"] is True
-    assert client.get("/nutrition/budget", headers=headers).json() == on.json()
+    settled = _settled(lambda: client.get("/nutrition/budget", headers=headers).json())
+    waited = {"calculating", "minimum_full_rule", "minimum_low_budget"}
+    assert {key: settled[key] for key in BUDGET_KEYS - waited} == {
+        key: on.json()[key] for key in BUDGET_KEYS - waited
+    }
     off = client.put("/nutrition/budget/low", headers=headers, json={"enabled": False})
     assert off.json()["low_budget"] is False and off.json()["weekly_budget_egp"] == 700
     cleared = client.put("/nutrition/budget", headers=headers, json={"weekly_budget_egp": None})

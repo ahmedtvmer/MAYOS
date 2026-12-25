@@ -1,6 +1,7 @@
 """Run CPU-heavy meal search outside the request process's GIL."""
 
 import multiprocessing
+import os
 from collections import OrderedDict
 from concurrent.futures import Future, ProcessPoolExecutor
 from copy import deepcopy
@@ -12,10 +13,18 @@ _CACHE_LIMIT = 128
 _generation_pool = ProcessPoolExecutor(
     max_workers=1, mp_context=multiprocessing.get_context("spawn"),
 )
+
+
+def _give_way():
+    """Let requests and normal meals have the CPU first (#1240)."""
+    if hasattr(os, "nice"):
+        os.nice(10)
+
+
 # The cheapest-plan search (#1192) takes several times longer than the normal
 # one, so it has its own process and never holds up another Player's meals.
 _cheapest_pool = ProcessPoolExecutor(
-    max_workers=1, mp_context=multiprocessing.get_context("spawn"),
+    max_workers=1, mp_context=multiprocessing.get_context("spawn"), initializer=_give_way,
 )
 _generation_lock = Lock()
 _in_flight: dict[str, Future] = {}
