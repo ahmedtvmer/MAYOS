@@ -4,6 +4,7 @@ import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,7 @@ from core.meal_generator import MealGenerationInput
 from database.database_manager import DatabaseManager
 from database.ledger import nutrition_meals
 from database.ledger.nutrition import NutritionPlanVersion
+from service import nutrition
 
 LEDGER_ID = "meal-lock-player"
 TARGETS = {"calories": 2000, "protein_g": 120, "carbs_g": 220, "fat_g": 60}
@@ -182,6 +184,36 @@ def test_meals_are_not_saved_when_a_health_condition_blocks_targets_during_the_s
 
         assert read.result(timeout=WAIT_SECONDS)["id"] == plan_id
         assert _plan_count(other) == 1
+
+
+@pytest.mark.parametrize("change", ["no_doctor_number", "plan_above_doctor_number", "new_plan_within_doctor_number"])
+def test_a_health_answer_during_the_solve_is_followed_by_that_same_read(store, solver, change):
+    """The response itself must not show targets that were blocked while its meals were being built."""
+
+    def read():
+        with store.open_ledger(LEDGER_ID) as ledger:
+            return nutrition.read(ledger, today=date.today())
+
+    with _second_request(store) as other, ThreadPoolExecutor(max_workers=1) as pool:
+        _save_plan(other)
+        response = pool.submit(read)
+        try:
+            assert solver.started.wait(timeout=WAIT_SECONDS)
+            doctor_protein_g = None if change == "no_doctor_number" else 60
+            other.upsert_health_condition("kidney_failure", status="saved", doctor_protein_g=doctor_protein_g)
+            if change == "new_plan_within_doctor_number":
+                _save_plan(other, {**TARGETS, "protein_g": 60})
+        finally:
+            solver.release.set()
+        state = response.result(timeout=WAIT_SECONDS)
+
+    if change == "new_plan_within_doctor_number":
+        assert state["state"] == "ready"
+        assert state["targets"]["protein_g"] == 60
+    else:
+        assert state["state"] == "blocked"
+        assert state["targets"] is None
+        assert not state.get("meals")
 
 
 def test_two_reads_at_once_save_the_solved_meals_once(store, solver, solving):
