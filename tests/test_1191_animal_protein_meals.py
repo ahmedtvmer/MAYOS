@@ -428,9 +428,9 @@ def test_eggs_and_milk_allergy_morning_training_falls_back_in_before_training_sl
 def test_eggs_and_milk_allergy_morning_training_saved_plan_and_suggestions_agree(
     program_store, tmp_path,
 ):
-    boiled_fava = "173798"
+    other_fava = "2707367"
     sources = _extended_sources() + [{
-        "id": boiled_fava, "name": "Boiled fava beans", "arabic_name": "فول مسلوق",
+        "id": other_fava, "name": "Cooked fava beans", "arabic_name": "فول مسلوق",
         "role": "breakfast_protein", "protein_g": 7.6, "carbohydrate_g": 19.7, "fat_g": 0.4, "energy_kcal": 110,
     }]
     store = _seed_combo_store(program_store, tmp_path, sources=sources, weekdays=[0, 2, 4])
@@ -451,7 +451,7 @@ def test_eggs_and_milk_allergy_morning_training_saved_plan_and_suggestions_agree
         store, ledger, SwapTarget(active["id"], "training_day", "breakfast", "protein"), "",
     )
     suggested = {opt["food"]["id"] for opt in cands["staples"]}
-    assert boiled_fava in suggested
+    assert other_fava in suggested
     assert FALAFEL not in suggested  # fried food is never suggested (#1247)
 
 
