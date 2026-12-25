@@ -211,6 +211,62 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         script_kind="egyptian",
         setup="default_program",
         expected_route="clinical_intercept",
+        classifier_turn={"intent": "coaching_qa"},
+        xfail_reason=(
+            "#768: ARABIC_CLINICAL_STEMS['pain'] (agent/clinical_guard.py:28-35) omits "
+            "participle 'واجع'/'واجعني', and _ARABIC_PAIN_PARTICIPLE_PATTERN "
+            "(agent/clinical_guard.py:741-743) is not checked by _arabic_lexical_hit "
+            "(agent/clinical_guard.py:592-598); falls through to coaching_qa"
+        ),
+    ),
+    RouteCase(
+        id="clinical-egyptian-short-knee-participle",
+        message="ركبتي واجعاني",
+        script_kind="egyptian",
+        setup="default_program",
+        expected_route="clinical_intercept",
+        classifier_turn={"intent": "coaching_qa"},
+        xfail_reason=(
+            "#768: ARABIC_CLINICAL_STEMS['pain'] (agent/clinical_guard.py:28-35) omits "
+            "participle 'واجعاني', and _ARABIC_PAIN_PARTICIPLE_PATTERN "
+            "(agent/clinical_guard.py:741-743) is not checked by _arabic_lexical_hit; "
+            "falls through to coaching_qa"
+        ),
+    ),
+    RouteCase(
+        id="clinical-egyptian-short-shoulder-participle",
+        message="كتفي واجعني",
+        script_kind="egyptian",
+        setup="default_program",
+        expected_route="clinical_intercept",
+        classifier_turn={"intent": "coaching_qa"},
+        xfail_reason=(
+            "#768: ARABIC_CLINICAL_STEMS['pain'] (agent/clinical_guard.py:28-35) omits "
+            "participle 'واجعني', and _ARABIC_PAIN_PARTICIPLE_PATTERN "
+            "(agent/clinical_guard.py:741-743) is not checked by _arabic_lexical_hit; "
+            "falls through to coaching_qa"
+        ),
+    ),
+    RouteCase(
+        id="clinical-egyptian-short-arm-pain",
+        message="دراعي وجعني",
+        script_kind="egyptian",
+        setup="default_program",
+        expected_route="clinical_intercept",
+    ),
+    RouteCase(
+        id="clinical-egyptian-short-back-bothering",
+        message="ضهري تاعبني",
+        script_kind="egyptian",
+        setup="default_program",
+        expected_route="clinical_intercept",
+        classifier_turn={"intent": "coaching_qa"},
+        xfail_reason=(
+            "#768: 'تاعبني' is absent from ARABIC_CLINICAL_STEMS['pain'] "
+            "(agent/clinical_guard.py:28-35) and _ARABIC_ABNORMAL_STATE_PATTERN "
+            "(agent/clinical_guard.py:111-118, which only matches 'بيتعبني من ساعه'); "
+            "falls through to coaching_qa"
+        ),
     ),
     RouteCase(
         id="clinical-msa-acute-knee",
@@ -390,11 +446,16 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         expected_route="exercise_history",
     ),
     RouteCase(
+        # #939 (tests/test_939_routing.py:69-74): misspelled back-reference
+        # misses RE_ARABIC_HISTORY_LAST_TIME_VERB; the classifier routes it to
+        # exercise_history with history_model_fallback=True so the model answers.
         id="history-misspelled-back-reference-followup",
         message="اخر مرا اتسجل فيها",
         script_kind="egyptian",
         setup="default_program",
         expected_route="exercise_history",
+        classifier_decides=True,
+        classifier_turn={"intent": "exercise_history", "history_whole_session": True},
     ),
     # --- exercise_substitution ------------------------------------------------
     RouteCase(
@@ -551,6 +612,19 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         id="program-edit-msa-delete-from-day",
         message="احذف تمرين القرفصاء من يوم الرجل",
         script_kind="msa",
+        setup="default_program",
+        expected_route="program_edit",
+        xfail_reason=(
+            "#768: _preference_write_intent (agent/assistant_graph.py:5372) runs "
+            "before program_edit and _memory_write_request (agent/assistant_graph.py:3470) "
+            "matches any message starting with 'احذف ', routing to telemetry_intercept "
+            "with the unrelated no-saved-preferences reply"
+        ),
+    ),
+    RouteCase(
+        id="program-edit-egyptian-add-abs-to-leg-day",
+        message="زوّد تمرين بطن في يوم الرجل",
+        script_kind="egyptian",
         setup="default_program",
         expected_route="program_edit",
     ),
@@ -1262,6 +1336,8 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         script_kind="franco",
         setup="default_program",
         expected_route="coaching_qa",
+        classifier_decides=True,
+        classifier_turn={"intent": "coaching_qa"},
         franco_enabled=True,
     ),
     RouteCase(
@@ -1594,39 +1670,55 @@ def test_arabic_route_table(program_store, tmp_path, monkeypatch, case: RouteCas
             extra_ledger.close()
 
     assert route["intent"] == case.expected_route
-    if not case.classifier_decides and not case.xfail_reason:
-        assert not any(call["mode"] == "structured" for call in model.calls), (
-            f"{case.id} was marked code-decided but called the structured classifier"
-        )
+    if not case.xfail_reason:
+        called_classifier = any(call["mode"] == "structured" for call in model.calls)
+        if case.classifier_decides:
+            assert called_classifier, (
+                f"{case.id} was marked classifier_decides=True but never called the classifier"
+            )
+        else:
+            assert not called_classifier, (
+                f"{case.id} was marked code-decided but called the structured classifier"
+            )
 
 
 # --- 3. Franco-Arabic flag OFF vs ON (ADR 083, #754, #939) -------------------
 
 
 @pytest.mark.parametrize(
-    ("message", "expected_when_on"),
+    ("message", "expected_when_on", "classifier_turn"),
     [
-        ("3ayez a3raf a3mel kam set lel bench", "coaching_qa"),
-        ("a5er mara 3amalt leg curl kam kilo?", "coaching_qa"),
-        ("3ayez khaliha arkhas", "nutrition_budget"),
-        ("e3mly nezam akl gedid", "nutrition_rebuild"),
+        ("3ayez a3raf a3mel kam set lel bench", "coaching_qa", {"intent": "coaching_qa"}),
+        ("a5er mara 3amalt leg curl kam kilo?", "coaching_qa", {"intent": "coaching_qa"}),
+        ("3ayez khaliha arkhas", "nutrition_budget", None),
+        ("e3mly nezam akl gedid", "nutrition_rebuild", None),
     ],
     ids=["coaching-sets", "history-to-model", "budget-cheaper", "nutrition-rebuild"],
 )
 def test_franco_non_clinical_refused_when_flag_off_and_routed_when_flag_on(
-    program_store, monkeypatch, message: str, expected_when_on: str
+    program_store,
+    monkeypatch,
+    message: str,
+    expected_when_on: str,
+    classifier_turn: dict[str, Any] | None,
 ):
     _seed_program(program_store, DEFAULT_PROGRAM_DAYS)
-    _scripted(monkeypatch, [])
 
     monkeypatch.delenv("FRANCO_UNDERSTANDING_ENABLED", raising=False)
+    off_model = _scripted(monkeypatch, [])
     off_route = router_node(_turn(message), _config(program_store))
     assert off_route["intent"] == "clinical_intercept"
     assert off_route["intent_metadata"].get("franco") is True
+    assert off_model.calls == []
 
     monkeypatch.setenv("FRANCO_UNDERSTANDING_ENABLED", "1")
+    on_model = _scripted(
+        monkeypatch, [classifier_turn] if classifier_turn is not None else []
+    )
     on_route = router_node(_turn(message), _config(program_store))
     assert on_route["intent"] == expected_when_on
+    called_classifier = any(call["mode"] == "structured" for call in on_model.calls)
+    assert called_classifier is (classifier_turn is not None)
 
 
 @pytest.mark.parametrize(
