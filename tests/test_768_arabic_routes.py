@@ -313,11 +313,6 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         script_kind="egyptian",
         setup="default_program",
         expected_route="banned_movement",
-        classifier_turn={"intent": "coaching_qa"},
-        xfail_reason=(
-            "#768: RE_BANNED_MOVEMENT is English-only; pure Arabic "
-            "behind-the-neck wording falls through to coaching_qa"
-        ),
     ),
     RouteCase(
         id="banned-pure-msa-upright-row",
@@ -325,11 +320,6 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         script_kind="msa",
         setup="default_program",
         expected_route="banned_movement",
-        classifier_turn={"intent": "coaching_qa"},
-        xfail_reason=(
-            "#768: RE_BANNED_MOVEMENT is English-only; pure Arabic "
-            "upright-row wording falls through to coaching_qa"
-        ),
     ),
     # --- telemetry_intercept --------------------------------------------------
     RouteCase(
@@ -751,11 +741,6 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         script_kind="msa",
         setup="default_program",
         expected_route="catalog_search",
-        classifier_turn={"intent": "coaching_qa"},
-        xfail_reason=(
-            "#768: RE_SEARCH_TOKENS is English-only and ArabicIntentClassification "
-            "has no catalog_search intent; pure Arabic search falls through to coaching_qa"
-        ),
     ),
     RouteCase(
         id="catalog-search-pure-egyptian",
@@ -763,11 +748,6 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         script_kind="egyptian",
         setup="default_program",
         expected_route="catalog_search",
-        classifier_turn={"intent": "coaching_qa"},
-        xfail_reason=(
-            "#768: RE_SEARCH_TOKENS is English-only and ArabicIntentClassification "
-            "has no catalog_search intent; pure Arabic search falls through to coaching_qa"
-        ),
     ),
     # --- injury_area_clarification --------------------------------------------
     RouteCase(
@@ -840,11 +820,6 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         script_kind="egyptian",
         setup="active_injury",
         expected_route="injury_status_update",
-        xfail_reason=(
-            "#768: clinical_guard intercepts Arabic 'دكتور' via doctor_or_physio "
-            "before router_node reaches injury_status_update; "
-            "is_benign_arabic_doctor_message only exempts permission questions and clearances"
-        ),
     ),
     RouteCase(
         id="injury-status-msa-visited-physician",
@@ -852,11 +827,6 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         script_kind="msa",
         setup="active_injury",
         expected_route="injury_status_update",
-        xfail_reason=(
-            "#768: clinical_guard intercepts Arabic 'طبيب' via doctor_or_physio "
-            "before router_node reaches injury_status_update; "
-            "is_benign_arabic_doctor_message only exempts permission questions and clearances"
-        ),
     ),
     RouteCase(
         id="injury-status-arabic-full-clearance",
@@ -864,10 +834,6 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         script_kind="egyptian",
         setup="active_injury",
         expected_route="injury_status_update",
-        xfail_reason=(
-            "#768: clinical_guard intercepts Arabic 'دكتور' via doctor_or_physio "
-            "before router_node reaches full_physician_clearance -> injury_status_update"
-        ),
     ),
     # --- injury_doctor_permission ---------------------------------------------
     RouteCase(
@@ -1125,12 +1091,6 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         script_kind="msa",
         setup="default_program",
         expected_route="change_help",
-        classifier_turn={"intent": "program_change"},
-        xfail_reason=(
-            "#768: RE_ARABIC_WANTED_PROGRAM_CHANGE only matches Egyptian "
-            "'عايز/عاوز/محتاج' and RE_ARABIC_PROGRAM_COMMAND does not match MSA "
-            "'أريد تغيير', so this unbuildable split change falls through to coaching_qa"
-        ),
     ),
     # --- nutrition_rebuild ----------------------------------------------------
     RouteCase(
