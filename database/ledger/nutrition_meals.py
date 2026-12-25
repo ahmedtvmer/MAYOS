@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING
 
-from core.food_swap import balanced_swaps_enabled, swap_day, swap_meal
+from core.food_swap import balanced_swaps_enabled, swap_day, swap_details, swap_meal, swap_sides_enabled
 from core.meal_combinations import (
     animal_protein_slot_mode,
     catalog_supports_combinations,
@@ -32,7 +32,7 @@ from database.food_library.lookup import _food
 from database.ledger.nutrition import NutritionMealGenerationCacheKey, NutritionPlanVersion
 from database.ledger.nutrition_swap_foods import library_food, swap_allowed
 
-MEAL_GENERATION_CACHE_VERSION = 10  # 10: per-meal amount maximums for cheese, raw onion, and cooked oats (#1195); 9: animal protein in main meals and eggs at breakfast (#1191); 8: before-training meal rules (#1176); 7: carried-over swaps checked against meal rules (#1185); 6: meal combinations, weekly limits, protein ceiling (#1159); 5: organ-meat limits (2026-12-07); 4: Staple allergens (#967)
+MEAL_GENERATION_CACHE_VERSION = 12  # 12: a swap may add one small side and raise cooking fat (#1220); 11: foods with the wrong nutrition record (#1215); 10: per-meal amount maximums for cheese, raw onion, and cooked oats (#1195); 9: animal protein in main meals and eggs at breakfast (#1191); 8: before-training meal rules (#1176); 7: carried-over swaps checked against meal rules (#1185); 6: meal combinations, weekly limits, protein ceiling (#1159); 5: organ-meat limits (2026-12-07); 4: Staple allergens (#967)
 
 
 def meal_combinations_enabled() -> bool:
@@ -274,6 +274,7 @@ def _variant_fingerprint(
     }
     if replacements:
         payload["balanced_swaps"] = balanced_swaps_enabled()
+        payload["swap_sides"] = swap_sides_enabled()
     if checked:
         payload["strict_swaps"] = strict_swaps
         payload["limit_context"] = limit_context
@@ -595,7 +596,7 @@ def _apply_carried_swaps_with_rules(
             continue
 
         all_applied = _try_apply_meal_swaps(
-            base_meal, ordered, food_details=request.staples,
+            base_meal, ordered, food_details=swap_details(request.staples, request.setup["restrictions"]),
             meal_amount_limits=bool(request.meal_amount_limits),
         )
         if all_applied is not None and _meal_passes_combination(
@@ -610,7 +611,7 @@ def _apply_carried_swaps_with_rules(
         kept: list[tuple[str, dict]] = []
         for role, food in ordered:
             trial = _try_apply_meal_swaps(
-                current, [(role, food)], food_details=request.staples,
+                current, [(role, food)], food_details=swap_details(request.staples, request.setup["restrictions"]),
                 meal_amount_limits=bool(request.meal_amount_limits),
             )
             if trial is not None and _meal_passes_combination(
@@ -656,7 +657,7 @@ def _apply_carried_swaps_with_rules(
             for drop_idx in range(len(meal_kept) - 1, -1, -1):
                 remaining = meal_kept[:drop_idx] + meal_kept[drop_idx + 1:]
                 trial_meal = _try_apply_meal_swaps(
-                    base_meals[meal_idx], remaining, food_details=request.staples,
+                    base_meals[meal_idx], remaining, food_details=swap_details(request.staples, request.setup["restrictions"]),
                     meal_amount_limits=bool(request.meal_amount_limits),
                 )
                 slot_animal_mode = animal_modes[base_meals[meal_idx]["slot"]]
@@ -725,7 +726,7 @@ def _generate_normal(ledger, entry_date, day_type, request, replacements):
     return swap_day(
         generate_meals_bounded(request, key),
         replacements,
-        food_details=request.staples,
+        food_details=swap_details(request.staples, request.setup["restrictions"]),
         replay=True,
         meal_amount_limits=bool(request.meal_amount_limits),
     )

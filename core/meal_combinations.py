@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from functools import lru_cache
 from math import isfinite
 from pathlib import Path
@@ -300,6 +300,18 @@ def food_groups(rules: dict[str, Any], food: dict[str, Any] | str) -> frozenset[
     return food_to_groups.get(fid, frozenset())
 
 
+def own_foods(foods: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The meal's own foods, without a small side a swap added (#1220): the meal rules judge these."""
+    return [food for food in foods if not food.get("added")]
+
+
+def never_together(rules: dict[str, Any], food: dict[str, Any] | str, others: Iterable[str]) -> bool:
+    """True when ``food`` may not share a meal with one of ``others``."""
+    _, forbidden = _rules_index(rules)
+    mine = food_groups(rules, food)
+    return any((left, right) in forbidden for other in others for left in mine for right in food_groups(rules, other))
+
+
 def never_alone_ids(rules: dict[str, Any] | None) -> frozenset[str]:
     """Return food ids that are never eaten on their own (flour, semolina, breadcrumbs, cornmeal)."""
     if not rules:
@@ -387,7 +399,7 @@ def _foods_match_combo(
     grouped_empty: list[frozenset[str]] = []
     ungrouped_empty_count = 0
 
-    for food in foods:
+    for food in own_foods(foods):
         role = food.get("role") or ""
         fg = food_to_groups.get(str(food["id"]), frozenset())
         if role:
@@ -604,7 +616,7 @@ def meal_satisfies_animal_mode(
     if mode in ("off", "plant_fallback") or slot not in MAIN_SLOTS:
         return True
     all_groups: set[str] = set()
-    for food in foods:
+    for food in own_foods(foods):
         all_groups.update(food_groups(rules, food))
     if slot == "breakfast":
         if all_groups & MEAT_POULTRY_FISH_GROUPS:
@@ -684,7 +696,7 @@ def swap_breaks_animal_rule(
     slot = str(meal.get("slot") or "")
     if slot not in MAIN_SLOTS:
         return False
-    foods = list(meal.get("foods") or ())
+    foods = own_foods(meal.get("foods") or ())
     rep_id = str(replacement["id"]) if isinstance(replacement, dict) else str(replacement)
     rep_groups = food_groups(rules, rep_id)
     if allow_ungrouped and not rep_groups:
@@ -750,7 +762,7 @@ def suggestion_fits_meal(
     ``False`` and ``None`` (unknown) exclude them.
     """
     slot = meal["slot"]
-    foods = meal.get("foods") or []
+    foods = own_foods(meal.get("foods") or [])
     cand_id = str(candidate["id"]) if isinstance(candidate, dict) else str(candidate)
     food_to_groups, forbidden_pairs = _rules_index(rules)
     cand_groups = food_to_groups.get(cand_id, frozenset())
