@@ -4,6 +4,7 @@ import base64
 import email.generator
 import email.parser
 import email.policy
+import html
 import io
 import logging
 import re
@@ -35,6 +36,7 @@ def api(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("JWT_SECRET", TEST_JWT_SECRET)
     monkeypatch.setenv("MAYOS_ENV", "production")
     monkeypatch.setenv("RESET_LINK_BASE_URL", "https://api.mayos.online")
+    monkeypatch.delenv("SENTRY_ENVIRONMENT", raising=False)
     monkeypatch.delenv("SMTP_HOST", raising=False)
     monkeypatch.delenv("MAYOS_CLIENT_IP_HEADER", raising=False)
     monkeypatch.delenv("LEGACY_PUBLIC_HOST", raising=False)
@@ -90,11 +92,19 @@ class _FakeSMTP:
 def _capture_smtp(monkeypatch) -> list:
     sent: list = []
     monkeypatch.setenv("SMTP_HOST", "smtp.example.test")
+    monkeypatch.setenv("SMTP_PORT", "587")
+    monkeypatch.setenv("SMTP_USE_TLS", "true")
+    monkeypatch.setenv("SMTP_USER", "")
     monkeypatch.setenv("SMTP_FROM", "no-reply@mayos.online")
     monkeypatch.setattr(
         email_sender.smtplib,
         "SMTP",
         lambda *args, **kwargs: _FakeSMTP(sent, *args, **kwargs),
+    )
+    monkeypatch.setattr(
+        email_sender.smtplib,
+        "SMTP_SSL",
+        lambda *args, **kwargs: pytest.fail("Unexpected smtplib.SMTP_SSL call"),
     )
     return sent
 
@@ -193,9 +203,10 @@ def test_post_button_unsubscribes_idempotently_and_updates_settings_endpoint(api
     assert first.headers["referrer-policy"] == "no-referrer"
     assert first.headers["cache-control"] == "no-store"
     assert '<meta name="robots" content="noindex">' in first.text
-    assert "You're unsubscribed" in first.text
-    assert "post_player" not in first.text
-    assert "post@example.test" not in first.text
+    first_text = html.unescape(first.text)
+    assert "You're unsubscribed" in first_text
+    assert "post_player" not in first_text
+    assert "post@example.test" not in first_text
     assert token not in first.text
 
     assert db.get_product_email_consent(account_id) == (False, None)
@@ -213,7 +224,7 @@ def test_post_button_unsubscribes_idempotently_and_updates_settings_endpoint(api
     # Posting a second time is safe and shows the same result.
     second = client.post("/email/unsubscribe", data={"token": token, "display_language": "en"})
     assert second.status_code == 200
-    assert "You're unsubscribed" in second.text
+    assert "You're unsubscribed" in html.unescape(second.text)
     assert db.get_product_email_consent(account_id) == (False, None)
 
 
@@ -258,18 +269,20 @@ def test_tampered_foreign_cutoff_missing_and_swapped_tokens_return_400_and_chang
     get_tampered = client.get(f"/email/unsubscribe?token={tampered_sig}")
     assert get_tampered.status_code == 400
     assert "<button" not in get_tampered.text
-    assert "This unsubscribe link does not work" in get_tampered.text
-    assert "Settings" in get_tampered.text
-    assert "You're unsubscribed" not in get_tampered.text
+    get_tampered_text = html.unescape(get_tampered.text)
+    assert "This unsubscribe link does not work" in get_tampered_text
+    assert "Settings" in get_tampered_text
+    assert "You're unsubscribed" not in get_tampered_text
     assert get_tampered.headers["referrer-policy"] == "no-referrer"
     assert '<meta name="robots" content="noindex">' in get_tampered.text
 
     post_tampered = client.post("/email/unsubscribe", data={"token": tampered_sig})
     assert post_tampered.status_code == 400
     assert "<button" not in post_tampered.text
-    assert "This unsubscribe link does not work" in post_tampered.text
-    assert "Settings" in post_tampered.text
-    assert "You're unsubscribed" not in post_tampered.text
+    post_tampered_text = html.unescape(post_tampered.text)
+    assert "This unsubscribe link does not work" in post_tampered_text
+    assert "Settings" in post_tampered_text
+    assert "You're unsubscribed" not in post_tampered_text
     assert db.get_product_email_consent(alice_id)[0] is True
     assert db.get_product_email_consent(bob_id)[0] is True
 
@@ -337,7 +350,7 @@ def test_valid_token_for_deleted_account_still_shows_normal_pages(api):
 
     post_resp = client.post("/email/unsubscribe", data={"token": token, "display_language": "en"})
     assert post_resp.status_code == 200
-    assert "You're unsubscribed" in post_resp.text
+    assert "You're unsubscribed" in html.unescape(post_resp.text)
 
 
 def _serialize_like_smtplib(message) -> bytes:
