@@ -14,6 +14,7 @@ id,name,vegan
 2707425,"Lentils, from dried, no added fat",true
 2707426,"Lentils, from canned",true
 2644282,"Chickpeas, (garbanzo beans, bengal gram), dry",true
+173757,"Chickpeas (garbanzo beans, bengal gram), mature seeds, cooked, boiled, without salt",true
 173756,"Chickpeas (garbanzo beans, bengal gram), mature seeds, raw",true
 2707418,"Chickpeas, from canned, no added fat",true
 2707355,"White beans, from dried, no added fat",true
@@ -22,6 +23,7 @@ id,name,vegan
 175237,"Beans, black, mature seeds, cooked, boiled, with salt",true
 2707381,"Kidney beans, from dried, no added fat",true
 2707420,"Split peas, from dried, no added fat",true
+172429,"Peas, split, mature seeds, cooked, boiled, without salt",true
 173784,"Vitasoy USA Nasoya, Lite Silken Tofu",true
 168877,"Rice, white, long-grain, regular, raw, enriched",true
 169753,"Rice, white, long-grain, regular, cooked, enriched, with salt",true
@@ -30,6 +32,7 @@ id,name,vegan
 168879,"Rice, white, medium-grain, raw, enriched",true
 168930,"Rice, white, medium-grain, cooked, unenriched",true
 169704,"Rice, brown, long-grain, cooked (Includes foods for USDA's Food Distribution Program)",true
+169703,"Rice, brown, long-grain, raw (Includes foods for USDA's Food Distribution Program)",true
 169705,Oats (Includes foods for USDA's Food Distribution Program),true
 2708489,"Oats, raw",true
 2346396,"Oats, whole grain, rolled, old fashioned",true
@@ -60,6 +63,7 @@ id,name,vegan
 170114,"Potatoes, boiled, cooked in skin, flesh, with salt",true
 170438,"Potatoes, boiled, cooked in skin, flesh, without salt",true
 170520,"Potatoes, boiled, cooked without skin, flesh, with salt",true
+170026,"Potatoes, flesh and skin, raw",true
 170032,"Potatoes, raw, skin",true
 2646170,"Chicken, breast, boneless, skinless, raw",false
 2727569,"Chicken, breast, meat and skin, raw",false
@@ -157,6 +161,7 @@ id,name,vegan
 171697,"Apricots, raw",true
 2710815,"Apricot, with skin, raw",true
 2710824,"Avocado, Hass, peeled, raw",true
+2709249,"Peach, raw",true
 173946,"Blackberries, raw",true
 2346393,"Nuts, almonds, whole, raw",true
 170158,"Nuts, almonds, dry roasted, without salt added",true

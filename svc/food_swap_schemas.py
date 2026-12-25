@@ -49,6 +49,8 @@ class FoodSwapCandidateOut(BaseModel):
     grams: float | None = None
     totals: dict[str, float] | None = None
     adjusted_foods: list[AdjustedFoodOut] = Field(default_factory=list)
+    #: New meal minus the first one, only when it ends clearly off (#1220).
+    meal_gap: dict[str, float] | None = None
     limit_warning: dict[str, Any] | None = None
     price: dict[str, Any] | None = None
 

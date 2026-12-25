@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from core.food_swap import swap_day
+from core.food_swap import swap_day, swap_details
 from database.ledger.nutrition_meals import reviewed_staples
 from database.ledger.nutrition_swap_foods import library_food, swap_allowed
 
@@ -37,7 +37,9 @@ def _overlay_today_swaps(
         if food.get("role")
     }
     restrictions = ledger.get_meal_setup()["restrictions"] if check_restrictions else None
-    food_details = {str(food["id"]): food for food in reviewed_staples(ledger)}
+    food_details = swap_details(
+        reviewed_staples(ledger), restrictions or ledger.get_meal_setup()["restrictions"],
+    )
 
     current = variant
     applied_originals: dict[tuple[str, str], dict[str, Any]] = {}

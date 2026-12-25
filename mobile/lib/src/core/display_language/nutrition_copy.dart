@@ -108,6 +108,12 @@ class NutritionCopy {
     'protein_limit' => isArabic
         ? 'مفيش وجبات مناسبة لرقم البروتين بتاع دكتورك'
         : "No meals fit your doctor's protein number",
+    'limits' => isArabic
+        ? 'مفيش وجبات تناسب قيودك وحدود الأكل الأسبوعية'
+        : 'No meals fit your restrictions and the weekly food limits',
+    'before_training' => isArabic
+        ? 'مفيش وجبة قبل التمرين تناسب قيودك'
+        : 'No meal before training fits your restrictions',
     _ => isArabic ? 'الوجبات غير متاحة بعد' : 'Meals are not available yet',
   };
   String get foodRestrictions => isArabic ? 'القيود الغذائية' : 'Food restrictions';

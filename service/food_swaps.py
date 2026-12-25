@@ -6,7 +6,16 @@ from dataclasses import dataclass
 from datetime import date
 
 from core.food_search import food_match_rank, normalize_food_query
-from core.food_swap import adjusted_foods, prepare_meal_balancer, swap_day, swap_meal, swap_role_fits
+from core.food_swap import (
+    adjusted_foods,
+    meal_gap,
+    meal_reference_totals,
+    prepare_meal_balancer,
+    swap_day,
+    swap_details,
+    swap_meal,
+    swap_role_fits,
+)
 from core.meal_combinations import never_at_breakfast
 from core.meal_generator import role_matches
 from core.meal_limits import (
@@ -209,6 +218,7 @@ def _candidate(
         "grams": portion["grams"] if portion else None,
         "totals": preview["totals"] if preview else None,
         "adjusted_foods": adjusted_foods(meal, preview, role) if preview is not None else [],
+        "meal_gap": meal_gap(preview["totals"], meal_reference_totals(meal)) if preview is not None else None,
         "limit_warning": limit_warning,
         "_preview": preview,
     }
@@ -310,7 +320,7 @@ def candidates(db, ledger, target, query, *, scope="always", today=None):
                 )
             ]
 
-        food_details = {str(food["id"]): food for food in all_staples}
+        food_details = swap_details(all_staples, restrictions)
         balancer = prepare_meal_balancer(meal, target.role, food_details)
 
         staples = []
@@ -338,6 +348,10 @@ def candidates(db, ledger, target, query, *, scope="always", today=None):
                 if warnings:
                     continue
             staples.append(option)
+        # Foods that keep the meal close come first, in their usual order; then the smallest gap (#1220).
+        staples.sort(key=lambda option: abs(option["meal_gap"]["calories"]) + 4 * max(
+            abs(value) for key, value in option["meal_gap"].items() if key != "calories"
+        ) if option["meal_gap"] else 0)
 
         current = next(food["id"] for food in meal["foods"] if food["role"] == target.role)
         searched = db.search_food_library(query) if query.strip() else []
@@ -370,6 +384,7 @@ def candidates(db, ledger, target, query, *, scope="always", today=None):
                         option["grams"] = None
                         option["totals"] = None
                         option["adjusted_foods"] = []
+                        option["meal_gap"] = None
                         preview = None
                         break
             if rules is not None and option["allowed"] and preview is not None:
@@ -462,7 +477,9 @@ def make_swap(ledger, command):
                         raise meal_rules.AnimalRuleSwapError(
                             command.target.slot, day_mode, one_meal=bool(variant.get("one_animal_meal")),
                         )
-        _replace_variants(payload, command, replacement, food_details=all_staples)
+        _replace_variants(
+            payload, command, replacement, food_details=swap_details(all_staples, setup["restrictions"]),
+        )
         if _variants_exceed_doctor_protein(ledger, payload["variants"]):
             raise FoodSwapError(DOCTOR_PROTEIN_LIMIT_MESSAGE, "food_swap.doctor_protein_limit.v1")
         version_id = _save_player_meals(ledger, active, payload)
@@ -529,7 +546,10 @@ def make_today_swap(ledger, command, today):
                 allow_ungrouped=True,
             ):
                 raise meal_rules.AnimalRuleSwapError(command.target.slot, animal_mode, one_meal=one_meal)
-        swap_meal(meal, command.target.role, replacement, food_details=all_staples)
+        swap_meal(
+            meal, command.target.role, replacement,
+            food_details=swap_details(all_staples, setup["restrictions"]),
+        )
         part = (command.target.slot, command.target.role)
         if today_swaps_exceed_doctor_protein(
             ledger,
@@ -845,7 +865,7 @@ def cheapest_allowed_for_part(
             if not _organ_meat_breaks_auto_limits(variants, day_weights, [meal["slot"]], food)
         ]
     prices = food_budget.resolved_prices(ledger, store, [str(food["id"]) for food in staples])
-    food_details = {str(food["id"]): food for food in all_staples}
+    food_details = swap_details(all_staples, restrictions)
     balancer = prepare_meal_balancer(meal, role, food_details)
     scored = []
     for food in staples:
@@ -1152,7 +1172,8 @@ def _apply_swaps_to_payload(ledger, active, payload, variants, restrictions, swa
     Shared by both ``preview_chat_swaps`` and ``apply_chat_swaps`` so the saved
     plan cannot differ from the previewed plan. Refuses only when every day type
     already has the target food in that part; leaves already-matching day types
-    unchanged (#1151 round 3 #3).
+    unchanged (#1151 round 3 #3). A swap with ``day_types`` changes only those
+    days: the ones whose meal holds the food the Player named (#1221).
     """
     updated_payload = copy.deepcopy(payload)
     updated_payload["variants"] = copy.deepcopy(variants)
@@ -1183,6 +1204,8 @@ def _apply_swaps_to_payload(ledger, active, payload, variants, restrictions, swa
         for day_type, variant in updated_payload["variants"].items():
             if variant["status"] != "ready":
                 raise ValueError("Meals must be available for training and rest days before swapping.")
+            if item.get("day_types") and day_type not in item["day_types"]:
+                continue
             meal = _target_meal(variant, SwapTarget(active["id"], day_type, slot, role))
             current = next(food for food in meal["foods"] if food["role"] == role)
             if str(current["id"]) != food_id:
@@ -1212,7 +1235,7 @@ def _apply_swaps_to_payload(ledger, active, payload, variants, restrictions, swa
             updated = swap_day(
                 updated_payload["variants"][day_type],
                 [{"slot": slot, "role": role, "food": replacement}],
-                food_details=all_staples,
+                food_details=swap_details(all_staples, restrictions),
             )
             updated_payload["variants"][day_type] = updated
             updated_payload.setdefault("swaps", {})[day_type] = _swaps(updated)
@@ -1297,7 +1320,7 @@ def preview_chat_swaps(ledger, store, swaps):
             for adj_item in adj:
                 adj_before = next(
                     (
-                        f for f in before_meal["foods"]
+                        f for f in (*before_meal["foods"], *after_meal["foods"])
                         if str(f["id"]) == adj_item["food_id"] and (f.get("role") or "") == adj_item["role"]
                     ),
                     None,
@@ -1317,6 +1340,7 @@ def preview_chat_swaps(ledger, store, swaps):
                 "new_arabic_name": new_food.get("arabic_name"),
                 "new_grams": new_food.get("grams"),
                 "adjusted_foods": adj,
+                "meal_gap": meal_gap(after_meal["totals"], meal_reference_totals(after_meal)),
             })
 
     changed_day_types = list(dict.fromkeys(change["day_type"] for change in meal_changes))
@@ -1426,7 +1450,10 @@ def apply_chat_swaps(ledger, store, plan_version_id, swaps):
         version_id = _save_player_meals(ledger, active, after_payload)
         today = player_local_date(ledger, str(ledger.ledger_id))
         for item in swaps:
-            ledger.delete_nutrition_today_swap_for_date(today, item["slot"], item["role"])
+            if not item.get("day_types"):
+                ledger.delete_nutrition_today_swap_for_date(today, item["slot"], item["role"])
+            for day_type in item.get("day_types") or ():
+                ledger.delete_nutrition_today_swap(today, day_type, item["slot"], item["role"])
     return {"state": "applied", "plan_version_id": version_id, "payload": after_payload}
 
 
@@ -1485,7 +1512,7 @@ def budget_relax_options(ledger, store, limit=3):
         if rules is not None
         else None
     )
-    food_details = {str(s["id"]): s for s in staples}
+    food_details = swap_details(staples, restrictions)
     all_price_ids = list(dict.fromkeys(
         [str(s["id"]) for s in staples]
         + [str(f["id"]) for v in variants.values() for m in v.get("meals", []) for f in m.get("foods", [])]

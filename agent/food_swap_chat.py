@@ -1699,12 +1699,45 @@ def _format_adjusted_sentence(adjusted_foods: list[dict[str, Any]], language: st
         )
         before_g = _grams_label(item.get("grams_before"), language)
         after_g = _grams_label(item.get("grams_after"), language)
-        if arabic:
+        if not item.get("grams_before"):  # a small side joins the meal (#1220)
+            parts.append(f"هنضيف {name} ({after_g})" if arabic else f"{name} is added ({after_g})")
+        elif not item.get("grams_after"):
+            parts.append(f"{name} مش هيبقى في الوجبة" if arabic else f"{name} is no longer added")
+        elif arabic:
             parts.append(f"{name} هيتعدل من {before_g} لـ {after_g}")
         else:
             parts.append(f"{name} goes from {before_g} to {after_g}")
     joined = "، ".join(parts) if arabic else ", ".join(parts)
     return f"{joined}."
+
+
+def _format_meal_gap(gap: dict[str, Any] | None, language: str) -> str:
+    """Say it before the Player's yes when the meal cannot stay close to the first one (#1220)."""
+    if not gap:
+        return ""
+    arabic = _lang(language) == "ar"
+    names = {
+        "protein_g": ("protein", "بروتين"), "carbs_g": ("carbs", "كارب"), "fat_g": ("fat", "دهون"),
+    }
+    parts = []
+    calories = round(float(gap["calories"]))
+    if abs(calories) > 50:
+        parts.append(
+            f"{abs(calories)} سعرة {'أكتر' if calories > 0 else 'أقل'}"
+            if arabic else f"{abs(calories)} kcal {'more' if calories > 0 else 'less'}"
+        )
+    macro = max(names, key=lambda key: abs(float(gap[key])))
+    grams = round(float(gap[macro]))
+    if abs(float(gap[macro])) > 10:
+        english, arabic_name = names[macro]
+        parts.append(
+            f"{abs(grams)} جرام {arabic_name} {'أكتر' if grams > 0 else 'أقل'}"
+            if arabic else f"{abs(grams)} g {'more' if grams > 0 else 'less'} {english}"
+        )
+    if not parts:
+        return ""
+    joined = " و".join(parts) if arabic else " and ".join(parts)
+    return f"الوجبة هتبقى تقريبًا {joined} من الأصلية." if arabic else f"This meal ends with about {joined} than the first one."
 
 
 def _format_offer_text(preview: dict[str, Any], language: str) -> str:
@@ -1750,6 +1783,9 @@ def _format_offer_text(preview: dict[str, Any], language: str) -> str:
             line = f"- {day}, {slot}: {old_name} ({old_g}) → {new_name} ({new_g})"
         if adj_sentence:
             line = f"{line}. {adj_sentence}"
+        gap_sentence = _format_meal_gap(change.get("meal_gap"), language)
+        if gap_sentence:
+            line = f"{line} {gap_sentence}" if adj_sentence else f"{line}. {gap_sentence}"
         meal_lines.append(line)
 
     # Weekly cost line.
@@ -1832,6 +1868,14 @@ def _format_offer_text(preview: dict[str, Any], language: str) -> str:
     return "\n".join(sections)
 
 
+def _slot_item(occurrence: dict[str, Any]) -> dict[str, Any]:
+    """The meal part to swap, with the days whose meal holds the named food (#1221)."""
+    item = {"slot": occurrence["slot"], "role": occurrence["role"]}
+    if occurrence.get("day_types"):
+        item["day_types"] = list(occurrence["day_types"])
+    return item
+
+
 def _offer_response(ledger: Any, preview: dict[str, Any], swaps: list[dict[str, Any]], language: str) -> dict[str, Any]:
     text = _finalize(_format_offer_text(preview, language))
     offer_id = ledger.set_pending_food_swap(
@@ -1876,7 +1920,7 @@ def _ask_which_meal(
             "answer": answer,
             "label_en": label_en,
             "label_ar": label_ar,
-            "slots": [{"slot": slot, "role": occ["role"]}],
+            "slots": [_slot_item(occ)],
         })
         action_tuples.append((label_en, label_ar, answer))
     if all_allowed and len(occurrences) > 1:
@@ -1884,7 +1928,7 @@ def _ask_which_meal(
             "answer": "meal:all",
             "label_en": "All of them",
             "label_ar": "كلهم",
-            "slots": [{"slot": occ["slot"], "role": occ["role"]} for occ in occurrences],
+            "slots": [_slot_item(occ) for occ in occurrences],
         })
         action_tuples.append(("All of them", "كلهم", "meal:all"))
 
@@ -2008,7 +2052,7 @@ def _ask_choose_target(
             "target_phrase": target_phrase,
             "reason": reason,
             "requested_slot": requested_slot,
-            "slots": [{"slot": occ["slot"], "role": occ["role"]} for occ in occurrences],
+            "slots": [_slot_item(occ) for occ in occurrences],
             "language": language,
             "choices": choices,
         },
@@ -2081,7 +2125,7 @@ def _start_or_ask_meals(
         matching_slot = [occ for occ in occurrences if occ["slot"] == requested_slot]
         if matching_slot:
             swaps = [
-                {"slot": occ["slot"], "role": occ["role"], "food_id": str(target_food["id"])}
+                {**_slot_item(occ), "food_id": str(target_food["id"])}
                 for occ in matching_slot
             ]
             preview = food_swaps_service.preview_chat_swaps(ledger, store, swaps)
@@ -2100,7 +2144,7 @@ def _start_or_ask_meals(
         )
 
     if len(occurrences) == 1:
-        swaps = [{"slot": occurrences[0]["slot"], "role": occurrences[0]["role"], "food_id": str(target_food["id"])}]
+        swaps = [{**_slot_item(occurrences[0]), "food_id": str(target_food["id"])}]
         preview = food_swaps_service.preview_chat_swaps(ledger, store, swaps)
         if preview["state"] != "ready":
             return _plan_state_text(preview["state"], language, ledger=ledger, preview=preview)
@@ -2460,7 +2504,7 @@ def food_swap_reply(
         if mode == "choose_meal":
             target_id = str(metadata.get("target_id") or "")
             swaps = [
-                {"slot": s["slot"], "role": s["role"], "food_id": target_id}
+                {**_slot_item(s), "food_id": target_id}
                 for s in (chosen.get("slots") or [])
             ]
             preview = food_swaps_service.preview_chat_swaps(ledger, store, swaps)

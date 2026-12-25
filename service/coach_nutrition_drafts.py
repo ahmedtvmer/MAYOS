@@ -60,7 +60,7 @@ def _copied_variants(payload):
         if variant["status"] != "ready":
             raise ValueError("Generated meals are unavailable. Start from blank instead.")
         variants[day] = [
-            {**{k: v for k, v in meal.items() if k != "swap_base"}, "log_label": _log_label(meal)}
+            {**{k: v for k, v in meal.items() if k not in ("swap_base", "cooking_fat_max_g")}, "log_label": _log_label(meal)}
             for meal in variant["meals"]
         ]
     return variants

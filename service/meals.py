@@ -9,6 +9,7 @@ from core.meal_generator import (
     TARGET_KEYS,
     meals_with_food_macros,
     slot_targets,
+    vegan_gap_note,
 )
 from core.meal_setup import ADDED_SNACK_MINUTES, SLOT_MINUTES
 from database.ledger.nutrition_meals import (
@@ -76,6 +77,9 @@ def read(ledger, today):
     result = {**variant, **context, "targets_changed": bool(payload and payload.get("targets_changed", False))}
     result["meals"] = meals_with_food_macros(result["meals"])
     result["day_totals"] = variant.get("totals")
+    if (variant["status"] == "ready" and active["author"] == "Player"
+            and ledger.get_meal_setup()["restrictions"].get("vegan")):
+        result["gap_note"] = vegan_gap_note(variant["meals"]) or variant.get("gap_note")
     # An unavailable read reports the switch off even for default-on (#845), while
     # the saved preference and meals_json keep an explicit Player or Coach choice.
     if result["status"] == "unavailable":

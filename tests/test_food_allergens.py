@@ -7,6 +7,7 @@ import pytest
 from core.meal_setup import ALLERGENS
 from database.food_library.builder import ALLERGEN_PATH, CURATION_PATH, RECIPE_PATH, NUTRIENTS, build_food_library
 from database.food_library.seeding import FoodLibraryPaths, seed_food_library
+from database.ledger.nutrition_swap_foods import RETIRED_STAPLES
 from tests.test_food_log_api import food_api  # noqa: F401
 from tests.test_food_library_builder import _csv
 from tests.test_nutrition_api import api  # noqa: F401
@@ -74,7 +75,10 @@ def test_tracked_allergen_annotations_use_known_curated_or_recipe_ids():
     annotations = rows(ALLERGEN_PATH)
     known = {food["id"] for food in rows(CURATION_PATH)}
     known.update(f"mayos:{food['id']}" for food in rows(RECIPE_PATH))
+    # Saved meals can still hold a retired food, and without its row its allergens are ignored (#1215).
+    known.update(RETIRED_STAPLES)
     ids = [food["id"] for food in annotations]
+    assert RETIRED_STAPLES <= set(ids)
     assert len(ids) == len(set(ids))
     assert set(ids) <= known
     assert all(set(food["allergens"].split(";")) - {""} <= set(ALLERGENS) for food in annotations)
