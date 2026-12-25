@@ -13,10 +13,18 @@ import os
 import re
 import smtplib
 import ssl
+from collections.abc import Mapping
 from dataclasses import dataclass
 from email.message import EmailMessage
+from email.policy import SMTP as SMTP_POLICY
+from typing import Any
 
 from service.email_hash_keys import derive_email_hash_key
+from service.product_email_unsubscribe import (
+    ONE_CLICK_HEADER_VALUE,
+    UNSUBSCRIBE_PATH,
+    build_unsubscribe_url,
+)
 from utils.env_flags import env_flag
 
 logger = logging.getLogger(__name__)
@@ -28,6 +36,7 @@ _EMAIL_ADDRESS_TOKEN = re.compile(
 _MASKED_EMAIL_TOKEN = re.compile(
     r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]\*{2,}@[A-Za-z0-9.-]+"
 )
+_UNSUBSCRIBE_TOKEN_QUERY = re.compile(r"(?i)(token=)[^&\s\"']+")
 
 PURPOSE_PASSWORD_RESET = "password_reset"
 PURPOSE_COACH_INVITE = "coach_invite"
@@ -40,6 +49,7 @@ PURPOSE_MODEL_SPEND_ALERT = "model_spend_alert"
 PURPOSE_OWNER_LOGIN_ALERT = "owner_login_alert"
 PURPOSE_ACCOUNT_DELETED = "account_deleted"
 PURPOSE_ANNOUNCEMENT = "announcement"
+PURPOSE_PRODUCT_EMAIL = "product_email"
 
 
 @dataclass(frozen=True)
@@ -136,8 +146,25 @@ def _console_send(
         details.append(f"recipient_ref={recipient_ref}")
     if delivery.purpose == PURPOSE_COACH_INVITE:
         safe_body = "[redacted one-time coach invite code]"
+    elif delivery.purpose == PURPOSE_PRODUCT_EMAIL:
+        safe_body = _UNSUBSCRIBE_TOKEN_QUERY.sub(r"\1[redacted]", safe_body)
     logger.info("CONSOLE email backend: %s subject=%s\n%s", " ".join(details), subject, safe_body)
     return True
+
+
+def _has_valid_product_unsubscribe(body: str, headers: Mapping[str, str] | None) -> bool:
+    if not headers:
+        return False
+    list_unsubscribe = headers.get("List-Unsubscribe", "")
+    list_unsubscribe_post = headers.get("List-Unsubscribe-Post", "")
+    if list_unsubscribe_post != ONE_CLICK_HEADER_VALUE:
+        return False
+    if not (list_unsubscribe.startswith("<") and list_unsubscribe.endswith(">")):
+        return False
+    url = list_unsubscribe[1:-1]
+    if f"{UNSUBSCRIBE_PATH}?token=" not in url:
+        return False
+    return url in body
 
 
 def _deliver(
@@ -146,20 +173,30 @@ def _deliver(
     body: str,
     *,
     delivery: DeliveryContext,
+    headers: Mapping[str, str] | None = None,
 ) -> bool:
     """Sends via SMTP when configured, otherwise logs the message (console backend).
 
     Never raises: a transport failure is logged and reported as ``False`` so callers
     can keep a generic response and never roll back committed state.
     """
+    if delivery.purpose == PURPOSE_PRODUCT_EMAIL and not _has_valid_product_unsubscribe(body, headers):
+        logger.error("Refusing to send product email without a valid unsubscribe link and headers.")
+        return False
     smtp_host = os.getenv("SMTP_HOST", "").strip()
     if not smtp_host:
         return _console_send(to_email, subject, body, delivery)
     try:
-        message = EmailMessage()
+        if headers:
+            message = EmailMessage(policy=SMTP_POLICY.clone(max_line_length=998))
+        else:
+            message = EmailMessage()
         message["Subject"] = subject
         message["From"] = os.getenv("SMTP_FROM", "no-reply@mayos.local")
         message["To"] = to_email
+        if headers:
+            for header_name, header_value in headers.items():
+                message[header_name] = header_value
         message.set_content(body)
         port = int(os.getenv("SMTP_PORT", "587"))
         context = ssl.create_default_context()
@@ -292,6 +329,67 @@ def send_announcement_email(
         subject,
         body,
         delivery=DeliveryContext(PURPOSE_ANNOUNCEMENT, account_id, to_email),
+    )
+
+
+def _product_email_unsubscribe_footer(unsubscribe_url: str, display_language: str) -> str:
+    if display_language == "ar":
+        return (
+            "\n\n---\n"
+            "الرسالة دي وصلتك عشان إنت مشغّل رسائل المنتجات من MAYOS.\n"
+            f"عشان توقّف رسائل المنتجات: {unsubscribe_url}\n"
+        )
+    return (
+        "\n\n---\n"
+        "You are receiving this because you opted in to MAYOS product emails.\n"
+        f"Unsubscribe: {unsubscribe_url}\n"
+    )
+
+
+def send_product_email(
+    db: Any,
+    account_id: str,
+    to_email: str,
+    subject: str,
+    body: str,
+    *,
+    display_language: str | None = None,
+) -> bool:
+    """Sends one optional product email after verifying consent and unsubscribe URL.
+
+    Refuses to send when the account is not live, has not opted in to product
+    emails, or no valid public https base URL is configured (localhost is
+    permitted only in development). Always attaches both RFC 8058 headers and a
+    visible localized unsubscribe line.
+    """
+    if not account_id or not to_email:
+        return False
+    account = db.get_account(account_id)
+    if not db.is_live_account(account):
+        return False
+    opted_in, _consented_at = db.get_product_email_consent(account_id)
+    if not opted_in:
+        return False
+    language = (
+        display_language
+        if display_language in ("en", "ar")
+        else (account["display_language"] if account["display_language"] in ("en", "ar") else "en")
+    )
+    unsubscribe_url = build_unsubscribe_url(account_id, display_language=language)
+    if unsubscribe_url is None:
+        logger.warning("Refusing to send product email: public https RESET_LINK_BASE_URL is not configured.")
+        return False
+    full_body = body.rstrip() + _product_email_unsubscribe_footer(unsubscribe_url, language)
+    headers = {
+        "List-Unsubscribe": f"<{unsubscribe_url}>",
+        "List-Unsubscribe-Post": ONE_CLICK_HEADER_VALUE,
+    }
+    return _deliver(
+        to_email,
+        subject,
+        full_body,
+        delivery=DeliveryContext(PURPOSE_PRODUCT_EMAIL, account_id, to_email),
+        headers=headers,
     )
 
 

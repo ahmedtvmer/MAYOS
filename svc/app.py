@@ -101,6 +101,7 @@ _APP_VERSION_POLICY_EXEMPT_PATHS = frozenset(
         "/readyz",
         "/privacy",
         "/account/delete-request",
+        "/email/unsubscribe",
         "/reset-password",
         "/register",
         "/.well-known/assetlinks.json",
@@ -109,7 +110,7 @@ _APP_VERSION_POLICY_EXEMPT_PATHS = frozenset(
     }
 )
 _LEGACY_PUBLIC_HTML_PATHS = frozenset(
-    {"/privacy", "/account/delete-request", "/reset-password", "/register"}
+    {"/privacy", "/account/delete-request", "/email/unsubscribe", "/reset-password", "/register"}
 )
 
 

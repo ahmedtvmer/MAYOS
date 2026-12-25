@@ -1346,6 +1346,30 @@ both player and coach capabilities; the same app/login serves both):
    (`sudo docker logs mayos-api-1 2>&1 | grep reset-password` shows `token=[REDACTED]`), and the hosted
    response carries `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
 
+### 10.10 Product emails and unsubscribe (#1206)
+
+Optional **Product emails** are separate from account emails (password resets,
+verification codes, security and assignment notices) and one-off service notices
+sent through `scripts/announce_move.py` (`send_announcement_email`).
+
+* **Required send path:** every product email **must** be sent through
+  `service.email_sender.send_product_email(...)`. It checks
+  `product_email_consent` at send time, refuses to send when consent is missing
+  or when a public `https://` `RESET_LINK_BASE_URL` is not configured outside
+  development, appends a localized unsubscribe link to the body, and sets the
+  RFC 8058 `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`
+  headers.
+* **Admin contact CSV:** the owner dashboard export at
+  `/admin/product-email-contacts.csv` stays available for review, but product
+  emails must not be sent directly from that CSV outside `send_product_email`.
+* **Unsubscribe endpoint:** `GET /email/unsubscribe?token=…` renders a public,
+  logged-out confirmation page (`Cache-Control: no-store`,
+  `Referrer-Policy: no-referrer`, `noindex`) without changing state so mail
+  scanners cannot unsubscribe recipients. `POST /email/unsubscribe` (from the
+  page button or an RFC 8058 one-click `List-Unsubscribe=One-Click` POST) turns
+  product emails off idempotently, and `token=` query parameters are redacted
+  from access logs.
+
 ### 10.11 Android release for the Play closed trial (issue #43)
 
 The Android half of the closed trial ships from Play Console as a free,
