@@ -87,7 +87,7 @@ jobs:
       - name: Install Dependencies
         run: |
           uv pip install --system -r requirements-lock.txt
-          uv pip install --system pytest
+          uv pip install --system "pytest>=9"
 
       - name: Check Test Parts Partition
         run: python scripts/ci_test_parts.py --check --parts 8
@@ -196,7 +196,7 @@ jobs:
       - name: Install Dependencies
         run: |
           uv pip install --system -r requirements-lock.txt
-          uv pip install --system pytest
+          uv pip install --system "pytest>=9"
 
       - name: Download Embedding Models
         run: python -c "from core.embeddings import download_model_files, download_arabic_model_files; download_model_files(); download_arabic_model_files()"
@@ -233,7 +233,10 @@ jobs:
           collected=$(python scripts/ci_test_parts.py --parse-collect-count <<< "$collect_out")
           echo "Part $PART/$PARTS collected $collected tests."
           echo "$collected" > "test-results/part-${PART}.collected.txt"
-          pytest "${test_files[@]}" -v --junitxml="test-results/part-${PART}.xml"
+          pytest "${test_files[@]}" -v \
+            -o faulthandler_timeout=120 \
+            -o faulthandler_exit_on_timeout=true \
+            --junitxml="test-results/part-${PART}.xml"
 
       - name: Upload Part Test Results
         if: always()
