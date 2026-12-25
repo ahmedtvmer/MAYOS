@@ -43,7 +43,12 @@ from core.meal_limits import (
     meal_amount_limit_grams,
 )
 from core.meal_parts import food_part
-from core.meal_portions import portion_bounds_with_cap, portion_limits, portion_step as portion_step
+from core.meal_portions import (
+    CATEGORY_LIMITS,
+    portion_bounds_with_cap,
+    portion_limits,
+    portion_step as portion_step,
+)
 from core.meal_search import TOLERANCES, _shortlist, choose_day, fit_error, meal_candidates
 from core.meal_setup import (
     ADDED_SNACK_SLOT,
@@ -329,7 +334,7 @@ def meal_food_macros(food):
 
 
 def meals_with_food_macros(meals):
-    return [{**{key: value for key, value in meal.items() if key != "swap_base"},
+    return [{**{key: value for key, value in meal.items() if key not in ("swap_base", "cooking_fat_max_g")},
              "foods": [{**food, "macros": meal_food_macros(food), "part": food_part(food)}
                        for food in meal["foods"]]}
             for meal in meals]
@@ -1152,6 +1157,12 @@ def _generate_meals_with_rules(request, targets, shares, *, _allow_animal_relax=
                             [grams for _food, grams in candidate.choices])
              for (slot, share), candidate in zip(shares.items(), selected.choices)]
     totals = {key: sum(meal["totals"][key] for meal in meals) for key in TARGET_KEYS}
+    if window is not None:
+        # A later swap may raise the cooking fat, but not right before training (#1220).
+        light_cap = before_training_max_cooking_fat_g(request.rules)
+        for meal in meals:
+            is_light = light_cap is not None and meal["slot"] == window.before_slot
+            meal["cooking_fat_max_g"] = light_cap if is_light else float(CATEGORY_LIMITS["oils"][1])
     result = {"status": "ready", "meals": meals, "totals": totals,
               "gap_note": day_gap_note(totals, targets)}
     if one_animal_meal:

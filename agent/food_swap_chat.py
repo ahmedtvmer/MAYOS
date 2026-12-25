@@ -1699,12 +1699,45 @@ def _format_adjusted_sentence(adjusted_foods: list[dict[str, Any]], language: st
         )
         before_g = _grams_label(item.get("grams_before"), language)
         after_g = _grams_label(item.get("grams_after"), language)
-        if arabic:
+        if not item.get("grams_before"):  # a small side joins the meal (#1220)
+            parts.append(f"هنضيف {name} ({after_g})" if arabic else f"{name} is added ({after_g})")
+        elif not item.get("grams_after"):
+            parts.append(f"{name} مش هيبقى في الوجبة" if arabic else f"{name} is no longer added")
+        elif arabic:
             parts.append(f"{name} هيتعدل من {before_g} لـ {after_g}")
         else:
             parts.append(f"{name} goes from {before_g} to {after_g}")
     joined = "، ".join(parts) if arabic else ", ".join(parts)
     return f"{joined}."
+
+
+def _format_meal_gap(gap: dict[str, Any] | None, language: str) -> str:
+    """Say it before the Player's yes when the meal cannot stay close to the first one (#1220)."""
+    if not gap:
+        return ""
+    arabic = _lang(language) == "ar"
+    names = {
+        "protein_g": ("protein", "بروتين"), "carbs_g": ("carbs", "كارب"), "fat_g": ("fat", "دهون"),
+    }
+    parts = []
+    calories = round(float(gap["calories"]))
+    if abs(calories) > 50:
+        parts.append(
+            f"{abs(calories)} سعرة {'أكتر' if calories > 0 else 'أقل'}"
+            if arabic else f"{abs(calories)} kcal {'more' if calories > 0 else 'less'}"
+        )
+    macro = max(names, key=lambda key: abs(float(gap[key])))
+    grams = round(float(gap[macro]))
+    if abs(float(gap[macro])) > 10:
+        english, arabic_name = names[macro]
+        parts.append(
+            f"{abs(grams)} جرام {arabic_name} {'أكتر' if grams > 0 else 'أقل'}"
+            if arabic else f"{abs(grams)} g {'more' if grams > 0 else 'less'} {english}"
+        )
+    if not parts:
+        return ""
+    joined = " و".join(parts) if arabic else " and ".join(parts)
+    return f"الوجبة هتبقى تقريبًا {joined} من الأصلية." if arabic else f"This meal ends with about {joined} than the first one."
 
 
 def _format_offer_text(preview: dict[str, Any], language: str) -> str:
@@ -1750,6 +1783,9 @@ def _format_offer_text(preview: dict[str, Any], language: str) -> str:
             line = f"- {day}, {slot}: {old_name} ({old_g}) → {new_name} ({new_g})"
         if adj_sentence:
             line = f"{line}. {adj_sentence}"
+        gap_sentence = _format_meal_gap(change.get("meal_gap"), language)
+        if gap_sentence:
+            line = f"{line} {gap_sentence}" if adj_sentence else f"{line}. {gap_sentence}"
         meal_lines.append(line)
 
     # Weekly cost line.

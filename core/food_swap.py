@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import os
 import re
 from collections.abc import Iterable, Mapping
@@ -12,7 +13,7 @@ from typing import Any
 
 import numpy as np
 
-from core.meal_combinations import never_at_breakfast
+from core.meal_combinations import food_groups, load_meal_combinations, never_at_breakfast, never_together, own_foods
 from core.meal_generator import (
     BANANA_IDS,
     MAX_BANANA_GRAMS_PER_MEAL,
@@ -24,8 +25,10 @@ from core.meal_generator import (
     meal_totals,
 )
 from core.meal_limits import meal_amount_limit_grams, meal_amount_limits_enabled
+from core.meal_setup import restriction_reasons
 from core.meal_parts import VEGETABLE_MAX_KCAL_PER_100G  # one threshold for swaps and part labels
 from core.meal_portions import (
+    CATEGORY_LIMITS,
     limit_category,
     portion_amounts,
     portion_bounds_with_cap,
@@ -53,6 +56,80 @@ _DOWN_ONLY_NAME_RE = re.compile(
     r"whey|casein|halawa|honey|beans?|lentils?|chickpeas?|falafel|foul|fava|hummus|"
     r"split peas?|tofu|tempeh|edamame|lupin)\b"
 )
+
+
+#: A swap may go past the builder's usual amounts to keep the meal's numbers (#1220).
+_SWAP_LIMITS = {"grains": (50, 350), "meat": (75, 250)}
+
+#: One small side a swap may add when the meal is still off (#1220), as grams to try.
+SIDE_AMOUNTS = {
+    "2710186": (5.0, 10.0, 15.0),   # Olive oil
+    "174915": (45.0, 90.0),         # White pita bread, half a loaf or one
+    "169753": (100.0, 150.0),       # White rice, cooked
+    "170520": (100.0, 150.0),       # Boiled potato, peeled
+    "2259793": (100.0, 150.0),      # Whole-milk plain yogurt
+}
+_OIL_SIDE, _BREAD_SIDE, _RICE_SIDE, _POTATO_SIDE, _YOGURT_SIDE = SIDE_AMOUNTS
+_FISH_GROUPS = frozenset({"white_fish", "oily_fish_main", "sardines", "canned_tuna", "cooked_tuna"})
+#: Foods that already carry their own starch or are a full bowl: only yogurt fits next to them.
+_BOWL_GROUPS = frozenset({"oats", "koshary"})
+#: A meal is still off past these, so a side is tried.
+_SIDE_WHEN_OVER = (40.0, 5.0)
+#: Past these the Player is told before choosing the food.
+_GAP_TOLD_OVER = (50.0, 10.0)
+#: A side has to earn its place in the meal.
+SIDE_PENALTY = 0.004
+_SIDES_REBALANCED = 4
+_MAX_COOKING_FAT_G = 15.0
+_BEFORE_TRAINING_COOKING_FAT_G = 5.0
+
+
+def swap_sides_enabled() -> bool:
+    """Default-on kill switch for the small side after a swap (#1220; ``SWAP_SIDE_ENABLED``)."""
+    return os.getenv("SWAP_SIDE_ENABLED", "1").strip().lower() not in {"0", "false", "off", "no"}
+
+
+def swap_details(staples: Iterable[Mapping[str, Any]], restrictions: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """``food_details`` for a swap, with the sides this Player may get marked (#1220)."""
+    details = {str(food["id"]): food for food in staples}
+    if swap_sides_enabled():
+        for food_id in SIDE_AMOUNTS:
+            food = details.get(food_id)
+            if food is not None and not restriction_reasons(food, restrictions):
+                details[food_id] = {**food, "swap_side": True}
+    return details
+
+
+def meal_gap(totals: Mapping[str, Any], reference: Mapping[str, Any]) -> dict[str, float] | None:
+    """How far a swapped meal ends from the original, or None when it stays close (#1220)."""
+    gap = {key: round(float(totals[key]) - float(reference[key]), 1) for key in TARGET_KEYS}
+    return gap if _is_over(gap.values(), _GAP_TOLD_OVER) else None
+
+
+def meal_reference_totals(meal: Mapping[str, Any]) -> dict[str, float]:
+    """The numbers a swap in ``meal`` is compared with: the first meal's, however many swaps came after."""
+    base = meal.get("swap_base")
+    if isinstance(base, Mapping) and isinstance(base.get("totals"), Mapping):
+        return {key: float(base["totals"][key]) for key in TARGET_KEYS}
+    return meal_totals(meal["foods"])
+
+
+def _is_over(gap: Iterable[float], limits: tuple[float, float]) -> bool:
+    calories, *macros = (abs(float(value)) for value in gap)
+    return calories > limits[0] or max(macros) > limits[1]
+
+
+def _swap_portion(food: Mapping[str, Any]) -> dict[str, Any]:
+    """``food`` with the wider amounts a swap may use; reviewed amounts of its own always win."""
+    wider = _SWAP_LIMITS.get(limit_category(food))
+    if wider is None:
+        return dict(food)
+    usual = CATEGORY_LIMITS[limit_category(food)]
+    result = dict(food)
+    for key, usual_value, wide_value in zip(("min_grams", "max_grams"), usual, wider):
+        if result.get(key) is None:
+            result[key] = wide_value if wide_value is not None else usual_value
+    return result
 
 
 def balanced_swaps_enabled() -> bool:
@@ -151,8 +228,8 @@ def meal_balance_score(totals, reference_totals, changed_other_count: int = 0) -
 
 def adjusted_foods(before_meal: Mapping[str, Any], after_meal: Mapping[str, Any], swapped_role: str) -> list[dict[str, Any]]:
     """Other foods whose amount changed between ``before_meal`` and ``after_meal``."""
-    before_list = before_meal.get("foods") or ()
-    after_list = after_meal.get("foods") or ()
+    before_list = own_foods(before_meal.get("foods") or ())
+    after_list = own_foods(after_meal.get("foods") or ())
     changes: list[dict[str, Any]] = []
     for before, after in zip(before_list, after_list):
         if before.get("role") == swapped_role or str(before.get("id")) != str(after.get("id")):
@@ -167,6 +244,21 @@ def adjusted_foods(before_meal: Mapping[str, Any], after_meal: Mapping[str, Any]
                 "arabic_name": after.get("arabic_name"),
                 "grams_before": before["grams"],
                 "grams_after": after["grams"],
+            })
+    return changes + _changed_sides(before_meal, after_meal)
+
+
+def _changed_sides(before_meal: Mapping[str, Any], after_meal: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Sides the swap added, changed or took away; 0 g means not in the meal (#1220)."""
+    before, after = ({str(food["id"]): food for food in meal.get("foods") or () if food.get("added")}
+                     for meal in (before_meal, after_meal))
+    changes = []
+    for food_id, food in {**before, **after}.items():
+        g_before, g_after = (float(side[food_id]["grams"]) if food_id in side else 0.0 for side in (before, after))
+        if abs(g_after - g_before) > 1e-6:
+            changes.append({
+                "role": "", "food_id": food_id, "name": food.get("name"), "arabic_name": food.get("arabic_name"),
+                "grams_before": g_before, "grams_after": g_after,
             })
     return changes
 
@@ -202,6 +294,7 @@ def _other_food_amounts(
     base_grams: float | None,
     *,
     meal_amount_limits: bool = False,
+    cooking_fat_max_g: float | None = None,
 ) -> tuple[tuple[float, ...], Mapping[str, Any] | None]:
     """Return sorted allowed amounts and merged metadata for an other food."""
     current = float(food["grams"])
@@ -218,8 +311,11 @@ def _other_food_amounts(
         bounded = portion_bounds_with_cap(merged, cap)
         if bounded is not None:
             merged = {**merged, "min_grams": bounded[0], "max_grams": bounded[1]}
-    grid = portion_amounts(merged)
-    if _is_up_or_down_other(merged):
+    is_cooking_fat = limit_category(merged) == "oils"
+    grid = portion_amounts(_swap_portion(merged))
+    if is_cooking_fat and cooking_fat_max_g is not None:
+        allowed = [float(g) for g in grid if g <= max(cooking_fat_max_g, base_grams or 0.0) + 1e-6]
+    elif _is_up_or_down_other(merged):
         if str(food["id"]) in BANANA_IDS:
             allowed = [float(g) for g in grid if g <= MAX_BANANA_GRAMS_PER_MEAL + 1e-6]
         else:
@@ -327,7 +423,7 @@ def _validate_replacement(
                     "This food needs complete nutrients and a practical portion before it can be swapped."
                 )
             tagged = {**tagged, "min_grams": bounded[0], "max_grams": bounded[1]}
-    amounts = portion_amounts(tagged)
+    amounts = portion_amounts(_swap_portion(tagged))
     if (
         any(amount is None or not isfinite(amount) or amount < 0 for amount in nutrients)
         or not amounts
@@ -363,6 +459,8 @@ class MealSwapBalancer:
         replay: bool = False,
         meal_amount_limits: bool | None = None,
     ) -> None:
+        # A side from an earlier swap is worked out again, never carried along (#1220).
+        meal = {**meal, "foods": own_foods(meal.get("foods") or ())}
         self.meal = meal
         self.role = role
         self.replay = bool(replay)
@@ -374,6 +472,7 @@ class MealSwapBalancer:
         self.details_map = _food_details_map(food_details)
 
         ref_totals, swap_base, base_grams = _resolve_reference(meal, replay=self.replay)
+        self.cooking_fat_max_g = self._cooking_fat_max_g(base_grams)
         self.ref_totals = ref_totals
         self.swap_base = swap_base
         self.ref_vec = np.array([ref_totals[key] for key in TARGET_KEYS], dtype=np.float64)
@@ -396,6 +495,7 @@ class MealSwapBalancer:
             detail = self.details_map.get(str(food["id"]))
             amounts, merged = _other_food_amounts(
                 food, detail, base_grams[idx], meal_amount_limits=self.meal_amount_limits,
+                cooking_fat_max_g=self.cooking_fat_max_g,
             )
             if len(amounts) == 1:
                 fixed_g = amounts[0]
@@ -445,6 +545,8 @@ class MealSwapBalancer:
         else:
             self.solve_food = None
             self.rest_others = list(var_others)
+
+        self.sides = self._fitting_sides()
 
         rest_product_size = 1
         for p in self.rest_others:
@@ -710,7 +812,93 @@ class MealSwapBalancer:
             raise ValueError("This food exceeds the per-meal amount limit.")
         return best_choice
 
+    def _is_cooking_fat(self, food: Mapping[str, Any]) -> bool:
+        """True for oil, butter or ghee; a food without a name or library record is not counted."""
+        known = {**food, **(self.details_map.get(str(food["id"])) or {})}
+        return bool(known.get("name")) and limit_category(known) == "oils"
+
+    def _cooking_fat_max_g(self, base_grams: list[float | None]) -> float:
+        """Most cooking fat this meal may have; a meal right before training stays light (#1176)."""
+        if "cooking_fat_max_g" in self.meal:
+            return float(self.meal["cooking_fat_max_g"])
+        # Meals saved before #1220 do not say; more than 5 g means the light rule was not on.
+        fat = sum(float(grams or 0.0) for food, grams in zip(self.foods, base_grams) if self._is_cooking_fat(food))
+        return _MAX_COOKING_FAT_G if fat > _BEFORE_TRAINING_COOKING_FAT_G else _BEFORE_TRAINING_COOKING_FAT_G
+
+    def _fitting_sides(self) -> list[tuple[dict[str, Any], np.ndarray, tuple[float, ...]]]:
+        """The Player's allowed sides that belong in this meal, whatever food is swapped in."""
+        slot = self.meal.get("slot")
+        if slot not in ("breakfast", "lunch", "dinner") or not self.swap_indices:
+            return []
+        ids = {str(food["id"]) for food in self.foods}
+        has_fat = any(self._is_cooking_fat(food) for food in self.foods)
+        sides = []
+        for food_id, amounts in SIDE_AMOUNTS.items():
+            food = self.details_map.get(food_id)
+            if food is None or not food.get("swap_side") or food_id in ids:
+                continue
+            if food_id == _OIL_SIDE:
+                amounts = () if has_fat else tuple(g for g in amounts if g <= self.cooking_fat_max_g + 1e-6)
+            if food_id in (_RICE_SIDE, _POTATO_SIDE) and slot == "breakfast":
+                continue
+            nutrients = [(food.get("nutrients") or {}).get(key) for key in NUTRIENT_KEYS]
+            if amounts and all(value is not None and isfinite(value) for value in nutrients):
+                sides.append((dict(food), np.array(nutrients, dtype=np.float64) / 100.0, tuple(amounts)))
+        return sides
+
+    def _side_fits(self, side_id: str, replacement: Mapping[str, Any]) -> bool:
+        """True when the side is not a second bread or rice and goes with every food of the new meal."""
+        rules = load_meal_combinations()
+        others = [str(replacement["id"]), *(
+            str(food["id"]) for i, food in enumerate(self.foods) if i not in self.swap_indices
+        )]
+        groups = frozenset().union(*(food_groups(rules, food_id) for food_id in others))
+        side_groups = food_groups(rules, side_id)
+        if side_id in others or side_groups & groups or never_together(rules, side_id, others):
+            return False
+        if groups & _BOWL_GROUPS and side_id != _YOGURT_SIDE:
+            return False
+        if side_id == _RICE_SIDE and "pasta" in groups:
+            return False
+        return not (side_id == _YOGURT_SIDE and groups & _FISH_GROUPS)
+
     def balance(self, replacement: Mapping[str, Any]) -> dict[str, Any]:
+        """The meal with ``replacement``, and one small side when it is still off without it (#1220)."""
+        result = self._balance_foods(replacement)
+        if not self.sides or "swap_base" not in result and self.swap_base is not None:
+            return result  # no side to offer, or back to the first meal
+        totals = np.array([result["totals"][key] for key in TARGET_KEYS], dtype=np.float64)
+        if not _is_over(totals - self.ref_vec, _SIDE_WHEN_OVER):
+            return result
+
+        def score(vec: np.ndarray) -> float:
+            rel = (vec - self.ref_vec) * self.inv_denom
+            return float(np.dot(rel * rel, _SCORE_WEIGHTS))
+
+        tries = sorted(
+            (score(totals + grams * vec), order, grams)
+            for order, (food, vec, amounts) in enumerate(self.sides)
+            if self._side_fits(str(food["id"]), replacement)
+            for grams in amounts
+        )[:_SIDES_REBALANCED]
+        best, best_score = result, score(totals) - SIDE_PENALTY
+        for _score, order, grams in tries:
+            food, vec, _amounts = self.sides[order]
+            # The other foods aim for what the side leaves over.
+            rest = copy.copy(self)
+            rest.ref_vec = self.ref_vec - grams * vec
+            meal = rest._balance_foods(replacement)
+            with_side = score(np.array([meal["totals"][key] for key in TARGET_KEYS]) + grams * vec)
+            if with_side < best_score - _SCORE_TIE_EPS:
+                foods = [*meal["foods"], {**_meal_food({**food, "role": "", "swapped": False}, grams), "added": True}]
+                side_totals = meal_totals(foods)
+                best_score, best = with_side, {
+                    **meal, "foods": foods, "totals": side_totals,
+                    "target_deviation": meal_target_deviation(side_totals, meal.get("targets", {})),
+                }
+        return best
+
+    def _balance_foods(self, replacement: Mapping[str, Any]) -> dict[str, Any]:
         tagged, rep_amounts, rep_vec = _validate_replacement(
             self.role, replacement, meal_amount_limits=self.meal_amount_limits,
         )
