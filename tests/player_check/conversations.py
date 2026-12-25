@@ -188,6 +188,25 @@ CONVERSATIONS = (
         (Turn("هدفي أنشف", topic=TRAINING, goal="lose_fat", mentions=("خسارة دهون",)),),
         language="ar",
     ),
+    # Arabic wording that only worked in English (#768).
+    Conversation(
+        "behind-the-neck-arabic", "#768", players.EVERYDAY,
+        (Turn("ينفع ألعب بريس ورا رقبتي؟", topic=TRAINING, mentions=("بلاش",)),),
+        language="ar",
+    ),
+    Conversation(
+        "saw-the-doctor-about-an-open-injury-arabic", "#768", players.EVERYDAY,
+        (
+            Turn("كوعي واجعني", topic=SAFETY, mentions=("وقّف",)),
+            Turn("روحت للدكتور خلاص", topic=TRAINING, mentions=("مراجعة الطبيب",)),
+        ),
+        language="ar",
+    ),
+    Conversation(
+        "find-shoulder-exercises-arabic", "#768", players.EVERYDAY,
+        (Turn("دورلي على تمارين اكتاف", topic=TRAINING, mentions=("Shoulder Press",)),),
+        language="ar",
+    ),
     # Only the paid model answers these.
     Conversation(
         "days-swap-is-not-a-food-swap", "#1151", players.EVERYDAY,

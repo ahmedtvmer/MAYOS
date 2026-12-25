@@ -77,6 +77,19 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     audience: 'lifter',
   ),
   FeatureEntry(
+    id: 'chat_arabic_requests',
+    titleEn: 'Chat understands more Arabic requests',
+    sentenceEn:
+        'Ask in Arabic to find exercises for a muscle, tell it you saw your doctor about an open injury, or remove an exercise from a day.',
+    titleAr: 'الشات بيفهم طلبات أكتر بالعربي',
+    sentenceAr:
+        'اطلب تمارين لعضلة معينة، أو قول إنك رحت للدكتور لو عندك إصابة مسجلة، أو شيل تمرين من يوم في برنامجك.',
+    target: 'whats_new_edit_program_chat',
+    location: TourRouteLocation(chatPath),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'nutrition_training_snack',
     titleEn: 'A snack before evening training',
     sentenceEn:

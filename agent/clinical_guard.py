@@ -157,6 +157,16 @@ def _is_own_body_token(tokens: list[str], index: int) -> bool:
     return False
 
 
+def arabic_own_body_part_tokens(normalized: str) -> list[str]:
+    """Body-part tokens in normalized Arabic text that refer to the Player's own body."""
+    tokens = normalized.split()
+    return [
+        tokens[index].strip("،,.؟?!")
+        for index in range(len(tokens))
+        if _is_own_body_token(tokens, index)
+    ]
+
+
 def _arabic_body_abnormal_hit(normalized: str) -> bool:
     """The Player's own body part within five words of an abnormal-state phrase."""
     tokens = normalized.split()
@@ -361,6 +371,44 @@ def is_benign_arabic_doctor_message(query: str, normalized: str | None = None) -
     from service.injuries import parse_clearance_statement
 
     return parse_clearance_statement(query) is not None
+
+
+_ARABIC_DOCTOR_STATUS_QUESTION_RE = re.compile(
+    r"[؟?]\s*$"
+    r"|^(?:(?:و|ف)\s*)?(?:هل|هو|هي|ممكن|ينفع|اقدر|لازم|تفتكر|تعتقد|ياتري|يا\s+تري|ازاي|امتي|ليه|ايه)(?=\s)"
+)
+
+
+def is_arabic_doctor_status_message(query: str, normalized: str | None = None) -> bool:
+    """True when an Arabic message hits ONLY doctor_or_physio (no symptoms,
+    pain, named condition, abnormal body state, tear, or trauma signal) and
+    reports a completed doctor visit or full physician clearance (#768).
+
+    Callers MUST also verify the Player has a matching open injury record and
+    that no other body part is named before bypassing the clinical guard.
+    """
+    if not ARABIC_SCRIPT_RE.search(query):
+        return False
+    norm = normalize_arabic_text(query) if normalized is None else normalized
+    if _arabic_lexical_categories(norm) != {"doctor_or_physio"}:
+        return False
+    if _ARABIC_DOCTOR_STATUS_QUESTION_RE.search(norm):
+        return False
+    if (
+        _ARABIC_DOCTOR_QUESTION_CONDITION_RE.search(norm)
+        or _ARABIC_UNKNOWN_BODY_SENSATION_PATTERN.search(norm)
+        or _ARABIC_TEAR_STRUCTURE_PATTERN.search(norm)
+        or _arabic_body_abnormal_hit(norm)
+        or RE_TRAUMA_SENSATIONS.search(query)
+        or RE_ACUTE_PAIN_SIGNALS.search(query)
+        or RE_ENGLISH_INJURY_PHRASES.search(query)
+        or _ENGLISH_DOCTOR_QUESTION_CLINICAL_BLOCK_RE.search(query)
+        or _ENGLISH_PAIN_OR_ACHE_PATTERN.search(query)
+    ):
+        return False
+    from service.injuries import full_physician_clearance, is_physician_seen_statement
+
+    return full_physician_clearance(query) or is_physician_seen_statement(query)
 
 
 _ARABIC_FEELING_VERB_PATTERN = r"[وف]?(?:حاسس|حاسه|بحس|احس|حسيت)"

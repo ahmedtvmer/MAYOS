@@ -7,6 +7,7 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
+from core.arabic import normalize_arabic_text
 from core.injuries import (
     INJURY_BODY_AREAS,
     INJURY_STATUSES,
@@ -1383,9 +1384,31 @@ def _sync_legacy_limitations(ledger: Any) -> None:
 
 _PHYSICIAN_SEEN_RE = re.compile(
     r"\b(?:saw|seen|visited|consulted|checked\s+by)\s+(?:a\s+)?(?:physician|doctor|clinician)\b|"
-    r"\b(?:physician|doctor|clinician)\s+(?:saw|examined|checked)\b|"
-    r"(?:كشفت|كشف علي|رحت للدكتور|زرت الطبيب)",
+    r"\b(?:physician|doctor|clinician)\s+(?:saw|examined|checked)\b",
     re.IGNORECASE,
+)
+_ARABIC_VISIT_NEGATED_RE = re.compile(
+    r"(?<![\u0621-\u064a])(?:"
+    r"(?:ما|م|مش|لم|لن|لسه\s+ما|لسه\s+م)\s*(?:رحت|روحت|زرت|كشفت|اتكشفت|شفت|شوفت|قابلت|راجعت|ذهبت)(?:ش)?"
+    r"|(?:مروحتش|ماروحتش|مرحتش|مارحتش|مرحش|مكشفتش|ماكشفتش|مزرتش|مازرتش|مشفتش|ماشفتش|مشوفتش|ماشوفتش|مقابلتش|ماقابلتش|مراجعتش|ماراجعتش)"
+    r"|(?:لم|لن|ما)\s+(?:اذهب|ازور|ازر|اكشف|اقابل|اراجع|اري|اشوف)"
+    r")(?![\u0621-\u064a])"
+)
+_ARABIC_VISIT_FUTURE_RE = re.compile(
+    r"(?<![\u0621-\u064a])(?:"
+    r"هروح|حروح|ساروح|ساذهب|هزور|حزور|سازور|هكشف|حكشف|ساكشف|هشوف|حشوف|هقابل|حقابل|ساقابل|هراجع|حراجع|ساراجع"
+    r"|رايح|رايحه|ناوي|ناويه|بفكر\s+اروح|عايز\s+اروح|عاوز\s+اروح|محتاج\s+اروح"
+    r"|اريد\s+(?:ان\s+اذهب|زياره)|ارغب\s+في\s+زياره|سوف\s+(?:اذهب|ازور|اكشف|اراجع)"
+    r"|عندي\s+(?:ميعاد|موعد|كشف|زياره)|حجزت\s+(?:مع|عند)"
+    r")(?![\u0621-\u064a])"
+)
+_ARABIC_PHYSICIAN_SEEN_RE = re.compile(
+    r"(?<![\u0621-\u064a])(?:"
+    r"كشفت|كشف\s+علي(?:ا)?|اتكشفت"
+    r"|(?:رحت|روحت|ذهبت|راجعت|زرت|قابلت|شفت|شوفت)\s+"
+    r"(?:(?:عند|الي|ل|مع)\s+)?(?:لل|ل|ال)?(?:دكتور|طبيب|علاج\s+طبيعي|علاج\s+فيزيائي|فيزيو(?:ثيرابي)?)"
+    r"|(?:ال)?(?:دكتور|طبيب)\s+(?:كشف\s+علي(?:ا)?|فحصني)"
+    r")(?![\u0621-\u064a])"
 )
 _FULL_PHYSICIAN_CLEARANCE_RE = re.compile(
     r"\b(?:physician|doctor|clinician)\b[^.!?]{0,50}\b(?:"
@@ -1394,9 +1417,36 @@ _FULL_PHYSICIAN_CLEARANCE_RE = re.compile(
     r"cleared\s+(?:me|my(?:\s+[a-z]+)?\s+injury|the injury|my recovery)\s+(?:fully|completely)"
     r")\b|"
     r"\b(?:fully|completely)\s+cleared\s+(?:me|my(?:\s+[a-z]+)?\s+injury|the injury|my recovery)\s+"
-    r"by\s+(?:my\s+)?(?:physician|doctor|clinician)\b|"
-    r"الدكتور\s+(?:أكد|قال)\s+إن(?:ي|ني)\s+اتعافيت\s+تمامًا",
+    r"by\s+(?:my\s+)?(?:physician|doctor|clinician)\b",
     re.IGNORECASE,
+)
+_ARABIC_FULL_CLEARANCE_NEGATED_RE = re.compile(
+    r"(?<![\u0621-\u064a])(?:"
+    r"متعافيتش|ماتعافيتش|مخفيتش|ماخفيتش"
+    r"|(?:مش|ما|لم|لسه\s+م|لسه\s+ما)\s*(?:اتعافيت|تعافيت|شفيت|خفيت|اتعاف|اشف)"
+    # A condition, a wait or a prediction is not a clearance: "when I fully
+    # recover", "full recovery takes two months".
+    r"|(?:و|ف)?(?:لو|اذا|لما|عندما|لحد|لغايه|حتي|قبل|بعد|لسه|قريب|قريبا|محتاج|محتاجه|يحتاج|تحتاج|"
+    r"هياخد|ياخد|بياخد|سيستغرق|يستغرق|هيبقي|هكون|هبقي|ساكون|مش|ليس|لم|لن)"
+    r"|(?:ال)?(?:اسبوع|اسبوعين|اسابيع|شهر|شهرين|شهور|اشهر)"
+    r")(?![\u0621-\u064a])"
+)
+#: Someone else's visit, or a doctor who doesn't treat injuries: "the doctor
+#: examined my brother", "I went to the dentist".
+_ARABIC_SOMEONE_ELSE_RE = re.compile(
+    r"(?<![\u0621-\u064a])(?:و|ل|ب|مع\s+)?(?:اخويا|اخي|اختي|ابني|بنتي|مراتي|زوجتي|جوزي|زوجي|ماما|بابا|"
+    r"امي|والدتي|ابويا|ابي|والدي|صاحبي|صاحبتي|صديقي|صديقتي|عمي|خالي|"
+    r"(?:ال)?(?:اسنان|سنان|عيون|جلديه|نسا|نساء|اطفال|باطنه|نفسي|نفساني|تغذيه|بيطري|تجميل))"
+    r"(?![\u0621-\u064a])"
+)
+_ARABIC_FULL_CLEARANCE_RE = re.compile(
+    r"(?<![\u0621-\u064a])(?:ال)?(?:دكتور|طبيب)\s+"
+    r"(?:اكد|قال|قالي|قاللي|قال\s+لي|اخبرني|بلغني|ابلغني|طمني|صرح|صرحلي|صرح\s+لي|سمحلي|سمح\s+لي)"
+    r"[^.!?؟]{0,45}(?:"
+    r"(?:اتعافيت|تعافيت|شفيت|خفيت|اتعافت|تعافت|خفت)\s+(?:تماما|تمام|خالص|بالكامل|كليا|نهائيا)"
+    r"|(?:التعافي|الشفاء)\s+(?:الكامل|التام)"
+    r"|(?:ب)?العوده\s+الكامله"
+    r")(?![\u0621-\u064a])"
 )
 _CONFIRM_RE = re.compile(
     r"^(?:yes|yeah|yep|confirm|confirmed|i confirm|تمام|أيوه|ايوه|نعم)[.!\s]*$", re.I
@@ -1434,6 +1484,11 @@ def update_from_chat(
     )
 
 
+def has_open_injury(ledger: Any, area: str | None = None) -> bool:
+    """Whether an injury is still open, for ``area`` when one is named."""
+    return _latest_active_injury(ledger, area) is not None
+
+
 def has_matching_status_update(ledger: Any, message: str) -> bool:
     """Only route a status update when a real active injury record can match it."""
     status = _status_from_message(message)
@@ -1442,14 +1497,41 @@ def has_matching_status_update(ledger: Any, message: str) -> bool:
     return _latest_active_injury(ledger, body_area_in_text(message)) is not None
 
 
+def is_physician_seen_statement(message: str) -> bool:
+    """True when ``message`` reports a completed visit to a doctor or physio."""
+    cleaned = _asked_sentences_removed(message)
+    if not cleaned:
+        return False
+    if _PHYSICIAN_SEEN_RE.search(cleaned):
+        return True
+    normalized = normalize_arabic_text(cleaned)
+    if (
+        _ARABIC_VISIT_NEGATED_RE.search(normalized)
+        or _ARABIC_VISIT_FUTURE_RE.search(normalized)
+        or _ARABIC_SOMEONE_ELSE_RE.search(normalized)
+    ):
+        return False
+    return bool(_ARABIC_PHYSICIAN_SEEN_RE.search(normalized))
+
+
 def _status_from_message(message: str) -> str | None:
-    if _PHYSICIAN_SEEN_RE.search(_asked_sentences_removed(message)):
+    if is_physician_seen_statement(message):
         return "physician_seen"
     return None
 
 
 def full_physician_clearance(message: str) -> bool:
-    return bool(_FULL_PHYSICIAN_CLEARANCE_RE.search(_asked_sentences_removed(message)))
+    cleaned = _asked_sentences_removed(message)
+    if not cleaned:
+        return False
+    if _FULL_PHYSICIAN_CLEARANCE_RE.search(cleaned):
+        return True
+    normalized = normalize_arabic_text(cleaned)
+    if _ARABIC_FULL_CLEARANCE_NEGATED_RE.search(normalized) or _ARABIC_SOMEONE_ELSE_RE.search(
+        normalized
+    ):
+        return False
+    return bool(_ARABIC_FULL_CLEARANCE_RE.search(normalized))
 
 
 def pending_resolution(ledger: Any) -> dict[str, Any] | None:

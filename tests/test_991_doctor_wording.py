@@ -314,6 +314,8 @@ def test_doctor_with_pain_or_outside_narrow_cases_still_sends_stop_reply(
     fresh_store, monkeypatch, has_injury, message
 ):
     ledger = fresh_store.ledger
+    if has_injury and message == "رحت للدكتور النهارده":
+        pytest.skip("a visit about an open injury updates it (#768, test_768_approved_routes.py)")
     if has_injury:
         ledger.create_injury_record("knee", "Pain during squats")
     monkeypatch.setattr("agent.assistant_graph.llm", ScriptedChatModel([]))

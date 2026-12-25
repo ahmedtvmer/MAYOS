@@ -49,12 +49,15 @@ from core.injuries import (
 from core.deload_choices import DELOAD_CHOICE_APPLY, DELOAD_CHOICE_UNDO, DELOAD_CHOICES
 from core.display_language import DisplayLanguage
 from core.reply_language import normalize_display_language, resolve_reply_language
+from agent import arabic_routes
 from agent.clinical_guard import (
     ARABIC_SCRIPT_RE,
     EMBED_MODEL,
+    arabic_own_body_part_tokens,
     evaluate_clinical_semantic_guard,
     has_deterministic_clinical_signal,
     has_franco_digit_evidence,
+    is_arabic_doctor_status_message,
     is_benign_arabic_doctor_message,
     is_doctor_permission_question,
     has_pain_or_ache_mention,
@@ -644,15 +647,23 @@ RE_ARABIC_PROGRAM_COMMAND = re.compile(
 RE_ARABIC_HEDGED_PROGRAM_CHANGE = re.compile(
     r"(?<!\w)(?:كنت|كان|كنا|يمكن|مش\s+متأكد|مش\s+متأكدة|مش\s+عارف|مش\s+عارفة|متردد|مترددة)(?!\w)"
 )
+# «أريد تغيير…», «أرغب في تعديل…», «أود أن أبدل…» (#768).
+_ARABIC_FORMAL_WANTED_CHANGE = (
+    r"(?:أريد|اريد|أرغب|ارغب|أود|اود)\s+(?:(?:في|فى|أن|ان)\s+|ب(?=ت))?"
+    r"(?:(?:أ|ا)(?:غير|عدل|بدل)|تغيير|تغير|تعديل|تبديل)(?:لي)?(?!\w)"
+)
 RE_ARABIC_WANTED_PROGRAM_CHANGE = re.compile(
-    r"(?<!\w)(?:عايز|عاوز|عايزة|عاوزة|محتاج|محتاجة)\s+"
+    r"(?<!\w)(?:(?:عايز|عاوز|عايزة|عاوزة|محتاج|محتاجة)\s+"
     r"(?:أ|ا)?(?:ظبط|غير|عدل|بدل|خلي|عمل|زود|قلل)(?:لي)?(?!\w)"
-    rf".{{0,50}}(?<!\w)(?:{_ARABIC_PROGRAM_NOUN})(?!\w)",
+    rf".{{0,50}}(?<!\w)(?:{_ARABIC_PROGRAM_NOUN})(?!\w)"
+    rf"|{_ARABIC_FORMAL_WANTED_CHANGE}.{{0,50}}(?<!\w)(?:{_ARABIC_PROGRAM_NOUN})(?!\w)"
+    r"(?!\s+(?:ال)?(?:غذائي|غذائى|أكل|اكل)))",
     re.IGNORECASE,
 )
 RE_ARABIC_NEGATED_PROGRAM_CHANGE = re.compile(
     r"(?<!\w)(?:مش|ما|لا)\s+(?:عايز|عاوز|عايزة|عاوزة|محتاج|محتاجة)\s+"
-    r"(?:أ|ا)?(?:ظبط|غير|عدل|بدل|خلي|عمل|زود|قلل)(?:لي)?(?!\w)",
+    r"(?:أ|ا)?(?:ظبط|غير|عدل|بدل|خلي|عمل|زود|قلل)(?:لي)?(?!\w)"
+    rf"|(?<!\w)(?:مش|ما|لا|لم\s+أعد|لم\s+اعد)\s+{_ARABIC_FORMAL_WANTED_CHANGE}",
     re.IGNORECASE,
 )
 RE_ARABIC_TRAIN_REST_QUESTION = re.compile(
@@ -1612,7 +1623,7 @@ def _classify_single_clause(
             "query": c,
         }
 
-    if RE_BANNED_MOVEMENT.search(c):
+    if RE_BANNED_MOVEMENT.search(c) or arabic_routes.arabic_banned_movement(c):
         return {"intent": "banned_movement", "intent_metadata": {"raw_query": c}, "query": c}
 
     # Food recall and food-log commands go to the model (with propose_food_log, #1010).
@@ -1789,6 +1800,9 @@ def _classify_single_clause(
             "intent_metadata": {"search_query": RE_SEARCH_TOKENS.sub("", c).strip().rstrip(".!?")},
             "query": c,
         }
+    arabic_search = arabic_routes.arabic_library_search(c)
+    if arabic_search is not None:
+        return {"intent": "catalog_search", "intent_metadata": arabic_search, "query": c}
 
     return {"intent": "coaching_qa", "intent_metadata": {}, "query": c}
 
@@ -5760,6 +5774,24 @@ def _health_condition_turn(
     return {"intent": "telemetry_intercept", "intent_metadata": metadata, "active_intents": []}
 
 
+def _reports_doctor_news_on_open_injury(query: str, ledger: Any) -> bool:
+    """A visit or a full recovery, about an injury MAYOS already has open (#768).
+
+    Anything more in the message (a symptom, a named condition, another body
+    part) or no open injury keeps the safety reply.
+    """
+    if ledger is None or not is_arabic_doctor_status_message(query):
+        return False
+    from service import injuries as injuries_service
+
+    normalized = normalize_arabic_text(query)
+    area = body_area_in_text(query) or body_area_in_text(normalized)
+    named_parts = arabic_own_body_part_tokens(normalized)
+    if any(area is None or body_area_in_text(part) != area for part in named_parts):
+        return False
+    return injuries_service.has_open_injury(ledger, area)
+
+
 def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     if state.get("pipeline_error"):
         return {"intent": "telemetry_intercept", "intent_metadata": {"response_content": state["pipeline_error"]}}
@@ -5827,6 +5859,8 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         understood_franco=open_food_question_answer or low_budget_question or open_program_edit_ack,
         blocked_food_plan_request=blocked_food_plan_request,
     )
+    if clinical is not None and _reports_doctor_news_on_open_injury(query, ledger):
+        clinical = None
     if clinical is not None:
         if ledger is not None:
             ledger.clear_pending_assistant_preference_deletion()
@@ -6218,6 +6252,7 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         not arabic_dominant
         and history_followup is not None
         and not RE_BANNED_MOVEMENT.search(query)
+        and not arabic_routes.arabic_banned_movement(query)
         and len(RE_CLAUSE_SPLIT.split(query)) == 1
     ):
         return {"intent": "exercise_history", "intent_metadata": {"raw_query": history_followup}, "active_intents": []}
@@ -7421,7 +7456,14 @@ def _reopen_exercise_followup(
 
 def banned_movement_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     raw_query = _get_message_text(state["messages"][-1]).lower() if state.get("messages") else ""
-    if "behind" in raw_query:
+    if _tool_reply_language(state) == "ar":
+        kind = arabic_routes.arabic_banned_movement(raw_query) or (
+            "behind_neck" if "behind" in raw_query
+            else "upright_row" if "upright" in raw_query
+            else "light_sets"
+        )
+        msg = arabic_routes.BANNED_MOVEMENT_AR[kind]
+    elif "behind" in raw_query:
         msg = (
             "VETO: Behind-the-neck pressing is strictly prohibited due to extreme glenohumeral "
             "external rotation under load. Redirect immediately to seated dumbbell shoulder press "
@@ -11286,7 +11328,18 @@ def catalog_search_node(state: AssistantState, config: dict[str, Any] | None = N
     _, store = _graph_context(config)
     query = state.get("intent_metadata", {}).get("search_query") or _get_message_text(state["messages"][-1])
     language = resolve_reply_language(query, state.get("display_language", "en"))
+    muscle_groups = state.get("intent_metadata", {}).get("muscle_groups")
     try:
+        if muscle_groups is not None:
+            language = _tool_reply_language(state)
+        if muscle_groups:
+            return _muscle_search_response(
+                arabic_routes.exercises_for_muscles(
+                    store, muscle_groups, state["intent_metadata"].get("equipment")
+                ),
+                query,
+                language,
+            )
         candidates, from_name_search = _catalog_search_candidates(store, query)
         if not _catalog_search_has_matches(query, candidates, from_name_search):
             suggestions = candidates or _closest_catalog_suggestions(store, query)
@@ -11295,6 +11348,19 @@ def catalog_search_node(state: AssistantState, config: dict[str, Any] | None = N
     except Exception as e:
         logger.error(f"Catalog search error: {e}")
         return {"response_content": "Failed to search the exercise catalog.", "messages": [AIMessage(content="Failed to search the exercise catalog.")]}
+
+
+def _muscle_search_response(
+    exercises: list[dict[str, Any]], query: str, language: DisplayLanguage
+) -> dict[str, Any]:
+    if not exercises:
+        return _catalog_no_match_response(query, [], language)
+    names = "\n".join(f"- **{exercise['name']}**" for exercise in exercises)
+    return _response(
+        f"من مكتبة التمارين:\n\n{names}"
+        if language == "ar"
+        else f"From the Exercise library:\n\n{names}"
+    )
 
 
 def _catalog_search_candidates(store: Any, query: str) -> tuple[list[dict[str, Any]], bool]:
@@ -11333,7 +11399,11 @@ def _catalog_search_response(
         f"`{candidate['equipment']}`)\n  *{candidate['instructions'][:120]}...*"
         for candidate in candidates
     ]
-    heading = f"**Catalog Matches for '{query}':**\n\n"
+    heading = (
+        f"**نتايج البحث عن «{query}»:**\n\n"
+        if language == "ar"
+        else f"**Catalog Matches for '{query}':**\n\n"
+    )
     return _response_with_model_context(
         heading + "\n\n".join(player_lines),
         heading + "\n\n".join(model_lines),
