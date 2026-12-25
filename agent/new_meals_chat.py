@@ -21,7 +21,7 @@ OFFER = (
 )
 #: The same offer again, in other words, so the Player never reads one reply twice.
 OFFER_AGAIN = (
-    "Sure, I can build you different meals. Your targets stay the same, "
+    "I can build you different meals. Your targets stay the same, "
     "and the new meals replace your current meals and food swaps.",
     "ماشي، أقدر أعملك وجبات مختلفة. أهدافك هتفضل زي ما هي، "
     "والوجبات الجديدة هتيجي مكان وجباتك الحالية والتبديلات اللي عملتها.",
@@ -189,7 +189,7 @@ def says_yes(normalized: str) -> bool:
 
 _END = r"\s*(?:please|pls|plz|لو\s+سمحت|من\s+فضلك)?[\s.!?؟]*$"
 _NEW_MEALS = re.compile(
-    r"^\W*(?:(?:hi|hey|please|ok|okay|so)\W+)*(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?"
+    r"^\W*(?:(?:hi|hey|please|ok|okay|so|but|yes|yeah|actually)\W+)*(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?"
     r"(?:i\s+(?:just\s+)?(?:want|need|would\s+like)\s+|i'?d\s+like\s+)?"
     r"(?:(?:to\s+)?(?:give|make|build|create|get)\s+(?:me\s+)?)?(?:some\s+)?"
     r"(?:new|different|diffrent|other)\s+meals" + _END

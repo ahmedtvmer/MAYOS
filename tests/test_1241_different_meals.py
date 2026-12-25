@@ -17,7 +17,7 @@ from agent import new_meals_chat
 from agent.assistant_graph import _is_nutrition_rebuild_request, _normalize_nutrition_query
 from core.different_meals import avoid_choices, changed_meals, main_proteins
 from core.meal_combinations import load_meal_combinations
-from core.meal_generator import generate_meals
+from core.meal_generator import MealGenerationInput, generate_meals
 from database.ledger import nutrition_meals
 from database.ledger.nutrition_meals import _variant_fingerprint, _variant_requests, resolve_variant
 from service import low_budget, meals, nutrition
@@ -146,17 +146,17 @@ def test_asking_again_and_again_always_moves_on(meals_store):
         _assert_all_new_and_valid(ledger, before, _days(ledger))
 
 
-@pytest.mark.parametrize("restrictions", [
-    {"vegetarian": True, "vegan": True},
-    {"allergies": ["fish", "eggs"]},
-], ids=["fasting-vegan", "allergies"])
-def test_food_restrictions_hold(meals_store, restrictions):
-    ledger = meals_store.ledger
+def _restrict(ledger, **restrictions):
+    """Save the restrictions and give the Player meals that follow them."""
     setup = ledger.get_meal_setup()
     with ledger.ledger_transaction():
         ledger.save_meal_setup({**setup, "restrictions": {**setup["restrictions"], **restrictions}})
-    # Meals for the new restrictions first, then different ones.
     assert nutrition.save_refreshed_meals(ledger, ledger.get_active_nutrition_plan())
+
+
+def test_food_allergies_hold(meals_store):
+    ledger = meals_store.ledger
+    _restrict(ledger, allergies=["fish", "eggs"])
     before = _days(ledger)
     assert _rebuild(ledger)["state"] == "different_meals"
     after = _days(ledger)
@@ -164,6 +164,35 @@ def test_food_restrictions_hold(meals_store, restrictions):
         assert changed_meals(main_proteins(before[day_type]), main_proteins(after[day_type]))
         assert nutrition_meals.meals_still_allowed(ledger, after[day_type]["meals"])
     assert not nutrition.variants_break_meal_rules(ledger, after)
+
+
+def test_fasting_vegan_meals_stay_vegan(meals_store):
+    ledger = meals_store.ledger
+    _restrict(ledger, vegetarian=True, vegan=True)
+    targets = {"calories": 2300, "protein_g": 100, "carbs_g": 320, "fat_g": 68}
+    entry = "2026-12-25"
+    frozen = nutrition_meals.generate_variants(ledger, targets, {})["generation_requests"]
+    before = {
+        day_type: nutrition_meals._generate_normal(ledger, entry, day_type, MealGenerationInput(**request), [])
+        for day_type, request in frozen.items()
+    }
+    payload, _kept = nutrition_meals.generate_different_meals_payload(ledger, targets, before, None, entry)
+    after = payload["variants"]
+    vegan = {str(food["id"]) for food in MealGenerationInput(**frozen["rest_day"]).staples if food["vegan"] is True}
+    for day_type in DAY_TYPES:
+        changed = changed_meals(main_proteins(before[day_type]), main_proteins(after[day_type]))
+        assert {"lunch", "dinner"} <= changed
+        assert {str(food["id"]) for meal in after[day_type]["meals"] for food in meal["foods"]} <= vegan
+    assert not nutrition.variants_break_meal_rules(ledger, after)
+
+
+def test_meals_that_would_miss_the_targets_by_more_are_not_offered(meals_store):
+    # Without animal foods this protein target is already out of reach, and tofu comes closest.
+    ledger = meals_store.ledger
+    _restrict(ledger, vegetarian=True, vegan=True)
+    days, plans = _days(ledger), _plans(ledger)
+    assert _rebuild(ledger)["state"] == "no_different_meals"
+    assert _days(ledger) == days and _plans(ledger) == plans
 
 
 def test_doctor_protein_number_holds(meals_store):
@@ -288,7 +317,9 @@ def test_insisting_reaches_the_offer(meals_store, monkeypatch, message, previous
     if previous != UNCHANGED and message.startswith("yes"):
         assert reply == new_meals_chat.built_text("en")  # a yes to the offer it follows
         return
-    language = "ar" if any("\u0600" <= char <= "\u06ff" for char in message) else "en"
+    # The app answers some Franco sentences in Arabic, as it does everywhere else.
+    arabic = message.startswith("la ana") or any("\u0600" <= char <= "\u06ff" for char in message)
+    language = "ar" if arabic else "en"
     assert reply == new_meals_chat.offer_text(language, again=previous != UNCHANGED)
     assert reply != previous and _plans(ledger) == plans
     assert ledger.get_pending_nutrition_rebuild()["different_meals"] is True
