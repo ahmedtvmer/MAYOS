@@ -3,12 +3,16 @@
 Browsers receive Web Push (VAPID); the Android app receives FCM (#749).
 """
 
+import base64
+import hashlib
+import hmac
 import json
 import logging
 import os
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from database import push as storage
@@ -17,6 +21,7 @@ from service.daily_reminders import WORKOUT_REMINDER_GAP
 from service import fcm_push
 from service import kind_push
 from service import push_gender
+from service.email_hash_keys import derive_email_hash_key
 from service.progress_pushes import EVENTS as PROGRESS_EVENTS
 from service.push_messages import EVENT_COPY, EVENT_TITLE, ROUTES
 from service.schedule import timezone_for_versions
@@ -208,6 +213,12 @@ DAILY_REMINDER_WINDOW = timedelta(minutes=45)
 PREFERENCE_FOR_TYPE = {"water_reminders": "water_interval_minutes", "nudges": "slip_alerts", "voice": None}
 # A nudge that could not go out soon after its moment is dropped, never sent late (#983).
 NUDGE_WINDOW = timedelta(hours=2)
+# One-off messages expire after one day if undelivered; their push-service TTL
+# waits until Sleep hours start (#1205).
+ONE_OFF_TTL = timedelta(days=1)
+# How long a delivery's receipt token stays valid after send (#1205).
+RECEIPT_TOKEN_TTL = timedelta(days=7)
+RECEIPT_KEY_PURPOSE = "push-delivery-receipt"
 
 
 def _recent_workout_reminder(conn, account_id: str, now: datetime) -> bool:
@@ -402,6 +413,39 @@ def _claim_delivery(db, row, now):
         return DeliveryClaim(row, attempts, lease_token)
 
 
+def _receipt_url():
+    """Public POST /push/receipts URL for the web push worker (#1205), or None."""
+    raw = os.getenv("RESET_LINK_BASE_URL", "").strip().rstrip("/")
+    if not raw:
+        return None
+    parsed = urlsplit(raw)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return None
+    return f"{raw}/push/receipts"
+
+
+def _receipt_token(event_id, subscription_id):
+    """The unguessable receipt token of one delivery (#1205).
+
+    Derived, not random, so a retry after a timeout carries the same token and
+    a report from the first attempt still counts. Only its hash is stored.
+    """
+    key = derive_email_hash_key(RECEIPT_KEY_PURPOSE)
+    digest = hmac.new(key, f"{event_id}.{subscription_id}".encode(), hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
+def _store_receipt_token(db, claim, token_hash, expires_at):
+    row = claim.row
+    with db.catalog_transaction(immediate=True):
+        updated = db.catalog_conn.execute(
+            "UPDATE push_deliveries SET receipt_token_hash=?, receipt_expires_at=? "
+            "WHERE event_id=? AND subscription_id=? AND state='pending' AND lease_token=?",
+            (token_hash, expires_at.isoformat(), row["event_id"], row["subscription_id"], claim.lease_token),
+        )
+        return updated.rowcount == 1
+
+
 def _deliver_one(db, row, now, sender):
     claim = _claim_delivery(db, row, now)
     if claim is None:
@@ -414,7 +458,21 @@ def _deliver_one(db, row, now, sender):
         payload = json.loads(row["payload_json"])
         if _female_arabic(db, row, payload):
             payload = push_gender.for_player(payload, True)
-        payload["ttl"] = _delivery_ttl(now, prefs)
+        payload["ttl"] = _delivery_ttl(
+            now, prefs, row["notification_type"],
+            created_at=row["created_at"], template_id=row.get("template_id"),
+        )
+        # Only a browser can report back today. Every other delivery keeps empty
+        # receipt columns, so the totals call it unknown and not "not shown".
+        receipt_url = _receipt_url() if row["channel"] == storage.WEBPUSH else None
+        if receipt_url:
+            receipt_token = _receipt_token(row["event_id"], row["subscription_id"])
+            if not _store_receipt_token(
+                db, claim, storage.hash_receipt_token(receipt_token), now + RECEIPT_TOKEN_TTL
+            ):
+                return 0
+            payload["receipt_token"] = receipt_token
+            payload["receipt_url"] = receipt_url
         sender(dict(endpoint=row["endpoint"], keys=json.loads(row["keys_json"])), payload)
     except Exception as error:
         # WebPushException/FcmSendError/transport failures may include
@@ -437,15 +495,90 @@ def _female_arabic(db, row, payload):
         return push_gender.is_female(ledger)
 
 
-def _delivery_ttl(now, prefs):
+def _seconds_until_quiet_start(now, prefs):
+    """Seconds until Sleep hours start, 0 if inside them, or None when Sleep hours are off."""
     if prefs["quiet_start"] == prefs["quiet_end"]:
-        return 3600
+        return None
+    if in_quiet_hours(now, prefs):
+        return 0
     local = now.astimezone(ZoneInfo(prefs["timezone"]))
     hour, minute = map(int, prefs["quiet_start"].split(":"))
     start = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
     if start <= local:
         start += timedelta(days=1)
-    return max(0, min(3600, int((start.astimezone(UTC) - now).total_seconds())))
+    return max(0, int((start.astimezone(UTC) - now).total_seconds()))
+
+
+def _delivery_ttl(now, prefs, notification_type=None, created_at=None, template_id=None):
+    """Push-service TTL by notification type, never extending into Sleep hours (#1205)."""
+    until_sleep = _seconds_until_quiet_start(now, prefs)
+    if until_sleep == 0:
+        return 0
+    created = datetime.fromisoformat(created_at) if created_at else now
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=UTC)
+    if notification_type in ("water_reminders", "supplement_reminders"):
+        type_limit = min(3600, max(0, int(((created + DAILY_REMINDER_WINDOW) - now).total_seconds())))
+    elif notification_type == "workout_reminders":
+        zone = ZoneInfo(prefs["timezone"])
+        created_day = created.astimezone(zone).date()
+        day_end = datetime.combine(created_day + timedelta(days=1), time(), tzinfo=zone)
+        type_limit = max(0, int((day_end.astimezone(UTC) - now).total_seconds()))
+    elif notification_type == "nudges":
+        type_limit = max(0, int(((created + NUDGE_WINDOW) - now).total_seconds()))
+        if template_id == kind_push.NUDGE_WORKOUT:
+            zone = ZoneInfo(prefs["timezone"])
+            created_day = created.astimezone(zone).date()
+            day_end = datetime.combine(created_day + timedelta(days=1), time(), tzinfo=zone)
+            type_limit = min(type_limit, max(0, int((day_end.astimezone(UTC) - now).total_seconds())))
+    else:
+        type_limit = max(0, int(((created + ONE_OFF_TTL) - now).total_seconds()))
+    if until_sleep is not None:
+        return max(0, min(type_limit, until_sleep))
+    return max(0, type_limit)
+
+
+def delivery_totals(db, *, since=None, until=None):
+    """Per-day, per-type push delivery totals with no account ids (#1205).
+
+    Old sent rows without a receipt token are counted as ``unknown`` rather than
+    "not shown".
+    """
+    clauses = ["d.state = 'sent'"]
+    params = []
+    if since is not None:
+        since_day = since.isoformat()[:10] if hasattr(since, "isoformat") else str(since)[:10]
+        clauses.append("substr(d.next_attempt, 1, 10) >= ?")
+        params.append(since_day)
+    if until is not None:
+        until_day = until.isoformat()[:10] if hasattr(until, "isoformat") else str(until)[:10]
+        clauses.append("substr(d.next_attempt, 1, 10) <= ?")
+        params.append(until_day)
+    where = " AND ".join(clauses)
+    with db.catalog_locked() as conn:
+        rows = conn.execute(
+            "SELECT substr(d.next_attempt, 1, 10) AS day, e.notification_type, "
+            "COUNT(*) AS sent, "
+            "SUM(CASE WHEN d.shown_at IS NOT NULL THEN 1 ELSE 0 END) AS shown, "
+            "SUM(CASE WHEN d.tapped_at IS NOT NULL THEN 1 ELSE 0 END) AS tapped, "
+            "SUM(CASE WHEN d.receipt_token_hash IS NULL AND d.shown_at IS NULL THEN 1 ELSE 0 END) AS unknown "
+            "FROM push_deliveries d JOIN push_events e USING(event_id) "
+            f"WHERE {where} "
+            "GROUP BY day, e.notification_type "
+            "ORDER BY day, e.notification_type",
+            params,
+        ).fetchall()
+    return [
+        {
+            "day": row[0],
+            "notification_type": row[1],
+            "sent": int(row[2] or 0),
+            "shown": int(row[3] or 0),
+            "tapped": int(row[4] or 0),
+            "unknown": int(row[5] or 0),
+        }
+        for row in rows
+    ]
 
 
 def _delivery_failed(db, claim, now, status):

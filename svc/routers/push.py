@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from database import push as storage
 from service import fcm_push, web_push
 from svc.dependencies import VerifiedAccount, get_verified_account, get_db
-from svc.rate_limit import ASSIGNMENT_MUTATE_LIMIT, limiter
+from svc.rate_limit import _ip_key, ASSIGNMENT_MUTATE_LIMIT, PUSH_RECEIPT_LIMIT, limiter
 
 router = APIRouter(prefix="/push", tags=["push"])
 Account = Annotated[VerifiedAccount, Depends(get_verified_account)]
@@ -101,6 +101,14 @@ class FcmToken(BaseModel):
     model_config = ConfigDict(extra="forbid")
     device_id: str = Field(min_length=1, max_length=100, pattern=r"^[a-zA-Z0-9_-]+$")
     token: str = Field(min_length=20, max_length=4096, pattern=r"^[A-Za-z0-9_:\-]+$")
+
+
+class PushReceipt(BaseModel):
+    """A one-delivery shown/tapped receipt sent without sign-in (#1205)."""
+
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(min_length=1, max_length=256)
+    kind: Literal["shown", "tapped"]
 
 
 @router.get("")
@@ -198,4 +206,12 @@ async def register_fcm_token(request: Request, body: FcmToken, account: Account,
 @limiter.limit(ASSIGNMENT_MUTATE_LIMIT)
 async def unsubscribe(request: Request, device_id: str, account: Account, db: Store):
     await asyncio.to_thread(storage.unsubscribe, db, account.account_id, device_id)
+    return {"ok": True}
+
+
+@router.post("/receipts")
+@limiter.limit(PUSH_RECEIPT_LIMIT, key_func=_ip_key)
+async def record_receipt(request: Request, body: PushReceipt, db: Store):
+    """Record a delivery receipt without sign-in; always returns the same answer (#1205)."""
+    await asyncio.to_thread(storage.record_receipt, db, body.token, body.kind)
     return {"ok": True}
