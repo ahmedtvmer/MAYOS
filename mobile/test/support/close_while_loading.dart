@@ -9,8 +9,14 @@ import 'package:mayos_mobile/src/core/active_workout.dart';
 import 'package:mayos_mobile/src/core/api_client.dart';
 import 'package:mayos_mobile/src/core/baselines.dart';
 import 'package:mayos_mobile/src/core/chat_storage.dart';
+import 'package:mayos_mobile/src/core/connection_failures.dart';
+import 'package:mayos_mobile/src/core/connectivity.dart';
 import 'package:mayos_mobile/src/core/device_timezone.dart';
 import 'package:mayos_mobile/src/core/display_language/controller.dart';
+import 'package:mayos_mobile/src/core/display_language/store.dart';
+import 'package:mayos_mobile/src/core/recovery_email_reminder_store.dart';
+import 'package:mayos_mobile/src/core/rest_alerts.dart';
+import 'package:mayos_mobile/src/core/rest_length.dart';
 import 'package:mayos_mobile/src/core/saved_player_data.dart';
 import 'package:mayos_mobile/src/core/token_store.dart';
 import 'package:mayos_mobile/src/core/workout_storage.dart';
@@ -19,15 +25,21 @@ import 'package:mayos_mobile/src/providers.dart';
 import 'fake_google_auth.dart';
 import 'fake_mayos_api.dart';
 
-/// Pumps fake time in a bounded loop until [future] settles, instead of
-/// awaiting app futures directly inside `testWidgets` (where timers and
-/// microtasks cannot advance without pumping).
+/// Pumps fake time in a bounded loop until [future] settles, yielding brief
+/// real-time slices via `tester.runAsync` between pumps so real asynchronous
+/// work (platform channels, storage, isolates) can complete. Gives up only
+/// after both [maxPumps] fake pumps and [maxRealTime] of real time have been
+/// used.
+///
+/// Must not be called from inside `tester.runAsync`.
 Future<T> pumpUntilDone<T>(
   WidgetTester tester,
   Future<T> future, {
   required String label,
   int maxPumps = 60,
   Duration step = const Duration(milliseconds: 50),
+  Duration realDelay = const Duration(milliseconds: 10),
+  Duration maxRealTime = const Duration(seconds: 5),
 }) async {
   bool done = false;
   T? value;
@@ -44,37 +56,69 @@ Future<T> pumpUntilDone<T>(
       done = true;
     },
   ));
-  for (int i = 0; i < maxPumps && !done; i++) {
-    await tester.pump(step);
-  }
-  if (!done) {
-    fail(
-      'Timed out after ${maxPumps * step.inMilliseconds}ms waiting for $label.',
-    );
-  }
+  await pumpUntilCondition(
+    tester,
+    () => done,
+    label: label,
+    maxPumps: maxPumps,
+    step: step,
+    realDelay: realDelay,
+    maxRealTime: maxRealTime,
+  );
   if (error != null) {
     Error.throwWithStackTrace(error!, stackTrace!);
   }
   return value as T;
 }
 
-/// Pumps fake time in a bounded loop until [condition] becomes true, failing
-/// with a clear message naming [label] if it does not.
+/// Pumps fake time in a bounded loop until [condition] becomes true, yielding
+/// brief real-time slices via `tester.runAsync` between pumps so real
+/// asynchronous work can finish.
+///
+/// Advances fake time by [step] at most [maxPumps] times so long real-time
+/// waits do not trip unrelated fake-clock timeouts, then pumps with zero fake
+/// delta while waiting for [maxRealTime] to elapse. Gives up only when both
+/// [maxPumps] fake pumps and [maxRealTime] of real time have been used (so a
+/// slow machine still runs all [maxPumps] fake pumps). Must not be called from
+/// inside `tester.runAsync`.
 Future<void> pumpUntilCondition(
   WidgetTester tester,
   bool Function() condition, {
   required String label,
   int maxPumps = 60,
   Duration step = const Duration(milliseconds: 50),
+  Duration realDelay = const Duration(milliseconds: 10),
+  Duration maxRealTime = const Duration(seconds: 5),
 }) async {
-  for (int i = 0; i < maxPumps && !condition(); i++) {
-    await tester.pump(step);
+  if (condition()) {
+    return;
   }
-  if (!condition()) {
-    fail(
-      'Timed out after ${maxPumps * step.inMilliseconds}ms waiting for $label.',
-    );
+  final Stopwatch realTime = Stopwatch()..start();
+  int fakePumps = 0;
+  while (true) {
+    if (fakePumps < maxPumps) {
+      await tester.pump(step);
+      fakePumps++;
+    } else {
+      await tester.pump();
+    }
+    if (condition()) {
+      return;
+    }
+    if (fakePumps >= maxPumps && realTime.elapsed >= maxRealTime) {
+      break;
+    }
+    if (realTime.elapsed < maxRealTime) {
+      await tester.runAsync(() => Future<void>.delayed(realDelay));
+      if (condition()) {
+        return;
+      }
+    }
   }
+  fail(
+    'Timed out after ${fakePumps * step.inMilliseconds}ms fake time '
+    '(${realTime.elapsedMilliseconds}ms real time) waiting for $label.',
+  );
 }
 
 /// Holds matching HTTP requests until [gate] completes, signalling
@@ -194,6 +238,10 @@ Future<CloseWhileLoadingResult> pumpAndCloseWhileLoading<T extends Widget>(
         );
       }),
       systemDisplayLanguageProvider.overrideWithValue('en'),
+      displayLanguageStoreProvider
+          .overrideWithValue(InMemoryDisplayLanguageStore()),
+      browserConnectivityEventsProvider
+          .overrideWithValue(const Stream<bool>.empty()),
       chatCacheStoreProvider.overrideWithValue(chatCache),
       workoutCacheStoreProvider.overrideWithValue(workoutCache),
       activeWorkoutStoreProvider
@@ -201,6 +249,12 @@ Future<CloseWhileLoadingResult> pumpAndCloseWhileLoading<T extends Widget>(
       draftStoreProvider.overrideWithValue(InMemoryDraftStore()),
       baselineCacheStoreProvider
           .overrideWithValue(InMemoryBaselineCacheStore()),
+      restLengthStoreProvider.overrideWithValue(InMemoryRestLengthStore()),
+      restAlertsProvider.overrideWithValue(const NoopRestAlerts()),
+      connectionFailureStoreProvider
+          .overrideWithValue(MemoryConnectionFailureStore()),
+      recoveryEmailReminderStoreProvider
+          .overrideWithValue(InMemoryRecoveryEmailReminderStore()),
       deviceTimezoneProvider
           .overrideWithValue(Future<String>.value('America/New_York')),
       deviceTimezoneOrNullProvider
