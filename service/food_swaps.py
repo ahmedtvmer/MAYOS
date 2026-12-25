@@ -1152,7 +1152,8 @@ def _apply_swaps_to_payload(ledger, active, payload, variants, restrictions, swa
     Shared by both ``preview_chat_swaps`` and ``apply_chat_swaps`` so the saved
     plan cannot differ from the previewed plan. Refuses only when every day type
     already has the target food in that part; leaves already-matching day types
-    unchanged (#1151 round 3 #3).
+    unchanged (#1151 round 3 #3). A swap with ``day_types`` changes only those
+    days: the ones whose meal holds the food the Player named (#1221).
     """
     updated_payload = copy.deepcopy(payload)
     updated_payload["variants"] = copy.deepcopy(variants)
@@ -1183,6 +1184,8 @@ def _apply_swaps_to_payload(ledger, active, payload, variants, restrictions, swa
         for day_type, variant in updated_payload["variants"].items():
             if variant["status"] != "ready":
                 raise ValueError("Meals must be available for training and rest days before swapping.")
+            if item.get("day_types") and day_type not in item["day_types"]:
+                continue
             meal = _target_meal(variant, SwapTarget(active["id"], day_type, slot, role))
             current = next(food for food in meal["foods"] if food["role"] == role)
             if str(current["id"]) != food_id:
@@ -1426,7 +1429,10 @@ def apply_chat_swaps(ledger, store, plan_version_id, swaps):
         version_id = _save_player_meals(ledger, active, after_payload)
         today = player_local_date(ledger, str(ledger.ledger_id))
         for item in swaps:
-            ledger.delete_nutrition_today_swap_for_date(today, item["slot"], item["role"])
+            if not item.get("day_types"):
+                ledger.delete_nutrition_today_swap_for_date(today, item["slot"], item["role"])
+            for day_type in item.get("day_types") or ():
+                ledger.delete_nutrition_today_swap(today, day_type, item["slot"], item["role"])
     return {"state": "applied", "plan_version_id": version_id, "payload": after_payload}
 
 

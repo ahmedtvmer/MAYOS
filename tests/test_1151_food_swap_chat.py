@@ -55,15 +55,15 @@ def _follow(store, monkeypatch, history, message, *, display_language="en"):
 
 
 def _ensure_rice_in_all_meals(store):
-    """Put rice in every meal's carb slot through the swap code so multi-meal
-    and named-meal tests have a deterministic precondition (#10)."""
+    """Put rice in every meal's carb slot, on both days, through the swap code so
+    multi-meal and named-meal tests have a deterministic precondition (#10)."""
     ledger = store.ledger
     pf = food_swaps.plan_foods(ledger)
     assert pf["state"] == "ready"
-    first_variant = next(iter(pf["variants"].values()))
     swaps = [
-        {"slot": meal["slot"], "role": "carb", "food_id": "rice"}
-        for meal in first_variant["meals"]
+        {"slot": meal["slot"], "role": "carb", "day_types": [day_type], "food_id": "rice"}
+        for day_type, variant in pf["variants"].items()
+        for meal in variant["meals"]
         if any(f["role"] == "carb" and f["id"] != "rice" for f in meal["foods"])
     ]
     if swaps:
@@ -1275,3 +1275,62 @@ def test_different_foods_across_day_types_updates_only_the_changing_day(swap_sto
     rest_b = next(m for m in saved_payload["variants"]["rest_day"]["meals"] if m["slot"] == "breakfast")
     assert any(f["role"] == "protein" and f["id"] == "tuna" for f in rest_b["foods"])
     assert saved_payload["variants"]["training_day"] == training_before
+
+
+def _breakfast_protein(payload, day_type):
+    meal = next(m for m in payload["variants"][day_type]["meals"] if m["slot"] == "breakfast")
+    return next(f["id"] for f in meal["foods"] if f["role"] == "protein")
+
+
+def _save_training_breakfast_protein(ledger, food_id):
+    active = ledger.get_active_nutrition_plan()
+    resolved = food_swaps._resolved_plan_state(ledger)
+    payload = resolved["payload"]
+    payload["variants"] = resolved["variants"]
+    payload["variants"]["training_day"] = food_swaps.swap_day(
+        payload["variants"]["training_day"],
+        [{"slot": "breakfast", "role": "protein", "food": food_swaps.library_food(ledger, food_id)}],
+    )
+    payload.setdefault("swaps", {})["training_day"] = food_swaps._swaps(payload["variants"]["training_day"])
+    with ledger.ledger_transaction(immediate=True):
+        food_swaps._save_player_meals(ledger, active, payload)
+    return payload
+
+
+def test_a_chat_swap_never_replaces_a_food_the_player_did_not_name(swap_store, monkeypatch):
+    """#1221: the other day type has a third food in that meal part, so it stays as it is."""
+    store, ledger = swap_store, swap_store.ledger
+    named = _breakfast_protein({"variants": food_swaps.plan_foods(ledger)["variants"]}, "rest_day")
+    assert named not in ("baladi_cheese", "tuna")
+    before = _save_training_breakfast_protein(ledger, "baladi_cheese")
+    assert _breakfast_protein(before, "training_day") == "baladi_cheese"
+
+    _, offer = _ask(store, monkeypatch, "swap eggs for tuna at breakfast")
+    assert "Rest days" in offer
+    assert "Training days" not in offer
+    swaps = ledger.get_pending_food_swap()["swaps"]
+    assert [swap["day_types"] for swap in swaps] == [["rest_day"]]
+
+    saved = food_swaps.apply_chat_swaps(ledger, store, ledger.get_active_nutrition_plan()["id"], swaps)
+    assert saved["state"] == "applied"
+    assert _breakfast_protein(saved["payload"], "rest_day") == "tuna"
+    assert saved["payload"]["variants"]["training_day"] == before["variants"]["training_day"]
+
+
+def test_a_chat_swap_changes_both_days_when_both_hold_the_named_food(swap_store, monkeypatch):
+    store, ledger = swap_store, swap_store.ledger
+    _ask(store, monkeypatch, "swap eggs for tuna at breakfast")
+    swaps = ledger.get_pending_food_swap()["swaps"]
+    assert [sorted(swap["day_types"]) for swap in swaps] == [["rest_day", "training_day"]]
+    preview = food_swaps.preview_chat_swaps(ledger, store, swaps)
+    assert sorted(preview["day_types"]) == ["rest_day", "training_day"]
+
+
+@pytest.mark.parametrize(("intent", "allowed"), [
+    ("nutrition_rebuild", False), ("nutrition_budget", False), ("food_swap", False),
+    ("food_log_request", False), ("coaching_qa", True),
+])
+def test_the_injury_question_never_follows_a_food_reply(intent, allowed):
+    from agent.assistant_graph import _can_append_physician_followup
+
+    assert _can_append_physician_followup(intent, "Built fresh meals.", False) is allowed

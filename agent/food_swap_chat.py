@@ -1832,6 +1832,14 @@ def _format_offer_text(preview: dict[str, Any], language: str) -> str:
     return "\n".join(sections)
 
 
+def _slot_item(occurrence: dict[str, Any]) -> dict[str, Any]:
+    """The meal part to swap, with the days whose meal holds the named food (#1221)."""
+    item = {"slot": occurrence["slot"], "role": occurrence["role"]}
+    if occurrence.get("day_types"):
+        item["day_types"] = list(occurrence["day_types"])
+    return item
+
+
 def _offer_response(ledger: Any, preview: dict[str, Any], swaps: list[dict[str, Any]], language: str) -> dict[str, Any]:
     text = _finalize(_format_offer_text(preview, language))
     offer_id = ledger.set_pending_food_swap(
@@ -1876,7 +1884,7 @@ def _ask_which_meal(
             "answer": answer,
             "label_en": label_en,
             "label_ar": label_ar,
-            "slots": [{"slot": slot, "role": occ["role"]}],
+            "slots": [_slot_item(occ)],
         })
         action_tuples.append((label_en, label_ar, answer))
     if all_allowed and len(occurrences) > 1:
@@ -1884,7 +1892,7 @@ def _ask_which_meal(
             "answer": "meal:all",
             "label_en": "All of them",
             "label_ar": "كلهم",
-            "slots": [{"slot": occ["slot"], "role": occ["role"]} for occ in occurrences],
+            "slots": [_slot_item(occ) for occ in occurrences],
         })
         action_tuples.append(("All of them", "كلهم", "meal:all"))
 
@@ -2008,7 +2016,7 @@ def _ask_choose_target(
             "target_phrase": target_phrase,
             "reason": reason,
             "requested_slot": requested_slot,
-            "slots": [{"slot": occ["slot"], "role": occ["role"]} for occ in occurrences],
+            "slots": [_slot_item(occ) for occ in occurrences],
             "language": language,
             "choices": choices,
         },
@@ -2081,7 +2089,7 @@ def _start_or_ask_meals(
         matching_slot = [occ for occ in occurrences if occ["slot"] == requested_slot]
         if matching_slot:
             swaps = [
-                {"slot": occ["slot"], "role": occ["role"], "food_id": str(target_food["id"])}
+                {**_slot_item(occ), "food_id": str(target_food["id"])}
                 for occ in matching_slot
             ]
             preview = food_swaps_service.preview_chat_swaps(ledger, store, swaps)
@@ -2100,7 +2108,7 @@ def _start_or_ask_meals(
         )
 
     if len(occurrences) == 1:
-        swaps = [{"slot": occurrences[0]["slot"], "role": occurrences[0]["role"], "food_id": str(target_food["id"])}]
+        swaps = [{**_slot_item(occurrences[0]), "food_id": str(target_food["id"])}]
         preview = food_swaps_service.preview_chat_swaps(ledger, store, swaps)
         if preview["state"] != "ready":
             return _plan_state_text(preview["state"], language, ledger=ledger, preview=preview)
@@ -2460,7 +2468,7 @@ def food_swap_reply(
         if mode == "choose_meal":
             target_id = str(metadata.get("target_id") or "")
             swaps = [
-                {"slot": s["slot"], "role": s["role"], "food_id": target_id}
+                {**_slot_item(s), "food_id": target_id}
                 for s in (chosen.get("slots") or [])
             ]
             preview = food_swaps_service.preview_chat_swaps(ledger, store, swaps)
