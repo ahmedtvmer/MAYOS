@@ -30,6 +30,7 @@ import 'nutrition_pace_dial.dart';
 import 'food_log_day_view.dart';
 import 'nutrition_targets_view.dart';
 import 'food_budget_card.dart';
+import 'food_budget_polling.dart';
 import 'food_budget_screen.dart';
 import 'food_price_sheet.dart';
 import 'meal_offer_card.dart';
@@ -47,7 +48,7 @@ class NutritionTab extends ConsumerStatefulWidget {
 }
 
 class _NutritionTabState extends ConsumerState<NutritionTab>
-    with RefetchOnReconnect<NutritionTab> {
+    with RefetchOnReconnect<NutritionTab>, FoodBudgetPolling<NutritionTab> {
   @override
   Future<void> refreshAfterReconnect() async {
     if (!_saving && !_waterSaving && _plan?.state != 'not_started') await _load();
@@ -154,7 +155,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
     if (!mounted) return;
     try {
       final FoodBudget budget = await ref.read(apiClientProvider).foodBudget();
-      if (mounted && !_budgetBusy) setState(() => _budget = budget);
+      if (mounted && !_budgetBusy) followBudget(budget);
     } on ApiException {
       // Supplementary card: a failed load hides it and never breaks the tab.
       if (mounted && !_budgetBusy) setState(() => _budget = null);
@@ -223,13 +224,17 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
   /// The server has already rebuilt the meals: show them everywhere.
   void _budgetSaved(FoodBudget budget) {
     setState(() {
-      _budget = budget;
       _budgetBusy = false;
     });
+    followBudget(budget);
     ref.read(playerNutritionRevisionProvider.notifier).state++;
   }
 
+  @override
+  void showBudget(FoodBudget budget) => setState(() => _budget = budget);
+
   Future<void> _setLowBudget(bool enabled) async {
+    stopFollowingBudget();
     setState(() => _budgetBusy = true);
     try {
       final FoodBudget budget =
@@ -238,6 +243,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() => _budgetBusy = false);
+      followBudget(_budget!);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(
               displayCopyOf(context).failureMessage(apiFailureMessage(error)))));

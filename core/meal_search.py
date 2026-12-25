@@ -168,10 +168,15 @@ def _select_foods(options, targets, nutrient, *, keep_low_protein=False):
 
 
 def _continuous_portions(tuples, targets):
-    n_parts = len(tuples[0])
     vectors = np.asarray([[option.nutrients for option in item] for item in tuples])
     lower = np.asarray([[option.lower for option in item] for item in tuples])
     upper = np.asarray([[option.upper for option in item] for item in tuples])
+    return vectors, fitted_portions(vectors, lower, upper, targets)
+
+
+def fitted_portions(vectors, lower, upper, targets):
+    """Continuous grams per part that fit ``targets`` best inside the bounds."""
+    n_parts = vectors.shape[1]
     grams = (lower + upper) / 2
     scaled = vectors / (np.maximum(targets, 1) * TOLERANCES)
     residual = targets / (np.maximum(targets, 1) * TOLERANCES) - (scaled * grams[:, :, None]).sum(axis=1)
@@ -182,7 +187,7 @@ def _continuous_portions(tuples, targets):
             updated = np.clip(grams[:, role] + adjustment, lower[:, role], upper[:, role])
             residual -= column * (updated - grams[:, role])[:, None]
             grams[:, role] = updated
-    return vectors, grams
+    return grams
 
 
 def _nearby_amounts(option, optimum):

@@ -6730,8 +6730,16 @@ def _active_program_fallback_candidates(
     return matching + other
 
 
-def _clearance_ambiguity_message(candidates: list[dict[str, Any]], *, arabic: bool) -> str:
+def _clearance_ambiguity_message(
+    candidates: list[dict[str, Any]], *, arabic: bool, more_than_three: bool = False
+) -> str:
     del candidates
+    if more_than_three:
+        return (
+            "في أكتر من تمرين مطابق. أنهي تمرين تقصد؟ تقدر تختار من هنا أو تكتب اسم التمرين كامل."
+            if arabic
+            else "Several exercises match. Which one did you mean? You can pick one below or share a fuller name."
+        )
     return "أنهي تمرين تقصد؟" if arabic else "Which exercise did you mean?"
 
 
@@ -6776,6 +6784,7 @@ def _ask_clearance_choices(
     query_term: str,
     other_retry_used: bool = False,
     allow_all: bool = True,
+    more_than_three: bool = False,
 ) -> dict[str, Any]:
     include_all = allow_all and len(program_matches) >= 2
     max_exercises = 3 if include_all else 4
@@ -6795,7 +6804,9 @@ def _ask_clearance_choices(
         query_term=query_term,
     )
     return _response(
-        _clearance_ambiguity_message(shown_candidates, arabic=arabic),
+        _clearance_ambiguity_message(
+            shown_candidates, arabic=arabic, more_than_three=more_than_three
+        ),
         reply_actions=_clearance_choice_actions(
             offer_id, shown_candidates, include_all=include_all
         ),
@@ -7047,6 +7058,7 @@ def injury_clearance_update_node(
             arabic=arabic,
             query_term=raw_exercise_name,
             allow_all=_program_matches_allow_all(lookup_name, program_matches),
+            more_than_three=len(program_matches) + len(library_matches) > 3,
         )
 
     return _save_clearance_targets(
@@ -7206,6 +7218,7 @@ def exercise_clearance_disambiguation_node(
                 query_term=str(answer.get("text") or lookup_name),
                 other_retry_used=True,
                 allow_all=_program_matches_allow_all(lookup_name, program_matches),
+                more_than_three=len(program_matches) + len(library_matches) > 3,
             )
         else:
             fallback_program = _active_program_fallback_candidates(ledger, store, injury)
@@ -7291,8 +7304,9 @@ def doctor_permission_question_node(
             else raw_words
         )
         if store is not None and lookup_name:
-            matches = injuries_service.resolve_exercise_matches(store, lookup_name)
-            program_matches, library_matches = _order_clearance_candidates(ledger, matches)
+            program_matches, library_matches = _resolve_clearance_candidates(
+                ledger, store, lookup_name
+            )
             if len(program_matches) == 1:
                 exercise_name = str(program_matches[0]["name"])
             elif len(program_matches) == 0 and len(library_matches) == 1:

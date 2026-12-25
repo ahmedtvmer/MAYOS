@@ -3,14 +3,18 @@
 Score realistic portions, then choose meals together against daily targets.
 """
 
-from dataclasses import dataclass, field, replace
+import json
+from dataclasses import asdict, dataclass, field, replace
 from functools import partial
+from hashlib import sha256
 from math import floor, isfinite
 
+import numpy as np
+
+from core.budget_days import pick_day, priced_days
 from core.cheapest_meals import (
     PricedMeal,
-    cheap_meal_candidates,
-    cheap_slot_shortlist,
+    cheap_slot_meals,
     choose_cheapest_day,
     food_cost_key,
     meal_cost,
@@ -83,8 +87,17 @@ _SLOT_CANDIDATES = 24
 ADDED_SNACK_SHARE = 0.08
 ADDED_SNACK_MAX_KCAL = 220
 ADDED_SNACK_PROTEIN_SHARE = 0.05
+#: Any snack right before training brings at least this much carbohydrate (Thomas, 2026-12-25, #1246).
+BEFORE_TRAINING_SNACK_MIN_CARBS_G = 30.0
+#: The added snack aims a little above that, so a normal portion reaches it.
+ADDED_SNACK_CARBS_AIM_G = 35.0
 #: Extra searches around the cheap day found so far (#1192).
 _CHEAPEST_REFINEMENTS = 2
+#: Cheapest days already found in this process, by their inputs (#1240).
+_CHEAPEST_DAYS = {}
+#: Days of every cost, by their inputs without the budget (#1245).
+_BUDGET_DAYS = {}
+_REMEMBERED_DAYS = 32
 
 
 @dataclass(frozen=True)
@@ -120,6 +133,9 @@ class MealGenerationInput:
     # A small snack about an hour before evening training for a 3-meal day
     # (#1176). None/False keeps the three meals.
     training_snack: bool | None = None
+    # What this day may cost under the Player's weekly budget (#1245). Only read
+    # together with ``food_prices``; None builds the cheapest day.
+    day_budget_egp: float | None = None
 
 
 def _adds_training_snack(request) -> bool:
@@ -147,7 +163,7 @@ def _with_added_snack(request, targets):
     macro_calories = 4 * targets["protein_g"] + 4 * targets["carbs_g"] + 9 * targets["fat_g"]
     snack_macro_cal = min(ADDED_SNACK_MAX_KCAL, ADDED_SNACK_SHARE * macro_calories)
     snack_protein = min(targets["protein_g"], ADDED_SNACK_PROTEIN_SHARE * snack_macro_cal / 4)
-    snack_carbs = min(targets["carbs_g"], snack_macro_cal / 4 - snack_protein)
+    snack_carbs = min(targets["carbs_g"], max(ADDED_SNACK_CARBS_AIM_G, snack_macro_cal / 4 - snack_protein))
     snack = {
         "protein_g": snack_protein,
         "carbs_g": snack_carbs,
@@ -333,8 +349,12 @@ def meal_food_macros(food):
             for target, nutrient in zip(TARGET_KEYS, NUTRIENT_KEYS)}
 
 
+#: Kept with a saved meal for later swaps, never sent to the app.
+MEAL_SWAP_KEYS = frozenset({"swap_base", "cooking_fat_max_g", "protein_max_g"})
+
+
 def meals_with_food_macros(meals):
-    return [{**{key: value for key, value in meal.items() if key not in ("swap_base", "cooking_fat_max_g")},
+    return [{**{key: value for key, value in meal.items() if key not in MEAL_SWAP_KEYS},
              "foods": [{**food, "macros": meal_food_macros(food), "part": food_part(food)}
                        for food in meal["foods"]]}
             for meal in meals]
@@ -578,9 +598,21 @@ def _slot_combo_kind(slot):
     return "snack"
 
 
+def _keeps_full_rule(rules, slot, mode, foods):
+    return meal_satisfies_animal_mode(rules, slot, foods, mode)
+
+
+def _before_training_snacks(totals, *, added):
+    """Which snacks may stand right before training, by their totals (#1246)."""
+    enough = totals[:, TARGET_KEYS.index("carbs_g")] >= BEFORE_TRAINING_SNACK_MIN_CARBS_G - 1e-6
+    if added:
+        return enough & (totals[:, 0] <= ADDED_SNACK_MAX_KCAL + 1e-6)
+    return enough if enough.any() else np.ones(len(totals), dtype=bool)
+
+
 def _combo_slot_candidates(
     request, slot, share, limits, allowed_by_id, unlimit_by_id, occasional_ids,
-    *, before_kind=None, animal_mode="off", apply_bt_exclusions=True, full_animal_mode=None,
+    *, before_kind=None, animal_mode="off", apply_bt_exclusions=True, full_animal_mode=None, every_cost=False,
 ):
     rules = request.rules
     groups_map = rules.get("groups") or {}
@@ -669,6 +701,7 @@ def _combo_slot_candidates(
             slot_combos = matching
 
     pooled = []
+    priced_combos = []
     had_unrestricted_combo = False
     had_non_bt_combo = False
     for combo_index, combo in slot_combos:
@@ -770,16 +803,7 @@ def _combo_slot_candidates(
 
         for var_index, (choices, nutrients) in enumerate(variants):
             if prices is not None:
-                pooled.extend(cheap_meal_candidates(
-                    choices,
-                    targets,
-                    NUTRIENT_KEYS,
-                    prices,
-                    part_nutrients=tuple(nutrients),
-                    keep_low_protein=ceiling is not None,
-                    order_prefix=(combo_index, var_index),
-                    meal_amount_limits=apply_meal_limits,
-                ))
+                priced_combos.append(((combo_index, var_index), choices, nutrients))
                 continue
             cands = meal_candidates(
                 choices,
@@ -794,28 +818,33 @@ def _combo_slot_candidates(
             )
             pooled.extend(cands)
 
+    suits = None
+    if before_kind == "snack":
+        # The added snack stays small; without a fitting one the day keeps its three meals.
+        suits = partial(
+            _before_training_snacks, added=slot == ADDED_SNACK_SLOT and request.setup["meal_count"] == 3,
+        )
+    if priced_combos:
+        # One-meal rule (#1192): mark which meals keep the full rule.
+        meals = cheap_slot_meals(
+            priced_combos, targets, NUTRIENT_KEYS, prices,
+            keep_low_protein=ceiling is not None, meal_amount_limits=apply_meal_limits,
+            keeps_animal=None if full_animal_mode is None else partial(
+                _keeps_full_rule, rules, slot, full_animal_mode,
+            ),
+            every_cost=every_cost, suits=suits,
+        )
+        if meals:
+            return meals, None
+    if pooled and suits is not None:
+        pooled = [item for item, kept in zip(pooled, suits(np.array([item.totals for item in pooled]))) if kept]
+
     if not pooled:
         if had_unrestricted_combo:
             return [], "limits"
         if before_kind is not None and had_non_bt_combo:
             return [], "before_training"
         return [], "staples"
-
-    if prices is not None:
-        if full_animal_mode is None:
-            return cheap_slot_shortlist(pooled, targets), None
-        # One-meal rule (#1192): mark which meals keep the full rule, and keep
-        # cheap ones of both kinds.
-        marked = [
-            PricedMeal(item.meal, item.cost, meal_satisfies_animal_mode(
-                rules, slot, [food for food, _grams in item.meal.choices], full_animal_mode,
-            ))
-            for item in pooled
-        ]
-        return [
-            item for kept in (True, False)
-            for item in cheap_slot_shortlist([meal for meal in marked if meal.keeps_animal is kept], targets)
-        ], None
 
     def _meal_is_everyday(candidate):
         return not any(
@@ -931,6 +960,40 @@ def _second_pass_shares(shares, targets, selected, protein_ceiling_g, *, fixed_s
     return search_shares
 
 
+def _variety_score(penalty):
+    """The day tie penalty as one number, its first part counting most."""
+    score = 0.0
+    for part in penalty:
+        score = score * 10 + min(part, 9)
+    return score
+
+
+def _remember(memory, key, value):
+    while len(memory) >= _REMEMBERED_DAYS:
+        memory.pop(next(iter(memory)), None)
+    memory[key] = value
+
+
+def _inputs_key(request, *inputs):
+    """The same key for the same search, also for a request read back from a saved plan."""
+    swaps = {slot: roles for slot, roles in (request.swaps or {}).items() if roles}
+    searched = replace(request, swaps=swaps, swap_foods=request.swap_foods if swaps else {})
+    return sha256(
+        json.dumps([asdict(searched), *inputs], sort_keys=True, default=str).encode("utf-8")
+    ).hexdigest()
+
+
+def _sizes_of(day, slots, day_targets):
+    """The day's own meal sizes as slot targets, with what it misses spread over them."""
+    missing = [(target - total) / len(slots) for target, total in zip(day_targets, day.totals)]
+    return {
+        slot: {
+            key: max(0.0, meal.totals[index] + missing[index]) for index, key in enumerate(TARGET_KEYS)
+        }
+        for slot, meal in zip(slots, day.choices)
+    }
+
+
 def _refined_cheapest_day(request, selected, slots, day_targets, run_pass):
     """Search again around the cheap day's own meal sizes while that saves money (#1192)."""
     def _key(day):
@@ -939,15 +1002,7 @@ def _refined_cheapest_day(request, selected, slots, day_targets, run_pass):
         return round(gap, 12), round(cost, 2), rel_sq
 
     for _ in range(_CHEAPEST_REFINEMENTS):
-        missing = [(target - total) / len(slots) for target, total in zip(day_targets, selected.totals)]
-        shares = {
-            slot: {
-                key: max(0.0, meal.totals[index] + missing[index])
-                for index, key in enumerate(TARGET_KEYS)
-            }
-            for slot, meal in zip(slots, selected.choices)
-        }
-        better, _reason = run_pass(shares)
+        better, _reason = run_pass(_sizes_of(selected, slots, day_targets))
         if better is None or _key(better) >= _key(selected):
             break
         selected = better
@@ -984,7 +1039,7 @@ def _generate_meals_with_rules(request, targets, shares, *, _allow_animal_relax=
     )
     slot_cache = {}
 
-    def _build_slot(slot, share, *, relaxed=False):
+    def _build_slot(slot, share, *, relaxed=False, every_cost=False):
         swaps = request.swaps.get(slot) or {}
         slot_bt_kind = (
             window.before_kind
@@ -1019,6 +1074,7 @@ def _generate_meals_with_rules(request, targets, shares, *, _allow_animal_relax=
             slot_bt_kind,
             apply_bt_exclusions,
             slot_animal_mode,
+            every_cost,
             tuple(round(share[key], 6) for key in TARGET_KEYS),
             tuple(sorted((role, str(fid)) for role, fid in swaps.items() if role in ROLES and fid)),
         )
@@ -1029,6 +1085,7 @@ def _generate_meals_with_rules(request, targets, shares, *, _allow_animal_relax=
                 animal_mode=slot_animal_mode,
                 apply_bt_exclusions=apply_bt_exclusions,
                 full_animal_mode=full_animal_mode,
+                every_cost=every_cost,
             )
         return slot_cache[cache_key]
 
@@ -1053,10 +1110,13 @@ def _generate_meals_with_rules(request, targets, shares, *, _allow_animal_relax=
             state, slots, occasional_ids, repeat_ids, bt_snack_slot=bt_snack_slot,
         )
 
-    def _slot_has_animal_rule(slot):
+    def _animal_rule(slot):
         return animal_protein_slot_mode(
             request.rules, slot, request.staples, restrictions, enabled=bool(request.animal_protein_rule),
-        ) not in ("off", "plant_fallback")
+        )
+
+    def _slot_has_animal_rule(slot):
+        return _animal_rule(slot) not in ("off", "plant_fallback")
 
     one_animal_meal = bool(
         request.food_prices is not None and request.one_animal_meal and request.animal_protein_rule
@@ -1083,17 +1143,47 @@ def _generate_meals_with_rules(request, targets, shares, *, _allow_animal_relax=
         )
         return selected, reason
 
-    def _full_rule_day():
-        """Where the one-meal search starts: it keeps only cheaper days, so it never costs more (#1192)."""
-        full_pass = partial(_run_cheapest_pass, one_meal=False)
-        full, _reason = full_pass(shares)
-        if full is None:
-            return None
-        return _refined_cheapest_day(request, full, slots, day_targets_tuple, full_pass)
+    def _cheapest_day(one_meal=one_animal_meal):
+        """The cheapest day under the rule and why there is none.
+
+        The one-meal search starts at the cheapest full-rule day and keeps only
+        cheaper days, so it never costs more (#1192). Both days are remembered, so
+        no rule or budget searches for them again (#1240).
+        """
+        key = _inputs_key(replace(request, one_animal_meal=one_meal or None, day_budget_egp=None), targets, shares)
+        if key not in _CHEAPEST_DAYS:
+            search = partial(_run_cheapest_pass, one_meal=one_meal)
+            day, reason = _cheapest_day(one_meal=False) if one_meal else (None, None)
+            if day is None:
+                day, reason = search(shares)
+            if day is not None:
+                day = _refined_cheapest_day(request, day, slots, day_targets_tuple, search)
+            _remember(_CHEAPEST_DAYS, key, (day, reason))
+        return _CHEAPEST_DAYS[key]
+
+    def _budget_days(cheapest):
+        """Fitting days over the whole range of costs, remembered for every budget (#1245)."""
+        key = _inputs_key(replace(request, day_budget_egp=None), targets, shares)
+        if key not in _BUDGET_DAYS:
+            # The usual meal sizes and the cheap day's own: together they reach every cost.
+            meals_by_size = [
+                (
+                    [_build_slot(slot, sizes[slot], relaxed=one_animal_meal, every_cost=True)[0] for slot in slots],
+                    [tuple(sizes[slot][name] for name in TARGET_KEYS) for slot in slots],
+                )
+                for sizes in (shares, _sizes_of(cheapest, slots, day_targets_tuple))
+            ]
+            animal_slots = [slot for slot in slots if _slot_has_animal_rule(slot)]
+            _remember(_BUDGET_DAYS, key, priced_days(
+                meals_by_size, slots, day_targets_tuple, limits, request.food_prices, cheapest=cheapest, animal_slots=animal_slots,
+                has_animal=lambda slot, foods: _keeps_full_rule(request.rules, slot, _animal_rule(slot), foods),
+                quality=lambda day: _variety_score(_tie_penalty(day)),
+                protein_ceiling=request.protein_ceiling_g,
+                require_animal=one_animal_meal and bool(animal_slots),
+            ))
+        return _BUDGET_DAYS[key]
 
     def _run_pass(search_shares):
-        if request.food_prices is not None:
-            return _run_cheapest_pass(search_shares)
         slot_candidates = []
         for slot in slots:
             cands, fail_reason = _build_slot(slot, search_shares[slot])
@@ -1110,9 +1200,7 @@ def _generate_meals_with_rules(request, targets, shares, *, _allow_animal_relax=
             is_everyday=_state_is_everyday if occasional_ids else None,
         )
 
-    selected, fail_reason = (_full_rule_day() if one_animal_meal else None), None
-    if selected is None:
-        selected, fail_reason = _run_pass(shares)
+    selected, fail_reason = _cheapest_day() if request.food_prices is not None else _run_pass(shares)
     if selected is None:
         if request.meal_amount_limits:
             relaxed_request = replace(request, meal_amount_limits=False)
@@ -1128,10 +1216,12 @@ def _generate_meals_with_rules(request, targets, shares, *, _allow_animal_relax=
                 return {**relaxed_result, "animal_protein_relaxed": True}
         return {"status": "unavailable", "reason": fail_reason or "limits", "meals": []}
 
-    if request.food_prices is not None:
-        selected = _refined_cheapest_day(request, selected, slots, day_targets_tuple, _run_pass)
-        gap1 = 0.0
-    else:
+    budget_days = None
+    if request.food_prices is not None and request.day_budget_egp is not None:
+        budget_days = _budget_days(selected)
+        selected = pick_day(budget_days, request.day_budget_egp).day
+    gap1 = 0.0
+    if request.food_prices is None:
         gap1, _ = fit_error(selected.totals, day_targets_tuple)
     if gap1 > 0.0:
         fixed_slots = (
@@ -1163,14 +1253,33 @@ def _generate_meals_with_rules(request, targets, shares, *, _allow_animal_relax=
         for meal in meals:
             is_light = light_cap is not None and meal["slot"] == window.before_slot
             meal["cooking_fat_max_g"] = light_cap if is_light else float(CATEGORY_LIMITS["oils"][1])
+    if request.protein_ceiling_g is not None:
+        # Swaps in every meal together still stay under the day's protein number (#1242).
+        room = max(0.0, float(request.protein_ceiling_g) - totals["protein_g"]) / len(meals)
+        for meal in meals:
+            meal["protein_max_g"] = meal["totals"]["protein_g"] + room
     result = {"status": "ready", "meals": meals, "totals": totals,
               "gap_note": day_gap_note(totals, targets)}
     if one_animal_meal:
         result["one_animal_meal"] = True
+    if budget_days is not None:
+        result["budget_days"] = [entry.summary for entry in budget_days]
     return result
 
 
 def generate_meals(request):
+    """Build the day for ``request``."""
+    result = _generate_with_snack(request)
+    result.pop("budget_days", None)
+    return result
+
+
+def list_budget_days(request):
+    """``PricedDay.summary`` rows of the days a budget can choose from, cheapest first (#1245)."""
+    return _generate_with_snack(replace(request, day_budget_egp=0.0)).get("budget_days") or []
+
+
+def _generate_with_snack(request):
     """Build the day; an added training snack is left out when no snack food fits (#1176)."""
     result = _generate_day(request)
     if not _adds_training_snack(request):

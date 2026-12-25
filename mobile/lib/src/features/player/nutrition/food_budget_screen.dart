@@ -11,6 +11,7 @@ import '../../../core/theme/mayos_spacing.dart';
 import '../../../core/ui/mayos_error_text.dart';
 import '../../../providers.dart';
 import 'food_budget_card.dart';
+import 'food_budget_polling.dart';
 import 'nutrition_tile.dart';
 
 /// Asks for the weekly food budget (#1192): the last, optional step of
@@ -27,7 +28,8 @@ class FoodBudgetScreen extends ConsumerStatefulWidget {
   ConsumerState<FoodBudgetScreen> createState() => _FoodBudgetScreenState();
 }
 
-class _FoodBudgetScreenState extends ConsumerState<FoodBudgetScreen> {
+class _FoodBudgetScreenState extends ConsumerState<FoodBudgetScreen>
+    with FoodBudgetPolling<FoodBudgetScreen> {
   final TextEditingController _amount = TextEditingController();
   FoodBudget? _budget;
   bool _saving = false;
@@ -38,11 +40,17 @@ class _FoodBudgetScreenState extends ConsumerState<FoodBudgetScreen> {
   @override
   void initState() {
     super.initState();
-    _budget = widget.initial;
     final double? saved = widget.initial?.weeklyBudget;
     if (saved != null) _amount.text = saved.round().toString();
-    if (_isSetup) _load();
+    if (_isSetup) {
+      _load();
+    } else {
+      followBudget(widget.initial!);
+    }
   }
+
+  @override
+  void showBudget(FoodBudget budget) => setState(() => _budget = budget);
 
   @override
   void dispose() {
@@ -63,10 +71,11 @@ class _FoodBudgetScreenState extends ConsumerState<FoodBudgetScreen> {
       Navigator.of(context).pop();
       return;
     }
-    setState(() => _budget = budget);
+    followBudget(budget);
   }
 
   Future<void> _save(double? amount) async {
+    stopFollowingBudget();
     setState(() {
       _saving = true;
       _error = null;
@@ -82,6 +91,7 @@ class _FoodBudgetScreenState extends ConsumerState<FoodBudgetScreen> {
               displayCopyOf(context).failureMessage(apiFailureMessage(error));
           _saving = false;
         });
+        if (_budget != null) followBudget(_budget!);
       }
     }
   }
@@ -128,10 +138,12 @@ class _FoodBudgetScreenState extends ConsumerState<FoodBudgetScreen> {
                     onChanged: (_) => setState(() => _error = null),
                   ),
                   const SizedBox(height: MayosSpacing.md),
-                  if (_budget == null || _budget!.minimumFullRule != null)
+                  if (_budget == null ||
+                      _budget!.calculating ||
+                      _budget!.minimumFullRule != null)
                     FoodBudgetLine(
                         label: copy.lowestFullRule,
-                        value: _budget == null
+                        value: _budget?.minimumFullRule == null
                             ? copy.calculating
                             : copy.amount(_budget!.minimumFullRule!),
                         strong: true),

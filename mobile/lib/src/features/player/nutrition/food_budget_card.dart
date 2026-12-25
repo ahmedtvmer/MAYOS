@@ -49,10 +49,15 @@ class FoodBudgetCard extends StatelessWidget {
             FoodBudgetLine(
                 label: copy.planCost, value: copy.perWeek(cost), strong: true),
           if (budget.available && !budget.lowBudget) ...<Widget>[
-            if (budget.minimumFullRule != null)
+            if (budget.minimumFullRule != null || budget.calculating)
               FoodBudgetLine(
                   label: copy.lowestFullRule,
-                  value: copy.amount(budget.minimumFullRule!)),
+                  value: budget.minimumFullRule == null
+                      ? copy.calculating
+                      : copy.amount(budget.minimumFullRule!)),
+            if (budget.calculating)
+              FoodBudgetLine(
+                  label: copy.lowestLowBudget, value: copy.calculating),
             if (budget.hasCheaperOption)
               FoodBudgetLine(
                   label: copy.lowestLowBudget,
@@ -89,7 +94,10 @@ class FoodBudgetCard extends StatelessWidget {
                 ? copy.offNote
                 : budget.oneMealRule
                     ? copy.oneMealNote
-                    : copy.fullRuleNote;
+                    : budget.weeklyBudget == null ||
+                            (budget.overBudgetBy ?? 0) >= 1
+                        ? copy.fullRuleNote
+                        : copy.withinBudgetNote;
     final Widget words = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[

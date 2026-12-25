@@ -21,6 +21,7 @@ from core.meal_generator import role_matches
 from core.meal_limits import (
     MAX_ORGAN_MEAT_DAYS_PER_WEEK,
     MAX_ORGAN_MEAT_MEALS_PER_DAY,
+    is_fried,
     is_liver,
     is_organ_meat,
 )
@@ -141,6 +142,7 @@ def suggested_staples_for_part(
     return [
         food for food in staples
         if str(food["id"]) != str(exclude_id)
+        and not is_fried(food)
         and role_matches(food, slot, role)
         and swap_allowed(food, restrictions)
         and (allow_disliked or not restriction_reasons(food, restrictions))
@@ -1541,7 +1543,7 @@ def budget_relax_options(ledger, store, limit=3):
         ranked_candidates = []
         for candidate in staples:
             cid = str(candidate["id"])
-            if cid == fid:
+            if cid == fid or is_fried(candidate):
                 continue
             if not swap_allowed(candidate, restrictions):
                 continue

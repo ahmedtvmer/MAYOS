@@ -29,6 +29,7 @@ from core.meal_generator import ROLES, TARGET_KEYS, role_matches
 from core.meal_limits import (
     MAX_ORGAN_MEAT_MEALS_PER_DAY,
     counted_organ_meat,
+    is_fried,
     is_liver,
     is_organ_meat,
     liver_allowed,
@@ -715,6 +716,7 @@ def _cheaper_swaps_for_variant(
     eligible_staples = [
         candidate for candidate in staples
         if swap_allowed(candidate, restrictions)
+        and not is_fried(candidate)
         and (rules is not None or not (is_liver(candidate) and not liver_ok))
         and prices.get(candidate["id"]) is not None
         and (

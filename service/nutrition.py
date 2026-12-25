@@ -1025,15 +1025,19 @@ def _meals_total_protein(variant_or_meals: Any) -> float | None:
     return total
 
 
+#: Floating-point noise only; the doctor's number itself has no allowance (Thomas, 2026-12-25).
+DOCTOR_PROTEIN_ROUNDING_G = 1e-6
+
+
 def meals_exceed_doctor_protein(ledger: Any, variant_or_meals: Any) -> bool:
-    """True when a failure condition has a doctor's protein number and the day's meals exceed it by > 5%."""
+    """True when a failure condition has a doctor's protein number and the day's meals go over it."""
     limit = failure_doctor_protein_limit(ledger)
     if limit is None:
         return False
     total_protein = _meals_total_protein(variant_or_meals)
     if total_protein is None:
         return False
-    return total_protein > limit * 1.05 + 1e-9
+    return total_protein > limit + DOCTOR_PROTEIN_ROUNDING_G
 
 
 def health_protein_cap(ledger: Any, weight_kg: float) -> int | None:
