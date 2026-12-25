@@ -91,9 +91,17 @@ _OFFER = re.compile(r"Reply yes to |رد بـ «أيوه»")
 #: The offer to replace every meal for the same targets (#1241): it names no single food.
 _ALL_MEALS_OFFER = re.compile(r"replace your current meals and food swaps|مكان وجباتك الحالية والتبديلات")
 _KEPT_A_PROTEIN = re.compile(r"couldn't find another main protein|ملقتش بروتين أساسي تاني")
+#: Records a Player calls one food: foul, lentils, white beans and eggs.
+_SAME_FOOD = (
+    {"173798", "173753", "2707367"}, {"2707425", "2707426", "172421"}, {"2707355", "173746"},
+    {"2707154", "172187", "2707156", "2707170"},
+)
 #: Two days that both fit the same targets are never further apart than this.
 _SAME_TARGETS_KCAL = 0.05
-_SAVED = re.compile(r"Applied the cheaper plan|I saved the food swap|الأرخص اتطبقت|التبديل اتحفظ")
+_SAVED = re.compile(
+    r"Applied the cheaper plan|I saved the food swap|الأرخص اتطبقت|التبديل اتحفظ"
+    r"|I saved the amounts|الكميات اتحفظت"
+)
 
 
 @dataclass(frozen=True)
@@ -324,7 +332,9 @@ def _different_meals_problems(reply: str, before: Snapshot, after: Snapshot) -> 
     mains = {(food.day_type, food.slot): food.food_id for food in before.plan if food.role == "protein"}
     saved = {(food.day_type, food.slot): food.food_id for food in after.plan if food.role == "protein"}
     same = sorted(
-        key for key, food_id in mains.items() if key[1] in ("lunch", "dinner") and saved.get(key) == food_id
+        key for key, food_id in mains.items() if key[1] in ("lunch", "dinner") and key in saved
+        # Foul as another foul is the same food to a Player (#1264).
+        and (saved[key] == food_id or any({saved[key], food_id} <= group for group in _SAME_FOOD))
     )
     if same and not _KEPT_A_PROTEIN.search(reply):
         meals = ", ".join(f"{slot} on {day_type.replace('_', ' ')}s" for day_type, slot in same)

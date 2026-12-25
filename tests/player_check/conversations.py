@@ -99,6 +99,24 @@ CONVERSATIONS = (
         "cheaper-without-a-plan", "#978", players.NO_PLAN,
         (Turn("make it cheaper"),),
     ),
+    # The Player sets their own grams.
+    Conversation(
+        "own-amounts-yes", "#1265", players.EVERYDAY,
+        (Turn("change my lunch to 300 g rice and 180 g chicken, keep the rest", mentions=("300 g",)), _yes()),
+    ),
+    Conversation(
+        "own-amounts-no", "#1265", players.EVERYDAY,
+        (Turn("make lunch 180g chicken", mentions=("180 g",)), _no()),
+    ),
+    Conversation(
+        "own-amounts-arabic", "#1265", players.EVERYDAY,
+        (Turn("خلي الغدا 300 جرام رز و180 جرام فراخ", mentions=("300 جرام",)), _yes("أيوه")),
+        language="ar",
+    ),
+    Conversation(
+        "own-amounts-franco", "#1265", players.EVERYDAY,
+        (Turn("5ali el ghada 300 gm roz w 180 gm ferakh", mentions=("300",)), _yes("yes")),
+    ),
     # Different meals for the same targets.
     Conversation(
         "new-meals-same-targets", "#1241", players.MORE_PROTEINS,

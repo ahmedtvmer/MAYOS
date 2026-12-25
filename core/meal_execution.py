@@ -63,6 +63,17 @@ def list_budget_days_bounded(solves: dict[str, tuple[MealGenerationInput, str]])
     )
 
 
+def generate_choices_bounded(solves: list[tuple[MealGenerationInput, str]]) -> None:
+    """Search Low budget choices for one day on both processes, so each is found ready (#1264)."""
+    pools = list(_cheapest_pools.values())
+    started = [
+        _start(generate_meals, request, key, pool=pools[index % len(pools)])
+        for index, (request, key) in enumerate(solves)
+    ]
+    for future in started:
+        _answer(future)
+
+
 def _side_by_side(function, solves):
     started = {name: _start(function, request, key) for name, (request, key) in solves.items()}
     return {name: _answer(future) for name, future in started.items()}
@@ -72,7 +83,7 @@ def _answer(future: Future):
     return deepcopy(future.result())
 
 
-def _start(function, request: MealGenerationInput, key: str) -> Future:
+def _start(function, request: MealGenerationInput, key: str, *, pool=None) -> Future:
     """The running or finished search for ``key``, started when there is none."""
     with _generation_lock:
         if key in _completed:
@@ -83,7 +94,8 @@ def _start(function, request: MealGenerationInput, key: str) -> Future:
         future = _in_flight.get(key)
         if future is not None:
             return future
-        pool = _generation_pool if request.food_prices is None else _cheapest_pools[bool(request.training_day)]
+        if pool is None:
+            pool = _generation_pool if request.food_prices is None else _cheapest_pools[bool(request.training_day)]
         future = pool.submit(function, request)
         _in_flight[key] = future
     future.add_done_callback(lambda completed: _generation_finished(key, completed))
