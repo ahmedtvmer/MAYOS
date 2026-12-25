@@ -283,8 +283,11 @@ def check_did_it(
         problems.extend(_program_swap_problems(turn.program_swap, before, after))
     elif turn.program_remove is not None:
         problems.extend(_program_remove_problems(turn.program_remove, before, after))
-    elif program_changed:
+    elif program_changed and turn.goal is None:
         problems.append("changed the Training program without being asked")
+    elif program_changed and not re.search(r"\bprogram\b|برنامج", reply, re.IGNORECASE):
+        # A goal that adds or removes fat-loss cardio rebuilds the program (#1037).
+        problems.append("rebuilt the Training program for the new goal without saying so")
 
     if turn.goal is not None:
         if after.goal != turn.goal:

@@ -337,3 +337,10 @@ def test_goal_change_rule_checks_saved_goal():
         before=NOW, after=saved, intent="coaching_qa",
     )
     assert any(problem.startswith("Did what it said: changed the Player's goal") for problem in unasked)
+
+    # Fat loss adds cardio, so the program is rebuilt; the Player must be told.
+    rebuilt = replace(saved, program=(("Upper", ("Bench Press",)),))
+    silent = _problems(turn, "خليت هدفك خسارة دهون.", before=NOW, after=rebuilt, intent="telemetry_intercept")
+    assert silent == ["Did what it said: rebuilt the Training program for the new goal without saying so"]
+    told = "خليت هدفك خسارة دهون. وكمان عملت برنامج التمرين من جديد عشان يناسب هدفك."
+    assert _problems(turn, told, before=NOW, after=rebuilt, intent="telemetry_intercept") == []
