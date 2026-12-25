@@ -77,6 +77,32 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     audience: 'lifter',
   ),
   FeatureEntry(
+    id: 'nutrition_better_meals',
+    titleEn: 'Better meals, only if you want them',
+    sentenceEn:
+        'If your saved meals are from before our new meal rules, Nutrition offers new ones with the same calories and protein target. Food swaps also tell you when a food goes over a weekly limit.',
+    titleAr: 'وجبات أحسن، لو تحب',
+    sentenceAr:
+        'لو وجباتك معمولة قبل قواعد الوجبات الجديدة، صفحة التغذية بتعرض عليك وجبات جديدة بنفس سعراتك وهدف البروتين. وتبديل الأكل بينبهك لو الأكل عدّى الحد الأسبوعي.',
+    target: 'nutrition_today_swap',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'nutrition_fasting_vegan',
+    titleEn: 'Fasting / vegan meals',
+    sentenceEn:
+        'Choose Fasting / vegan in Meal setup for a plan with nothing from animals. Vegetarian keeps eggs, milk and cheese.',
+    titleAr: 'وجبات صيامي / نباتي بالكامل',
+    sentenceAr:
+        'اختار «صيامي / نباتي بالكامل» من إعداد الوجبات وهتاخد خطة من غير أي أكل من أصل حيواني. واختيار «نباتي» فيه بيض ولبن وجبنة.',
+    target: 'meal_setup',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'nutrition_food_budget',
     titleEn: 'A plan that fits your food budget',
     sentenceEn:
@@ -145,10 +171,10 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     id: 'nutrition_balanced_swap',
     titleEn: "Swaps keep your meal's calories",
     sentenceEn:
-        'Swap one food and MAYOS adjusts the amounts of the others, so the meal stays close to its calories and macros.',
+        'Swap one food and MAYOS adjusts the others, and may add one small side, so the meal stays close to its calories and macros. If it cannot get close, you see the difference first.',
     titleAr: 'التبديل بيحافظ على سعرات وجبتك',
     sentenceAr:
-        'بدّل أكلة واحدة وMAYOS بيظبّط كميات باقي الأكلات، عشان الوجبة تفضل قريبة من سعراتها وماكروزها.',
+        'بدّل أكلة واحدة ومايوس بيظبّط كميات الباقي، وممكن يضيف حاجة صغيرة جنبها، عشان الوجبة تفضل قريبة من سعراتها وماكروزها. ولو مش هتقرب، هتشوف الفرق قبل ما تأكد.',
     target: 'nutrition_today_swap',
     location: TourShellTabLocation(tabIndex: 2),
     release: 20,

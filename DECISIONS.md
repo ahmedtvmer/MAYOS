@@ -1461,3 +1461,13 @@ This document records the architectural, algorithmic, and heuristic decisions im
 * **Meals**: Tofu, soya mince, chickpeas and koshary get their own combinations, marked `vegetarian_only` and `plant_meal`. Automatic plans use a `plant_meal` only for a vegan Player, a vegetarian who cannot have eggs or dairy, or a relaxed low budget meal, so other vegetarians keep the meals they had. Koshary is lunch only; `never_breakfast` in `data/meal_combinations.json` also refuses it as a breakfast swap in the app and in chat.
 * **Way back**: `VEGAN_OPTION_ENABLED=0` reads the choice as Vegetarian and hides the option; the saved choice stays.
 * **Code References**: `data/food_vegan.csv`, `database/food_library/builder.py`, `core/meal_setup.py`, `core/food_swap.py`, `core/meal_combinations.py`, `database/ledger/meal_setup.py`, `service/meal_setup.py`, `service/meal_rules.py`, `tests/test_1177_vegan.py`.
+
+### ADR 135: A swap may add one small side when the meal is still off
+
+* **Status**: Accepted for #1220 (Thomas, 2026-12-25). Replaces the "food for food only" choice in #1198.
+* **Context**: After a swap, three foods with fixed limits often cannot reach the first meal's calories and macros. The Player should not have to work out the difference.
+* **Decision**: A swap first gives new amounts to the meal's own foods. Rice and similar go up to 350 g, meat goes down to 75 g, and cooking fat may rise to 15 g, or 5 g right before training. If the meal is still over 40 kcal or 5 g off, one side joins it: olive oil, white pita, rice, boiled potato or plain yogurt.
+* **Rules**: The side is marked `added` with an empty role. It is worked out again on every swap from the first meal's numbers (`swap_base`), so sides never pile up and swapping back removes it. A side the Player cannot or will not eat is never used. The meal rules judge the meal without its side.
+* **Shown first**: The app and chat name the side before the Player confirms, and say so when the meal still ends over 50 kcal or 10 g off. The closest foods come first.
+* **Way back**: `SWAP_SIDE_ENABLED=0` stops new sides; saved ones stay until the next swap. `BALANCED_SWAPS_ENABLED=0` turns all balancing off.
+* **Code References**: `core/food_swap.py`, `core/meal_combinations.py`, `core/meal_generator.py`, `service/food_swaps.py`, `service/food_budget.py`, `agent/food_swap_chat.py`, `tests/test_1220_swap_gap.py`.

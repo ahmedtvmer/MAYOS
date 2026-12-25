@@ -123,7 +123,6 @@ FORBIDDEN_LEFT_OUT_IDS = {
     "2709769",  # Raw green beans
     "169228",   # Raw eggplant
     "2685568",  # Raw zucchini
-    "2709647",  # Raw cauliflower
     "2685573",  # Raw cauliflower
     "2709777",  # Raw cauliflower
     "173418",   # Cream cheese

@@ -23,8 +23,8 @@ from core.food_buying import (
     plan_price_from_bought,
 )
 from core.food_search import normalize_food_query
-from core.food_swap import prepare_meal_balancer, swap_day, swap_meal
-from core.meal_combinations import meal_matches_combination, meal_satisfies_animal_mode
+from core.food_swap import adjusted_foods, prepare_meal_balancer, swap_day, swap_details, swap_meal
+from core.meal_combinations import meal_matches_combination, meal_satisfies_animal_mode, own_foods
 from core.meal_generator import ROLES, TARGET_KEYS, role_matches
 from core.meal_limits import (
     MAX_ORGAN_MEAT_MEALS_PER_DAY,
@@ -644,7 +644,7 @@ def meal_swap_saving(
     has no applicable price.
     """
     saving = 0.0
-    for before, after in zip(before_meal.get("foods") or (), after_meal.get("foods") or ()):
+    for before, after in zip(own_foods(before_meal.get("foods") or ()), own_foods(after_meal.get("foods") or ())):
         is_swapped = before.get("role") == swapped_role
         g_before = float(before.get("grams") or 0.0)
         g_after = float(after.get("grams") or 0.0)
@@ -663,6 +663,20 @@ def meal_swap_saving(
         if before_cost is None or after_cost is None:
             return None
         saving += before_cost - after_cost
+    sides = [food for food in (*(before_meal.get("foods") or ()), *(after_meal.get("foods") or ())) if food.get("added")]
+    portions = {str(food["id"]): food.get("portion_grams") for food in sides}
+    for change in adjusted_foods(before_meal, after_meal, swapped_role):
+        food_id = change["food_id"]
+        if food_id not in portions or change["role"]:
+            continue
+        price = prices.get(food_id)
+        if not price:
+            return None
+        for sign, grams in ((1, change["grams_before"]), (-1, change["grams_after"])):
+            cost = food_cost(grams, price, portions[food_id]) if grams else 0.0
+            if cost is None:
+                return None
+            saving += sign * cost
     return round(saving, 2)
 
 
@@ -751,7 +765,7 @@ def _cheaper_swaps_for_variant(
             if counted_organ_meat([food])
         }
 
-    food_details = {str(s["id"]): s for s in staples}
+    food_details = swap_details(staples, restrictions)
     current_day = variant
     accepted_swaps: list[dict[str, Any]] = []
     swapped_parts: set[tuple[str, str]] = set()
@@ -970,7 +984,7 @@ def budget_preview(ledger: Any, store: Any, weekly_budget: float | None = None) 
         day_type: resolve_variant(ledger, active, payload, day_type)
         for day_type in cost["day_costs"]
     }
-    food_details = {str(s["id"]): s for s in staples}
+    food_details = swap_details(staples, restrictions)
     working_variants = copy.deepcopy(resolved_variants) if rules is not None else None
     swap_notes: list[dict[str, Any]] = []
     for day_type, variant in resolved_variants.items():

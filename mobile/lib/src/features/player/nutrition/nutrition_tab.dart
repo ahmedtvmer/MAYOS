@@ -8,9 +8,11 @@ import '../../../core/api_client.dart';
 import '../../../core/refetch_on_reconnect.dart';
 import '../../../core/display_language/controller.dart';
 import '../../../core/display_language/food_budget_copy.dart';
+import '../../../core/display_language/meal_offer_copy.dart';
 import '../../../core/display_language/nutrition_copy.dart';
 import '../../../core/display_language/shopping_list_copy.dart';
 import '../../../core/food_budget_models.dart';
+import '../../../core/meal_offer_models.dart';
 import '../../../core/models.dart';
 import '../../../core/shopping_list_models.dart';
 import '../../../core/food_log_models.dart';
@@ -30,6 +32,7 @@ import 'nutrition_targets_view.dart';
 import 'food_budget_card.dart';
 import 'food_budget_screen.dart';
 import 'food_price_sheet.dart';
+import 'meal_offer_card.dart';
 import 'shopping_list_screen.dart';
 import 'weekly_cost_card.dart';
 import '../../../core/connectivity_message.dart';
@@ -81,6 +84,10 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
   FoodBudget? _budget;
   bool _budgetBusy = false;
 
+  /// Better meals for an older saved plan, best-effort like the cards (#1159).
+  MealOffer? _mealOffer;
+  MealOfferStage _mealOfferStage = MealOfferStage.asking;
+
   @override
   void initState() {
     super.initState();
@@ -107,6 +114,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
         unawaited(_loadCost());
         unawaited(_loadShoppingList());
         unawaited(_loadBudget());
+        if (!widget.targetsOnly) unawaited(_loadMealOffer());
       }
     } on ApiException catch (error) {
       if (mounted)
@@ -152,6 +160,65 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
       if (mounted && !_budgetBusy) setState(() => _budget = null);
     }
   }
+
+  Future<void> _loadMealOffer() async {
+    if (!mounted || _mealOfferStage != MealOfferStage.asking) return;
+    MealOffer? offer;
+    try {
+      offer = await ref.read(apiClientProvider).mealOffer();
+    } on ApiException {
+      // Supplementary card: a failed load hides it and never breaks the tab.
+    }
+    if (mounted && _mealOfferStage == MealOfferStage.asking) {
+      setState(() => _mealOffer = offer);
+    }
+  }
+
+  Future<void> _answerMealOffer(bool accept) async {
+    final int planVersionId = _mealOffer!.planVersionId!;
+    // A No is saved in the background; only a Yes builds something.
+    setState(() {
+      if (accept) {
+        _mealOfferStage = MealOfferStage.building;
+      } else {
+        _mealOffer = null;
+      }
+    });
+    try {
+      await ref
+          .read(apiClientProvider)
+          .answerMealOffer(planVersionId, accept: accept);
+      if (!mounted || !accept) return;
+      _closeMealOffer();
+      ref.read(playerNutritionRevisionProvider.notifier).state++;
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      if (error.messageCode == 'meal_offer.unavailable.v1') {
+        setState(() => _mealOfferStage = MealOfferStage.kept);
+        return;
+      }
+      setState(() => _mealOfferStage = MealOfferStage.asking);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(
+              displayCopyOf(context).failureMessage(apiFailureMessage(error)))));
+      // The plan may have changed, or a slow rebuild may have finished: ask
+      // the server again and show its meals.
+      ref.read(playerNutritionRevisionProvider.notifier).state++;
+    }
+  }
+
+  void _closeMealOffer() => setState(() {
+        _mealOffer = null;
+        _mealOfferStage = MealOfferStage.asking;
+      });
+
+  Widget? _mealOfferCard() => _mealOffer?.offered == true
+      ? MealOfferCard(
+          stage: _mealOfferStage,
+          copy: MealOfferCopy(ref.watch(displayLanguageProvider)),
+          onAnswer: _answerMealOffer,
+          onClose: _closeMealOffer)
+      : null;
 
   /// The server has already rebuilt the meals: show them everywhere.
   void _budgetSaved(FoodBudget budget) {
@@ -704,6 +771,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
     if (widget.targetsOnly) return _targetDetails(copy);
     return FoodLogDayView(
         targets: _plan!.targets,
+        mealOffer: _mealOfferCard(),
         onTodayWaterLoaded: (int count) {
           if (!_waterSaving) setState(() => _waterGlasses = count);
         },

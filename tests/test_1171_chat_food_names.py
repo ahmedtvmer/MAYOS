@@ -424,7 +424,10 @@ def test_typed_food_answers_choose_target_and_yes_saves(
     assert state2["intent"] == "food_swap"
     pending_offer = ledger.get_pending_food_swap()
     assert pending_offer is not None
-    assert pending_offer["swaps"] == [{"slot": "breakfast", "role": "protein", "food_id": expected_food_id}]
+    # Eggs are at breakfast on both days, so the swap names both (#1221).
+    assert pending_offer["swaps"] == [{
+        "slot": "breakfast", "role": "protein", "day_types": ["training_day", "rest_day"], "food_id": expected_food_id,
+    }]
 
     # Saying yes saves it.
     yes_word = "أيوه" if display_language == "ar" else "yes"

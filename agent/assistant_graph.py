@@ -11698,6 +11698,9 @@ def _can_append_physician_followup(
         return False
     if intent.startswith(("injury_", "exercise_clearance_")) or "clarification" in intent:
         return False
+    # A food answer is no place for an injury question (#1221); it waits for the next other turn.
+    if intent.startswith(("nutrition_", "food_")):
+        return False
     reply = content.strip()
     if not reply or any(
         reply.startswith(error_prefix)

@@ -1,3 +1,4 @@
+import '../food_swap_models.dart';
 import 'meal_setup_copy.dart';
 
 class FoodSwapCopy extends MealSetupCopy {
@@ -53,13 +54,56 @@ class FoodSwapCopy extends MealSetupCopy {
       ? '${grams.toStringAsFixed(1)} غ · إجمالي الوجبة: ${calories.round()} سعرة · ${protein.toStringAsFixed(1)} غ بروتين'
       : '${grams.toStringAsFixed(1)} g · Meal total: ${calories.round()} kcal · ${protein.toStringAsFixed(1)} g protein';
 
+  String get limitWarningNote => isArabic
+      ? 'التنبيه للعلم بس. تقدر تختار الأكل عادي.'
+      : 'The note is just so you know. You can still choose the food.';
+
   String get adjustedFoodsLabel => isArabic
       ? 'عشان الوجبة تفضل زي ما هي، دول كمان هيتغيروا:'
       : 'To keep the meal the same, these change too:';
 
+  /// One line on how far the meal ends from the original (#1220); null when
+  /// the difference is too small to name.
+  String? mealGapLine(FoodSwapMealGap gap) {
+    final int kcal = (gap.calories.abs() / 5).round() * 5;
+    final bool lower = gap.calories < 0;
+    final List<(String, String, double)> macros = <(String, String, double)>[
+      ('protein', 'البروتين', gap.protein),
+      ('carbs', 'الكارب', gap.carbs),
+      ('fat', 'الدهون', gap.fat),
+    ]..sort(((String, String, double) a, (String, String, double) b) =>
+        b.$3.abs().compareTo(a.$3.abs()));
+    final (String english, String arabic, double grams) = macros.first;
+    final String? macro = grams.abs() <= 10
+        ? null
+        : isArabic
+            ? '$arabic ${grams < 0 ? 'أقل' : 'أزيد'} بحوالي ${grams.abs().round()} جم'
+            : 'about ${grams.abs().round()} g ${grams < 0 ? 'less' : 'more'} $english';
+    if (kcal == 0) {
+      if (macro == null) return null;
+      return isArabic ? 'في الوجبة دي، $macro.' : 'This meal ends with $macro.';
+    }
+    if (isArabic) {
+      final String calories =
+          'الوجبة هتبقى ${lower ? 'أقل' : 'أزيد'} بحوالي $kcal سعرة';
+      return macro == null ? '$calories.' : '$calories، و$macro.';
+    }
+    final String calories =
+        'This meal ends about $kcal kcal ${lower ? 'lower' : 'higher'}';
+    return macro == null ? '$calories.' : '$calories, with $macro.';
+  }
+
+  /// Zero grams before means a small side was added to the meal; zero after
+  /// means an earlier side was taken out (#1220).
   String adjustedFoodLine(String name, double beforeGrams, double afterGrams) {
     final String before = _formatGrams(beforeGrams);
     final String after = _formatGrams(afterGrams);
+    if (beforeGrams <= 0) {
+      return isArabic ? 'هنضيف $name: $after جم' : '$name: $after g added';
+    }
+    if (afterGrams <= 0) {
+      return isArabic ? 'هنشيل $name' : '$name: removed';
+    }
     return isArabic
         ? '$name: من $before جم لـ $after جم'
         : '$name: $before g → $after g';
@@ -72,6 +116,16 @@ class FoodSwapCopy extends MealSetupCopy {
   ) {
     final String before = _formatGrams(beforeGrams);
     final String after = _formatGrams(afterGrams);
+    if (beforeGrams <= 0) {
+      return isArabic
+          ? 'هنضيف $name للوجبة، $after جرام.'
+          : '$name is added to the meal, $after grams.';
+    }
+    if (afterGrams <= 0) {
+      return isArabic
+          ? 'هنشيل $name من الوجبة.'
+          : '$name is removed from the meal.';
+    }
     return isArabic
         ? '$name بيتغير من $before جرام إلى $after جرام.'
         : '$name changes from $before grams to $after grams.';

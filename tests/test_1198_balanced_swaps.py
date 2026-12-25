@@ -13,6 +13,7 @@ from agent.food_swap_chat import _format_offer_text
 from core.food_swap import (
     _is_up_or_down_other,
     _other_food_amounts,
+    _swap_portion,
     adjusted_foods,
     balanced_swaps_enabled,
     meal_balance_score,
@@ -31,7 +32,7 @@ from core.meal_generator import (
     meal_totals,
 )
 from core.meal_limits import weekly_allowances
-from core.meal_portions import portion_amounts
+from core.meal_portions import limit_category, portion_amounts
 from database.food_library.builder import build_food_prices
 from database.ledger.nutrition_meals import _swaps, reviewed_staples
 from service import food_budget, food_swaps, meals as meals_service
@@ -162,10 +163,10 @@ def test_rice_already_at_maximum_stays_within_limits():
 
     assert len(swapped["foods"]) == 4
     rice_after = next(f for f in swapped["foods"] if f["id"] == RICE)
-    assert rice_after["grams"] <= rice_max
+    assert rice_after["grams"] <= 350  # a swap may pass the builder's 300 g (#1220)
     for food in swapped["foods"]:
         detail = by_id[str(food["id"])]
-        allowed = portion_amounts({**detail, "role": food["role"]})
+        allowed = portion_amounts(_swap_portion({**detail, "role": food["role"]}))
         assert food["grams"] <= max(allowed) + 1e-6
 
 
@@ -233,15 +234,17 @@ def test_property_over_generated_plans_never_worse_and_low_median_beans_to_chick
                             # Verify every food is within its allowed amounts and down-only never goes up.
                             for before_f, after_f in zip(meal["foods"], new["foods"]):
                                 if before_f.get("role") == role:
-                                    rep_allowed = portion_amounts({**rep, "role": role})
+                                    rep_allowed = portion_amounts(_swap_portion({**rep, "role": role}))
                                     assert any(abs(after_f["grams"] - g) <= 1e-6 for g in rep_allowed)
                                     continue
                                 detail = by_id.get(str(before_f["id"]))
                                 allowed, merged = _other_food_amounts(
                                     before_f, detail, float(before_f["grams"]), meal_amount_limits=True,
+                                    cooking_fat_max_g=meal["cooking_fat_max_g"],
                                 )
                                 assert any(abs(after_f["grams"] - g) <= 1e-6 for g in allowed)
-                                if merged is None or not _is_up_or_down_other(merged):
+                                is_oil = merged is not None and limit_category(merged) == "oils"
+                                if merged is None or not (is_oil or _is_up_or_down_other(merged)):
                                     assert after_f["grams"] <= before_f["grams"] + 1e-6
                                 if str(after_f["id"]) in BANANA_IDS:
                                     assert after_f["grams"] <= max(MAX_BANANA_GRAMS_PER_MEAL, before_f["grams"]) + 1e-6
@@ -625,7 +628,8 @@ def test_preview_equals_saved_for_always_swap_and_swap_base_never_in_api(meals_a
 
 
 def test_doctor_protein_limit_refuses_balanced_swap_and_weekly_limits_stay_safe(program_store, tmp_path):
-    store = _beans_chicken_store(program_store, tmp_path, doctor_protein_g=112)
+    # The plan has 109 g; with 75 g of chicken (#1220) the day reaches 115 g, over 107 g + 5%.
+    store = _beans_chicken_store(program_store, tmp_path, doctor_protein_g=107)
     ledger = store.ledger
     active = ledger.get_active_nutrition_plan()
 
