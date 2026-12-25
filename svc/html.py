@@ -19,6 +19,7 @@ def self_contained_html(
     form_action: str | None = None,
     img_src: str | None = None,
     font_src: str | None = None,
+    status_code: int = 200,
 ) -> HTMLResponse:
     """Wraps one rendered page in the shared security headers and CSP.
 
@@ -42,6 +43,7 @@ def self_contained_html(
     directives.append("frame-ancestors 'none'")
     return HTMLResponse(
         content=page,
+        status_code=status_code,
         headers={
             "Cache-Control": cache_control,
             "Referrer-Policy": "no-referrer",

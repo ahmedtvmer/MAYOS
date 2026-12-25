@@ -758,5 +758,172 @@ void main() {
       expect(find.byKey(const Key('photo_proposal_declined')), findsOneWidget);
       expect(fake.chatFoodItemRequests, isEmpty);
     });
+
+    for (final ({String lang, String name, String outcome}) tc
+        in <({String lang, String name, String outcome})>[
+      (
+        lang: 'en',
+        name: 'Boiled egg',
+        outcome: "Saved ✓ Boiled egg is in today's Food log (≈ 143 kcal).",
+      ),
+      (
+        lang: 'ar',
+        name: 'بيض مسلوق',
+        outcome: 'اتسجّل ✓ بيض مسلوق في سجل أكل النهارده (≈ 143 kcal).',
+      ),
+    ]) {
+      testWidgets(
+          'tapping Save on a food card sends card_tap true and shows chat_message once (${tc.lang}, #1107)',
+          (tester) async {
+        final FakeMayosApi fake = _fakePlayer('card-food-tap-${tc.lang}')
+          ..chatPhotoProposals = <Map<String, dynamic>>[
+            <String, dynamic>{
+              'id': 'p-food-tap',
+              'kind': 'food',
+              'items': <dynamic>[
+                <String, dynamic>{
+                  'name': tc.name,
+                  'grams': 100,
+                  'energy_kcal': 143,
+                  'protein_g': 12.6,
+                  'source': 'library',
+                },
+              ],
+            },
+          ]
+          ..chatFoodItemsMessage = tc.outcome;
+        final InMemoryChatCacheStore store = InMemoryChatCacheStore();
+        await _pumpChat(tester, fake, store: store, languageCode: tc.lang);
+        await _acceptDisclosure(tester);
+        await tester.enterText(
+            find.byKey(const Key('chat_composer')), 'log this');
+        await tester.tap(find.byKey(const Key('chat_send')));
+        await _pumpUntilFound(
+            tester, find.byKey(const Key('photo_proposal_save')));
+        fake.chatPhotoProposals = <Map<String, dynamic>>[];
+
+        await tapVisible(tester, const Key('photo_proposal_save'));
+        await _pumpUntilFound(
+            tester, find.textContaining(tc.outcome, findRichText: true));
+
+        expect(fake.chatFoodItemRequests, hasLength(1));
+        expect(fake.chatFoodItemRequests.single['card_tap'], isTrue);
+        expect(find.textContaining(tc.outcome, findRichText: true),
+            findsOneWidget);
+
+        // Reloading history does not duplicate the outcome line.
+        await _pumpChat(
+          tester,
+          fake,
+          store: store,
+          languageCode: tc.lang,
+          scopeKey: UniqueKey(),
+        );
+        await _pumpUntilFound(
+            tester, find.textContaining(tc.outcome, findRichText: true));
+        expect(find.textContaining(tc.outcome, findRichText: true),
+            findsOneWidget);
+      });
+    }
+
+    testWidgets(
+        'typed yes saving a food card omits card_tap and adds no local card message (#1107)',
+        (tester) async {
+      final FakeMayosApi fake = _fakePlayer('card-food-typed-no-flag')
+        ..chatPhotoProposals = <Map<String, dynamic>>[eggsCard()]
+        ..chatFoodItemsMessage =
+            "Saved ✓ Boiled egg is in today's Food log (≈ 143 kcal).";
+      await sendForCards(tester, fake);
+      fake.chatPhotoProposals = <Map<String, dynamic>>[];
+
+      await tester.enterText(find.byKey(const Key('chat_composer')), 'yes');
+      await tester.tap(find.byKey(const Key('chat_send')));
+      await _pumpUntilFound(
+          tester, find.byKey(const Key('photo_proposal_saved')));
+
+      expect(fake.chatFoodItemRequests, hasLength(1));
+      expect(fake.chatFoodItemRequests.single.containsKey('card_tap'), isFalse);
+      expect(
+        find.textContaining(
+          "Saved ✓ Boiled egg is in today's Food log (≈ 143 kcal).",
+          findRichText: true,
+        ),
+        findsNothing,
+      );
+    });
+
+    for (final ({String lang, String outcome}) tc
+        in <({String lang, String outcome})>[
+      (
+        lang: 'en',
+        outcome: 'Saved ✓ your body composition test is in Progress.',
+      ),
+      (
+        lang: 'ar',
+        outcome: 'اتسجّل ✓ نتيجة قياس الجسم بتاعتك بقت في التقدّم.',
+      ),
+    ]) {
+      testWidgets(
+          'tapping Save on a body composition card sends card_tap true and shows chat_message once (${tc.lang}, #1107)',
+          (tester) async {
+        final FakeMayosApi fake = _fakePlayer('card-body-tap-${tc.lang}')
+          ..chatPhotoProposals = <Map<String, dynamic>>[
+            <String, dynamic>{
+              'id': 'p-body-tap',
+              'kind': 'body_composition',
+              'test_date': '2026-11-30',
+              'weight_kg': 82.4,
+            },
+          ]
+          ..bodyCompositionChatMessage = tc.outcome;
+        final InMemoryChatCacheStore store = InMemoryChatCacheStore();
+        await _pumpChat(tester, fake, store: store, languageCode: tc.lang);
+        await _acceptDisclosure(tester);
+        await tester.enterText(
+            find.byKey(const Key('chat_composer')), 'inbody');
+        await tester.tap(find.byKey(const Key('chat_send')));
+        await _pumpUntilFound(
+            tester, find.byKey(const Key('photo_proposal_save')));
+        fake.chatPhotoProposals = <Map<String, dynamic>>[];
+
+        await tapVisible(tester, const Key('photo_proposal_save'));
+        await _pumpUntilFound(
+            tester, find.textContaining(tc.outcome, findRichText: true));
+
+        expect(fake.bodyCompositionRequests, hasLength(1));
+        expect(fake.bodyCompositionRequests.single['card_tap'], isTrue);
+        expect(find.textContaining(tc.outcome, findRichText: true),
+            findsOneWidget);
+
+        await _pumpChat(
+          tester,
+          fake,
+          store: store,
+          languageCode: tc.lang,
+          scopeKey: UniqueKey(),
+        );
+        await _pumpUntilFound(
+            tester, find.textContaining(tc.outcome, findRichText: true));
+        expect(find.textContaining(tc.outcome, findRichText: true),
+            findsOneWidget);
+      });
+    }
+
+    testWidgets(
+        'food and body composition responses without chat_message add no extra message (#1107)',
+        (tester) async {
+      final FakeMayosApi fake = _fakePlayer('card-no-chat-message')
+        ..chatPhotoProposals = <Map<String, dynamic>>[eggsCard()]
+        ..chatFoodItemsMessage = null;
+      await sendForCards(tester, fake);
+      fake.chatPhotoProposals = <Map<String, dynamic>>[];
+
+      await tapVisible(tester, const Key('photo_proposal_save'));
+      await _pumpUntilFound(
+          tester, find.byKey(const Key('photo_proposal_saved')));
+
+      expect(fake.chatFoodItemRequests.single['card_tap'], isTrue);
+      expect(find.textContaining('Saved ✓', findRichText: true), findsNothing);
+    });
   });
 }

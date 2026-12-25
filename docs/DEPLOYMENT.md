@@ -1346,6 +1346,30 @@ both player and coach capabilities; the same app/login serves both):
    (`sudo docker logs mayos-api-1 2>&1 | grep reset-password` shows `token=[REDACTED]`), and the hosted
    response carries `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
 
+### 10.10 Product emails and unsubscribe (#1206)
+
+Optional **Product emails** are separate from account emails (password resets,
+verification codes, security and assignment notices) and one-off service notices
+sent through `scripts/announce_move.py` (`send_announcement_email`).
+
+* **Required send path:** every product email **must** be sent through
+  `service.email_sender.send_product_email(...)`. It checks
+  `product_email_consent` at send time, refuses to send when consent is missing
+  or when a public `https://` `RESET_LINK_BASE_URL` is not configured outside
+  development, appends a localized unsubscribe link to the body, and sets the
+  RFC 8058 `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`
+  headers.
+* **Admin contact CSV:** the owner dashboard export at
+  `/admin/product-email-contacts.csv` stays available for review, but product
+  emails must not be sent directly from that CSV outside `send_product_email`.
+* **Unsubscribe endpoint:** `GET /email/unsubscribe?token=…` renders a public,
+  logged-out confirmation page (`Cache-Control: no-store`,
+  `Referrer-Policy: no-referrer`, `noindex`) without changing state so mail
+  scanners cannot unsubscribe recipients. `POST /email/unsubscribe` (from the
+  page button or an RFC 8058 one-click `List-Unsubscribe=One-Click` POST) turns
+  product emails off idempotently, and `token=` query parameters are redacted
+  from access logs.
+
 ### 10.11 Android release for the Play closed trial (issue #43)
 
 The Android half of the closed trial ships from Play Console as a free,
@@ -1729,7 +1753,76 @@ access uses the root-only `/opt/mayos/.env` for Compose interpolation and runs
 Docker commands through `sudo`; the `deploy` account is not in the Docker group.
 The deploy script writes the required image tag to the deploy-owned
 `/opt/mayos/app/deploy/.image.env` and supplies both env files to Compose.
+
+### Normal release flow: `release-runner` (#1116)
+
+Normal staging, production, rollback, and server test runs use
+[`release-runner`](https://github.com/ahmedtvmer/release-runner), a separate
+public CLI companion tool that drives MAYOS's existing `deploy/deploy_server.sh`
+and `scripts/deploy_web.sh` scripts (see its `README.md` for setup and
+`config.toml` options):
+
+```bash
+# Check production, staging, test lock/queue, disk space, and local log
+release-runner status
+
+# Queue quick checks on the test server (or backup full runs)
+release-runner test run <commit> <test-file> --label <label> --owner <owner>
+release-runner test run <commit> --full app --label <label> --owner <owner> --wait
+
+# Run the Player check on the exact commit being staged or shipped
+release-runner test run <sha> tests/test_player_check.py --label logic
+
+# Deploy a green commit to staging (server + web), then record the owner's review
+release-runner stage <commit> --label <label> --tickets <tickets>
+release-runner stage --reviewed ok
+release-runner stage --reviewed problem --note "<note>"
+
+# Ship to production in two steps (preview, then owner approval for that exact commit)
+release-runner ship <commit>
+release-runner ship <commit> --approved "<approval>"
+release-runner ship --resume
+
+# Roll back production (preview first, then roll back with a reason)
+release-runner rollback
+release-runner rollback --reason "<reason>"
+release-runner rollback --reason "<reason>" --server <commit> --web <commit>
+```
+
+**Production gate and rollback limits:**
+
+- `release-runner ship` requires the full GitHub Actions run (`Production Image
+  Smoke Test`, `Lint`, `Unit, Concurrency & Telemetry Tests`, and `Mobile Tests`
+  on the commit or an ancestor with identical app code) to be green on that
+  exact `origin/master` commit, a matching staging deploy, a kept web build for
+  production's current web commit, and the owner's explicit approval. Server
+  test queue runs never replace those GitHub Actions checks.
+- **Player check (#1154):** `release-runner stage` and `release-runner ship`
+  continue only when `tests/test_player_check.py` has passed on the server
+  (`release-runner test run <sha> tests/test_player_check.py --label logic`)
+  for the exact commit being staged or shipped. See
+  [docs/agents/player-check.md](agents/player-check.md) for the rule that a fix
+  for a reported logic bug adds a conversation.
+- **Ledger schema guard:** `release-runner` cannot roll back to an older server
+  image after a release that raised `CURRENT_LEDGER_SCHEMA_VERSION`. Both
+  automatic post-deploy rollback and manual `release-runner rollback` refuse a
+  target whose ledger schema is lower than production's current schema; fix
+  forward instead.
+- **Compose file across `pull` releases:** `deploy/deploy_server.sh pull`
+  releases build from `/opt/mayos/src` and do not refresh `/opt/mayos/app`,
+  which holds the server Compose file used at runtime. Check the Compose file
+  under `/opt/mayos/app` before rolling back across a Compose change.
+
+The manual `deploy/deploy_server.sh` steps in the subsections below stay
+working as the **fallback when `release-runner` is broken or unavailable** (and
+`scripts/deploy_web.sh` in §11 stays working as the manual web fallback).
+
 ### Deploy (#376)
+
+> **Manual fallback.** Use `release-runner` above for normal releases; the
+> manual `deploy/deploy_server.sh` commands below (Deploy, Rollback, Staging,
+> and Server-pulled deploy) are the fallback when `release-runner` is broken or
+> unavailable.
 
 Run the deploy command from the main checkout, never from a linked git worktree.
 It fetches `origin/master` and refuses unless HEAD equals that exact commit;

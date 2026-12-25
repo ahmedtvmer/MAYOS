@@ -81,6 +81,7 @@ async def decide_program_edit_preview(
     result = await asyncio.to_thread(
         resolve_chat_program_edit, db, ledger, account_id_of(player), body.preview_id,
         confirm=body.confirm, include_optional=body.include_optional,
+        record_chat_message=True,
     )
     if result.get("error") == "preview_expired":
         raise HTTPException(status_code=409, detail="Program edit preview expired.")
@@ -88,7 +89,13 @@ async def decide_program_edit_preview(
         raise HTTPException(status_code=409, detail="Program changed since preview.")
     if result.get("error"):
         raise HTTPException(status_code=400, detail=result.get("message", "Program edit failed."))
-    return {"cancelled": bool(result.get("cancelled")), "version": result.get("version")}
+    response: dict[str, Any] = {
+        "cancelled": bool(result.get("cancelled")),
+        "version": result.get("version"),
+    }
+    if result.get("chat_message"):
+        response["chat_message"] = result["chat_message"]
+    return response
 
 
 @router.get("/capabilities")

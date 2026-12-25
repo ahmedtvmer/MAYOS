@@ -107,15 +107,23 @@ async def add_chat_food_items(request: Request, body: ChatFoodItemsIn, player: P
     """Foods the Player confirmed from a chat photo, saved all or none (#901)."""
     today = player_local_date(ledger, str(player))
     try:
-        entries = await asyncio.to_thread(
-            food_log.add_chat_items, ledger, body.model_dump(), today,
+        entries, chat_message = await asyncio.to_thread(
+            food_log.add_chat_items,
+            ledger,
+            body.model_dump(exclude={"card_tap"}),
+            today,
             food_log.local_time(ledger, str(player)),
+            card_tap=body.card_tap,
+            return_chat_message=True,
         )
     except ValueError as error:
         raise _http_error(error) from None
     for entry in entries:
         _capture_entry(request, player, entry)
-    return {"entries": entries}
+    response: dict[str, Any] = {"entries": entries}
+    if chat_message:
+        response["chat_message"] = chat_message
+    return response
 
 
 @router.put("/food-log/quick-add/{entry_id}")
