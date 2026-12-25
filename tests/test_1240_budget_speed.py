@@ -11,6 +11,7 @@ import pytest
 
 from core import meal_execution, meal_generator
 from core.meal_generator import generate_meals, list_budget_days
+from database.ledger.nutrition import NutritionPlanVersion
 from database.ledger.nutrition_meals import _cheapest_generation_key, _variant_requests, request_inputs
 from service import low_budget
 from tests.test_1192_low_budget import _day, _read, budget_store  # noqa: F401 - fixture used by name
@@ -64,8 +65,16 @@ ALL_FOUR = [(True, False), (False, False), (True, True), (False, True)]
 def test_minimums_and_saved_meals_share_every_search(budget_store, searches):  # noqa: F811
     store, ledger = budget_store, budget_store.ledger
     # The plan was made on an earlier day: its date must not matter to the search.
-    ledger.conn.execute("UPDATE nutrition_plan_versions SET created_at = '2026-01-02T08:00:00+00:00'")
-    ledger.commit_ledger()
+    active = ledger.get_active_nutrition_plan()
+    with ledger.ledger_transaction(immediate=True):
+        ledger.save_nutrition_plan(NutritionPlanVersion(
+            goal=active["goal"], reason=json.loads(active["goal_reason_data_json"]),
+            intensity=active["intensity"], daily_activity=active["daily_activity"],
+            targets=json.loads(active["targets_json"]), author=active["author"], provenance=active["provenance"],
+            meals=json.loads(active["meals_json"]) if active["meals_json"] else None,
+            created_at="2026-01-02T08:00:00+00:00",
+        ))
+    assert ledger.get_active_nutrition_plan()["created_at"].startswith("2026-01-02")
     state = _read(ledger, store)
     assert searches.searches() == ALL_FOUR
 

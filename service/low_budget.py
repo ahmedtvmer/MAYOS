@@ -482,10 +482,16 @@ def _require_changeable(ledger: Any, store: Any) -> None:
 
 def _rebuilt_payload(ledger: Any, active: Any, choice: dict[str, Any]) -> dict[str, Any]:
     """Fresh meals for both day types under ``choice``; the Player's allowed swaps carry over."""
-    from database.ledger.nutrition_meals import generate_variants, resolve_variant, sync_payload_swaps
+    from database.ledger.nutrition_meals import (
+        generate_variants,
+        resolve_variant,
+        search_cheapest_days,
+        sync_payload_swaps,
+    )
 
     previous = json.loads(active["meals_json"]) if active["meals_json"] else {}
     payload = generate_variants(ledger, json.loads(active["targets_json"]), previous, budget_choice=choice)
+    search_cheapest_days(ledger, active, payload)
     for day_type in DAY_TYPES:
         variant = resolve_variant(ledger, active, payload, day_type)
         if variant.get("status") != "ready" or not variant.get("meals"):

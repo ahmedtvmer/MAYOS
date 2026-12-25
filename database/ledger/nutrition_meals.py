@@ -29,7 +29,7 @@ from core.meal_limits import (
     without_fried,
 )
 from core.meal_setup import needs_training_snack, restriction_reasons
-from core.meal_execution import generate_meals_bounded
+from core.meal_execution import generate_days_bounded, generate_meals_bounded
 from database.food_library.lookup import _food
 from database.ledger.nutrition import NutritionMealGenerationCacheKey, NutritionPlanVersion
 from database.ledger.nutrition_swap_foods import RETIRED_STAPLES, library_food, swap_allowed
@@ -867,6 +867,23 @@ def sync_payload_swaps(payload, day_type, variant):
         marks.pop(day_type, None)
         if not marks:
             payload.pop("swaps_from_before_rules", None)
+
+
+def search_cheapest_days(ledger, plan, payload):
+    """Search both Low budget days side by side, so ``resolve_variant`` finds them ready (#1240)."""
+    solves = {}
+    for day_type in payload.get("generation_requests") or {}:
+        pinned = _pinned_variant_cache_request(ledger, plan, payload, day_type)
+        if pinned is None:
+            continue
+        _cache_key, request, replacements, strict_swaps = pinned
+        if request.food_prices is None:
+            continue
+        if strict_swaps or _has_never_alone_swap(request, replacements):
+            request = replace(request, swaps={}, swap_foods={})
+        solves[day_type] = request, _cheapest_generation_key(ledger, day_type, request)
+    if solves:
+        generate_days_bounded(solves)
 
 
 def resolve_variant(ledger, plan, payload, day_type, *, write_cache: bool = True):
