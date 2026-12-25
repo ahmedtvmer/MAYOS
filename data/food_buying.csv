@@ -7,6 +7,7 @@ food_id,buy_name_en,buy_name_ar,category,buy_unit,bought_per_plan_gram,source,no
 2707367,"Fava beans, dry",فول ناشف,grains,kg,0.319703,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,"1 kg dry gives 3.13 kg cooked (calculated from water content 16052/16053). Measured in Sweden: 2.45. You may prefer to show this as ready-cooked fava, since many people buy it cooked."
 2707425,"Lentils, dry",عدس ناشف,grains,kg,0.330935,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 3.02 kg cooked (calculated from water content 16069/16070). Measured by Bognár: 2.73.
 2707426,"Canned lentils, drained",عدس معلب مصفّى,grains,kg,1,,Weight after draining.
+173757,"Chickpeas, dry",حمص ناشف,grains,kg,0.431001,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 2.32 kg cooked (calculated from water content 16056/16057).
 173756,"Chickpeas, dry",حمص ناشف,grains,kg,0.431001,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 2.32 kg cooked (calculated from water content 16056/16057).
 2707418,"Chickpeas, dry",حمص ناشف,grains,kg,0.431001,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 2.32 kg cooked (calculated from water content 16056/16057).
 2707355,"White beans, dry",فاصوليا بيضا ناشفة,grains,kg,0.416328,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 2.40 kg cooked (calculated from water content 16049/16050). Measured by Bognár: 2.50.
@@ -15,6 +16,7 @@ food_id,buy_name_en,buy_name_ar,category,buy_unit,bought_per_plan_gram,source,no
 175237,"Black beans, dry",فاصوليا سودا ناشفة,grains,kg,0.385030,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 2.60 kg cooked (calculated from water content 16014/16015).
 2707381,"Kidney beans, dry",فاصوليا حمرا ناشفة,grains,kg,0.374618,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 2.67 kg cooked (calculated from water content 16027/16028). Measured by Bognár: 2.50.
 2707420,"Split peas, dry",بسلة ناشفة مجروشة,grains,kg,0.333880,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 3.00 kg cooked (calculated from water content 16085/16086). Measured by Bognár: 2.45.
+172429,"Split peas, dry",بسلة ناشفة مجروشة,grains,kg,0.333880,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 3.00 kg cooked (calculated from water content 16085/16086). Measured by Bognár: 2.45.
 173784,"Split peas, dry",بسلة ناشفة مجروشة,grains,kg,0.333880,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 3.00 kg cooked (calculated from water content 16085/16086). Measured by Bognár: 2.45.
 169753,"White rice, dry",رز أبيض ناشف,grains,kg,0.357094,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 2.80 kg cooked (calculated from water content 20444/20445). Measured by Bognár: 2.98.
 168930,"White rice, dry",رز أبيض ناشف,grains,kg,0.360349,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,1 kg dry gives 2.78 kg cooked (calculated from water content 20450/20451). Measured by Bognár: 3.19 for short grain.
@@ -122,6 +124,7 @@ food_id,buy_name_en,buy_name_ar,category,buy_unit,bought_per_plan_gram,source,no
 171697,Apricots,مشمش,fruit,kg,1.075269,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,7% thrown away (pits).
 2710815,Apricots,مشمش,fruit,kg,1.075269,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,7% thrown away (pits).
 2710824,Avocado,أفوكادو,fruit,kg,1.351351,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,26% thrown away (seed and skin).
+2709249,Peaches,خوخ,fruit,kg,1.041667,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,4% thrown away (pit).
 173946,Peaches,خوخ,fruit,kg,1.041667,https://www.ars.usda.gov/ARSUserFiles/80400535/DATA/SR/sr28/dnload/sr28asc.zip,4% thrown away (pit).
 2346393,Raw almonds,لوز نيء,nuts,kg,1,,Bought and eaten as it is.
 170158,"Dry-roasted almonds, unsalted",لوز محمص جاف بدون ملح,nuts,kg,1,,Bought and eaten as it is.
