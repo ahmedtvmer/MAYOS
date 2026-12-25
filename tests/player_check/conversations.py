@@ -1,0 +1,182 @@
+"""The conversations. Each one comes from a bug that was already reported, in new words.
+
+Never paste a real conversation here: this repository is public. Write the same
+request the way another Player could say it.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from tests.player_check import players
+from tests.player_check.rules import FOOD, TRAINING, Turn
+
+
+@dataclass(frozen=True)
+class Tap:
+    """The Player taps a button under the last reply instead of typing."""
+
+    label: str
+
+
+@dataclass(frozen=True)
+class Conversation:
+    id: str
+    issue: str
+    player: players.MadeUpPlayer
+    turns: tuple[Turn, ...]
+    language: str = "en"
+    #: Only the paid model can answer it, so it is skipped and counted as skipped.
+    needs_paid_model: bool = False
+    #: The app picked the foods itself, so the saved plan must follow the meal rules.
+    app_chose_foods: bool = False
+
+
+def _yes(says="yes") -> Turn:
+    return Turn(says, answer="yes")
+
+
+def _no(says="no") -> Turn:
+    return Turn(says, answer="no")
+
+
+CONVERSATIONS = (
+    # The three failures of 2026-12-23.
+    Conversation(
+        "cheapest-claim", "#1150", players.SECOND_CHEAPEST_FITS,
+        (Turn("make it cheaper"), _yes()),
+        app_chose_foods=True,
+    ),
+    Conversation(
+        "food-swap-to-save-money-arabic", "#1151", players.EVERYDAY,
+        (Turn("عايز أبدل البيض بتونة عشان الدايت يبقى أرخص", mentions=("تونة",)), _yes("أيوه")),
+        language="ar",
+    ),
+    Conversation(
+        "same-reply-again", "#1151", players.NOTHING_CHEAPER,
+        (
+            Turn("make it cheaper"),
+            Turn("no, it can be cheaper, let's think together", disagrees=True),
+            Turn("make it cheaper", disagrees=True),
+            Turn("make it cheaper", disagrees=True),
+        ),
+    ),
+    # Making the plan cheaper.
+    Conversation(
+        "same-reply-again-arabic", "#1151", players.NOTHING_CHEAPER,
+        (
+            Turn("خليها أرخص"),
+            Turn("لا ينفع تبقى أرخص، تعالى نفكر سوا", disagrees=True),
+            Turn("خليها أرخص", disagrees=True),
+        ),
+        language="ar",
+    ),
+    Conversation(
+        "cheaper-plan-yes", "#978", players.CHEAPER_EXISTS,
+        (Turn("make my plan cheaper"), _yes()),
+        app_chose_foods=True,
+    ),
+    Conversation(
+        "cheaper-plan-no", "#978", players.CHEAPER_EXISTS,
+        (Turn("cut my food costs"), _no()),
+    ),
+    Conversation(
+        "cheaper-plan-arabic", "#978", players.CHEAPER_EXISTS,
+        (Turn("عايز اكل ارخص"), _yes("أيوه")),
+        language="ar", app_chose_foods=True,
+    ),
+    Conversation(
+        "cheaper-plan-twice", "#1150", players.CHEAPER_EXISTS,
+        (Turn("make it cheaper"), _yes(), Turn("make it cheaper")),
+        app_chose_foods=True,
+    ),
+    Conversation(
+        "cheaper-plan-follows-meal-rules", "#1159", players.APPROVED_MEALS,
+        (Turn("make it cheaper"), _yes()),
+        app_chose_foods=True,
+    ),
+    Conversation(
+        "cheaper-without-a-plan", "#978", players.NO_PLAN,
+        (Turn("make it cheaper"),),
+    ),
+    # What the food costs.
+    Conversation(
+        "weekly-cost-then-cheaper", "#978", players.CHEAPER_EXISTS,
+        (Turn("how much does my food cost?", mentions=("EGP",)), Turn("make it cheaper"), _no()),
+    ),
+    Conversation(
+        "weekly-cost-arabic", "#978", players.CHEAPER_EXISTS,
+        (Turn("هصرف كام في الأسبوع على الأكل؟", mentions=("جنيه",)),),
+        language="ar",
+    ),
+    Conversation(
+        "weekly-cost-franco", "#978", players.CHEAPER_EXISTS,
+        (Turn("ha2sraf kam fel esboo3", mentions=("EGP", "جنيه")),),
+    ),
+    Conversation(
+        "weekly-cost-with-an-unpriced-food", "#1190", players.ONE_FOOD_UNPRICED,
+        (Turn("what's my weekly food cost", mentions=("Olive oil",)),),
+    ),
+    # Swapping one food.
+    Conversation(
+        "food-swap-reason-english", "#1151", players.EVERYDAY,
+        (Turn("swap eggs for gizzards so the diet gets cheaper", mentions=("gizzards",)), _yes()),
+    ),
+    Conversation(
+        "food-swap-misspelled", "#1171", players.EVERYDAY,
+        (Turn("swap chiken for tuna at lunch", mentions=("tuna",)), _no()),
+    ),
+    Conversation(
+        "food-swap-franco", "#1151", players.EVERYDAY,
+        (
+            Turn("badel el beid bel awanes 3ashan nerakhas el diet", mentions=("gizzards", "قوانص")),
+            _yes("aywa"),
+        ),
+    ),
+    Conversation(
+        "food-swap-franco-short", "#1151", players.EVERYDAY,
+        (Turn("ghayar el roz bel makarona", mentions=("rice", "pasta", "رز", "مكرونة")),),
+    ),
+    Conversation(
+        "food-swap-two-foods-share-a-name", "#1151", players.EVERYDAY,
+        (Turn("swap eggs for liver", mentions=("liver",)), Turn(Tap("Chicken liver"), mentions=("liver",)), _yes()),
+    ),
+    Conversation(
+        "food-swap-wrong-part-of-the-meal", "#1151", players.EVERYDAY,
+        (Turn("swap eggs for pasta"),),
+    ),
+    Conversation(
+        "food-swap-changes-their-mind", "#1151", players.EVERYDAY,
+        (Turn("swap eggs for tuna"), Turn("swap eggs for gizzards", mentions=("gizzards",)), _yes()),
+    ),
+    Conversation(
+        "whole-diet-arabic", "#1151", players.EVERYDAY,
+        (Turn("غير خطة الأكل"),),
+        language="ar",
+    ),
+    # Training messages stay about training.
+    Conversation(
+        "exercise-swap-with-a-meal-plan", "#1151", players.EVERYDAY,
+        (Turn("swap Kneeling Crunch for Plank", topic=TRAINING, program_swap=("Kneeling Crunch", "Plank")),),
+    ),
+    Conversation(
+        "exercise-swap-partial-name", "#808", players.EVERYDAY,
+        (Turn("swap the crunch for plank", topic=TRAINING, program_swap=("Kneeling Crunch", "Plank")),),
+    ),
+    # Only the paid model answers these.
+    Conversation(
+        "days-swap-is-not-a-food-swap", "#1151", players.EVERYDAY,
+        (Turn("swap leg day for back day", topic=TRAINING),),
+        needs_paid_model=True,
+    ),
+    Conversation(
+        "water-question", "#1151", players.EVERYDAY,
+        (Turn("how much water should I drink?", topic=FOOD),),
+        needs_paid_model=True,
+    ),
+    Conversation(
+        "weekly-sets-question-arabic", "#808", players.EVERYDAY,
+        (Turn("كم مجموعة في برنامجي أسبوعيًا؟", topic=TRAINING),),
+        language="ar", needs_paid_model=True,
+    ),
+)
