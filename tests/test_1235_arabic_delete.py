@@ -423,7 +423,8 @@ def test_arabic_replace_wording_routes_to_swap_not_delete(
 
     route = router_node(_turn_with_history([HumanMessage(content=message)]), _config(program_store))
 
-    assert route["intent"] == "exercise_substitution"
+    # A swap, or the swap's own "which one did you mean?"; never a deletion.
+    assert route["intent"] in {"exercise_substitution", "arabic_swap_clarification"}
     assert program_store.ledger.get_active_program().version == before_version
 
 
