@@ -472,7 +472,14 @@ class _FoodSwapSheetState extends ConsumerState<FoodSwapSheet> {
       Text(
         searching
             ? copy.otherStaples(
-                PlannedMealsCopy(copy.languageCode).partLabel(_food.part),
+                // The part of the meal being swapped: yogurt is named by its
+                // carbs, but the choices here are proteins (#1252).
+                PlannedMealsCopy(copy.languageCode).partLabel(
+                  _food.part.isNotEmpty &&
+                          (_food.role == 'protein' || _food.role == 'carb')
+                      ? _food.role
+                      : _food.part,
+                ),
               )
             : copy.nextStaples,
         key: const Key('food_swap_staples_heading'),
