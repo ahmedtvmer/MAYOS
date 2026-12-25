@@ -22,9 +22,11 @@ from core.meal_combinations import (
 )
 from core.meal_generator import ROLES, TARGET_KEYS, MealGenerationInput, _food_allowed, day_gap_note
 from core.meal_limits import (
+    is_fried,
     liver_allowed,
     meal_amount_limits_enabled as _meal_amount_limits_enabled,
     weekly_allowances,
+    without_fried,
 )
 from core.meal_setup import needs_training_snack, restriction_reasons
 from core.meal_execution import generate_meals_bounded
@@ -32,7 +34,7 @@ from database.food_library.lookup import _food
 from database.ledger.nutrition import NutritionMealGenerationCacheKey, NutritionPlanVersion
 from database.ledger.nutrition_swap_foods import RETIRED_STAPLES, library_food, swap_allowed
 
-MEAL_GENERATION_CACHE_VERSION = 12  # 12: a swap may add one small side and raise cooking fat (#1220); 11: foods with the wrong nutrition record (#1215); 10: per-meal amount maximums for cheese, raw onion, and cooked oats (#1195); 9: animal protein in main meals and eggs at breakfast (#1191); 8: before-training meal rules (#1176); 7: carried-over swaps checked against meal rules (#1185); 6: meal combinations, weekly limits, protein ceiling (#1159); 5: organ-meat limits (2026-12-07); 4: Staple allergens (#967)
+MEAL_GENERATION_CACHE_VERSION = 13  # 13: 30 g of carbs before training (#1246), no fried food (#1247); 12: a swap may add one small side and raise cooking fat (#1220); 11: foods with the wrong nutrition record (#1215); 10: per-meal amount maximums for cheese, raw onion, and cooked oats (#1195); 9: animal protein in main meals and eggs at breakfast (#1191); 8: before-training meal rules (#1176); 7: carried-over swaps checked against meal rules (#1185); 6: meal combinations, weekly limits, protein ceiling (#1159); 5: organ-meat limits (2026-12-07); 4: Staple allergens (#967)
 
 
 def meal_combinations_enabled() -> bool:
@@ -74,6 +76,7 @@ def built_under_older_rules(ledger, payload) -> bool:
     }
     return lacks_training_snack(ledger, payload) or any(
         frozen.get("rules") != rules
+        or any(is_fried(food) for food in frozen.get("staples") or ())
         or any(on and not frozen.get(name) for name, on in switched_on.items())
         for frozen in pinned.values()
     )
@@ -224,7 +227,7 @@ def _variant_requests(
     for day_type in ("training_day", "rest_day"):
         swaps[day_type], swap_foods = _allowed_swaps(ledger, previous, day_type, setup["restrictions"])
         requests[day_type] = MealGenerationInput(
-            targets=selected_targets[day_type], setup=setup, training_day=day_type == "training_day", staples=staples,
+            targets=selected_targets[day_type], setup=setup, training_day=day_type == "training_day", staples=without_fried(staples),
             swaps=swaps[day_type], swap_foods=swap_foods, liver_allowed=_liver_allowed(ledger, day_type),
             rules=rules,
             limits=allowances[day_type] if allowances is not None else None,
@@ -406,7 +409,7 @@ class _VariantCache:
         if variant is not None:
             return variant
         request = MealGenerationInput(
-            targets=targets, setup=self.setup, training_day=day_type == "training_day", staples=self.staples,
+            targets=targets, setup=self.setup, training_day=day_type == "training_day", staples=without_fried(self.staples),
             liver_allowed=liver_ok, rules=rules, limits=day_limits, protein_ceiling_g=protein_ceiling_g,
             before_training_rules=before_training_rules,
             animal_protein_rule=animal_protein_rule,

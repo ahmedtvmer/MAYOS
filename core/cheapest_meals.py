@@ -281,13 +281,15 @@ def _solve_combinations(combinations_, targets, *, keep_low_protein, meal_amount
 def cheap_slot_meals(
     combinations_, targets, nutrient_keys, prices, *,
     keep_low_protein=False, meal_amount_limits=False, keeps_animal=None, every_cost=False,
+    suits=None,
 ):
     """The meals one slot brings to the day search, cheap ones and best fits.
 
     ``combinations_`` holds ``(order prefix, foods per part, nutrient per part)``.
     With ``keeps_animal`` (the one-meal rule), a test of a meal's foods, meals of
     both kinds are kept and marked. ``every_cost`` also keeps well-fitting meals
-    over the whole range of costs, for plans that use a budget (#1245).
+    over the whole range of costs, for plans that use a budget (#1245). ``suits``
+    tells from the totals of all meals together which ones the slot may have.
     """
     targets = np.asarray(targets, dtype=float)
     settings = (tuple(targets.tolist()), keep_low_protein, meal_amount_limits)
@@ -323,6 +325,13 @@ def cheap_slot_meals(
             solved[key] = _COMBINATION_MEALS[settings, key] = meals
 
     pools = [(prefix, combination, solved[combination.key]) for prefix, combination in prepared]
+    if suits is not None and pools:
+        kept = suits(np.concatenate([meals[2] for _prefix, _combination, meals in pools]))
+        ends = np.cumsum([len(meals[0]) for _prefix, _combination, meals in pools])[:-1]
+        pools = [
+            (prefix, combination, tuple(part[rows] for part in meals))
+            for (prefix, combination, meals), rows in zip(pools, np.split(kept, ends))
+        ]
     pools = [pool for pool in pools if len(pool[2][0])]
     if not pools:
         return []

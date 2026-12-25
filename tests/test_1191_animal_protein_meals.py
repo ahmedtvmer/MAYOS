@@ -446,7 +446,9 @@ def test_eggs_and_milk_allergy_morning_training_saved_plan_and_suggestions_agree
     cands = food_swaps.candidates(
         store, ledger, SwapTarget(active["id"], "training_day", "breakfast", "protein"), "",
     )
-    assert FALAFEL in {opt["food"]["id"] for opt in cands["staples"]}
+    suggested = {opt["food"]["id"] for opt in cands["staples"]}
+    assert suggested
+    assert FALAFEL not in suggested  # fried food is never suggested (#1247)
 
 
 def test_whole_day_relaxation_sets_animal_protein_relaxed():

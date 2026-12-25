@@ -8,6 +8,8 @@ from functools import partial
 from hashlib import sha256
 from math import floor, isfinite
 
+import numpy as np
+
 from core.budget_days import pick_day, priced_days
 from core.cheapest_meals import (
     PricedMeal,
@@ -84,6 +86,10 @@ _SLOT_CANDIDATES = 24
 ADDED_SNACK_SHARE = 0.08
 ADDED_SNACK_MAX_KCAL = 220
 ADDED_SNACK_PROTEIN_SHARE = 0.05
+#: Any snack right before training brings at least this much carbohydrate (Thomas, 2026-12-25, #1246).
+BEFORE_TRAINING_SNACK_MIN_CARBS_G = 30.0
+#: The added snack aims a little above that, so a normal portion reaches it.
+ADDED_SNACK_CARBS_AIM_G = 35.0
 #: Extra searches around the cheap day found so far (#1192).
 _CHEAPEST_REFINEMENTS = 2
 #: Cheapest days already found in this process, by their inputs (#1240).
@@ -156,7 +162,7 @@ def _with_added_snack(request, targets):
     macro_calories = 4 * targets["protein_g"] + 4 * targets["carbs_g"] + 9 * targets["fat_g"]
     snack_macro_cal = min(ADDED_SNACK_MAX_KCAL, ADDED_SNACK_SHARE * macro_calories)
     snack_protein = min(targets["protein_g"], ADDED_SNACK_PROTEIN_SHARE * snack_macro_cal / 4)
-    snack_carbs = min(targets["carbs_g"], snack_macro_cal / 4 - snack_protein)
+    snack_carbs = min(targets["carbs_g"], max(ADDED_SNACK_CARBS_AIM_G, snack_macro_cal / 4 - snack_protein))
     snack = {
         "protein_g": snack_protein,
         "carbs_g": snack_carbs,
@@ -342,8 +348,12 @@ def meal_food_macros(food):
             for target, nutrient in zip(TARGET_KEYS, NUTRIENT_KEYS)}
 
 
+#: Kept with a saved meal for later swaps, never sent to the app.
+MEAL_SWAP_KEYS = frozenset({"swap_base", "cooking_fat_max_g", "protein_max_g"})
+
+
 def meals_with_food_macros(meals):
-    return [{**{key: value for key, value in meal.items() if key not in ("swap_base", "cooking_fat_max_g")},
+    return [{**{key: value for key, value in meal.items() if key not in MEAL_SWAP_KEYS},
              "foods": [{**food, "macros": meal_food_macros(food), "part": food_part(food)}
                        for food in meal["foods"]]}
             for meal in meals]
@@ -591,6 +601,14 @@ def _keeps_full_rule(rules, slot, mode, foods):
     return meal_satisfies_animal_mode(rules, slot, foods, mode)
 
 
+def _before_training_snacks(totals, *, added):
+    """Which snacks may stand right before training, by their totals (#1246)."""
+    enough = totals[:, TARGET_KEYS.index("carbs_g")] >= BEFORE_TRAINING_SNACK_MIN_CARBS_G - 1e-6
+    if added:
+        return enough & (totals[:, 0] <= ADDED_SNACK_MAX_KCAL + 1e-6)
+    return enough if enough.any() else np.ones(len(totals), dtype=bool)
+
+
 def _combo_slot_candidates(
     request, slot, share, limits, allowed_by_id, unlimit_by_id, occasional_ids,
     *, before_kind=None, animal_mode="off", apply_bt_exclusions=True, full_animal_mode=None, every_cost=False,
@@ -799,6 +817,12 @@ def _combo_slot_candidates(
             )
             pooled.extend(cands)
 
+    suits = None
+    if before_kind == "snack":
+        # The added snack stays small; without a fitting one the day keeps its three meals.
+        suits = partial(
+            _before_training_snacks, added=slot == ADDED_SNACK_SLOT and request.setup["meal_count"] == 3,
+        )
     if priced_combos:
         # One-meal rule (#1192): mark which meals keep the full rule.
         meals = cheap_slot_meals(
@@ -807,10 +831,12 @@ def _combo_slot_candidates(
             keeps_animal=None if full_animal_mode is None else partial(
                 _keeps_full_rule, rules, slot, full_animal_mode,
             ),
-            every_cost=every_cost,
+            every_cost=every_cost, suits=suits,
         )
         if meals:
             return meals, None
+    if pooled and suits is not None:
+        pooled = [item for item, kept in zip(pooled, suits(np.array([item.totals for item in pooled]))) if kept]
 
     if not pooled:
         if had_unrestricted_combo:
@@ -1221,6 +1247,11 @@ def _generate_meals_with_rules(request, targets, shares, *, _allow_animal_relax=
         for meal in meals:
             is_light = light_cap is not None and meal["slot"] == window.before_slot
             meal["cooking_fat_max_g"] = light_cap if is_light else float(CATEGORY_LIMITS["oils"][1])
+    if request.protein_ceiling_g is not None:
+        # Swaps in every meal together still stay under the day's protein number (#1242).
+        room = max(0.0, float(request.protein_ceiling_g) - totals["protein_g"]) / len(meals)
+        for meal in meals:
+            meal["protein_max_g"] = meal["totals"]["protein_g"] + room
     result = {"status": "ready", "meals": meals, "totals": totals,
               "gap_note": day_gap_note(totals, targets)}
     if one_animal_meal:
