@@ -381,3 +381,37 @@ def test_save_failure_is_reported_honestly(player, monkeypatch, query, lang, exp
     assert expected_fragment in state["response_content"]
     assert "Lose fat" not in state["response_content"]
     assert "خسارة دهون" not in state["response_content"]
+
+
+@pytest.mark.parametrize(("outcome", "lang", "fragment", "refreshes"), [
+    ("program_rebuilt", "en", "I also rebuilt your Training program", True),
+    ("program_rebuilt", "ar", "عملت برنامج التمرين من جديد", True),
+    ("program_blocked", "en", "Your coach manages your Training program", False),
+    ("program_blocked", "ar", "برنامج التمرين مع مدربك", False),
+    (None, "en", None, False),
+])
+def test_a_saved_goal_says_what_happened_to_the_program(
+    player, monkeypatch, outcome, lang, fragment, refreshes
+):
+    from service import profile as profile_service
+
+    save = profile_service.update_profile
+    gates = []
+
+    def saved_with_outcome(*args, **kwargs):
+        gates.append(kwargs.get("inference_gate_held"))
+        result = save(*args, **kwargs)
+        return {**result, outcome: True} if outcome else result
+
+    monkeypatch.setattr("service.profile.update_profile", saved_with_outcome)
+    _stub_model(monkeypatch)
+    query = "my goal is to lose fat" if lang == "en" else "هدفي اخسر دهون"
+    state, _ = _turn(player, [HumanMessage(content=query)], display_language=lang)
+
+    assert player.ledger.get_player_profile()["current_goal"] == "lose_fat"
+    assert gates == [True]  # the chat turn already holds the slot
+    assert bool(state["program_updated"]) is refreshes
+    if fragment is None:
+        assert "program" not in state["response_content"].lower()
+    else:
+        assert fragment in state["response_content"]

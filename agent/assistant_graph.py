@@ -4555,6 +4555,19 @@ def _goal_save_failed_response(language: str) -> dict[str, Any]:
     )
 
 
+#: What a saved goal did to the Training program (#1037), English then Arabic.
+_GOAL_PROGRAM_NOTES = {
+    "rebuilt": (
+        "I also rebuilt your Training program to match.",
+        "وكمان عملت برنامج التمرين من جديد عشان يناسب هدفك.",
+    ),
+    "coach": (
+        "Your coach manages your Training program, so it stays as it is.",
+        "برنامج التمرين مع مدربك، فهيفضل زي ما هو.",
+    ),
+}
+
+
 def _save_chat_goal_reply(
     goal_change: tuple[str, str],
     query: str,
@@ -4574,7 +4587,9 @@ def _save_chat_goal_reply(
         choice = goal_choice_from_text(goal)
         if choice is None:
             return _goal_choice_question(language, ledger)
-    saved_value, suggestions = _write_chat_goal(goal_change, ledger, store, state, choice=choice)
+    saved_value, suggestions, program_change = _write_chat_goal(
+        goal_change, ledger, store, state, choice=choice
+    )
     expected_value = choice or goal
     if saved_value != expected_value:
         return _goal_save_failed_response(language)
@@ -4583,9 +4598,14 @@ def _save_chat_goal_reply(
         updated = f"I set your goal to {label}." if language == "en" else f"خليت هدفك {label}."
     else:
         updated = "I updated your goal." if language == "en" else "حدّثت هدفك."
-    if not suggestions:
-        return _response(updated)
-    return _offer_goal_weak_points(suggestions, ledger, language, updated=updated)
+    if program_change is not None:
+        updated = f"{updated} {_GOAL_PROGRAM_NOTES[program_change][0 if language == 'en' else 1]}"
+    reply = (
+        _offer_goal_weak_points(suggestions, ledger, language, updated=updated)
+        if suggestions
+        else _response(updated)
+    )
+    return {**reply, "program_updated": True} if program_change == "rebuilt" else reply
 
 
 def _pending_goal_choice_confirmation(
@@ -4813,25 +4833,37 @@ def _goal_weak_point_confirmation(
 def _write_chat_goal(
     goal_change: tuple[str, str], ledger: Any, store: Any, state: AssistantState,
     *, choice: str | None = None,
-) -> tuple[str | None, list[str]]:
+) -> tuple[str | None, list[str], str | None]:
+    """The saved goal, Weak points to offer, and what happened to the Training program."""
     field, goal = goal_change
     from service.profile import update_profile
 
     try:
         updated = update_profile(
-            store, ledger.ledger_id, {field: choice or goal}, state.get("player_account_id"), ledger
+            store,
+            ledger.ledger_id,
+            {field: choice or goal},
+            state.get("player_account_id"),
+            ledger,
+            inference_gate_held=True,
         )
     except Exception:
         logger.exception("Chat goal save failed for field=%s", field)
-        return None, []
+        return None, [], None
     profile = (updated.get("profile") if isinstance(updated, dict) else None) or ledger.get_player_profile() or {}
     saved_value = profile.get(field)
     if saved_value != (choice or goal):
         logger.warning("Chat goal save did not persist expected value for field=%s", field)
-        return None, []
+        return None, [], None
     saved_muscles = {point["muscle"] for point in profile.get("weak_points") or []}
     suggestions = [muscle for muscle in suggest_weak_points(goal) if muscle not in saved_muscles]
-    return saved_value, suggestions
+    program_change = None
+    if isinstance(updated, dict):
+        if updated.get("program_rebuilt"):
+            program_change = "rebuilt"
+        elif updated.get("program_blocked"):
+            program_change = "coach"
+    return saved_value, suggestions, program_change
 
 
 def _offer_goal_weak_points(
