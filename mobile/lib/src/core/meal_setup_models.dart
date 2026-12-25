@@ -1,6 +1,7 @@
 class MealSetupState {
   const MealSetupState({required this.mealCount, required this.trainingTime,
-    required this.allergies, required this.vegetarian, required this.dislikes});
+    required this.allergies, required this.vegetarian, required this.dislikes,
+    this.trainingSnackAvailable = false});
 
   factory MealSetupState.fromJson(Map<String, dynamic> json) {
     final Map<String, dynamic> restrictions = json['restrictions'] as Map<String, dynamic>;
@@ -16,7 +17,8 @@ class MealSetupState {
       dislikes: <String, Map<String, dynamic>>{
         for (final String id in (restrictions['dislikes'] as List<dynamic>).cast<String>())
           id: names[id] ?? <String, dynamic>{'id': id, 'name': id},
-      });
+      },
+      trainingSnackAvailable: json['training_snack_available'] == true);
   }
 
   final int mealCount;
@@ -24,6 +26,9 @@ class MealSetupState {
   final Set<String> allergies;
   final bool vegetarian;
   final Map<String, Map<String, dynamic>> dislikes;
+
+  /// Whether this server adds a snack before evening training (#1176).
+  final bool trainingSnackAvailable;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'meal_count': mealCount, 'training_time': trainingTime,

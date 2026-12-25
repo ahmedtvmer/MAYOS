@@ -2,6 +2,13 @@
 
 import json
 
+from utils.env_flags import env_flag
+
+
+def vegan_option_enabled() -> bool:
+    """Kill switch for the Fasting / vegan option; off reads it as Vegetarian (#1177)."""
+    return env_flag("VEGAN_OPTION_ENABLED", default=True)
+
 
 class LedgerMealSetupMixin:
     def get_meal_setup(self):
@@ -12,6 +19,8 @@ class LedgerMealSetupMixin:
         else:
             setup = {"meal_count": row["meal_count"], "training_time": row["training_time"],
                      "restrictions": json.loads(row["restrictions_json"])}
+        if not vegan_option_enabled():
+            setup["restrictions"].pop("vegan", None)
         # Saved health conditions shape food choices everywhere meals are read (#1061).
         reader = getattr(self, "list_health_conditions", None)
         conditions = [item["condition"] for item in reader()] if callable(reader) else []

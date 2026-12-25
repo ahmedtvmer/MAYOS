@@ -15,6 +15,8 @@ CATEGORY_LIMITS = {
     "vegetables": (100, 300),
     "fruit": (150, 300),
 }
+#: Served dishes portioned finer than one whole plate (#1177).
+DISH_STEP_GRAMS = {"mayos:koshari": 50, "mayos:cooked_soya": 25}
 COUNT_LIMITS = {"eggs": (2, 4), "bread": (.5, 2), "fruit": (1, 2)}
 
 
@@ -60,6 +62,8 @@ def portion_limits(food):
 def portion_step(food):
     if food.get("step_grams") is not None:
         return float(food["step_grams"])
+    if str(food.get("id")) in DISH_STEP_GRAMS:
+        return DISH_STEP_GRAMS[str(food["id"])]
     portion = food.get("portion_grams")
     if portion is not None:
         return portion / 2 if limit_category(food) in COUNT_LIMITS else portion

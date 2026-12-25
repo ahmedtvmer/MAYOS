@@ -7,6 +7,7 @@ from datetime import date
 
 from core.food_search import food_match_rank, normalize_food_query
 from core.food_swap import adjusted_foods, prepare_meal_balancer, swap_day, swap_meal, swap_role_fits
+from core.meal_combinations import never_at_breakfast
 from core.meal_generator import role_matches
 from core.meal_limits import (
     MAX_ORGAN_MEAT_DAYS_PER_WEEK,
@@ -342,7 +343,7 @@ def candidates(db, ledger, target, query, *, scope="always", today=None):
         searched = db.search_food_library(query) if query.strip() else []
         search = []
         for food in searched:
-            if food["id"] == current or not swap_role_fits(food, target.role):
+            if food["id"] == current or not swap_role_fits(food, target.role, target.slot):
                 continue
             option = _candidate(
                 food, meal, target.role, restrictions,
@@ -426,6 +427,8 @@ def make_swap(ledger, command):
                 "This food is restricted, hidden, or is not a reviewed Staple food.",
                 "food_swap.food_not_allowed.v1",
             )
+        if never_at_breakfast(replacement, command.target.slot):
+            raise meal_rules.NotForBreakfastError()
         if not swap_role_fits(replacement, command.target.role):
             raise FoodSwapError(
                 SWAP_PART_MESSAGES.get(command.target.role, "Choose a food for this part of the meal."),
@@ -490,6 +493,8 @@ def make_today_swap(ledger, command, today):
                 "This food is restricted, hidden, or is not a reviewed Staple food.",
                 "food_swap.food_not_allowed.v1",
             )
+        if never_at_breakfast(replacement, command.target.slot):
+            raise meal_rules.NotForBreakfastError()
         if not swap_role_fits(replacement, command.target.role):
             raise FoodSwapError(
                 SWAP_PART_MESSAGES.get(command.target.role, "Choose a food for this part of the meal."),
@@ -948,7 +953,7 @@ def _closest_search_words(phrase):
 def _candidate_usable_for_part(food, source_id, role, meal, restrictions):
     if str(food["id"]) == str(source_id):
         return False
-    if not (swap_allowed(food, restrictions) and swap_role_fits(food, role)):
+    if not (swap_allowed(food, restrictions) and swap_role_fits(food, role, meal["slot"])):
         return False
     try:
         swap_meal(meal, role, food)
@@ -1106,12 +1111,12 @@ def resolve_target_candidates(
         elif not others:
             reason = "same_food"
         elif any(
-            swap_role_fits(food, role)
+            swap_role_fits(food, role, meal["slot"])
             and bool(set(restriction_reasons(food, restrictions)) - {"disliked"})
             for food in others
         ):
             reason = "restricted"
-        elif any(swap_role_fits(food, role) for food in others):
+        elif any(swap_role_fits(food, role, meal["slot"]) for food in others):
             reason = "unavailable"
         else:
             reason = "wrong_part"
@@ -1162,6 +1167,8 @@ def _apply_swaps_to_payload(ledger, active, payload, variants, restrictions, swa
         replacement = library_food(ledger, food_id)
         if not swap_allowed(replacement, restrictions):
             raise ValueError("This food is restricted, hidden, or is not a reviewed Staple food.")
+        if never_at_breakfast(replacement, slot):
+            raise meal_rules.NotForBreakfastError()
         if not swap_role_fits(replacement, role):
             raise ValueError(SWAP_PART_MESSAGES.get(role, "Choose a food for this part of the meal."))
 
@@ -1247,7 +1254,7 @@ def preview_chat_swaps(ledger, store, swaps):
         after_payload = _apply_swaps_to_payload(
             ledger, active, payload, variants, restrictions, swaps
         )
-    except meal_rules.AnimalRuleSwapError as exc:
+    except meal_rules.MealRuleSwapError as exc:
         return {
             "state": "invalid",
             "reason": "animal_rule",
@@ -1401,7 +1408,7 @@ def apply_chat_swaps(ledger, store, plan_version_id, swaps):
                 ledger, active, resolved["payload"], resolved["variants"],
                 resolved["restrictions"], swaps,
             )
-        except meal_rules.AnimalRuleSwapError as exc:
+        except meal_rules.MealRuleSwapError as exc:
             return {
                 "state": "invalid",
                 "reason": "animal_rule",

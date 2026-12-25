@@ -2091,7 +2091,7 @@ def _start_or_ask_meals(
         # Source food is not in the requested meal: say so and ask among meals that have it.
         allowed_occs = [
             occ for occ in occurrences
-            if swap_allowed(target_food, restrictions) and swap_role_fits(target_food, occ["role"])
+            if swap_allowed(target_food, restrictions) and swap_role_fits(target_food, occ["role"], occ["slot"])
         ]
         all_allowed = len(allowed_occs) == len(occurrences)
         return _ask_which_meal(
@@ -2108,7 +2108,7 @@ def _start_or_ask_meals(
 
     allowed_occs = [
         occ for occ in occurrences
-        if swap_allowed(target_food, restrictions) and swap_role_fits(target_food, occ["role"])
+        if swap_allowed(target_food, restrictions) and swap_role_fits(target_food, occ["role"], occ["slot"])
     ]
     all_allowed = len(allowed_occs) == len(occurrences)
     return _ask_which_meal(

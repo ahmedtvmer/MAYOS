@@ -1,3 +1,5 @@
+import '../planned_meals_models.dart';
+
 class PlannedMealsCopy {
   const PlannedMealsCopy(this.language);
   final String language;
@@ -106,6 +108,16 @@ class PlannedMealsCopy {
         'dinner' => arabic ? 'العشاء' : 'Dinner',
         _ => arabic ? 'وجبة' : 'Meal',
       };
+
+  /// A Coach's own name first, then the added snack, then the Meal slot.
+  String mealName(PlannedMeal meal) {
+    if (meal.name.isNotEmpty) return meal.name;
+    if (meal.beforeTrainingSnack) {
+      return arabic ? 'سناك قبل التمرين' : 'Snack before training';
+    }
+    return slot(meal.slot);
+  }
+
   String amount(double grams) =>
       '${grams.toStringAsFixed(grams == grams.roundToDouble() ? 0 : 1)} ${arabic ? 'غ' : 'g'}';
   String foodAmount(double grams, String? portionLabel, double? portionGrams) {

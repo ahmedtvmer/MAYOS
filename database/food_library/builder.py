@@ -13,6 +13,8 @@ PORTION_PATH = BASE_DIR / "data" / "food_portions.csv"
 CURATION_PATH = BASE_DIR / "data" / "food_curation.csv"
 RECIPE_PATH = BASE_DIR / "data" / "food_recipes.csv"
 ALLERGEN_PATH = BASE_DIR / "data" / "food_allergens.csv"
+#: Foods checked by hand for animal products (#1177). No row means not checked.
+VEGAN_PATH = BASE_DIR / "data" / "food_vegan.csv"
 #: MAYOS EGP price list per Staple food, researched with cited sources and
 #: reviewed by Thomas (#978). A header-only file ships the mechanism; the
 #: researched rows land with the reviewed list.
@@ -276,6 +278,7 @@ def build_food_library(
     curation_path=CURATION_PATH,
     recipe_path=RECIPE_PATH,
     allergen_path=ALLERGEN_PATH,
+    vegan_path=VEGAN_PATH,
 ):
     foods, portions, curation_rows, recipe_rows = map(
         _rows, (food_path, portion_path, curation_path, recipe_path)
@@ -293,6 +296,9 @@ def build_food_library(
             "label": portion["label"], "grams": _number(portion["gram_weight"]),
         })
     rows = [_curated_food(source, curation, portions_by_id) for source in foods]
+    vegan_reviews = _vegan_reviews(vegan_path)
+    for row in rows:
+        row["vegan"] = vegan_reviews.get(row["id"])
     source_by_id = {row["id"]: row for row in rows}
     recipes = _group_recipes(recipe_rows)
     for recipe in recipes.values():
@@ -302,6 +308,8 @@ def build_food_library(
         _recipe_nutrients(recipe, source_by_id)
         recipe["vegetarian"] = all(source_by_id[part["food_id"]]["vegetarian"]
                                    for part in recipe["ingredients"])
+        recipe["vegan"] = _recipe_vegan([source_by_id[part["food_id"]]["vegan"]
+                                         for part in recipe["ingredients"]])
         _curate_recipe(recipe, curation.get(recipe["id"]))
     built_rows = sorted([*rows, *recipes.values()], key=lambda row: row["id"])
     annotations = _allergen_annotations(allergen_path)
@@ -310,6 +318,25 @@ def build_food_library(
         row["staple_order"] = staple_order.get(row["id"], len(curation_rows))
         row.update(annotations.get(row["id"], {"allergens": [], "allergens_reviewed": False}))
     return built_rows
+
+
+def _recipe_vegan(answers):
+    """False with any animal ingredient, True when every ingredient is checked vegan, else unknown."""
+    if False in answers:
+        return False
+    return None if None in answers else True
+
+
+def _vegan_reviews(path):
+    reviews = {}
+    for source in _rows(path):
+        food_id, answer = _text(source["id"]), _text(source["vegan"]).casefold()
+        if not food_id or food_id in reviews:
+            raise ValueError(f"Empty or duplicate food vegan id {food_id!r}")
+        if answer not in {"true", "false"}:
+            raise ValueError(f"Food {food_id!r} has invalid vegan value {answer!r}")
+        reviews[food_id] = answer == "true"
+    return reviews
 
 
 def _allergen_annotations(path):

@@ -6,6 +6,7 @@ import 'package:mayos_mobile/src/core/display_language/controller.dart';
 import 'package:mayos_mobile/src/core/display_language/food_swap_copy.dart';
 import 'package:mayos_mobile/src/core/display_language/food_swap_request_copy.dart';
 import 'package:mayos_mobile/src/core/display_language/planned_meals_copy.dart';
+import 'package:mayos_mobile/src/core/planned_meals_models.dart';
 import 'package:mayos_mobile/src/core/token_store.dart';
 import 'package:mayos_mobile/src/features/player/nutrition/nutrition_tab.dart';
 import 'package:mayos_mobile/src/features/player/nutrition/today_meals.dart';
@@ -439,6 +440,25 @@ void main() {
       },
     );
   }
+
+  test('the added snack is named by what it is for; other meals keep their names', () {
+    Map<String, dynamic> meal([Map<String, dynamic> extra = const <String, dynamic>{}]) =>
+        <String, dynamic>{
+          'slot': 'afternoon_snack',
+          'foods': <dynamic>[],
+          'totals': <String, dynamic>{'calories': 150},
+          ...extra,
+        };
+    const PlannedMealsCopy en = PlannedMealsCopy('en');
+    const PlannedMealsCopy ar = PlannedMealsCopy('ar');
+    final PlannedMeal snack =
+        PlannedMeal.fromJson(meal(<String, dynamic>{'before_training_snack': true}));
+    expect(en.mealName(snack), 'Snack before training');
+    expect(ar.mealName(snack), 'سناك قبل التمرين');
+    expect(en.mealName(PlannedMeal.fromJson(meal())), 'Afternoon snack');
+    expect(en.mealName(PlannedMeal.fromJson(meal(<String, dynamic>{'name': 'Coach meal'}))),
+        'Coach meal');
+  });
 
   testWidgets('unreviewed Staples show plain unavailable copy with no enable', (
     WidgetTester tester,

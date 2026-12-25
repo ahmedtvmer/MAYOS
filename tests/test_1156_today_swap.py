@@ -624,7 +624,7 @@ def test_v80_to_v81_migration_keeps_existing_data_and_matches_fresh_schema(meals
 
         apply_lazy_migrations(conn, "v80-upgrade", tmp_path / "ledgers", tmp_path / "backups")
 
-        assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 84
+        assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 85
         assert ledger.get_water_glasses(today) == 1
         assert ledger.get_nutrition_day_type(today) == "training_day"
         migrated_ddl = conn.execute(

@@ -254,9 +254,7 @@ class _FoodSwapSheetState extends ConsumerState<FoodSwapSheet> {
                           ),
                           Text(
                             copy.staysWithin(
-                              _meal.name.isEmpty
-                                  ? mealsCopy.slot(_meal.slot)
-                                  : _meal.name,
+                              mealsCopy.mealName(_meal),
                               _calorieRange,
                             ),
                           ),

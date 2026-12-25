@@ -1164,7 +1164,7 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
   String _formatMacro(double? amount) => amount?.round().toString() ?? '—';
 
   String _mealName(PlannedMeal meal, PlannedMealsCopy copy) =>
-      meal.name.isEmpty ? copy.slot(meal.slot) : meal.name;
+      copy.mealName(meal);
 }
 
 class _MealTableRow {

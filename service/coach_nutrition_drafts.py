@@ -70,7 +70,7 @@ def _source_payload(ledger, active, source):
     if active is None:
         raise ValueError("The Player has no current Nutrition plan.")
     if source == "generated":
-        payload = generate_variants(ledger, _active_targets(ledger), {}, low_budget=False)
+        payload = generate_variants(ledger, _active_targets(ledger), {}, low_budget=False, training_snack=False)
     else:
         payload = json.loads(active["meals_json"]) if active["meals_json"] else None
     if payload and payload.get("enabled"):

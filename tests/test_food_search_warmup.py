@@ -94,7 +94,11 @@ def test_startup_stays_ready_and_an_early_search_shares_the_build(warm_app):
                 if request_task is not None:
                     await request_task
                 await _wait_until(lambda: db._food_search_cache is not None)
-                db.catalog_conn.set_trace_callback(None)
+                # Another start-up loop may be reading this connection. Without the lock,
+                # sqlite3 can deadlock: this call holds the GIL and waits for SQLite,
+                # while the reader holds SQLite and waits for the GIL to run the trace.
+                with db._catalog_lock:
+                    db.catalog_conn.set_trace_callback(None)
 
     asyncio.run(scenario())
 

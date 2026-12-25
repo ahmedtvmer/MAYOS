@@ -528,7 +528,7 @@ def test_migration_v83_to_v84_matches_a_fresh_ledger(fresh_store, tmp_path):
         conn.commit()
         apply_lazy_migrations(conn, "mig-1192", tmp_path / "ledgers", tmp_path / "backups")
         apply_lazy_migrations(conn, "mig-1192", tmp_path / "ledgers", tmp_path / "backups")
-        assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 84
+        assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 85
         assert _shape() == fresh
         assert ledger.get_nutrition_budget() == {
             "weekly_budget_egp": None, "low_budget": False, "updated_at": None,
