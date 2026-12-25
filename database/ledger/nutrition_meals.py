@@ -875,27 +875,65 @@ def _needs_meal_materialization(ledger, plan, day_type):
             and (not payload or not payload.get("enabled") or day_type not in payload.get("variants", {})))
 
 
-def materialize_plan_meals(ledger, plan, day_type):
+def _can_materialize(ledger, plan, day_type):
     from service import nutrition as nutrition_service
 
     # Query-only callers resolve frozen inputs in memory; the next writable read saves them.
-    if nutrition_service.targets_blocked(ledger) \
-            or nutrition_service.plan_exceeds_doctor_protein(ledger, plan) \
-            or ledger.conn.execute("PRAGMA query_only").fetchone()[0] \
-            or not _needs_meal_materialization(ledger, plan, day_type):
+    return not (
+        nutrition_service.targets_blocked(ledger)
+        or nutrition_service.plan_exceeds_doctor_protein(ledger, plan)
+        or ledger.conn.execute("PRAGMA query_only").fetchone()[0]
+    ) and _needs_meal_materialization(ledger, plan, day_type)
+
+
+def _solve_inputs(ledger, plan, day_type):
+    """Identify what a solve of ``day_type`` depends on, without solving anything.
+
+    Pinned inputs belong to the plan version. A version without them reads the
+    Player's current setup, so those reads are part of the identity.
+    """
+    payload = json.loads(plan["meals_json"]) if plan["meals_json"] else None
+    if payload and payload.get("enabled"):
+        pinned = _pinned_variant_cache_request(ledger, plan, payload, day_type)
+        return pinned[0] if pinned else None
+    requests, _swaps_by_day = _variant_requests(
+        ledger, json.loads(plan["targets_json"]), payload or {}, low_budget=False,
+    )
+    return (
+        plan["id"],
+        {day: _variant_fingerprint(request, []) for day, request in requests.items()},
+        ledger.get_nutrition_budget(),
+    )
+
+
+def materialize_plan_meals(ledger, plan, day_type):
+    """Save the shown day type's meals on a Player plan that does not hold them yet.
+
+    Solving takes seconds, so it happens before the ledger is locked: every other
+    write of this Player waits on that lock and fails after the busy timeout. The
+    transaction only checks that nothing the solve used has changed, then saves.
+    After a change the solved meals are dropped; the reader resolves the current
+    plan in memory and a later read saves it.
+    """
+    if not _can_materialize(ledger, plan, day_type):
         return plan
-    with ledger.ledger_transaction(immediate=True):
-        plan = ledger.get_active_nutrition_plan()
-        if _needs_meal_materialization(ledger, plan, day_type):
-            payload = json.loads(plan["meals_json"]) if plan["meals_json"] else None
-            if not payload or not payload.get("enabled"):
-                payload = generate_variants(ledger, json.loads(plan["targets_json"]), payload or {})
-            variant = resolve_variant(ledger, plan, payload, day_type)
-            if variant["status"] == "ready":
-                payload.setdefault("variants", {})[day_type] = variant
-                sync_payload_swaps(payload, day_type, variant)
-                save_meal_version(ledger, plan, payload)
-        return ledger.get_active_nutrition_plan()
+    inputs = _solve_inputs(ledger, plan, day_type)
+    payload = json.loads(plan["meals_json"]) if plan["meals_json"] else None
+    if not payload or not payload.get("enabled"):
+        payload = generate_variants(ledger, json.loads(plan["targets_json"]), payload or {})
+    variant = resolve_variant(ledger, plan, payload, day_type)
+    if variant["status"] == "ready":
+        payload.setdefault("variants", {})[day_type] = variant
+        sync_payload_swaps(payload, day_type, variant)
+        with ledger.ledger_transaction(immediate=True):
+            active = ledger.get_active_nutrition_plan()
+            if (
+                _can_materialize(ledger, active, day_type)
+                and _solve_inputs(ledger, active, day_type) == inputs
+                and _enforce_doctor_protein_meal_limit(ledger, active, variant)["status"] == "ready"
+            ):
+                save_meal_version(ledger, active, payload)
+    return ledger.get_active_nutrition_plan()
 
 
 def _pinned_variant_cache_request(ledger, plan, payload, day_type):
