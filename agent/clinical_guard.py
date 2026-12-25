@@ -30,6 +30,7 @@ ARABIC_CLINICAL_STEMS = {
         "toothache", "toothaches",
         "موجوع", "وجعان", "بتوجع", "بيوجع", "يحرقني",
         "توجع", "تالم", "بتالم", "بيالم", "وجعت", "وجعني",
+        "واجع", "واجعه", "واجعا", "واجعت", "مواجع",
     ),
     "trauma_sensation": (
         "فرقعه", "فرقع", "طقطق", "يطقطق", "طقطقه", "طقت", "طق", "تطق", "تكتكه",
@@ -121,7 +122,8 @@ _ARABIC_ABNORMAL_STATE_PATTERN = re.compile(
     # Fused Egyptian negation: «مقدرش أثني ركبتي» (#1036).
     r"|(?<![\u0621-\u064a])(?:مقدرش|ماقدرش|مبقدرش|مبقدرتش|مقدرتش)\s+"
     r"(?:احرك|اتحرك|افرد|اثني|ارفع|انزل|اقف|امشي|ادور|اقعد)"
-    r"|(?:بيضايقني|بتضايقني|مضايقني|مضايقاني|يزعجني|تزعجني|بيتعبني\s+من\s+ساعه)"
+    r"|(?<![\u0621-\u064a])[وف]?(?:بيضايقني|بتضايقني|مضايقني|مضايقاني|يزعجني|تزعجني"
+    r"|تاعبني|تاعباني|تعباني|تعبني|بيتعبني|بتتعبني|بتعبني|يتعبني|تتعبني)(?![\u0621-\u064a])"
 )
 _ARABIC_BODY_TOKEN_PATTERN = re.compile(
     rf"{_ARABIC_CLITIC_PREFIX}(?:{_ARABIC_BODY_PART_PATTERN})"
@@ -738,9 +740,6 @@ def evaluate_clinical_semantic_guard(query: str, threshold: float = 0.70) -> tup
 # --- Pain / ache detection for coaching_qa doctor-line safeguard (#958) ------
 # Reuses the existing pain stems, DOMS/fatigue bypasses, and Franco
 # transliteration without changing what triggers the clinical stop reply.
-_ARABIC_PAIN_PARTICIPLE_PATTERN = _arabic_stem_pattern(
-    ("واجع", "واجعه", "واجعا", "واجعت", "مواجع")
-)
 _ENGLISH_PAIN_OR_ACHE_PATTERN = re.compile(
     r"(?<![A-Za-z0-9_])(?:pain|painful|hurt(?:s|ing)?|"
     r"(?:head|back|tooth)?ache(?:s)?|ach(?:ing|y)|twinge|throbbing|stinging)(?![A-Za-z0-9_])",
@@ -759,7 +758,7 @@ def _franco_has_pain_candidate(tokens) -> bool:
     try:
         for token in tokens:
             for candidate in _franco_arabic_candidates(token):
-                if pain_pattern.fullmatch(candidate) or _ARABIC_PAIN_PARTICIPLE_PATTERN.fullmatch(candidate):
+                if pain_pattern.fullmatch(candidate):
                     return True
         return False
     except Exception:
@@ -777,10 +776,7 @@ def has_pain_or_ache_mention(query: str, *, franco_message: bool = False) -> boo
         return False
     if ARABIC_SCRIPT_RE.search(text):
         normalized = normalize_arabic_text(text)
-        has_ar_pain = bool(
-            _ARABIC_CATEGORY_PATTERNS["pain"].search(normalized)
-            or _ARABIC_PAIN_PARTICIPLE_PATTERN.search(normalized)
-        )
+        has_ar_pain = bool(_ARABIC_CATEGORY_PATTERNS["pain"].search(normalized))
         has_en_pain = bool(_ENGLISH_PAIN_OR_ACHE_PATTERN.search(text))
         if not (has_ar_pain or has_en_pain):
             return False
@@ -877,7 +873,6 @@ def is_mild_ache_without_red_flags(query: str) -> bool:
         return bool(
             _ARABIC_MILD_ACHE_WORDS.search(normalized)
             or _ARABIC_CATEGORY_PATTERNS["pain"].search(normalized)
-            or _ARABIC_PAIN_PARTICIPLE_PATTERN.search(normalized)
             or _ENGLISH_MILD_ACHE_WORDS.search(text)
         )
     return bool(_ENGLISH_MILD_ACHE_WORDS.search(text))

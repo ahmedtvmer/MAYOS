@@ -4,9 +4,13 @@ The button's only source of truth is the ledger row. Code decides which rule is
 in force for the whole week:
 
 - button off: the normal builder, whatever the budget is;
-- button on: the cheapest plan with animal protein in every main meal;
-- button on and that plan still costs more than the budget: the cheapest plan
-  with animal protein in at least one meal a day, but only when it is cheaper.
+- button on: animal protein in every main meal;
+- button on and the cheapest such plan costs more than the budget: animal protein
+  in at least one meal a day, but only when that is cheaper.
+
+With a budget the plan uses it (#1245): it ends at or just under the budget, and
+the normal plan is kept when it costs no more. Without one the plan is the
+cheapest under the rule.
 
 The assistant model is told nothing about any of this.
 """
@@ -15,12 +19,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import threading
+import time
+from collections import OrderedDict
 from collections.abc import Callable
-from dataclasses import asdict, replace
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import date
 from typing import Any
 
+from core.budget_days import split_week
 from core.meal_generator import MealGenerationInput
 from database.food_library.lookup import FoodLookupMixin
 from database.registry.player_food_prices import RegistryPlayerFoodPricesMixin
@@ -29,6 +38,9 @@ from utils.env_flags import env_flag
 LOW_BUDGET_ENV = "LOW_BUDGET_ENABLED"
 MIN_WEEKLY_BUDGET_EGP = 50
 MAX_WEEKLY_BUDGET_EGP = 20_000
+logger = logging.getLogger(__name__)
+#: A failed calculation is not tried again for the same inputs before this.
+FAILED_RETRY_SECONDS = 15 * 60
 DAY_TYPES = ("training_day", "rest_day")
 
 
@@ -136,49 +148,155 @@ def _day_cost(variant: dict[str, Any], prices: dict[str, float]) -> float:
     )
 
 
+class _Searches:
+    """What the day searches need, detached from the ledger connection.
+
+    The background thread uses it after the request, and its ledger handle, are gone.
+    """
+
+    def __init__(self, ledger: Any, requests: dict[str, MealGenerationInput], prices: dict[str, float]) -> None:
+        from database.ledger.nutrition_meals import _cheapest_generation_key, day_type_days_per_week
+
+        self.days = {
+            day_type: days for day_type in requests if (days := day_type_days_per_week(ledger, day_type)) > 0
+        }
+        self.prices = prices
+        self.solves: dict[bool, dict[str, tuple[MealGenerationInput, str]]] = {}
+        for one_meal in (False, True):
+            solves = {
+                day_type: replace(requests[day_type], food_prices=prices, one_animal_meal=one_meal or None)
+                for day_type in self.days
+            }
+            self.solves[one_meal] = {
+                day_type: (request, _cheapest_generation_key(ledger, day_type, request))
+                for day_type, request in solves.items()
+            }
+
+    def weekly_cost(self, one_meal: bool) -> float | None:
+        """``None`` when no plan fits this Player under that rule."""
+        from core.meal_execution import generate_days_bounded
+
+        total = 0.0
+        for day_type, variant in generate_days_bounded(self.solves[one_meal]).items():
+            if variant.get("status") != "ready":
+                return None
+            total += self.days[day_type] * _day_cost(variant, self.prices)
+        return round(total, 2)
+
+    def budget_days(self, one_meal: bool) -> dict[str, list] | None:
+        """The days a weekly budget can choose from per day type; ``None`` when a day has none (#1245)."""
+        from core.meal_execution import list_budget_days_bounded
+
+        days = list_budget_days_bounded(self.solves[one_meal])
+        return days if days and all(days.values()) else None
+
+
+class _BackgroundMinimums:
+    """The two lowest costs, worked out after the response has gone (#1240).
+
+    One thread for every Player, so at most one of these searches is queued before
+    a Player who is saving. A result waits here until the next read stores it; a
+    restart loses it and the next read asks again.
+    """
+
+    _KEPT = 256
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="budget-minimums")
+        self._jobs: OrderedDict[str, dict[str, Any]] = OrderedDict()
+
+    def ask(self, name: str, searches: _Searches) -> dict[str, Any]:
+        """The job for these inputs, started when there is none: ``running``, ``ready`` or ``failed``."""
+        with self._lock:
+            job = self._jobs.get(name)
+            if job is not None and job["state"] == "failed" and time.monotonic() >= job["retry_at"]:
+                job = None
+            if job is None:
+                job = {"state": "running", "costs": {}}
+                self._jobs[name] = job
+                self._drop_finished()
+                self._pool.submit(self._run, job, searches)
+            self._jobs.move_to_end(name)
+            return {**job, "costs": dict(job["costs"])}
+
+    def _drop_finished(self) -> None:
+        for name in [name for name, job in self._jobs.items() if job["state"] != "running"]:
+            if len(self._jobs) <= self._KEPT:
+                return
+            del self._jobs[name]
+
+    def _run(self, job: dict[str, Any], searches: _Searches) -> None:
+        try:
+            for name, one_meal in (("full", False), ("one_meal", True)):
+                cost = searches.weekly_cost(one_meal)
+                with self._lock:
+                    job["costs"][name] = cost
+            with self._lock:
+                job["state"] = "ready"
+        except Exception:
+            logger.exception("The lowest food budget costs could not be calculated.")
+            with self._lock:
+                job.update(state="failed", retry_at=time.monotonic() + FAILED_RETRY_SECONDS)
+
+
+_background = _BackgroundMinimums()
+
+
 class _Minimums:
     """Lowest weekly cost under each rule for one set of inputs, kept in the ledger."""
 
     def __init__(self, ledger: Any, requests: dict[str, MealGenerationInput], prices: dict[str, float]) -> None:
-        from database.ledger.nutrition_meals import MEAL_GENERATION_CACHE_VERSION, day_type_days_per_week
+        from database.ledger.nutrition_meals import (
+            MEAL_GENERATION_CACHE_VERSION,
+            day_type_days_per_week,
+            request_inputs,
+        )
 
         self.handle = ledger
         self.requests = {day_type: _without_swaps(request) for day_type, request in requests.items()}
         self.prices = prices
-        self.days = {day_type: day_type_days_per_week(ledger, day_type) for day_type in self.requests}
+        days = {day_type: day_type_days_per_week(ledger, day_type) for day_type in self.requests}
         self.key = hashlib.sha256(json.dumps(
             {
-                "version": MEAL_GENERATION_CACHE_VERSION, "prices": prices, "days": self.days,
-                "requests": {day_type: asdict(request) for day_type, request in self.requests.items()},
+                "version": MEAL_GENERATION_CACHE_VERSION, "prices": prices, "days": days,
+                "requests": {day_type: request_inputs(request) for day_type, request in self.requests.items()},
             },
             sort_keys=True, separators=(",", ":"), ensure_ascii=False,
         ).encode("utf-8")).hexdigest()
         self.costs = ledger.get_nutrition_budget_minimums(self.key)
 
+    def _searches(self) -> _Searches:
+        return _Searches(self.handle, self.requests, self.prices)
+
+    def _store(self) -> None:
+        if not self.handle.conn.execute("PRAGMA query_only").fetchone()[0]:
+            self.handle.save_nutrition_budget_minimums(self.key, self.costs)
+
     def weekly_cost(self, *, one_meal: bool) -> float | None:
-        """``None`` when no plan fits this Player under that rule."""
+        """``None`` when no plan fits this Player under that rule. Waits for the search."""
         name = "one_meal" if one_meal else "full"
         if name not in self.costs:
             self.costs[name] = self._solve(one_meal)
-            if not self.handle.conn.execute("PRAGMA query_only").fetchone()[0]:
-                self.handle.save_nutrition_budget_minimums(self.key, self.costs)
+            self._store()
         return self.costs[name]
 
     def _solve(self, one_meal: bool) -> float | None:
-        from database.ledger.nutrition_meals import _generate_normal
+        return self._searches().weekly_cost(one_meal)
 
-        total = 0.0
-        for day_type, days in self.days.items():
-            if days <= 0:
-                continue
-            request = replace(
-                self.requests[day_type], food_prices=self.prices, one_animal_meal=one_meal or None,
-            )
-            variant = _generate_normal(self.handle, date.today().isoformat(), day_type, request, [])
-            if variant.get("status") != "ready":
-                return None
-            total += days * _day_cost(variant, self.prices)
-        return round(total, 2)
+    def in_background(self) -> str:
+        """Fill ``costs`` without waiting: ``ready``, ``running`` or ``failed``."""
+        from database.ledger.nutrition_meals import _ledger_database_identity
+
+        names = {"full", "one_meal"}
+        if names <= set(self.costs):
+            return "ready"
+        name = f"{self.handle.ledger_id}:{_ledger_database_identity(self.handle)}:{self.key}"
+        job = _background.ask(name, self._searches())
+        if set(job["costs"]) - set(self.costs):
+            self.costs.update(job["costs"])
+            self._store()
+        return job["state"]
 
     def relaxed_is_needed(self, weekly_budget: float | None) -> bool:
         """The one place that decides the rule in force while the button is on."""
@@ -190,14 +308,62 @@ class _Minimums:
         relaxed = self.weekly_cost(one_meal=True)
         return relaxed is not None and relaxed < full
 
+    def normal_cost(self) -> float | None:
+        """Weekly cost of the normal plan; ``None`` when it has no meals or a food without a price."""
+        from database.ledger.nutrition_meals import _generate_normal, day_type_days_per_week
+
+        if "normal" not in self.costs:
+            total = 0.0
+            for day_type, request in self.requests.items():
+                variant = _generate_normal(self.handle, date.today().isoformat(), day_type, request, [])
+                foods = [food for meal in variant.get("meals") or () for food in meal["foods"]]
+                if not foods or any(str(food["id"]) not in self.prices for food in foods):
+                    total = None
+                    break
+                total += day_type_days_per_week(self.handle, day_type) * _day_cost(variant, self.prices)
+            self.costs["normal"] = total if total is None else round(total, 2)
+            self._store()
+        return self.costs["normal"]
+
+    def plan_for(self, weekly_budget: float) -> dict[str, dict[str, Any]]:
+        """The builder fields per day type that use ``weekly_budget``; empty for the normal plan (#1245)."""
+        saved = self.costs.get("plan")
+        if saved is None or saved["weekly_budget_egp"] != weekly_budget:
+            saved = {"weekly_budget_egp": weekly_budget, **self._choose(weekly_budget)}
+            self.costs["plan"] = saved
+            self._store()
+        if saved["normal"]:
+            return {}
+        return {
+            day_type: {
+                "food_prices": self.prices, "one_animal_meal": saved["one_meal"] or None,
+                "day_budget_egp": saved["days"].get(day_type),
+            }
+            for day_type in self.requests
+        }
+
+    def _choose(self, weekly_budget: float) -> dict[str, Any]:
+        one_meal = self.relaxed_is_needed(weekly_budget)
+        full = self.weekly_cost(one_meal=False)
+        if not one_meal and full is not None and full <= weekly_budget:
+            normal = self.normal_cost()
+            if normal is not None and normal <= weekly_budget:
+                return {"normal": True, "one_meal": False, "days": {}}
+        searches = self._searches()
+        days = searches.budget_days(one_meal)
+        # A menu that is on no weekday costs nothing, but should look like the other.
+        spread = {day_type: round(weekly_budget / 7, 2) for day_type in self.requests}
+        chosen = {**spread, **split_week(days, searches.days, weekly_budget)} if days else {}
+        return {"normal": False, "one_meal": one_meal, "days": chosen}
+
 
 def builder_fields(
     ledger: Any,
     base_requests: Callable[[], dict[str, MealGenerationInput]],
     *,
     choice: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """The extra ``MealGenerationInput`` fields for this Player, empty for the normal builder.
+) -> dict[str, dict[str, Any]]:
+    """The extra ``MealGenerationInput`` fields per day type, empty for the normal builder.
 
     ``choice`` replaces the saved choice, so a change can be solved before it is saved.
     """
@@ -211,11 +377,20 @@ def builder_fields(
     prices = plan_gram_prices(ledger, first.staples)
     if not prices:
         return {}
-    minimums = _Minimums(ledger, requests, prices)
-    return {
-        "food_prices": prices,
-        "one_animal_meal": minimums.relaxed_is_needed(chosen["weekly_budget_egp"]) or None,
-    }
+    if chosen["weekly_budget_egp"] is not None:
+        return _Minimums(ledger, requests, prices).plan_for(chosen["weekly_budget_egp"])
+    return {day_type: {"food_prices": prices, "one_animal_meal": None} for day_type in requests}
+
+
+def _built_with(fields: dict[str, Any]) -> tuple[bool, bool, float | None, bool]:
+    """What the option adds to a day's builder inputs, to tell whether a plan would change.
+
+    Different meals (#1241) were checked against the budget of that day, so a new one builds again.
+    """
+    return (
+        bool(fields.get("food_prices")), bool(fields.get("one_animal_meal")), fields.get("day_budget_egp"),
+        bool(fields.get("avoid_proteins")),
+    )
 
 
 # --- reading and changing it --------------------------------------------------
@@ -233,7 +408,11 @@ def rule_in_force(payload: dict[str, Any] | None) -> str:
 
 
 def read(ledger: Any, store: Any) -> dict[str, Any]:
-    """What the Nutrition tab shows. The first read after a change solves the two minimums."""
+    """What the Nutrition tab shows.
+
+    The two minimums take seconds after a change, so they are worked out in the
+    background; ``calculating`` asks the app to read again.
+    """
     from database.ledger.nutrition_meals import _variant_requests
     from service.food_budget import resolved_prices, weekly_food_cost
 
@@ -258,6 +437,7 @@ def read(ledger: Any, store: Any) -> dict[str, Any]:
         "stale_prices": any(
             price["stale"] for price in resolved_prices(ledger, store, sorted(plan_foods)).values()
         ),
+        "calculating": False,
     }
     if not result["available"]:
         return result
@@ -275,10 +455,12 @@ def read(ledger: Any, store: Any) -> dict[str, Any]:
     prices = plan_gram_prices(ledger, requests["training_day"].staples)
     if requests["training_day"].rules is not None and prices:
         minimums = _Minimums(ledger, requests, prices)
-        full, relaxed = minimums.weekly_cost(one_meal=False), minimums.weekly_cost(one_meal=True)
-        result["minimum_full_rule"] = full
-        known = [amount for amount in (full, relaxed) if amount is not None]
-        result["minimum_low_budget"] = min(known) if known else None
+        # A failed calculation shows the card without the numbers.
+        result["calculating"] = minimums.in_background() == "running"
+        result["minimum_full_rule"] = minimums.costs.get("full")
+        if not result["calculating"]:
+            known = [cost for name in ("full", "one_meal") if (cost := minimums.costs.get(name)) is not None]
+            result["minimum_low_budget"] = min(known) if known else None
     return result
 
 
@@ -306,10 +488,16 @@ def _require_changeable(ledger: Any, store: Any) -> None:
 
 def _rebuilt_payload(ledger: Any, active: Any, choice: dict[str, Any]) -> dict[str, Any]:
     """Fresh meals for both day types under ``choice``; the Player's allowed swaps carry over."""
-    from database.ledger.nutrition_meals import generate_variants, resolve_variant, sync_payload_swaps
+    from database.ledger.nutrition_meals import (
+        generate_variants,
+        resolve_variant,
+        search_cheapest_days,
+        sync_payload_swaps,
+    )
 
     previous = json.loads(active["meals_json"]) if active["meals_json"] else {}
     payload = generate_variants(ledger, json.loads(active["targets_json"]), previous, budget_choice=choice)
+    search_cheapest_days(ledger, active, payload)
     for day_type in DAY_TYPES:
         variant = resolve_variant(ledger, active, payload, day_type)
         if variant.get("status") != "ready" or not variant.get("meals"):
@@ -339,7 +527,7 @@ def _save_choice(ledger: Any, choice: dict[str, Any], *, rebuild: bool) -> None:
 
 
 def set_weekly_budget(ledger: Any, store: Any, weekly_budget_egp: float | None) -> None:
-    """Save the weekly budget; with the button on, rebuild only when the rule in force changes."""
+    """Save the weekly budget; with the button on, rebuild when the meals for it change."""
     from database.ledger.nutrition_meals import _variant_requests
 
     if weekly_budget_egp is not None and not (
@@ -359,7 +547,11 @@ def set_weekly_budget(ledger: Any, store: Any, weekly_budget_egp: float | None) 
             lambda: _variant_requests(ledger, json.loads(active["targets_json"]), {}, low_budget=False)[0],
             choice=choice,
         )
-        rebuild = bool(fields.get("one_animal_meal")) != (rule_in_force(payload) == "one_meal")
+        pinned = (payload or {}).get("generation_requests") or {}
+        rebuild = any(
+            _built_with(fields.get(day_type) or {}) != _built_with(pinned.get(day_type) or {})
+            for day_type in DAY_TYPES
+        )
     _save_choice(ledger, choice, rebuild=rebuild)
 
 

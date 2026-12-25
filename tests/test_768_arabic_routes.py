@@ -211,13 +211,6 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         script_kind="egyptian",
         setup="default_program",
         expected_route="clinical_intercept",
-        classifier_turn={"intent": "coaching_qa"},
-        xfail_reason=(
-            "#768: ARABIC_CLINICAL_STEMS['pain'] (agent/clinical_guard.py:28-35) omits "
-            "participle 'واجع'/'واجعني', and _ARABIC_PAIN_PARTICIPLE_PATTERN "
-            "(agent/clinical_guard.py:741-743) is not checked by _arabic_lexical_hit "
-            "(agent/clinical_guard.py:592-598); falls through to coaching_qa"
-        ),
     ),
     RouteCase(
         id="clinical-egyptian-short-knee-participle",
@@ -225,13 +218,6 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         script_kind="egyptian",
         setup="default_program",
         expected_route="clinical_intercept",
-        classifier_turn={"intent": "coaching_qa"},
-        xfail_reason=(
-            "#768: ARABIC_CLINICAL_STEMS['pain'] (agent/clinical_guard.py:28-35) omits "
-            "participle 'واجعاني', and _ARABIC_PAIN_PARTICIPLE_PATTERN "
-            "(agent/clinical_guard.py:741-743) is not checked by _arabic_lexical_hit; "
-            "falls through to coaching_qa"
-        ),
     ),
     RouteCase(
         id="clinical-egyptian-short-shoulder-participle",
@@ -239,13 +225,6 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         script_kind="egyptian",
         setup="default_program",
         expected_route="clinical_intercept",
-        classifier_turn={"intent": "coaching_qa"},
-        xfail_reason=(
-            "#768: ARABIC_CLINICAL_STEMS['pain'] (agent/clinical_guard.py:28-35) omits "
-            "participle 'واجعني', and _ARABIC_PAIN_PARTICIPLE_PATTERN "
-            "(agent/clinical_guard.py:741-743) is not checked by _arabic_lexical_hit; "
-            "falls through to coaching_qa"
-        ),
     ),
     RouteCase(
         id="clinical-egyptian-short-arm-pain",
@@ -260,13 +239,6 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         script_kind="egyptian",
         setup="default_program",
         expected_route="clinical_intercept",
-        classifier_turn={"intent": "coaching_qa"},
-        xfail_reason=(
-            "#768: 'تاعبني' is absent from ARABIC_CLINICAL_STEMS['pain'] "
-            "(agent/clinical_guard.py:28-35) and _ARABIC_ABNORMAL_STATE_PATTERN "
-            "(agent/clinical_guard.py:111-118, which only matches 'بيتعبني من ساعه'); "
-            "falls through to coaching_qa"
-        ),
     ),
     RouteCase(
         id="clinical-msa-acute-knee",
@@ -614,12 +586,6 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         script_kind="msa",
         setup="default_program",
         expected_route="program_edit",
-        xfail_reason=(
-            "#768: _preference_write_intent (agent/assistant_graph.py:5372) runs "
-            "before program_edit and _memory_write_request (agent/assistant_graph.py:3470) "
-            "matches any message starting with 'احذف ', routing to telemetry_intercept "
-            "with the unrelated no-saved-preferences reply"
-        ),
     ),
     RouteCase(
         id="program-edit-egyptian-add-abs-to-leg-day",

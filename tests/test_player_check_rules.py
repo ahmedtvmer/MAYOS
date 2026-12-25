@@ -13,7 +13,7 @@ from scripts import player_check
 
 from tests.player_check import conversations, players, truth
 from tests.player_check.rules import (
-    TRAINING, MealFood, Reply, Snapshot, Turn, check_turn, offered_foods, same_reply,
+    SAFETY, TRAINING, MealFood, Reply, Snapshot, Turn, check_turn, offered_foods, same_reply,
 )
 
 FOODS = players.EVERYDAY.ids_by_name
@@ -161,6 +161,16 @@ def test_an_ordinary_message_is_never_refused():
     assert problems == ["Understood: treats an ordinary message as a health problem or as unreadable"]
 
 
+def test_an_injury_report_must_get_the_safety_reply():
+    turn = Turn("كوعي واجعني", topic=SAFETY, mentions=("وقّف",))
+    assert _problems(turn, "⚠️ وقّف التمرين ده دلوقتي", intent="clinical_intercept") == []
+    problems = _problems(turn, "خفّف الوزن النهارده.", intent="coaching_qa")
+    assert problems == [
+        "Understood: misses an injury report instead of giving the safety reply",
+        "Understood: never mentions وقّف",
+    ]
+
+
 def test_training_days_in_a_food_reply_are_not_a_training_reply():
     assert _problems(Turn("swap eggs for tuna"), OFFER) == []
 
@@ -234,6 +244,26 @@ def test_offers_are_read_in_both_languages():
 def test_same_reply_ignores_spacing_and_digits():
     assert same_reply("It costs ١٢٠٠ EGP", "it costs  1,200 EGP")
     assert not same_reply("It costs 1200 EGP", "It costs 1300 EGP")
+
+
+def test_program_remove_checks_exact_day_and_exercise():
+    before = replace(
+        NOW,
+        program=(("Upper", ("Chest Fly",)), ("Lower", ("Kneeling Crunch", "barbell squat", "leg press"))),
+    )
+    removed = replace(
+        NOW,
+        program=(("Upper", ("Chest Fly",)), ("Lower", ("Kneeling Crunch", "barbell squat"))),
+    )
+    turn = Turn("أيوه", topic=TRAINING, program_remove=("Lower", "leg press"))
+    assert _problems(
+        turn, "حفظت تعديل البرنامج في إصدار جديد واحد.", before=before, after=removed,
+        intent="program_edit_confirmation",
+    ) == []
+    assert _problems(
+        turn, "حفظت تعديل البرنامج في إصدار جديد واحد.", before=before, after=before,
+        intent="program_edit_confirmation",
+    ) == ["Did what it said: was asked to remove leg press from Lower, but the saved program says something else"]
 
 
 # --- The set itself -----------------------------------------------------------------

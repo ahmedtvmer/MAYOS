@@ -1,6 +1,7 @@
 """Per-meal amount rules shared by generated meals and Player Food swaps."""
 
 import re
+from functools import lru_cache
 from math import ceil, floor, isfinite
 
 # Counted ranges are converted using the curated household portion. The gram
@@ -21,9 +22,14 @@ COUNT_LIMITS = {"eggs": (2, 4), "bread": (.5, 2), "fruit": (1, 2)}
 
 
 def limit_category(food):
-    name = food["name"].casefold()
-    category = (food.get("category") or "").casefold()
-    label = (food.get("portion_label") or "").casefold()
+    return _limit_category(
+        food["name"].casefold(), (food.get("category") or "").casefold(),
+        (food.get("portion_label") or "").casefold(), food.get("role", ""),
+    )
+
+
+@lru_cache(maxsize=4096)
+def _limit_category(name, category, label, role):
     if re.search(r"\beggs?\b", name) and not re.search(r"\b(whites?|noodles?|pasta)\b", name):
         return "eggs"
     text = name + " " + label
@@ -43,7 +49,6 @@ def limit_category(food):
         return "fruit"
     if "vegetable" in category:
         return "vegetables"
-    role = food.get("role", "")
     if role == "protein":
         return "meat"
     return "grains" if role == "carb" else "vegetables"

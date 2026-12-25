@@ -10,7 +10,7 @@ from core.food_swap import swap_day, swap_details, swap_meal
 from core.meal_combinations import load_meal_combinations
 from core.meal_generator import MealGenerationInput, generate_meals, meals_with_food_macros
 from core.meal_limits import weekly_allowances
-from core.meal_parts import PROTEIN_GROUPS, food_part
+from core.meal_parts import food_part
 from tests.test_1159_meal_rules import _load_curated_staples
 
 RESTRICTIONS = {"allergies": [], "dislikes": [], "vegetarian": False, "health_conditions": []}
@@ -118,16 +118,47 @@ def test_swapping_back_still_restores_the_first_amounts(staples):
 
 
 @pytest.mark.parametrize("role", ["", "vegetable_fat"])
-def test_every_protein_food_is_named_protein_wherever_it_stands(staples, role):
+def test_a_food_is_named_by_its_biggest_macro_wherever_it_stands(staples, role):
+    names = {"protein_g": "protein", "carbohydrate_g": "carb", "fat_g": "fat"}
     by_id = {str(food["id"]): food for food in staples}
     checked = 0
-    for group in PROTEIN_GROUPS:
-        assert RULES["groups"][group], group
+    for group in ("boiled_eggs", "egg_whites", "chicken", "beef", "canned_tuna", "white_fish",
+                  "rice", "bread", "fruit_other", "milk", "yogurt", "nuts"):
         for food_id in RULES["groups"][group]:
-            if str(food_id) in by_id:
-                assert food_part({**by_id[str(food_id)], "role": role}) == "protein", (group, food_id)
+            food = by_id.get(str(food_id))
+            if food:
+                biggest = max(names, key=lambda key: food["nutrients"][key])
+                assert food_part({**food, "role": role}) == names[biggest], (group, food_id)
                 checked += 1
-    assert checked > 60
+    assert checked > 30
+
+
+@pytest.mark.parametrize("role", ["protein", "", "vegetable_fat"])
+@pytest.mark.parametrize("group", [
+    "boiled_eggs", "eggs_cooked", "egg_whites", "foul", "falafel", "lentils", "white_beans", "chickpeas", "tofu", "soya",
+])
+def test_eggs_and_beans_are_always_protein(role, group):
+    for food_id in RULES["groups"][group]:
+        food = {"id": str(food_id), "role": role, "nutrients": {
+            "energy_kcal": 150, "protein_g": 8, "carbohydrate_g": 20, "fat_g": 11}}
+        assert food_part(food) == "protein", food_id
+
+
+@pytest.mark.parametrize(("name", "part"), [
+    ("Cooked kidney beans, no added fat", "protein"), ("Boiled split peas", "protein"), ("Cheese omelette", "protein"),
+    ("Breakfast pizza topped with egg", "carb"), ("Egg burrito", "carb"),
+    ("Raw green beans", "carb"), ("Egg noodles", "carb"), ("Fried eggplant", "carb"), ("Yogurt", "carb"),
+])
+def test_eggs_and_beans_outside_the_meal_list_are_known_by_name(name, part):
+    food = {"id": "not-in-a-group", "name": name, "role": "", "nutrients": {
+        "energy_kcal": 150, "protein_g": 8, "carbohydrate_g": 20, "fat_g": 4}}
+    assert food_part(food) == part
+
+
+def test_a_bean_only_in_the_name_is_not_protein():
+    margarine = {"id": "not-in-a-group", "name": "Margarine, soybean", "role": "", "nutrients": {
+        "energy_kcal": 717, "protein_g": 0.2, "carbohydrate_g": 0.7, "fat_g": 80}}
+    assert food_part(margarine) == "fat"
 
 
 @pytest.mark.parametrize(("groups", "part"), [

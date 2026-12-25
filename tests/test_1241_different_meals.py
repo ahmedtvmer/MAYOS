@@ -247,6 +247,47 @@ def test_low_budget_keeps_its_rule_and_never_passes_the_budget(budget_store):  #
     assert state["plan_weekly_cost"] <= budget + 1
 
 
+def test_a_budget_that_covers_the_normal_plan_also_limits_the_different_meals(budget_store):  # noqa: F811
+    """Those plans are built without prices (#1245), and still may not pass the budget."""
+    store, ledger = budget_store, budget_store.ledger
+    budget = round(low_budget.read(ledger, store)["plan_weekly_cost"]) + 5
+    low_budget.set_weekly_budget(ledger, store, budget)
+    low_budget.set_low_budget(ledger, store, True)
+    assert not any(frozen.get("food_prices") for frozen in _payload(ledger)["generation_requests"].values())
+
+    for _ in range(3):
+        _rebuild(ledger)
+        assert low_budget.read(ledger, store)["plan_weekly_cost"] <= budget + 1
+
+
+def test_the_budget_check_counts_every_food_and_refuses_one_without_a_price(budget_store):  # noqa: F811
+    store, ledger = budget_store, budget_store.ledger
+    current = _days(ledger)
+    requests, _ = _variant_requests(ledger, json.loads(ledger.get_active_nutrition_plan()["targets_json"]), {})
+    dearer = json.loads(json.dumps(current["training_day"]))
+    dearer["meals"][0]["foods"][0]["grams"] *= 50
+    unpriced = json.loads(json.dumps(current["training_day"]))
+    unpriced["meals"][0]["foods"][0]["id"] = "no-price"
+
+    # With the button off the budget is only information.
+    assert nutrition_meals._low_budget_check(ledger, requests, current)({"training_day": dearer})
+    low_budget.set_weekly_budget(ledger, store, round(low_budget.read(ledger, store)["plan_weekly_cost"]) + 5)
+    low_budget.set_low_budget(ledger, store, True)
+    within = nutrition_meals._low_budget_check(ledger, requests, current)
+    assert within({"training_day": current["training_day"]})
+    assert not within({"training_day": dearer})
+    assert not within({"training_day": unpriced})
+
+
+def test_a_new_budget_builds_again_after_different_meals(budget_store):  # noqa: F811
+    store, ledger = budget_store, budget_store.ledger
+    low_budget.set_weekly_budget(ledger, store, round(low_budget.read(ledger, store)["plan_weekly_cost"]) + 400)
+    low_budget.set_low_budget(ledger, store, True)
+    assert _rebuild(ledger)["state"] == "different_meals"
+    low_budget.set_weekly_budget(ledger, store, round(low_budget.read(ledger, store)["plan_weekly_cost"]) + 500)
+    assert not any(frozen.get("avoid_proteins") for frozen in _payload(ledger)["generation_requests"].values())
+
+
 def test_one_animal_meal_a_day_also_gets_other_meals(budget_store):  # noqa: F811
     store, ledger = budget_store, budget_store.ledger
     low_budget.set_weekly_budget(ledger, store, 50)

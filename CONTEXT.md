@@ -617,5 +617,5 @@ The amount in EGP a Lifter Pro wants to spend on food each week. On its own it o
 _Arabic_: ميزانية الأكل
 
 **Low budget**:
-A button in the Nutrition tab that switches the plan to the cheapest meals for the same Nutrition targets. If those still cost more than the Weekly food budget, animal protein is required in at least one meal a day instead of every main meal.
+A button in the Nutrition tab that builds the plan around the Weekly food budget for the same Nutrition targets: at or just under the budget, with animal protein at lunch and then dinner first. If even the cheapest plan with animal protein in every main meal costs more, animal protein is required in at least one meal a day instead. Without a budget it gives the cheapest plan; a budget above the normal plan's cost keeps the normal plan.
 _Arabic_: ميزانية قليلة

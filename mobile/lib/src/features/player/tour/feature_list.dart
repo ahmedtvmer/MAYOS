@@ -119,10 +119,10 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     id: 'nutrition_food_budget',
     titleEn: 'A plan that fits your food budget',
     sentenceEn:
-        'Set what you spend on food each week. If it is not enough, turn on Low budget for a cheaper plan with the same calories and protein target. Part of Lifter Pro.',
+        'Set what you spend on food each week. Turn on Low budget for a plan that fits it, with the same calories and protein target. Part of Lifter Pro.',
     titleAr: 'خطة على قد ميزانية أكلك',
     sentenceAr:
-        'حدد هتصرف كام على الأكل في الأسبوع. ولو مش كفاية، شغّل «ميزانية قليلة» وهتاخد خطة أرخص بنفس سعراتك وهدف البروتين. متاحة في Lifter Pro.',
+        'حدد هتصرف كام على الأكل في الأسبوع. وشغّل «ميزانية قليلة» وهتاخد خطة على قدها بنفس سعراتك وهدف البروتين. متاحة في Lifter Pro.',
     target: 'nutrition_food_budget',
     location: TourShellTabLocation(tabIndex: 2),
     release: 20,

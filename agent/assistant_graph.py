@@ -13,6 +13,7 @@ import unicodedata
 import uuid
 from collections.abc import Callable, Generator, Sequence
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Annotated, Any, Dict, Literal
 
@@ -444,9 +445,9 @@ RE_ARABIC_SWAP_REQUEST = re.compile(
     r"(?:(?:عايز|عاوز|عايزة|عاوزة|محتاج|محتاجة)\s+)?"
     rf"{ARABIC_SWAP_VERBS}(?:\s*لي)?(?:\s|$)"
 )
-#: «شيل X وحط Y» / «عايز اشيل X واحط Y»: remove X and put Y is a swap (#900).
+#: «شيل X وحط Y» / «احذف X وحط مكانه Y»: remove X and put Y is a swap (#900, #1235).
 RE_ARABIC_REMOVE_AND_PUT = re.compile(
-    r"(?<![؀-ۿ])[اأ]?شيل(?:لي)?\s+\S.*?\s+و\s*[اأ]?حط(?:لي)?\s+\S"
+    r"(?<![؀-ۿ])(?:[اأ]?شيل|احذف|أحذف|امسح|أمسح|الغي|ألغي)(?:لي)?\s+\S.*?\s+و\s*(?:[اأ]?حط|[اأ]?ضيف|خلي)(?:لي)?\s+\S"
 )
 #: «لات بول داون يبقى بول اب»: X becomes Y is a swap when the classifier sees
 #: one; the usual checks still need X on the program and Y in the library (#900).
@@ -738,7 +739,9 @@ RE_PROGRAM_DAY_EDIT = re.compile(
     r"\b(?:add|put|move|remove|take|change|set|augment)\b.{0,60}\b(?:leg|upper|lower)\s+days?\b",
     re.IGNORECASE,
 )
-RE_ARABIC_PROGRAM_DAY_EDIT = re.compile(r"(?:ضيف|حط|زود|زوّد|انقل|شيل|احذف).{0,100}(?:يوم|أيام|الرجل|الجزء السفلي|البرنامج)")
+RE_ARABIC_PROGRAM_DAY_EDIT = re.compile(
+    r"(?:ضيف|حط|زود|زوّد|انقل|شيل|احذف|امسح|الغي|ألغي|الغى|ألغى|ألغ).{0,100}(?:يوم|أيام|ايام|الرجل|الجزء السفلي|الجزء العلوي|البرنامج|برنامجي)"
+)
 RE_DELOAD_ENGLISH_CHOICE = re.compile(
     r"^\s*(?:(?:please|can you|could you|would you|will you|i want to|i'd like to)\s+)*"
     r"(?P<verb>undo|skip|cancel|remove|reverse|apply|use|enable)\s+(?:my\s+|the\s+)?deload"
@@ -1572,6 +1575,25 @@ def _is_chat_program_set_change(clause: str) -> bool:
     return parse_set_change_request(clause) is not None
 
 
+def _is_chat_arabic_program_delete(
+    clause: str, routing_context: _SwapRoutingContext | None = None
+) -> bool:
+    """#1235: an Arabic delete-exercise request, with or without a day."""
+    from service.chat_program_edit import (
+        is_known_arabic_delete_target,
+        parse_arabic_delete_request,
+    )
+
+    parsed = parse_arabic_delete_request(clause)
+    if parsed is None:
+        return False
+    if parsed["has_program_scope"] or parsed["explicit_exercise_word"]:
+        return True
+    program = routing_context.program if routing_context is not None else None
+    store = routing_context.store if routing_context is not None else None
+    return is_known_arabic_delete_target(parsed, program=program, store=store)
+
+
 def _classify_single_clause(
     clause: str,
     telemetry: str = "",
@@ -1620,15 +1642,27 @@ def _classify_single_clause(
     if RE_NUTRITION.search(c):
         return {"intent": "coaching_qa", "intent_metadata": {}, "query": c}
 
+    from service.chat_program_edit import is_arabic_workout_cancel
+
     if (
-        (RE_PROGRAM_DAY_EDIT.search(c) or RE_ARABIC_PROGRAM_DAY_EDIT.search(c))
+        (
+            RE_PROGRAM_DAY_EDIT.search(c)
+            or (
+                RE_ARABIC_PROGRAM_DAY_EDIT.search(c)
+                and not is_arabic_workout_cancel(c)
+                and not RE_ARABIC_REMOVE_AND_PUT.search(RE_ARABIC_DIACRITICS.sub("", c))
+            )
+        )
         and not _is_advice_question_clause(clause)
         and not _authorized_action(c, "program_mutation")
     ):
         return {"intent": "program_edit", "intent_metadata": {"raw_query": c}, "query": c}
 
     # A set-count change on one exercise is a program edit, parsed in code (#900).
-    if _is_chat_program_set_change(c):
+    if _is_chat_program_set_change(c) or (
+        not _is_advice_question_clause(clause)
+        and _is_chat_arabic_program_delete(c, routing_context)
+    ):
         return {"intent": "program_edit", "intent_metadata": {"raw_query": c}, "query": c}
 
     choice = _deload_choice(c)
@@ -3826,7 +3860,84 @@ def _previous_assistant_message_is_doctor_or_clearance(
     )
 
 
-def _memory_write_request(query: str) -> tuple[str, str] | None:
+_RE_PREFERENCE_MEMORY_CUE = re.compile(
+    r"(?<![\u0600-\u06ff])(?:"
+    r"(?:ال)?تفضيل(?:ات)?(?:ي|ك)?"
+    r"|(?:ال)?معلوم(?:ه|ات)(?:ي|ك)?"
+    r"|(?:ال)?ذاكر(?:ه|تك)"
+    r"|(?:ال)?محفوظ(?:ه|ات)?"
+    r"|(?:اللي|الذي|التي|ما)\s+(?:حفظت|افتكرت|تذكرت|قولتلك|قلتلك)(?:ه|ها|هم|ني)?"
+    r"|(?:تفتكر|افتكر|تتذكر|تذكر)(?:ه|ها|هم)?"
+    r")(?![\u0600-\u06ff])"
+    r"|\b(?:preferences?|memory)\b",
+    re.IGNORECASE,
+)
+_RE_PROGRAM_DAY_MENTION = re.compile(
+    r"(?<![\u0600-\u06ff])(?:يوم|ايام|الجزء\s+السفلي|الجزء\s+العلوي|البرنامج|برنامجي|الجدول|جدولي)(?![\u0600-\u06ff])"
+    r"|\b(?:leg|legs|lower|upper|push|pull|chest|back|shoulder|shoulders|arm|arms|full\s*body)\s+days?\b"
+    r"|\bday\s*\d+\b",
+    re.IGNORECASE,
+)
+_PREF_MATCH_STOPWORDS = frozenset({
+    "في", "من", "على", "عن", "الى", "مع", "ال", "تمرين", "تمارين",
+    "the", "a", "an", "in", "on", "to", "for", "of", "my", "i",
+})
+
+
+def _pref_match_tokens(text: str) -> set[str]:
+    tokens = set()
+    for raw in re.findall(r"[^\W_]+", text):
+        word = raw[2:] if raw.startswith("ال") and len(raw) > 3 else raw
+        if len(word) >= 2 and word not in _PREF_MATCH_STOPWORDS:
+            tokens.add(word)
+    return tokens
+
+
+def _names_program_day(query: str, ledger: Any = None) -> bool:
+    normalized = normalize_arabic_text(query).casefold()
+    if _RE_PROGRAM_DAY_MENTION.search(normalized):
+        return True
+    if ledger is not None and hasattr(ledger, "get_active_program"):
+        active = ledger.get_active_program()
+        if active is not None:
+            lowered = query.casefold()
+            for day in getattr(active, "days", ()) or ():
+                day_name = str(getattr(day, "day_name", "") or "").strip().casefold()
+                if len(day_name) >= 3 and re.search(rf"\b{re.escape(day_name)}\b", lowered):
+                    return True
+    return False
+
+
+def _clearly_matches_saved_preference(text: str, ledger: Any) -> bool:
+    if ledger is None or not hasattr(ledger, "list_assistant_preferences"):
+        return False
+    preferences = ledger.list_assistant_preferences()
+    if not preferences:
+        return False
+    norm_text = normalize_arabic_match_text(text)
+    if len(norm_text) < 3:
+        return False
+    query_tokens = _pref_match_tokens(norm_text)
+    for preference in preferences:
+        norm_pref = normalize_arabic_match_text(str(preference.get("text") or ""))
+        if not norm_pref:
+            continue
+        if norm_text == norm_pref:
+            return True
+        if (
+            (norm_text in norm_pref and (len(norm_text) >= 6 or len(norm_text.split()) >= 2))
+            or (norm_pref in norm_text and (len(norm_pref) >= 6 or len(norm_pref.split()) >= 2))
+        ):
+            return True
+        pref_tokens = _pref_match_tokens(norm_pref)
+        if query_tokens and pref_tokens:
+            overlap = len(query_tokens & pref_tokens)
+            if overlap / len(query_tokens) > 0.5 and SequenceMatcher(None, norm_text, norm_pref).ratio() >= 0.60:
+                return True
+    return False
+
+
+def _memory_write_request(query: str, ledger: Any = None) -> tuple[str, str] | None:
     remember = re.match(
         r"^\s*(?:please\s+)?remember\s+(?:that\s+)?(.+?)\s*[.!؟?]*\s*$",
         query,
@@ -3838,9 +3949,27 @@ def _memory_write_request(query: str) -> tuple[str, str] | None:
         r"^\s*(?:please\s+)?forget\s+(?:that\s+)?(.+?)\s*[.!؟?]*\s*$",
         query,
         re.IGNORECASE,
-    ) or re.match(r"^\s*(?:انسَ|انسى|احذف|امسح)\s+(?:إنّي|إني|انني|أنني|إن|ان|أن)?\s*(.+?)\s*[.!؟?]*\s*$", query)
+    ) or re.match(r"^\s*(?:انسَ|انسى)\s+(?:إنّي|إني|انني|أنني|إن|ان|أن)?\s*(.+?)\s*[.!؟?]*\s*$", query)
     if forget:
         return "forget", forget.group(1).strip()
+    ar_delete = re.match(r"^\s*(?:احذف|امسح)\s+(.+?)\s*[.!؟?]*\s*$", query)
+    if ar_delete:
+        rest = ar_delete.group(1).strip()
+        statement = re.match(
+            r"^(?:إنّي|إني|اني|أني|أنّي|انني|أنني|إنني|إنّ|إن|ان|أنّ|أن)\s+(.+)$",
+            rest,
+        )
+        if statement:
+            return "forget", statement.group(1).strip()
+        if _RE_PREFERENCE_MEMORY_CUE.search(normalize_arabic_text(rest).casefold()):
+            stripped = re.sub(
+                r"^(?:ال)?(?:تفضيل|معلومة|معلومه)\s+(?:(?:إنّي|إني|اني|أني|أنّي|انني|أنني|إنني|إنّ|إن|ان|أنّ|أن)\s+)?",
+                "",
+                rest,
+            ).strip()
+            return "forget", stripped or rest
+        if not _names_program_day(query, ledger) and _clearly_matches_saved_preference(rest, ledger):
+            return "forget", rest
     return None
 
 
@@ -4007,7 +4136,7 @@ def _preference_write_intent(
         return confirmation
     if not allow_write:
         return None
-    request = _memory_write_request(query)
+    request = _memory_write_request(query, ledger)
     if request is None:
         return None
     mode, text = request
@@ -9498,6 +9627,10 @@ def _chat_edit_summary(proposal: dict[str, Any], language: str) -> str:
     lines = []
     for day in proposal["preview_days"]:
         name = f"Week {day['week_order']} · {day['day_name']}" if language == "en" else f"الأسبوع {day['week_order']} · {day['day_name']}"
+        removed = [str(item) for item in (day.get("removed") or []) if item]
+        if removed:
+            removed_text = ", ".join(removed) if language == "en" else "، ".join(removed)
+            name = f"{name} (remove {removed_text})" if language == "en" else f"{name} (حذف {removed_text})"
         exercises = []
         for exercise in day["exercises"]:
             if language == "en":
@@ -9512,7 +9645,7 @@ def _chat_edit_summary(proposal: dict[str, Any], language: str) -> str:
                     f"{exercise['reps_min']}-{exercise['reps_max']} تكرار، "
                     f"{exercise['rir']} RIR، راحة {exercise['rest_seconds']} ثانية"
                 )
-        lines.append(f"{name}: " + ", ".join(exercises))
+        lines.append(f"{name}: " + ", ".join(exercises) if exercises else name)
     return "\n".join(lines)
 
 
