@@ -118,6 +118,7 @@ class Snapshot:
     cheaper_by: float = 0.0
     cheaper_example: str = ""
     program: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    goal: str | None = None
 
 
 @dataclass(frozen=True)
@@ -147,6 +148,7 @@ class Turn:
     answer: str | None = None  # "yes" or "no" to the offer just shown
     program_swap: tuple[str, str] | None = None  # exercise out, exercise in
     program_remove: tuple[str, str] | None = None  # (day_name, exercise_name) removed
+    goal: str | None = None  # expected saved current_goal choice after this turn
     mentions: tuple[str, ...] = ()  # the reply must contain one of these
 
 
@@ -286,8 +288,19 @@ def check_did_it(
         problems.extend(_program_swap_problems(turn.program_swap, before, after))
     elif turn.program_remove is not None:
         problems.extend(_program_remove_problems(turn.program_remove, before, after))
-    elif program_changed:
+    elif program_changed and turn.goal is None:
         problems.append("changed the Training program without being asked")
+    elif program_changed and not re.search(r"\bprogram\b|برنامج", reply, re.IGNORECASE):
+        # A goal that adds or removes fat-loss cardio rebuilds the program (#1037).
+        problems.append("rebuilt the Training program for the new goal without saying so")
+
+    if turn.goal is not None:
+        if after.goal != turn.goal:
+            problems.append(
+                f"was asked to set the goal to {turn.goal}, but the saved goal is {after.goal or 'unset'}"
+            )
+    elif before.goal != after.goal:
+        problems.append("changed the Player's goal without being asked")
 
     plan_changed = (before.plan, before.plan_version) != (after.plan, after.plan_version)
     if turn.answer != "yes":

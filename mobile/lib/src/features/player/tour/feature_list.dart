@@ -64,6 +64,32 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'chat_everyday_goals',
+    titleEn: 'Tell chat your goal in your own words',
+    sentenceEn:
+        'Say your goal is to lose fat, build muscle or stay fit and it is saved. If you only mention a wish, chat asks first.',
+    titleAr: 'قول هدفك للشات بكلامك',
+    sentenceAr:
+        'قول إن هدفك تخس أو تبني عضل أو تحافظ على لياقتك وهيتسجل. ولو قلت إنك نفسك في حاجة، الشات هيسألك الأول.',
+    target: 'whats_new_edit_program_chat',
+    location: TourRouteLocation(chatPath),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'chat_arabic_requests',
+    titleEn: 'Chat understands more Arabic requests',
+    sentenceEn:
+        'Ask in Arabic to find exercises for a muscle, tell it you saw your doctor about an open injury, or remove an exercise from a day.',
+    titleAr: 'الشات بيفهم طلبات أكتر بالعربي',
+    sentenceAr:
+        'اطلب تمارين لعضلة معينة، أو قول إنك رحت للدكتور لو عندك إصابة مسجلة، أو شيل تمرين من يوم في برنامجك.',
+    target: 'whats_new_edit_program_chat',
+    location: TourRouteLocation(chatPath),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'assistant_new_meals',
     titleEn: 'Ask for different meals',
     sentenceEn:

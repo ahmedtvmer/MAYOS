@@ -345,7 +345,6 @@ def _save_goal_chat_program(db: DatabaseManager, username: str) -> None:
     ("goal_request", "yes", "expected", "goal_text", "offer_fragment"),
     [
         ("عايز أكبر الأكتاف الخلفية", "أيوه", ["rear_delts"], "أكبر الأكتاف الخلفية", "الأكتاف الخلفية"),
-        ("هدفي أكبر صدري", "نعم", ["chest"], "أكبر صدري", "نقطة ضعف"),
         ("عايز أكبر صدري", "ايوة", ["chest"], "أكبر صدري", "نقطة ضعف"),
         ("نفسي أكبر دراعاتي", "تمام", ["biceps", "triceps"], "أكبر دراعاتي", "نقطة ضعف"),
     ],
@@ -452,6 +451,8 @@ def test_own_body_weight_and_size_still_ask_goal_question(api, message, username
     ("goal_request", "goal_text", "offer_fragment"),
     [
         ("هدفي هو أكبر صدري", "أكبر صدري", "نقطة ضعف"),
+        # "My goal is ..." without «هو» is just as clear (#1106).
+        ("هدفي أكبر صدري", "أكبر صدري", "نقطة ضعف"),
         ("my goal is to build my chest", "to build my chest", "Weak point"),
     ],
 )

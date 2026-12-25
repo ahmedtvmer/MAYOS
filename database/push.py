@@ -5,6 +5,7 @@ Android FCM registration token (channel ``fcm``, #749). Android schedules
 workout reminders on the device, so they are never queued for FCM devices.
 """
 
+import hashlib
 import json
 import uuid
 from datetime import UTC, datetime
@@ -60,6 +61,10 @@ def ensure_schema(conn):
             attempts INTEGER NOT NULL DEFAULT 0,
             next_attempt TEXT NOT NULL,
             lease_token TEXT,
+            receipt_token_hash TEXT,
+            receipt_expires_at TEXT,
+            shown_at TEXT,
+            tapped_at TEXT,
             PRIMARY KEY(event_id, subscription_id)
         );
         CREATE INDEX IF NOT EXISTS push_due ON push_deliveries(state, next_attempt);
@@ -73,8 +78,17 @@ def ensure_schema(conn):
         END;
     """)
     columns = {row[1] for row in conn.execute("PRAGMA table_info(push_deliveries)")}
-    if "lease_token" not in columns:
-        conn.execute("ALTER TABLE push_deliveries ADD COLUMN lease_token TEXT")
+    for column, ddl in (
+        ("lease_token", "TEXT"),
+        # Delivery receipts (#1205): old rows stay NULL (unknown, not "not shown").
+        ("receipt_token_hash", "TEXT"),
+        ("receipt_expires_at", "TEXT"),
+        ("shown_at", "TEXT"),
+        ("tapped_at", "TEXT"),
+    ):
+        if column not in columns:
+            conn.execute(f"ALTER TABLE push_deliveries ADD COLUMN {column} {ddl}")
+    conn.execute("CREATE INDEX IF NOT EXISTS push_receipt_token ON push_deliveries(receipt_token_hash)")
     # Water and supplement reminders (#975); quiet hours are shown as Sleep hours.
     preference_columns = {row[1] for row in conn.execute("PRAGMA table_info(push_preferences)")}
     if "water_interval_minutes" not in preference_columns:
@@ -219,3 +233,56 @@ def enqueue(conn, account_id, key, notification_type, payload, now=None, templat
                  "AND (? = 0 OR channel != ?)",
                  (event_id, now, account_id, int(device_scheduled), FCM))
     return True
+
+
+RECEIPT_KINDS = ("shown", "tapped")
+
+
+def hash_receipt_token(token):
+    """One-way SHA-256 hash of a one-delivery receipt token (#1205)."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def record_receipt(db, token, kind, now=None):
+    """Record the first shown/tapped time for one delivery (#1205).
+
+    Wrong, expired and repeated tokens change nothing. A tap also counts as shown.
+    """
+    if not isinstance(token, str) or not token or kind not in RECEIPT_KINDS:
+        return False
+    now = now or datetime.now(UTC)
+    token_hash = hash_receipt_token(token)
+    with db.catalog_transaction(immediate=True):
+        conn = db.catalog_conn
+        row = conn.execute(
+            "SELECT event_id, subscription_id, receipt_expires_at, shown_at, tapped_at "
+            "FROM push_deliveries WHERE receipt_token_hash=?",
+            (token_hash,),
+        ).fetchone()
+        if row is None:
+            return False
+        event_id, subscription_id, expires_at, shown_at, tapped_at = row
+        if expires_at is not None:
+            expiry = datetime.fromisoformat(expires_at)
+            if expiry.tzinfo is None:
+                expiry = expiry.replace(tzinfo=UTC)
+            if now > expiry:
+                return False
+        now_iso = now.isoformat()
+        if kind == "shown":
+            if shown_at is not None:
+                return False
+            conn.execute(
+                "UPDATE push_deliveries SET shown_at=? "
+                "WHERE event_id=? AND subscription_id=? AND shown_at IS NULL",
+                (now_iso, event_id, subscription_id),
+            )
+            return True
+        if shown_at is not None and tapped_at is not None:
+            return False
+        conn.execute(
+            "UPDATE push_deliveries SET shown_at=COALESCE(shown_at, ?), tapped_at=COALESCE(tapped_at, ?) "
+            "WHERE event_id=? AND subscription_id=?",
+            (now_iso, now_iso, event_id, subscription_id),
+        )
+        return True

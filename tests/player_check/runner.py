@@ -80,6 +80,8 @@ def play(conversation: Conversation, store, folder, monkeypatch) -> Outcome:
             outcome.lines.append("  [buttons: " + " | ".join(b["label_en"] for b in buttons) + "]")
         if (before.plan_version, before.program) != (after.plan_version, after.program):
             outcome.lines.append(f"  [saved: {_describe(after)}]")
+        if before.goal != after.goal:
+            outcome.lines.append(f"  [saved goal: {after.goal}]")
 
         reply = Reply(text, state.get("intent"), bool(model.calls))
         # A tapped button is judged like the same words typed.

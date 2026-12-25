@@ -324,6 +324,28 @@ def test_the_command_passes_only_with_the_whole_result(tmp_path):
     assert passed is False
 
 
+def test_goal_change_rule_checks_saved_goal():
+    turn = Turn("هدفي أنشف", topic=TRAINING, goal="lose_fat", mentions=("خسارة دهون",))
+    saved = replace(NOW, goal="lose_fat")
+    assert _problems(turn, "خليت هدفك خسارة دهون.", before=NOW, after=saved, intent="telemetry_intercept") == []
+
+    unsaved = _problems(turn, "خليت هدفك خسارة دهون.", before=NOW, after=NOW, intent="telemetry_intercept")
+    assert any(problem.startswith("Did what it said: was asked to set the goal") for problem in unsaved)
+
+    unasked = _problems(
+        Turn("how is my squat?", topic=TRAINING), "Your squat looks solid.",
+        before=NOW, after=saved, intent="coaching_qa",
+    )
+    assert any(problem.startswith("Did what it said: changed the Player's goal") for problem in unasked)
+
+    # Fat loss adds cardio, so the program is rebuilt; the Player must be told.
+    rebuilt = replace(saved, program=(("Upper", ("Bench Press",)),))
+    silent = _problems(turn, "خليت هدفك خسارة دهون.", before=NOW, after=rebuilt, intent="telemetry_intercept")
+    assert silent == ["Did what it said: rebuilt the Training program for the new goal without saying so"]
+    told = "خليت هدفك خسارة دهون. وكمان عملت برنامج التمرين من جديد عشان يناسب هدفك."
+    assert _problems(turn, told, before=NOW, after=rebuilt, intent="telemetry_intercept") == []
+
+
 # --- Different meals for the same targets (#1241) -----------------------------
 
 
