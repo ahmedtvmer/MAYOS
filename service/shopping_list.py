@@ -149,7 +149,7 @@ def _extract_today_swaps(meals: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _planned_foods(meals: list[dict[str, Any]]) -> list[tuple[str, str, float]]:
-    """The planned foods and grams, with today-only swaps read as the food they replaced."""
+    """The planned foods and grams, with today-only changes read as the foods they replaced."""
     return sorted(
         (
             str(meal.get("slot")),
@@ -157,7 +157,7 @@ def _planned_foods(meals: list[dict[str, Any]]) -> list[tuple[str, str, float]]:
             0.0 if food.get("today_swap") else round(float(food["grams"]), 2),
         )
         for meal in meals
-        for food in meal.get("foods", [])
+        for food in (meal.get("edited_today") or {}).get("planned") or meal.get("foods", [])
         if food.get("grams") is not None
     )
 

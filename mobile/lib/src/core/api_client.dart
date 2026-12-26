@@ -29,6 +29,7 @@ import 'supplement_models.dart';
 import 'planned_meals_models.dart';
 import 'food_budget_models.dart';
 import 'food_swap_models.dart';
+import 'meal_edit_models.dart';
 import 'food_profile_models.dart';
 import 'saved_player_reads.dart';
 import 'sse.dart';
@@ -2842,6 +2843,54 @@ class ApiClient {
         },
       ),
     );
+  }
+
+  /// A planned meal's foods for today and for good, before it is changed (#1271).
+  Future<MealEditState> plannedMealForEdit(MealEditTarget target) async {
+    final response = await _send(() => _dio.get<dynamic>(
+        '/nutrition/meals/edit', queryParameters: target.toJson()));
+    return _parseBody(response.data, MealEditState.fromJson,
+        'The service returned an invalid planned meal.');
+  }
+
+  Future<List<MealEditOption>> mealEditFoods(String query) async {
+    final response = await _send(() => _dio.get<dynamic>(
+        '/nutrition/meals/edit/foods',
+        queryParameters: <String, dynamic>{'q': query}));
+    return _parseBody(
+        response.data,
+        (Map<String, dynamic> json) => (json['foods'] as List<dynamic>)
+            .map((dynamic food) =>
+                MealEditOption.fromJson(food as Map<String, dynamic>))
+            .toList(growable: false),
+        'The service returned invalid foods.');
+  }
+
+  Map<String, dynamic> _mealEdit(
+          MealEditTarget target, List<MealEditFood> foods, FoodSwapScope scope) =>
+      <String, dynamic>{
+        ...target.toJson(),
+        'scope': scope.name,
+        if (scope == FoodSwapScope.today) 'entry_date': target.plan.date,
+        'foods': <Map<String, dynamic>>[
+          for (final MealEditFood food in foods)
+            <String, dynamic>{'food_id': food.id, 'grams': food.grams},
+        ],
+      };
+
+  /// What the change would do; saves nothing.
+  Future<MealEditPreview> previewMealEdit(MealEditTarget target,
+      List<MealEditFood> foods, FoodSwapScope scope) async {
+    final response = await _send(() => _dio.post<dynamic>(
+        '/nutrition/meals/edit/preview', data: _mealEdit(target, foods, scope)));
+    return _parseBody(response.data, MealEditPreview.fromJson,
+        'The service returned an invalid meal check.');
+  }
+
+  Future<void> saveMealEdit(MealEditTarget target, List<MealEditFood> foods,
+      FoodSwapScope scope) async {
+    await _send(() => _dio.post<dynamic>('/nutrition/meals/edit',
+        data: _mealEdit(target, foods, scope)));
   }
 
   Future<MealSetupState> saveMealSetup(MealSetupState setup) async {

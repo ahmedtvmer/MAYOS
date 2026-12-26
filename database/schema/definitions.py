@@ -39,6 +39,7 @@ from database.ledger.physique_notes import PHYSIQUE_NOTES_DDL
 from database.ledger.health_conditions import HEALTH_CONDITIONS_DDL
 from database.ledger.chat_consent import CHAT_CONSENT_DDL
 from database.ledger.nutrition_day_type import NUTRITION_DAY_TYPE_DDL
+from database.ledger.nutrition_today_meals import NUTRITION_TODAY_MEALS_DDL
 from database.ledger.nutrition_today_swaps import NUTRITION_TODAY_SWAPS_DDL
 from database.ledger.shopping_list import SHOPPING_LIST_DDL
 from database.ledger.xp import XP_DDL
@@ -500,6 +501,7 @@ class SchemaMixin:
                 *SHOPPING_LIST_DDL,
                 *NUTRITION_BUDGET_DDL,
                 *NUTRITION_MEAL_OFFER_DDL,
+                *NUTRITION_TODAY_MEALS_DDL,
             )
         ))
         ensure_revision_schema(

@@ -715,6 +715,11 @@ final StateProvider<int> coachNewAlertsCountProvider = StateProvider<int>((
 /// Nutrition tab stays alive in the shell, so it listens and reloads.
 ///
 /// Only chat bumps it; the Nutrition tab never does, so a bump cannot loop.
+/// Whether the plan holds a meal the Player changed for good (#1271); set each
+/// time the planned meals load, and read before new meals are built.
+final StateProvider<bool> hasOwnMealsProvider =
+    StateProvider<bool>((ref) => false);
+
 final StateProvider<int> playerNutritionRevisionProvider = StateProvider<int>(
   (ref) => 0,
 );

@@ -126,6 +126,14 @@ def _context(ledger, target):
     return active, payload, meal
 
 
+def _has_part(variant, slot, role):
+    return any(
+        food.get("role") == role
+        for meal in variant.get("meals", []) if meal["slot"] == slot
+        for food in meal["foods"]
+    )
+
+
 def _target_meal(variant, target):
     if target.role not in SWAP_PART_MESSAGES:
         raise ValueError("This food cannot be swapped.")
@@ -424,7 +432,9 @@ def _replace_variants(payload, command, replacement, *, food_details=None):
                 "Meals must be available for training and rest days before swapping.",
                 "food_swap.meals_unavailable.v1",
             )
-        _target_meal(variant, command.target)
+        # The Player may have deleted this part from one day's meal (#1271).
+        if not _has_part(variant, command.target.slot, command.target.role):
+            continue
         updated = swap_day(
             variant,
             [{"slot": command.target.slot, "role": command.target.role, "food": replacement}],
@@ -467,6 +477,8 @@ def make_swap(ledger, command):
                 for variant in payload["variants"].values():
                     if variant.get("status") != "ready" or variant.get("animal_protein_relaxed"):
                         continue
+                    if not _has_part(variant, command.target.slot, command.target.role):
+                        continue
                     day_meal = _target_meal(variant, command.target)
                     day_mode = meal_rules.animal_mode_in_variant(
                         ledger, variant, command.target.slot, animal_mode,
@@ -504,6 +516,14 @@ def make_today_swap(ledger, command, today):
             raise FoodSwapError(
                 "The day type changed. Refresh meals and try again.",
                 "food_swap.day_type_changed.v1",
+            )
+        if any(
+            row["slot"] == command.target.slot
+            for row in ledger.list_nutrition_today_meals(today, command.target.day_type)
+        ):
+            # The Player changed this meal for today, so its planned parts are not on their screen (#1271).
+            raise FoodSwapError(
+                "The Nutrition plan changed. Refresh meals and try again.", "food_swap.plan_changed.v1",
             )
         replacement = library_food(ledger, command.food_id)
         setup = ledger.get_meal_setup()
@@ -1208,6 +1228,8 @@ def _apply_swaps_to_payload(ledger, active, payload, variants, restrictions, swa
                 raise ValueError("Meals must be available for training and rest days before swapping.")
             if item.get("day_types") and day_type not in item["day_types"]:
                 continue
+            if not _has_part(variant, slot, role):
+                continue
             meal = _target_meal(variant, SwapTarget(active["id"], day_type, slot, role))
             current = next(food for food in meal["foods"] if food["role"] == role)
             if str(current["id"]) != food_id:
@@ -1324,6 +1346,8 @@ def preview_chat_swaps(ledger, store, swaps):
         if replacement:
             replacement_foods.append(replacement)
         for day_type in variants:
+            if not _has_part(variants[day_type], slot, role):
+                continue
             before_meal = next(m for m in variants[day_type]["meals"] if m["slot"] == slot)
             after_meal = next(m for m in after_payload["variants"][day_type]["meals"] if m["slot"] == slot)
             old_food = next(f for f in before_meal["foods"] if f["role"] == role)

@@ -22,6 +22,7 @@ from core.meal_combinations import (
     never_alone_ids,
     one_meal_slot_modes,
 )
+from core.meal_edit import has_own_meals
 from core.meal_generator import ROLES, TARGET_KEYS, MealGenerationInput, _food_allowed, day_gap_note
 from core.meal_limits import (
     is_fried,
@@ -1225,7 +1226,9 @@ def generate_different_meals_payload(ledger, targets, current, previous=None, en
 
     def _acceptable(day_type, variant):
         week = {**chosen, day_type: variant}
-        return within_budget(week) and not nutrition_service.variants_break_meal_rules(ledger, {**current, **week})
+        # The Player's own meals need not follow the rules, so they never stop new ones (#1271).
+        kept_days = {day: variant for day, variant in current.items() if not has_own_meals({"variants": {day: variant}})}
+        return within_budget(week) and not nutrition_service.variants_break_meal_rules(ledger, {**kept_days, **week})
 
     _search_first_choices(ledger, requests, current)
     for day_type, request in requests.items():

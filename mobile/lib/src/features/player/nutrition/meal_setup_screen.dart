@@ -12,6 +12,7 @@ import '../../../providers.dart';
 import '../tour/tour_targets.dart';
 import 'food_budget_card.dart';
 import 'food_search_screen.dart';
+import 'own_meals_warning.dart';
 import '../../../core/connectivity_message.dart';
 import '../../../core/display_language/copy_context.dart';
 import '../../../core/ui/mayos_error_text.dart';
@@ -102,6 +103,7 @@ class _MealSetupScreenState extends ConsumerState<MealSetupScreen> {
   }
 
   Future<void> _save() async {
+    if (!await confirmReplacingOwnMeals(context, ref) || !mounted) return;
     setState(() {
       _saving = true;
       _error = null;

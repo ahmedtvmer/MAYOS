@@ -561,6 +561,11 @@ void main() {
         'الفطار مينفعش يكون فيه لحمة أو فراخ أو سمك. اختار أكلة تانية.',
       ),
       (
+        'meal_edit.pro_required.v1',
+        'Editing meals is part of Lifter Pro.',
+        'تعديل الوجبات جزء من Lifter Pro.',
+      ),
+      (
         'nutrition_budget.pro_required.v1',
         'The food budget is part of Lifter Pro.',
         'ميزانية الأكل جزء من Lifter Pro.',
