@@ -146,6 +146,44 @@ void main() {
     expect(_grams(tester, 'rice'), '200');
   });
 
+  for (final String language in <String>['en', 'ar']) {
+    testWidgets('the pencil follows the meal name and there is no Edit button ($language)', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle semantics = tester.ensureSemantics();
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 1600);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _app(
+          _MealEditApi(),
+          const TodayMeals(onLogged: _noop),
+          language: language,
+          scale: 1.3,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final Finder title = find.byKey(const Key('edit_planned_lunch'));
+      final Finder pencil = find.descendant(
+        of: title,
+        matching: find.byIcon(Icons.edit_outlined),
+      );
+      final double name =
+          tester.getCenter(find.byKey(const Key('meal_name_lunch'))).dx;
+      final double icon = tester.getCenter(pencil).dx;
+      expect(language == 'ar' ? icon < name : icon > name, isTrue);
+      expect(tester.getSize(title).height, greaterThanOrEqualTo(44));
+      expect(
+        find.bySemanticsLabel(language == 'ar' ? 'عدّل الغدا' : 'Edit lunch'),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(OutlinedButton, 'Edit'), findsNothing);
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
+    });
+  }
+
   testWidgets('Edit shows only when the server allows it', (
     WidgetTester tester,
   ) async {
@@ -154,7 +192,9 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('log_planned_lunch')), findsOneWidget);
+    expect(find.byKey(const Key('meal_name_lunch')), findsOneWidget);
     expect(find.byKey(const Key('edit_planned_lunch')), findsNothing);
+    expect(find.byIcon(Icons.edit_outlined), findsNothing);
 
     final _MealEditApi past = _MealEditApi()..edited = true;
     await tester.pumpWidget(

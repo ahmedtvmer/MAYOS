@@ -132,10 +132,10 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     id: 'nutrition_edit_meal',
     titleEn: 'Change the foods in a meal yourself',
     sentenceEn:
-        'Tap Edit on a planned meal to change grams, delete a food or add one, for today only or for good. You see the new day total before you save.',
+        'Tap the name of a planned meal, next to the pencil, to change grams, delete a food or add one, for today only or for good. You see the new day total before you save.',
     titleAr: 'عدّل أكل الوجبة بنفسك',
     sentenceAr:
-        'دوس عدّل على أي وجبة عشان تغيّر الجرامات أو تمسح أكلة أو تزوّد أكلة، النهارده بس أو على طول. هتشوف إجمالي يومك قبل ما تحفظ.',
+        'دوس على اسم أي وجبة جنب القلم عشان تغيّر الجرامات أو تمسح أكلة أو تزوّد أكلة، النهارده بس أو على طول. هتشوف إجمالي يومك قبل ما تحفظ.',
     target: 'nutrition_today_swap',
     location: TourShellTabLocation(tabIndex: 2),
     release: 20,

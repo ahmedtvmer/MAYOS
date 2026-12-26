@@ -23,7 +23,6 @@ class MealEditCopy {
     };
   }
 
-  String get edit => _t('Edit', 'عدّل');
   String editMeal(PlannedMeal value) =>
       _t('Edit ${meal(value)}', 'عدّل ${meal(value)}');
   String get todayOnly => _t('Today only', 'النهارده بس');
