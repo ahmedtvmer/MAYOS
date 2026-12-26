@@ -361,7 +361,7 @@ def meal_food_macros(food):
 
 
 #: Kept with a saved meal for later swaps, never sent to the app.
-MEAL_SWAP_KEYS = frozenset({"swap_base", "cooking_fat_max_g", "protein_max_g"})
+MEAL_SWAP_KEYS = frozenset({"swap_base", "cooking_fat_max_g", "protein_max_g", "planned_meal"})
 
 
 def meals_with_food_macros(meals):

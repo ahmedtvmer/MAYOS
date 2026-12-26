@@ -383,6 +383,7 @@ EVENT_CATALOGUE: dict[str, EventContract] = {
         "server", {**_COMMON_PROPERTIES, "with_meals": PROPERTY_TYPES["with_meals"]},
     ),
     "nutrition_food_swapped": EventContract("server", dict(_COMMON_PROPERTIES)),
+    "nutrition_meal_edited": EventContract("server", dict(_COMMON_PROPERTIES)),
     "nutrition_food_swap_request_created": EventContract(
         "server", {**_COMMON_PROPERTIES, "request_status": PROPERTY_TYPES["request_status"]},
     ),

@@ -82,6 +82,7 @@ from svc.routers import (
     food_log,
     food_swaps,
     food_swap_requests,
+    meal_edit,
     onboarding,
     profile,
     programs,
@@ -812,6 +813,7 @@ def create_app(*, sentry_transport=None) -> FastAPI:
     app.include_router(food_log.router)
     app.include_router(supplements.router)
     app.include_router(food_swaps.router)
+    app.include_router(meal_edit.router)
     app.include_router(food_swap_requests.router)
     app.include_router(programs.router)
     app.include_router(onboarding.router)

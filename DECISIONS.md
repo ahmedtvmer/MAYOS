@@ -1487,3 +1487,15 @@ This document records the architectural, algorithmic, and heuristic decisions im
 * **Background, safety, and metering**: Missing translations run in the background after the response returns English immediately with `technique_status: "pending"`. Concurrent opens deduplicate per `(exercise_id, source_hash)` across threads so only one model call runs. Failures log metadata only (never exercise text or model output), write no row, and cool down before retrying. Only catalog text enters the prompt — never Player data. Coach exercises (`coach:` namespace, ADR 064) are never translated and return `unavailable`; MAYOS-authored catalog exercises may be translated. A fixed prompt glossary reuses the repository's Arabic muscle, equipment, and movement terms, and code validates that output is non-empty, mostly Arabic script, and has the exact same number of steps as the English source before saving. Model usage is metered as system usage (`account_id = NULL`, `role = "system"`, `purpose = "technique_translation"`) so it never counts toward any Player's AI allowance.
 * **Way back**: `TECHNIQUE_TRANSLATION_ENABLED` defaults to off; when off, Arabic opens return `technique_status: "unavailable"` and make no model call.
 * **Code References**: `database/registry/technique_translations.py`, `database/schema/definitions.py`, `database/database_manager.py`, `database/registry/model_usage.py`, `service/technique_translation.py`, `svc/routers/workouts.py`, `tests/test_535_technique_translation.py`.
+
+### ADR 137: The Player's own meals follow their own choice, with notes instead of rules
+
+* **Status**: Accepted for #1271 (Thomas, 2026-12-26).
+* **Context**: Players could swap one food for another, but could not add or delete a food, and could set grams only in chat.
+* **Decision**: From the Nutrition tab a Player can change every food of a planned meal, for today only or for good. The other foods keep their grams, and the day's total is shown next to the target. Nothing is saved before the Player checks the change.
+* **Notes and refusals**: Going over the weekly budget, taking out a meal's only animal protein and passing a food limit are notes. Only the doctor's protein number and foods the Player cannot eat are refused.
+* **For good**: The new meal is saved in a new plan version and keeps the planned meal under `planned_meal`, so it can be put back. It changes the other day type too only when that day has the same meal. A rebuild of the plan replaces it, and the app says so first.
+* **Today only**: `nutrition_today_meals` (ledger v86) holds the foods beside the planned foods they replace. When the plan's meal changes, the row stops applying.
+* **Who**: Lifter Pro, for plans the Player owns; `LIFTER_CLOSED_TRIAL_OVERRIDE` counts every Lifter as Pro.
+* **Way back**: `MEAL_EDIT_ENABLED=0` hides the button and refuses the routes; saved meals stay.
+* **Code References**: `core/meal_edit.py`, `service/meal_edit.py`, `service/today_swaps.py`, `svc/routers/meal_edit.py`, `database/ledger/nutrition_today_meals.py`, `mobile/lib/src/features/player/nutrition/meal_edit_screen.dart`, `tests/test_1271_meal_edit.py`.

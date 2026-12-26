@@ -571,6 +571,10 @@ _Arabic_: تبديل طعام في الخطة
 A Player replaces one planned food for the current Player-local date only. The Nutrition plan does not change, and the original food is back the next day.
 _Arabic_: تبديل النهارده بس
 
+**Meal edit**:
+A Player changes, adds or deletes the foods of one planned meal with their own grams, for the current Player-local date only or for good. The other foods keep their grams. A rebuild of the Nutrition plan replaces an edit made for good.
+_Arabic_: تعديل الوجبة
+
 **Food swap request**:
 A Player's request for their Coach to replace a food in a Coach-authored Nutrition plan. The plan does not change until the Coach applies a replacement.
 _Arabic_: طلب تبديل طعام من المدرب
