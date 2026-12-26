@@ -806,7 +806,8 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
                 Icon(
                   Icons.edit_outlined,
                   size: 16,
-                  color: Theme.of(context).colorScheme.primary,
+                  // Soft gray: the brand red is hard to see on dark.
+                  color: MayosTheme.of(context).textSecondary,
                 ),
               ],
             ),

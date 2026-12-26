@@ -172,6 +172,10 @@ void main() {
       final double name =
           tester.getCenter(find.byKey(const Key('meal_name_lunch'))).dx;
       final double icon = tester.getCenter(pencil).dx;
+      expect(
+        tester.widget<Icon>(pencil).color,
+        MayosTheme.of(tester.element(pencil)).textSecondary,
+      );
       expect(language == 'ar' ? icon < name : icon > name, isTrue);
       expect(tester.getSize(title).height, greaterThanOrEqualTo(44));
       expect(
