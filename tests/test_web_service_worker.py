@@ -64,7 +64,7 @@ def test_issue_708_generated_worker_falls_back_offline_and_assembles_manifest(
     files = [
         "index.html", "flutter.js", "flutter_bootstrap.js", "main.dart.js",
         "manifest.json", "favicon.png", "apple-touch-icon.png", "mayos-icon-192.png",
-        "mayos-loading-wallpaper.jpg", "mayos-lockup-white.png", "safe_area.js",
+        "mayos-loading-wallpaper.jpg", "mayos-lockup-white.png", "safe_area.js", "festive.js",
         "posthog_init.js", "pwa_bridge.js", "push_bridge.js", "push_worker.js",
         "offline.html", "offline.js", "canvaskit/canvaskit.js",
         "canvaskit/canvaskit.wasm", "canvaskit/chromium/canvaskit.js",
@@ -119,6 +119,7 @@ def test_issue_708_generated_worker_falls_back_offline_and_assembles_manifest(
         "flutter_bootstrap.js",
         "main.dart.js",
         "safe_area.js",
+        "festive.js",
         "posthog_init.js",
         "pwa_bridge.js",
         "manifest.json",

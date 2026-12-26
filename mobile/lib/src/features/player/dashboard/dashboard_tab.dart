@@ -25,6 +25,7 @@ import '../../../core/ui/mayos_button.dart';
 import '../../../core/ui/mayos_card.dart';
 import '../../../providers.dart';
 import '../../../router.dart';
+import 'festive_greeting_card.dart';
 import '../program/preparing_program_banner.dart';
 import '../auth/auth_controller.dart';
 import '../workout/workout_share_card.dart';
@@ -659,6 +660,8 @@ class _HomeBody extends StatelessWidget {
           const NeedsAttentionCard(),
           // Training paused on doctor's orders (#1038); nothing while training is on.
           const TrainingPausedCard(),
+          // New Year greeting (#1273); empty outside the dates.
+          const FestiveGreetingCard(),
           // Notifications or product emails: at most one question card on Home
           // after the first finished workout (#1199).
           HomeQuestionCard(

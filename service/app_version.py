@@ -62,6 +62,15 @@ def android_store_url() -> str:
     return os.getenv("ANDROID_STORE_URL", DEFAULT_ANDROID_STORE_URL).strip() or DEFAULT_ANDROID_STORE_URL
 
 
+def festive_look_enabled() -> bool:
+    """Whether the apps may show the New Year look (#1273).
+
+    On by default; the apps end it by date. ``FESTIVE_LOOK_ENABLED=0`` turns it
+    off for everyone.
+    """
+    return os.getenv("FESTIVE_LOOK_ENABLED", "1").strip().lower() not in {"0", "false", "off", "no"}
+
+
 def parse_android_build(header_value: str | None) -> int | None:
     """Parses a decimal Android versionCode; malformed headers act as absent."""
     if header_value is None:
