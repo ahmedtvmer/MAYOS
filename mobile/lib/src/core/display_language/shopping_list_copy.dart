@@ -93,6 +93,19 @@ class ShoppingListCopy {
         : 'Without $count past days that had no meals.';
   }
 
+  /// Why the total differs from the plan's weekly cost (#1270).
+  String earlierPlanNote(int count, double? egp) {
+    final String cost = egp == null ? '' : ': ${formatEgp(egp)}';
+    if (isArabic) {
+      return count == 1
+          ? 'فيها يوم فات من خطتك القديمة$cost.'
+          : 'فيها ${arabicCountPhrase(count, ArabicCountNoun.day)} فاتوا من خطتك القديمة$cost.';
+    }
+    return count == 1
+        ? 'Includes 1 past day from your earlier plan$cost.'
+        : 'Includes $count past days from your earlier plan$cost.';
+  }
+
   // --- Today's changes banner ---
   String todayChangesNote(ShoppingListTodayChanges changes) {
     final List<String> parts = <String>[];

@@ -21,7 +21,11 @@ from core.food_buying import (
     FoodBuyingEntry,
     get_food_buying,
 )
-from database.ledger.nutrition_meals import generate_variants, meal_switch_enabled
+from database.ledger.nutrition_meals import (
+    generate_variants,
+    meal_switch_enabled,
+    resolve_variant,
+)
 from database.ledger.nutrition_swap_foods import library_food
 from service import food_budget, nutrition as nutrition_service
 
@@ -144,6 +148,43 @@ def _extract_today_swaps(meals: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return swaps
 
 
+def _planned_foods(meals: list[dict[str, Any]]) -> list[tuple[str, str, float]]:
+    """The planned foods and grams, with today-only swaps read as the food they replaced."""
+    return sorted(
+        (
+            str(meal.get("slot")),
+            str((food.get("today_swap") or {}).get("original_id") or food["id"]),
+            0.0 if food.get("today_swap") else round(float(food["grams"]), 2),
+        )
+        for meal in meals
+        for food in meal.get("foods", [])
+        if food.get("grams") is not None
+    )
+
+
+def _uses_earlier_plan(
+    ledger: Any,
+    active: Any,
+    payload: dict[str, Any] | None,
+    day: dict[str, Any],
+    resolved_variants: dict[str, dict[str, Any]],
+) -> bool:
+    """Whether a past day's meals differ from what the current plan has for such a day (#1270)."""
+    if day.get("plan_id") is None or str(day["plan_id"]) == str(active["id"]):
+        return False
+    day_type = day["day_type"]
+    if day_type not in resolved_variants:
+        resolved_variants[day_type] = resolve_variant(ledger, active, payload or {}, day_type)
+    current = resolved_variants[day_type]
+    if current.get("status") != "ready":
+        return False
+    before, now = _planned_foods(day["meals"]), _planned_foods(current.get("meals", []))
+    swapped = {(slot, food_id) for slot, food_id, grams in before if not grams}
+    return before != sorted(
+        (slot, food_id, 0.0 if (slot, food_id) in swapped else grams) for slot, food_id, grams in now
+    )
+
+
 def _resolve_plan_and_state(
     ledger: Any,
 ) -> tuple[str | None, Any | None, dict[str, Any] | None]:
@@ -187,6 +228,7 @@ def _build_shopping_list(
 
     resolved_variants: dict[str, dict[str, Any]] = {}
     day_entries: list[tuple[date, list[dict[str, Any]]]] = []
+    past_days: list[dict[str, Any]] = []
     missing_days = 0
     today_meals: list[dict[str, Any]] = []
 
@@ -209,6 +251,8 @@ def _build_shopping_list(
             if status != "ready":
                 return {"state": "meals"}
         meals = day_result["meals"]
+        if entry_date < today:
+            past_days.append(day_result)
         if entry_date == today:
             today_meals = meals
         day_entries.append((entry_date, meals))
@@ -302,6 +346,12 @@ def _build_shopping_list(
                         bucket.needs_basis_check = True
                         bucket.needs_basis_check_food_ids.add(food_id)
         day_totals.append(round(day_cost, 2))
+
+    # Past days come first in the list, so their costs line up with the first totals.
+    earlier_costs = [
+        cost for day, cost in zip(past_days, day_totals)
+        if _uses_earlier_plan(ledger, active, active_payload, day, resolved_variants)
+    ]
 
     priced_by_category: dict[str, list[dict[str, Any]]] = {
         cat: [] for cat in BUYING_CATEGORIES
@@ -403,6 +453,8 @@ def _build_shopping_list(
         "end_date": end_date.isoformat(),
         "days": SHOPPING_LIST_DAYS,
         "missing_days": missing_days,
+        "earlier_plan_days": len(earlier_costs),
+        "earlier_plan_egp": round(sum(earlier_costs), 2) if any(earlier_costs) else None,
         "total_egp": round(sum(day_totals), 2) if any_priced_food else None,
         "unpriced_count": len(unpriced_items),
         "categories": categories,

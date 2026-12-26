@@ -1224,7 +1224,9 @@ def meals_for_shopping_day(
         _read_saved_plan_meals(ledger, plan, state, entry_date)
         if not state.get("meals_enabled") or not state.get("meals"):
             return {"status": "missing", "day_type": day_type, "meals": []}
-        return {"status": "ready", "day_type": day_type, "meals": state["meals"]}
+        return {
+            "status": "ready", "day_type": day_type, "meals": state["meals"], "plan_id": plan["id"],
+        }
 
     plan = active_plan if active_plan is not None else ledger.get_active_nutrition_plan()
     if plan is None:
