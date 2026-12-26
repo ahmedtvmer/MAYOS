@@ -48,16 +48,15 @@ def test_web_splash_follows_the_dates_and_the_off_switch():
     if node is None:
         pytest.skip("Node.js is unavailable; cannot execute festive.js behavior")
     cases = [
-        ([2026, 12, 19, None], None),
-        ([2026, 12, 26, None], "christmas"),
-        ([2026, 12, 30, "0"], "christmas"),
+        ([2026, 12, 25, None], None),
+        ([2026, 12, 30, None], None),
         ([2026, 12, 31, None], "new-year"),
-        ([2027, 1, 2, None], "new-year"),
-        ([2027, 1, 3, None], "christmas"),
-        ([2027, 1, 15, "throws"], "christmas"),
-        ([2027, 1, 16, None], None),
-        ([2027, 12, 25, None], None),
-        ([2026, 12, 26, "1"], None),
+        ([2027, 1, 1, "0"], "new-year"),
+        ([2027, 1, 2, "throws"], "new-year"),
+        ([2027, 1, 3, None], None),
+        ([2027, 1, 7, None], None),
+        ([2027, 12, 31, None], None),
+        ([2027, 1, 1, "1"], None),
     ]
     result = subprocess.run(
         [node, "-e", HARNESS, str(WEB / "festive.js"), json.dumps([case for case, _ in cases])],

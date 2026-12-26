@@ -7,9 +7,8 @@ import '../providers.dart';
 import 'browser_key_value_store.dart';
 import 'secure_store.dart';
 
-/// The occasions with their own look on Home and the opening screen (#1273).
+/// The occasion with its own look on Home and the opening screen (#1273).
 enum FestiveSeason {
-  christmas('christmas-2026'),
   newYear('new-year-2027');
 
   const FestiveSeason(this.occasionId);
@@ -22,13 +21,9 @@ enum FestiveSeason {
 /// `web/festive.js` holds the same dates for the page shown before Flutter.
 FestiveSeason? festiveSeasonFor(DateTime now) {
   final DateTime day = DateTime(now.year, now.month, now.day);
-  if (day.isBefore(DateTime(2026, 12, 20)) ||
-      day.isAfter(DateTime(2027, 1, 15))) {
-    return null;
-  }
   final bool newYear = !day.isBefore(DateTime(2026, 12, 31)) &&
       !day.isAfter(DateTime(2027, 1, 2));
-  return newYear ? FestiveSeason.newYear : FestiveSeason.christmas;
+  return newYear ? FestiveSeason.newYear : null;
 }
 
 /// Set to false by `test/flutter_test_config.dart`, so the other tests don't

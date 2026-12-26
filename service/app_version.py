@@ -63,7 +63,7 @@ def android_store_url() -> str:
 
 
 def festive_look_enabled() -> bool:
-    """Whether the apps may show the Christmas and New Year look (#1273).
+    """Whether the apps may show the New Year look (#1273).
 
     On by default; the apps end it by date. ``FESTIVE_LOOK_ENABLED=0`` turns it
     off for everyone.

@@ -26,7 +26,7 @@ class SplashScreen extends StatelessWidget {
 
   final Widget? statusBanner;
 
-  /// Adds the Christmas or New Year art and greeting (#1273).
+  /// Adds the New Year art and greeting (#1273).
   final FestiveSeason? festiveSeason;
 
   @override
@@ -82,8 +82,7 @@ class SplashScreen extends StatelessWidget {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: <Widget>[
-                                  if (season ==
-                                      FestiveSeason.newYear) ...<Widget>[
+                                  if (season != null) ...<Widget>[
                                     const Festive2027(
                                       height: 48,
                                       numberColor: MayosPalette.darkTextPrimary,
@@ -96,7 +95,7 @@ class SplashScreen extends StatelessWidget {
                                     season == null
                                         ? displayCopyOf(context).brandTagline
                                         : displayCopyOf(context)
-                                            .festiveSplashGreeting(season),
+                                            .festiveSplashGreeting,
                                     textAlign: TextAlign.center,
                                     style: MayosTypography.of(context)
                                         .serifMedium
@@ -134,12 +133,12 @@ class SplashScreen extends StatelessWidget {
                   : Stack(
                       fit: StackFit.expand,
                       children: <Widget>[
-                        FestiveSplashArt(season: season),
+                        const FestiveSplashArt(),
                         Positioned(
                           top: MediaQuery.paddingOf(context).top,
                           left: 0,
                           right: 0,
-                          child: FestiveLights(season: season, onDark: true),
+                          child: const FestiveLights(onDark: true),
                         ),
                         content,
                       ],

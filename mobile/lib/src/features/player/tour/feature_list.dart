@@ -65,12 +65,12 @@ List<String> validateFeatureEntries(
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
     id: 'home_festive_look',
-    titleEn: 'MAYOS for Christmas and New Year',
+    titleEn: 'MAYOS for New Year',
     sentenceEn:
-        'Home and the opening screen are dressed up for Christmas and New Year until 15 January, then go back to normal by themselves.',
-    titleAr: 'مايوس في الكريسماس والسنة الجديدة',
+        'Home and the opening screen are dressed up for New Year from 31 December to 2 January, then go back to normal by themselves.',
+    titleAr: 'مايوس في السنة الجديدة',
     sentenceAr:
-        'الرئيسية وشاشة فتح التطبيق متزينين للكريسماس والسنة الجديدة لحد 15 يناير، وبعدها بيرجعوا لشكلهم العادي لوحدهم.',
+        'الرئيسية وشاشة فتح التطبيق متزينين للسنة الجديدة من 31 ديسمبر لحد 2 يناير، وبعدها بيرجعوا لشكلهم العادي لوحدهم.',
     target: 'home',
     location: TourShellTabLocation(tabIndex: 0),
     release: 20,

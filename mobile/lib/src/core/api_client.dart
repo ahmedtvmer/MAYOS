@@ -140,7 +140,7 @@ class AppVersionPolicy {
   final String storeUrl;
   final int latestBuild;
 
-  /// False only when the server switched the Christmas and New Year look off
+  /// False only when the server switched the New Year look off
   /// (#1273).
   final bool festiveLook;
 }

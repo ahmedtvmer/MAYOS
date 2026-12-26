@@ -41,7 +41,7 @@ class MayosAppHeader extends StatelessWidget {
   final bool showBack;
   final List<Widget> actions;
 
-  /// Dresses the centred mark for Christmas or New Year (#1273).
+  /// Dresses the centred mark for New Year (#1273).
   final FestiveSeason? festiveSeason;
 
   @override
@@ -142,13 +142,12 @@ class _MayosWordmark extends StatelessWidget {
   Widget build(BuildContext context) {
     final String brandName = displayCopyOf(context).brandName;
     const Widget mark = MayosBrandMark(size: 24);
-    final FestiveSeason? season = festiveSeason;
     return Semantics(
       label: brandName,
       excludeSemantics: true,
-      child: season == null
+      child: festiveSeason == null
           ? mark
-          : FestiveMarkOrnament(season: season, child: mark),
+          : const FestiveMarkOrnament(child: mark),
     );
   }
 }

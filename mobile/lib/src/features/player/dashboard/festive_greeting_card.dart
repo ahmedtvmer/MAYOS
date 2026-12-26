@@ -13,8 +13,7 @@ import '../../../core/ui/festive_art.dart';
 import '../../../core/ui/mayos_card.dart';
 import 'home_question_store.dart';
 
-/// The Christmas or New Year greeting on Home (#1273), closed once per
-/// occasion. It stays away while Home shows a health or missed-training card,
+/// The New Year greeting on Home (#1273), closed once per occasion. It stays away while Home shows a health or missed-training card,
 /// where a cheerful line about lifting would be wrong.
 class FestiveGreetingCard extends ConsumerWidget {
   const FestiveGreetingCard({super.key});
@@ -35,40 +34,36 @@ class FestiveGreetingCard extends ConsumerWidget {
     }
     final MayosThemeExtension c = MayosTheme.of(context);
     final MayosCopy copy = displayCopyOf(context);
-    final bool newYear = season == FestiveSeason.newYear;
     final Color gold =
         c.isDark ? MayosPalette.festiveGold : MayosPalette.festiveGoldText;
     return Padding(
       padding: const EdgeInsets.only(bottom: MayosSpacing.md),
       child: MayosCard(
         key: cardKey,
-        borderColor: newYear ? gold : null,
+        borderColor: gold,
         padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 4, 10),
         child: Row(
           children: <Widget>[
-            if (newYear)
-              Festive2027(
-                height: 30,
-                numberColor: c.textPrimary,
-                plateColor: gold,
-                holeColor: c.surface,
-              )
-            else
-              const FestiveBauble(),
+            Festive2027(
+              height: 30,
+              numberColor: c.textPrimary,
+              plateColor: gold,
+              holeColor: c.surface,
+            ),
             const SizedBox(width: MayosSpacing.sm),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(
-                    copy.festiveCardTitle(season),
+                    copy.festiveCardTitle,
                     style: MayosTypography.of(context).body.copyWith(
                           fontWeight: FontWeight.w700,
                           color: c.textPrimary,
                         ),
                   ),
                   Text(
-                    copy.festiveCardLine(season),
+                    copy.festiveCardLine,
                     style: MayosTypography.of(context)
                         .bodySecondary
                         .copyWith(color: c.textSecondary),

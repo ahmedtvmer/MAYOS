@@ -55,9 +55,8 @@ FestiveLookState _stateOf(FestiveLookController controller) {
   return current;
 }
 
-final DateTime _christmas = DateTime(2026, 12, 27, 18);
 final DateTime _newYear = DateTime(2027, 1, 1, 9);
-final DateTime _after = DateTime(2027, 1, 16, 9);
+final DateTime _after = DateTime(2027, 1, 3, 9);
 
 Future<void> _pumpHome(
   WidgetTester tester, {
@@ -157,15 +156,13 @@ void main() {
   test('the season follows the local date', () {
     for (final (DateTime day, FestiveSeason? expected)
         in <(DateTime, FestiveSeason?)>[
-      (DateTime(2026, 12, 19, 23, 59), null),
-      (DateTime(2026, 12, 26), FestiveSeason.christmas),
-      (DateTime(2026, 12, 30, 23, 59), FestiveSeason.christmas),
+      (DateTime(2026, 12, 25), null),
+      (DateTime(2026, 12, 30, 23, 59), null),
       (DateTime(2026, 12, 31), FestiveSeason.newYear),
       (DateTime(2027, 1, 2, 23, 59), FestiveSeason.newYear),
-      (DateTime(2027, 1, 3), FestiveSeason.christmas),
-      (DateTime(2027, 1, 15, 23, 59), FestiveSeason.christmas),
-      (DateTime(2027, 1, 16), null),
-      (DateTime(2027, 12, 25), null),
+      (DateTime(2027, 1, 3), null),
+      (DateTime(2027, 1, 7), null),
+      (DateTime(2027, 12, 31), null),
     ]) {
       expect(festiveSeasonFor(day), expected, reason: '$day');
     }
@@ -210,7 +207,7 @@ void main() {
     testWidgets('the server turns the look off on Home', (tester) async {
       final _MemoryStore store = _MemoryStore();
       await _pumpHome(tester,
-          now: _christmas, store: store, serverAllows: false);
+          now: _newYear, store: store, serverAllows: false);
       expect(find.byType(FestiveLights), findsNothing);
       expect(find.byKey(FestiveGreetingCard.cardKey), findsNothing);
       expect(store.values[FestiveLookStore.offKey], '1');
@@ -218,31 +215,25 @@ void main() {
   });
 
   group('Home', () {
-    testWidgets('Christmas: lights, hat, snow and a greeting that stays closed',
+    testWidgets('New Year: lights, rays, 2027 and a greeting that stays closed',
         (tester) async {
       final _MemoryStore store = _MemoryStore();
-      await _pumpHome(tester, now: _christmas, store: store);
+      await _pumpHome(tester, now: _newYear, store: store);
       expect(find.byType(FestiveLights), findsOneWidget);
       expect(find.byType(FestiveMarkOrnament), findsOneWidget);
-      expect(tester.widget<FestiveSnowCap>(find.byType(FestiveSnowCap)).season,
-          FestiveSeason.christmas);
-      expect(find.text('Merry Christmas from MAYOS'), findsOneWidget);
+      expect(find.text('Happy New Year from MAYOS'), findsOneWidget);
+      expect(find.byType(Festive2027), findsOneWidget);
 
       await tester.tap(find.byTooltip('Close'));
       await tester.pump();
       expect(find.byKey(FestiveGreetingCard.cardKey), findsNothing);
       expect(find.byType(FestiveLights), findsOneWidget);
 
-      await _pumpHome(tester, now: DateTime(2027, 1, 7), store: store);
+      await _pumpHome(tester, now: DateTime(2027, 1, 2), store: store);
       expect(find.byKey(FestiveGreetingCard.cardKey), findsNothing);
-
-      // New Year is its own occasion.
-      await _pumpHome(tester, now: _newYear, store: store);
-      expect(find.text('Happy New Year from MAYOS'), findsOneWidget);
-      expect(find.byType(Festive2027), findsOneWidget);
     });
 
-    testWidgets('normal again after 15 January', (tester) async {
+    testWidgets('normal again from 3 January', (tester) async {
       await _pumpHome(tester, now: _after);
       expect(find.byType(FestiveLights), findsNothing);
       expect(find.byType(FestiveMarkOrnament), findsNothing);
@@ -251,7 +242,7 @@ void main() {
 
     testWidgets('the lights stay on Home when the Player opens another tab',
         (tester) async {
-      await _pumpHome(tester, now: _christmas);
+      await _pumpHome(tester, now: _newYear);
       await tester.tap(find.text('Program').last);
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.byType(FestiveLights), findsNothing);
@@ -269,25 +260,23 @@ void main() {
       expect(find.byKey(FestiveGreetingCard.cardKey), findsNothing);
     });
 
-    for (final DateTime now in <DateTime>[_christmas, _newYear]) {
-      for (final String language in <String>['en', 'ar']) {
-        for (final ThemeMode theme in <ThemeMode>[
-          ThemeMode.light,
-          ThemeMode.dark,
-        ]) {
-          testWidgets(
-              'fits 360 dp with 1.3x text: ${festiveSeasonFor(now)!.name} '
-              '$language ${theme.name}', (tester) async {
-            await _pumpHome(tester,
-                now: now,
-                language: language,
-                theme: theme,
-                size: const Size(360, 640),
-                textScale: 1.3);
-            expect(find.byKey(FestiveGreetingCard.cardKey), findsOneWidget);
-            expect(tester.takeException(), isNull);
-          });
-        }
+    for (final String language in <String>['en', 'ar']) {
+      for (final ThemeMode theme in <ThemeMode>[
+        ThemeMode.light,
+        ThemeMode.dark,
+      ]) {
+        testWidgets(
+            'fits 360 dp with 1.3x text: '
+            '$language ${theme.name}', (tester) async {
+          await _pumpHome(tester,
+              now: _newYear,
+              language: language,
+              theme: theme,
+              size: const Size(360, 640),
+              textScale: 1.3);
+          expect(find.byKey(FestiveGreetingCard.cardKey), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        });
       }
     }
   });
@@ -300,25 +289,18 @@ void main() {
       expect(find.byType(FestiveLights), findsNothing);
     });
 
-    for (final (FestiveSeason season, String greeting)
-        in <(FestiveSeason, String)>[
-      (FestiveSeason.christmas, 'Merry Christmas'),
-      (FestiveSeason.newYear, 'Happy New Year'),
-    ]) {
-      testWidgets('${season.name}: greets and keeps the logo centred',
-          (tester) async {
-        const Size size = Size(360, 640);
-        await _pumpSplash(tester, season, size: size, textScale: 1.3);
-        expect(find.text(greeting), findsOneWidget);
-        expect(find.byType(FestiveSplashArt), findsOneWidget);
-        expect(find.byType(FestiveLights), findsOneWidget);
-        expect(find.byType(Festive2027),
-            season == FestiveSeason.newYear ? findsOneWidget : findsNothing);
-        final Offset centre = tester.getCenter(find.byType(MayosBrandLockup));
-        expect(centre.dx, closeTo(size.width / 2, 0.5));
-        expect(centre.dy, closeTo(size.height / 2, 0.5));
-        expect(tester.takeException(), isNull);
-      });
-    }
+    testWidgets('New Year greets and keeps the logo centred', (tester) async {
+      const Size size = Size(360, 640);
+      await _pumpSplash(tester, FestiveSeason.newYear,
+          size: size, textScale: 1.3);
+      expect(find.text('Happy New Year'), findsOneWidget);
+      expect(find.byType(FestiveSplashArt), findsOneWidget);
+      expect(find.byType(FestiveLights), findsOneWidget);
+      expect(find.byType(Festive2027), findsOneWidget);
+      final Offset centre = tester.getCenter(find.byType(MayosBrandLockup));
+      expect(centre.dx, closeTo(size.width / 2, 0.5));
+      expect(centre.dy, closeTo(size.height / 2, 0.5));
+      expect(tester.takeException(), isNull);
+    });
   });
 }

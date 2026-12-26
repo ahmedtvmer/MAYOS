@@ -687,7 +687,7 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 if (index == 0)
-                  FestiveLights(season: festiveSeason)
+                  const FestiveLights()
                 else
                   const SizedBox.shrink(),
                 header,

@@ -202,7 +202,7 @@ def test_app_version_policy_is_public_and_uses_configured_values(api, monkeypatc
 
 @pytest.mark.parametrize("value", ["0", "false", "off", "no"])
 def test_festive_look_can_be_switched_off(api, monkeypatch, value):
-    """One setting turns the Christmas and New Year look off for everyone (#1273)."""
+    """One setting turns the New Year look off for everyone (#1273)."""
     client, _db = api
     monkeypatch.setenv("FESTIVE_LOOK_ENABLED", value)
     assert client.get("/app/version-policy").json()["festive_look"] is False

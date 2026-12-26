@@ -16,13 +16,11 @@ import '../../../core/display_language/copy_context.dart';
 import '../../../core/display_language/nutrition_copy.dart';
 import '../../../core/models.dart';
 import '../../../core/food_log_models.dart';
-import '../../../core/festive_look.dart';
 import '../../../core/personal_records.dart';
 import '../../../core/display_language/workout_copy.dart';
 import '../../../core/theme/mayos_spacing.dart';
 import '../../../core/theme/mayos_theme.dart';
 import '../../../core/theme/mayos_typography.dart';
-import '../../../core/ui/festive_art.dart';
 import '../../../core/ui/mayos_button.dart';
 import '../../../core/ui/mayos_card.dart';
 import '../../../providers.dart';
@@ -531,7 +529,6 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
                 onOpenNutrition: _openNutrition,
                 onOpenProgress: _openProgress,
                 now: ref.watch(clockProvider)(),
-                festiveSeason: watchFestiveSeason(ref),
                 trainingStatus: ref.watch(trainingStatusProvider),
                 onLogWorkout: _logWorkout,
                 onShareLatest: _shareLatest,
@@ -570,7 +567,6 @@ class _HomeBody extends StatelessWidget {
     required this.trainedDays,
     required this.pendingDrafts,
     required this.now,
-    this.festiveSeason,
     this.trainingStatus,
   });
 
@@ -592,7 +588,6 @@ class _HomeBody extends StatelessWidget {
   final List<TrainedDay> trainedDays;
   final int pendingDrafts;
   final DateTime now;
-  final FestiveSeason? festiveSeason;
 
   /// Rank, XP and Weekly streak for the strip above the session (#796);
   /// null until the first status read, and for a status cached before XP.
@@ -665,7 +660,7 @@ class _HomeBody extends StatelessWidget {
           const NeedsAttentionCard(),
           // Training paused on doctor's orders (#1038); nothing while training is on.
           const TrainingPausedCard(),
-          // Christmas and New Year greeting (#1273); empty outside the dates.
+          // New Year greeting (#1273); empty outside the dates.
           const FestiveGreetingCard(),
           // Notifications or product emails: at most one question card on Home
           // after the first finished workout (#1199).
@@ -683,10 +678,7 @@ class _HomeBody extends StatelessWidget {
             ),
             const SizedBox(height: MayosSpacing.md),
           ],
-          TourTarget(
-            id: 'home',
-            child: FestiveSnowCap(season: festiveSeason, child: sessionCard),
-          ),
+          TourTarget(id: 'home', child: sessionCard),
           if (latest != null && latestIsToday != null) ...<Widget>[
             const SizedBox(height: MayosSpacing.sm),
             _LastSessionRow(
