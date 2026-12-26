@@ -11,7 +11,7 @@
 
   var now = new Date();
   var day = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
-  if (day < 20261231 || day > 20270102) return;
+  if (day < 20261226 || day > 20270110) return;
 
   var NS = 'http://www.w3.org/2000/svg';
   var width = window.innerWidth;

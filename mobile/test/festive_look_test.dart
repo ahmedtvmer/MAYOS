@@ -56,7 +56,7 @@ FestiveLookState _stateOf(FestiveLookController controller) {
 }
 
 final DateTime _newYear = DateTime(2027, 1, 1, 9);
-final DateTime _after = DateTime(2027, 1, 3, 9);
+final DateTime _after = DateTime(2027, 1, 11, 9);
 
 Future<void> _pumpHome(
   WidgetTester tester, {
@@ -156,12 +156,11 @@ void main() {
   test('the season follows the local date', () {
     for (final (DateTime day, FestiveSeason? expected)
         in <(DateTime, FestiveSeason?)>[
-      (DateTime(2026, 12, 25), null),
-      (DateTime(2026, 12, 30, 23, 59), null),
+      (DateTime(2026, 12, 25, 23, 59), null),
+      (DateTime(2026, 12, 26), FestiveSeason.newYear),
       (DateTime(2026, 12, 31), FestiveSeason.newYear),
-      (DateTime(2027, 1, 2, 23, 59), FestiveSeason.newYear),
-      (DateTime(2027, 1, 3), null),
-      (DateTime(2027, 1, 7), null),
+      (DateTime(2027, 1, 10, 23, 59), FestiveSeason.newYear),
+      (DateTime(2027, 1, 11), null),
       (DateTime(2027, 12, 31), null),
     ]) {
       expect(festiveSeasonFor(day), expected, reason: '$day');
@@ -229,11 +228,11 @@ void main() {
       expect(find.byKey(FestiveGreetingCard.cardKey), findsNothing);
       expect(find.byType(FestiveLights), findsOneWidget);
 
-      await _pumpHome(tester, now: DateTime(2027, 1, 2), store: store);
+      await _pumpHome(tester, now: DateTime(2027, 1, 10), store: store);
       expect(find.byKey(FestiveGreetingCard.cardKey), findsNothing);
     });
 
-    testWidgets('normal again from 3 January', (tester) async {
+    testWidgets('normal again from 11 January', (tester) async {
       await _pumpHome(tester, now: _after);
       expect(find.byType(FestiveLights), findsNothing);
       expect(find.byType(FestiveMarkOrnament), findsNothing);

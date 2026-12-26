@@ -49,12 +49,11 @@ def test_web_splash_follows_the_dates_and_the_off_switch():
         pytest.skip("Node.js is unavailable; cannot execute festive.js behavior")
     cases = [
         ([2026, 12, 25, None], None),
-        ([2026, 12, 30, None], None),
+        ([2026, 12, 26, None], "new-year"),
         ([2026, 12, 31, None], "new-year"),
         ([2027, 1, 1, "0"], "new-year"),
-        ([2027, 1, 2, "throws"], "new-year"),
-        ([2027, 1, 3, None], None),
-        ([2027, 1, 7, None], None),
+        ([2027, 1, 10, "throws"], "new-year"),
+        ([2027, 1, 11, None], None),
         ([2027, 12, 31, None], None),
         ([2027, 1, 1, "1"], None),
     ]

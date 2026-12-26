@@ -21,8 +21,8 @@ enum FestiveSeason {
 /// `web/festive.js` holds the same dates for the page shown before Flutter.
 FestiveSeason? festiveSeasonFor(DateTime now) {
   final DateTime day = DateTime(now.year, now.month, now.day);
-  final bool newYear = !day.isBefore(DateTime(2026, 12, 31)) &&
-      !day.isAfter(DateTime(2027, 1, 2));
+  final bool newYear = !day.isBefore(DateTime(2026, 12, 26)) &&
+      !day.isAfter(DateTime(2027, 1, 10));
   return newYear ? FestiveSeason.newYear : null;
 }
 
