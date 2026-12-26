@@ -13,6 +13,7 @@ from core.nutrition_targets import (ACTIVITY_FACTORS, NutritionCalculationInput,
                                     calculate_fiber_water_targets, calculate_targets)
 from core.cardio_calories import estimate_cardio_calories
 from core.cardio_prescriptions import parse_legacy_cardio_prescription
+from core.meal_edit import as_planned
 from core.meal_generator import meals_with_food_macros
 from database.ledger.nutrition import NutritionPlanVersion, NutritionSetup
 from database.ledger.nutrition_meals import (
@@ -1479,7 +1480,15 @@ def saved_meals_break_rules(ledger: Any, active_plan: Any) -> bool:
     if not meal_switch_enabled(ledger, active_plan, payload):
         return False
     saved_variants = (payload or {}).get("variants") or {}
-    if variants_break_meal_rules(ledger, saved_variants) or lacks_training_snack(ledger, payload):
+    if any(
+        meals_exceed_doctor_protein(ledger, variant) for variant in saved_variants.values()
+        if isinstance(variant, dict) and variant.get("status") == "ready" and variant.get("meals")
+    ):
+        return True
+    # A meal the Player changed need not follow the rules, so the planned one is judged (#1271).
+    saved_variants = as_planned(saved_variants)
+    judged = {**payload, "variants": saved_variants} if payload else payload
+    if variants_break_meal_rules(ledger, saved_variants) or lacks_training_snack(ledger, judged):
         return True
 
     from service import meal_rules

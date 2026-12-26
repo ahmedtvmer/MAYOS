@@ -167,7 +167,7 @@ def test_log_writes_the_foods_the_player_set(meals_api):  # noqa: F811
     })
     assert logged.status_code in (200, 201), logged.text
     entries = client.get("/nutrition/food-log", headers=headers).json()["entries"]
-    assert {entry["food"]["id"]: entry["grams"] for entry in entries} == {"protein": 90, "alternative": 40}
+    assert {entry["food_id"]: entry["grams"] for entry in entries} == {"protein": 90, "alternative": 40}
 
 
 def test_today_edit_stops_applying_when_the_plans_meal_changes(meals_store):  # noqa: F811
@@ -267,7 +267,11 @@ def test_a_swap_on_the_other_day_still_works_after_a_part_was_deleted(meals_api)
 def test_new_meals_can_still_be_built_after_an_edit(meals_store):  # noqa: F811
     ledger = meals_store.ledger
     planned = _own_foods(ledger)
+    assert nutrition.rebuild_preview(ledger)["state"] == "unchanged"
     meal_edit.save(ledger, _edit(ledger, [(next(iter(planned)), 60)]), _today(ledger))
+    active = ledger.get_active_nutrition_plan()
+    assert nutrition.saved_meals_break_rules(ledger, active) is False, "the Player's own meal is no mistake to repair"
+    assert nutrition.rebuild_preview(ledger)["state"] == "unchanged"
     result = nutrition.rebuild(ledger, ledger.get_active_nutrition_plan()["id"], different_meals=True)
     assert result["state"] == "different_meals"
 

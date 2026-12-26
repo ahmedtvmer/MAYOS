@@ -35,6 +35,18 @@ def with_meals(variant: Mapping[str, Any], changed: Mapping[str, dict[str, Any]]
     return {**variant, "meals": meals, "totals": totals, "gap_note": day_gap_note(totals, targets)}
 
 
+def as_planned(variants: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The days as MAYOS planned them: each meal the Player changed for good is put back."""
+    days = {}
+    for day_type, variant in (variants or {}).items():
+        planned = {
+            meal["slot"]: meal[PLANNED_MEAL_KEY]
+            for meal in (variant or {}).get("meals") or () if meal.get(PLANNED_MEAL_KEY)
+        }
+        days[day_type] = with_meals(variant, planned) if planned else variant
+    return days
+
+
 def has_own_meals(payload: Mapping[str, Any] | None) -> bool:
     """True when the plan holds a meal the Player changed for good."""
     return any(
