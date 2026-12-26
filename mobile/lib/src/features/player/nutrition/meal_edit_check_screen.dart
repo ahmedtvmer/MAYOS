@@ -211,7 +211,8 @@ class _MealEditCheckScreenState extends ConsumerState<MealEditCheckScreen> {
                 style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: MayosSpacing.xs),
             Text(copy.overProtein(
-                widget.preview.proteinAfter, widget.preview.proteinLimit!,
+                widget.preview.blockedProtein ?? widget.preview.proteinAfter,
+                widget.preview.proteinLimit!,
                 fromDoctor: widget.preview.limitFromDoctor)),
           ],
         ),

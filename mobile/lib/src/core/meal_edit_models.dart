@@ -167,6 +167,7 @@ class MealEditPreview {
     this.limitWarnings = const <Map<String, String>>[],
     this.proteinLimit,
     this.limitFromDoctor = false,
+    this.blockedProtein,
   });
 
   factory MealEditPreview.fromJson(Map<String, dynamic> json) {
@@ -204,6 +205,7 @@ class MealEditPreview {
           ? (json['limit_g'] as num).round()
           : null,
       limitFromDoctor: json['from_doctor'] == true,
+      blockedProtein: (json['protein_g'] as num?)?.round(),
     );
   }
 
@@ -224,6 +226,10 @@ class MealEditPreview {
   /// The daily protein number this change would pass; null when it can be saved.
   final int? proteinLimit;
   final bool limitFromDoctor;
+
+  /// The highest day's protein: an "Always" change can pass the limit on the
+  /// other day type only.
+  final int? blockedProtein;
 
   bool get blocked => proteinLimit != null;
 }

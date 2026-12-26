@@ -108,12 +108,14 @@ void main() {
         'state': 'protein_limit',
         'limit_g': 130,
         'from_doctor': true,
+        'protein_g': 151,
       };
     await _openEdit(tester, api);
     await _tap(tester, 'meal_edit_more_chicken');
     await _tap(tester, 'meal_edit_check');
     expect(find.byKey(const Key('meal_edit_blocked')), findsOneWidget);
     expect(find.textContaining("doctor's number is 130 g"), findsOneWidget);
+    expect(find.textContaining('would have 151 g'), findsOneWidget);
     expect(find.byKey(const Key('meal_edit_save')), findsNothing);
     await _tap(tester, 'meal_edit_keep');
     expect(_grams(tester, 'chicken'), '160', reason: 'the change is kept');
