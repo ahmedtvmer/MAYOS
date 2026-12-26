@@ -36,9 +36,12 @@ def _assert_full_rule(ledger):
 
 
 def _swap_lunch_protein(ledger, food_id):
-    """Save the plan with ``food_id`` swapped in at lunch on both day types, as an earlier swap leaves it."""
+    """The active plan and its payload with ``food_id`` swapped in at lunch on both day types.
+
+    The meals are not built yet: built meals carry their swaps themselves.
+    """
     active = ledger.get_active_nutrition_plan()
-    previous = {**_payload(ledger), "swaps": {day: {"lunch": {"protein": food_id}} for day in low_budget.DAY_TYPES}}
+    previous = {**_payload(ledger), "variants": {}, "swaps": {day: {"lunch": {"protein": food_id}} for day in low_budget.DAY_TYPES}}
     return active, previous
 
 
@@ -107,7 +110,8 @@ def test_a_dear_swap_never_takes_the_rebuilt_week_over_the_budget(budget_store, 
     with ledger.ledger_transaction(immediate=True):
         from service.meals import _save_player_meals
 
-        _save_player_meals(ledger, active, {**_payload(ledger), "swaps": previous["swaps"]})
+        _save_player_meals(ledger, active, previous)
+    assert _payload(ledger)["swaps"] == previous["swaps"]
     low_budget._save_choice(ledger, choice, rebuild=True)
     state = _read(ledger, store)
     assert state["over_budget_by"] == 0 and state["plan_weekly_cost"] <= budget
