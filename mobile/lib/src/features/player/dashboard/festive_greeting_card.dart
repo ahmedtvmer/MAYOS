@@ -16,7 +16,10 @@ import 'home_question_store.dart';
 /// The New Year greeting on Home (#1273), closed once per occasion. It stays away while Home shows a health or missed-training card,
 /// where a cheerful line about lifting would be wrong.
 class FestiveGreetingCard extends ConsumerWidget {
-  const FestiveGreetingCard({super.key});
+  const FestiveGreetingCard({super.key, required this.trainedIn2027});
+
+  /// Whether the Player's latest workout is already in the new year.
+  final bool trainedIn2027;
 
   static const Key cardKey = ValueKey<String>('home.festiveGreeting');
 
@@ -63,7 +66,7 @@ class FestiveGreetingCard extends ConsumerWidget {
                         ),
                   ),
                   Text(
-                    copy.festiveCardLine,
+                    copy.festiveCardLine(trainedIn2027: trainedIn2027),
                     style: MayosTypography.of(context)
                         .bodySecondary
                         .copyWith(color: c.textSecondary),
