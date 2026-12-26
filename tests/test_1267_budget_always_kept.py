@@ -13,6 +13,8 @@ from langchain_core.messages import ToolMessage
 from agent import meal_amounts_chat
 from agent.assistant_graph import _guard_unverified_food_claims
 from core.budget_days import BUDGET_WINDOW_EGP
+from core.meal_combinations import food_groups
+from core.meal_generator import role_matches
 from database.ledger.nutrition_meals import _variant_requests, generate_variants
 from service import low_budget, nutrition
 from tests.test_1192_low_budget import (  # noqa: F401 - fixture used by name
@@ -44,11 +46,14 @@ def _dear_and_cheap_lunch_protein(ledger):
     """The dearest and the cheapest lunch protein a gram that keep the full rule at lunch."""
     requests = _variant_requests(ledger, json.loads(ledger.get_active_nutrition_plan()["targets_json"]), {}, low_budget=False)[0]
     prices = low_budget.plan_gram_prices(ledger, requests["rest_day"].staples)
-    names = {
-        str(food["id"]): food for food in requests["rest_day"].staples
-        if "protein" in (food.get("staple_roles") or ()) and not food["vegetarian"] and str(food["id"]) in prices
-    }
-    ranked = sorted(names, key=lambda food_id: prices[food_id])
+    rules = requests["rest_day"].rules
+    mains = [
+        str(food["id"]) for food in requests["rest_day"].staples
+        if role_matches(food, "lunch", "protein") and str(food["id"]) in prices
+        and food_groups(rules, food) & {"chicken", "beef", "minced_beef", "white_fish"}
+    ]
+    assert len(mains) > 1
+    ranked = sorted(mains, key=lambda food_id: prices[food_id])
     return ranked[-1], ranked[0]
 
 
