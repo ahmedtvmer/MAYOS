@@ -20,6 +20,11 @@ the official Google Fonts OFL sources:
 Licenses: `assets/fonts/OFL-BaiJamjuree.txt`, `assets/fonts/OFL-Inter.txt`
 (SIL Open Font License 1.1).
 
+Emoji on the web app: **Noto Color Emoji** in `web/fallback-fonts/`, the 12 files
+Flutter asks for. The browser fetches only the ones a screen needs. After a
+Flutter upgrade the names can change; `scripts/check_web_build.py` then stops the
+deploy and names the missing files.
+
 ### Arabic Display language
 
 When the account's Display language is Arabic, every MAYOS typography role,
