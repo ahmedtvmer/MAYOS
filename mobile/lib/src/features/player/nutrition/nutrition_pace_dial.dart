@@ -9,6 +9,7 @@ import '../../../providers.dart';
 import '../../../core/connectivity_message.dart';
 import '../../../core/display_language/copy_context.dart';
 import '../../../core/ui/mayos_error_text.dart';
+import 'own_meals_warning.dart';
 
 class NutritionPaceDial extends ConsumerStatefulWidget {
   const NutritionPaceDial({required this.plan, this.initialGoal, super.key});
@@ -56,6 +57,7 @@ class _NutritionPaceDialState extends ConsumerState<NutritionPaceDial> {
   }
 
   Future<void> _save(NutritionCopy copy) async {
+    if (!await confirmReplacingOwnMeals(context, ref) || !mounted) return;
     Map<String, bool>? screening;
     if (_selected.$1 == 'lose' && widget.plan.goal != 'lose') {
       screening = await _screening(copy);

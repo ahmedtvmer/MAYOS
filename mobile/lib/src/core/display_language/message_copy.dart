@@ -47,6 +47,8 @@ const Map<String, String> _specificEnglishErrors = <String, String>{
       'Breakfast cannot include meat, chicken, or fish. Choose another food.',
   'food_swap.not_for_breakfast.v1':
       'This food is not for breakfast. Choose another food.',
+  'meal_edit.pro_required.v1':
+      'Editing meals is part of Lifter Pro.',
   'nutrition_budget.pro_required.v1':
       'The food budget is part of Lifter Pro.',
   'nutrition_budget.coach_plan.v1':
@@ -843,6 +845,8 @@ const Map<String, String> _specificArabicErrors = <String, String>{
       'الفطار مينفعش يكون فيه لحمة أو فراخ أو سمك. اختار أكلة تانية.',
   'food_swap.not_for_breakfast.v1':
       'الأكلة دي مش للفطار. اختار أكلة تانية.',
+  'meal_edit.pro_required.v1':
+      'تعديل الوجبات جزء من Lifter Pro.',
   'nutrition_budget.pro_required.v1':
       'ميزانية الأكل جزء من Lifter Pro.',
   'nutrition_budget.coach_plan.v1':

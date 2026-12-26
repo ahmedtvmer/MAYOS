@@ -9,9 +9,11 @@ import '../../../core/display_language/day_type_copy.dart';
 import '../../../core/display_language/food_swap_copy.dart';
 import '../../../core/display_language/food_swap_request_copy.dart';
 import '../../../core/display_language/nutrition_copy.dart';
+import '../../../core/display_language/meal_edit_copy.dart';
 import '../../../core/display_language/planned_meals_copy.dart';
 import '../../../core/food_log_models.dart';
 import '../../../core/food_swap_models.dart';
+import '../../../core/meal_edit_models.dart';
 import '../../../core/planned_meals_models.dart';
 import '../../../core/theme/mayos_spacing.dart';
 import '../../../core/theme/mayos_theme.dart';
@@ -22,6 +24,7 @@ import 'food_swap_requests.dart';
 import 'fit_two_lines_text.dart';
 import 'food_profile_screen.dart';
 import 'food_swap_sheet.dart';
+import 'meal_edit_screen.dart';
 import 'meal_part_tag.dart';
 import '../tour/tour_controller.dart';
 import '../tour/tour_targets.dart';
@@ -117,6 +120,7 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
           }
           _plan = plan;
         });
+        ref.read(hasOwnMealsProvider.notifier).state = plan.hasOwnMeals;
         _maybeScheduleTrainingDaysPrompt();
       }
     } on ApiException catch (error) {
@@ -305,6 +309,28 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
         ),
       );
     }
+    await _load();
+  }
+
+  Future<void> _edit(PlannedMeal meal) async {
+    final FoodSwapScope? scope = await Navigator.of(context).push<FoodSwapScope>(
+      MaterialPageRoute<FoodSwapScope>(
+        builder: (_) =>
+            MealEditScreen(target: MealEditTarget(plan: _plan!, meal: meal)),
+      ),
+    );
+    if (!mounted || scope == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          MealEditCopy(ref.read(displayLanguageProvider)).saved(scope),
+        ),
+      ),
+    );
+    // The week's cost and the shopping list follow the new foods.
+    final int nextRevision = ref.read(playerNutritionRevisionProvider) + 1;
+    _ownNutritionRevision = nextRevision;
+    ref.read(playerNutritionRevisionProvider.notifier).state = nextRevision;
     await _load();
   }
 
@@ -727,7 +753,66 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
   /// The meal name has the whole food column: one line, shrinking a little
   /// if needed, wrapping only at a whole word (Thomas, 2026-12-07). Its Log
   /// button sits in the amount column ([_mealAction]).
-  Widget _mealCell(PlannedMeal meal, PlannedMealsCopy copy) => FitTwoLinesText(
+  ///
+  /// Under it: the "today only" mark and Edit for a meal the Player may change
+  /// (#1271).
+  Widget _mealCell(PlannedMeal meal, PlannedMealsCopy copy) {
+    final bool canEdit =
+        widget.pastPlan == null && _plan!.canEditMeals && !_isLogged(meal);
+    if (!canEdit && !meal.editedToday) return _mealTitle(meal, copy);
+    final MealEditCopy editCopy = MealEditCopy(copy.language);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        SizedBox(width: double.infinity, child: _mealTitle(meal, copy)),
+        if (meal.editedToday) ...<Widget>[
+          const SizedBox(height: 4),
+          _todayOnlyMark(
+            Key('today_edit_badge_${meal.slot}'),
+            FoodSwapCopy(copy.language),
+          ),
+        ],
+        if (canEdit) ...<Widget>[
+          const SizedBox(height: 4),
+          Tooltip(
+            message: editCopy.editMeal(meal),
+            child: OutlinedButton(
+              key: Key('edit_planned_${meal.slot}'),
+              onPressed: _busy ? null : () => _edit(meal),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(60, 44),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(editCopy.edit),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _todayOnlyMark(Key key, FoodSwapCopy swapCopy) {
+    final MayosThemeExtension c = MayosTheme.of(context);
+    return Container(
+      key: key,
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: c.selectedSurface,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        widget.pastPlan != null ? swapCopy.thatDayOnly : swapCopy.todayOnly,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              fontWeight: FontWeight.bold,
+              color: c.textPrimary,
+            ),
+      ),
+    );
+  }
+
+  Widget _mealTitle(PlannedMeal meal, PlannedMealsCopy copy) => FitTwoLinesText(
     _mealName(meal, copy),
     key: Key('meal_name_${meal.slot}'),
     oneLineFirst: true,
@@ -807,22 +892,9 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
           const SizedBox(height: 4),
           Align(
             alignment: AlignmentDirectional.centerStart,
-            child: Container(
-              key: Key('today_swap_badge_${meal.slot}_${food.role}'),
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: c.selectedSurface,
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text(
-                widget.pastPlan != null
-                    ? swapCopy.thatDayOnly
-                    : swapCopy.todayOnly,
-                style: text.labelSmall?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: c.textPrimary,
-                ),
-              ),
+            child: _todayOnlyMark(
+              Key('today_swap_badge_${meal.slot}_${food.role}'),
+              swapCopy,
             ),
           ),
           const SizedBox(height: 2),

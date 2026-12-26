@@ -339,6 +339,18 @@ void main() {
     );
   });
 
+  test('nutrition_edit_meal is bilingual in release 20 on Nutrition', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'nutrition_edit_meal',
+    );
+    expect(entry.release, 20);
+    expect(entry.audience, 'lifter');
+    expect(entry.target, 'nutrition_today_swap');
+    expect(entry.location, const TourShellTabLocation(tabIndex: 2));
+    expect(entry.titleAr, isNotEmpty);
+    expect(entry.sentenceAr, isNotEmpty);
+  });
+
   test('nutrition_players_prices is bilingual in release 20 on Nutrition', () {
     final FeatureEntry entry = featureList.singleWhere(
       (FeatureEntry entry) => entry.id == 'nutrition_players_prices',

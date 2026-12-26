@@ -27,6 +27,7 @@ import '../../../router.dart';
 import '../../nutrition/pace_proposal_card.dart';
 import '../tour/tour_targets.dart';
 import 'nutrition_pace_dial.dart';
+import 'own_meals_warning.dart';
 import 'food_log_day_view.dart';
 import 'nutrition_targets_view.dart';
 import 'food_budget_card.dart';
@@ -177,6 +178,10 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
 
   Future<void> _answerMealOffer(bool accept) async {
     final int planVersionId = _mealOffer!.planVersionId!;
+    if (accept &&
+        (!await confirmReplacingOwnMeals(context, ref) || !mounted)) {
+      return;
+    }
     // A No is saved in the background; only a Yes builds something.
     setState(() {
       if (accept) {
@@ -234,6 +239,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
   void showBudget(FoodBudget budget) => setState(() => _budget = budget);
 
   Future<void> _setLowBudget(bool enabled) async {
+    if (!await confirmReplacingOwnMeals(context, ref) || !mounted) return;
     stopFollowingBudget();
     setState(() => _budgetBusy = true);
     try {
@@ -944,6 +950,10 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
     final int? proposalId =
         rawId is num ? rawId.toInt() : int.tryParse('$rawId');
     if (proposalId == null || _saving) return;
+    if (decision == 'accepted' &&
+        (!await confirmReplacingOwnMeals(context, ref) || !mounted)) {
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;

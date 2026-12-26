@@ -13,6 +13,7 @@ import '../../../providers.dart';
 import 'food_budget_card.dart';
 import 'food_budget_polling.dart';
 import 'nutrition_tile.dart';
+import 'own_meals_warning.dart';
 
 /// Asks for the weekly food budget (#1192): the last, optional step of
 /// Nutrition setup, and the "Change budget" screen of the Nutrition tab.
@@ -75,6 +76,7 @@ class _FoodBudgetScreenState extends ConsumerState<FoodBudgetScreen>
   }
 
   Future<void> _save(double? amount) async {
+    if (!await confirmReplacingOwnMeals(context, ref) || !mounted) return;
     stopFollowingBudget();
     setState(() {
       _saving = true;
