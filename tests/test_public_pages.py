@@ -184,6 +184,7 @@ def test_app_version_policy_is_public_and_uses_configured_values(api, monkeypatc
         "min_build": 0,
         "latest_build": 0,
         "store_url": "https://play.google.com/store/apps/details?id=com.mayos.mayos_mobile",
+        "festive_look": True,
     }
     monkeypatch.setenv("MIN_ANDROID_BUILD", "321")
     monkeypatch.setenv("ANDROID_STORE_URL", "https://play.example.test/mayos")
@@ -195,7 +196,16 @@ def test_app_version_policy_is_public_and_uses_configured_values(api, monkeypatc
         "min_build": 321,
         "latest_build": 0,
         "store_url": "https://play.example.test/mayos",
+        "festive_look": True,
     }
+
+
+@pytest.mark.parametrize("value", ["0", "false", "off", "no"])
+def test_festive_look_can_be_switched_off(api, monkeypatch, value):
+    """One setting turns the New Year look off for everyone (#1273)."""
+    client, _db = api
+    monkeypatch.setenv("FESTIVE_LOOK_ENABLED", value)
+    assert client.get("/app/version-policy").json()["festive_look"] is False
 
 
 @pytest.mark.parametrize(

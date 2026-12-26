@@ -9,6 +9,7 @@ import 'core/app_mode.dart';
 import 'core/error_reporting.dart';
 import 'core/api_client.dart';
 import 'core/connectivity.dart';
+import 'core/festive_look.dart';
 import 'core/display_language/assignment_copy.dart';
 import 'core/display_language/catalog.dart';
 import 'core/display_language/controller.dart';
@@ -434,7 +435,13 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: splashPath,
         builder: (BuildContext context, GoRouterState state) =>
-            const SplashScreen(statusBanner: OfflineBannerSlot()),
+            Consumer(
+          builder: (BuildContext context, WidgetRef ref, Widget? child) =>
+              SplashScreen(
+            statusBanner: const OfflineBannerSlot(),
+            festiveSeason: watchFestiveSeason(ref),
+          ),
+        ),
       ),
       GoRoute(
         path: appUpdateRequiredPath,

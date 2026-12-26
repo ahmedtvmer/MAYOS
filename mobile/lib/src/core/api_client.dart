@@ -108,6 +108,7 @@ class AppVersionPolicy {
     required this.minBuild,
     required this.storeUrl,
     this.latestBuild = 0,
+    this.festiveLook = true,
   });
 
   /// [latestBuild] is the newest build live on Play (#1020); a missing or bad
@@ -116,6 +117,7 @@ class AppVersionPolicy {
     Object? minBuild,
     Object? storeUrl, {
     Object? latestBuild,
+    Object? festiveLook,
   }) {
     if (minBuild is! int || minBuild < 0 || storeUrl is! String) {
       return null;
@@ -131,12 +133,17 @@ class AppVersionPolicy {
       minBuild: minBuild,
       storeUrl: storeUrl,
       latestBuild: latestBuild is int && latestBuild > 0 ? latestBuild : 0,
+      festiveLook: festiveLook != false,
     );
   }
 
   final int minBuild;
   final String storeUrl;
   final int latestBuild;
+
+  /// False only when the server switched the New Year look off
+  /// (#1273).
+  final bool festiveLook;
 }
 
 /// What `POST /auth/google` answered for one ID token (#113/#174).
@@ -761,6 +768,7 @@ class ApiClient {
             body['min_build'],
             body['store_url'],
             latestBuild: body['latest_build'],
+            festiveLook: body['festive_look'],
           )
         : null;
     if (policy == null) {
