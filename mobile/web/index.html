@@ -85,6 +85,17 @@
       height: clamp(72px, min(42vw, 22vh), 120px);
     }
 
+    /* Christmas and New Year art from festive.js (#1273). */
+    #mayos-festive {
+      position: absolute;
+      z-index: 1;
+      inset: 0;
+    }
+
+    #mayos-loading.has-error #mayos-festive {
+      display: none;
+    }
+
     #mayos-loading.is-hidden {
       opacity: 0;
       pointer-events: none;
@@ -152,6 +163,7 @@
       <button type="button" id="mayos-startup-reload">Reload · إعادة التحميل</button>
     </div>
   </div>
+  <script src="festive.js"></script>
   <script src="posthog_init.js"></script>
   <script src="pwa_bridge.js"></script>
   <script src="push_bridge.js"></script>

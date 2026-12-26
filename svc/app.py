@@ -23,6 +23,7 @@ from database.storage import storage_status
 from service.app_version import (
     ANDROID_BUILD_HEADER,
     android_store_url,
+    festive_look_enabled,
     latest_android_build,
     is_web_client,
     minimum_android_build,
@@ -831,6 +832,7 @@ def create_app(*, sentry_transport=None) -> FastAPI:
             "min_build": minimum_android_build(),
             "latest_build": latest_android_build(),
             "store_url": android_store_url(),
+            "festive_look": festive_look_enabled(),
         }
 
     def _server_commit() -> str:

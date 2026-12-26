@@ -14,9 +14,11 @@ import '../../../core/display_language/assignment_copy.dart';
 import '../../../core/display_language/catalog.dart';
 import '../../../core/display_language/controller.dart';
 import '../../../core/display_language/copy_context.dart';
+import '../../../core/festive_look.dart';
 import '../../../core/models.dart';
 import '../../../core/theme/mayos_theme.dart';
 import '../../../core/theme/mayos_typography.dart';
+import '../../../core/ui/festive_art.dart';
 import '../../../core/ui/mayos_bottom_navigation.dart';
 import '../../../core/ui/mayos_button.dart';
 import '../../../core/ui/mayos_scaffold.dart';
@@ -654,10 +656,11 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
       version: tourVersion,
       programAvailability: programAvailability,
     );
-    return MayosScaffold(
-      header: TourTarget(
+    final FestiveSeason? festiveSeason = watchFestiveSeason(ref);
+    final Widget header = TourTarget(
         id: 'brand_mayos',
         child: MayosAppHeader(
+          festiveSeason: festiveSeason,
           actions: <Widget>[
             // A coach account's avatar is the C/P mode button (#119); every
             // other account gets an initials avatar that opens Profile (#789).
@@ -675,7 +678,22 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
             ),
           ],
         ),
-      ),
+    );
+    return MayosScaffold(
+      // The lights hang on Home only. The slot stays, so changing tabs never
+      // rebuilds the header from scratch.
+      header: festiveSeason != null
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                if (index == 0)
+                  FestiveLights(season: festiveSeason)
+                else
+                  const SizedBox.shrink(),
+                header,
+              ],
+            )
+          : header,
       body: IndexedStack(
             key: ValueKey<String>('${account.accountId}:$_confirmedDataRevision'),
             index: index,

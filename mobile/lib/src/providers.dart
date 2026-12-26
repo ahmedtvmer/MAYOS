@@ -24,6 +24,7 @@ import 'core/config.dart';
 import 'core/connection_failures.dart';
 import 'core/display_language/controller.dart';
 import 'core/display_language/store.dart';
+import 'core/festive_look.dart';
 import 'core/models.dart';
 import 'core/saved_player_data.dart';
 import 'core/saved_player_reads.dart';
@@ -161,8 +162,10 @@ final StateNotifierProvider<AppUpdateRequiredController, AppVersionPolicy?>
   (ref) => AppUpdateRequiredController(
     api: ref.read(apiClientProvider),
     androidBuildNumber: () => ref.read(androidBuildNumberProvider),
-    onPolicy: (AppVersionPolicy policy) =>
-        ref.read(appUpdateAvailableProvider.notifier).consider(policy),
+    onPolicy: (AppVersionPolicy policy) {
+      ref.read(festiveLookProvider.notifier).setAllowed(policy.festiveLook);
+      unawaited(ref.read(appUpdateAvailableProvider.notifier).consider(policy));
+    },
   ),
 );
 

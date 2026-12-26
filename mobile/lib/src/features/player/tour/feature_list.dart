@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'home_festive_look',
+    titleEn: 'MAYOS for Christmas and New Year',
+    sentenceEn:
+        'Home and the opening screen are dressed up for Christmas and New Year until 15 January, then go back to normal by themselves.',
+    titleAr: 'مايوس في الكريسماس والسنة الجديدة',
+    sentenceAr:
+        'الرئيسية وشاشة فتح التطبيق متزينين للكريسماس والسنة الجديدة لحد 15 يناير، وبعدها بيرجعوا لشكلهم العادي لوحدهم.',
+    target: 'home',
+    location: TourShellTabLocation(tabIndex: 0),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'chat_everyday_goals',
     titleEn: 'Tell chat your goal in your own words',
     sentenceEn:

@@ -75,6 +75,7 @@ class FakeMayosApi {
   String appStoreUrl =
       'https://play.google.com/store/apps/details?id=com.mayos.app';
   bool appVersionPolicyFails = false;
+  bool festiveLook = true;
   bool appUpdateRequiredForRequests = false;
   bool commitRequiresAppUpdate = false;
   final Map<String, String> passwords = <String, String>{};
@@ -1070,6 +1071,7 @@ class FakeMayosApi {
         'min_build': appMinBuild,
         'latest_build': appLatestBuild,
         'store_url': appStoreUrl,
+        'festive_look': festiveLook,
       });
     }
     if (appUpdateRequiredForRequests) {
