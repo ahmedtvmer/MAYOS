@@ -158,10 +158,11 @@ def test_button_on_and_off_follows_the_budget_and_never_moves_targets(budget_sto
     targets = json.loads(ledger.get_active_nutrition_plan()["targets_json"])
     normal_days = {day: _day(ledger, day)["meals"] for day in low_budget.DAY_TYPES}
 
-    # A budget alone changes nothing in the plan, whatever it is.
+    # Off, with a budget the full rule cannot meet: its cheapest plan, and the card says it is over (#1267).
     low_budget.set_weekly_budget(ledger, store, before["minimum_low_budget"])
-    assert _read(ledger, store)["over_budget_by"] > 0
-    assert {day: _day(ledger, day)["meals"] for day in low_budget.DAY_TYPES} == normal_days
+    short = _read(ledger, store)
+    assert short["over_budget_by"] > 0 and short["rule_in_force"] == "full"
+    assert short["plan_weekly_cost"] == pytest.approx(before["minimum_full_rule"], abs=1.0)
 
     # On, with a budget the full rule cannot meet: one animal meal a day is enough.
     low_budget.set_low_budget(ledger, store, True)
@@ -194,11 +195,14 @@ def test_button_on_and_off_follows_the_budget_and_never_moves_targets(budget_sto
     low_budget.set_weekly_budget(ledger, store, on["minimum_full_rule"] + 200)
     assert ledger.get_active_nutrition_plan()["id"] != version
 
-    # Off: the normal meals come back exactly, the budget stays saved.
+    # Off: the budget stays saved and is still kept (#1267).
     low_budget.set_low_budget(ledger, store, False)
     off = _read(ledger, store)
-    assert off["low_budget"] is False and off["rule_in_force"] == "full"
+    assert off["low_budget"] is False and off["rule_in_force"] == "full" and off["over_budget_by"] == 0
     assert off["weekly_budget_egp"] == pytest.approx(on["minimum_full_rule"] + 200)
+
+    # Off without a budget: the normal meals come back exactly.
+    low_budget.set_weekly_budget(ledger, store, None)
     assert {day: _day(ledger, day)["meals"] for day in low_budget.DAY_TYPES} == normal_days
 
 

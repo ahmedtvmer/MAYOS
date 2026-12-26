@@ -68,6 +68,18 @@ class FoodBudget {
         stalePrices: stalePrices,
       );
 
+  /// The plan costs at least a whole pound more than the budget.
+  bool get isOverBudget => (overBudgetBy ?? 0) >= 1;
+
+  /// The budget is lower than any plan under the rule in use can cost (#1267).
+  /// Null while the lowest costs are not known.
+  bool? get budgetIsTooLow {
+    final double? lowest = lowBudget ? minimumLowBudget : minimumFullRule;
+    return lowest == null || weeklyBudget == null
+        ? null
+        : weeklyBudget! < lowest;
+  }
+
   bool get isReady => state == 'ready' && planWeeklyCost != null;
 
   /// The button reaches a lower cost than the full rule allows.

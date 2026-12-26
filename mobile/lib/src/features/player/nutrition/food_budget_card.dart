@@ -63,8 +63,12 @@ class FoodBudgetCard extends StatelessWidget {
                   label: copy.lowestLowBudget,
                   value: copy.amount(budget.minimumLowBudget!)),
           ],
-          if (budget.lowBudget && (budget.overBudgetBy ?? 0) >= 1)
-            FoodBudgetNote(copy.cheapestReached),
+          if (budget.isOverBudget && budget.budgetIsTooLow != null)
+            FoodBudgetNote(!budget.budgetIsTooLow!
+                ? copy.ownChangesOverBudget
+                : budget.lowBudget || !budget.hasCheaperOption
+                    ? copy.cheapestReached
+                    : copy.fullRuleOverBudget),
           if (budget.unpricedCount > 0) Text(copy.unpriced, style: small),
           if (budget.stalePrices) Text(copy.stale, style: small),
           const Divider(height: MayosSpacing.lg),
@@ -94,8 +98,7 @@ class FoodBudgetCard extends StatelessWidget {
                 ? copy.offNote
                 : budget.oneMealRule
                     ? copy.oneMealNote
-                    : budget.weeklyBudget == null ||
-                            (budget.overBudgetBy ?? 0) >= 1
+                    : budget.weeklyBudget == null || budget.isOverBudget
                         ? copy.fullRuleNote
                         : copy.withinBudgetNote;
     final Widget words = Column(

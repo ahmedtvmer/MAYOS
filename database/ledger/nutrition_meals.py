@@ -251,6 +251,8 @@ def _variant_requests(
         fields = builder_fields(ledger, lambda: requests, choice=budget_choice)
         if fields:
             requests = {day_type: replace(request, **fields[day_type]) for day_type, request in requests.items()}
+            # Swaps that would take the week over the budget are not carried over (#1267).
+            swaps = {day_type: {} if "swaps" in fields[day_type] else kept for day_type, kept in swaps.items()}
     return requests, swaps
 
 
@@ -1131,7 +1133,7 @@ def _low_budget_check(ledger, requests, current):
     from service import low_budget
 
     choice = ledger.get_nutrition_budget()
-    budget = choice["weekly_budget_egp"] if choice["low_budget"] and low_budget.available(ledger) else None
+    budget = choice["weekly_budget_egp"] if low_budget.available(ledger) else None
     prices = low_budget.plan_gram_prices(ledger, next(iter(requests.values())).staples) if budget is not None else None
     if not prices:
         return lambda _chosen: True

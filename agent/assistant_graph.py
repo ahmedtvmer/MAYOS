@@ -12541,9 +12541,14 @@ def _guard_unverified_food_claims(
     language: str,
 ) -> str:
     """Replace unverified 'not in Food library' or 'already cheapest' claims when no
-    nutrition or food tool ran in this turn (#1171)."""
+    nutrition or food tool ran in this turn (#1171), and a made-up change to meal
+    amounts whatever ran: no tool of the model can save one (#1268)."""
     if not reply or not reply.strip():
         return reply
+    if not any(str(getattr(message, "name", "")) == "propose_food_log" for message in model_messages):
+        unsaved = meal_amounts_chat.unsaved_claim_reply(query, reply, language)
+        if unsaved is not None:
+            return unsaved
     if _nutrition_or_food_tool_ran(model_messages):
         return reply
     if not _is_food_swap_or_budget_context(query, previous_assistant_text):
