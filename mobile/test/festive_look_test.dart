@@ -120,11 +120,15 @@ Future<void> _pumpHome(
     ),
   );
   for (int i = 0;
-      i < 60 && find.byKey(DashboardTab.listKey).evaluate().isEmpty;
+      i < 60 &&
+          (find.byKey(DashboardTab.listKey).evaluate().isEmpty ||
+              // It has its own lights, and fades out over Home.
+              find.byType(SplashScreen).evaluate().isNotEmpty);
       i++) {
     await tester.pump(const Duration(milliseconds: 50));
   }
   await tester.pump(const Duration(milliseconds: 300));
+  expect(find.byType(SplashScreen), findsNothing);
   expect(find.byKey(DashboardTab.listKey), findsOneWidget);
 }
 
