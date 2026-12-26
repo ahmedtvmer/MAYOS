@@ -138,6 +138,21 @@ void main() {
     expect(find.text(_en.lowestLowBudget), findsOneWidget);
     expect(find.text('690 EGP'), findsOneWidget);
     expect(find.text(_en.offNote), findsOneWidget);
+    expect(find.text(_en.fullRuleOverBudget), findsNothing);
+
+    // Off, with a budget the full rule cannot meet (#1267).
+    await tester.pumpWidget(_card(_budget(weekly: 750, over: 230)));
+    expect(find.text(_en.fullRuleOverBudget), findsOneWidget);
+    expect(find.text(_en.cheapestReached), findsNothing);
+
+    // Over the budget because of the Player's own changes: not the cheapest plan.
+    for (final bool low in <bool>[true, false]) {
+      await tester.pumpWidget(
+          _card(_budget(weekly: 1000, low: low, cost: 1100, over: 100)));
+      expect(find.text(_en.ownChangesOverBudget), findsOneWidget);
+      expect(find.text(_en.cheapestReached), findsNothing);
+      expect(find.text(_en.fullRuleOverBudget), findsNothing);
+    }
 
     await tester.pumpWidget(_card(
         _budget(weekly: 750, low: true, cost: 740, rule: 'one_meal', over: 0)));

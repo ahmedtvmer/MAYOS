@@ -117,6 +117,11 @@ CONVERSATIONS = (
         "own-amounts-franco", "#1265", players.EVERYDAY,
         (Turn("5ali el ghada 300 gm roz w 180 gm ferakh", mentions=("300",)), _yes("yes")),
     ),
+    Conversation(
+        "own-amounts-arabic-typo", "#1268", players.EVERYDAY,
+        (Turn("خالي الغدا ٣٠٠ جم رز بس", mentions=("300",)), _no("لا")),
+        language="ar",
+    ),
     # Different meals for the same targets.
     Conversation(
         "new-meals-same-targets", "#1241", players.MORE_PROTEINS,

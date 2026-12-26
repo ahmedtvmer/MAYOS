@@ -1575,9 +1575,11 @@ def new_meals_offer(ledger: Any) -> dict[str, Any]:
         return {"state": "meals_unavailable"}
     from service import low_budget
 
+    budget = ledger.get_nutrition_budget()
+    has_budget = budget["low_budget"] or budget["weekly_budget_egp"] is not None
     return {
         "state": "ready",
-        "may_cost_more": bool(ledger.get_nutrition_budget()["low_budget"] and low_budget.available(ledger)),
+        "may_cost_more": bool(has_budget and low_budget.available(ledger)),
     }
 
 

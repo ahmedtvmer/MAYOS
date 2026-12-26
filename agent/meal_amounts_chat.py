@@ -25,8 +25,8 @@ _OTHER_UNIT = re.compile(
 )
 _VERB = re.compile(
     r"\b(?:edit|edti|eidt|change|chang|chnge|chagne|make|mak|set|put|update|adjust|modify|increase|decrease|reduce|raise|lower|want|need"
-    r"|(?:5|kh)al+[iye]*\w*|3ad+[ie]l\w*|(?:8|gh)ay+[aie]r\w*|zaw+[ie]d\w*|[2a]?al+[ie]l\w*|7ot+\w*|hot+[ao]?|3a[yw][ie]?z\w*|zab+at\w*)\b"
-    r"|(?<!\w)(?:و)?(?:خل[يى]\w*|عد[ّ]?ل\w*|غي[ّ]?ر\w*|زو[ّ]?د\w*|قل[ّ]?ل\w*|حط\w*|ظبط\w*|اظبط\w*|اعمل\w*|عايز\w*|عاوز\w*)",
+    r"|(?:5|kh)a+l+[iye]*\w*|3ad+[ie]l\w*|(?:8|gh)ay+[aie]r\w*|zaw+[ie]d\w*|[2a]?al+[ie]l\w*|7ot+\w*|hot+[ao]?|3a[yw][ie]?z\w*|zab+at\w*)\b"
+    r"|(?<!\w)(?:و)?(?:خا?ل[يى]\w*|عد[ّ]?ل\w*|غي[ّ]?ر\w*|زو[ّ]?د\w*|قل[ّ]?ل\w*|حط\w*|ظبط\w*|اظبط\w*|اعمل\w*|عايز\w*|عاوز\w*)",
     re.IGNORECASE,
 )
 _NOT_A_CHANGE = re.compile(
@@ -92,11 +92,14 @@ def _phrase(text: str, *, last: bool = False) -> str:
     return chunks[-1 if last else 0]
 
 
-def parse(query: str) -> AmountRequest | None:
-    """The amounts a message sets, or None when it is not a request to set amounts."""
+def parse(query: str, *, any_wording: bool = False) -> AmountRequest | None:
+    """The amounts a message sets, or None when it is not a request to set amounts.
+
+    ``any_wording`` also reads a message without a known verb, for a check that saves nothing.
+    """
     text = swaps._RE_ARABIC_DIACRITICS.sub("", str(query or "")).translate(_DIGITS)
     text = re.sub(r"(?<!\w)([وبل])(?=\d)", r"\1 ", text)
-    if not _VERB.search(text) or _NOT_A_CHANGE.search(text):
+    if not (any_wording or _VERB.search(text)) or _NOT_A_CHANGE.search(text):
         return None
     slots = [slot for slot, pattern in _SLOTS if pattern.search(text)]
     days = [day for day, pattern in _DAYS if pattern.search(text)]
@@ -131,6 +134,31 @@ MIN_BARE_GRAMS = 20
 
 def names_amounts(query: str) -> bool:
     return meal_amounts.feature_enabled() and parse(query) is not None
+
+
+#: Words of a reply that says a change was made.
+_SAYS_CHANGED = re.compile(
+    r"\b(?:done|now|updated|changed|adjusted|saved|set|edited|modified)\b"
+    r"|(?<!\w)(?:تمام|دلوقتي|دلوقت|خلاص|بق[تىي]\w*|ات(?:غير|عدل|حفظ|سجل|ظبط)\w*|(?:عدل|غير|حفظ|خلي|ظبط|سجل)ت\w*)(?!\w)",
+    re.IGNORECASE,
+)
+
+
+def unsaved_claim_reply(query: str, reply: str, language: str) -> str | None:
+    """What to say instead when the model reports new meal amounts, which only code can save (#1268)."""
+    if not meal_amounts.feature_enabled():
+        return None
+    request = parse(query, any_wording=True)
+    text = swaps._RE_ARABIC_DIACRITICS.sub("", str(reply or ""))
+    if request is None or request.slot is None or not _SAYS_CHANGED.search(text):
+        return None
+    return _say(
+        swaps._lang(language) == "ar",
+        "I haven't changed your meals. To set your own amounts, send the meal and the grams, "
+        "like \"make lunch 300 g rice\", and I'll show you the new numbers before anything is saved.",
+        "لسه مغيّرتش حاجة في وجباتك. عشان تحدد الكميات بنفسك، ابعت الوجبة والجرامات، "
+        "زي «خلي الغدا 300 جرام رز»، وهوريك الأرقام الجديدة قبل ما أحفظ أي حاجة.",
+    )["response_content"]
 
 
 def _franco_as_arabic(phrase: str) -> str:

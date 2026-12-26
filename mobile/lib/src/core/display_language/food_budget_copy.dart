@@ -17,8 +17,8 @@ class FoodBudgetCopy {
       ? 'أقل تكلفة مع «ميزانية قليلة»'
       : 'Lowest cost with Low budget';
   String get offNote => isArabic
-      ? 'شغّلها وهنعمل لك خطة على قد ميزانيتك. لو مش كفاية، البروتين الحيواني يفضل في وجبة واحدة على الأقل كل يوم.'
-      : 'Turn it on for a plan that fits your budget. If it is not enough, animal protein stays in at least one meal a day.';
+      ? 'خطتك بتفضل على قد ميزانيتك، والبروتين الحيواني في كل وجبة أساسية. لو ميزانيتك مش كفاية لكده، شغّلها: البروتين الحيواني يفضل في وجبة واحدة على الأقل كل يوم.'
+      : 'Your plan stays within your budget, with animal protein in every main meal. If your budget is not enough for that, turn this on: animal protein stays in at least one meal a day.';
   String get oneMealNote => isArabic
       ? 'البروتين الحيواني في وجبة واحدة على الأقل كل يوم، وأكتر على قد ما ميزانيتك تسمح. اقفلها عشان يرجع في كل وجبة أساسية.'
       : 'Animal protein in at least one meal a day, and in more when your budget allows. Turn it off to bring it back to every main meal.';
@@ -29,8 +29,14 @@ class FoodBudgetCopy {
       ? 'خطة على قد ميزانيتك، ببروتين حيواني في كل وجبة أساسية.'
       : 'A plan that fits your budget, with animal protein in every main meal.';
   String get targetsStay => isArabic
-      ? 'سعراتك وهدف البروتين مش بيتغيّروا.'
-      : 'Your calories and protein target stay the same.';
+      ? 'سعراتك وهدف البروتين مش بيتغيّروا. لما الخطة تتبني من جديد، التبديلات اللي تعدّي ميزانيتك بتتشال.'
+      : 'Your calories and protein target stay the same. When your plan is rebuilt, food swaps that would pass your budget are taken out.';
+  String get fullRuleOverBudget => isArabic
+      ? 'ميزانيتك مش كفاية لبروتين حيواني في كل وجبة أساسية. دي أرخص خطة كده. شغّل «ميزانية قليلة» لو عايز أرخص.'
+      : 'Your budget is not enough for animal protein in every main meal. This is the cheapest plan with it. Turn on Low budget to go lower.';
+  String get ownChangesOverBudget => isArabic
+      ? 'خطتك عدّت ميزانيتك بسبب تبديلاتك أو الكميات اللي حددتها. اطلب وجبات مختلفة من الشات عشان ترجع على قد الميزانية.'
+      : 'Your own swaps or amounts take this plan over your budget. Ask for different meals in chat to bring it back.';
   String get cheapestReached => isArabic
       ? 'دي أرخص خطة قدرنا نوصلها من غير ما نقلل سعراتك أو البروتين.'
       : 'This is the cheapest plan we could reach without cutting your calories or protein.';

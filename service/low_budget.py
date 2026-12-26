@@ -3,14 +3,15 @@
 The button's only source of truth is the ledger row. Code decides which rule is
 in force for the whole week:
 
-- button off: the normal builder, whatever the budget is;
-- button on: animal protein in every main meal;
+- animal protein in every main meal;
 - button on and the cheapest such plan costs more than the budget: animal protein
   in at least one meal a day, but only when that is cheaper.
 
-With a budget the plan uses it (#1245): it ends at or just under the budget, and
-the normal plan is kept when it costs no more. Without one the plan is the
-cheapest under the rule.
+A saved budget is kept with the button on or off (#1267). The plan uses it
+(#1245): it ends at or just under the budget, and the normal plan is kept when it
+costs no more. A food swap from the earlier plan is carried over only when the
+week still fits the budget with it. Without a budget the button gives the cheapest
+plan, and off is the normal builder.
 
 The assistant model is told nothing about any of this.
 """
@@ -183,12 +184,11 @@ class _Searches:
             total += self.days[day_type] * _day_cost(variant, self.prices)
         return round(total, 2)
 
-    def budget_days(self, one_meal: bool) -> dict[str, list] | None:
-        """The days a weekly budget can choose from per day type; ``None`` when a day has none (#1245)."""
+    def budget_days(self, one_meal: bool) -> dict[str, list]:
+        """The days a weekly budget can choose from per day type; empty for a day that has none (#1245)."""
         from core.meal_execution import list_budget_days_bounded
 
-        days = list_budget_days_bounded(self.solves[one_meal])
-        return days if days and all(days.values()) else None
+        return list_budget_days_bounded(self.solves[one_meal])
 
 
 class _BackgroundMinimums:
@@ -255,6 +255,11 @@ class _Minimums:
 
         self.handle = ledger
         self.requests = {day_type: _without_swaps(request) for day_type, request in requests.items()}
+        #: The day types that carry food swaps over, with them (#1267).
+        self.swapped = {
+            day_type: replace(request, food_prices=None, one_animal_meal=None)
+            for day_type, request in requests.items() if any((request.swaps or {}).values())
+        }
         self.prices = prices
         days = {day_type: day_type_days_per_week(ledger, day_type) for day_type in self.requests}
         self.key = hashlib.sha256(json.dumps(
@@ -310,51 +315,101 @@ class _Minimums:
 
     def normal_cost(self) -> float | None:
         """Weekly cost of the normal plan; ``None`` when it has no meals or a food without a price."""
-        from database.ledger.nutrition_meals import _generate_normal, day_type_days_per_week
-
         if "normal" not in self.costs:
-            total = 0.0
-            for day_type, request in self.requests.items():
-                variant = _generate_normal(self.handle, date.today().isoformat(), day_type, request, [])
-                foods = [food for meal in variant.get("meals") or () for food in meal["foods"]]
-                if not foods or any(str(food["id"]) not in self.prices for food in foods):
-                    total = None
-                    break
-                total += day_type_days_per_week(self.handle, day_type) * _day_cost(variant, self.prices)
-            self.costs["normal"] = total if total is None else round(total, 2)
+            self.costs["normal"] = self._normal_week(self.requests, self.prices)
             self._store()
         return self.costs["normal"]
 
-    def plan_for(self, weekly_budget: float) -> dict[str, dict[str, Any]]:
-        """The builder fields per day type that use ``weekly_budget``; empty for the normal plan (#1245)."""
+    def _normal_week(self, requests: dict[str, MealGenerationInput], prices: dict[str, float]) -> float | None:
+        from database.ledger.nutrition_meals import _generate_normal, day_type_days_per_week
+
+        total = 0.0
+        for day_type, request in requests.items():
+            variant = _generate_normal(self.handle, date.today().isoformat(), day_type, request, [])
+            foods = [food for meal in variant.get("meals") or () for food in meal["foods"]]
+            if not foods or any(str(food["id"]) not in prices for food in foods):
+                return None
+            total += day_type_days_per_week(self.handle, day_type) * _day_cost(variant, prices)
+        return round(total, 2)
+
+    def _swap_prices(self) -> dict[str, float]:
+        """``prices`` with the swapped-in foods that are not staples, when their price is known."""
+        foods = [food for request in self.swapped.values() for food in (request.swap_foods or {}).values()]
+        return {**plan_gram_prices(self.handle, foods), **self.prices} if foods else self.prices
+
+    def plan_for(self, weekly_budget: float, *, low_budget: bool = True) -> dict[str, dict[str, Any]]:
+        """The builder fields per day type that keep ``weekly_budget``; empty for the normal plan (#1245).
+
+        A day whose carried-over swaps do not fit the budget gets empty ``swaps`` (#1267).
+        """
+        asked = {
+            "weekly_budget_egp": weekly_budget, "low_budget": bool(low_budget),
+            "swaps": {day_type: request.swaps for day_type, request in self.swapped.items()},
+        }
         saved = self.costs.get("plan")
-        if saved is None or saved["weekly_budget_egp"] != weekly_budget:
-            saved = {"weekly_budget_egp": weekly_budget, **self._choose(weekly_budget)}
+        if saved is None or any(saved.get(name) != value for name, value in asked.items()):
+            saved = {**asked, **self._choose(weekly_budget, low_budget)}
             self.costs["plan"] = saved
             self._store()
         if saved["normal"]:
             return {}
+        kept = set(saved["kept_swaps"])
+        swap_prices = self._swap_prices() if kept else self.prices
         return {
             day_type: {
-                "food_prices": self.prices, "one_animal_meal": saved["one_meal"] or None,
+                "food_prices": swap_prices if day_type in kept else self.prices,
+                "one_animal_meal": saved["one_meal"] or None,
                 "day_budget_egp": saved["days"].get(day_type),
+                **({"swaps": {}, "swap_foods": {}} if day_type in self.swapped and day_type not in kept else {}),
             }
             for day_type in self.requests
         }
 
-    def _choose(self, weekly_budget: float) -> dict[str, Any]:
-        one_meal = self.relaxed_is_needed(weekly_budget)
+    def _choose(self, weekly_budget: float, low_budget: bool) -> dict[str, Any]:
+        one_meal = low_budget and self.relaxed_is_needed(weekly_budget)
         full = self.weekly_cost(one_meal=False)
-        if not one_meal and full is not None and full <= weekly_budget:
-            normal = self.normal_cost()
-            if normal is not None and normal <= weekly_budget:
-                return {"normal": True, "one_meal": False, "days": {}}
-        searches = self._searches()
-        days = searches.budget_days(one_meal)
+        normal_plan = {"normal": True, "one_meal": False, "days": {}, "kept_swaps": sorted(self.swapped)}
+        if not one_meal:
+            if full is None and not low_budget:
+                # No priced plan follows the full rule, so there is nothing to choose from.
+                return normal_plan
+            if full is not None and full <= weekly_budget and self._normal_fits(weekly_budget):
+                return normal_plan
+        days, counts, kept = self._days_within(weekly_budget, one_meal)
         # A menu that is on no weekday costs nothing, but should look like the other.
         spread = {day_type: round(weekly_budget / 7, 2) for day_type in self.requests}
-        chosen = {**spread, **split_week(days, searches.days, weekly_budget)} if days else {}
-        return {"normal": False, "one_meal": one_meal, "days": chosen}
+        chosen = {**spread, **split_week(days, counts, weekly_budget)} if days and all(days.values()) else {}
+        return {"normal": False, "one_meal": one_meal, "days": chosen, "kept_swaps": sorted(kept)}
+
+    def _normal_fits(self, weekly_budget: float) -> bool:
+        cost = self.normal_cost() if not self.swapped else self._normal_week(
+            {**self.requests, **self.swapped}, self._swap_prices(),
+        )
+        return cost is not None and cost <= weekly_budget
+
+    def _days_within(self, weekly_budget: float, one_meal: bool) -> tuple[dict[str, list], dict[str, int], set[str]]:
+        """The days to choose from, their days a week and the day types that keep their swaps.
+
+        Swaps stay on as many day types as the budget allows (#1267).
+        """
+        def _fits(days: dict[str, list]) -> bool:
+            return all(days.values()) and round(
+                sum(counts[day_type] * rows[0][0] for day_type, rows in days.items()), 2,
+            ) <= weekly_budget + 0.005
+
+        searches = self._searches()
+        counts = searches.days
+        unused = {day_type for day_type in self.swapped if day_type not in counts}
+        swapped = _Searches(self.handle, self.swapped, self._swap_prices()).budget_days(one_meal) if self.swapped else {}
+        if swapped and len(swapped) == len(counts) and _fits(swapped):
+            return swapped, counts, set(self.swapped)
+        plain = searches.budget_days(one_meal)
+        choices = [set(swapped), *({day_type} for day_type in swapped)] if len(swapped) > 1 else [set(swapped)]
+        for kept in choices:
+            days = {day_type: swapped[day_type] if day_type in kept else rows for day_type, rows in plain.items()}
+            if kept and _fits(days):
+                return days, counts, kept | unused
+        return plain, counts, unused
 
 
 def builder_fields(
@@ -368,7 +423,8 @@ def builder_fields(
     ``choice`` replaces the saved choice, so a change can be solved before it is saved.
     """
     chosen = choice if choice is not None else ledger.get_nutrition_budget()
-    if not chosen["low_budget"] or not available(ledger):
+    weekly_budget = chosen["weekly_budget_egp"]
+    if not (chosen["low_budget"] or weekly_budget is not None) or not available(ledger):
         return {}
     requests = base_requests()
     first = next(iter(requests.values()))
@@ -377,8 +433,8 @@ def builder_fields(
     prices = plan_gram_prices(ledger, first.staples)
     if not prices:
         return {}
-    if chosen["weekly_budget_egp"] is not None:
-        return _Minimums(ledger, requests, prices).plan_for(chosen["weekly_budget_egp"])
+    if weekly_budget is not None:
+        return _Minimums(ledger, requests, prices).plan_for(weekly_budget, low_budget=chosen["low_budget"])
     return {day_type: {"food_prices": prices, "one_animal_meal": None} for day_type in requests}
 
 
@@ -527,7 +583,7 @@ def _save_choice(ledger: Any, choice: dict[str, Any], *, rebuild: bool) -> None:
 
 
 def set_weekly_budget(ledger: Any, store: Any, weekly_budget_egp: float | None) -> None:
-    """Save the weekly budget; with the button on, rebuild when the meals for it change."""
+    """Save the weekly budget and rebuild when the meals for it change, with the button on or off (#1267)."""
     from database.ledger.nutrition_meals import _variant_requests
 
     if weekly_budget_egp is not None and not (
@@ -539,19 +595,18 @@ def set_weekly_budget(ledger: Any, store: Any, weekly_budget_egp: float | None) 
     if current["weekly_budget_egp"] == weekly_budget_egp:
         return
     choice = {"weekly_budget_egp": weekly_budget_egp, "low_budget": current["low_budget"]}
-    rebuild = False
-    if choice["low_budget"]:
-        active, payload = _active(ledger)
-        fields = builder_fields(
-            ledger,
-            lambda: _variant_requests(ledger, json.loads(active["targets_json"]), {}, low_budget=False)[0],
-            choice=choice,
-        )
-        pinned = (payload or {}).get("generation_requests") or {}
-        rebuild = any(
-            _built_with(fields.get(day_type) or {}) != _built_with(pinned.get(day_type) or {})
-            for day_type in DAY_TYPES
-        )
+    active, payload = _active(ledger)
+    fields = builder_fields(
+        ledger,
+        lambda: _variant_requests(ledger, json.loads(active["targets_json"]), payload or {}, low_budget=False)[0],
+        choice=choice,
+    )
+    pinned = (payload or {}).get("generation_requests") or {}
+    rebuild = any(
+        _built_with(fields.get(day_type) or {}) != _built_with(pinned.get(day_type) or {})
+        or "swaps" in (fields.get(day_type) or {})
+        for day_type in DAY_TYPES
+    )
     _save_choice(ledger, choice, rebuild=rebuild)
 
 

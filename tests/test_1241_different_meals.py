@@ -325,10 +325,9 @@ def test_the_budget_check_counts_every_food_and_refuses_one_without_a_price(budg
     unpriced = json.loads(json.dumps(current["training_day"]))
     unpriced["meals"][0]["foods"][0]["id"] = "no-price"
 
-    # With the button off the budget is only information.
     assert nutrition_meals._low_budget_check(ledger, requests, current)({"training_day": dearer})
+    # A saved budget counts with the button off too (#1267).
     low_budget.set_weekly_budget(ledger, store, round(low_budget.read(ledger, store)["plan_weekly_cost"]) + 5)
-    low_budget.set_low_budget(ledger, store, True)
     within = nutrition_meals._low_budget_check(ledger, requests, current)
     assert within({"training_day": current["training_day"]})
     assert not within({"training_day": dearer})
