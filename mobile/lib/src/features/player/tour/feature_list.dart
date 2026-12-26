@@ -249,10 +249,10 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     id: 'nutrition_shopping_list',
     titleEn: 'Your shopping list for the week',
     sentenceEn:
-        'Everything your meals need for 7 days, with amounts as you buy them and the cost; tick what you bought and share the rest.',
+        'Everything your meals need for 7 days, with amounts as you buy them and the cost; it says when days that passed still count from your earlier plan.',
     titleAr: 'قايمة مشتريات الأسبوع',
     sentenceAr:
-        'كل اللي وجباتك محتاجاه لمدة 7 أيام، بالكميات اللي هتشتريها وتكلفتها؛ علّم على اللي اشتريته وشارك الباقي.',
+        'كل اللي وجباتك محتاجاه لمدة 7 أيام، بالكميات اللي هتشتريها وتكلفتها؛ وبتقولك لو فيها أيام فاتت من خطتك القديمة.',
     target: 'nutrition_shopping_list',
     location: TourShellTabLocation(tabIndex: 2),
     release: 20,

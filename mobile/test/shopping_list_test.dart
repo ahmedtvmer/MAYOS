@@ -104,6 +104,8 @@ Map<String, dynamic> _readyList({
   List<Map<String, dynamic>> unpricedItems = const <Map<String, dynamic>>[],
   double? totalEgp = 1088.0,
   int missingDays = 0,
+  int? earlierPlanDays,
+  double? earlierPlanEgp,
   Map<String, dynamic>? todayChanges,
 }) {
   final List<Map<String, dynamic>> cats = categories ??
@@ -194,6 +196,8 @@ Map<String, dynamic> _readyList({
     'end_date': '2026-12-30',
     'days': 7,
     'missing_days': missingDays,
+    if (earlierPlanDays != null) 'earlier_plan_days': earlierPlanDays,
+    if (earlierPlanDays != null) 'earlier_plan_egp': earlierPlanEgp,
     'total_egp': totalEgp,
     'unpriced_count': unpricedItems.length,
     'categories': cats,
@@ -782,6 +786,30 @@ void main() {
       expect(find.text('0 of 5 bought'), findsOneWidget);
     });
 
+    testWidgets('says when past days come from an earlier plan (#1270)',
+        (WidgetTester tester) async {
+      const Key note = Key('shopping_list_earlier_plan_note');
+      // An older server doesn't send the numbers.
+      await tester.pumpWidget(_app(_fake()..shoppingListState = _readyList(), 'en', const ShoppingListScreen()));
+      await tester.pumpAndSettle();
+      expect(find.byKey(note), findsNothing);
+
+      final FakeMayosApi fake = _fake()
+        ..shoppingListState = _readyList(earlierPlanDays: 2, earlierPlanEgp: 150.74);
+      await tester.pumpWidget(_app(fake, 'en', ShoppingListScreen(key: UniqueKey())));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Text>(find.byKey(note)).data,
+        'Includes 2 past days from your earlier plan: 151 EGP.',
+      );
+
+      final ShoppingListCopy en = ShoppingListCopy('en');
+      final ShoppingListCopy ar = ShoppingListCopy('ar');
+      expect(en.earlierPlanNote(1, null), 'Includes 1 past day from your earlier plan.');
+      expect(ar.earlierPlanNote(1, 79), 'فيها يوم فات من خطتك القديمة: 79 جنيه.');
+      expect(ar.earlierPlanNote(2, 151), contains('فاتوا من خطتك القديمة: 151 جنيه.'));
+    });
+
     for (final String lang in <String>['en', 'ar']) {
       testWidgets('360 dp and 1.3x text scale renders without overflow in $lang',
           (WidgetTester tester) async {
@@ -792,6 +820,8 @@ void main() {
         final FakeMayosApi fake = _fake()
           ..shoppingListState = _readyList(
             missingDays: 2,
+            earlierPlanDays: 2,
+            earlierPlanEgp: 151,
             unpricedItems: <Map<String, dynamic>>[
               _item(
                 key: 'buy:Iceberg lettuce',
