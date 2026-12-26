@@ -223,10 +223,10 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     id: 'nutrition_players_prices',
     titleEn: 'Prices players really pay',
     sentenceEn:
-        'When you set no price, MAYOS uses what at least five players paid in the last 60 days. Nobody sees your price or your name.',
+        'When you set no price, MAYOS uses what at least five players paid in the last 60 days. Nobody sees your price or your name. Press See more under Weekly food cost to see every price.',
     titleAr: 'أسعار اللاعيبة الحقيقية',
     sentenceAr:
-        'لو ما حطيتش سعر، مايوس بيستخدم اللي دفعه خمس لاعيبة على الأقل في آخر 60 يوم. ومحدش بيشوف سعرك ولا اسمك.',
+        'لو ما حطيتش سعر، مايوس بيستخدم اللي دفعه خمس لاعيبة على الأقل في آخر 60 يوم. ومحدش بيشوف سعرك ولا اسمك. دوس شوف أكتر تحت تكلفة الأكل في الأسبوع عشان تشوف كل الأسعار.',
     target: 'nutrition_today_swap',
     location: TourShellTabLocation(tabIndex: 2),
     release: 20,

@@ -160,6 +160,8 @@ class NutritionCopy {
   String get weeklyChange => isArabic ? 'التغير الأسبوعي' : 'Weekly change';
   // --- Weekly food cost (#978) ---
   String get weeklyCostTitle => isArabic ? 'تكلفة الأكل في الأسبوع' : 'Weekly food cost';
+  String get seeMorePrices => isArabic ? 'شوف أكتر' : 'See more';
+  String get seeLessPrices => isArabic ? 'شوف أقل' : 'See less';
   String weeklyCostEgp(double weekly) =>
       isArabic ? '${weekly.round()} جنيه في الأسبوع' : '${weekly.round()} EGP a week';
   String weeklyCostDays(int training, int rest) => isArabic

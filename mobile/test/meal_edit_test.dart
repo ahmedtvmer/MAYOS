@@ -94,6 +94,8 @@ void main() {
     expect(find.byKey(const Key('meal_edit_over_budget')), findsOneWidget);
     expect(find.byKey(const Key('meal_edit_no_animal_protein')), findsOneWidget);
     expect(find.text('A food limit.'), findsOneWidget);
+    expect(find.textContaining('still save'), findsNothing);
+    expect(_enabled(tester, 'meal_edit_save'), isTrue);
     expect(find.text(_en.costLabel(FoodSwapScope.always)), findsOneWidget);
     await _tap(tester, 'meal_edit_save');
     expect(api.saves.single.body['scope'], 'always');

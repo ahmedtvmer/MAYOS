@@ -108,11 +108,11 @@ class MealEditCopy {
       : _t('Food cost a week', 'تكلفة الأكل في الأسبوع');
   String get egp => _t('EGP', 'جنيه');
   String overBudget(num over, num budget) => _t(
-      'This goes ${number(over)} EGP over your weekly budget of ${number(budget)} EGP. You can still save it.',
-      'كده هتعدّي ميزانية الأسبوع (${number(budget)} جنيه) بـ ${number(over)} جنيه. تقدر تحفظ عادي.');
+      'This goes ${number(over)} EGP over your weekly budget of ${number(budget)} EGP.',
+      'كده هتعدّي ميزانية الأسبوع (${number(budget)} جنيه) بـ ${number(over)} جنيه.');
   String get noAnimalProtein => _t(
-      'This meal will have no animal protein. You can still save it.',
-      'الوجبة دي مش هيبقى فيها بروتين حيواني. تقدر تحفظ عادي.');
+      'This meal will have no animal protein.',
+      'الوجبة دي مش هيبقى فيها بروتين حيواني.');
   String unpriced(String foods) => _t(
       'No price yet for $foods, so the cost is higher than shown.',
       'لسه مفيش سعر لـ $foods، فالتكلفة أعلى من اللي ظاهر.');
