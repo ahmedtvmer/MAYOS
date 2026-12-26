@@ -210,11 +210,14 @@ void main() {
     testWidgets('fits a small phone with large text ($language)', (
       WidgetTester tester,
     ) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(360, 740);
-      addTearDown(tester.view.reset);
       final MealEditCopy copy = MealEditCopy(language);
-      await _openEdit(tester, _MealEditApi(), language: language, scale: 1.3);
+      await _openEdit(
+        tester,
+        _MealEditApi(),
+        language: language,
+        scale: 1.3,
+        size: const Size(360, 740),
+      );
       expect(
         Directionality.of(tester.element(find.text(copy.check))),
         language == 'ar' ? TextDirection.rtl : TextDirection.ltr,
@@ -240,7 +243,8 @@ String _grams(WidgetTester tester, String id) => tester
     .text;
 
 Future<void> _tap(WidgetTester tester, String key) async {
-  final Finder finder = find.byKey(Key(key));
+  // Rows scrolled out of view are scrolled back before the tap.
+  final Finder finder = find.byKey(Key(key), skipOffstage: false);
   await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
   await tester.tap(finder);
@@ -252,7 +256,11 @@ Future<void> _openEdit(
   _MealEditApi api, {
   String language = 'en',
   double scale = 1,
+  Size size = const Size(400, 1600),
 }) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  addTearDown(tester.view.reset);
   await tester.pumpWidget(
     _app(
       api,
