@@ -661,7 +661,10 @@ class _HomeBody extends StatelessWidget {
           // Training paused on doctor's orders (#1038); nothing while training is on.
           const TrainingPausedCard(),
           // New Year greeting (#1273); empty outside the dates.
-          const FestiveGreetingCard(),
+          FestiveGreetingCard(
+            trainedIn2027: trainedDays.any(
+                (TrainedDay day) => day.performedDate.startsWith('2027-')),
+          ),
           // Notifications or product emails: at most one question card on Home
           // after the first finished workout (#1199).
           HomeQuestionCard(

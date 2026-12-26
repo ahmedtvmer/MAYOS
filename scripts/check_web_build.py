@@ -73,8 +73,17 @@ def font_files(build: Path) -> list[str]:
     })
 
 
+def emoji_files(build: Path) -> list[str]:
+    """The emoji fonts this Flutter version asks for; web/fallback-fonts must hold each one."""
+    script = build / "main.dart.js"
+    if not script.is_file():
+        return []
+    names = re.findall(r"notocoloremoji/[\w./-]+\.woff2", script.read_text(encoding="utf-8", errors="replace"))
+    return sorted({"fallback-fonts/" + name for name in names})
+
+
 def required_files(build: Path) -> list[str]:
-    files = list(REQUIRED_FILES)
+    files = [*REQUIRED_FILES, *emoji_files(build)]
     manifest = build / "assets" / "FontManifest.json"
     if manifest.is_file() and manifest.stat().st_size:
         try:

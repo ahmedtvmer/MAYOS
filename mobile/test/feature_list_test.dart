@@ -362,12 +362,12 @@ void main() {
     expect(entry.titleEn, 'Prices players really pay');
     expect(
       entry.sentenceEn,
-      'When you set no price, MAYOS uses what at least five players paid in the last 60 days. Nobody sees your price or your name.',
+      'When you set no price, MAYOS uses what at least five players paid in the last 60 days. Nobody sees your price or your name. Press See more under Weekly food cost to see every price.',
     );
     expect(entry.titleAr, 'أسعار اللاعيبة الحقيقية');
     expect(
       entry.sentenceAr,
-      'لو ما حطيتش سعر، مايوس بيستخدم اللي دفعه خمس لاعيبة على الأقل في آخر 60 يوم. ومحدش بيشوف سعرك ولا اسمك.',
+      'لو ما حطيتش سعر، مايوس بيستخدم اللي دفعه خمس لاعيبة على الأقل في آخر 60 يوم. ومحدش بيشوف سعرك ولا اسمك. دوس شوف أكتر تحت تكلفة الأكل في الأسبوع عشان تشوف كل الأسعار.',
     );
   });
 

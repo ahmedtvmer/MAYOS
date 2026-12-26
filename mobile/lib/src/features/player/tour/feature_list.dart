@@ -67,10 +67,10 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     id: 'home_festive_look',
     titleEn: 'MAYOS for New Year',
     sentenceEn:
-        'Home and the opening screen are dressed up for New Year from 31 December to 2 January, then go back to normal by themselves.',
+        'Home and the opening screen are dressed up for New Year until 10 January, then go back to normal by themselves.',
     titleAr: 'مايوس في السنة الجديدة',
     sentenceAr:
-        'الرئيسية وشاشة فتح التطبيق متزينين للسنة الجديدة من 31 ديسمبر لحد 2 يناير، وبعدها بيرجعوا لشكلهم العادي لوحدهم.',
+        'الرئيسية وشاشة فتح التطبيق متزينين للسنة الجديدة لحد 10 يناير، وبعدها بيرجعوا لشكلهم العادي لوحدهم.',
     target: 'home',
     location: TourShellTabLocation(tabIndex: 0),
     release: 20,
@@ -132,10 +132,10 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     id: 'nutrition_edit_meal',
     titleEn: 'Change the foods in a meal yourself',
     sentenceEn:
-        'Tap Edit on a planned meal to change grams, delete a food or add one, for today only or for good. You see the new day total before you save.',
+        'Tap the name of a planned meal, next to the pencil, to change grams, delete a food or add one, for today only or for good. You see the new day total before you save.',
     titleAr: 'عدّل أكل الوجبة بنفسك',
     sentenceAr:
-        'دوس عدّل على أي وجبة عشان تغيّر الجرامات أو تمسح أكلة أو تزوّد أكلة، النهارده بس أو على طول. هتشوف إجمالي يومك قبل ما تحفظ.',
+        'دوس على اسم أي وجبة جنب القلم عشان تغيّر الجرامات أو تمسح أكلة أو تزوّد أكلة، النهارده بس أو على طول. هتشوف إجمالي يومك قبل ما تحفظ.',
     target: 'nutrition_today_swap',
     location: TourShellTabLocation(tabIndex: 2),
     release: 20,
@@ -223,10 +223,10 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     id: 'nutrition_players_prices',
     titleEn: 'Prices players really pay',
     sentenceEn:
-        'When you set no price, MAYOS uses what at least five players paid in the last 60 days. Nobody sees your price or your name.',
+        'When you set no price, MAYOS uses what at least five players paid in the last 60 days. Nobody sees your price or your name. Press See more under Weekly food cost to see every price.',
     titleAr: 'أسعار اللاعيبة الحقيقية',
     sentenceAr:
-        'لو ما حطيتش سعر، مايوس بيستخدم اللي دفعه خمس لاعيبة على الأقل في آخر 60 يوم. ومحدش بيشوف سعرك ولا اسمك.',
+        'لو ما حطيتش سعر، مايوس بيستخدم اللي دفعه خمس لاعيبة على الأقل في آخر 60 يوم. ومحدش بيشوف سعرك ولا اسمك. دوس شوف أكتر تحت تكلفة الأكل في الأسبوع عشان تشوف كل الأسعار.',
     target: 'nutrition_today_swap',
     location: TourShellTabLocation(tabIndex: 2),
     release: 20,

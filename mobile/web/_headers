@@ -21,6 +21,9 @@
   Cache-Control: public, max-age=86400
 /canvaskit/*
   Cache-Control: public, max-age=86400
+# Emoji fonts, fetched only when an emoji is on screen; the version is in the path.
+/fallback-fonts/*
+  Cache-Control: public, max-age=86400
 
 /service-worker.js
   Cache-Control: no-cache

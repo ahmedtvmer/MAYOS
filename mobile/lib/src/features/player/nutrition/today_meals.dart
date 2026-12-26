@@ -754,18 +754,23 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
   /// if needed, wrapping only at a whole word (Thomas, 2026-12-07). Its Log
   /// button sits in the amount column ([_mealAction]).
   ///
-  /// Under it: the "today only" mark and Edit for a meal the Player may change
-  /// (#1271).
+  /// A meal the Player may change has a pencil after its name; tapping either
+  /// opens the editor (#1271, Thomas 2026-12-27). Under it: the "today only"
+  /// mark.
   Widget _mealCell(PlannedMeal meal, PlannedMealsCopy copy) {
     final bool canEdit =
         widget.pastPlan == null && _plan!.canEditMeals && !_isLogged(meal);
     if (!canEdit && !meal.editedToday) return _mealTitle(meal, copy);
-    final MealEditCopy editCopy = MealEditCopy(copy.language);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        SizedBox(width: double.infinity, child: _mealTitle(meal, copy)),
+        SizedBox(
+          width: double.infinity,
+          child: canEdit
+              ? _editableMealTitle(meal, copy)
+              : _mealTitle(meal, copy),
+        ),
         if (meal.editedToday) ...<Widget>[
           const SizedBox(height: 4),
           _todayOnlyMark(
@@ -773,23 +778,42 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
             FoodSwapCopy(copy.language),
           ),
         ],
-        if (canEdit) ...<Widget>[
-          const SizedBox(height: 4),
-          Tooltip(
-            message: editCopy.editMeal(meal),
-            child: OutlinedButton(
-              key: Key('edit_planned_${meal.slot}'),
-              onPressed: _busy ? null : () => _edit(meal),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(60, 44),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              child: Text(editCopy.edit),
+      ],
+    );
+  }
+
+  Widget _editableMealTitle(PlannedMeal meal, PlannedMealsCopy copy) {
+    final String label = MealEditCopy(copy.language).editMeal(meal);
+    final VoidCallback? onTap = _busy ? null : () => _edit(meal);
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      label: label,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: label,
+        child: InkWell(
+          key: Key('edit_planned_${meal.slot}'),
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Row(
+              children: <Widget>[
+                Flexible(child: _mealTitle(meal, copy)),
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.edit_outlined,
+                  size: 16,
+                  // Soft gray: the brand red is hard to see on dark.
+                  color: MayosTheme.of(context).textSecondary,
+                ),
+              ],
             ),
           ),
-        ],
-      ],
+        ),
+      ),
     );
   }
 

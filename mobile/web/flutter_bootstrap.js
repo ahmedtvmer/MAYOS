@@ -93,7 +93,10 @@ try {
   Promise.resolve(_flutter.loader.load({
     onEntrypointLoaded: async (engineInitializer) => {
       try {
-        const appRunner = await engineInitializer.initializeEngine();
+        // Emoji come from this site: the CSP blocks Flutter's default, Google Fonts.
+        const appRunner = await engineInitializer.initializeEngine({
+          fontFallbackBaseUrl: new URL('fallback-fonts/', document.baseURI).href,
+        });
         mayosStartup.watch(mayosStartup.FIRST_FRAME_TIMEOUT_MS, 'no_first_frame');
         await appRunner.runApp();
       } catch (error) {
