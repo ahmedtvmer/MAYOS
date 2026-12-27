@@ -274,9 +274,9 @@ addresses remain per-address. Admin audit entries retain the full caller IP.
 `ANDROID_RELEASED_BUILDS` lists the Android `versionCode`s that are live on
 Google Play for everyone. `/app/version-policy` returns its last entry as
 `latest_build`: builds older than that show an "update available" banner on Home.
-Builds three or more releases behind are forced to update: `min_build` is the
-entry two places before the latest, so with `…,9,11,12,13` the minimum is 11.
-Releases are counted, not version codes, because codes skip (10 was never released).
+Builds three or more version numbers behind are forced to update: with 16 live,
+13 and older are blocked. Version codes are counted, so a skipped code counts
+too (owner decision 2026-12-27, #1281).
 
 **Owner step after each Play release:** once Play shows the new build as fully
 published (not uploaded, in review or mid-rollout), append its code to
