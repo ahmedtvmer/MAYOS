@@ -6,7 +6,6 @@ import '../../core/theme/mayos_typography.dart';
 import '../../core/display_language/copy_context.dart';
 import '../../core/display_language/festive_copy.dart';
 import '../../core/festive_look.dart';
-import '../../core/theme/mayos_colors.dart';
 import '../../core/ui/festive_art.dart';
 import '../../core/ui/mayos_logo.dart';
 import '../../core/ui/mayos_progress.dart';
@@ -82,15 +81,6 @@ class SplashScreen extends StatelessWidget {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: <Widget>[
-                                  if (season != null) ...<Widget>[
-                                    const Festive2027(
-                                      height: 48,
-                                      numberColor: MayosPalette.darkTextPrimary,
-                                      plateColor: MayosPalette.festiveGold,
-                                      holeColor: MayosPalette.darkCanvas,
-                                    ),
-                                    const SizedBox(height: MayosSpacing.sm),
-                                  ],
                                   Text(
                                     season == null
                                         ? displayCopyOf(context).brandTagline

@@ -5,7 +5,6 @@ import '../../../core/display_language/catalog.dart';
 import '../../../core/display_language/copy_context.dart';
 import '../../../core/display_language/festive_copy.dart';
 import '../../../core/festive_look.dart';
-import '../../../core/theme/mayos_colors.dart';
 import '../../../core/theme/mayos_spacing.dart';
 import '../../../core/theme/mayos_theme.dart';
 import '../../../core/theme/mayos_typography.dart';
@@ -37,22 +36,14 @@ class FestiveGreetingCard extends ConsumerWidget {
     }
     final MayosThemeExtension c = MayosTheme.of(context);
     final MayosCopy copy = displayCopyOf(context);
-    final Color gold =
-        c.isDark ? MayosPalette.festiveGold : MayosPalette.festiveGoldText;
     return Padding(
       padding: const EdgeInsets.only(bottom: MayosSpacing.md),
       child: MayosCard(
         key: cardKey,
-        borderColor: gold,
         padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 4, 10),
         child: Row(
           children: <Widget>[
-            Festive2027(
-              height: 30,
-              numberColor: c.textPrimary,
-              plateColor: gold,
-              holeColor: c.surface,
-            ),
+            const FestiveBauble(),
             const SizedBox(width: MayosSpacing.sm),
             Expanded(
               child: Column(

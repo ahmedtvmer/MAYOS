@@ -63,10 +63,14 @@ abstract final class MayosPalette {
 
   // New Year look (#1273): decorations only, never controls.
   static const Color festiveGold = Color(0xFFE9B949);
-  static const Color festiveGoldLight = Color(0xFFC9962B);
-  static const Color festiveGoldText = Color(0xFF8A6410);
+  static const Color festiveRedDark = Color(0xFFE0314A);
+  static const Color festiveGreenDark = Color(0xFF34A36B);
+  static const Color festiveGreenLight = Color(0xFF1F7A4D);
   static const Color festiveWireDark = Color(0xFF6B6B72);
   static const Color festiveWireLight = Color(0xFF8A8680);
+  static const Color festiveHat = Color(0xFFD9152F);
+  static const Color festiveTrim = Color(0xFFC9C4BD);
+  static const Color festiveSnowEdge = Color(0xFFD5DAE0);
 
   static const Color white = Color(0xFFFFFFFF);
   static const Color black = Color(0xFF000000);
