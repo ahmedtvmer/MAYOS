@@ -19,7 +19,7 @@ from service.assignments import (  # noqa: F401  (DENIED_ERROR re-exported for r
 )
 from service.exercise_labels import ExerciseLabels, exercise_labels
 from service.schedule import current_schedule
-from service.volume_review import review_payload
+from service.volume_review import current_review
 from service.workouts import is_historical_program
 
 DEFAULT_RECENT_SESSIONS = 10
@@ -75,19 +75,11 @@ def volume_review(
         if not programs.coach_controls_program(context["assignment"], program):
             return {"review": None}
         row = ledger.latest_volume_review_record(int(program.version))
-    if row is None or row["status"] == "deferred":
-        return {"review": None}
-    return {"review": _volume_review_dict(row)}
-
-
-def _volume_review_dict(row: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "review_id": str(row["id"]),
-        "program_version": int(row["program_version"]),
-        "review_date": row["review_date"],
-        "status": row["status"],
-        **review_payload(row),
-    }
+        if row is None:
+            return {"review": None}
+        review = current_review(ledger, program, row)
+    review.pop("next_eligible_date")
+    return {"review": review}
 
 
 def _active_program_response(

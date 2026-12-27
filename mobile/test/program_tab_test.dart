@@ -484,6 +484,12 @@ void main() {
             'set_delta': 0,
           },
           <String, dynamic>{
+            'muscle': 'Back',
+            'verdict': 'holding',
+            'reason': 'Back is holding its strength while losing fat.',
+            'set_delta': 0,
+          },
+          <String, dynamic>{
             'muscle': 'Chest',
             'verdict': 'at_floor',
             'reason': 'Chest is at the four-set weekly floor; keep volume steady.',
@@ -498,6 +504,7 @@ void main() {
 
     expect(find.textContaining('عند الحد الأعلى للمجموعات الأسبوعية'), findsOneWidget);
     expect(find.textContaining('عند الحد الأدنى البالغ ٤ مجموعات أسبوعيًا'), findsOneWidget);
+    expect(find.textContaining('مع خسارة الدهون'), findsOneWidget);
     expect(find.textContaining('0 مجموعة أسبوعيًا'), findsNothing);
     expect(tester.takeException(), isNull);
   });

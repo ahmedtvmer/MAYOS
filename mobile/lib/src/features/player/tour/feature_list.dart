@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'volume_review_fat_loss',
+    titleEn: 'Holding strength while losing fat counts as a win',
+    sentenceEn:
+        'If your goal is to lose fat and your strength stays the same, your volume review keeps your sets instead of adding more.',
+    titleAr: 'الحفاظ على قوتك أثناء خسارة الدهون نجاح',
+    sentenceAr:
+        'إذا كان هدفك خسارة الدهون وبقيت قوتك كما هي، تُبقي مراجعة مجموعات التدريب مجموعاتك كما هي بدلًا من زيادتها.',
+    target: 'program',
+    location: TourShellTabLocation(tabIndex: 1),
+    release: 21,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'volume_review_edits',
     titleEn: 'Edits no longer delay your whole volume review',
     sentenceEn:

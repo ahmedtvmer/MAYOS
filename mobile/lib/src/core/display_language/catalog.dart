@@ -1406,6 +1406,8 @@ class MayosCopy {
           return 'هناك تراجع أو إجهاد في التعافي لدى $muscle؛ تُقترح مجموعات أقل.';
         case 'low_adherence':
           return 'الانتظام أولًا؛ أكمل ٧٥٪ على الأقل من الحصص المخططة قبل تغيير حجم التدريب.';
+        case 'holding':
+          return '$muscle محافظة على قوتها مع خسارة الدهون، وهذه نتيجة جيدة؛ حافظ على عدد المجموعات الحالي.';
         case 'at_ceiling':
           return '$muscle عند الحد الأعلى للمجموعات الأسبوعية؛ حافظ على العدد الحالي.';
         case 'at_floor':
@@ -1421,6 +1423,8 @@ class MayosCopy {
         return '$muscle is regressing or showing recovery strain; fewer sets are proposed.';
       case 'low_adherence':
         return 'Consistency comes first; complete at least 75% of planned sessions before changing volume.';
+      case 'holding':
+        return '$muscle strength is holding while you lose fat, and that is a good result; keep the current set count.';
       case 'at_ceiling':
         return '$muscle is at its weekly set ceiling; keep the current set count.';
       case 'at_floor':

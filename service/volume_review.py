@@ -9,7 +9,7 @@ from typing import Any
 from agent.program_rationale import CHANGE_VOLUME_REVIEW
 from agent.progression_engine import set_e1rm
 from agent.ProgramState import program_exercise_working_sets
-from agent.program_blueprints import SLOT_STAPLES, experience_level_for_training_age
+from agent.program_blueprints import SLOT_STAPLES, classify_goal, experience_level_for_training_age
 from core.muscle_volume import normalize_main_muscle
 from service.training_block import TrainingBlock, current_block
 from agent.focus_muscles import (
@@ -23,6 +23,7 @@ from utils.equipment_access import equipment_access_allows
 BASE_CEILINGS = {"beginner": 8, "intermediate": 10, "advanced": 13}
 REMOVAL_FLOOR = 4
 REVIEW_WEEKS = timedelta(weeks=4)
+HOLDING_REASON = "{muscle} is holding its strength while losing fat; keep the current set count."
 
 
 def _review_focus_muscles(
@@ -120,6 +121,7 @@ def review_facts(ledger: Any, program: Any, profile: dict[str, Any], as_of: date
         verdict, delta, reason = _verdict(
             muscle, trend, adherence, low_readiness, len(overshoot_sessions),
             sets_by_muscle[muscle], level, muscle.strip().lower() in focus_muscles,
+            losing_fat=_losing_fat(profile),
         )
         placements = exercises_by_muscle[muscle]
         edits = _place_delta(placements, delta)
@@ -214,6 +216,8 @@ def _verdict(
     weekly_sets: float,
     level: str,
     focus: bool = False,
+    *,
+    losing_fat: bool = False,
 ) -> tuple[str, float, str]:
     ceiling = round(BASE_CEILINGS[level] * FOCUS_MULTIPLIER) if focus else BASE_CEILINGS[level]
     floor = math.ceil(REMOVAL_FLOOR * FOCUS_MULTIPLIER) if focus else REMOVAL_FLOOR
@@ -226,10 +230,17 @@ def _verdict(
         if delta == 0:
             return "at_floor", 0, f"{muscle} is already at the {floor}-set weekly floor; keep volume steady."
         return "under_recovered", delta, f"{muscle} performance is {trend} with recovery strain; reduce weekly work."
+    if losing_fat:
+        return "holding", 0, HOLDING_REASON.format(muscle=muscle)
     delta = max(0, min(2, ceiling - weekly_sets))
     if delta == 0:
         return "at_ceiling", 0, f"{muscle} is already at its weekly set ceiling; keep volume steady."
     return "stalled", delta, f"{muscle} has stalled despite good recovery; add weekly working sets."
+
+
+def _losing_fat(profile: dict[str, Any]) -> bool:
+    """The Player's goal, read the way Nutrition reads it."""
+    return classify_goal(profile.get("current_goal"), profile.get("long_term_goal")) == "lose"
 
 
 def _trend_for_muscle(rows: list[dict[str, Any]], midpoint: date) -> str | None:
@@ -565,9 +576,40 @@ def _review_dict(row: Any) -> dict[str, Any]:
     }
 
 
+def current_review(ledger: Any, program: Any, row: Any) -> dict[str, Any]:
+    """A stored review of the active Program as it stands for the Player's goal today.
+
+    Added sets are withdrawn when the Player has since switched to losing fat (#1288).
+    """
+    review = _review_dict(row)
+    profile = ledger.get_player_profile() or {}
+    if review["status"] != "pending" or not _losing_fat(profile):
+        return review
+    if not any(item["verdict"] == "stalled" for item in review["muscles"]):
+        return review
+    inventory = _review_inventory(flatten_program_days(normalize_program_weeks(program)))
+    held = []
+    for item in review["muscles"]:
+        kept = {**item, "edits": [edit for edit in item["edits"] if not _adds_sets(edit, inventory)]}
+        if item["verdict"] == "stalled":
+            kept.update(verdict="holding", reason=HOLDING_REASON.format(muscle=item["muscle"]))
+        held.append(kept)
+    review["muscles"] = _reconcile_review(ledger, program, profile, held)
+    if not any(item["edits"] for item in review["muscles"]):
+        review["status"] = "informational"
+    return review
+
+
+def _adds_sets(edit: dict[str, Any], inventory: dict) -> bool:
+    return "add_exercise" in edit or (
+        int(edit["target_sets"]) > program_exercise_working_sets(inventory[_edit_key(edit)])
+    )
+
+
 def list_pending(ledger: Any, active_version: int) -> list[dict[str, Any]]:
     rows = ledger.list_volume_reviews(active_version)
-    return [_review_dict(row) for row in rows]
+    program = ledger.get_active_program_view()
+    return [current_review(ledger, program, row) for row in rows]
 
 
 def accept_review(db: Any, ledger: Any, account_id: str, review_id: str) -> dict[str, Any]:
@@ -591,7 +633,7 @@ def _decide_review(db: Any, ledger: Any, account_id: str, review_id: str, status
         if current is None or int(current.version) != int(row["program_version"]):
             raise ValueError("program_changed")
         if status == "accepted":
-            payload = review_payload(row)["muscles"]
+            payload = current_review(ledger, current, row)["muscles"]
             payload = _reconcile_review(ledger, current, ledger.get_player_profile() or {}, payload)
             if not any(muscle["edits"] for muscle in payload):
                 raise ValueError("review_not_pending")
