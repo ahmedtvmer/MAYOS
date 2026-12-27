@@ -12,8 +12,8 @@ _NONNEGATIVE_SETTING = re.compile(r"^\+?[0-9]+$")
 _CLIENT_HEADER = re.compile(r"^(android|web)/([0-9][0-9A-Za-z.+_-]{0,31})$")
 
 
-#: Builds this many releases behind the latest are forced to update (#1020).
-FORCED_RELEASES_BEHIND = 3
+#: Builds this many version numbers behind the latest must update (#1020, #1281).
+FORCED_BUILDS_BEHIND = 3
 
 
 def released_android_builds() -> tuple[int, ...]:
@@ -42,8 +42,8 @@ def minimum_android_build() -> int:
     """The oldest build still allowed; older builds must update.
 
     ``MIN_ANDROID_BUILD``, when set, is a manual override. Otherwise builds
-    three or more releases behind the latest are forced (the entry two places
-    before the latest is the minimum). Bad values disable the force.
+    three or more version numbers behind the latest released one are forced:
+    with 16 out, 13 and older must update. Bad values disable the force.
     """
     raw = os.getenv("MIN_ANDROID_BUILD", "").strip()
     if raw:
@@ -51,10 +51,7 @@ def minimum_android_build() -> int:
             return 0
         if int(raw) > 0:
             return int(raw)
-    released = released_android_builds()
-    if len(released) < FORCED_RELEASES_BEHIND:
-        return 0
-    return released[-FORCED_RELEASES_BEHIND]
+    return max(0, latest_android_build() - FORCED_BUILDS_BEHIND + 1)
 
 
 def android_store_url() -> str:

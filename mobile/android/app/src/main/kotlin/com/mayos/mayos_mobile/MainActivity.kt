@@ -1,8 +1,11 @@
 package com.mayos.mayos_mobile
 
+import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
@@ -73,6 +76,20 @@ class MainActivity : FlutterActivity() {
                 result.notImplemented()
             }
         }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.mayos/gallery"
+        ).setMethodCallHandler { call, result ->
+            val png = call.arguments as? ByteArray
+            if (call.method != "savePng" || png == null) {
+                result.notImplemented()
+            } else {
+                shareExecutor.execute {
+                    val saved = savePngToGallery(png)
+                    runOnUiThread { result.success(saved) }
+                }
+            }
+        }
         processShareIntent(intent, initial = true)
     }
 
@@ -98,6 +115,32 @@ class MainActivity : FlutterActivity() {
         connectivityEvents = null
         shareExecutor.shutdownNow()
         super.onDestroy()
+    }
+
+    /// Android 10 and newer let an app add its own pictures without a permission.
+    private fun savePngToGallery(png: ByteArray): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "mayos-workout-${System.currentTimeMillis()}.png")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/MAYOS")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        var uri: Uri? = null
+        return try {
+            uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: return false
+            val output = contentResolver.openOutputStream(uri)
+                ?: throw java.io.IOException("gallery_open_failed")
+            output.use { it.write(png) }
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            contentResolver.update(uri, values, null, null)
+            true
+        } catch (_: Exception) {
+            uri?.let { runCatching { contentResolver.delete(it, null, null) } }
+            false
+        }
     }
 
     private fun processShareIntent(source: Intent?, initial: Boolean) {

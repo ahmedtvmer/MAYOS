@@ -211,20 +211,21 @@ def test_festive_look_can_be_switched_off(api, monkeypatch, value):
 @pytest.mark.parametrize(
     ("released", "expected_min", "expected_latest"),
     [
-        ("3,4,5,7,8,9,11", 8, 11),
-        ("11, 9 ,12", 9, 12),
-        ("9,11", 0, 11),
-        ("12", 0, 12),
+        ("3,4,5,7,8,9,11", 9, 11),
+        ("11, 9 ,12", 10, 12),
+        ("13,15,16", 14, 16),
+        ("12", 10, 12),
+        ("2", 0, 2),
         ("", 0, 0),
         ("9,x,11", 0, 0),
         ("9,-11", 0, 0),
     ],
-    ids=("seven", "unsorted-spaces", "two", "one", "empty", "malformed", "negative"),
+    ids=("seven", "unsorted-spaces", "skipped-14", "one", "first-builds", "empty", "malformed", "negative"),
 )
-def test_released_builds_set_latest_and_force_three_releases_behind(
+def test_released_builds_set_latest_and_force_three_builds_behind(
     api, monkeypatch, released, expected_min, expected_latest
 ):
-    """The latest release drives the banner; 3+ releases behind is forced (#1020)."""
+    """The latest release drives the banner; 3+ version numbers behind is forced (#1020, #1281)."""
     client, _db = api
     monkeypatch.delenv("MIN_ANDROID_BUILD", raising=False)
     monkeypatch.setenv("ANDROID_RELEASED_BUILDS", released)
@@ -238,15 +239,15 @@ def test_manual_minimum_overrides_the_released_list(api, monkeypatch):
     monkeypatch.setenv("MIN_ANDROID_BUILD", "5")
     assert client.get("/app/version-policy").json()["min_build"] == 5
     monkeypatch.setenv("MIN_ANDROID_BUILD", "0")
-    assert client.get("/app/version-policy").json()["min_build"] == 8
+    assert client.get("/app/version-policy").json()["min_build"] == 9
 
 
-def test_build_three_releases_behind_gets_upgrade_required(api, monkeypatch):
+def test_build_three_versions_behind_gets_upgrade_required(api, monkeypatch):
     client, _db = api
     monkeypatch.delenv("MIN_ANDROID_BUILD", raising=False)
     monkeypatch.setenv("ANDROID_RELEASED_BUILDS", "7,8,9,11")
-    assert client.get("/auth/me", headers={"X-MAYOS-Build": "7"}).status_code == 426
-    assert client.get("/auth/me", headers={"X-MAYOS-Build": "8"}).status_code == 401
+    assert client.get("/auth/me", headers={"X-MAYOS-Build": "8"}).status_code == 426
+    assert client.get("/auth/me", headers={"X-MAYOS-Build": "9"}).status_code == 401
 
 
 def test_register_is_exempt_from_android_build_policy(api, monkeypatch):
