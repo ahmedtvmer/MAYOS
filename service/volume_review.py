@@ -11,6 +11,7 @@ from agent.progression_engine import set_e1rm
 from agent.ProgramState import program_exercise_working_sets
 from agent.program_blueprints import SLOT_STAPLES, experience_level_for_training_age
 from core.muscle_volume import normalize_main_muscle
+from service.training_block import TrainingBlock, current_block
 from agent.focus_muscles import (
     FOCUS_MULTIPLIER,
     FOCUS_REVIEW_MUSCLES,
@@ -21,6 +22,7 @@ from utils.equipment_access import equipment_access_allows
 
 BASE_CEILINGS = {"beginner": 8, "intermediate": 10, "advanced": 13}
 REMOVAL_FLOOR = 4
+REVIEW_WEEKS = timedelta(weeks=4)
 
 
 def _review_focus_muscles(
@@ -47,18 +49,16 @@ def _review_focus_muscles(
 
 def review_facts(ledger: Any, program: Any, profile: dict[str, Any], as_of: date) -> dict[str, Any]:
     """Return a deterministic review payload without writing the ledger."""
-    active_version = int(program.version)
-    changed = date.fromisoformat(str(program.created_at)[:10]) if program.created_at else as_of
+    block = current_block(ledger, program, as_of)
     next_date = as_of + timedelta(weeks=1)
-    elapsed_weeks = max(0, (as_of - changed).days // 7)
-    if as_of < changed + timedelta(weeks=4):
-        return {"eligible": False, "next_eligible_date": next_date.isoformat(), "muscles": []}
+    if as_of < block.started + REVIEW_WEEKS:
+        return {"eligible": False, "next_eligible_date": next_date.isoformat(), "muscles": [], "waiting": []}
 
     current_week = ledger.get_program_position(program).current_week
     program_weeks = normalize_program_weeks(program)
     current_days = _current_week_days(program_weeks, current_week)
     history_rows = ledger.volume_review_workout_rows(
-        active_version, changed.isoformat(), as_of.isoformat()
+        block.versions, block.started.isoformat(), as_of.isoformat()
     )
     current_exercise_ids = sorted(
         {
@@ -84,18 +84,29 @@ def review_facts(ledger: Any, program: Any, profile: dict[str, Any], as_of: date
                 sets_by_muscle[muscle] = sets_by_muscle.get(muscle, 0.0) + working_sets * credit
                 exercises_by_muscle.setdefault(muscle, []).append((day, ex, exercise_id, credit))
     by_muscle, sessions = _history_by_muscle(history_rows, credits)
-    adherence = _adherence(ledger, active_version, changed, as_of, elapsed_weeks, program.weekly_frequency)
+    adherence = _adherence(ledger, block, as_of, program.weekly_frequency)
     experience = float(profile.get("training_age_years") or 0)
     level = experience_level_for_training_age(experience)
     focus_muscles = _review_focus_muscles(program, primary_muscles)
     results = []
+    waiting = []
     for muscle in sorted(sets_by_muscle):
-        muscle_rows = by_muscle.get(muscle, [])
+        window = block.window(muscle)
+        if as_of < window.started + REVIEW_WEEKS:
+            waiting.append({
+                "muscle": muscle, "changed_on": window.started.isoformat(),
+                "check_on": (window.started + REVIEW_WEEKS).isoformat(),
+            })
+            continue
+        muscle_rows = [
+            row for row in by_muscle.get(muscle, [])
+            if int(row["program_version"]) in window.versions
+        ]
         exposure_ids = {str(row["session_id"]) for row in muscle_rows}
         if len(exposure_ids) < 4:
             continue
         dated = sorted(muscle_rows, key=lambda row: (row["session_date"], row["logged_at"]))
-        midpoint = changed + timedelta(days=(as_of - changed).days // 2)
+        midpoint = window.started + timedelta(days=(as_of - window.started).days // 2)
         trend = _trend_for_muscle(dated, midpoint)
         if trend is None:
             continue
@@ -135,7 +146,10 @@ def review_facts(ledger: Any, program: Any, profile: dict[str, Any], as_of: date
         results.append(review_muscle)
     results = _reconcile_review(ledger, program, profile, results)
     eligible = bool(results)
-    return {"eligible": eligible, "next_eligible_date": next_date.isoformat(), "muscles": results}
+    return {
+        "eligible": eligible, "next_eligible_date": next_date.isoformat(),
+        "muscles": results, "waiting": waiting,
+    }
 
 
 def _covered_focus_reason(program: Any, muscle: str) -> dict[str, Any] | None:
@@ -184,9 +198,10 @@ def _history_by_muscle(
     return by_muscle, sessions
 
 
-def _adherence(ledger: Any, version: int, start: date, end: date, weeks: int, frequency: int) -> float:
+def _adherence(ledger: Any, block: TrainingBlock, end: date, frequency: int) -> float:
+    weeks = max(0, (end - block.started).days // 7)
     planned = max(1, weeks * int(frequency))
-    done = ledger.volume_review_workout_count(version, start.isoformat(), end.isoformat())
+    done = ledger.volume_review_workout_count(block.versions, block.started.isoformat(), end.isoformat())
     return float(done) / planned
 
 
@@ -498,6 +513,10 @@ def evaluate_review(ledger: Any, program: Any, profile: dict[str, Any], as_of: d
         or str(prior["next_eligible_date"]) > as_of.isoformat()
     ):
         return None
+    # A "No" holds after an edit too, so the same suggestion doesn't come straight back.
+    dismissed_until = ledger.dismissed_volume_review_until(current_block(ledger, program, as_of).versions)
+    if dismissed_until and str(dismissed_until) > as_of.isoformat():
+        return None
     facts = review_facts(ledger, program, profile, as_of)
     if not facts["eligible"]:
         review_id = str(uuid.uuid4())
@@ -510,12 +529,29 @@ def evaluate_review(ledger: Any, program: Any, profile: dict[str, Any], as_of: d
     has_changes = any(item["set_delta"] and item["edits"] for item in facts["muscles"])
     status = "pending" if has_changes else "informational"
     review_id = str(uuid.uuid4())
+    stored = facts["muscles"] + [{**item, "waiting": True} for item in facts["waiting"]]
     ledger.save_volume_review({
         "id": review_id, "program_version": int(program.version), "review_date": as_of.isoformat(),
         "next_eligible_date": facts["next_eligible_date"], "status": status,
-        "payload_json": json.dumps(facts["muscles"], ensure_ascii=False), "created_at": datetime.now().isoformat(),
+        "payload_json": json.dumps(stored, ensure_ascii=False), "created_at": datetime.now().isoformat(),
     })
-    return {"review_id": review_id, "program_version": int(program.version), "review_date": as_of.isoformat(), "next_eligible_date": facts["next_eligible_date"], "status": status, "muscles": facts["muscles"]}
+    return {"review_id": review_id, "program_version": int(program.version), "review_date": as_of.isoformat(), "next_eligible_date": facts["next_eligible_date"], "status": status, "muscles": facts["muscles"], "waiting": facts["waiting"]}
+
+
+def review_payload(row: Any) -> dict[str, list[dict[str, Any]]]:
+    """A stored review's judged muscles, and those waiting after an edit (#1287).
+
+    They are separate because older apps show any verdict they don't know as
+    progress.
+    """
+    items = json.loads(row["payload_json"])
+    return {
+        "muscles": [item for item in items if not item.get("waiting")],
+        "waiting": [
+            {key: value for key, value in item.items() if key != "waiting"}
+            for item in items if item.get("waiting")
+        ],
+    }
 
 
 def _review_dict(row: Any) -> dict[str, Any]:
@@ -525,7 +561,7 @@ def _review_dict(row: Any) -> dict[str, Any]:
         "review_date": row["review_date"],
         "next_eligible_date": row["next_eligible_date"],
         "status": row["status"],
-        "muscles": json.loads(row["payload_json"]),
+        **review_payload(row),
     }
 
 
@@ -555,7 +591,7 @@ def _decide_review(db: Any, ledger: Any, account_id: str, review_id: str, status
         if current is None or int(current.version) != int(row["program_version"]):
             raise ValueError("program_changed")
         if status == "accepted":
-            payload = json.loads(row["payload_json"])
+            payload = review_payload(row)["muscles"]
             payload = _reconcile_review(ledger, current, ledger.get_player_profile() or {}, payload)
             if not any(muscle["edits"] for muscle in payload):
                 raise ValueError("review_not_pending")
@@ -609,7 +645,7 @@ def _decide_review(db: Any, ledger: Any, account_id: str, review_id: str, status
             )
             carry_program_rationale(current, program_data, occurrence_mappings=mappings)
             program_data.pop("created_at", None)
-            ledger.save_training_program(program_data, published_by_coach_account_id=None, starting_position=ledger.get_program_position(current))
+            ledger.save_training_program(program_data, published_by_coach_account_id=None, starting_position=ledger.get_program_position(current), continues_block=False)
         ledger.set_volume_review_status(review_id, status, datetime.now().isoformat())
     return {"review_id": review_id, "status": status}
 

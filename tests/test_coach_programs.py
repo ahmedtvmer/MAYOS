@@ -1054,10 +1054,12 @@ def test_second_publish_increments_version_and_keeps_first_stable(api, monkeypat
 
     db.switch_user("p1")
     rows = db.conn.execute(
-        "SELECT version, published_by_coach_account_id FROM training_programs ORDER BY version ASC"
+        "SELECT version, published_by_coach_account_id, continues_block FROM training_programs ORDER BY version ASC"
     ).fetchall()
     assert [int(row[0]) for row in rows] == [1, 2]
     assert all(row[1] == coach_account_id for row in rows)
+    # The same exercises again are an edit, so the Training block goes on (#1287).
+    assert [row[2] for row in rows] == [0, 1]
 
 
 def test_generate_draft_preserves_active_program_profile_and_authority(api, monkeypatch):

@@ -235,6 +235,7 @@ def repeat_program_from_week_one(
         ledger.save_training_program(
             _program_copy_for_new_version(active),
             published_by_coach_account_id=None,
+            continues_block=True,
         )
         return ledger.get_active_program()
 

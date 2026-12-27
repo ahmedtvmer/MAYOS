@@ -6,7 +6,6 @@ An unknown, revoked, or other coach's assignment is denied with one generic erro
 so its existence is never revealed. Player-assistant chats are never read here.
 """
 
-import json
 from typing import Any
 
 from service import analytics as analytics_service
@@ -20,6 +19,7 @@ from service.assignments import (  # noqa: F401  (DENIED_ERROR re-exported for r
 )
 from service.exercise_labels import ExerciseLabels, exercise_labels
 from service.schedule import current_schedule
+from service.volume_review import review_payload
 from service.workouts import is_historical_program
 
 DEFAULT_RECENT_SESSIONS = 10
@@ -86,7 +86,7 @@ def _volume_review_dict(row: dict[str, Any]) -> dict[str, Any]:
         "program_version": int(row["program_version"]),
         "review_date": row["review_date"],
         "status": row["status"],
-        "muscles": json.loads(row["payload_json"]),
+        **review_payload(row),
     }
 
 

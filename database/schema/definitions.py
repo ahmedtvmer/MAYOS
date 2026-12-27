@@ -299,7 +299,8 @@ class SchemaMixin:
                 published_by_coach_account_id TEXT,
                 source_template_id TEXT,
                 design_version INTEGER,
-                program_rationale_json TEXT
+                program_rationale_json TEXT,
+                continues_block INTEGER NOT NULL DEFAULT 0
             );
             CREATE TABLE IF NOT EXISTS program_days (
                 id TEXT PRIMARY KEY,

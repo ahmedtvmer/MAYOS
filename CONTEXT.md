@@ -120,8 +120,11 @@ A player who keeps training without a personal record on any exercise in the cur
 **Stall length**:
 The number of consecutive committing sessions without a personal record on any exercise in the current program. A personal-record session resets it to zero; otherwise the first session under a new program version counts as one.
 
+**Training block**:
+The stretch of training a Volume review looks back over. It carries on through edits to the same program; an accepted Volume review, a new program or a different number of training days starts a new one for every muscle.
+
 **Volume review**:
-A per-muscle assessment of a player's weekly working sets, made once at least four weeks of the current program have enough training behind them. Each muscle is judged progressing, stalled, or under-recovered from its primary exercises, which leads to keeping, adding, or removing sets. It is distinct from Stalling, which concerns the whole player.
+A per-muscle assessment of a player's weekly working sets, made once at least four weeks of the current Training block have enough training behind them. A muscle an edit touched in the last four weeks is left out until its own four weeks are up. Each muscle is judged progressing, stalled, or under-recovered from its primary exercises, which leads to keeping, adding, or removing sets. It is distinct from Stalling, which concerns the whole player.
 _Arabic_: مراجعة مجموعات التدريب
 
 **Roster briefing**:

@@ -2073,6 +2073,20 @@ class _VolumeReviewCard extends StatelessWidget {
                   style: MayosTypography.of(context).bodySecondary),
             ),
           ],
+          for (final VolumeReviewWaitingMuscle item in review.waiting) ...<Widget>[
+            const SizedBox(height: MayosSpacing.sm),
+            Text(copy.primaryMuscleLabel(item.muscle),
+                style: MayosTypography.of(context).exerciseTitle),
+            const SizedBox(height: MayosSpacing.xxs),
+            FirstStrongDirection(
+              text: copy.volumeReviewWaiting(
+                  copy.primaryMuscleLabel(item.muscle), item.checkOn),
+              child: Text(
+                  copy.volumeReviewWaiting(
+                      copy.primaryMuscleLabel(item.muscle), item.checkOn),
+                  style: MayosTypography.of(context).bodySecondary),
+            ),
+          ],
           const SizedBox(height: MayosSpacing.md),
           Wrap(
             spacing: MayosSpacing.sm,

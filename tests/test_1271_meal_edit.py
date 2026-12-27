@@ -418,6 +418,6 @@ def test_v85_to_v86_migration_matches_a_fresh_ledger(meals_api, tmp_path):  # no
         set_ledger_schema_version(conn, 85)
         conn.commit()
         apply_lazy_migrations(conn, "v85-upgrade", tmp_path / "ledgers", tmp_path / "backups")
-        assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 86
+        assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 87
         assert conn.execute(ddl).fetchone()[0] == fresh
         assert ledger.get_water_glasses(today) == 1

@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 20;
+const int currentFeatureRelease = 21;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -63,6 +63,19 @@ List<String> validateFeatureEntries(
 }
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
+  FeatureEntry(
+    id: 'volume_review_edits',
+    titleEn: 'Edits no longer delay your whole volume review',
+    sentenceEn:
+        'Swap an exercise or change its sets and only the muscles it trains wait four weeks; the rest are reviewed on time.',
+    titleAr: 'تعديل البرنامج لا يؤخر مراجعة مجموعات التدريب كلها',
+    sentenceAr:
+        'عند تبديل تمرين أو تغيير مجموعاته، تنتظر العضلات التي يدربها فقط أربعة أسابيع، وتُراجع باقي العضلات في موعدها.',
+    target: 'program',
+    location: TourShellTabLocation(tabIndex: 1),
+    release: 21,
+    audience: 'lifter',
+  ),
   FeatureEntry(
     id: 'home_festive_look',
     titleEn: 'MAYOS for New Year',

@@ -148,6 +148,21 @@ class CoachHistorySegment extends StatelessWidget {
             Text(reason),
           ],
         ],
+        for (final VolumeReviewWaitingMuscle muscle in review.waiting) ...<Widget>[
+          const SizedBox(height: MayosSpacing.sm),
+          Text(
+            copy.primaryMuscleLabel(muscle.muscle),
+            key: Key('coach_volume_review_waiting_${muscle.muscle}'),
+            style: MayosTypography.of(context).exerciseTitle,
+          ),
+          const SizedBox(height: MayosSpacing.xs),
+          Text(
+            copy.volumeReviewWaiting(
+              copy.primaryMuscleLabel(muscle.muscle),
+              muscle.checkOn,
+            ),
+          ),
+        ],
       ]),
     );
   }

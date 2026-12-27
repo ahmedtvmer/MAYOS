@@ -228,6 +228,20 @@ void main() {
     expect(entry.audience, 'lifter');
   });
 
+  test('volume_review_edits is bilingual in release 21 on Program', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'volume_review_edits',
+    );
+    expect(entry.release, 21);
+    expect(currentFeatureRelease, greaterThanOrEqualTo(21));
+    expect(entry.audience, 'lifter');
+    expect(entry.target, 'program');
+    expect(entry.location, const TourShellTabLocation(tabIndex: 1));
+    expect(entry.titleEn, 'Edits no longer delay your whole volume review');
+    expect(entry.titleAr, isNotEmpty);
+    expect(entry.sentenceAr, isNotEmpty);
+  });
+
   test('home_move_workout is bilingual in release 20 on Home', () {
     final FeatureEntry entry = featureList.singleWhere(
       (FeatureEntry entry) => entry.id == 'home_move_workout',

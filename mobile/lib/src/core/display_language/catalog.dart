@@ -1393,6 +1393,10 @@ class MayosCopy {
         ? '${delta > 0 ? '+' : ''}$amount مجموعة أسبوعيًا'
         : '${delta > 0 ? '+' : ''}$amount sets per week';
   }
+  String volumeReviewWaiting(String muscle, DateTime checkOn) => isArabic
+      ? 'تغيّرت تمارين $muscle مؤخرًا، وستُراجع بدءًا من ${shortDate(checkOn)}.'
+      : '$muscle exercises changed recently; they will be checked from ${shortDate(checkOn)}.';
+
   String volumeReviewReason(String verdict, String muscle) {
     if (isArabic) {
       switch (verdict) {

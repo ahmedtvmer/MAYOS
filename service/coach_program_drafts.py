@@ -45,6 +45,7 @@ from service.assignments import authorized_player_ledger
 from service.coach_programs import ProgramPublicationDetails, record_program_publication
 from service.program_change_summary import summarize_program_change
 from service.program_analytics import ProgramAnalyticsActor
+from service.training_block import continues_program
 
 logger = logging.getLogger(__name__)
 
@@ -972,6 +973,9 @@ def _publish_program(
                 published_by_coach_account_id=coach_account_id,
                 starting_position=starting_position,
                 source_template_id=source_template_id,
+                continues_block=not publishes_draft or continues_program(
+                    previous_program, program_data, source_template_id
+                ),
             )
             if publishes_draft:
                 ledger.discard_program_draft(assignment_id)

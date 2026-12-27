@@ -102,22 +102,52 @@ class LedgerVolumeReviewsMixin:
                 ).items()
             })
 
-    def volume_review_workout_rows(self, version: int, start: str, end: str) -> list[dict[str, Any]]:
+    def training_block_versions(self, version: int) -> list[dict[str, Any]]:
+        """This Program version and the ones before it, newest first (#1287)."""
         rows = self.conn.execute(
-            "SELECT s.id AS session_id, s.session_date, s.readiness_score, s.started_at, "
-            "ws.exercise_id, ws.weight_kg, ws.reps, ws.rpe, ws.logged_at "
-            "FROM workout_sets ws JOIN workout_sessions s ON s.id = ws.session_id "
-            "WHERE s.program_version = ? AND s.session_date >= ? AND s.session_date <= ? "
-            "AND ws.is_warmup = 0 AND ws.weight_kg >= 0 AND ws.reps > 0 "
-            "ORDER BY s.session_date, s.started_at, ws.rowid",
-            (version, start, end),
+            "SELECT tp.version, tp.created_at, tp.weekly_frequency, tp.continues_block, "
+            "(SELECT COUNT(*) FROM program_days pd WHERE pd.program_id = tp.id) AS day_count, "
+            "EXISTS(SELECT 1 FROM workout_sessions s WHERE s.program_version = tp.version) AS trained "
+            "FROM training_programs tp WHERE tp.version <= ? ORDER BY tp.version DESC",
+            (version,),
         ).fetchall()
         return [dict(row) for row in rows]
 
-    def volume_review_workout_count(self, version: int, start: str, end: str) -> int:
+    def program_version_prescriptions(self, versions: list[int]) -> list[dict[str, Any]]:
+        """The sets and reps each Program version prescribes for each exercise."""
+        placeholders = ",".join("?" for _ in versions)
+        rows = self.conn.execute(
+            "SELECT tp.version, COALESCE(pw.week_order, 1) AS week_order, pe.exercise_id, "
+            "pe.target_sets, pe.target_reps_min, pe.target_reps_max, pe.set_groups_json "
+            "FROM training_programs tp JOIN program_days pd ON pd.program_id = tp.id "
+            "LEFT JOIN program_weeks pw ON pw.id = pd.week_id "
+            "JOIN program_exercises pe ON pe.day_id = pd.id "
+            f"WHERE tp.version IN ({placeholders})",
+            versions,
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def volume_review_workout_rows(
+        self, versions: tuple[int, ...], start: str, end: str
+    ) -> list[dict[str, Any]]:
+        placeholders = ",".join("?" for _ in versions)
+        rows = self.conn.execute(
+            "SELECT s.id AS session_id, s.session_date, s.readiness_score, s.started_at, s.program_version, "
+            "ws.exercise_id, ws.weight_kg, ws.reps, ws.rpe, ws.logged_at "
+            "FROM workout_sets ws JOIN workout_sessions s ON s.id = ws.session_id "
+            f"WHERE s.program_version IN ({placeholders}) AND s.session_date >= ? AND s.session_date <= ? "
+            "AND ws.is_warmup = 0 AND ws.weight_kg >= 0 AND ws.reps > 0 "
+            "ORDER BY s.session_date, s.started_at, ws.rowid",
+            (*versions, start, end),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def volume_review_workout_count(self, versions: tuple[int, ...], start: str, end: str) -> int:
+        placeholders = ",".join("?" for _ in versions)
         row = self.conn.execute(
-            "SELECT COUNT(*) FROM workout_sessions WHERE program_version = ? AND session_date >= ? AND session_date <= ?",
-            (version, start, end),
+            f"SELECT COUNT(*) FROM workout_sessions WHERE program_version IN ({placeholders}) "
+            "AND session_date >= ? AND session_date <= ?",
+            (*versions, start, end),
         ).fetchone()
         return int(row[0])
 
@@ -141,6 +171,16 @@ class LedgerVolumeReviewsMixin:
             (version,),
         ).fetchone()
         return dict(row) if row else None
+
+    def dismissed_volume_review_until(self, versions: tuple[int, ...]) -> str | None:
+        """When a review may be made again after the last one dismissed on these versions."""
+        placeholders = ",".join("?" for _ in versions)
+        row = self.conn.execute(
+            "SELECT MAX(next_eligible_date) FROM volume_reviews "
+            f"WHERE status = 'dismissed' AND program_version IN ({placeholders})",
+            versions,
+        ).fetchone()
+        return row[0]
 
     def latest_volume_review_record(self, version: int) -> dict[str, Any] | None:
         row = self.conn.execute(

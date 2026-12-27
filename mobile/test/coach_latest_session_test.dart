@@ -695,16 +695,22 @@ void main() {
         ),
         records: const <PersonalRecord>[],
         checkpointReviews: const <CheckpointReviewListItem>[],
-        volumeReview: const VolumeReview(
+        volumeReview: VolumeReview(
           reviewId: 'review-1',
           programVersion: 2,
           status: 'pending',
-          muscles: <VolumeReviewMuscle>[
+          muscles: const <VolumeReviewMuscle>[
             VolumeReviewMuscle(
               muscle: 'Chest',
               verdict: 'stalled',
               reason: 'More sets proposed.',
               setDelta: 1,
+            ),
+          ],
+          waiting: <VolumeReviewWaitingMuscle>[
+            VolumeReviewWaitingMuscle(
+              muscle: 'Biceps',
+              checkOn: DateTime(2027, 1, 17),
             ),
           ],
         ),
@@ -754,6 +760,11 @@ void main() {
     expect(reviewMuscle, findsOneWidget);
     expect(tester.widget<Text>(reviewMuscle).data, contains('الصدر'));
     expect(find.textContaining('تُقترح زيادة المجموعات'), findsOneWidget);
+    expect(
+      find.byKey(const Key('coach_volume_review_waiting_Biceps')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('وستُراجع بدءًا من'), findsOneWidget);
     expect(find.text(copy.readiness(3)), findsOneWidget);
     expect(
       Directionality.of(
