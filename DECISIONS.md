@@ -1163,6 +1163,7 @@ This document records the architectural, algorithmic, and heuristic decisions im
 * **Context**: Production moved to the former staging Contabo server on 2026-11-08 (#378). The one 8 GB server has an API using about 1 GB at idle, and Thomas releases to staging before production.
 * **Rationale**: A second server costs money and an always-on staging costs about 1 GB permanently. An on-demand container gives a real staging for reviews at no idle cost, with separate storage and bounded memory to protect production.
 * **Amendment (2026-12-25, #1244)**: Default `MAYOS_STAGING_TTL_HOURS` is raised from 4 to 9999 so staging does not switch itself off after four hours; `MAYOS_STAGING_TTL_HOURS` still overrides it and `staging down` still stops it.
+* **Amendment (2026-12-27)**: The owner brought the four-hour default back; staging switches itself off again unless `MAYOS_STAGING_TTL_HOURS` says otherwise.
 * **Code References**: `deploy/compose.staging.yaml`, `deploy/deploy_server.sh`, `deploy/staging_server.bash`, `deploy/systemd/mayos-staging-autostop.service`, `deploy/systemd/mayos-staging-autostop.timer`, `docs/DEPLOYMENT.md`.
 
 ### ADR 102: Generated exercises start with a Test set
