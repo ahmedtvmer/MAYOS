@@ -58,6 +58,11 @@ FestiveLookState _stateOf(FestiveLookController controller) {
 final DateTime _newYear = DateTime(2027, 1, 1, 9);
 final DateTime _after = DateTime(2027, 1, 11, 9);
 
+/// The snow is the only thing [FestiveSnowCap] stacks over the card.
+final Finder _snowOnHome = find.byWidgetPredicate((Widget widget) =>
+    widget is CustomPaint &&
+    widget.painter.runtimeType.toString() == '_SnowCapPainter');
+
 Future<void> _pumpHome(
   WidgetTester tester, {
   required DateTime now,
@@ -222,14 +227,16 @@ void main() {
   });
 
   group('Home', () {
-    testWidgets('New Year: lights, rays, 2027 and a greeting that stays closed',
+    testWidgets('New Year: lights, hat, snow and a greeting that stays closed',
         (tester) async {
       final _MemoryStore store = _MemoryStore();
       await _pumpHome(tester, now: _newYear, store: store);
       expect(find.byType(FestiveLights), findsOneWidget);
       expect(find.byType(FestiveMarkOrnament), findsOneWidget);
       expect(find.text('Happy New Year from MAYOS'), findsOneWidget);
-      expect(find.byType(Festive2027), findsOneWidget);
+      expect(find.byType(FestiveBauble), findsOneWidget);
+      expect(_snowOnHome, findsOneWidget);
+      expect(find.textContaining('Christmas'), findsNothing);
 
       await tester.tap(find.byTooltip('Close'));
       await tester.pump();
@@ -259,6 +266,7 @@ void main() {
       await _pumpHome(tester, now: _after);
       expect(find.byType(FestiveLights), findsNothing);
       expect(find.byType(FestiveMarkOrnament), findsNothing);
+      expect(_snowOnHome, findsNothing);
       expect(find.byKey(FestiveGreetingCard.cardKey), findsNothing);
     });
 
@@ -318,7 +326,6 @@ void main() {
       expect(find.text('Happy New Year'), findsOneWidget);
       expect(find.byType(FestiveSplashArt), findsOneWidget);
       expect(find.byType(FestiveLights), findsOneWidget);
-      expect(find.byType(Festive2027), findsOneWidget);
       final Offset centre = tester.getCenter(find.byType(MayosBrandLockup));
       expect(centre.dx, closeTo(size.width / 2, 0.5));
       expect(centre.dy, closeTo(size.height / 2, 0.5));
