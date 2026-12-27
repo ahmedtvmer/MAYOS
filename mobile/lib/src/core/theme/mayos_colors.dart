@@ -70,7 +70,9 @@ abstract final class MayosPalette {
   static const Color festiveWireLight = Color(0xFF8A8680);
   static const Color festiveHat = Color(0xFFD9152F);
   static const Color festiveTrim = Color(0xFFC9C4BD);
+  static const Color festiveSnow = Color(0xFFF5F7FA);
   static const Color festiveSnowEdge = Color(0xFFD5DAE0);
+  static const Color festiveMarkSnowEdge = Color(0xFFB9BFC8);
 
   static const Color white = Color(0xFFFFFFFF);
   static const Color black = Color(0xFF000000);

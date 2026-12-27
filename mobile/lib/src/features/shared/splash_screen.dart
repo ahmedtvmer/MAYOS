@@ -72,6 +72,7 @@ class SplashScreen extends StatelessWidget {
                               child: MayosBrandLockup(
                                 height: logoHeight,
                                 variant: MayosBrandVariant.white,
+                                festive: season != null,
                               ),
                             ),
                             PositionedDirectional(

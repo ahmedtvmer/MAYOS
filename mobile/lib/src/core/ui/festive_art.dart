@@ -113,23 +113,50 @@ class _LightsPainter extends CustomPainter {
       old.wire != wire || old.hole != hole || old.bulbs != bulbs;
 }
 
-/// Puts a Santa hat on the brand mark without changing its size.
-/// `mobile/tool/make_brand_assets.py` draws the same hat on the app icon.
+/// Puts snow and a Santa hat on the brand mark without changing its size.
+/// `mobile/tool/make_brand_assets.py` draws the same on the app icon, and
+/// `web/festive.js` on the page shown before Flutter.
 class FestiveMarkOrnament extends StatelessWidget {
-  const FestiveMarkOrnament({super.key, required this.child});
+  const FestiveMarkOrnament({super.key, required this.child, this.onDark});
 
   final Widget child;
 
+  /// Null follows the theme. White snow needs an edge on a light background.
+  final bool? onDark;
+
   @override
   Widget build(BuildContext context) => CustomPaint(
-        foregroundPainter: const _SantaHatPainter(),
+        foregroundPainter: _WinterMarkPainter(
+          snowEdge: !(onDark ?? MayosTheme.of(context).isDark),
+        ),
         child: child,
       );
 }
 
 /// Uses the mark's own space: 400 × 240, from (56, 136).
-class _SantaHatPainter extends CustomPainter {
-  const _SantaHatPainter();
+class _WinterMarkPainter extends CustomPainter {
+  const _WinterMarkPainter({required this.snowEdge});
+
+  final bool snowEdge;
+
+  /// Snow resting on a bar: a rounded heap with three drips under it.
+  static Path _snow(double left, double width, double top, double depth) {
+    final double a = left - 6;
+    final double b = left + width + 6;
+    final double base = top + depth * 0.9;
+    final double third = (b - a) / 3;
+    final Path path = Path()
+      ..moveTo(a, base)
+      ..cubicTo(a - 7, top - depth * 0.55, b + 7, top - depth * 0.55, b, base);
+    const List<double> drips = <double>[0.75, 0.3, 1.05];
+    for (int i = 0; i < drips.length; i++) {
+      final double x = b - i * third;
+      final double low = base + depth * drips[i] * 2 / 3;
+      path.cubicTo(
+          x - third / 3, low, x - 2 * third / 3, low, x - third, base);
+    }
+    return path..close();
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -144,7 +171,26 @@ class _SantaHatPainter extends CustomPainter {
     canvas
       ..save()
       ..scale(size.height / 240)
-      ..translate(371 - 56, 144.4 - 136)
+      ..translate(-56, -136);
+    // The hat covers the top of the fourth bar.
+    for (final Path snow in <Path>[
+      _snow(108, 72, 138, 42),
+      _snow(60, 40, 192, 28),
+      _snow(412, 40, 192, 28),
+    ]) {
+      canvas.drawPath(snow, Paint()..color = MayosPalette.festiveSnow);
+      if (snowEdge) {
+        canvas.drawPath(
+          snow,
+          Paint()
+            ..color = MayosPalette.festiveMarkSnowEdge
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 6,
+        );
+      }
+    }
+    canvas
+      ..translate(371, 144.4)
       ..rotate(12 * math.pi / 180)
       ..scale(0.7018)
       ..drawPath(
@@ -164,7 +210,7 @@ class _SantaHatPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SantaHatPainter old) => false;
+  bool shouldRepaint(_WinterMarkPainter old) => old.snowEdge != snowEdge;
 }
 
 /// Snow resting on the top edge of [child]'s card while the look is on.

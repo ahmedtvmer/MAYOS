@@ -86,13 +86,20 @@
     }
 
     /* New Year art from festive.js (#1273). */
-    #mayos-festive {
+    #mayos-festive,
+    #mayos-festive-logo {
       position: absolute;
       z-index: 1;
       inset: 0;
     }
 
-    #mayos-loading.has-error #mayos-festive {
+    #mayos-festive-logo {
+      inset: 50% auto auto 50%;
+      overflow: visible;
+    }
+
+    #mayos-loading.has-error #mayos-festive,
+    #mayos-loading.has-error #mayos-festive-logo {
       display: none;
     }
 

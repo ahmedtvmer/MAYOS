@@ -16,6 +16,7 @@ import '../../../core/display_language/copy_context.dart';
 import '../../../core/display_language/localized_text.dart';
 import '../../../core/display_language/onboarding_copy.dart';
 import '../../../core/display_language/profile_copy.dart';
+import '../../../core/festive_look.dart';
 import '../../../core/models.dart';
 import '../../../core/theme/mayos_spacing.dart';
 import '../../../core/theme/mayos_theme.dart';
@@ -1206,16 +1207,16 @@ class _LoadErrorContent extends StatelessWidget {
   }
 }
 
-class _BuildingProgramContent extends StatelessWidget {
+class _BuildingProgramContent extends ConsumerWidget {
   const _BuildingProgramContent();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final MayosThemeExtension c = MayosTheme.of(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        const MayosBrandMark(size: 52),
+        MayosBrandMark(size: 52, festive: watchFestiveSeason(ref) != null),
         const SizedBox(height: MayosSpacing.xl),
         Text(
           displayCopyOf(context).buildingYourProgram,

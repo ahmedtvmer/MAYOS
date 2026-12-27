@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/analytics_client.dart';
 import '../../core/display_language/controller.dart';
 import '../../core/display_language/install_prompt_copy.dart';
+import '../../core/festive_look.dart';
 import '../../core/install_prompt_store.dart';
 import '../../core/install_prompt_store_stub.dart'
     if (dart.library.js_interop) '../../core/install_prompt_store_web.dart'
@@ -257,7 +258,10 @@ class _InstallPromptDialog extends ConsumerWidget {
             Semantics(
               label: 'MAYOS',
               image: true,
-              child: const MayosBrandMark(size: 40),
+              child: MayosBrandMark(
+                size: 40,
+                festive: watchFestiveSeason(ref) != null,
+              ),
             ),
             const SizedBox(height: MayosSpacing.md),
             Text(

@@ -22,12 +22,13 @@
   svg.setAttribute('width', width);
   svg.setAttribute('height', height);
 
-  function add(name, attributes) {
+  function add(name, attributes, parent) {
     var node = document.createElementNS(NS, name);
     Object.keys(attributes).forEach(function (key) {
       node.setAttribute(key, attributes[key]);
     });
-    svg.appendChild(node);
+    (parent || svg).appendChild(node);
+    return node;
   }
 
   function scatter(seed) {
@@ -69,4 +70,24 @@
     }
   }
   host.insertBefore(svg, host.firstChild);
+
+  // Snow and the hat on the logo, over the image. The page's CSS keeps this
+  // SVG's origin in the middle, like the image, when the page height changes.
+  // The size rule is the page's own; the mark is 1.338/480 of it per unit.
+  var logo = Math.min(120, Math.max(72, Math.min(width * 0.42, height * 0.22)));
+  var unit = logo * 1.338 / 480;
+  var dress = document.createElementNS(NS, 'svg');
+  dress.setAttribute('id', 'mayos-festive-logo');
+  dress.setAttribute('width', 1);
+  dress.setAttribute('height', 1);
+  var mark = add('g', {
+    transform: 'translate(' + (-256 * unit) + ' ' +
+        (-logo / 2 - 136 * unit) + ') scale(' + unit + ')'
+  }, dress);
+  add('path', {fill: '#F5F7FA', d: 'M102 175.8C95 114.9 193 114.9 186 175.8C176.7 196.8 167.3 196.8 158 175.8C148.7 184.2 139.3 184.2 130 175.8C120.7 205.2 111.3 205.2 102 175.8ZM54 217.2C47 176.6 113 176.6 106 217.2C100.2 231.2 94.4 231.2 88.7 217.2C82.9 222.8 77.1 222.8 71.3 217.2C65.6 236.8 59.8 236.8 54 217.2ZM406 217.2C399 176.6 465 176.6 458 217.2C452.2 231.2 446.4 231.2 440.7 217.2C434.9 222.8 429.1 222.8 423.3 217.2C417.6 236.8 411.8 236.8 406 217.2Z'}, mark);
+  var hat = add('g', {transform: 'translate(371 144.4) rotate(12) scale(.7018)'}, mark);
+  add('path', {fill: '#D9152F', d: 'M-80 0C-70-86-20-150 52-140 112-132 142-92 138-46 116-76 92-74 80 0Z'}, hat);
+  add('rect', {x: -96, y: -20, width: 192, height: 48, rx: 24, fill: '#FFFFFF', stroke: '#C9C4BD', 'stroke-width': 5}, hat);
+  add('circle', {cx: 138, cy: -34, r: 28, fill: '#FFFFFF', stroke: '#C9C4BD', 'stroke-width': 5}, hat);
+  host.appendChild(dress);
 })();
