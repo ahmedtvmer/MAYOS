@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   draft:
-    uses: ahmedtvmer/mayos-factory/.github/workflows/draft.yml@064b5ecf66f223ca7e27316962ec20180c6e7dc6
+    uses: ahmedtvmer/mayos-factory/.github/workflows/draft.yml@aa55dc4e0b993fa59cbbbaceaeef99b891b55e1a
     with:
       signal: ${{ inputs.signal }}
     secrets:
