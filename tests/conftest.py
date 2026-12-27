@@ -48,6 +48,7 @@ os.environ["OWNER_ALERT_EMAIL"] = ""
 
 from utils import model_downloader as _model_downloader
 from tests.fakes.chat_model import ScriptedChatModel
+from tests.first_failure import pytest_terminal_summary  # noqa: F401 (a pytest hook)
 
 _REAL_CLOUD_MODEL_BUILDER = _model_downloader._build_cloud_llm
 _COLLECTION_CHAT_MODEL = ScriptedChatModel(default_turn="Use controlled reps.")
