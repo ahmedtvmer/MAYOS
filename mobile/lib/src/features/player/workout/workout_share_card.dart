@@ -393,9 +393,19 @@ Future<bool> captureAndPreviewWorkoutCard(
     final WorkoutCardActionAdapter actions = actionAdapter ??
         createWorkoutCardActionAdapter(pngBytes);
     try {
-      return await showWorkoutCardPreview(context, pngBytes,
+      final bool completed = await showWorkoutCardPreview(context, pngBytes,
         languageCode: languageCode, share: actions.share, save: actions.save,
         feedback: feedback) ?? false;
+      if (completed && context.mounted &&
+          actions is WorkoutCardGallerySaver &&
+          (actions as WorkoutCardGallerySaver).savedToGallery) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(languageCode == 'ar'
+              ? 'الصورة اتحفظت في الاستوديو.'
+              : 'Saved to your gallery.'),
+        ));
+      }
+      return completed;
     } finally {
       actions.dispose();
     }
