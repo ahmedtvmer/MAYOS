@@ -233,6 +233,9 @@ class MayosCopy {
   String get focusMusclesRegenerateOfferBody => isArabic
       ? 'تغيّرت نقاط ضعفك. أعد إنشاء برنامجك التدريبي ليركّز عليها؟'
       : 'Your Weak points changed — rebuild your program to focus on them?';
+  String get experienceRegenerateOfferBody => isArabic
+      ? 'تغيّر مستوى خبرتك في التدريب. أعد إنشاء برنامجك التدريبي ليناسبه؟'
+      : 'Your training experience changed — rebuild your program to match it?';
   String get designV3RegenerateOfferBody => isArabic
       ? 'أصبح تمرين Push يستهدف أعلى الصدر، ويمكنك الآن تحديد نقاط ضعفك.'
       : 'Push now trains upper chest; you can now set Weak points.';

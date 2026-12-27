@@ -2401,6 +2401,7 @@ class PlayerProfile {
     this.equipmentAccess = equipmentAccessCommercialGym,
     this.currentGoal = '',
     this.birthday,
+    this.trainingExperience,
     this.sessionMinutes,
     this.skippedExercises = const <SkippedExercise>[],
     this.injuriesOrLimitations = 'None',
@@ -2427,6 +2428,7 @@ class PlayerProfile {
             json['equipment_access'] as String? ?? equipmentAccessCommercialGym,
         currentGoal: json['current_goal'] as String? ?? '',
         birthday: json['birthday'] as String?,
+        trainingExperience: json['training_experience'] as String?,
         sessionMinutes: (json['session_minutes'] as num?)?.toInt(),
         skippedExercises: SkippedExercise.listFrom(json['skipped_exercises']),
         injuriesOrLimitations:
@@ -2456,6 +2458,9 @@ class PlayerProfile {
   /// YYYY-MM-DD, or null for an older account that has not added it (#1037).
   final String? birthday;
 
+  /// The training experience choice, or null from an older server (#1286).
+  final String? trainingExperience;
+
   /// Minutes per session, or null when never answered (#1037).
   final int? sessionMinutes;
 
@@ -2481,6 +2486,7 @@ class PlayerProfile {
         equipmentAccess: equipmentAccess,
         currentGoal: currentGoal,
         birthday: birthday,
+        trainingExperience: trainingExperience,
         sessionMinutes: sessionMinutes,
         skippedExercises: skippedExercises,
         injuriesOrLimitations: injuriesOrLimitations,

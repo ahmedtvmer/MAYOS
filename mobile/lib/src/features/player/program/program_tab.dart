@@ -1334,9 +1334,13 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
                   ),
                   const SizedBox(height: MayosSpacing.xs),
                   Text(
-                    program.regenerationOfferReason == 'focus_muscles_changed'
-                        ? displayCopyOf(context).focusMusclesRegenerateOfferBody
-                        : displayCopyOf(context).designV3RegenerateOfferBody,
+                    switch (program.regenerationOfferReason) {
+                      'focus_muscles_changed' =>
+                        displayCopyOf(context).focusMusclesRegenerateOfferBody,
+                      'training_experience_changed' =>
+                        displayCopyOf(context).experienceRegenerateOfferBody,
+                      _ => displayCopyOf(context).designV3RegenerateOfferBody,
+                    },
                     style: MayosTypography.of(context)
                         .bodySecondary
                         .copyWith(color: c.textSecondary),

@@ -686,6 +686,29 @@ void main() {
     expect(find.text('This rebuilds your program'), findsNothing);
   });
 
+  testWidgets('Training profile shows and saves training experience (#1286)',
+      (tester) async {
+    final FakeMayosApi fake = _playerFake()..trainingExperience = 'under_2';
+    await _pumpApp(tester, fake);
+    await _openProfile(tester);
+    final Finder field = find.byKey(const Key('training_experience_field'));
+    final Finder choices = find.descendant(
+      of: field,
+      matching: find.byType(DropdownButton<String>),
+    );
+    expect(tester.widget<DropdownButton<String>>(choices).value, 'under_2');
+
+    tester.widget<DropdownButton<String>>(choices).onChanged!('5_plus');
+    await tester.pump();
+    await tester.ensureVisible(find.text('Save profile'));
+    await tester.tap(find.text('Save profile'));
+    await _pumpUntilFound(tester, find.text('Profile saved.'));
+
+    expect(fake.trainingExperience, '5_plus');
+    expect(fake.profileRebuildCalls, 0);
+    expect(find.text('This rebuilds your program'), findsNothing);
+  });
+
   testWidgets('player can log a weight entry from the Training profile',
       (tester) async {
     final FakeMayosApi fake = _playerFake()..weightKg = 82.5;
@@ -755,6 +778,7 @@ void main() {
     ('missing goal', 'current_goal', null),
     ('missing equipment', 'equipment_access', null),
     ('missing minutes', 'session_minutes', null),
+    ('missing experience', 'training_experience', null),
     ('unsupported goal', 'current_goal', <String, dynamic>{'type': 'text'}),
     ('unsupported weight', 'weight_kg', <String, dynamic>{'type': 'text'}),
     (

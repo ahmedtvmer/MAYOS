@@ -324,6 +324,7 @@ class FakeMayosApi {
     <String, String>{'exercise_id': '1160', 'exercise_name': 'Burpee'},
     <String, String>{'exercise_id': '1460', 'exercise_name': 'Walking Lunge'},
   ];
+  String? trainingExperience = '2_to_5';
   int? sessionMinutes;
   String injuriesOrLimitations = 'None';
   List<String> movementRestrictions = <String>[];
@@ -4819,6 +4820,7 @@ class FakeMayosApi {
         'equipment_access': equipmentAccess,
         'current_goal': currentGoal,
         'birthday': birthday,
+        'training_experience': trainingExperience,
         'session_minutes': sessionMinutes,
         'skipped_exercises': skippedExercises,
         'injuries_or_limitations': injuriesOrLimitations,
@@ -5029,6 +5031,8 @@ class FakeMayosApi {
     if (request.body['birthday'] is String) {
       birthday = request.body['birthday'] as String;
     }
+    trainingExperience =
+        request.body['training_experience'] as String? ?? trainingExperience;
     final String? minutes = request.body['session_minutes'] as String?;
     if (minutes != null) {
       sessionMinutes = int.parse(minutes.replaceAll('_plus', ''));

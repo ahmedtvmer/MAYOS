@@ -61,6 +61,7 @@ const Map<String, String> _profileFieldTypes = <String, String>{
   'target_weight_kg': 'float',
   'weekly_frequency': 'int',
   'equipment_access': 'enum',
+  'training_experience': 'enum',
   'session_minutes': 'enum',
   'birthday': 'date',
 };
@@ -103,6 +104,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
   String _equipmentAccess = equipmentAccessCommercialGym;
   /// The goal choice, or null while a legacy free-text goal is kept (#1037).
   String? _currentGoal;
+  String? _trainingExperience;
   String? _sessionMinutes;
   String? _birthday;
   List<SkippedExercise> _skipped = const <SkippedExercise>[];
@@ -270,6 +272,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         _currentGoal = goalOptions.contains(profile.currentGoal)
             ? profile.currentGoal
             : null;
+        _trainingExperience = profile.trainingExperience;
         _sessionMinutes = sessionMinutesChoice(profile.sessionMinutes);
         _birthday = profile.birthday;
         _skipped = profile.skippedExercises;
@@ -340,6 +343,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       if (_equipmentAccess != saved.equipmentAccess)
         'equipment_access': _equipmentAccess,
       if (currentGoal != saved.currentGoal) 'current_goal': currentGoal,
+      if (_trainingExperience != null &&
+          _trainingExperience != saved.trainingExperience)
+        'training_experience': _trainingExperience,
       if (_sessionMinutes != null &&
           _sessionMinutes != sessionMinutesChoice(saved.sessionMinutes))
         'session_minutes': _sessionMinutes,
@@ -411,6 +417,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                 targetWeightKg: parsedTargetWeight,
                 updateTargetWeight: changedValues.containsKey('target_weight_kg'),
                 equipmentAccess: changedValues['equipment_access'] as String?,
+                trainingExperience:
+                    changedValues['training_experience'] as String?,
                 sessionMinutes: changedValues['session_minutes'] as String?,
                 birthday: changedValues['birthday'] as String?,
                 skippedExercises: changedValues.containsKey('skipped_exercises')
@@ -460,6 +468,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
               currentGoal: currentGoal,
               birthday: _birthday ?? saved.birthday,
               skippedExercises: _skipped,
+              trainingExperience: _trainingExperience,
               sessionMinutes: _sessionMinutes == null
                   ? saved.sessionMinutes
                   : int.parse(_sessionMinutes!.replaceAll('_plus', '')),
@@ -1242,6 +1251,37 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
           onChanged: _saving
               ? null
               : (String? value) => setState(() => _currentGoal = value),
+          ),
+        ),
+        const SizedBox(height: MayosSpacing.sm),
+        TourTarget(
+          id: 'profile_training_experience',
+          child: DropdownButtonFormField<String>(
+            key: const Key('training_experience_field'),
+            initialValue: _trainingExperience,
+            isExpanded: true,
+            decoration: InputDecoration(
+              labelText: OnboardingCopy(ref.read(displayLanguageProvider))
+                  .reviewLabel('training_experience'),
+              border: const OutlineInputBorder(),
+            ),
+            items: <DropdownMenuItem<String>>[
+              for (final String experience
+                  in _intake!.field('training_experience')!.allowedValues)
+                DropdownMenuItem<String>(
+                  value: experience,
+                  child: Text(
+                    onboardingOptionLabel(
+                        _intake!.field('training_experience')!, experience,
+                        copy: OnboardingCopy(ref.read(displayLanguageProvider))),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: _saving
+                ? null
+                : (String? value) =>
+                    setState(() => _trainingExperience = value),
           ),
         ),
         const SizedBox(height: MayosSpacing.sm),

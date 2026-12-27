@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'profile_training_experience',
+    titleEn: 'Update your training experience',
+    sentenceEn:
+        'Change how long you have been training in Profile; if your level changes, MAYOS offers to rebuild your program.',
+    titleAr: 'حدّث مدة تدريبك',
+    sentenceAr:
+        'غيّر مدة تدريبك من ملفك التدريبي، وإذا تغيّر مستواك يعرض عليك MAYOS إعادة إنشاء برنامجك.',
+    target: 'profile_training_experience',
+    location: TourRouteLocation(profilePath),
+    release: 21,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'volume_review_fat_loss',
     titleEn: 'Holding strength while losing fat counts as a win',
     sentenceEn:

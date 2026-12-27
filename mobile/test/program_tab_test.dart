@@ -614,6 +614,22 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final (String language, String body) in <(String, String)>[
+    ('en', 'Your training experience changed — rebuild your program to match it?'),
+    ('ar', 'تغيّر مستوى خبرتك في التدريب. أعد إنشاء برنامجك التدريبي ليناسبه؟'),
+  ]) {
+    testWidgets('changed training experience offers a rebuild in $language',
+        (tester) async {
+      final FakeMayosApi fake = _signedInFake()
+        ..offerProgramDesignRegeneration = true
+        ..regenerationOfferReason = 'training_experience_changed';
+      await _pumpProgram(tester, fake,
+          languageCode: language, size: const Size(360, 800));
+      expect(find.text(body), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('dismissing the program design offer hides its card',
       (tester) async {
     final FakeMayosApi fake = _signedInFake()
