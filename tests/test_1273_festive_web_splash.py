@@ -17,6 +17,7 @@ const source = fs.readFileSync(process.argv[1], 'utf8');
 const cases = JSON.parse(process.argv[2]);
 const results = cases.map(([year, month, day, off]) => {
   let season = null;
+  let logo = null;
   const node = () => {
     const attributes = {};
     return {attributes, setAttribute(key, value) { attributes[key] = value; }, appendChild() {}};
@@ -28,6 +29,7 @@ const results = cases.map(([year, month, day, off]) => {
       getElementById: () => ({
         firstChild: null,
         insertBefore(svg) { season = svg.attributes['data-season']; },
+        appendChild(svg) { logo = svg.attributes.id; },
       }),
       createElementNS: node,
     },
@@ -37,7 +39,7 @@ const results = cases.map(([year, month, day, off]) => {
       localStorage: {getItem() { if (off === 'throws') throw new Error('blocked'); return off; }},
     },
   });
-  return season;
+  return [season, logo];
 });
 process.stdout.write(JSON.stringify(results));
 """
@@ -65,10 +67,12 @@ def test_web_splash_follows_the_dates_and_the_off_switch():
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout) == [expected for _, expected in cases]
+    assert json.loads(result.stdout) == [
+        [expected, "mayos-festive-logo" if expected else None] for _, expected in cases
+    ]
 
 
 def test_page_loads_the_art_after_the_loading_screen_and_hides_it_on_failure():
     page = (WEB / "index.html").read_text(encoding="utf-8")
     assert page.index('id="mayos-loading"') < page.index('<script src="festive.js"></script>')
-    assert re.search(r"#mayos-loading\.has-error #mayos-festive \{\s*display: none;", page)
+    assert re.search(r"#mayos-loading\.has-error #mayos-festive,\s*#mayos-loading\.has-error #mayos-festive-logo \{\s*display: none;", page)

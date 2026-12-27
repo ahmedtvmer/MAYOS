@@ -8,7 +8,6 @@ import '../festive_look.dart';
 import '../theme/mayos_spacing.dart';
 import '../theme/mayos_theme.dart';
 import '../theme/mayos_typography.dart';
-import 'festive_art.dart';
 import 'mayos_logo.dart';
 
 /// The MAYOS app header: the brand treatment centred on the screen with the
@@ -101,9 +100,9 @@ class MayosAppHeader extends StatelessWidget {
               icon: const Icon(Icons.arrow_back),
             )
           else if (showLogo)
-            const Padding(
-              padding: EdgeInsetsDirectional.only(start: 4),
-              child: _MayosWordmark(),
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: 4),
+              child: _MayosWordmark(festiveSeason: festiveSeason),
             )
           else
             const SizedBox(width: MayosSpacing.xs),
@@ -141,13 +140,10 @@ class _MayosWordmark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final String brandName = displayCopyOf(context).brandName;
-    const Widget mark = MayosBrandMark(size: 24);
     return Semantics(
       label: brandName,
       excludeSemantics: true,
-      child: festiveSeason == null
-          ? mark
-          : const FestiveMarkOrnament(child: mark),
+      child: MayosBrandMark(size: 24, festive: festiveSeason != null),
     );
   }
 }

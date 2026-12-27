@@ -317,6 +317,7 @@ void main() {
       expect(find.text('Progress, Engineered.'), findsOneWidget);
       expect(find.byType(FestiveSplashArt), findsNothing);
       expect(find.byType(FestiveLights), findsNothing);
+      expect(find.byType(FestiveMarkOrnament), findsNothing);
     });
 
     testWidgets('New Year greets and keeps the logo centred', (tester) async {
@@ -326,6 +327,7 @@ void main() {
       expect(find.text('Happy New Year'), findsOneWidget);
       expect(find.byType(FestiveSplashArt), findsOneWidget);
       expect(find.byType(FestiveLights), findsOneWidget);
+      expect(find.byType(FestiveMarkOrnament), findsOneWidget);
       final Offset centre = tester.getCenter(find.byType(MayosBrandLockup));
       expect(centre.dx, closeTo(size.width / 2, 0.5));
       expect(centre.dy, closeTo(size.height / 2, 0.5));

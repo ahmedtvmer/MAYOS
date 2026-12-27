@@ -5,6 +5,7 @@ import '../../../core/connectivity.dart';
 import '../../../core/display_language/catalog.dart';
 import '../../../core/display_language/controller.dart';
 import '../../../core/display_language/selector.dart';
+import '../../../core/festive_look.dart';
 import '../../../core/password_policy.dart';
 import '../../../core/theme/mayos_spacing.dart';
 import '../../../core/theme/mayos_theme.dart';
@@ -64,6 +65,7 @@ class AuthScaffold extends ConsumerWidget {
     final MayosThemeExtension c = MayosTheme.of(context);
     final bool authenticated =
         ref.watch(authControllerProvider).session != null;
+    final bool festive = watchFestiveSeason(ref) != null;
     final bool keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     // On short screens the hero would push the fields and CTA out of the
     // shrunken viewport, so it is dropped while the keyboard is open.
@@ -115,6 +117,7 @@ class AuthScaffold extends ConsumerWidget {
                                     child: MayosBrandLockup(
                                       height: logoHeight,
                                       gap: 4,
+                                      festive: festive,
                                       variant: wallpaper
                                           ? MayosBrandVariant.white
                                           : MayosBrandVariant.auto,
