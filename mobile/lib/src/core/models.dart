@@ -3844,6 +3844,14 @@ class TrainingProgram {
 
   bool get isCoachPublished => publishedByCoachAccountId != null;
 
+  /// The same program after its rebuild offer was dismissed.
+  TrainingProgram withoutRegenerationOffer() =>
+      TrainingProgram.fromJson(<String, dynamic>{
+        ...toJson(),
+        'offer_design_regeneration': false,
+        'regeneration_offer_reason': null,
+      });
+
   Map<String, dynamic> toJson() => <String, dynamic>{
         'program_name': programName,
         'split_type': splitType,
