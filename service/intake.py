@@ -95,7 +95,7 @@ GOAL_OPTION_DESCRIPTIONS: dict[str, str] = {
 EXPERIENCE_OPTION_DESCRIPTIONS: dict[str, str] = {
     choices.EXPERIENCE_UNDER_2: "Beginner program: simpler progressions.",
     choices.EXPERIENCE_2_TO_5: "Intermediate program.",
-    choices.EXPERIENCE_5_PLUS: "Advanced program: more volume on your weak points.",
+    choices.EXPERIENCE_5_PLUS: "Advanced program: room for more weekly sets when your progress stalls.",
 }
 
 SESSION_MINUTES_EXPLANATION = (
