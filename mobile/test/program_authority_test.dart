@@ -84,6 +84,8 @@ Future<void> _changeTrainingDays(WidgetTester tester) async {
   await tester.tap(find.text('Training profile'));
   await _pumpUntilFound(tester, find.text('Training profile'));
 
+  await tester.ensureVisible(find.byType(DropdownButtonFormField<int>));
+  await tester.pump();
   await tester.tap(find.byType(DropdownButtonFormField<int>));
   await tester.pump(const Duration(milliseconds: 300));
   await tester.tap(find.text('3').last);
