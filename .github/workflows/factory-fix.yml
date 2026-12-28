@@ -23,7 +23,7 @@ permissions:
 
 jobs:
   fix:
-    uses: ahmedtvmer/mayos-factory/.github/workflows/fix.yml@0295c47a5b38d71445110a1fcd6f961be4c82ff9
+    uses: ahmedtvmer/mayos-factory/.github/workflows/fix.yml@cb8986c9bdb3f775f2a212bf68217029ee2021b2
     with:
       signal: ${{ inputs.signal }}
       issue: ${{ inputs.issue }}
