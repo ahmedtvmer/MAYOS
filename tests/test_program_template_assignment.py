@@ -884,3 +884,6 @@ def test_public_player_mutations_keep_origin_after_assignment_ends(api):
     assert repeated.status_code == 200, repeated.text
     assert repeated.json()["source_template_id"] == template["template_id"]
     assert repeated.json()["source_template_name"] == "Base"
+    # The same exercises again keep the Training block going (#1287).
+    with db.open_ledger(account["ledger_id"]) as ledger:
+        assert ledger.training_block_versions(repeated.json()["version"])[0]["continues_block"] == 1

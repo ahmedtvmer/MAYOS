@@ -54,7 +54,7 @@ class MayosCopy {
   String whatsNewRelease(int release) => switch (release) {
         1 || 4 => isArabic ? 'أكتوبر 2026' : 'October 2026',
         6 || 7 || 8 || 9 || 10 || 11 || 12 => isArabic ? 'نوفمبر 2026' : 'November 2026',
-        13 || 14 || 15 || 16 || 17 || 18 || 19 || 20 => isArabic ? 'ديسمبر 2026' : 'December 2026',
+        13 || 14 || 15 || 16 || 17 || 18 || 19 || 20 || 21 => isArabic ? 'ديسمبر 2026' : 'December 2026',
         _ => isArabic ? 'إصدار $release' : 'Release $release',
       };
   String get whatsNewProfile => whatsNewTitle;
@@ -233,6 +233,9 @@ class MayosCopy {
   String get focusMusclesRegenerateOfferBody => isArabic
       ? 'تغيّرت نقاط ضعفك. أعد إنشاء برنامجك التدريبي ليركّز عليها؟'
       : 'Your Weak points changed — rebuild your program to focus on them?';
+  String get experienceRegenerateOfferBody => isArabic
+      ? 'تغيّر مستوى خبرتك في التدريب. أعد إنشاء برنامجك التدريبي ليناسبه؟'
+      : 'Your training experience changed — rebuild your program to match it?';
   String get designV3RegenerateOfferBody => isArabic
       ? 'أصبح تمرين Push يستهدف أعلى الصدر، ويمكنك الآن تحديد نقاط ضعفك.'
       : 'Push now trains upper chest; you can now set Weak points.';
@@ -1393,6 +1396,10 @@ class MayosCopy {
         ? '${delta > 0 ? '+' : ''}$amount مجموعة أسبوعيًا'
         : '${delta > 0 ? '+' : ''}$amount sets per week';
   }
+  String volumeReviewWaiting(String muscle, DateTime checkOn) => isArabic
+      ? 'تغيّرت تمارين $muscle مؤخرًا، وستُراجع بدءًا من ${shortDate(checkOn)}.'
+      : '$muscle exercises changed recently; they will be checked from ${shortDate(checkOn)}.';
+
   String volumeReviewReason(String verdict, String muscle) {
     if (isArabic) {
       switch (verdict) {
@@ -1402,6 +1409,8 @@ class MayosCopy {
           return 'هناك تراجع أو إجهاد في التعافي لدى $muscle؛ تُقترح مجموعات أقل.';
         case 'low_adherence':
           return 'الانتظام أولًا؛ أكمل ٧٥٪ على الأقل من الحصص المخططة قبل تغيير حجم التدريب.';
+        case 'holding':
+          return '$muscle محافظة على قوتها مع خسارة الدهون، وهذه نتيجة جيدة؛ حافظ على عدد المجموعات الحالي.';
         case 'at_ceiling':
           return '$muscle عند الحد الأعلى للمجموعات الأسبوعية؛ حافظ على العدد الحالي.';
         case 'at_floor':
@@ -1417,6 +1426,8 @@ class MayosCopy {
         return '$muscle is regressing or showing recovery strain; fewer sets are proposed.';
       case 'low_adherence':
         return 'Consistency comes first; complete at least 75% of planned sessions before changing volume.';
+      case 'holding':
+        return '$muscle strength is holding while you lose fat, and that is a good result; keep the current set count.';
       case 'at_ceiling':
         return '$muscle is at its weekly set ceiling; keep the current set count.';
       case 'at_floor':

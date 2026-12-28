@@ -3370,6 +3370,7 @@ class ApiClient {
     double? targetWeightKg,
     bool updateTargetWeight = false,
     String? birthday,
+    String? trainingExperience,
     String? sessionMinutes,
     List<SkippedExercise>? skippedExercises,
   }) async {
@@ -3379,6 +3380,8 @@ class ApiClient {
           for (final SkippedExercise item in skippedExercises) item.toJson(),
         ],
       if (birthday != null) 'birthday': birthday,
+      if (trainingExperience != null)
+        'training_experience': trainingExperience,
       if (sessionMinutes != null) 'session_minutes': sessionMinutes,
       if (weakPoints != null) 'weak_points': weakPoints,
       if (movementRestrictions != null) 'movement_restrictions': movementRestrictions,

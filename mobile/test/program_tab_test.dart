@@ -484,6 +484,12 @@ void main() {
             'set_delta': 0,
           },
           <String, dynamic>{
+            'muscle': 'Back',
+            'verdict': 'holding',
+            'reason': 'Back is holding its strength while losing fat.',
+            'set_delta': 0,
+          },
+          <String, dynamic>{
             'muscle': 'Chest',
             'verdict': 'at_floor',
             'reason': 'Chest is at the four-set weekly floor; keep volume steady.',
@@ -498,9 +504,39 @@ void main() {
 
     expect(find.textContaining('عند الحد الأعلى للمجموعات الأسبوعية'), findsOneWidget);
     expect(find.textContaining('عند الحد الأدنى البالغ ٤ مجموعات أسبوعيًا'), findsOneWidget);
+    expect(find.textContaining('مع خسارة الدهون'), findsOneWidget);
     expect(find.textContaining('0 مجموعة أسبوعيًا'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  for (final (String language, String text) in <(String, String)>[
+    ('en', 'Biceps exercises changed recently; they will be checked from Jan 17.'),
+    ('ar', 'وستُراجع بدءًا من'),
+  ]) {
+    testWidgets('volume review shows a muscle waiting after an edit in $language',
+        (tester) async {
+      final FakeMayosApi fake = _signedInFake();
+      fake.volumeReviewPayload = <Map<String, dynamic>>[
+        <String, dynamic>{
+          'review_id': 'review-waiting',
+          'program_version': 1,
+          'status': 'informational',
+          'muscles': <Map<String, dynamic>>[],
+          'waiting': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'muscle': 'biceps',
+              'changed_on': '2026-12-20',
+              'check_on': '2027-01-17',
+            },
+          ],
+        },
+      ];
+      await _pumpProgram(tester, fake,
+          languageCode: language, size: const Size(360, 800));
+      await _pumpUntilFound(tester, find.textContaining(text));
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('Arabic phone program offer weak point step can be skipped',
       (tester) async {
@@ -577,6 +613,22 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  for (final (String language, String body) in <(String, String)>[
+    ('en', 'Your training experience changed — rebuild your program to match it?'),
+    ('ar', 'تغيّر مستوى خبرتك في التدريب. أعد إنشاء برنامجك التدريبي ليناسبه؟'),
+  ]) {
+    testWidgets('changed training experience offers a rebuild in $language',
+        (tester) async {
+      final FakeMayosApi fake = _signedInFake()
+        ..offerProgramDesignRegeneration = true
+        ..regenerationOfferReason = 'training_experience_changed';
+      await _pumpProgram(tester, fake,
+          languageCode: language, size: const Size(360, 800));
+      expect(find.text(body), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('dismissing the program design offer hides its card',
       (tester) async {

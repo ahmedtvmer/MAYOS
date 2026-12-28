@@ -21,6 +21,8 @@ COACH_CONTROLLED_REQUEST_ERROR = (
     "You can review and send a request to your coach."
 )
 _PROGRAM_NOT_LOADED = object()
+#: Profile edits that offer a rebuild even when the Program has the current design.
+PROFILE_OFFER_REASONS = ("focus_muscles_changed", "training_experience_changed")
 
 
 class ProgramRepeatError(Exception):
@@ -166,8 +168,8 @@ def should_offer_design_regeneration(
         and (
             program.design_version != PROGRAM_DESIGN_VERSION
             or (
-                ledger.program_design_offer_reason() == "focus_muscles_changed"
-                and ledger.program_design_offer_version() != PROGRAM_DESIGN_VERSION
+                ledger.program_design_offer_reason() in PROFILE_OFFER_REASONS
+                and ledger.program_design_offer_decision() is None
             )
         )
     )
@@ -235,6 +237,7 @@ def repeat_program_from_week_one(
         ledger.save_training_program(
             _program_copy_for_new_version(active),
             published_by_coach_account_id=None,
+            continues_block=True,
         )
         return ledger.get_active_program()
 

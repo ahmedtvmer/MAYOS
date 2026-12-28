@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Any
 
-from agent.program_blueprints import is_fat_loss_goal
+from agent.program_blueprints import experience_level_for_training_age, is_fat_loss_goal
 from agent.program_generator import (
     PROGRAM_DESIGN_VERSION,
     ProgramGenerationRequest,
@@ -19,6 +19,7 @@ from service import injuries as injuries_service
 from service import weight_history
 from service.profile_fields import PROFILE_REBUILD_FIELDS
 from service.weight_trend_alerts import evaluate_for_player
+from core.intake_choices import experience_for_training_age
 from core.weak_point_suggestions import suggest_weak_points_for_goals
 from core.movement_restriction_suggestions import suggest_movement_restrictions
 from core.movement_restrictions import restriction_for_candidate
@@ -109,6 +110,9 @@ def _profile_with_preferred_name(
         return None
     return {
         **profile,
+        # Accounts from before the experience question show the choice their years match.
+        "training_experience": profile.get("training_experience")
+        or experience_for_training_age(profile.get("training_age_years")),
         "preferred_name": ledger.get_assistant_memory().get("preferred_name"),
         "suggested_weak_points": suggest_weak_points_for_goals(
             profile.get("current_goal", ""), profile.get("long_term_goal", "")
@@ -182,6 +186,10 @@ def update_profile(
             "weak_points" in payload
             and normalize_profile_value("weak_points", payload["weak_points"])
             != normalize_profile_value("weak_points", profile.get("weak_points"))
+        )
+        experience_level_changed = "training_age_years" in payload and (
+            experience_level_for_training_age(float(payload["training_age_years"]))
+            != experience_level_for_training_age(float(profile.get("training_age_years") or 0))
         )
         updated = {**profile, **payload}
 
@@ -288,7 +296,7 @@ def update_profile(
         else:
             persist_profile()
         if (
-            weak_points_changed
+            (weak_points_changed or experience_level_changed)
             and program is None
             and player_account_id
             and player_controls_program(db, ledger, player_account_id)
@@ -300,7 +308,9 @@ def update_profile(
                 and active.source_template_id is None
             ):
                 # Keep the single offer pending and show the latest change reason.
-                ledger.record_program_regeneration_offer("focus_muscles_changed")
+                ledger.record_program_regeneration_offer(
+                    "training_experience_changed" if experience_level_changed else "focus_muscles_changed"
+                )
                 regeneration_offer_created = True
         if "weight_kg" in payload and player_account_id:
             evaluate_for_player(db, player_account_id, ledger=ledger)

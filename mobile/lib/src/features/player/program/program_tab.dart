@@ -1334,9 +1334,13 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
                   ),
                   const SizedBox(height: MayosSpacing.xs),
                   Text(
-                    program.regenerationOfferReason == 'focus_muscles_changed'
-                        ? displayCopyOf(context).focusMusclesRegenerateOfferBody
-                        : displayCopyOf(context).designV3RegenerateOfferBody,
+                    switch (program.regenerationOfferReason) {
+                      'focus_muscles_changed' =>
+                        displayCopyOf(context).focusMusclesRegenerateOfferBody,
+                      'training_experience_changed' =>
+                        displayCopyOf(context).experienceRegenerateOfferBody,
+                      _ => displayCopyOf(context).designV3RegenerateOfferBody,
+                    },
                     style: MayosTypography.of(context)
                         .bodySecondary
                         .copyWith(color: c.textSecondary),
@@ -2070,6 +2074,20 @@ class _VolumeReviewCard extends StatelessWidget {
               child: Text(
                   copy.volumeReviewReason(
                       item.verdict, copy.primaryMuscleLabel(item.muscle)),
+                  style: MayosTypography.of(context).bodySecondary),
+            ),
+          ],
+          for (final VolumeReviewWaitingMuscle item in review.waiting) ...<Widget>[
+            const SizedBox(height: MayosSpacing.sm),
+            Text(copy.primaryMuscleLabel(item.muscle),
+                style: MayosTypography.of(context).exerciseTitle),
+            const SizedBox(height: MayosSpacing.xxs),
+            FirstStrongDirection(
+              text: copy.volumeReviewWaiting(
+                  copy.primaryMuscleLabel(item.muscle), item.checkOn),
+              child: Text(
+                  copy.volumeReviewWaiting(
+                      copy.primaryMuscleLabel(item.muscle), item.checkOn),
                   style: MayosTypography.of(context).bodySecondary),
             ),
           ],

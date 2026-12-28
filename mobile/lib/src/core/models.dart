@@ -2401,6 +2401,7 @@ class PlayerProfile {
     this.equipmentAccess = equipmentAccessCommercialGym,
     this.currentGoal = '',
     this.birthday,
+    this.trainingExperience,
     this.sessionMinutes,
     this.skippedExercises = const <SkippedExercise>[],
     this.injuriesOrLimitations = 'None',
@@ -2427,6 +2428,7 @@ class PlayerProfile {
             json['equipment_access'] as String? ?? equipmentAccessCommercialGym,
         currentGoal: json['current_goal'] as String? ?? '',
         birthday: json['birthday'] as String?,
+        trainingExperience: json['training_experience'] as String?,
         sessionMinutes: (json['session_minutes'] as num?)?.toInt(),
         skippedExercises: SkippedExercise.listFrom(json['skipped_exercises']),
         injuriesOrLimitations:
@@ -2456,6 +2458,9 @@ class PlayerProfile {
   /// YYYY-MM-DD, or null for an older account that has not added it (#1037).
   final String? birthday;
 
+  /// The training experience choice, or null from an older server (#1286).
+  final String? trainingExperience;
+
   /// Minutes per session, or null when never answered (#1037).
   final int? sessionMinutes;
 
@@ -2481,6 +2486,7 @@ class PlayerProfile {
         equipmentAccess: equipmentAccess,
         currentGoal: currentGoal,
         birthday: birthday,
+        trainingExperience: trainingExperience,
         sessionMinutes: sessionMinutes,
         skippedExercises: skippedExercises,
         injuriesOrLimitations: injuriesOrLimitations,
@@ -2994,8 +3000,28 @@ class VolumeReviewMuscle {
   final Map<String, dynamic>? focusReason;
 }
 
+/// A muscle an edit left out of a Volume review until [checkOn] (#1287).
+class VolumeReviewWaitingMuscle {
+  const VolumeReviewWaitingMuscle({required this.muscle, required this.checkOn});
+
+  factory VolumeReviewWaitingMuscle.fromJson(Map<String, dynamic> json) =>
+      VolumeReviewWaitingMuscle(
+        muscle: json['muscle'] as String,
+        checkOn: DateTime.parse(json['check_on'] as String),
+      );
+
+  final String muscle;
+  final DateTime checkOn;
+}
+
 class VolumeReview {
-  const VolumeReview({required this.reviewId, required this.programVersion, required this.status, required this.muscles});
+  const VolumeReview({
+    required this.reviewId,
+    required this.programVersion,
+    required this.status,
+    required this.muscles,
+    this.waiting = const <VolumeReviewWaitingMuscle>[],
+  });
 
   factory VolumeReview.fromJson(Map<String, dynamic> json) => VolumeReview(
         reviewId: json['review_id'] as String,
@@ -3004,12 +3030,16 @@ class VolumeReview {
         muscles: (json['muscles'] as List<dynamic>)
             .map((dynamic item) => VolumeReviewMuscle.fromJson(item as Map<String, dynamic>))
             .toList(growable: false),
+        waiting: (json['waiting'] as List<dynamic>? ?? const <dynamic>[])
+            .map((dynamic item) => VolumeReviewWaitingMuscle.fromJson(item as Map<String, dynamic>))
+            .toList(growable: false),
       );
 
   final String reviewId;
   final int programVersion;
   final String status;
   final List<VolumeReviewMuscle> muscles;
+  final List<VolumeReviewWaitingMuscle> waiting;
 }
 
 /// Full Checkpoint review returned by the player and active-assignment APIs.

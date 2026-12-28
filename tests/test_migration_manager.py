@@ -218,7 +218,7 @@ def test_v64_migrates_the_latest_player_meal_switch_choice(tmp_path, player_payl
     ).fetchall()
     assert rows == ([] if expected is None else [(expected,)])
     assert conn.execute("SELECT enabled,updated_at FROM nutrition_meal_preference").fetchall() == first
-    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 86
+    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 87
 
 
 def test_v71_food_price_overrides_round_trip_and_idempotence(temp_db_env):
@@ -234,7 +234,7 @@ def test_v71_food_price_overrides_round_trip_and_idempotence(temp_db_env):
     apply_lazy_migrations(conn, "food-prices-v71", ledgers_dir, backups_dir)
     apply_lazy_migrations(conn, "food-prices-v71", ledgers_dir, backups_dir)
 
-    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 86
+    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 87
     assert conn.execute(
         "SELECT sql FROM sqlite_master WHERE name='food_price_overrides'"
     ).fetchone()[0] == fresh_ddl
@@ -256,7 +256,7 @@ def test_v72_self_alerts_table_is_added_once_and_starts_empty(temp_db_env):
     apply_lazy_migrations(conn, "self-alerts-v72", ledgers_dir, backups_dir)
     apply_lazy_migrations(conn, "self-alerts-v72", ledgers_dir, backups_dir)
 
-    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 86
+    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 87
     assert conn.execute(
         "SELECT sql FROM sqlite_master WHERE name='self_alerts'"
     ).fetchone()[0] == fresh_ddl
@@ -290,7 +290,7 @@ def test_v73_chat_history_actions_column_added_once_and_preserves_existing_rows(
     apply_lazy_migrations(conn, "chat-actions-v73", ledgers_dir, backups_dir)
     apply_lazy_migrations(conn, "chat-actions-v73", ledgers_dir, backups_dir)
 
-    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 86
+    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 87
     columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(chat_history)").fetchall()}
     assert "actions_json" in columns
     row = conn.execute("SELECT content, actions_json FROM chat_history WHERE id = 'old-1'").fetchone()
@@ -301,7 +301,7 @@ def test_v73_chat_history_actions_column_added_once_and_preserves_existing_rows(
     set_ledger_schema_version(conn, 72)
     conn.commit()
     apply_lazy_migrations(conn, "chat-actions-v73-lazy", ledgers_dir, backups_dir)
-    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 86
+    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 87
 
 
 def test_v74_adds_intake_choice_columns_once_and_keeps_older_profiles(temp_db_env):
@@ -2250,3 +2250,21 @@ def test_v51_upgrade_adds_deleted_injury_source_event_storage(temp_db_env):
     assert "movement_restrictions_json" in {
         row[1] for row in conn.execute("PRAGMA table_info(user_profile)")
     }
+
+
+def test_v87_existing_program_versions_start_their_own_block(temp_db_env):
+    db, ledgers_dir, backups_dir = temp_db_env
+    conn = db.conn
+    conn.execute("ALTER TABLE training_programs DROP COLUMN continues_block")
+    conn.execute(
+        "INSERT INTO training_programs (id, program_name, name, split_type, weekly_frequency, created_at, version) "
+        "VALUES ('old', 'Old', 'Old', 'full_body', 3, '2026-12-01', 1)"
+    )
+    set_ledger_schema_version(conn, 86)
+    conn.commit()
+
+    apply_lazy_migrations(conn, "review-clock-v87", ledgers_dir, backups_dir)
+    MIGRATION_REGISTRY[86](conn)
+
+    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION
+    assert conn.execute("SELECT continues_block FROM training_programs WHERE id = 'old'").fetchone()[0] == 0

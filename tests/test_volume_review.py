@@ -251,7 +251,7 @@ def test_fractional_ceiling_does_not_round_up_a_replacement_staple(fresh_store, 
     _set_review_credits(fresh_store, source.exercise_id, [("chest", 0.5, 1)])
     _set_review_credits(fresh_store, other.exercise_id, [("chest", 1, 1)])
     _set_review_credits(fresh_store, "25", [("chest", staple_credit, 1)])
-    original_id = ledger.volume_review_workout_rows(program.version, "2000-01-01", today.isoformat())[0]["exercise_id"]
+    original_id = ledger.volume_review_workout_rows((program.version,), "2000-01-01", today.isoformat())[0]["exercise_id"]
     with ledger.conn:
         ledger.conn.execute("UPDATE workout_sets SET exercise_id = ? WHERE exercise_id = ?", ("576", original_id))
     profile["training_age_years"] = 1

@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 20;
+const int currentFeatureRelease = 21;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -63,6 +63,45 @@ List<String> validateFeatureEntries(
 }
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
+  FeatureEntry(
+    id: 'profile_training_experience',
+    titleEn: 'Update your training experience',
+    sentenceEn:
+        'Change how long you have been training in Profile; if your level changes, MAYOS offers to rebuild your program.',
+    titleAr: 'حدّث مدة تدريبك',
+    sentenceAr:
+        'غيّر مدة تدريبك من ملفك التدريبي، وإذا تغيّر مستواك يعرض عليك MAYOS إعادة إنشاء برنامجك.',
+    target: 'profile_training_experience',
+    location: TourRouteLocation(profilePath),
+    release: 21,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'volume_review_fat_loss',
+    titleEn: 'Holding strength while losing fat counts as a win',
+    sentenceEn:
+        'If your goal is to lose fat and your strength stays the same, your volume review keeps your sets instead of adding more.',
+    titleAr: 'الحفاظ على قوتك أثناء خسارة الدهون نجاح',
+    sentenceAr:
+        'إذا كان هدفك خسارة الدهون وبقيت قوتك كما هي، تُبقي مراجعة مجموعات التدريب مجموعاتك كما هي بدلًا من زيادتها.',
+    target: 'program',
+    location: TourShellTabLocation(tabIndex: 1),
+    release: 21,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'volume_review_edits',
+    titleEn: 'Edits no longer delay your whole volume review',
+    sentenceEn:
+        'Swap an exercise or change its sets and only the muscles it trains wait four weeks; the rest are reviewed on time.',
+    titleAr: 'تعديل البرنامج لا يؤخر مراجعة مجموعات التدريب كلها',
+    sentenceAr:
+        'عند تبديل تمرين أو تغيير مجموعاته، تنتظر العضلات التي يدربها فقط أربعة أسابيع، وتُراجع باقي العضلات في موعدها.',
+    target: 'program',
+    location: TourShellTabLocation(tabIndex: 1),
+    release: 21,
+    audience: 'lifter',
+  ),
   FeatureEntry(
     id: 'home_festive_look',
     titleEn: 'MAYOS for New Year',
