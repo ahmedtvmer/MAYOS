@@ -44,7 +44,7 @@ def min_rir_from_rpe(rpe: Any) -> int | None:
     if rir is None:
         return None
     # Round first so a stored 9.0 never ceilings 0.999…9 to 1 extra.
-    return int(math.ceil(round(rir, 6)))
+    return int(math.floor(round(rir, 6)))
 
 
 def rir_label(rpe: Any) -> str:
