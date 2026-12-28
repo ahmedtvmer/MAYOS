@@ -139,6 +139,8 @@ class DatabaseManager(
         self._food_search_unseeded_warned = False
         self._common_skipped_exercises_lock = threading.Lock()
         self._common_skipped_exercises_cache = None
+        # One lock per ledger id: two threads must not set up the same ledger at once.
+        self._ledger_open_locks: dict[str, threading.Lock] = {}
         # Catalog transaction depth is per-instance and per-thread. There is no
         # mounted-ledger state on the store: ledgers live on explicit handles.
         self._local = threading.local()
@@ -241,7 +243,11 @@ class DatabaseManager(
         if self._ledger_is_deleted(sanitized):
             logger.warning(f"Refusing to open deleted ledger '{sanitized}'.")
             raise LedgerDeletedError(f"Ledger '{sanitized}' belongs to a deleted account.")
-        return TrainingLedger(self._build_ledger_connection(sanitized), sanitized, self.backups_dir)
+        # A half-built new ledger looks like a legacy v1 one, so a second opener (a
+        # background sweep during sign-up) waits until the first has set it up.
+        with self._ledger_open_locks.setdefault(sanitized, threading.Lock()):
+            conn = self._build_ledger_connection(sanitized)
+        return TrainingLedger(conn, sanitized, self.backups_dir)
 
     @contextmanager
     def catalog_locked(self) -> Iterator[sqlite3.Connection]:
