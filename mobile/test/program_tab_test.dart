@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +13,7 @@ import 'package:mayos_mobile/src/core/api_client.dart';
 import 'package:mayos_mobile/src/core/chat_storage.dart';
 import 'package:mayos_mobile/src/core/baselines.dart';
 import 'package:mayos_mobile/src/core/models.dart';
+import 'package:mayos_mobile/src/core/refetch_on_reconnect.dart';
 import 'package:mayos_mobile/src/core/theme/theme_mode_store.dart';
 import 'package:mayos_mobile/src/core/token_store.dart';
 import 'package:mayos_mobile/src/core/workout_storage.dart';
@@ -18,6 +21,7 @@ import 'package:mayos_mobile/src/providers.dart';
 import 'package:mayos_mobile/src/features/player/workout/active_workout_controller.dart';
 import 'package:mayos_mobile/src/features/player/workout/workout_logger_screen.dart';
 
+import 'support/fake_api_adapter.dart';
 import 'support/fake_mayos_api.dart';
 import 'support/picker_preview.dart';
 import 'support/finish_flow_test_clock.dart';
@@ -640,6 +644,77 @@ void main() {
     await tester.pumpAndSettle();
     expect(fake.offerProgramDesignRegeneration, isFalse);
     expect(find.text('A program with the new design'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a later offer shows after an earlier one was dismissed (#1298)',
+      (tester) async {
+    final FakeMayosApi fake = _signedInFake()
+      ..offerProgramDesignRegeneration = true
+      ..regenerationOfferReason = 'training_experience_changed';
+    await _pumpProgram(tester, fake);
+    final Finder offer =
+        find.byKey(const ValueKey<String>('program.design_offer'));
+    await tester.tap(find.text('Dismiss'));
+    await tester.pumpAndSettle();
+    expect(offer, findsNothing);
+
+    // Saving Profile shares the reloaded program with this open tab.
+    fake.offerProgramDesignRegeneration = true;
+    final ProviderContainer container = ProviderScope.containerOf(
+      tester.element(find.text('Day 1: Upper 1')),
+      listen: false,
+    );
+    final TrainingProgram updated = (await _waitWithPumps(
+        tester, container.read(apiClientProvider).activeProgram()))!;
+    container.read(playerProgramUpdateProvider.notifier).state =
+        PlayerProgramUpdate(
+      accountId: 'account-alice',
+      program: updated,
+      fromCache: false,
+    );
+    await tester.pumpAndSettle();
+    expect(offer, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a refresh from before the dismissal keeps the offer hidden (#1298)',
+      (tester) async {
+    final FakeMayosApi fake = _signedInFake()
+      ..offerProgramDesignRegeneration = true;
+    await _pumpProgram(tester, fake);
+    final Finder offer =
+        find.byKey(const ValueKey<String>('program.design_offer'));
+    final ProviderContainer container = ProviderScope.containerOf(
+      tester.element(find.text('Day 1: Upper 1')),
+      listen: false,
+    );
+    final Completer<void> release = Completer<void>();
+    final Completer<void> held = Completer<void>();
+    fake.adapter.beforeRespond = (FakeRequest request) async {
+      if (request.path.endsWith('/programs/active')) {
+        if (!held.isCompleted) held.complete();
+        await release.future;
+      }
+    };
+    container.read(reconnectProvider.notifier).state += 1;
+    await _waitWithPumps(tester, held.future);
+    await tester.tap(find.text('Dismiss'));
+    await tester.pumpAndSettle();
+    expect(offer, findsNothing);
+
+    // The held answer was made before the dismissal, so it still has the offer.
+    fake.offerProgramDesignRegeneration = true;
+    final int requests = fake.activeProgramRequests;
+    release.complete();
+    await tester.pumpAndSettle();
+    expect(fake.activeProgramRequests, greaterThan(requests));
+    expect(offer, findsNothing);
+
+    // A refresh that starts after the dismissal shows a new offer.
+    container.read(reconnectProvider.notifier).state += 1;
+    await tester.pumpAndSettle();
+    expect(offer, findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

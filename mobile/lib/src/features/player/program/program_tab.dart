@@ -114,7 +114,10 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
   String? _decidingVolumeReview;
   AssignmentNotice? _programChangeNotice;
   bool _dismissingProgramChange = false;
-  bool _programDesignOfferDismissed = false;
+
+  /// Counts dismissed rebuild offers, so a program requested before a dismissal
+  /// cannot bring that offer back, while a later offer still shows (#1298).
+  int _dismissedDesignOffers = 0;
   bool _dismissingProgramDesignOffer = false;
   Map<int, DeloadDecision> _deloadByDay = <int, DeloadDecision>{};
   Map<String, double> _bestE1rmByExercise = <String, double>{};
@@ -165,6 +168,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
       _loadError = null;
     });
     final WorkoutCacheStore cache = ref.read(workoutCacheStoreProvider);
+    final int dismissedOffers = _dismissedDesignOffers;
     try {
       final ActiveProgram result = await loadActiveProgram(
         api: ref.read(apiClientProvider),
@@ -173,7 +177,9 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
       );
       if (!mounted) return;
       _updateProgram(
-        result.program,
+        dismissedOffers == _dismissedDesignOffers
+            ? result.program
+            : result.program?.withoutRegenerationOffer(),
         accountId,
         fromCache: result.fromCache,
         loading: false,
@@ -229,12 +235,21 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
 
   Future<void> _decideVolumeReview(VolumeReview review, bool accept) async {
     final ApiClient api = ref.read(apiClientProvider);
+    final int dismissedOffers = _dismissedDesignOffers;
     setState(() => _decidingVolumeReview = review.reviewId);
     try {
       await api.decideVolumeReview(review.reviewId, accept: accept);
       if (accept) {
         final TrainingProgram? updated = await api.activeProgram();
-        if (updated != null && mounted) _updateProgram(updated, _accountId, fromCache: false);
+        if (updated != null && mounted) {
+          _updateProgram(
+            dismissedOffers == _dismissedDesignOffers
+                ? updated
+                : updated.withoutRegenerationOffer(),
+            _accountId,
+            fromCache: false,
+          );
+        }
       }
       if (!mounted) return;
       setState(() {
@@ -528,10 +543,20 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
     try {
       await ref.read(apiClientProvider).dismissProgramDesignOffer();
       if (!mounted) return;
+      final String? accountId = _accountId;
+      final PlayerProgramUpdate? shared =
+          ref.read(playerProgramUpdateProvider);
+      final TrainingProgram? dismissed =
+          (shared != null && shared.accountId == accountId
+                  ? shared.program
+                  : _program)
+              ?.withoutRegenerationOffer();
       setState(() {
-        _programDesignOfferDismissed = true;
+        _dismissedDesignOffers++;
+        _program = dismissed;
         _dismissingProgramDesignOffer = false;
       });
+      _shareProgram(dismissed, accountId, fromCache: false);
     } on ApiException catch (error) {
       if (mounted) {
         setState(() {
@@ -1319,7 +1344,6 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
           ],
           if (program.offerDesignRegeneration &&
               program.playerControlsProgram &&
-              !_programDesignOfferDismissed &&
               !fromCache) ...<Widget>[
             MayosCard(
               child: Column(
