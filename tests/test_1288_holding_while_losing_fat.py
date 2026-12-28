@@ -48,7 +48,7 @@ def test_other_trends_are_judged_the_same_while_losing_fat(fresh_store, trend):
 
 def test_flat_strength_with_poor_recovery_still_removes_sets_while_losing_fat(fresh_store):
     ledger, program, profile, today, _ = _seed_review(fresh_store, "stalled")
-    program.days[0].exercises[0].target_sets = 5
+    program.days[0].exercises[0].set_groups[0].sets = 5
     ledger.conn.execute("UPDATE workout_sessions SET readiness_score = 1")
 
     muscle = _only_muscle(ledger, program, {**profile, **LOSE_FAT}, today)
