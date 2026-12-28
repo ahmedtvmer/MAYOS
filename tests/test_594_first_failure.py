@@ -4,7 +4,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests import conftest
 from tests.first_failure import pytest_terminal_summary
 
 
@@ -43,5 +42,7 @@ def test_nothing_is_published_away_from_github(monkeypatch):
     assert _summary(failed=["tests/test_a.py::test_x"]) == []
 
 
-def test_pytest_uses_it():
-    assert conftest.pytest_terminal_summary is pytest_terminal_summary
+def test_pytest_uses_it(pytestconfig):
+    # Importing conftest here would run it a second time and break later tests' models (#1295).
+    hooks = pytestconfig.hook.pytest_terminal_summary.get_hookimpls()
+    assert any(hook.function is pytest_terminal_summary for hook in hooks)
