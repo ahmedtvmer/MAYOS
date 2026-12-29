@@ -574,11 +574,16 @@ async def post_message(
 ):
     register_ai_analytics_background_tasks(request, background_tasks)
     account_id = account_id_of(player)
+    # Chest pain, fainting or trouble breathing gets its fixed reply with no model
+    # call, so no photo check and no message limit may come first (#1257).
+    emergency = await asyncio.to_thread(
+        chat_service.is_emergency_message, db, str(player), body.content
+    )
     # Photos are validated before anything is admitted or started (#901): the
     # decoded bytes live only in this request and are never stored or logged.
     turn_images: dict[str, Any] | None = None
     refuse_images = False
-    if body.images:
+    if body.images and not emergency:
         language = _error_reply_language(db, account_id, body.content)
         if not image_safety.photos_available():
             raise _photo_error(image_safety.photos_unavailable_message(language))
@@ -609,25 +614,27 @@ async def post_message(
         store=db,
         client=client,
     )
-    from service.ai_allowance import launch_allowances_enabled
+    if not emergency:
+        from service.ai_allowance import launch_allowances_enabled
 
-    admit_model_request(
-        account_id,
-        guard=False,
-        db=db,
-        context=ModelAdmissionContext(
-            role="player",
-            client=client,
-            background_tasks=background_tasks,
-            skip_daily_token_limit=launch_allowances_enabled(),
-        ),
-    )
+        admit_model_request(
+            account_id,
+            guard=False,
+            db=db,
+            context=ModelAdmissionContext(
+                role="player",
+                client=client,
+                background_tasks=background_tasks,
+                skip_daily_token_limit=launch_allowances_enabled(),
+            ),
+        )
     turn = InferenceTurnState(scope)
     from service.ai_allowance import admit_lifter_turn
 
-    turn.allowance_reserved = admit_lifter_turn(
-        db, account_id, turn.turn_id, scope.purpose
-    )
+    if not emergency:
+        turn.allowance_reserved = admit_lifter_turn(
+            db, account_id, turn.turn_id, scope.purpose
+        )
 
     out: "queue.Queue[tuple[str, Any]]" = queue.Queue()
     disconnected = threading.Event()

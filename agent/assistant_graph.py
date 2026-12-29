@@ -66,6 +66,7 @@ from agent.clinical_guard import (
     is_mild_ache_without_red_flags,
     reply_mentions_doctor_or_physio,
 )
+from agent.emergency_guard import emergency_kind, emergency_reply
 from agent.fitness_abbreviations import (
     expand_fitness_abbreviations,
     resolve_unknown_abbreviation_with_llm,
@@ -5317,6 +5318,9 @@ def _pending_swap_question_route(
 
 def router_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     """Routes the turn, then applies the one program-authority gate (#860)."""
+    emergency = _emergency_route(state, config)
+    if emergency is not None:
+        return emergency
     paused = _off_topic_paused_reply(state, config)
     if paused is not None:
         return {
@@ -5338,6 +5342,28 @@ def router_node(state: AssistantState, config: dict[str, Any] | None = None) -> 
             meta["reply_actions"] = offered_actions
         return {"intent": "telemetry_intercept", "intent_metadata": meta}
     return _apply_program_authority_gate(_route_player_turn(state, config), state, config)
+
+
+def _emergency_route(state: AssistantState, config: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Chest pain, fainting or trouble breathing: the fixed warning before anything else (#1257).
+
+    Open yes/no offers are dropped, so a later "yes" can't change anything by surprise.
+    """
+    messages = list(state.get("messages", []))
+    if not messages:
+        return None
+    kind = emergency_kind(_get_message_text(messages[-1]), _latest_assistant_text(messages))
+    if kind is None:
+        return None
+    ledger, _store = _graph_context(config)
+    if ledger is not None:
+        try:
+            ledger.clear_pending_chat_change()
+            ledger.clear_pending_assistant_preference_deletion()
+            ledger.clear_pending_goal_weak_point_suggestion()
+        except Exception:
+            logger.exception("Could not clear open offers; the emergency reply continues")
+    return {"intent": "clinical_intercept", "intent_metadata": {"emergency": kind}, "active_intents": []}
 
 
 def _food_card_saved_reply(state: AssistantState, config: dict[str, Any] | None) -> str | None:
@@ -6470,6 +6496,9 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
 def clinical_intercept_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     meta = state.get("intent_metadata", {})
     raw_query = meta.get("raw_query") or (_get_message_text(state["messages"][-1]) if state.get("messages") else "")
+    if meta.get("emergency"):
+        # Not an injury: nothing is saved and nothing is offered (#1257).
+        return _response(emergency_reply(meta["emergency"], raw_query))
     if meta.get("franco"):
         response_key = ("franco", "input")
     else:
