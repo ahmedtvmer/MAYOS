@@ -5,8 +5,11 @@ from __future__ import annotations
 import csv
 import os
 import shutil
+from concurrent.futures import Executor, Future
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import patch
 
 from tests.meal_check.players import DOCTOR_CONDITIONS, WEEKDAYS, MealPlayer
 
@@ -57,10 +60,44 @@ def build_catalog(folder: Path) -> None:
         close_catalog_store(store)
 
 
+class _SearchHere(Executor):
+    """Runs a meal search at once, in this process.
+
+    MAYOS gives each search to a helper process, so that other Players don't wait.
+    Here nobody else waits, and copying every request to a helper only takes time.
+    """
+
+    def submit(self, function, /, *args, **kwargs) -> Future:
+        future: Future = Future()
+        try:
+            future.set_result(function(*args, **kwargs))
+        except Exception as error:  # noqa: BLE001 - handed to the caller, as a helper would
+            future.set_exception(error)
+        return future
+
+
 def load_mayos() -> None:
     """Loading the app takes seconds; nothing it does here needs the catalog."""
-    os.environ.update(SKIP_LLM_LOAD="true", TESTING="1", JWT_SECRET="meal-check-secret-0123456789abcdef")
+    os.environ.update(
+        SKIP_LLM_LOAD="true", TESTING="1", JWT_SECRET="meal-check-secret-0123456789abcdef",
+        OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1",
+    )
     import svc.app  # noqa: F401
+    from core import meal_execution
+
+    meal_execution._generation_pool = _SearchHere()
+    meal_execution._cheapest_pools = dict.fromkeys((True, False), _SearchHere())
+
+
+def _no_meals_yet():
+    """Saves an eating plan without building its meals, for a plan that is replaced at once."""
+
+    def no_meals(ledger, plan, state, today) -> None:
+        state.update(meals_enabled=True, meals_targets_changed=False, meals=[])
+
+    return patch.multiple(
+        "service.nutrition", _read_plan_meals=no_meals, materialize_plan_meals=lambda ledger, plan, day_type: plan,
+    )
 
 
 class Kitchen:
@@ -139,9 +176,11 @@ class Kitchen:
             "pregnant_or_breastfeeding": False, "medical_condition": False, "eating_disorder": False,
             "conditions": list(player.conditions),
         }
-        state = self._call("POST", "/nutrition/setup", sex=player.sex, sex_confirmed=True,
-                           daily_activity=player.activity, screening=screening)
-        if player.goal != "maintain" and player.pace != "moderate":
+        changes_pace = player.goal != "maintain" and player.pace != "moderate"
+        with _no_meals_yet() if changes_pace else nullcontext():
+            state = self._call("POST", "/nutrition/setup", sex=player.sex, sex_confirmed=True,
+                               daily_activity=player.activity, screening=screening)
+        if changes_pace:
             answers = {key: value for key, value in screening.items() if key != "conditions"}
             state = self._call("PUT", "/nutrition/goal", goal=player.goal, intensity=player.pace, screening=answers)
         if state.get("goal") != player.goal:
