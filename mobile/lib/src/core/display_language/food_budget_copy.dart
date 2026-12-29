@@ -45,8 +45,6 @@ class FoodBudgetCopy {
       : 'A cheaper plan that fits your budget, with the same calories and protein target. Part of Lifter Pro.';
   String get change => isArabic ? 'غيّر الميزانية' : 'Change budget';
   String get setBudget => isArabic ? 'حدد ميزانيتك' : 'Set your budget';
-  String get building =>
-      isArabic ? 'بنجهّز وجباتك…' : 'Building your meals…';
   String get unpriced => isArabic
       ? 'فيه أكل من غير سعر، فالتكلفة الحقيقية أعلى شوية.'
       : 'Some foods have no price, so the real cost is a bit higher.';
@@ -71,7 +69,6 @@ class FoodBudgetCopy {
       : 'Enter an amount from 50 to 20,000 EGP.';
   String get saveAndContinue => isArabic ? 'احفظ وكمّل' : 'Save and continue';
   String get save => isArabic ? 'احفظ' : 'Save';
-  String get saving => isArabic ? 'بنحفظ…' : 'Saving…';
   String get skip => isArabic ? 'تخطّي' : 'Skip';
   String get remove => isArabic ? 'شيل الميزانية' : 'Remove budget';
 

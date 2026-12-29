@@ -15,8 +15,6 @@ class MealOfferCopy {
       : 'Your current meals and the swaps you made will change.';
   String get accept => isArabic ? 'اعمل وجبات جديدة' : 'Make new meals';
   String get keep => isArabic ? 'خلّي وجباتي زي ما هي' : 'Keep my meals';
-  String get building =>
-      isArabic ? 'بنجهّز وجباتك الجديدة' : 'Making your new meals';
   String get buildingNote => isArabic
       ? 'وجباتك الحالية هتفضل موجودة لحد ما نخلّص.'
       : 'Your current meals stay until we finish.';

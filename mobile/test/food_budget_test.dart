@@ -184,7 +184,7 @@ void main() {
     expect(find.text(_en.stale), findsOneWidget);
 
     await tester.pumpWidget(_card(_budget(low: true), busy: true));
-    expect(find.text(_en.building), findsOneWidget);
+    expect(find.text('Building your meals…'), findsOneWidget);
     expect(find.byKey(const Key('food_budget_low_switch')), findsNothing);
   });
 

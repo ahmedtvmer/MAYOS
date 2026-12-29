@@ -197,10 +197,10 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     id: 'nutrition_better_meals',
     titleEn: 'Better meals, only if you want them',
     sentenceEn:
-        'If your saved meals are from before our new meal rules, Nutrition offers new ones with the same calories and protein target. Food swaps also tell you when a food goes over a weekly limit.',
+        'If your saved meals are from before our new meal rules, Nutrition offers new ones with the same calories and protein target, and tells you what it is working on while it makes them. Food swaps also tell you when a food goes over a weekly limit.',
     titleAr: 'وجبات أحسن، لو تحب',
     sentenceAr:
-        'لو وجباتك معمولة قبل قواعد الوجبات الجديدة، صفحة التغذية بتعرض عليك وجبات جديدة بنفس سعراتك وهدف البروتين. وتبديل الأكل بينبهك لو الأكل عدّى الحد الأسبوعي.',
+        'لو وجباتك معمولة قبل قواعد الوجبات الجديدة، صفحة التغذية بتعرض عليك وجبات جديدة بنفس سعراتك وهدف البروتين، وبتقولك شغالة على إيه وهي بتجهّزها. وتبديل الأكل بينبهك لو الأكل عدّى الحد الأسبوعي.',
     target: 'nutrition_today_swap',
     location: TourShellTabLocation(tabIndex: 2),
     release: 20,
@@ -549,11 +549,13 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     titleEn: 'Injury questions in chat',
     sentenceEn: 'If you pick an injury at sign-up, the assistant asks a few questions with buttons '
         'and keeps the movements that hurt out of your program. If your doctor says stop, '
-        'training pauses until you tap "My doctor cleared me".',
+        'training pauses until you tap "My doctor cleared me". If you write about chest pain, '
+        'fainting or trouble breathing, it tells you right away when to call an ambulance.',
     titleAr: 'أسئلة الإصابة في الشات',
     sentenceAr: 'لو اخترت إصابة في التسجيل، المساعد هيسألك كام سؤال بزراير '
         'ويشيل الحركات اللي بتوجعك من برنامجك. ولو الدكتور قالك توقف، '
-        'التمرين بيقف لحد ما تدوس "الدكتور سمحلي".',
+        'التمرين بيقف لحد ما تدوس "الدكتور سمحلي". ولو كتبت عن ألم في الصدر أو إغماء أو ضيق نفس، '
+        'هيقولك فورًا إمتى تتصل بالإسعاف.',
     target: 'assistant',
     location: TourShellTabLocation(tabIndex: 0),
     release: 18,

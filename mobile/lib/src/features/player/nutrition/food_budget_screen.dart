@@ -14,6 +14,8 @@ import 'food_budget_card.dart';
 import 'food_budget_polling.dart';
 import 'nutrition_tile.dart';
 import 'own_meals_warning.dart';
+import '../../../core/display_language/loading_lines_copy.dart';
+import '../../../core/ui/mayos_loading_lines.dart';
 
 /// Asks for the weekly food budget (#1192): the last, optional step of
 /// Nutrition setup, and the "Change budget" screen of the Nutrition tab.
@@ -165,11 +167,11 @@ class _FoodBudgetScreenState extends ConsumerState<FoodBudgetScreen>
             FilledButton(
               key: const Key('food_budget_save'),
               onPressed: _saving ? null : () => _submit(copy),
-              child: Text(_saving
-                  ? copy.saving
-                  : _isSetup
-                      ? copy.saveAndContinue
-                      : copy.save),
+              style: _saving ? MayosLoadingButtonContent.style(context) : null,
+              child: _saving
+                  ? MayosLoadingButtonContent(
+                      LoadingLinesCopy(copy.language).weeklyBudget)
+                  : Text(_isSetup ? copy.saveAndContinue : copy.save),
             ),
             if (_isSetup)
               TextButton(

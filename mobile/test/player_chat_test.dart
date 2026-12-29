@@ -528,6 +528,7 @@ void main() {
     await tester.tap(find.byKey(const Key('chat_send')));
     await tester.pump(const Duration(milliseconds: 150));
     expect(find.text('Checking your profile…'), findsOneWidget);
+    expect(find.text('MAYOS is replying…'), findsNothing);
 
     await _pumpUntilFound(tester, _chatMarkdown('Keep your elbows tucked.'));
     expect(find.byKey(const Key('chat_tool_status')), findsNothing);
@@ -792,7 +793,7 @@ void main() {
 
     // Subscription starts within the first frame; no chunk has arrived yet.
     await tester.pump(const Duration(milliseconds: 50));
-    expect(find.text('Assistant is replying…'), findsOneWidget);
+    expect(find.text('MAYOS is replying…'), findsOneWidget);
 
     await tester.pump(const Duration(milliseconds: 120));
     expect(_chatMarkdown('Keep your '), findsOneWidget);
@@ -803,7 +804,7 @@ void main() {
     expect(_renderedMarkdownText('Keep your elbows tucked.'), findsOneWidget);
 
     await tester.pump(const Duration(milliseconds: 120));
-    expect(find.text('Assistant is replying…'), findsNothing);
+    expect(find.text('MAYOS is replying…'), findsNothing);
     expect(container.read(playerChatStreamingProvider), isFalse);
     expect(_chatMarkdown('Keep your elbows tucked.'), findsOneWidget);
     // The finished reply is cached for offline reading.

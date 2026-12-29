@@ -662,7 +662,7 @@ void main() {
     };
     fake.failIntakeConfirm = true;
     await tester.tap(find.byKey(const Key('onboarding_confirm')));
-    await _pumpUntilFound(tester, find.text('Building your program'));
+    await _pumpUntilFound(tester, find.text('Building your program…'));
 
     _expectDesktopPlayerColumn(tester);
     expect(tester.takeException(), isNull);

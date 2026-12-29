@@ -5,6 +5,8 @@ import '../../../core/food_budget_models.dart';
 import '../../../core/theme/mayos_spacing.dart';
 import '../../../core/theme/mayos_theme.dart';
 import 'nutrition_tile.dart';
+import '../../../core/display_language/loading_lines_copy.dart';
+import '../../../core/ui/mayos_loading_lines.dart';
 
 /// The weekly food budget with the Low budget button (#1192).
 class FoodBudgetCard extends StatelessWidget {
@@ -92,21 +94,23 @@ class FoodBudgetCard extends StatelessWidget {
       MayosThemeExtension c) {
     final String note = !budget.available
         ? copy.proNote
-        : busy
-            ? copy.building
-            : !budget.lowBudget
-                ? copy.offNote
-                : budget.oneMealRule
-                    ? copy.oneMealNote
-                    : budget.weeklyBudget == null || budget.isOverBudget
-                        ? copy.fullRuleNote
-                        : copy.withinBudgetNote;
+        : !budget.lowBudget
+            ? copy.offNote
+            : budget.oneMealRule
+                ? copy.oneMealNote
+                : budget.weeklyBudget == null || budget.isOverBudget
+                    ? copy.fullRuleNote
+                    : copy.withinBudgetNote;
     final Widget words = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Text(copy.lowBudget, style: text.titleSmall),
         const SizedBox(height: MayosSpacing.xxs),
-        Text(note, style: small),
+        if (budget.available && busy)
+          MayosLoadingLines(LoadingLinesCopy(copy.language).lowBudget,
+              style: small)
+        else
+          Text(note, style: small),
       ],
     );
     final Widget trailing = !budget.available

@@ -31,6 +31,8 @@ import '../../../router.dart';
 import 'coach_code_form.dart';
 import 'intake_picture.dart';
 import 'onboarding_widgets.dart';
+import '../../../core/display_language/loading_lines_copy.dart';
+import '../../../core/ui/mayos_loading_lines.dart';
 
 /// The focused, full-screen MAYOS onboarding flow (#51).
 ///
@@ -1218,14 +1220,14 @@ class _BuildingProgramContent extends ConsumerWidget {
       children: <Widget>[
         MayosBrandMark(size: 52, festive: watchFestiveSeason(ref) != null),
         const SizedBox(height: MayosSpacing.xl),
-        Text(
-          displayCopyOf(context).buildingYourProgram,
-          textAlign: TextAlign.center,
+        MayosLoadingLines(
+          LoadingLinesCopy(displayCopyOf(context).languageCode).program,
+          centered: true,
           style: MayosTypography.of(context).pageHeading.copyWith(color: c.textPrimary),
         ),
         const SizedBox(height: MayosSpacing.sm),
         Text(
-          displayCopyOf(context).answersSavedBuilding,
+          displayCopyOf(context).answersSaved,
           textAlign: TextAlign.center,
           style: MayosTypography.of(context).bodySecondary.copyWith(
             color: c.textSecondary,
