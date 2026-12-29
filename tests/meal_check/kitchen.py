@@ -15,6 +15,8 @@ INPUTS_ENV = "MAYOS_FOOD_INPUTS"
 #: The real library has over 13,000 foods and the repository's sample about a hundred.
 MIN_REAL_FOODS = 5000
 DAY_TYPES = ("training_day", "rest_day")
+#: The onboarding answer for each goal; the first eating plan follows it at a moderate pace.
+GOAL_ANSWERS = {"lose": "lose_fat", "gain": "build_muscle", "maintain": "stay_fit"}
 
 
 class FoodValuesMissing(RuntimeError):
@@ -108,6 +110,7 @@ class Kitchen:
             ledger.upsert_player_profile({
                 "age": player.age, "height_cm": player.height_cm, "weight_kg": player.weight_kg,
                 "gender": player.sex, "weekly_frequency": player.training_days,
+                "current_goal": GOAL_ANSWERS[player.goal],
             })
             ledger.append_training_schedule(
                 ledger.ledger_id, list(WEEKDAYS[player.training_days]), "UTC",
@@ -132,10 +135,13 @@ class Kitchen:
             "pregnant_or_breastfeeding": False, "medical_condition": False, "eating_disorder": False,
             "conditions": list(player.conditions),
         }
-        self._call("POST", "/nutrition/setup", sex=player.sex, sex_confirmed=True, daily_activity=player.activity,
-                   screening=screening)
-        state = self._call("PUT", "/nutrition/goal", goal=player.goal, intensity=player.pace,
-                           screening={key: value for key, value in screening.items() if key != "conditions"})
+        state = self._call("POST", "/nutrition/setup", sex=player.sex, sex_confirmed=True,
+                           daily_activity=player.activity, screening=screening)
+        if player.goal != "maintain" and player.pace != "moderate":
+            answers = {key: value for key, value in screening.items() if key != "conditions"}
+            state = self._call("PUT", "/nutrition/goal", goal=player.goal, intensity=player.pace, screening=answers)
+        if state.get("goal") != player.goal:
+            raise RuntimeError(f"The eating plan is {state['state']} with the goal {state.get('goal')}.")
         built = {"player": player.id, "state": state["state"]}
         if player.weekly_budget is not None:
             built["budget"] = self._budget("/nutrition/budget", weekly_budget_egp=player.weekly_budget)
