@@ -1,0 +1,159 @@
+"""Builds a made-up Player's meals through the real API, on temporary data (#1259)."""
+
+from __future__ import annotations
+
+import csv
+import os
+import shutil
+from datetime import UTC, datetime
+from pathlib import Path
+
+from tests.meal_check.players import DOCTOR_CONDITIONS, WEEKDAYS, MealPlayer
+
+#: The folder with the food values every production release installs from. Read only.
+INPUTS_ENV = "MAYOS_FOOD_INPUTS"
+#: The real library has over 13,000 foods and the repository's sample about a hundred.
+MIN_REAL_FOODS = 5000
+DAY_TYPES = ("training_day", "rest_day")
+
+
+class FoodValuesMissing(RuntimeError):
+    """The real food values can't be read. The sample is never used instead."""
+
+
+def food_values() -> tuple[Path, Path]:
+    """The real food and portion files."""
+    folder = os.getenv(INPUTS_ENV, "").strip()
+    if not folder:
+        raise FoodValuesMissing(f"Set {INPUTS_ENV} to the folder with production's food values.")
+    paths = Path(folder, "food_library.csv"), Path(folder, "food_portions.csv")
+    for path in paths:
+        try:
+            with path.open(newline="", encoding="utf-8") as stream:
+                rows = sum(1 for _ in csv.reader(stream))
+        except OSError as error:
+            raise FoodValuesMissing(f"Production's {path.name} can't be read: {error.strerror}.") from None
+        if rows < MIN_REAL_FOODS:
+            raise FoodValuesMissing(f"{path.name} has only {rows} rows, so it isn't production's file.")
+    return paths
+
+
+def build_catalog(folder: Path) -> Path:
+    """A catalog with the real food values, and this version's own foods, prices and rules."""
+    from database.food_library.seeding import FoodLibraryPaths, seed_food_library
+    from tests.catalog import close_catalog_store, create_catalog_store
+
+    foods, portions = food_values()
+    store = create_catalog_store(folder)
+    try:
+        with store.catalog_locked() as connection:
+            seed_food_library(connection, FoodLibraryPaths(foods=foods, portions=portions))
+        busy = store.catalog_conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+        if busy:
+            raise RuntimeError("The catalog was still in use.")
+    finally:
+        close_catalog_store(store)
+    return folder / "catalog.db"
+
+
+class Kitchen:
+    """One copy of MAYOS on temporary data. Each process has its own."""
+
+    def __init__(self, catalog: Path, folder: Path) -> None:
+        os.environ.update(
+            SKIP_LLM_LOAD="true", TESTING="1", JWT_SECRET="meal-check-secret-0123456789abcdef",
+        )
+        from fastapi.testclient import TestClient
+
+        from database.database_manager import DatabaseManager
+        from database.food_library import seeding
+        from svc.app import create_app
+        from svc.dependencies import get_db
+
+        # The catalog is ready. Start-up must not look for other food files.
+        seeding.shipped_food_library_paths = lambda: None
+        folder.mkdir(parents=True)
+        shutil.copyfile(catalog, folder / "catalog.db")
+        self.store = DatabaseManager(
+            catalog_path=folder / "catalog.db", ledgers_dir=folder / "users", backups_dir=folder / "backups",
+        )
+        app = create_app()
+        app.dependency_overrides[get_db] = lambda: self.store
+        self._client = TestClient(app)
+        self._headers: dict[str, str] = {}
+
+    def _call(self, method: str, path: str, expected: int = 200, **json) -> dict:
+        response = self._client.request(method, path, headers=self._headers, json=json or None)
+        if response.status_code != expected:
+            raise RuntimeError(f"{method} {path} answered {response.status_code}: {response.text[:300]}")
+        return response.json() if response.content else {}
+
+    def _move_in(self, player: MealPlayer) -> None:
+        from svc.rate_limit import limiter
+
+        limiter._storage.reset()
+        self._headers = {}
+        created = self._call(
+            "POST", "/auth/register", 201, accept_privacy_policy=True,
+            trainee_id=player.id.replace("_", "-"), password="made-up-horse-1",
+        )
+        self._headers = {"Authorization": f"Bearer {created['access_token']}"}
+        account = self.store.get_active_account_by_username(player.id.replace("_", "-"))
+        # What onboarding and the chat save. Everything about food goes through the API.
+        with self.store.open_ledger(account["ledger_id"]) as ledger:
+            ledger.upsert_player_profile({
+                "age": player.age, "height_cm": player.height_cm, "weight_kg": player.weight_kg,
+                "gender": player.sex, "weekly_frequency": player.training_days,
+            })
+            ledger.append_training_schedule(
+                ledger.ledger_id, list(WEEKDAYS[player.training_days]), "UTC",
+                "2025-01-01", "2025-01-01T00:00:00+00:00",
+            )
+            for condition in player.conditions:
+                if condition in DOCTOR_CONDITIONS:
+                    ledger.upsert_health_condition(
+                        condition, status="saved", offer_id=None, step=None, language="en",
+                        doctor_protein_g=player.doctor_protein_g,
+                    )
+            if player.meals == 2:
+                ledger.save_meal_setup({
+                    "meal_count": 2, "training_time": player.training_time,
+                    "restrictions": {"allergies": [], "dislikes": [], "vegetarian": False},
+                })
+
+    def plans(self, player: MealPlayer) -> dict:
+        """The Player's meals as the app receives them: normal, then with Low budget on."""
+        self._move_in(player)
+        if player.meals != 2:
+            self._call("PUT", "/nutrition/meal-setup", meal_count=player.meals, training_time=player.training_time,
+                       restrictions={
+                           "allergies": list(player.allergies), "dislikes": [],
+                           "vegetarian": player.diet != "everything", "vegan": player.diet == "vegan",
+                       })
+        self._call("POST", "/nutrition/setup", sex=player.sex, sex_confirmed=True, daily_activity=player.activity,
+                   screening={
+                       "pregnant_or_breastfeeding": False, "medical_condition": False, "eating_disorder": False,
+                       "conditions": list(player.conditions),
+                   })
+        state = self._call("PUT", "/nutrition/goal", goal=player.goal, intensity=player.pace)
+        built = {"player": player.id, "state": state["state"], "normal": self._days()}
+        if player.weekly_budget is not None:
+            built["budget"] = self._budget("/nutrition/budget", weekly_budget_egp=player.weekly_budget)
+            built["normal"] = self._days()
+        if player.low_budget:
+            built["low_budget_state"] = self._budget("/nutrition/budget/low", enabled=True)
+            built["low_budget"] = self._days()
+        return built
+
+    def _budget(self, path: str, **body) -> dict:
+        response = self._client.put(path, headers=self._headers, json=body)
+        if response.status_code not in (200, 409):
+            raise RuntimeError(f"PUT {path} answered {response.status_code}: {response.text[:300]}")
+        return response.json()
+
+    def _days(self) -> dict:
+        today = datetime.now(UTC).date().isoformat()
+        days = {}
+        for day_type in DAY_TYPES:
+            days[day_type] = self._call("PUT", "/nutrition/day-type", date=today, day_type=day_type)
+        return days
