@@ -740,8 +740,13 @@ stacks):
 sudo docker logs -t mayos-api-1 2>&1 | grep -A 200 "\[STALL_RECORDER\]"
 ```
 
-A deploy replaces the `mayos-api-1` container and its container logs, so read
-or save any stall entries **before** deploying.
+A deploy replaces the `mayos-api-1` container and its container logs. Before
+every swap (deploy, rollback or automatic restore, from the PC or from Discord),
+`deploy_server.sh` therefore saves the old container's stall entries, and only
+those, on the server as
+`/opt/mayos/state/freeze-logs/stall-recorder-<image tag>-<UTC time>.log`. The
+newest 30 files are kept. A failed save prints a warning and does not stop the
+deploy.
 
 To turn the recorder off completely (no watcher thread, no heartbeat task, and
 pass-through middleware), set `MAYOS_STALL_RECORDER=false` (or `0`, `off`,
