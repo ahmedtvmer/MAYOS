@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import os
 import shutil
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -67,11 +68,15 @@ class Kitchen:
 
         from database.database_manager import DatabaseManager
         from database.food_library import seeding
+        from service import low_budget
         from svc.app import create_app
         from svc.dependencies import get_db
 
         # The catalog is ready. Start-up must not look for other food files.
         seeding.shipped_food_library_paths = lambda: None
+        # The budget screen's lowest costs are searched after the answer has gone. No meal
+        # uses them, and here they would take the time of the next Players.
+        low_budget._background.ask = lambda name, searches: {"state": "running", "costs": {}}
         folder.mkdir(parents=True)
         shutil.copyfile(catalog, folder / "catalog.db")
         self.store = DatabaseManager(
@@ -136,11 +141,14 @@ class Kitchen:
         }
         self._call("POST", "/nutrition/setup", sex=player.sex, sex_confirmed=True, daily_activity=player.activity,
                    screening=screening)
-        state = self._call("PUT", "/nutrition/goal", goal=player.goal, intensity=player.pace, screening=screening)
-        built = {"player": player.id, "state": state["state"], "normal": self._days()}
+        state = self._call("PUT", "/nutrition/goal", goal=player.goal, intensity=player.pace,
+                           screening={key: value for key, value in screening.items() if key != "conditions"})
+        built = {"player": player.id, "state": state["state"]}
+        started = time.perf_counter()
         if player.weekly_budget is not None:
             built["budget"] = self._budget("/nutrition/budget", weekly_budget_egp=player.weekly_budget)
-            built["normal"] = self._days()
+        built["normal"] = self._days()
+        built["normal_seconds"] = round(time.perf_counter() - started, 2)
         if player.low_budget:
             built["low_budget_state"] = self._budget("/nutrition/budget/low", enabled=True)
             built["low_budget"] = self._days()

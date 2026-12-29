@@ -34,9 +34,11 @@ def test_result(tmp_path, record_property):
             for day_type, day in (item.get(build) or {}).items():
                 key = f"{build} {day_type} {day['status']}"
                 states[key] = states.get(key, 0) + 1
+    print("alone", [(i["player"], i.get("normal_seconds"), i["seconds"]) for i in built])
     print(f"\n{len(built)} Players in {minutes:.1f} minutes; {sum(i['seconds'] for i in built) / len(built):.1f} s each")
     print("slowest:", [(item["player"], item["seconds"]) for item in slowest])
-    print(states)
+    print(states, "normal seconds", sum(item.get("normal_seconds", 0) for item in built),
+          "all seconds", sum(item["seconds"] for item in built))
     print("\n".join(errors[:10]))
     record_property("rr_transcript", f"{states}; slowest {[(i['player'], i['seconds']) for i in slowest]}")
     assert not errors, f"{len(errors)} Players got no answer: {errors[0]}"
