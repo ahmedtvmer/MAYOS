@@ -7,5 +7,5 @@ bool needsWorkoutDurationConfirmation({
   final int threshold = lastSessionDurationSeconds == null || lastSessionDurationSeconds <= 0
       ? 3 * 60 * 60
       : lastSessionDurationSeconds * 2;
-  return durationSeconds > threshold;
+  return durationSeconds >= threshold;
 }
