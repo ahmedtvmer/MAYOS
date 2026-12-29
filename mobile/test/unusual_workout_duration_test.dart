@@ -16,4 +16,9 @@ void main() {
     expect(needsWorkoutDurationConfirmation(durationSeconds: 10800), isFalse);
     expect(needsWorkoutDurationConfirmation(durationSeconds: 10801), isTrue);
   });
+
+  test('uses the three hour fallback when the cached duration is zero', () {
+    expect(needsWorkoutDurationConfirmation(durationSeconds: 10800, lastSessionDurationSeconds: 0), isFalse);
+    expect(needsWorkoutDurationConfirmation(durationSeconds: 10801, lastSessionDurationSeconds: 0), isTrue);
+  });
 }
