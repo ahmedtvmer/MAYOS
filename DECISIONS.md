@@ -1502,3 +1502,13 @@ This document records the architectural, algorithmic, and heuristic decisions im
 * **Who**: Lifter Pro, for plans the Player owns; `LIFTER_CLOSED_TRIAL_OVERRIDE` counts every Lifter as Pro.
 * **Way back**: `MEAL_EDIT_ENABLED=0` hides the button and refuses the routes; saved meals stay.
 * **Code References**: `core/meal_edit.py`, `service/meal_edit.py`, `service/today_swaps.py`, `svc/routers/meal_edit.py`, `database/ledger/nutrition_today_meals.py`, `mobile/lib/src/features/player/nutrition/meal_edit_screen.dart`, `tests/test_1271_meal_edit.py`.
+
+### ADR 138: Chest pain, fainting and trouble breathing get one fixed reply before everything else
+
+* **Status**: Accepted for #1257 (Thomas, 2026-12-29).
+* **Context**: Chest pain got the ordinary injury reply, which saves an injury and offers to keep movements out of the program. That is the wrong answer to a possible heart problem.
+* **Decision**: `agent/emergency_guard.py` recognises these reports in English, Egyptian Arabic and Franco with word patterns, and `router_node` checks it first. The Player gets one of two approved texts. The model is not called, no injury is saved, nothing is offered and open yes/no offers are dropped. A short answer to the warning gets the warning again.
+* **Limits**: The chat route skips the photo checks, the per-minute model limit and the daily message allowance for these messages; the reply uses none of them. The route's own request rate limit stays.
+* **Trade-off**: It leans towards the warning. Pain a Player puts down to the muscle or to a lift, and being out of breath after cardio, keep the usual answers, unless a warning sign such as the left arm, sweating or trouble breathing is named too.
+* **Way back**: No stored data changes, so releasing the previous version undoes it.
+* **Code References**: `agent/emergency_guard.py`, `agent/assistant_graph.py`, `service/chat.py`, `svc/routers/chat.py`, `tests/test_1257_chest_pain.py`.

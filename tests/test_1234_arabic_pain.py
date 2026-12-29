@@ -88,7 +88,7 @@ def test_pain_participle_suffix_forms_match_pain_category(word):
         ("رسغي بيتعبني في التمرين", "wrist"),
         ("دراعي واجعني", None),
         ("رجلي واجعاني", None),
-        ("صدري تاعبني", None),
+        # "My chest is bothering me" gets the chest pain warning since #1257.
     ],
 )
 def test_short_egyptian_pain_and_bothering_messages_intercept_and_record_injury(
