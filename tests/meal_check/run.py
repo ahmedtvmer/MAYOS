@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
-from multiprocessing import get_context
+from multiprocessing import active_children, get_context, util
 from pathlib import Path
 from tempfile import mkdtemp
 
@@ -14,10 +14,18 @@ from tests.meal_check.players import MealPlayer
 _kitchen = None
 
 
+def _stop_helpers() -> None:
+    """MAYOS builds meals in helper processes that wait for more work forever."""
+    for helper in active_children():
+        helper.terminate()
+
+
 def _open_kitchen(catalog: Path, folder: Path) -> None:
     global _kitchen
     from tests.meal_check.kitchen import Kitchen
 
+    # Runs before Python waits for the helpers, which would never end.
+    util.Finalize(None, _stop_helpers, exitpriority=100)
     _kitchen = Kitchen(catalog, Path(mkdtemp(dir=folder)) / "mayos")
 
 
