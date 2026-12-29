@@ -22,12 +22,14 @@ def _stop_helpers() -> None:
         helper.terminate()
 
 
-def _open_kitchen(catalog: Path, folder: Path) -> None:
+def _open_kitchen(catalog: Path, folder: Path, catalog_ready) -> None:
     global _kitchen
-    from tests.meal_check.kitchen import Kitchen
+    from tests.meal_check.kitchen import Kitchen, load_mayos
 
     # Runs before Python waits for the helpers, which would never end.
     util.Finalize(None, _stop_helpers, exitpriority=100)
+    load_mayos()
+    catalog_ready.wait()
     _kitchen = Kitchen(catalog, Path(mkdtemp(dir=folder)) / "mayos")
 
 
@@ -42,15 +44,22 @@ def _cook(player: MealPlayer) -> dict:
 
 def build_all(players: Sequence[MealPlayer], folder: Path, processes: int = 3) -> list[dict]:
     """The meals of ``players``, in the same order. The slow ones start first."""
-    from tests.meal_check.kitchen import build_catalog
+    from tests.meal_check.kitchen import build_catalog, food_values
 
-    catalog = build_catalog(folder / "catalog")
+    food_values()
+    context = get_context("spawn")
+    catalog_ready = context.Event()
     pool = ProcessPoolExecutor(
-        processes, mp_context=get_context("spawn"), initializer=_open_kitchen, initargs=(catalog, folder),
+        processes, mp_context=context, initializer=_open_kitchen,
+        initargs=(folder / "catalog" / "catalog.db", folder, catalog_ready),
     )
     with pool:
         slow_first = sorted(players, key=lambda player: not player.low_budget)
         cooking = {player.id: pool.submit(_cook, player) for player in slow_first}
+        try:
+            build_catalog(folder / "catalog")
+        finally:
+            catalog_ready.set()
         return [cooking[player.id].result() for player in players]
 
 

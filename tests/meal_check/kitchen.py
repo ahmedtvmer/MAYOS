@@ -40,7 +40,7 @@ def food_values() -> tuple[Path, Path]:
     return paths
 
 
-def build_catalog(folder: Path) -> Path:
+def build_catalog(folder: Path) -> None:
     """A catalog with the real food values, and this version's own foods, prices and rules."""
     from database.food_library.seeding import FoodLibraryPaths, seed_food_library
     from tests.catalog import close_catalog_store, create_catalog_store
@@ -55,21 +55,23 @@ def build_catalog(folder: Path) -> Path:
             raise RuntimeError("The catalog was still in use.")
     finally:
         close_catalog_store(store)
-    return folder / "catalog.db"
+
+
+def load_mayos() -> None:
+    """Loading the app takes seconds; nothing it does here needs the catalog."""
+    os.environ.update(SKIP_LLM_LOAD="true", TESTING="1", JWT_SECRET="meal-check-secret-0123456789abcdef")
+    import svc.app  # noqa: F401
 
 
 class Kitchen:
     """One copy of MAYOS on temporary data. Each process has its own."""
 
     def __init__(self, catalog: Path, folder: Path) -> None:
-        os.environ.update(
-            SKIP_LLM_LOAD="true", TESTING="1", JWT_SECRET="meal-check-secret-0123456789abcdef",
-        )
         from fastapi.testclient import TestClient
 
         from database.database_manager import DatabaseManager
         from database.food_library import seeding
-        from service import low_budget
+        from service import auth, low_budget
         from svc.app import create_app
         from svc.dependencies import get_db
 
@@ -78,6 +80,8 @@ class Kitchen:
         # The budget screen's lowest costs are searched after the answer has gone. No meal
         # uses them, and here they would take the time of the next Players.
         low_budget._background.ask = lambda name, searches: {"state": "running", "costs": {}}
+        # Protecting a password takes 0.4 seconds on purpose, and nobody signs in here again.
+        auth.hash_password = lambda password: "nobody-signs-in"
         folder.mkdir(parents=True)
         shutil.copyfile(catalog, folder / "catalog.db")
         self.store = DatabaseManager(

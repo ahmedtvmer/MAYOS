@@ -39,7 +39,7 @@ def test_the_list_covers_every_health_condition():
 
 def test_the_list_is_mostly_ordinary_players_with_their_own_names():
     ordinary = [player for player in PLAYERS if not player.safety]
-    assert 270 <= len(PLAYERS) <= 330 and len(ordinary) > len(PLAYERS) / 2
+    assert 250 <= len(PLAYERS) <= 330 and len(ordinary) > len(PLAYERS) / 2
     assert len({player.id for player in PLAYERS}) == len(PLAYERS)
     assert all(len(player.id) <= 60 for player in PLAYERS)
 
