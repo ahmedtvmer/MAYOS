@@ -279,8 +279,6 @@ class MayosCopy {
       ? 'سيؤدي هذا إلى حذف سجل محادثتك مع المساعد نهائيًا.'
       : 'This permanently deletes your assistant chat history.';
   String get sessionDebrief => isArabic ? 'ملخص الحصة' : 'Session debrief';
-  String get assistantReplying =>
-      isArabic ? 'المساعد يرد…' : 'Assistant is replying…';
   String get messageAssistant =>
       isArabic ? 'أرسل رسالة إلى المساعد' : 'Message your assistant';
   // Chat photo attachments (#901).
@@ -1168,11 +1166,8 @@ class MayosCopy {
       : 'You can change any answer before your first program is created.';
   String get setupLoadFailed =>
       isArabic ? 'تعذر تحميل إعدادك' : 'Could not load your setup';
-  String get buildingYourProgram =>
-      isArabic ? 'جارٍ إنشاء برنامجك التدريبي' : 'Building your program';
-  String get answersSavedBuilding => isArabic
-      ? 'قد يستغرق هذا بعض الوقت. حُفظت إجاباتك.'
-      : 'This can take a moment. Your answers are saved.';
+  String get answersSaved =>
+      isArabic ? 'إجاباتك اتحفظت.' : 'Your answers are saved.';
   String get genericError => isArabic ? 'حدث خطأ ما.' : 'Something went wrong.';
   String get programBeingGenerated => isArabic
       ? 'يجري إنشاء برنامج تدريبي بالفعل. انتظر قليلًا ثم أعد المحاولة.'

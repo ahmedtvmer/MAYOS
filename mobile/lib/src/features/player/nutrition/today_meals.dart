@@ -32,6 +32,8 @@ import 'nutrition_tile.dart';
 import 'training_days_sheet.dart';
 import '../../../core/connectivity_message.dart';
 import '../../../core/display_language/copy_context.dart';
+import '../../../core/display_language/loading_lines_copy.dart';
+import '../../../core/ui/mayos_loading_lines.dart';
 
 class TodayMeals extends ConsumerStatefulWidget {
   const TodayMeals({
@@ -58,6 +60,8 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
   bool _showHints = false;
   int _request = 0;
   int? _ownNutritionRevision;
+  /// Busy saving a change, rather than loading the meals.
+  bool _changing = false;
   bool _promptScheduled = false;
   bool _promptOpen = false;
   final Set<String> _loggedSlots = <String>{};
@@ -106,6 +110,7 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     final int request = ++_request;
     setState(() {
       _busy = true;
+      _changing = false;
       if (!preserveError) _error = null;
     });
     try {
@@ -185,6 +190,7 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     }
     setState(() {
       _busy = true;
+      _changing = true;
       _error = null;
     });
     try {
@@ -210,6 +216,7 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     if (_busy || plan == null || plan.date == null) return;
     setState(() {
       _busy = true;
+      _changing = true;
       _error = null;
     });
     try {
@@ -269,6 +276,7 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     if (_busy || _plan == null) return;
     setState(() {
       _busy = true;
+      _changing = true;
       _error = null;
     });
     try {
@@ -347,6 +355,7 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     );
     setState(() {
       _busy = true;
+      _changing = true;
       _error = null;
     });
     try {
@@ -453,7 +462,18 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
                     const FoodSwapRequestsEntry(),
                 ],
               ),
-              if (_busy) const LinearProgressIndicator(),
+              if (_busy) ...<Widget>[
+                const LinearProgressIndicator(),
+                const SizedBox(height: MayosSpacing.xs),
+                MayosLoadingLines(
+                  _changing
+                      ? LoadingLinesCopy(copy.arabic ? 'ar' : 'en').mealChange
+                      : LoadingLinesCopy(copy.arabic ? 'ar' : 'en').plannedMeals,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: MayosTheme.of(context).textSecondary,
+                  ),
+                ),
+              ],
               if (_error != null) ...<Widget>[
                 Text(
                   _error!,

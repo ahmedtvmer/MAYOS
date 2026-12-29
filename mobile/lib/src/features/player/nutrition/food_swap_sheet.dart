@@ -19,6 +19,8 @@ import 'food_budget_card.dart';
 import 'food_profile_screen.dart';
 import 'food_restriction_badge.dart';
 import 'meal_part_tag.dart';
+import '../../../core/display_language/loading_lines_copy.dart';
+import '../../../core/ui/mayos_loading_lines.dart';
 
 class FoodSwapSheet extends ConsumerStatefulWidget {
   const FoodSwapSheet({required this.target, super.key});
@@ -285,8 +287,20 @@ class _FoodSwapSheetState extends ConsumerState<FoodSwapSheet> {
                               ),
                             ),
                           ),
-                          if (_loading || _saving)
+                          if (_loading || _saving) ...<Widget>[
                             const LinearProgressIndicator(),
+                            const SizedBox(height: MayosSpacing.xs),
+                            MayosLoadingLines(
+                              _saving
+                                  ? LoadingLinesCopy(copy.languageCode).swapSave
+                                  : LoadingLinesCopy(
+                                      copy.languageCode,
+                                    ).swapSearch,
+                              style: text.bodySmall?.copyWith(
+                                color: c.textSecondary,
+                              ),
+                            ),
+                          ],
                           if (_error != null && _candidates == null) ...<Widget>[
                             Padding(
                               padding: const EdgeInsets.symmetric(

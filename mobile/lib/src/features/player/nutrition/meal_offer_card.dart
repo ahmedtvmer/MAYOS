@@ -4,12 +4,14 @@ import '../../../core/display_language/meal_offer_copy.dart';
 import '../../../core/theme/mayos_spacing.dart';
 import '../../../core/theme/mayos_theme.dart';
 import 'nutrition_tile.dart';
+import '../../../core/display_language/loading_lines_copy.dart';
+import '../../../core/ui/mayos_loading_lines.dart';
 
 enum MealOfferStage {
   /// Asking the Player.
   asking,
 
-  /// The answer is being saved; a yes rebuilds the meals.
+  /// The Player said yes and the new meals are being made.
   building,
 
   /// No better day fits this Player, so the meals did not change.
@@ -58,11 +60,13 @@ class MealOfferCard extends StatelessWidget {
                   child: Text(copy.keep, textAlign: TextAlign.center)),
             ],
           MealOfferStage.building => <Widget>[
-              Text(copy.building, style: text.titleMedium),
+              Text(copy.title, style: text.titleMedium),
               const SizedBox(height: MayosSpacing.xs),
-              Text(copy.buildingNote),
+              MayosLoadingLines(LoadingLinesCopy(copy.language).mealOffer),
               const SizedBox(height: MayosSpacing.sm),
-              LinearProgressIndicator(semanticsLabel: copy.building),
+              const LinearProgressIndicator(),
+              const SizedBox(height: MayosSpacing.sm),
+              Text(copy.buildingNote, style: small),
             ],
           MealOfferStage.kept => <Widget>[
               Text(copy.kept),
