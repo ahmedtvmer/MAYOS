@@ -1993,6 +1993,33 @@ MIGRATION_REGISTRY: dict[int, MigrationCallable] = {
 }
 
 
+def _snapshot_before_update(conn: sqlite3.Connection, snapshot_path: Path) -> None:
+    """Saves the ledger as it was before the update ``conn`` has locked.
+
+    SQLite can't back up through a connection that holds a write transaction, so
+    a second connection reads the last committed state. The write lock keeps every
+    other writer out, so that state is the one the update starts from.
+    """
+    ledger_path = next(row[2] for row in conn.execute("PRAGMA database_list") if row[1] == "main")
+    reader = sqlite3.connect(ledger_path)
+    try:
+        create_atomic_backup(reader, snapshot_path)
+    finally:
+        reader.close()
+
+
+def _is_in_memory(conn: sqlite3.Connection) -> bool:
+    return not next(row[2] for row in conn.execute("PRAGMA database_list") if row[1] == "main")
+
+
+def _refuse_newer_ledger(username: str, version: int, target_version: int) -> None:
+    if version > target_version:
+        raise RuntimeError(
+            f"User ledger '{username}' has schema version {version}, which is "
+            f"newer than the engine's target version {target_version}. Please update Mayos."
+        )
+
+
 def apply_lazy_migrations(
     conn: sqlite3.Connection,
     username: str,
@@ -2003,47 +2030,50 @@ def apply_lazy_migrations(
     """Evaluates and executes lazy migrations on the mounted ledger.
 
     Execution Flow:
-    1. Check PRAGMA user_version.
-    2. If version == 0 and tables exist (pre-migration legacy DB), stamp to v1.
-    3. If version == 0 and empty, the caller initializes baseline schema and sets v1.
-    4. If version < target_version, snapshot the DB, run sequential migrations in a
-       transaction, and update user_version.
-    5. If an error occurs, rollback and restore snapshot.
+    1. Check PRAGMA user_version without a lock; a current ledger stops here.
+    2. If version == 0 and empty, the caller initializes baseline schema.
+    3. Otherwise take the ledger's write lock and read the version again: another
+       connection or process may have updated the ledger in between (#1308).
+    4. If version == 0 and tables exist (pre-migration legacy DB), treat it as v1.
+    5. If version < target_version, snapshot the DB, run sequential migrations and
+       update user_version, all in the locked transaction.
+    6. If an error occurs, roll the transaction back. The snapshot is never copied
+       over the ledger: another connection may have changed it since.
     """
     current_version = get_ledger_schema_version(conn)
-
-    # Handle legacy databases initialized prior to PRAGMA user_version tracking
-    if current_version == 0:
-        cursor = conn.cursor()
-        cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='user_profile';")
-        if cursor.fetchone():
-            # Existing legacy v1 database detected
-            set_ledger_schema_version(conn, 1)
-            conn.commit()
-            current_version = 1
-        else:
-            # Fresh database: caller will provision baseline v1 schema
-            return
-
     if current_version == target_version:
         return
+    _refuse_newer_ledger(username, current_version, target_version)
+    if current_version == 0 and not conn.execute(
+        "SELECT 1 FROM main.sqlite_master WHERE type='table' AND name='user_profile'"
+    ).fetchone():
+        # Fresh database: caller will provision the baseline schema
+        return
 
-    if current_version > target_version:
-        raise RuntimeError(
-            f"User ledger '{username}' has schema version {current_version}, which is "
-            f"newer than the engine's target version {target_version}. Please update Mayos."
-        )
+    def snapshot_path(version: int) -> Path:
+        timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+        return backups_dir / username / f"{username}_pre_v{version}_to_v{target_version}_{timestamp}.db"
 
-    # Migration required: current_version < target_version
-    ledger_backup_dir = backups_dir / username
-    timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
-    snapshot_path = ledger_backup_dir / f"{username}_pre_v{current_version}_to_v{target_version}_{timestamp}.db"
+    in_memory = _is_in_memory(conn)
+    if in_memory:
+        # Only this connection can see it, so nothing can change before the lock.
+        create_atomic_backup(conn, snapshot_path(current_version or 1))
 
-    create_atomic_backup(conn, snapshot_path)
+    conn.execute("BEGIN IMMEDIATE;")
+    try:
+        locked_version = get_ledger_schema_version(conn)
+        if locked_version == target_version:
+            conn.rollback()
+            return
+        _refuse_newer_ledger(username, locked_version, target_version)
+        step_version = locked_version or 1
+        if not in_memory:
+            _snapshot_before_update(conn, snapshot_path(step_version))
+    except Exception:
+        conn.rollback()
+        raise
 
     try:
-        conn.execute("BEGIN IMMEDIATE;")
-        step_version = current_version
         while step_version < target_version:
             if step_version not in MIGRATION_REGISTRY:
                 raise NotImplementedError(
@@ -2058,6 +2088,5 @@ def apply_lazy_migrations(
         logger.info(f"Successfully migrated '{username}' ledger to schema v{target_version}.")
     except Exception as exc:
         conn.rollback()
-        logger.error(f"Migration failed for '{username}': {exc}. Triggering atomic rollback...")
-        restore_atomic_backup(snapshot_path, conn)
+        logger.error(f"Migration failed for '{username}': {exc}. The update was rolled back.")
         raise RuntimeError(f"Database migration aborted and reverted for '{username}': {exc}") from exc
