@@ -25,6 +25,7 @@ def test_result(tmp_path, record_property):
     started = time.perf_counter()
     built = build_all(players, tmp_path)
     minutes = (time.perf_counter() - started) / 60
+    record_property("rr_note", f"Meal check: {len(built)} Players in {minutes:.1f} minutes")
     errors = [f"{item['player']}: {item['error']}" for item in built if "error" in item]
     slowest = sorted(built, key=lambda item: -item["seconds"])[:5]
     states: dict[str, int] = {}
@@ -37,5 +38,5 @@ def test_result(tmp_path, record_property):
     print("slowest:", [(item["player"], item["seconds"]) for item in slowest])
     print(states)
     print("\n".join(errors[:10]))
+    record_property("rr_transcript", f"{states}; slowest {[(i['player'], i['seconds']) for i in slowest]}")
     assert not errors, f"{len(errors)} Players got no answer: {errors[0]}"
-    record_property("rr_note", f"Meal check: {len(built)} Players in {minutes:.1f} minutes")

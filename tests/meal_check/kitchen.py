@@ -130,12 +130,13 @@ class Kitchen:
                            "allergies": list(player.allergies), "dislikes": [],
                            "vegetarian": player.diet != "everything", "vegan": player.diet == "vegan",
                        })
+        screening = {
+            "pregnant_or_breastfeeding": False, "medical_condition": False, "eating_disorder": False,
+            "conditions": list(player.conditions),
+        }
         self._call("POST", "/nutrition/setup", sex=player.sex, sex_confirmed=True, daily_activity=player.activity,
-                   screening={
-                       "pregnant_or_breastfeeding": False, "medical_condition": False, "eating_disorder": False,
-                       "conditions": list(player.conditions),
-                   })
-        state = self._call("PUT", "/nutrition/goal", goal=player.goal, intensity=player.pace)
+                   screening=screening)
+        state = self._call("PUT", "/nutrition/goal", goal=player.goal, intensity=player.pace, screening=screening)
         built = {"player": player.id, "state": state["state"], "normal": self._days()}
         if player.weekly_budget is not None:
             built["budget"] = self._budget("/nutrition/budget", weekly_budget_egp=player.weekly_budget)
