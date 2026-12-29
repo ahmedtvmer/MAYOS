@@ -74,4 +74,16 @@ jobs:
 
       - name: Run Flutter tests
         if: steps.mobile-changes.outputs.changed == 'true'
-        run: flutter test
+        shell: bash
+        run: flutter test | tee "$RUNNER_TEMP/tests.log"
+
+      # GitHub hides test logs from anyone without a login, so the factory bot
+      # reads this note instead, as it does for the server's tests (#594).
+      - name: Name the first failing test
+        if: failure() && steps.mobile-changes.outputs.changed == 'true'
+        shell: bash
+        run: |
+          [ -f "$RUNNER_TEMP/tests.log" ] || exit 0
+          name="$(sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/tests.log" \
+            | grep -m1 -oP '❌ \S*?/\Kmobile/test/.*(?= \(failed\))' || true)"
+          [ -z "$name" ] || echo "::error title=First failing test::${name//%/%25}"
