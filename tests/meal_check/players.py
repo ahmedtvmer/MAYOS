@@ -76,14 +76,14 @@ def _ordinary() -> list[MealPlayer]:
             id=f"ordinary-{number + 1:03}", sex=sex, weight_kg=weight, height_cm=height,
             age=(19, 24, 31, 38, 47, 58)[number % 6],
             activity=ACTIVITIES[number % 3],
-            training_days=(3, 4, 5, 2, 6, 1, 4)[number % 7],
+            training_days=(3, 4, 5, 2, 6, 1, 4)[(number + number // 14) % 7],
             training_time=TIMES[(number // 3) % 3],
             meals=(3, 4, 5, 3, 4)[number % 5],
             goal=goal, pace=pace,
             weekly_budget=(900, 1400)[number % 2] if number % 13 == 4 else None,
             # Low budget takes four times as long as normal meals (measured, #1259). Every
             # Player with a safety rule gets it; only some of these do, for the 10 minutes.
-            low_budget=number % 21 == 10,
+            low_budget=number % 17 == 6,
         ))
     return players
 
