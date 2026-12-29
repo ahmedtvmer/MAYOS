@@ -80,7 +80,10 @@ def _ordinary() -> list[MealPlayer]:
             training_time=TIMES[(number // 3) % 3],
             meals=(3, 4, 5, 3, 4)[number % 5],
             goal=goal, pace=pace,
-            weekly_budget=(None, None, 900, None, 1400)[(number // 7) % 5],
+            weekly_budget=(900, 1400)[number % 2] if number % 13 == 4 else None,
+            # Low budget takes four times as long as normal meals (measured, #1259). Every
+            # Player with a safety rule gets it; only some of these do, for the 10 minutes.
+            low_budget=number % 21 == 10,
         ))
     return players
 
@@ -127,7 +130,7 @@ def _difficult() -> list[MealPlayer]:
         add(f"{condition}-60g-vegetarian", conditions=(condition,), doctor_protein_g=60, diet="vegetarian")
         add(f"{condition}-60g-diabetes", conditions=(condition, "diabetes"), doctor_protein_g=60)
     for budget, goal in product((350, 500, 700, 1100, 2500), ("lose", "gain")):
-        add(f"budget-{budget}-{goal}", weekly_budget=budget, goal=goal)
+        add(f"budget-{budget}-{goal}", weekly_budget=budget, goal=goal, low_budget=goal == "lose")
     for meals_time in TIMES:
         add(f"two-meals-{meals_time}", meals=2, training_time=meals_time)
     add("smallest", sex="female", weight_kg=42.0, height_cm=148.0, age=66, goal="lose", pace="aggressive", training_days=1)

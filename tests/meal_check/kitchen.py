@@ -5,7 +5,6 @@ from __future__ import annotations
 import csv
 import os
 import shutil
-import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -144,11 +143,9 @@ class Kitchen:
         state = self._call("PUT", "/nutrition/goal", goal=player.goal, intensity=player.pace,
                            screening={key: value for key, value in screening.items() if key != "conditions"})
         built = {"player": player.id, "state": state["state"]}
-        started = time.perf_counter()
         if player.weekly_budget is not None:
             built["budget"] = self._budget("/nutrition/budget", weekly_budget_egp=player.weekly_budget)
         built["normal"] = self._days()
-        built["normal_seconds"] = round(time.perf_counter() - started, 2)
         if player.low_budget:
             built["low_budget_state"] = self._budget("/nutrition/budget/low", enabled=True)
             built["low_budget"] = self._days()
