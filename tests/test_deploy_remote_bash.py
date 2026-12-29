@@ -664,3 +664,79 @@ def test_upload_build_input_stops_inside_condition_on_invalid_data_rule_1179(tmp
     assert "CONTINUED" not in result.stdout
     assert "invalid !data/ rule" in result.stderr
     assert not rsync_marker.exists()
+
+
+_API_LOG = """\
+2026-12-29T04:17:05.1Z INFO: GET /healthz 200
+2026-12-29T04:17:05.2Z [STALL_RECORDER] kind=process pause lateness=1.36s
+2026-12-29T04:17:05.2Z   thread="MainThread" (event_loop):
+2026-12-29T04:17:05.2Z     uvicorn/main.py:666:run
+2026-12-29T04:17:05.3Z chat of a Player
+2026-12-29T04:17:05.4Z   indented, but not part of a record
+2026-12-29T04:18:05.1Z [STALL_RECORDER] kind=loop_stall_end total_duration=1.40s
+"""
+
+
+def _run_compose_up(tmp_path, log=_API_LOG, *, logs_fail=False, saved_before=0):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (tmp_path / "api.log").write_text(log, encoding="utf-8")
+    saved_dir = tmp_path / "state" / "freeze-logs"
+    saved_dir.mkdir(parents=True)
+    for number in range(saved_before):
+        old = saved_dir / f"stall-recorder-abcdef1-{number:02}.log"
+        old.write_text("old", encoding="utf-8")
+        os.utime(old, (1000 + number, 1000 + number))
+    (bin_dir / "sudo").write_text("#!/usr/bin/env bash\nexec \"$@\"\n", encoding="utf-8")
+    (bin_dir / "docker").write_text(
+        "#!/usr/bin/env bash\n"
+        "printf '%s\\n' \"$1\" >> \"$CALLS\"\n"
+        "case \"$1\" in\n"
+        "  ps) echo c1 ;;\n"
+        "  inspect) echo mayos-api:18384a1cbfd2 ;;\n"
+        "  logs) [[ \"$LOGS_FAIL\" == 0 ]] || exit 1; cat \"$API_LOG\" >&2 ;;\n"
+        "esac\n",
+        encoding="utf-8",
+    )
+    for stub in bin_dir.iterdir():
+        stub.chmod(0o755)
+    calls = tmp_path / "calls"
+    env = os.environ | {
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "MAYOS_SERVER_STATE": _bash_path(tmp_path / "state"),
+        "API_LOG": _bash_path(tmp_path / "api.log"),
+        "CALLS": _bash_path(calls),
+        "LOGS_FAIL": str(int(logs_fail)),
+    }
+    result = subprocess.run(
+        ["bash", "-c", 'source "$1"; server_pull_mode=1; compose_up', "test", str(SCRIPT)],
+        text=True, capture_output=True, env=env, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert calls.read_text(encoding="utf-8").splitlines()[-1] == "compose"
+    return result, sorted(saved_dir.iterdir())
+
+
+def test_a_swap_first_saves_the_freeze_records_and_nothing_else_1134(tmp_path):
+    result, [saved] = _run_compose_up(tmp_path)
+    assert saved.name.startswith("stall-recorder-18384a1cbfd2-")
+    lines = _API_LOG.splitlines(keepends=True)
+    assert saved.read_text(encoding="utf-8") == "".join([*lines[1:4], lines[6]])
+    assert "Saved freeze records" in result.stdout
+
+
+def test_a_log_without_freeze_records_saves_no_file_1134(tmp_path):
+    assert _run_compose_up(tmp_path, "2026-12-29T04:17:05.1Z INFO: ready\n")[1] == []
+
+
+def test_a_failed_save_does_not_stop_the_deploy_1134(tmp_path):
+    result, saved = _run_compose_up(tmp_path, logs_fail=True)
+    assert saved == [] and "not saved" in result.stderr
+
+
+def test_only_the_newest_thirty_freeze_logs_are_kept_1134(tmp_path):
+    _, saved = _run_compose_up(tmp_path, saved_before=32)
+    names = [path.name for path in saved]
+    assert len(names) == 30 and any("18384a1cbfd2" in name for name in names)
+    assert "stall-recorder-abcdef1-02.log" not in names
+    assert "stall-recorder-abcdef1-03.log" in names
