@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from typing import get_args
+
 import pytest
 
 from core.meal_setup import ALLERGENS as APP_ALLERGENS
-from core.meal_setup import MEAL_LAYOUTS
 from core.nutrition_targets import ACTIVITY_FACTORS, PACE_RATES
+from svc.schemas import MealSetupIn, NutritionScreeningIn
 from tests.catalog import FIXTURES
 from tests.meal_check import kitchen, players
 from tests.meal_check.players import PLAYERS
@@ -19,7 +21,7 @@ def _all(name):
 def test_the_list_covers_every_choice():
     assert _all("goal") == set(PACE_RATES) and _all("pace") == set(PACE_RATES["lose"])
     assert _all("activity") == set(ACTIVITY_FACTORS) and _all("sex") == {"male", "female"}
-    assert _all("meals") == set(MEAL_LAYOUTS)
+    assert _all("meals") == set(get_args(MealSetupIn.model_fields["meal_count"].annotation))
     assert _all("training_days") == set(range(1, 7)) and _all("training_time") == set(players.TIMES)
     assert _all("diet") == set(players.DIETS)
     assert min(_all("weight_kg")) < 45 and max(_all("weight_kg")) > 150
@@ -28,10 +30,6 @@ def test_the_list_covers_every_choice():
 
 
 def test_the_list_covers_every_health_condition():
-    from typing import get_args
-
-    from svc.schemas import NutritionScreeningIn
-
     [choices] = get_args(NutritionScreeningIn.model_fields["conditions"].annotation)
     assert {name for player in PLAYERS for name in player.conditions} == set(get_args(choices))
     for player in PLAYERS:

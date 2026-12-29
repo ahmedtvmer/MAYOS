@@ -119,21 +119,15 @@ class Kitchen:
                         condition, status="saved", offer_id=None, step=None, language="en",
                         doctor_protein_g=player.doctor_protein_g,
                     )
-            if player.meals == 2:
-                ledger.save_meal_setup({
-                    "meal_count": 2, "training_time": player.training_time,
-                    "restrictions": {"allergies": [], "dislikes": [], "vegetarian": False},
-                })
 
     def plans(self, player: MealPlayer) -> dict:
         """The Player's meals as the app receives them: normal, then with Low budget on."""
         self._move_in(player)
-        if player.meals != 2:
-            self._call("PUT", "/nutrition/meal-setup", meal_count=player.meals, training_time=player.training_time,
-                       restrictions={
-                           "allergies": list(player.allergies), "dislikes": [],
-                           "vegetarian": player.diet != "everything", "vegan": player.diet == "vegan",
-                       })
+        self._call("PUT", "/nutrition/meal-setup", meal_count=player.meals, training_time=player.training_time,
+                   restrictions={
+                       "allergies": list(player.allergies), "dislikes": [],
+                       "vegetarian": player.diet != "everything", "vegan": player.diet == "vegan",
+                   })
         screening = {
             "pregnant_or_breastfeeding": False, "medical_condition": False, "eating_disorder": False,
             "conditions": list(player.conditions),
