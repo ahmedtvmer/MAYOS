@@ -23,9 +23,15 @@ def test_result(tmp_path, record_property):
     every = int(os.getenv("MEAL_CHECK_EVERY", "9"))
     players = PLAYERS[::every]
     started = time.perf_counter()
+    wall = time.time()
     built = build_all(players, tmp_path)
     minutes = (time.perf_counter() - started) / 60
     record_property("rr_note", f"Meal check: {len(built)} Players in {minutes:.1f} minutes")
+    record_property("rr_note", "first after %.0f s; %s" % (
+        min(i["began"] for i in built) - wall,
+        " ".join(f"{i['player']}:{i.get('normal_seconds')}/{i['seconds']}" for i in built))[:490])
+    record_property("rr_note", "normal %.0f all %.0f" % (
+        sum(i.get("normal_seconds", 0) for i in built), sum(i["seconds"] for i in built)))
     errors = [f"{item['player']}: {item['error']}" for item in built if "error" in item]
     slowest = sorted(built, key=lambda item: -item["seconds"])[:5]
     states: dict[str, int] = {}

@@ -35,7 +35,7 @@ def _cook(player: MealPlayer) -> dict:
         built = _kitchen.plans(player)
     except Exception as error:  # noqa: BLE001 - one Player's failure must not hide the others
         built = {"player": player.id, "error": f"{type(error).__name__}: {error}"[:500]}
-    return {**built, "seconds": round(time.perf_counter() - started, 2)}
+    return {**built, "seconds": round(time.perf_counter() - started, 2), "began": time.time() - (time.perf_counter() - started)}
 
 
 def build_all(players: Sequence[MealPlayer], folder: Path, processes: int = 3) -> list[dict]:
