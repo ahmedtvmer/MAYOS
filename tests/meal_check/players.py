@@ -9,10 +9,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from itertools import product
 
+#: Moderate is the app's own choice, so most Players have it.
 GOALS = (
-    ("lose", "light"), ("lose", "moderate"), ("lose", "aggressive"),
-    ("maintain", "moderate"),
-    ("gain", "light"), ("gain", "moderate"), ("gain", "aggressive"),
+    ("lose", "moderate"), ("lose", "light"), ("lose", "moderate"), ("lose", "aggressive"), ("lose", "moderate"),
+    ("maintain", "moderate"), ("maintain", "moderate"), ("maintain", "moderate"), ("maintain", "moderate"),
+    ("gain", "moderate"), ("gain", "light"), ("gain", "moderate"), ("gain", "aggressive"), ("gain", "moderate"),
 )
 ACTIVITIES = ("mostly_sitting", "on_feet", "physical_job")
 TIMES = ("morning", "afternoon", "evening")
@@ -68,13 +69,13 @@ def _bodies():
 
 
 def _ordinary() -> list[MealPlayer]:
-    """Every body with every goal, two of each; the other choices take turns."""
+    """Every body with every goal and pace; the other choices take turns."""
     players = []
-    for number, ((sex, weight, height), (goal, pace), second) in enumerate(product(_bodies(), GOALS, (0, 1))):
+    for number, ((sex, weight, height), (goal, pace)) in enumerate(product(_bodies(), GOALS)):
         players.append(MealPlayer(
             id=f"ordinary-{number + 1:03}", sex=sex, weight_kg=weight, height_cm=height,
             age=(19, 24, 31, 38, 47, 58)[number % 6],
-            activity=ACTIVITIES[(number // 2 + second) % 3],
+            activity=ACTIVITIES[number % 3],
             training_days=(3, 4, 5, 2, 6, 1, 4)[number % 7],
             training_time=TIMES[(number // 3) % 3],
             meals=(3, 4, 5, 3, 4)[number % 5],
