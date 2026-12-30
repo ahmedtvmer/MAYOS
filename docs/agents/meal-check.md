@@ -10,7 +10,7 @@ release-runner test run <commit> tests/test_meal_check.py --label meals --wait
 ```
 
 It runs on its own on the test server ([backend tests](backend-tests.md)), with 3
-processors, in under 10 minutes. Elsewhere, run `python scripts/meal_check.py` with
+processors, and takes 10 to 12 minutes, depending on how busy the server is. Elsewhere, run `python scripts/meal_check.py` with
 `MAYOS_FOOD_INPUTS` set to a folder that has production's `food_library.csv` and
 `food_portions.csv`.
 
@@ -28,7 +28,7 @@ Player's data: this repository is public.
 
 A Player with a safety rule (allergy, health condition, vegetarian or vegan)
 always gets both builds, normal and Low budget. Low budget takes about four times
-as long, so only some ordinary Players get it. If the check passes 10 minutes,
-take Low budget from ordinary Players, never from these.
+as long, so only a few ordinary Players get it. If the check gets too slow, take
+Low budget from ordinary Players, never from these.
 
 Two runs of the same commit print the same `Plans` code.

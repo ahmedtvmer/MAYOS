@@ -82,7 +82,7 @@ def _ordinary() -> list[MealPlayer]:
             goal=goal, pace=pace,
             weekly_budget=(900, 1400)[number % 2] if number % 13 == 4 else None,
             # Low budget takes four times as long as normal meals (measured, #1259). Every
-            # Player with a safety rule gets it; only some of these do, for the 10 minutes.
+            # Player with a safety rule gets it; only some of these do, to save time.
             low_budget=number % 17 == 6,
         ))
     return players
