@@ -120,6 +120,8 @@ class FakeMayosApi {
   Map<String, dynamic>? lastNutritionGoal;
   int nutritionOfferDismissals = 0;
   final List<String> nutritionPaceDecisions = <String>[];
+  /// An old profile without the onboarding answer (#1322).
+  bool nutritionSexMissing = false;
   Map<String, dynamic> nutritionState = <String, dynamic>{
     'state': 'not_started', 'targets': null,
   };
@@ -1499,7 +1501,8 @@ class FakeMayosApi {
             ? const FakeResponse(401, <String, dynamic>{'detail': 'Token has been revoked.'})
             : nutritionLoadFails
                 ? const FakeResponse(503, <String, dynamic>{'detail': 'Nutrition unavailable.'})
-                : FakeResponse(200, <String, dynamic>{...nutritionState, 'sex': gender});
+                : FakeResponse(200, <String, dynamic>{...nutritionState,
+                    'sex': nutritionSexMissing ? null : gender});
       case '/nutrition/foods':
         if (foodSearchFails) return const FakeResponse(503, <String, dynamic>{'detail': 'Food search unavailable.'});
         final String query = '${request.query['q'] ?? ''}'.toLowerCase();

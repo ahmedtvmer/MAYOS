@@ -56,7 +56,10 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
   }
 
   NutritionPlanState? _plan;
-  String _sex = 'male';
+
+  /// The onboarding answer. Setup asks only when the profile has none (#1322).
+  String? _sex;
+  bool _askSex = false;
   String _activity = 'mostly_sitting';
   bool _pregnancy = false;
   bool _condition = false;
@@ -103,7 +106,8 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
       if (mounted) {
         setState(() {
           _plan = plan;
-          _sex = plan.sex ?? 'male';
+          _askSex = plan.sex == null;
+          _sex = plan.sex ?? _sex;
           _activity = plan.dailyActivity ?? _activity;
           // A reload that started before a tap must not undo it (#906).
           if (!_waterSaving) _waterGlasses = plan.todayWaterGlasses;
@@ -300,6 +304,8 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
   }
 
   Future<void> _save() async {
+    final String? sex = _sex;
+    if (sex == null) return;
     setState(() {
       _saving = true;
       _error = null;
@@ -307,7 +313,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
     try {
       final NutritionPlanState plan =
           await ref.read(apiClientProvider).setupNutrition(
-        sex: _sex,
+        sex: sex,
         sexConfirmed: true,
         dailyActivity: _activity,
         screening: <String, bool>{
@@ -506,8 +512,10 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
                       style: Theme.of(context).textTheme.headlineMedium),
                 ),
                 const SizedBox(height: MayosSpacing.md),
-                _sexConfirmation(copy),
-                const SizedBox(height: 16),
+                if (_askSex) ...<Widget>[
+                  _sexConfirmation(copy),
+                  const SizedBox(height: 16),
+                ],
                 _activityQuestion(copy),
                 const SizedBox(height: 16),
                 _healthCheck(copy),
@@ -530,7 +538,8 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
                   ButtonSegment(value: 'male', label: Text(copy.male)),
                   ButtonSegment(value: 'female', label: Text(copy.female)),
                 ],
-                selected: <String>{_sex},
+                emptySelectionAllowed: _sex == null,
+                selected: <String>{if (_sex != null) _sex!},
                 onSelectionChanged: _saving
                     ? null
                     : (Set<String> selected) =>
@@ -696,7 +705,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
                               id: 'food_log',
                               child: FilledButton(
                                   key: const Key('food_log_entry_point'),
-                                  onPressed: _saving ? null : _save,
+                                  onPressed: _saving || _sex == null ? null : _save,
                                   child: Text(_saving
                                       ? copy.saving
                                       : copy.showTargets)))))))))));
