@@ -524,22 +524,19 @@ void main() {
     expect(Directionality.of(tester.element(find.text('قبل أن نبدأ'))),
         TextDirection.rtl);
     await tester.tap(find.byKey(const Key('onboarding_disclosure_continue')));
-    await _pumpUntilFound(tester, find.text('عايز تمرينك يركّز على إيه؟'));
-    expect(find.text('عايز تمرينك يركّز على إيه؟'), findsOneWidget);
+    await _pumpUntilFound(tester, find.text('النوع: ذكر ولا أنثى؟'));
+    expect(find.text('النوع: ذكر ولا أنثى؟'), findsOneWidget);
     expect(
       find.text(
-        'لازم تختار. ده بيحدد تقسيمة التمرين اللي هنبنيها لك: '
-        'تقسيمات البنات بتركّز على الجلوتس والجزء السفلي، '
-        'وتقسيمات الشباب ماشية على تقسيمتنا المتوازنة. '
-        'وعدد أيام تمرينك في الأسبوع بيحدد شكل التقسيمة بالتفصيل.',
+        'بنستخدمه في حساب سعراتك. '
+        'تقسيمة التمرين بتتحدد على حسب عدد أيام تمرينك.',
       ),
       findsOneWidget,
     );
     expect(find.text('أنثى'), findsOneWidget);
     expect(
       find.text(
-        'التقسيمة على حسب عدد الأيام: Glute-specialised Full Body لـ '
-        '1-3 أيام، وLower-body (glute bias) وUpper body + core لـ 4-5 أيام.',
+        'هنقترح عليكي التركيز على الجلوتس، وتقدري تغيّري ده.',
       ),
       findsOneWidget,
     );
@@ -871,11 +868,9 @@ void main() {
     final FakeMayosApi fake = _fake(acknowledged: true);
     await _pumpOnboarding(tester, fake);
 
-    // Gender cards carry the per-value training effect from the schema.
+    // The text under Female comes from the schema.
     expect(
-      find.text('Glute- and lower-body-focused by frequency: '
-          'glute-specialised full body at 1-3 days, lower-body (glute bias) '
-          'and upper body + core at 4-5 days.'),
+      find.text("We'll suggest glutes as a focus. You can change it."),
       findsOneWidget,
     );
 
