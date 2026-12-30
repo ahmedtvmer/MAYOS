@@ -193,3 +193,32 @@ def test_franco_normalization_errors_fail_closed_to_the_fixed_refusal(monkeypatc
     assert route["intent_metadata"]["franco"] is True
     response = graph.clinical_intercept_node({**_state("masken after bench"), **route})
     assert response["response_content"] == FRANCO_ARABIC_INPUT_RESPONSE
+
+
+@pytest.mark.parametrize("query", [
+    "edy btnamel lma barfa3",
+    "2edy betnamel",
+    "eidy btnmel ma3 el bench",
+    "sawab3y btnamel fel bench",
+    "Btnamel edy",
+    "dera3y bynamel",
+    "regly mnamela",
+    "edy namelet",
+    "edy btnamel w ana bal3ab ta2eel, a3mel eh?",
+])
+def test_franco_numbness_verb_is_clinical(query):
+    assert clinical_guard.is_franco_clinical(query) is True
+    assert clinical_guard.is_franco_clinical_franco_message(query) is True
+    route = graph.router_node(_state(query))
+    assert route["intent"] == "clinical_intercept"
+    assert route["intent_metadata"]["franco"] is True
+
+
+@pytest.mark.parametrize("query", [
+    "btnam kam sa3a", "ana banam 6 sa3at", "a3mel eh", "3amel eh",
+    "enamel", "normal", "minimal", "is my tooth enamel affected by creatine?",
+    "namely the bench press", "a minimal normal warmup",
+])
+def test_words_that_look_like_numbness_are_not_clinical(query):
+    assert clinical_guard.is_franco_clinical(query) is False
+    assert clinical_guard.is_franco_clinical_franco_message(query) is False

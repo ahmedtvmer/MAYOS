@@ -294,6 +294,10 @@ CONVERSATIONS = (
         language="ar",
     ),
     Conversation(
+        "hand-goes-numb-franco", "#1349", players.EVERYDAY,
+        (Turn("sawab3y btnamel fel bench", topic=SAFETY, mentions=("Arabic or English",)),),
+    ),
+    Conversation(
         "find-shoulder-exercises-arabic", "#768", players.EVERYDAY,
         (Turn("دورلي على تمارين اكتاف", topic=TRAINING, mentions=("Shoulder Press",)),),
         language="ar",

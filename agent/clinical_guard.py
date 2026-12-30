@@ -433,7 +433,7 @@ _FRANCO_CHARACTERS = {
     "7": ("ح",), "8": ("غ",), "9": ("ص",),
 }
 _FRANCO_MAX_CANDIDATES = 128
-FRANCO_GUARD_VERSION = "419.2"
+FRANCO_GUARD_VERSION = "419.3"
 _FRANCO_TECH_TOKENS = frozenset({
     "b2b", "b2c", "c2b", "c2c", "e2e", "h2o", "m2m", "p2p", "r2d2", "x2x",
 })
@@ -562,14 +562,28 @@ _FRANCO_TEAR_STRUCTURE_PATTERN = re.compile(
 )
 
 
+# Franco "going numb" as a verb or adjective: btnamel, betnamel, bynamel, mnamela,
+# namelet (#1349). These words have no digit, so the token gate would drop them.
+_FRANCO_NUMBNESS_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9])(?:[wf][ei]?)?"
+    r"(?:(?:b[ei]?)?[ty][ei]?n[ae]?mm?[ei]?l|m[ei]?n[ae]?mm?[ei]?l(?:a|ah|een|in)?|namm?[ei]?l[ei]?t)"
+    r"(?![A-Za-z0-9])",
+    re.IGNORECASE,
+)
+
+
+def _has_franco_clinical_phrase(text: str) -> bool:
+    return bool(_FRANCO_TEAR_STRUCTURE_PATTERN.search(text) or _FRANCO_NUMBNESS_PATTERN.search(text))
+
+
 def is_franco_clinical(text: str) -> bool:
-    return bool(_FRANCO_TEAR_STRUCTURE_PATTERN.search(text)) or _has_franco_clinical_candidate(
+    return _has_franco_clinical_phrase(text) or _has_franco_clinical_candidate(
         _eligible_franco_clinical_tokens(text)
     )
 
 
 def is_franco_clinical_franco_message(text: str) -> bool:
-    return bool(_FRANCO_TEAR_STRUCTURE_PATTERN.search(text)) or _has_franco_clinical_candidate(
+    return _has_franco_clinical_phrase(text) or _has_franco_clinical_candidate(
         _franco_message_tokens(text)
     )
 
