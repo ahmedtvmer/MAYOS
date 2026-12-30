@@ -321,6 +321,42 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         setup="default_program",
         expected_route="banned_movement",
     ),
+    # --- muscle_soreness (#1357) ----------------------------------------------
+    RouteCase(
+        id="soreness-chest-muscles",
+        message="عندي تكسير ف عضلات صدري",
+        script_kind="egyptian",
+        setup="default_program",
+        expected_route="muscle_soreness",
+    ),
+    RouteCase(
+        id="soreness-legs-after-workout",
+        message="رجلي متكسرة من التمرين",
+        script_kind="egyptian",
+        setup="default_program",
+        expected_route="muscle_soreness",
+    ),
+    RouteCase(
+        id="soreness-whole-body",
+        message="جسمي متكسر من تمرين امبارح",
+        script_kind="egyptian",
+        setup="default_program",
+        expected_route="muscle_soreness",
+    ),
+    RouteCase(
+        id="soreness-doms-mixed",
+        message="عندي DOMS في عضلات رجلي",
+        script_kind="mixed_arabic_english",
+        setup="default_program",
+        expected_route="muscle_soreness",
+    ),
+    RouteCase(
+        id="soreness-biceps",
+        message="عندي تكسير في عضلات البايسبس",
+        script_kind="egyptian",
+        setup="default_program",
+        expected_route="muscle_soreness",
+    ),
     # --- telemetry_intercept --------------------------------------------------
     RouteCase(
         id="telemetry-egyptian-name",

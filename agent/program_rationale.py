@@ -297,16 +297,23 @@ def exercise_rationale(
 
 
 def _day_rationale(day: Any, coach_cardio: Any) -> dict[str, Any]:
-    from agent.program_blueprints import (
-        FAT_LOSS_CARDIO_BODYWEIGHT_NOTE,
-        FAT_LOSS_CARDIO_NOTE,
-    )
+    from agent.program_blueprints import FAT_LOSS_CARDIO_BODYWEIGHT_NOTE
+    from core.cardio_steps import step_of
+
     cardio = None
     cardio_value = day.cardio
     if hasattr(cardio_value, "model_dump"):
         cardio_value = cardio_value.model_dump(exclude_none=True)
-    if cardio_value in (FAT_LOSS_CARDIO_NOTE, FAT_LOSS_CARDIO_BODYWEIGHT_NOTE):
-        cardio = {"code": CARDIO_FAT_LOSS_FINISHER, "params": {}}
+    # Minutes follow the session length (#1037), so they don't decide the reason.
+    walk_step = step_of(cardio_value)
+    outdoor_walk = isinstance(cardio_value, dict) and (
+        {**cardio_value, "minutes": None} == {**FAT_LOSS_CARDIO_BODYWEIGHT_NOTE, "minutes": None}
+    )
+    if walk_step is not None or outdoor_walk:
+        cardio = {
+            "code": CARDIO_FAT_LOSS_FINISHER,
+            "params": {"step": walk_step} if walk_step is not None else {},
+        }
     elif day.cardio:
         cardio = {
             "code": CARDIO_COACH_OPTION,

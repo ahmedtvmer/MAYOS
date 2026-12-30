@@ -37,6 +37,7 @@ from agent.ProgramState import (
     validate_set_group_loads,
 )
 from agent.program_cardio import CardioType
+from core.cardio_steps import CardioFeel, StartFeel
 from agent.program_weeks import default_week_name
 from agent.program_prescription import (
     DEFAULT_TARGET_REPS_MAX,
@@ -2097,11 +2098,36 @@ class CoachActiveProgramDetailsOut(BaseModel):
     active_since: str | None = None
 
 
+class CardioWalkOut(BaseModel):
+    speed_kmh: float
+    incline_pct: float
+
+
+class CoachCardioSuggestionOut(BaseModel):
+    """A different fat-loss walk for the Coach to use or put off (#1337)."""
+
+    program_version: int
+    from_step: int
+    to_step: int
+    reason: str
+    before: CardioWalkOut
+    now: CardioWalkOut
+
+
+class CoachCardioSuggestionIn(BaseModel):
+    """The Coach's answer, with what they saw so an old answer can't apply."""
+
+    use: bool
+    program_version: int = Field(ge=1)
+    to_step: int = Field(ge=1, le=5)
+
+
 class CoachActiveProgramOut(BaseModel):
     """The active program and pending Program draft state for one assignment."""
 
     program: CoachActiveProgramDetailsOut | None = None
     has_draft: bool
+    cardio_suggestion: CoachCardioSuggestionOut | None = None
     weak_points: list[dict[str, str]] | None = None
     focus_muscles: list[dict[str, Any]] = Field(default_factory=list)
 
@@ -2255,6 +2281,31 @@ class ActiveProgramWeekOut(PersistedProgramWeekSchema):
     days: list[ActiveProgramDayOut]
 
 
+class CardioStepChangeOut(BaseModel):
+    """The last change MAYOS made to the walk, until the Player does it once."""
+
+    id: int
+    from_step: int
+    to_step: int
+    reason: str
+    before: CardioWalkOut
+    now: CardioWalkOut
+
+
+class CardioStepOut(BaseModel):
+    step: int
+    ask_start: bool
+    change: CardioStepChangeOut | None = None
+
+
+class CardioStartIn(BaseModel):
+    feel: StartFeel
+
+
+class CardioKeepOldIn(BaseModel):
+    change_id: int = Field(ge=1)
+
+
 class ActiveProgramOut(PersistedProgramSchema):
     """An active program plus the server's current Program-authority decision."""
 
@@ -2267,6 +2318,8 @@ class ActiveProgramOut(PersistedProgramSchema):
     week_count: int = 1
     next_day_order: int = 1
     final_week_completed: bool = False
+    #: The fat-loss walk's step (#1337); null when this Program has no such walk.
+    cardio_step: CardioStepOut | None = None
     #: Sent once, by the rebuild that first adds a Focus extra on an opposite day (#550).
     focus_cross_day_explanation: dict[str, str] | None = None
 
@@ -2402,6 +2455,8 @@ class SessionCommitIn(BaseModel):
     sets: list[ExerciseSetsIn] = Field(min_length=1)
     warmup_movements: list[WarmupMovementIn] = Field(default_factory=list)
     cardio: list[CardioIn] | None = Field(default=None, max_length=20)
+    #: How the cardio felt (#1337). Older apps don't send it.
+    cardio_feel: CardioFeel | None = None
 
     @field_validator("duration_seconds", mode="before")
     @classmethod

@@ -30,6 +30,7 @@ import 'coach_check_in_sheet.dart';
 import 'coach_history_segment.dart';
 import 'coach_level_card.dart';
 import 'coach_nutrition_segment.dart';
+import 'coach_cardio_suggestion_card.dart';
 import 'coach_charts_segment.dart';
 import 'coach_program_card.dart';
 import 'coach_program_draft_screen.dart';
@@ -574,6 +575,7 @@ class _CoachPlayerHistoryScreenState
   bool _generatingDraft = false;
   bool _copyingActiveProgram = false;
   bool _approvingActiveProgram = false;
+  bool _decidingCardioSuggestion = false;
   bool _downloadingProgramTemplate = false;
   bool _savingProgramTemplate = false;
   FailureMessage? _programActionError;
@@ -1064,6 +1066,17 @@ class _CoachPlayerHistoryScreenState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
+        if (active.cardioSuggestion
+            case final CoachCardioSuggestion suggestion) ...<Widget>[
+          CoachCardioSuggestionCard(
+            playerUsername: _entry.playerUsername,
+            suggestion: suggestion,
+            onDecide: _decidingCardioSuggestion
+                ? null
+                : (bool use) => _decideCardioSuggestion(suggestion, use),
+          ),
+          const SizedBox(height: MayosSpacing.md),
+        ],
         if (_level case final PlayerLevel level when level.checkEnabled) ...<Widget>[
           CoachLevelCard(level: level),
           const SizedBox(height: MayosSpacing.md),
@@ -1340,6 +1353,41 @@ class _CoachPlayerHistoryScreenState
           );
         },
       );
+
+  Future<void> _decideCardioSuggestion(
+    CoachCardioSuggestion suggestion,
+    bool use,
+  ) async {
+    setState(() {
+      _decidingCardioSuggestion = true;
+      _programActionError = null;
+    });
+    try {
+      final CoachActiveProgram updated = await ref
+          .read(apiClientProvider)
+          .coachDecideCardioSuggestion(_entry.assignmentId, suggestion, use: use);
+      if (!mounted) return;
+      setState(() => _activeProgram = updated);
+      if (!use) return;
+      ref.read(coachRosterRevisionProvider.notifier).state++;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            coachCopyOf(context).programPublished(updated.program?.version),
+          ),
+        ),
+      );
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      // The Player trained or the program changed: show what is true now.
+      if (error.statusCode == 409) await _load(showLoader: false);
+      if (mounted) {
+        setState(() => _programActionError = apiFailureMessage(error));
+      }
+    } finally {
+      if (mounted) setState(() => _decidingCardioSuggestion = false);
+    }
+  }
 
   Future<void> _approveActiveProgramAsIs() async {
     final CoachActiveProgram? active = _activeProgram;

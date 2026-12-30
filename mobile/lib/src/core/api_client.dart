@@ -1497,6 +1497,29 @@ class ApiClient {
     );
   }
 
+  /// Uses the suggested walk now, or puts the suggestion off (#1337).
+  Future<CoachActiveProgram> coachDecideCardioSuggestion(
+    String assignmentId,
+    CoachCardioSuggestion suggestion, {
+    required bool use,
+  }) async {
+    final response = await _send(
+      () => _dio.post<dynamic>(
+        '/coach/assignments/$assignmentId/program/cardio-suggestion',
+        data: <String, dynamic>{
+          'use': use,
+          'program_version': suggestion.programVersion,
+          'to_step': suggestion.toStep,
+        },
+      ),
+    );
+    return _parseBody(
+      response.data,
+      CoachActiveProgram.fromJson,
+      _invalidCoachHistory,
+    );
+  }
+
   /// The assigned player's recent personal records, newest-first.
   Future<List<PersonalRecord>> coachPlayerPersonalRecords(String assignmentId,
       {int limit = 20}) async {
@@ -3773,6 +3796,25 @@ class ApiClient {
         },
       ),
     );
+    return _parseBody(
+      response.data,
+      TrainingProgram.fromJson,
+      'The service returned invalid program data.',
+    );
+  }
+
+  /// Sets the first walk from how a 20-minute brisk walk feels (#1337).
+  Future<TrainingProgram> answerCardioStart(String feel) => _changeCardioWalk(
+      '/programs/active/cardio-start', <String, dynamic>{'feel': feel});
+
+  /// Turns back the last change MAYOS made to the walk (#1337).
+  Future<TrainingProgram> keepOldCardioStep(int changeId) => _changeCardioWalk(
+      '/programs/active/cardio-step/keep-old',
+      <String, dynamic>{'change_id': changeId});
+
+  Future<TrainingProgram> _changeCardioWalk(
+      String path, Map<String, dynamic> body) async {
+    final response = await _send(() => _dio.post<dynamic>(path, data: body));
     return _parseBody(
       response.data,
       TrainingProgram.fromJson,
