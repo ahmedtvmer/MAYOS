@@ -991,10 +991,10 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     id: 'nutrition',
     titleEn: 'Nutrition',
     sentenceEn:
-        'Review each day’s calories, meals and Food log, log water and Nutrition adherence together, and open Targets beside the date for your goals and weight.',
+        'Review each day’s calories, meals and Food log, log water and Nutrition adherence together, and open Targets beside the date for your goals and weight. Setup uses your sign-up answers, so it only asks about your daily activity and health.',
     titleAr: 'التغذية',
     sentenceAr:
-        'راجع سعرات كل يوم ووجباته وسجل الطعام، وسجّل الماء والالتزام الغذائي معًا، وافتح الأهداف بجانب التاريخ لمراجعة أهدافك ووزنك.',
+        'راجع سعرات كل يوم ووجباته وسجل الطعام، وسجّل الماء والالتزام الغذائي معًا، وافتح الأهداف بجانب التاريخ لمراجعة أهدافك ووزنك. ويستخدم الإعداد إجاباتك عند التسجيل، فيسألك فقط عن نشاطك اليومي وصحتك.',
     target: 'nutrition',
     location: TourShellTabLocation(tabIndex: 2),
     release: 0,
