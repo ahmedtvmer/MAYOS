@@ -1270,8 +1270,25 @@ def _variant_day_totals(variant: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def cardio_burned_for_day(ledger: Any, entry_date: date) -> int:
-    return _cardio_day_records(ledger, entry_date)[1]
+def cardio_for_day(ledger: Any, entry_date: date) -> dict[str, Any]:
+    """The day's Cardio calories and the entries behind them (#739).
+
+    Nothing is returned while targets are withheld or the Player is under 18:
+    the calorie card celebrates the number, which is wrong for someone whose
+    health screening (an eating disorder, for example) blocks calorie targets.
+    """
+    if blocked_reason(ledger) is not None or _is_under_18(ledger):
+        return {"kcal": 0, "entries": []}
+    sessions, kcal = _cardio_day_records(ledger, entry_date)
+    entries = [{"machine": entry["machine"], "minutes": entry["minutes"]}
+               for session in sessions
+               for entry in ledger.get_session_cardio(str(session["id"])) or []]
+    return {"kcal": kcal, "entries": entries}
+
+
+def _is_under_18(ledger: Any) -> bool:
+    age = (ledger.get_nutrition_profile() or {}).get("age")
+    return age is not None and int(age) < 18
 
 
 def cardio_adjustment_for_day(ledger: Any, entry_date: date) -> int:

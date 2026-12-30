@@ -148,6 +148,18 @@ class FoodLogEntry {
   final Set<String> blankMacros;
 }
 
+/// One Cardio entry behind the day's burned calories (#739).
+class DayCardioEntry {
+  const DayCardioEntry({required this.machine, this.minutes});
+
+  factory DayCardioEntry.fromJson(Map<String, dynamic> json) => DayCardioEntry(
+      machine: json['machine'] as String,
+      minutes: (json['minutes'] as num?)?.toInt());
+
+  final String machine;
+  final int? minutes;
+}
+
 class FoodLogDay {
   const FoodLogDay({
     required this.date,
@@ -156,6 +168,8 @@ class FoodLogDay {
     required this.entries,
     required this.totals,
     this.cardioBurnedKcal = 0,
+    this.cardioAdjustmentKcal = 0,
+    this.cardioEntries = const <DayCardioEntry>[],
     this.remaining,
     this.targets,
     this.waterGlasses,
@@ -177,6 +191,12 @@ class FoodLogDay {
             .toList(),
         totals: FoodNutrients.fromJson(json['totals'] as Map<String, dynamic>),
         cardioBurnedKcal: (json['cardio_burned_kcal'] as num? ?? 0).toInt(),
+        cardioAdjustmentKcal:
+            (json['cardio_adjustment_kcal'] as num? ?? 0).toInt(),
+        cardioEntries: (json['cardio_entries'] as List<dynamic>? ?? <dynamic>[])
+            .map((dynamic entry) =>
+                DayCardioEntry.fromJson(entry as Map<String, dynamic>))
+            .toList(),
         remaining: json['remaining'] == null
             ? null
             : FoodNutrients.fromJson(json['remaining'] as Map<String, dynamic>),
@@ -197,6 +217,8 @@ class FoodLogDay {
   final List<FoodLogEntry> entries;
   final FoodNutrients totals;
   final int cardioBurnedKcal;
+  final int cardioAdjustmentKcal;
+  final List<DayCardioEntry> cardioEntries;
   final FoodNutrients? remaining;
   final Map<String, dynamic>? targets;
   final int? waterGlasses;

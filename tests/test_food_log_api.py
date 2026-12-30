@@ -354,7 +354,9 @@ def test_write_window_uses_player_timezone_instead_of_server_date(food_api, monk
 def test_logged_day_returns_cardio_burned_from_the_selected_days_nutrition(food_api, language):
     client, db, headers, today = food_api
     assert _add(client, headers, today).status_code == 201
-    assert client.get("/nutrition/food-log", headers=headers).json()["cardio_burned_kcal"] == 0
+    before = client.get("/nutrition/food-log", headers=headers).json()
+    assert before["cardio_burned_kcal"] == before["cardio_adjustment_kcal"] == 0
+    assert before["cardio_entries"] == []
     account = db.get_active_account_by_username("food-player")
     with db.open_ledger(account["ledger_id"]) as ledger, ledger.ledger_transaction():
         for session_id, day, calories in (
@@ -373,10 +375,38 @@ def test_logged_day_returns_cardio_burned_from_the_selected_days_nutrition(food_
     nutrition = client.get("/nutrition", headers=localized).json()
     day = client.get("/nutrition/food-log", headers=localized).json()
     assert day["cardio_burned_kcal"] == nutrition["cardio_burned_kcal"] == 301
+    assert day["cardio_adjustment_kcal"] == nutrition["cardio_adjustment_kcal"] == 150
+    assert day["cardio_entries"] == [{"machine": "bike", "minutes": 30}]
     assert day["remaining"]["energy_kcal"] == nutrition["targets"]["calories"] - 200
     yesterday = client.get("/nutrition/food-log", headers=localized,
                            params={"day": (today - timedelta(days=1)).isoformat()}).json()
     assert yesterday["cardio_burned_kcal"] == 1200
+    assert yesterday["cardio_entries"] == [{"machine": "bike", "minutes": 30}]
+
+
+@pytest.mark.parametrize("days_ago", [0, 1])
+def test_logged_day_hides_cardio_calories_while_the_health_screening_blocks_targets(food_api, days_ago):
+    client, db, headers, today = food_api
+    day = today - timedelta(days=days_ago)
+    account = db.get_active_account_by_username("food-player")
+    with db.open_ledger(account["ledger_id"]) as ledger, ledger.ledger_transaction():
+        ledger.conn.execute(
+            "INSERT INTO workout_sessions(id,session_date,split_name,started_at,completed_at) VALUES(?,?,?,?,?)",
+            ("blocked-cardio", day.isoformat(), "Day 1", "now", "now"),
+        )
+        ledger.conn.execute(
+            "INSERT INTO session_cardio_entries(session_id,machine,minutes,calories_kcal,calories_are_estimate,logged_at) "
+            "VALUES(?,?,?,?,?,?)", ("blocked-cardio", "bike", 30, 301, 0, "now"),
+        )
+    query = {"params": {"day": day.isoformat()}, "headers": headers}
+    assert client.get("/nutrition/food-log", **query).json()["cardio_burned_kcal"] == 301
+    blocked = client.post("/nutrition/setup", headers=headers, json={
+        "sex": "male", "sex_confirmed": True, "daily_activity": "mostly_sitting",
+        "screening": {"pregnant_or_breastfeeding": False, "medical_condition": False, "eating_disorder": True}})
+    assert blocked.status_code == 200, blocked.text
+    body = client.get("/nutrition/food-log", **query).json()
+    assert body["cardio_burned_kcal"] == body["cardio_adjustment_kcal"] == 0
+    assert body["cardio_entries"] == []
 
 
 def _personal(client, headers, **changes):

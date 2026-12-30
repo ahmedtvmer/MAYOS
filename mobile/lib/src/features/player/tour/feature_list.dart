@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 22;
+const int currentFeatureRelease = 23;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -63,6 +63,19 @@ List<String> validateFeatureEntries(
 }
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
+  FeatureEntry(
+    id: 'cardio_burned',
+    titleEn: 'See what your cardio burned',
+    sentenceEn:
+        'Log cardio and Nutrition shows the calories you burned, and whether they changed your target for the day.',
+    titleAr: 'شوف الكارديو حرق كام',
+    sentenceAr:
+        'سجّل الكارديو، والتغذية هتوريك حرقت كام سعرة، وهل هدفك في اليوم ده اتغيّر ولا لأ.',
+    target: 'nutrition',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 23,
+    audience: 'lifter',
+  ),
   FeatureEntry(
     id: 'focus_extra',
     titleEn: 'See why a Focus exercise is there',
