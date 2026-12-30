@@ -25,6 +25,7 @@ SECTIONS = {
     "api": "API",
     "ai": "Chat and AI",
     "clients": "App connections",
+    "home_cards": "Home cards",
     "server": "Server",
     "outside": "Uptime and Sentry",
 }
