@@ -438,6 +438,10 @@ The conditioning work a training day prescribes, recorded in a workout as a Card
 The kind of cardio done: Treadmill, Stairmaster, Bike, Elliptical, Rower, Outdoor walk or run, or Other.
 _Arabic_: جهاز الكارديو
 
+**Cardio step**:
+One of five settings of the fat-loss treadmill walk, from easiest to hardest. A Player starts on the step their answer gives and moves with how their sessions feel.
+_Avoid_: Cardio level, tier
+
 **Cardio calories**:
 The net calories a Cardio entry burned above resting, estimated deterministically from the machine, its settings, the minutes and the Player's bodyweight. Half of the Cardio calories logged beyond the day's prescribed cardio are added to that day's calorie target.
 _Arabic_: سعرات الكارديو

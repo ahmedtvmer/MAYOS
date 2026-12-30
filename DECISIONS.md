@@ -1537,7 +1537,7 @@ This document records the architectural, algorithmic, and heuristic decisions im
 * **Way back**: No stored data changes, so releasing the previous version undoes it.
 * **Code References**: `agent/progression_engine.py`, `service/workouts.py`, `mobile/lib/src/core/starting_weight.dart`, `mobile/lib/src/core/active_workout.dart`, `mobile/lib/src/features/player/workout/active_workout_controller.dart`, `mobile/lib/src/features/player/workout/logger_card_widgets.dart`, `mobile/test/starting_weight_test.dart`, `tests/test_progression_engine.py`.
 
-### ADR 141: The fat-loss walk has five steps, and each change is a new Program version
+### ADR 140: The fat-loss walk has five steps, and each change is a new Program version
 
 * **Status**: Accepted for #1337 (Thomas, 2026-12-30).
 * **Context**: Every fat-loss Player with equipment got the same treadmill walk (5 km/h, 10%), which can be too hard for a heavy beginner, and nothing changed it later.
