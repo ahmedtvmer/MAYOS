@@ -73,6 +73,10 @@
       "kind": "method",
       "signature": "(self, account_id: str, since_iso: str) -> dict[str, int]"
     },
+    "count_product_email_opt_ins": {
+      "kind": "method",
+      "signature": "(self) -> int"
+    },
     "count_model_turns_for_account": {
       "kind": "method",
       "signature": "(self, account_id: str, since_iso: str) -> int"

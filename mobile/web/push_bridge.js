@@ -28,19 +28,25 @@
     } finally { clearTimeout(timer); }
   };
   const encodeKey = key => Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - key.length % 4) % 4)), c => c.charCodeAt(0));
-  const subscribe = async key => {
+  const subscribe = async (key, fresh) => {
     const worker = await registration();
-    const subscription = await worker.pushManager.getSubscription() ||
+    let current = await worker.pushManager.getSubscription();
+    if (current && fresh) {
+      // The push service forgot this one; keeping it would change nothing.
+      await current.unsubscribe();
+      current = null;
+    }
+    const subscription = current ||
       await worker.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: encodeKey(key)});
     const json = subscription.toJSON();
     return JSON.stringify({device_id: deviceId(), endpoint: json.endpoint, keys: json.keys});
   };
-  window.MAYOS_PUSH_ENABLE = async key => {
+  window.MAYOS_PUSH_ENABLE = async (key, fresh = false) => {
     if (!supported() || (ios() && !installed())) throw new Error('unsupported');
     // Start synchronously while the originating button still has user activation.
     const permission = await Notification.requestPermission();
     if (permission !== 'granted') return JSON.stringify({permission});
-    return subscribe(key);
+    return subscribe(key, fresh);
   };
   window.MAYOS_PUSH_REFRESH = async key => {
     if (!supported() || Notification.permission !== 'granted') return null;

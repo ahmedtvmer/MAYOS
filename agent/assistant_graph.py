@@ -4619,6 +4619,10 @@ def _save_chat_goal_reply(
         updated = "I updated your goal." if language == "en" else "حدّثت هدفك."
     if program_change is not None:
         updated = f"{updated} {_GOAL_PROGRAM_NOTES[program_change][0 if language == 'en' else 1]}"
+    if program_change == "rebuilt":
+        from service.focus_extras import cross_day_explanation, with_explanation
+
+        updated = with_explanation(updated, cross_day_explanation(ledger), language)
     reply = (
         _offer_goal_weak_points(suggestions, ledger, language, updated=updated)
         if suggestions
@@ -4969,6 +4973,9 @@ def _movement_restriction_chat_intent(query: str, ledger: Any, store: Any, state
                     reply = "Saved your movement restrictions."
                 if language == "ar":
                     reply = "حفظت قيود الحركة وأعدت إنشاء برنامجك." if result.get("program_rebuilt") else "حفظت قيود الحركة وأبلغت مدربك." if result.get("program_blocked") else "حفظت قيود الحركة."
+                from service.focus_extras import with_explanation
+
+                reply = with_explanation(reply, result.get("focus_cross_day_explanation"), language)
                 return _response(
                     reply,
                     program_updated=bool(result.get("program_rebuilt")),
@@ -9675,22 +9682,31 @@ def _program_mutation_frequency(
     return frequency, None
 
 
+def _program_mutation_language(query: str, state: AssistantState) -> str:
+    return (state.get("intent_metadata") or {}).get("rebuild_language") or resolve_reply_language(
+        query, state.get("display_language", "en")
+    )
+
+
 def _program_mutation_confirmation(
     program: Any, query: str, state: AssistantState
 ) -> str:
-    language = (state.get("intent_metadata") or {}).get("rebuild_language") or resolve_reply_language(
-        query, state.get("display_language", "en")
-    )
-    if language == "ar":
+    if _program_mutation_language(query, state) == "ar":
         frequency_label = _arabic_frequency_label(program.weekly_frequency)
         return f"تمام، ظبطتلك البرنامج التدريبي على {frequency_label}: {program.program_name}."
     return f"Rebuilt routine: **{program.program_name}** ({program.weekly_frequency} Days/Week). Context cleared for new routine."
 
 
 def _program_mutation_result(
-    program: Any, query: str, state: AssistantState
+    program: Any, query: str, state: AssistantState, ledger: Any
 ) -> dict[str, Any]:
-    response = _program_mutation_confirmation(program, query, state)
+    from service.focus_extras import cross_day_explanation, with_explanation
+
+    response = with_explanation(
+        _program_mutation_confirmation(program, query, state),
+        cross_day_explanation(ledger),
+        _program_mutation_language(query, state),
+    )
     return {
         "program_updated": True,
         "program_change": "regenerated",
@@ -9719,7 +9735,7 @@ def _run_program_mutation(
         logger.error(f"Mutation failure: {e}")
         failure = "Could not rebuild split with those parameters."
         return {"program_updated": False, "response_content": failure, "messages": [AIMessage(content=failure)]}
-    return _program_mutation_result(prog, query, state)
+    return _program_mutation_result(prog, query, state, ledger)
 
 
 def _chat_edit_optional_selection(query: str, pending: dict[str, Any]) -> list[str]:

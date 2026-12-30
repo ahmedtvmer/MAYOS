@@ -20,6 +20,7 @@ import 'client_dimensions.dart';
 import 'connection_failures.dart';
 import 'display_language/message_resolution.dart';
 import 'models.dart';
+import 'push_receipts.dart';
 import 'shopping_list_models.dart';
 import 'coach_food_log_models.dart';
 import 'food_log_models.dart';
@@ -237,8 +238,26 @@ class ApiClient {
       () => _dio.put<dynamic>(
         '/push/fcm-tokens',
         data: <String, dynamic>{'device_id': deviceId, 'token': token},
+        // Without it the server counts this phone as unable to report (#1205).
+        options: Options(headers: <String, dynamic>{pushReceiptsHeader: '1'}),
       ),
     );
+  }
+
+  /// Sends a test notification to this device only and returns its result (#1205).
+  Future<Map<String, dynamic>> sendTestNotification(String deviceId) async {
+    final response = await _send(
+      () => _dio.post<dynamic>('/push/test',
+          data: <String, dynamic>{'device_id': deviceId}),
+    );
+    return Map<String, dynamic>.from(response.data as Map);
+  }
+
+  /// Whether that test was sent and shown.
+  Future<Map<String, dynamic>> testNotificationResult(String eventId) async {
+    final response =
+        await _send(() => _dio.get<dynamic>('/push/test/$eventId'));
+    return Map<String, dynamic>.from(response.data as Map);
   }
 
   /// Open self-coach slip alerts for Home's Needs attention card (#741).

@@ -32,6 +32,7 @@ import '../workout/active_workout_prompt.dart';
 import '../tour/tour_targets.dart';
 import '../tour/feature_list.dart';
 import '../workout/deload_banner.dart';
+import 'focus_extra_tag.dart';
 import 'program_authority_recovery.dart';
 import 'program_change_summary_card.dart';
 import 'program_day_edit_dialog.dart';
@@ -478,6 +479,18 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
     }
   }
 
+  /// The server sends this once, after the rebuild that first needs it (#550).
+  void _showFocusExplanation(TrainingProgram program) {
+    final BilingualText? explanation = program.focusCrossDayExplanation;
+    if (explanation == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 10),
+        content: Text(explanation.resolve(displayCopyOf(context).languageCode)),
+      ),
+    );
+  }
+
   Future<void> _generateNewProgram() async {
     if (_programActionBusy) return;
     setState(() {
@@ -490,6 +503,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
       if (!mounted) return;
       setState(() => _programActionBusy = false);
       _updateProgram(updated, _accountId, fromCache: false);
+      _showFocusExplanation(updated);
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -525,6 +539,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
       if (!mounted) return;
       setState(() => _programActionBusy = false);
       _updateProgram(updated, _accountId, fromCache: false);
+      _showFocusExplanation(updated);
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -1839,6 +1854,8 @@ class _ExerciseRow extends StatelessWidget {
                       color: c.textPrimary,
                     ),
                   ),
+                  if (exercise.focusExtra != null)
+                    FocusExtraTag(extra: exercise.focusExtra!),
                   if (exercise.isCoachExercise)
                     _CoachExerciseDetails(exercise: exercise),
                   const SizedBox(height: 2),

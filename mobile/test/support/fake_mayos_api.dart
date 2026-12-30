@@ -120,6 +120,8 @@ class FakeMayosApi {
   Map<String, dynamic>? lastNutritionGoal;
   int nutritionOfferDismissals = 0;
   final List<String> nutritionPaceDecisions = <String>[];
+  /// An old profile without the onboarding answer (#1322).
+  bool nutritionSexMissing = false;
   Map<String, dynamic> nutritionState = <String, dynamic>{
     'state': 'not_started', 'targets': null,
   };
@@ -545,6 +547,13 @@ class FakeMayosApi {
   final Map<String, Map<String, dynamic>> programTemplateReadOverrides =
       <String, Map<String, dynamic>>{};
   List<Map<String, dynamic>>? programDaysOverride;
+  /// Sent once by the next rebuild, as the server does (#550).
+  Map<String, dynamic>? focusCrossDayExplanation;
+  Map<String, dynamic>? _takeFocusExplanation() {
+    final Map<String, dynamic>? explanation = focusCrossDayExplanation;
+    focusCrossDayExplanation = null;
+    return explanation;
+  }
   final List<Map<String, dynamic>> programSubstitutionRequests =
       <Map<String, dynamic>>[];
   final List<Map<String, dynamic>> programSubstitutionUndoRequests =
@@ -1499,7 +1508,8 @@ class FakeMayosApi {
             ? const FakeResponse(401, <String, dynamic>{'detail': 'Token has been revoked.'})
             : nutritionLoadFails
                 ? const FakeResponse(503, <String, dynamic>{'detail': 'Nutrition unavailable.'})
-                : FakeResponse(200, <String, dynamic>{...nutritionState, 'sex': gender});
+                : FakeResponse(200, <String, dynamic>{...nutritionState,
+                    'sex': nutritionSexMissing ? null : gender});
       case '/nutrition/foods':
         if (foodSearchFails) return const FakeResponse(503, <String, dynamic>{'detail': 'Food search unavailable.'});
         final String query = '${request.query['q'] ?? ''}'.toLowerCase();
@@ -5057,6 +5067,8 @@ class FakeMayosApi {
       'profile': _profileBody(),
       'program_rebuilt': rebuildWarranted,
       'program': rebuildWarranted ? _activeProgramBody() : null,
+      'focus_cross_day_explanation':
+          rebuildWarranted ? _takeFocusExplanation() : null,
       'program_blocked': false,
       'program_message': null,
       'removed_exercises': <dynamic>[],
@@ -5892,7 +5904,10 @@ class FakeMayosApi {
     programCurrentWeekOverride = 1;
     programFinalWeekCompleted = false;
     _programNameOverride = 'Generated program';
-    return FakeResponse(200, _activeProgramBody());
+    return FakeResponse(200, <String, dynamic>{
+      ..._activeProgramBody(),
+      'focus_cross_day_explanation': _takeFocusExplanation(),
+    });
   }
 
   FakeResponse _acceptProgramDesignOffer(FakeRequest request) {
@@ -6176,8 +6191,13 @@ class FakeMayosApi {
                 entry['target_sets'],
             'target_rpe_cap': prescriptionTargetRpe[entry['exercise_id']] ??
                 (entry['target_rpe'] as num).toDouble(),
+            // The server only projects a weight from logged sets (#1290).
             'projected_weight': 60.0,
-            'last_perf': <dynamic>[],
+            'last_perf': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'set_index': 1, 'weight_kg': 60.0, 'reps': 6, 'rpe': 8.5,
+              },
+            ],
             if (prescriptionMovementRestrictions.containsKey(entry['exercise_id']))
               'movement_restriction': <String, dynamic>{'label': prescriptionMovementRestrictions[entry['exercise_id']], 'message_code': 'program.movement_restricted.v1'},
           },

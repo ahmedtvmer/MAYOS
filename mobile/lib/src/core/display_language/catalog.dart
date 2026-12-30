@@ -54,7 +54,7 @@ class MayosCopy {
   String whatsNewRelease(int release) => switch (release) {
         1 || 4 => isArabic ? 'أكتوبر 2026' : 'October 2026',
         6 || 7 || 8 || 9 || 10 || 11 || 12 => isArabic ? 'نوفمبر 2026' : 'November 2026',
-        13 || 14 || 15 || 16 || 17 || 18 || 19 || 20 || 21 => isArabic ? 'ديسمبر 2026' : 'December 2026',
+        13 || 14 || 15 || 16 || 17 || 18 || 19 || 20 || 21 || 22 => isArabic ? 'ديسمبر 2026' : 'December 2026',
         _ => isArabic ? 'إصدار $release' : 'Release $release',
       };
   String get whatsNewProfile => whatsNewTitle;
@@ -95,6 +95,18 @@ class MayosCopy {
         'abs' => isArabic ? 'عضلات البطن' : 'Abs',
         _ => key,
       };
+  String focusExtraTag(String muscle, {required bool isWeeklySession}) {
+    final String name = weakPointMuscle(muscle);
+    if (isArabic) {
+      return isWeeklySession
+          ? 'تركيز: $name · حصة إضافية في الأسبوع'
+          : 'تركيز: $name · مجموعات إضافية';
+    }
+    return isWeeklySession
+        ? 'Focus: $name · extra weekly session'
+        : 'Focus: $name · extra sets';
+  }
+
   String get openAssistant => isArabic ? 'فتح المساعد' : 'Open assistant';
   String get wantDifferentProgramAskAssistant => isArabic
       ? 'هل تريد برنامجًا تدريبيًا مختلفًا؟ اسأل المساعد.'

@@ -445,6 +445,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
             programRebuilt: result.programRebuilt || weakPointResult.programRebuilt,
             programBlocked: result.programBlocked || weakPointResult.programBlocked,
             programMessage: weakPointResult.programMessage ?? result.programMessage,
+            focusCrossDayExplanation: weakPointResult.focusCrossDayExplanation ??
+                result.focusCrossDayExplanation,
             profile: weakPointResult.profile ?? result.profile,
             program: weakPointResult.program ?? result.program,
           );
@@ -481,7 +483,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         _notice = result.programBlocked
             ? result.programMessage
             : result.programRebuilt
-                ? _copy.programRebuilt
+                ? _withFocusExplanation(_copy.programRebuilt, result)
                 : _copy.profileSaved;
       });
     } on ApiException catch (error) {
@@ -492,6 +494,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         _noticeIsError = true;
       });
     }
+  }
+
+  String _withFocusExplanation(String notice, ProfileUpdateResult result) {
+    final BilingualText? explanation = result.focusCrossDayExplanation;
+    return explanation == null
+        ? notice
+        : '$notice ${explanation.resolve(_copy.languageCode)}';
   }
 
   Future<bool?> _confirmGoalWeakPoint(String muscle) => showDialog<bool>(
@@ -540,7 +549,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         }
       }
       if (!mounted) return;
-      setState(() { _saving = false; _noticeFailure = null; _noticeIsError = false; _savedProfile = result.profile ?? _savedProfile; _notice = result.coachNotifiedOfMovementRestrictions ? _copy.coachNotifiedMovementRestrictions : result.removedExercises.isNotEmpty ? _copy.removedMovementExercises(result.removedExercises.map((Map<String, dynamic> item) => '${item['exercise_name'] ?? item['name']}: ${_copy.movementRestriction(item['restriction'] as String? ?? '')}').join(', ')) : result.programMessage ?? (result.programRebuilt ? _copy.programRebuilt : _copy.profileSaved); });
+      setState(() { _saving = false; _noticeFailure = null; _noticeIsError = false; _savedProfile = result.profile ?? _savedProfile; _notice = result.coachNotifiedOfMovementRestrictions ? _copy.coachNotifiedMovementRestrictions : result.removedExercises.isNotEmpty ? _copy.removedMovementExercises(result.removedExercises.map((Map<String, dynamic> item) => '${item['exercise_name'] ?? item['name']}: ${_copy.movementRestriction(item['restriction'] as String? ?? '')}').join(', ')) : result.programMessage ?? (result.programRebuilt ? _copy.programRebuilt : _copy.profileSaved); _notice = _withFocusExplanation(_notice!, result); });
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() { _saving = false; _noticeFailure = _mutationFailure(error); _noticeIsError = true; });

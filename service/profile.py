@@ -12,6 +12,7 @@ from agent.program_generator import (
 from service._base import ledger_scope
 from service import analytics
 from service.profile_change_alerts import normalize_profile_value
+from service.focus_extras import cross_day_explanation
 from service.programs import COACH_CONTROLLED_ERROR, offer_program_rebuild, player_controls_program
 from service.program_analytics import ProgramAnalyticsActor, capture_program_generated
 from service import level as level_service
@@ -339,6 +340,9 @@ def update_profile(
             "program_blocked": program_blocked,
             "regeneration_offer_created": regeneration_offer_created,
             "program_message": COACH_CONTROLLED_ERROR if program_blocked else None,
+            "focus_cross_day_explanation": (
+                cross_day_explanation(ledger) if program is not None else None
+            ),
             "removed_exercises": removed_exercises,
             "movement_restriction_conflicts": list(movement_conflicts),
             "coach_notified_of_movement_restrictions": bool(program_blocked and restrictions_changed),

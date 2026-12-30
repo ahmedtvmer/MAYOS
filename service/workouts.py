@@ -441,6 +441,15 @@ def _is_barbell(exercise: Any) -> bool:
     return "barbell" in exercise.exercise_name.lower() or "barbell" in str(getattr(exercise, "equipment", "")).lower()
 
 
+def _exercise_equipment(db: Any, exercise: Any) -> str:
+    """The exercise's equipment; older saved programs lack it, so ask the library."""
+    equipment = getattr(exercise, "equipment", None)
+    if not equipment:
+        row = resolve_exercise_display_row(db, str(exercise.exercise_id)) or {}
+        equipment = row.get("equipment")
+    return equipment or ("barbell" if _is_barbell(exercise) else "other")
+
+
 def evaluate_fatigue(db: Any, ledger_id: str, ledger: Any | None = None) -> dict[str, Any]:
     with ledger_scope(db, ledger, ledger_id) as ledger:
         return evaluate_systemic_fatigue(ledger)
@@ -493,7 +502,7 @@ def _build_prescription(db: Any, ledger: Any, day_plan: Any, assignment: dict[st
             "set_groups": [group.model_dump() for group in groups],
             "target_rpe_cap": target_rpe_cap,
             "last_perf": last_perf,
-            "projected_weight": 20.0,
+            "projected_weight": None,
         }
         if restrictions:
             from core.movement_restrictions import restriction_for_candidate
@@ -516,7 +525,7 @@ def _build_prescription(db: Any, ledger: Any, day_plan: Any, assignment: dict[st
                 target_reps_min=ex.target_reps_min,
                 target_reps_max=ex.target_reps_max,
                 target_rpe=target_rpe_cap,
-                equipment="barbell" if is_barbell else "other",
+                equipment=_exercise_equipment(db, ex),
             )
             entry["projected_weight"] = proj["projected_weight"]
             entry["projection"] = proj
@@ -524,10 +533,12 @@ def _build_prescription(db: Any, ledger: Any, day_plan: Any, assignment: dict[st
             entry["large_jump"] = bool(
                 delta >= 5.0 or (top_prev["weight_kg"] > 0 and (delta / top_prev["weight_kg"]) >= 0.10)
             )
-        if is_barbell and entry["projected_weight"] > 0:
-            entry["plates"] = calculate_barbell_plates(entry["projected_weight"])
-        if ex_idx == 1 or ex.target_reps_min <= 8:
-            entry["warmups"] = calculate_warmup_sets(entry["projected_weight"])
+        projected_weight = entry["projected_weight"]
+        if projected_weight:
+            if is_barbell:
+                entry["plates"] = calculate_barbell_plates(projected_weight)
+            if ex_idx == 1 or ex.target_reps_min <= 8:
+                entry["warmups"] = calculate_warmup_sets(projected_weight)
         targets.append(entry)
     return {"fatigue_info": fatigue_info, "deload": deload_state, "targets": targets}
 
@@ -934,7 +945,7 @@ def _persist_session(
                 target_reps_min=target_group.reps_min,
                 target_reps_max=target_group.reps_max,
                 target_rpe=target_rpe,
-                equipment="barbell" if ("barbell" in ex_obj.exercise_name.lower()) else "other",
+                equipment=_exercise_equipment(db, ex_obj),
             )
             if progression_sets
             else {

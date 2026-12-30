@@ -28,6 +28,9 @@ import 'support/picker_preview.dart';
 
 const String _account = 'account-alice';
 
+/// Never gets the starting weight hint (#1290).
+const String _noWeightEquipment = 'stability ball';
+
 /// Three exercises of identical shape, so their cards must measure the same
 /// whatever their picture does: one picture the fake `/media` serves, one it
 /// answers 404, and one the program payload carried no image path for. None
@@ -45,6 +48,7 @@ const ProgramDay _day = ProgramDay(
       targetRepsMax: 8,
       targetRpe: 8.5,
       restSeconds: 180,
+      equipment: _noWeightEquipment,
       imagePath: 'images/incline.jpg',
     ),
     ProgramExercise(
@@ -55,6 +59,7 @@ const ProgramDay _day = ProgramDay(
       targetRepsMax: 8,
       targetRpe: 8.5,
       restSeconds: 180,
+      equipment: _noWeightEquipment,
       imagePath: 'images/gone.jpg',
     ),
     ProgramExercise(
@@ -65,6 +70,7 @@ const ProgramDay _day = ProgramDay(
       targetRepsMax: 8,
       targetRpe: 8.5,
       restSeconds: 180,
+      equipment: _noWeightEquipment,
     ),
   ],
 );
@@ -89,7 +95,8 @@ FakeMayosApi _signedInFake() {
   fake.tokenValid = true;
   fake.profileExists = true;
   fake.recoveryEmail = 'alice@example.com';
-  // No baselines: every card hides its `Last:` line, so the three cards are
+  // No baselines: every card hides its `Last:` line, and [_noWeightEquipment]
+  // keeps the starting weight hint off the first card. The three cards are
   // laid out from the same facts and only their pictures differ.
   fake.baselinesBody = <Map<String, dynamic>>[];
   return fake;

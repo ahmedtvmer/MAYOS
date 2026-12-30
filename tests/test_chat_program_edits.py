@@ -1003,3 +1003,37 @@ def test_unchanged_chat_confirm_says_nothing_changed(fresh_store, language, repl
     assert state["program_updated"] is False
     assert expected in state["response_content"].casefold()
     assert ledger.get_active_program().version == before
+
+
+def test_confirmed_chat_rebuild_with_additions_explains_the_cross_day_extra_once(fresh_store):
+    """#550: the preview never uses up the explanation; the confirmed rebuild gives it."""
+    from agent.program_generator import generate_program_pipeline
+    from service.chat import build_turn_state
+
+    db, ledger = fresh_store, fresh_store.ledger
+    account_id = "00000000-0000-4000-8000-000000000001"
+    profile = {"gender": "male", "age": 30, "height_cm": 175, "weight_kg": 80,
+        "equipment_access": "Commercial gym", "injuries_or_limitations": "None",
+        "weekly_frequency": 5, "training_age_years": 3, "rep_preference": "balanced"}
+    ledger.upsert_player_profile(profile)
+    generate_program_pipeline(ledger=ledger)
+    ledger.upsert_player_profile({**profile, "weak_points": [{"muscle": "chest", "source": "named"}]})
+    expected = "to give your weak point more frequency"
+    preview = build_turn_state("player", [
+        HumanMessage(content="rebuild my program and add biceps to leg days")
+    ], player_account_id=account_id)
+    list(stream_assistant_turn(preview, ledger=ledger, store=db))
+    assert preview.get("program_edit_preview"), preview.get("response_content")
+    assert expected not in preview["response_content"]
+    confirmed = build_turn_state("player", [
+        AIMessage(content=preview["response_content"]), HumanMessage(content="yes")
+    ], player_account_id=account_id)
+    list(stream_assistant_turn(confirmed, ledger=ledger, store=db))
+    assert confirmed["program_updated"] is True, confirmed.get("response_content")
+    assert expected in confirmed["response_content"]
+
+    from service.focus_extras import cross_day_explanation
+
+    # The next rebuild sees that this version already told the Player.
+    generate_program_pipeline(ledger=ledger)
+    assert cross_day_explanation(ledger) is None

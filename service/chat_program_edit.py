@@ -18,6 +18,7 @@ from agent.program_generator import (
     _eligible_focus_candidate,
 )
 from agent.program_blueprints import prescription_level_for_profile
+from service.focus_extras import cross_day_explanation, with_explanation
 from service.program_analytics import ProgramAnalyticsActor
 from service.program_edit import (
     ProgramEdit,
@@ -1397,10 +1398,11 @@ def program_edit_outcome_message(result: dict[str, Any], language: str) -> str |
     if result.get("cancelled"):
         return "تمام، ألغيت تعديل البرنامج." if is_ar else "Okay, I cancelled the Program edit."
     if result.get("changed", True):
-        return (
+        return with_explanation(
             "حفظت تعديل البرنامج في إصدار جديد واحد."
             if is_ar
-            else "I saved the Program edit as one new version."
+            else "I saved the Program edit as one new version.",
+            result.get("focus_cross_day_explanation"), language,
         )
     return (
         "برنامجك مطابق بالفعل. لا يوجد شيء لتغييره."
@@ -1503,6 +1505,8 @@ def _resolve_chat_program_edit_in_transaction(
         ledger.update_player_frequency(int(proposal["rebuild_frequency"]))
     ledger.clear_pending_chat_program_edit()
     result["changed"] = result.get("version") != active.version
+    if proposal.get("rebuild_base_program") is not None and result["changed"]:
+        result["focus_cross_day_explanation"] = cross_day_explanation(ledger)
     if record_chat_message:
         chat_message = _record_program_edit_outcome_chat_message(ledger, pending, result)
         if chat_message:

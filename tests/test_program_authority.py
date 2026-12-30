@@ -2294,3 +2294,70 @@ def test_profile_injuries_send_clarification_pending_as_boolean(api):
 
     assert sorted(record["clarification_pending"] for record in injuries) == [False, True]
     assert all(type(record["clarification_pending"]) is bool for record in injuries)
+
+
+def _focus_player(client, db, username, *, weak_points=None, frequency=5):
+    headers = _authed(_register(client, username)["access_token"])
+    with db.open_ledger(username) as ledger:
+        ledger.upsert_player_profile({
+            "gender": "male", "age": 30, "height_cm": 175, "weight_kg": 80,
+            "equipment_access": "Commercial gym", "injuries_or_limitations": "None",
+            "weekly_frequency": frequency, "training_age_years": 3, "rep_preference": "balanced",
+            "weak_points": weak_points,
+        })
+    return headers
+
+
+_CHEST_FOCUS = [{"muscle": "chest", "source": "named"}]
+
+
+def test_profile_rebuild_explains_a_cross_day_focus_extra_once(shipped_library_api):
+    client, db = shipped_library_api
+    headers = _focus_player(client, db, "focus-profile", weak_points=_CHEST_FOCUS, frequency=4)
+    rebuilt = client.put("/profile", headers=headers, json={"weekly_frequency": 5})
+    assert rebuilt.status_code == 200, rebuilt.text
+    explanation = rebuilt.json()["focus_cross_day_explanation"]
+    assert explanation["en"].startswith("Chest now trains 3× a week, including a fly on Pull")
+    assert "الصدر" in explanation["ar"]
+    # The app shows this copy until its next read, so it carries the tags too.
+    assert any("focus_extra" in ex for day in rebuilt.json()["program"]["days"] for ex in day["exercises"])
+
+    active = client.get("/programs/active", headers=headers).json()
+    assert active["focus_cross_day_explanation"] is None
+    tagged = [ex for day in active["days"] for ex in day["exercises"] if "focus_extra" in ex]
+    assert tagged
+    assert {ex["focus_extra"]["muscle"] for ex in tagged} == {"chest"}
+
+    again = client.put("/profile", headers=headers, json={"rep_preference": "high"})
+    assert again.json()["program_rebuilt"] is True
+    assert again.json()["focus_cross_day_explanation"] is None
+
+
+def test_accepting_a_rebuild_offer_explains_a_cross_day_focus_extra_once(shipped_library_api):
+    from agent.program_generator import generate_program_pipeline
+
+    client, db = shipped_library_api
+    headers = _focus_player(client, db, "focus-offer")
+    with db.open_ledger("focus-offer") as ledger:
+        generate_program_pipeline(ledger=ledger)
+    saved = client.put("/profile", headers=headers, json={"weak_points": _CHEST_FOCUS})
+    assert saved.json()["regeneration_offer_created"] is True
+    assert saved.json()["focus_cross_day_explanation"] is None
+    accepted = client.post("/programs/design-offer/accept", headers=headers, json={})
+    assert accepted.status_code == 200, accepted.text
+    assert "a fly on Pull" in accepted.json()["focus_cross_day_explanation"]["en"]
+    generated = client.post("/programs/generate", headers=headers, json={})
+    assert generated.status_code == 200, generated.text
+    assert generated.json()["focus_cross_day_explanation"] is None
+
+
+def test_first_program_welcome_explains_a_cross_day_focus_extra(shipped_library_api):
+    client, db = shipped_library_api
+    _focus_player(client, db, "focus-onboarding", weak_points=_CHEST_FOCUS)
+    account_id = db.get_active_account_by_username("focus-onboarding")["account_id"]
+    with db.open_ledger("focus-onboarding") as ledger:
+        onboarding_service.complete_onboarding(db, ledger.ledger_id, account_id, ledger, "en")
+        onboarding_service.complete_onboarding(db, ledger.ledger_id, account_id, ledger, "en")
+        welcomes = [message["content"] for message in ledger.get_chat_history()]
+    assert len(welcomes) == 1
+    assert "a fly on Pull" in welcomes[0]

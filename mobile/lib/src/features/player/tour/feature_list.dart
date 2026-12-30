@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 21;
+const int currentFeatureRelease = 22;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -63,6 +63,45 @@ List<String> validateFeatureEntries(
 }
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
+  FeatureEntry(
+    id: 'focus_extra',
+    titleEn: 'See why a Focus exercise is there',
+    sentenceEn:
+        'Extra exercises for your weak points now carry a Focus tag in Program and in the workout logger; tap it to read why it is on that day.',
+    titleAr: 'اعرف تمرين التركيز موجود ليه',
+    sentenceAr:
+        'التمارين الإضافية لنقاط ضعفك بقى عليها علامة تركيز في البرنامج وفي تسجيل التمرين؛ دوس عليها وهتعرف هي في اليوم ده ليه.',
+    target: 'program',
+    location: TourShellTabLocation(tabIndex: 1),
+    release: 22,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'starting_weight',
+    titleEn: 'Help with your first weight',
+    sentenceEn:
+        'New to an exercise? The workout screen tells you how to pick a starting weight, then what to try after your first set.',
+    titleAr: 'مساعدة في اختيار أول وزن',
+    sentenceAr:
+        'أول مرة تلعب تمرين؟ شاشة الحصة هتقولك تختار وزن البداية إزاي، وبعد أول مجموعة هتقولك تجرّب كام.',
+    target: 'home',
+    location: TourShellTabLocation(tabIndex: 0),
+    release: 22,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'test_notification',
+    titleEn: 'Send yourself a test notification',
+    sentenceEn:
+        'In Notifications, send a test to this device; MAYOS tells you if it was shown, and what to try if it was not.',
+    titleAr: 'ابعت لنفسك إشعار تجربة',
+    sentenceAr:
+        'من الإشعارات، ابعت إشعار تجربة للجهاز ده، وMAYOS هيقولك ظهر ولا لأ، وتعمل إيه لو ماظهرش.',
+    target: 'push_notifications',
+    location: TourRouteLocation(playerNotificationsPath),
+    release: 22,
+    audience: 'lifter',
+  ),
   FeatureEntry(
     id: 'profile_training_experience',
     titleEn: 'Update your training experience',
@@ -991,10 +1030,10 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     id: 'nutrition',
     titleEn: 'Nutrition',
     sentenceEn:
-        'Review each day’s calories, meals and Food log, log water and Nutrition adherence together, and open Targets beside the date for your goals and weight.',
+        'Review each day’s calories, meals and Food log, log water and Nutrition adherence together, and open Targets beside the date for your goals and weight. Setup uses your sign-up answers, so it only asks about your daily activity and health.',
     titleAr: 'التغذية',
     sentenceAr:
-        'راجع سعرات كل يوم ووجباته وسجل الطعام، وسجّل الماء والالتزام الغذائي معًا، وافتح الأهداف بجانب التاريخ لمراجعة أهدافك ووزنك.',
+        'راجع سعرات كل يوم ووجباته وسجل الطعام، وسجّل الماء والالتزام الغذائي معًا، وافتح الأهداف بجانب التاريخ لمراجعة أهدافك ووزنك. ويستخدم الإعداد إجاباتك عند التسجيل، فيسألك فقط عن نشاطك اليومي وصحتك.',
     target: 'nutrition',
     location: TourShellTabLocation(tabIndex: 2),
     release: 0,

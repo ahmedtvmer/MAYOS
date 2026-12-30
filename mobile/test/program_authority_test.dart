@@ -193,6 +193,25 @@ void main() {
     expect(fake.weeklyFrequency, 3);
   });
 
+  testWidgets('a profile rebuild adds the cross-day Focus explanation',
+      (tester) async {
+    final FakeMayosApi fake = _playerFake()
+      ..focusCrossDayExplanation = <String, dynamic>{
+        'en': 'Chest now trains 3× a week.',
+        'ar': 'دلوقتي فيه شغل على الصدر 3 مرات في الأسبوع.',
+      };
+    await _pumpApp(tester, fake);
+    await _changeTrainingDays(tester);
+    await tester.ensureVisible(find.text('Save profile'));
+    await tester.tap(find.text('Save profile'));
+    await _pumpUntilFound(tester, find.text('This rebuilds your program'));
+    await tester.tap(find.byKey(const Key('profile_rebuild_confirm_button')));
+    final Finder notice =
+        find.text('Program rebuilt. Chest now trains 3× a week.');
+    await _pumpUntilFound(tester, notice);
+    expect(notice, findsOneWidget);
+  });
+
   testWidgets('accepting a goal Weak point saves it from the profile prompt',
       (tester) async {
     final FakeMayosApi fake = _playerFake()

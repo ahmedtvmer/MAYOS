@@ -2202,10 +2202,27 @@ class SuggestedSubstituteOut(SuggestedSubstitute):
     image_path: str | None = None
 
 
+class FocusExtraReasonOut(BaseModel):
+    en: str
+    ar: str
+
+
+class FocusExtraOut(BaseModel):
+    """Why a Focus extra is on its day; derived at read time, never stored (#550)."""
+
+    muscle: str
+    kind: Literal["weekly_session", "sets"]
+    reason: FocusExtraReasonOut
+
+
 class SwapProgramExerciseOut(PersistedProgramExerciseSchema):
     """A Player prescription whose alternatives keep their labels (#1093)."""
 
     suggested_substitutes: list[SuggestedSubstituteOut] = Field(default_factory=list)
+    focus_extra: FocusExtraOut | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+        description="Present only on a Focus extra",
+    )
 
 
 class SwapProgramDayOut(PersistedProgramDaySchema):
@@ -2250,6 +2267,8 @@ class ActiveProgramOut(PersistedProgramSchema):
     week_count: int = 1
     next_day_order: int = 1
     final_week_completed: bool = False
+    #: Sent once, by the rebuild that first adds a Focus extra on an opposite day (#550).
+    focus_cross_day_explanation: dict[str, str] | None = None
 
 
 class ProgramRepeatIn(BaseModel):

@@ -22,6 +22,7 @@ List<List<String>> _all(LoadingLinesCopy copy) => <List<String>>[
       copy.plannedMeals,
       copy.mealChange,
       copy.swapSave,
+      copy.testNotification,
     ];
 
 Widget _app(Widget child, {String language = 'en', double textScale = 1}) =>
