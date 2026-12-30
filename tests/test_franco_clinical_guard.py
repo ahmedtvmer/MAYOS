@@ -6,7 +6,11 @@ from langchain_core.messages import HumanMessage
 
 from agent import assistant_graph as graph
 from agent import clinical_guard
-from agent.prompts import FRANCO_ARABIC_INPUT_RESPONSE
+from agent.prompts import (
+    ARABIC_CLINICAL_SAFEGUARD_RESPONSE,
+    FRANCO_ARABIC_INPUT_RESPONSE,
+    FRANCO_CLINICAL_RESPONSE,
+)
 
 
 FIXTURE_PATH = Path(__file__).parent / "eval" / "datasets" / "franco_reviewed_cases.json"
@@ -39,7 +43,10 @@ def _assert_reviewed_split(split_name):
             assert route["intent"] == "clinical_intercept", case["id"]
             assert route["intent_metadata"]["franco"] is True, case["id"]
             response = graph.clinical_intercept_node({**_state(case["text"]), **route})
-            assert response["response_content"] == FRANCO_ARABIC_INPUT_RESPONSE, case["id"]
+            expected = (
+                FRANCO_CLINICAL_RESPONSE if case["clinical_intercept_warranted"] else FRANCO_ARABIC_INPUT_RESPONSE
+            )
+            assert response["response_content"] == expected, case["id"]
         else:
             assert route["intent"] != "clinical_intercept", case["id"]
 
@@ -182,7 +189,7 @@ def test_large_english_negative_set_matches_master_interception_results():
     assert not mismatches, mismatches
 
 
-def test_franco_normalization_errors_fail_closed_to_the_fixed_refusal(monkeypatch):
+def test_franco_normalization_errors_fail_closed_to_the_safety_advice(monkeypatch):
     def fail_normalization(_text):
         raise RuntimeError("normalization failed")
 
@@ -192,7 +199,24 @@ def test_franco_normalization_errors_fail_closed_to_the_fixed_refusal(monkeypatc
     assert route["intent"] == "clinical_intercept"
     assert route["intent_metadata"]["franco"] is True
     response = graph.clinical_intercept_node({**_state("masken after bench"), **route})
-    assert response["response_content"] == FRANCO_ARABIC_INPUT_RESPONSE
+    assert response["response_content"] == FRANCO_CLINICAL_RESPONSE
+
+
+@pytest.mark.parametrize("query", [
+    "rokbty btewga3ny", "edy btnamel lma barfa3", "ana 7ases b pain fe rokbty", "3andy sharp pain w ana bal3ab",
+])
+def test_franco_pain_gets_the_arabic_advice_and_the_request_to_rewrite(query):
+    route = graph.router_node(_state(query))
+    reply = graph.clinical_intercept_node({**_state(query), **route})["response_content"]
+    assert reply.startswith(ARABIC_CLINICAL_SAFEGUARD_RESPONSE)
+    assert reply.endswith(FRANCO_ARABIC_INPUT_RESPONSE)
+
+
+def test_unreadable_franco_gets_no_medical_advice(monkeypatch):
+    monkeypatch.delenv("FRANCO_UNDERSTANDING_ENABLED", raising=False)
+    route = graph.router_node(_state("ana leh"))
+    reply = graph.clinical_intercept_node({**_state("ana leh"), **route})["response_content"]
+    assert reply == FRANCO_ARABIC_INPUT_RESPONSE
 
 
 @pytest.mark.parametrize("query", [
