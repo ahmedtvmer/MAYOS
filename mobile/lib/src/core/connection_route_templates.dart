@@ -203,6 +203,7 @@ const Set<String> _templates = <String>{
   '/push',
   '/push/local-reminders',
   '/push/preferences',
+  '/push/receipts',
   '/push/subscriptions',
   '/push/subscriptions/{id}',
   '/push/voice',
