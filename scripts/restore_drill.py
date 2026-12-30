@@ -8,6 +8,7 @@ import shutil
 import sqlite3
 import sys
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -15,6 +16,7 @@ sys.path.append(str(BASE_DIR))
 
 from database.backup import CATALOG_SNAPSHOT_NAME, LEDGERS_SUBDIR, list_daily_backups
 from database.database_manager import DEFAULT_BACKUPS_DIR
+from deploy.backup_watcher import Activity, ledger_fingerprint, read_activity
 from scripts.litestream_restore import restore_litestream
 
 
@@ -66,7 +68,34 @@ def _integrity_results(target: Path) -> list[tuple[Path, str, int]]:
     return results
 
 
-def run_drill(target: Path, *, source: str, backups_dir: Path, live_data_dir: Path) -> dict:
+def _check_players(target: Path, live_data_dir: Path) -> dict[Activity, dict[str, int]]:
+    """Compare restored active and idle ledgers with the live ones, using the watcher's rules (ADR 099)."""
+    activity = read_activity(target / CATALOG_SNAPSHOT_NAME, datetime.now(UTC).date())
+    players = {state: {"restored": 0, "missing": 0, "differ": 0} for state in (Activity.ACTIVE, Activity.IDLE)}
+    for ledger_id, state in activity.items():
+        live = live_data_dir / "users" / f"{ledger_id}.db"
+        if state not in players or not live.is_file():
+            continue
+        restored = target / "users" / live.name
+        if not restored.is_file():
+            players[state]["missing"] += 1
+            continue
+        players[state]["restored"] += 1
+        players[state]["differ"] += ledger_fingerprint(restored) != ledger_fingerprint(live)
+    for state, counts in players.items():
+        if not counts["restored"] + counts["missing"]:
+            raise RuntimeError(f"No {state.name.lower()} Player ledger to check; is --live-data-dir right?")
+    return players
+
+
+def _players_ok(players: dict[Activity, dict[str, int]]) -> bool:
+    # An active ledger may be ahead of its hourly replica; an idle one must match it.
+    return not (players[Activity.IDLE]["differ"] or any(counts["missing"] for counts in players.values()))
+
+
+def run_drill(
+    target: Path, *, source: str, backups_dir: Path, live_data_dir: Path, check_players: bool = False
+) -> dict:
     target = target.expanduser().absolute()
     _validate_target(target, live_data_dir)
     started = time.monotonic()
@@ -80,7 +109,10 @@ def run_drill(target: Path, *, source: str, backups_dir: Path, live_data_dir: Pa
         count = _copy_daily_snapshot(candidates[-1], target)
     results = _integrity_results(target)
     duration = time.monotonic() - started
-    return {"source": source, "target": target, "count": count, "results": results, "duration": duration}
+    players = _check_players(target, live_data_dir) if check_players else None
+    return {
+        "source": source, "target": target, "count": count, "results": results, "duration": duration, "players": players,
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -89,9 +121,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--source", choices=("r2", "daily"), default="r2", help="Litestream replicas or latest daily snapshot")
     parser.add_argument("--backups-dir", type=Path, default=DEFAULT_BACKUPS_DIR)
     parser.add_argument("--live-data-dir", type=Path, default=Path(os.getenv("MAYOS_DATA_DIR", "/data")))
+    parser.add_argument(
+        "--check-players", action="store_true", help="also compare active and idle Player ledgers with the live ones"
+    )
     args = parser.parse_args(argv)
     try:
-        report = run_drill(args.target, source=args.source, backups_dir=args.backups_dir, live_data_dir=args.live_data_dir)
+        report = run_drill(
+            args.target,
+            source=args.source,
+            backups_dir=args.backups_dir,
+            live_data_dir=args.live_data_dir,
+            check_players=args.check_players,
+        )
     except (ValueError, FileExistsError, FileNotFoundError, RuntimeError) as exc:
         parser.error(str(exc))
     print(f"Restore source: {report['source']}")
@@ -101,7 +142,15 @@ def main(argv: list[str] | None = None) -> int:
     if report["source"] == "daily":
         print("Daily snapshots intentionally exclude deletions.db; see ADR 039/044.")
     print(f"Total duration: {report['duration']:.2f} seconds")
-    return 0 if all(result == "ok" for _, result, _ in report["results"]) else 1
+    passed = all(result == "ok" for _, result, _ in report["results"])
+    if report["players"] is not None:
+        for state, counts in report["players"].items():
+            print(
+                f"{state.name.title()} Player ledgers: {counts['restored']} restored, "
+                f"{counts['missing']} missing, {counts['differ']} differ from the live ledger"
+            )
+        passed = passed and _players_ok(report["players"])
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":
