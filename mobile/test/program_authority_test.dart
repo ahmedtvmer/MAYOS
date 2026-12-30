@@ -166,6 +166,8 @@ void main() {
     )).selected, isFalse);
     await tester.ensureVisible(find.byKey(const Key('save_weak_points_button')));
     await tester.pumpAndSettle();
+    // A filled button, not plain text (#1355).
+    expect(find.descendant(of: find.byKey(const Key('save_weak_points_button')), matching: find.byType(FilledButton)), findsOneWidget);
     await tester.tap(find.byKey(const Key('save_weak_points_button')));
     await tester.pumpAndSettle();
     expect(fake.weakPoints, <Map<String, String>>[
@@ -240,6 +242,8 @@ void main() {
     await tester.tap(find.byKey(const Key('profile_weak_points_section')));
     await tester.pumpAndSettle();
     expect(tester.widget<FilterChip>(find.byKey(const Key('profile_weak_point_glutes'))).selected, isTrue);
+    await tester.ensureVisible(find.byKey(const Key('save_weak_points_button')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('save_weak_points_button')));
     await tester.pumpAndSettle();
     expect(fake.weakPoints, <Map<String, String>>[
@@ -663,6 +667,8 @@ void main() {
       await tester.scrollUntilVisible(saveRestrictions, 200, scrollable: scrollable.first);
       await tester.ensureVisible(saveRestrictions);
       await tester.pumpAndSettle();
+      // A filled button, not plain text (#1355).
+      expect(find.descendant(of: saveRestrictions, matching: find.byType(FilledButton)), findsOneWidget);
       fake.failOffline('PATCH', '/profile');
       await tester.tap(find.byKey(const Key('save_movement_restrictions_button')));
       await _pumpUntilFound(tester, find.byKey(const Key('save_movement_restrictions_button')));

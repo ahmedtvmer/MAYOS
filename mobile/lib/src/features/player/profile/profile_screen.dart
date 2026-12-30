@@ -1663,7 +1663,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
             ])),
             if (_savedProfile?.suggestedMovementRestrictions.isNotEmpty == true)
               Text('${copy.movementsToAvoid}: ${_savedProfile!.suggestedMovementRestrictions.map(copy.movementRestriction).join(', ')}'),
-            Align(alignment: AlignmentDirectional.centerStart, child: TextButton(key: const Key('save_movement_restrictions_button'), onPressed: _saving ? null : _saveMovementRestrictions, child: Text(copy.saveMovementsToAvoid))),
+            const SizedBox(height: MayosSpacing.sm),
+            MayosButton(
+              key: const Key('save_movement_restrictions_button'),
+              label: copy.saveMovementsToAvoid,
+              loading: _saving,
+              onPressed: _saving ? null : _saveMovementRestrictions,
+            ),
+            const SizedBox(height: MayosSpacing.sm),
           ],
         )),
         const SizedBox(height: MayosSpacing.sm),
@@ -1687,14 +1694,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                   ),
               ]),
             ),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton(
-                key: const Key('save_weak_points_button'),
-                onPressed: _saving ? null : _saveWeakPoints,
-                child: Text(copy.saveWeakPoints),
-              ),
+            const SizedBox(height: MayosSpacing.sm),
+            MayosButton(
+              key: const Key('save_weak_points_button'),
+              label: copy.saveWeakPoints,
+              loading: _saving,
+              onPressed: _saving ? null : _saveWeakPoints,
             ),
+            const SizedBox(height: MayosSpacing.sm),
           ],
         )),
         const SizedBox(height: MayosSpacing.md),
