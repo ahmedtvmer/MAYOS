@@ -281,7 +281,6 @@ const Map<String, Set<String>> _paramKeys = <String, Set<String>>{
   'intake.in_progress.v1': <String>{},
   'intake.program_generation_unavailable.v1': <String>{},
   'intake.gender.explanation.v1': <String>{},
-  'intake.gender.option.male.v1': <String>{},
   'intake.gender.option.female.v1': <String>{},
   'intake.equipment_access.option.commercial_gym.v1': <String>{},
   'intake.equipment_access.option.home_gym.v1': <String>{},

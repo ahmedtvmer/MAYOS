@@ -11,6 +11,7 @@ import 'package:mayos_mobile/src/core/active_workout.dart';
 import 'package:mayos_mobile/src/core/chat_storage.dart';
 import 'package:mayos_mobile/src/core/connectivity_message.dart';
 import 'package:mayos_mobile/src/core/display_language/controller.dart';
+import 'package:mayos_mobile/src/core/display_language/onboarding_copy.dart';
 import 'package:mayos_mobile/src/core/rest_alert_permission_prompt_store.dart';
 import 'package:mayos_mobile/src/core/theme/mayos_theme.dart';
 import 'package:mayos_mobile/src/core/theme/theme_mode_store.dart';
@@ -523,22 +524,19 @@ void main() {
     expect(Directionality.of(tester.element(find.text('قبل أن نبدأ'))),
         TextDirection.rtl);
     await tester.tap(find.byKey(const Key('onboarding_disclosure_continue')));
-    await _pumpUntilFound(tester, find.text('عايز تمرينك يركّز على إيه؟'));
-    expect(find.text('عايز تمرينك يركّز على إيه؟'), findsOneWidget);
+    await _pumpUntilFound(tester, find.text('النوع: ذكر ولا أنثى؟'));
+    expect(find.text('النوع: ذكر ولا أنثى؟'), findsOneWidget);
     expect(
       find.text(
-        'لازم تختار. ده بيحدد تقسيمة التمرين اللي هنبنيها لك: '
-        'تقسيمات البنات بتركّز على الجلوتس والجزء السفلي، '
-        'وتقسيمات الشباب ماشية على تقسيمتنا المتوازنة. '
-        'وعدد أيام تمرينك في الأسبوع بيحدد شكل التقسيمة بالتفصيل.',
+        'بنستخدمه في حساب سعراتك. '
+        'تقسيمة التمرين بتتحدد على حسب عدد أيام تمرينك.',
       ),
       findsOneWidget,
     );
     expect(find.text('أنثى'), findsOneWidget);
     expect(
       find.text(
-        'التقسيمة على حسب عدد الأيام: Glute-specialised Full Body لـ '
-        '1-3 أيام، وLower-body (glute bias) وUpper body + core لـ 4-5 أيام.',
+        'هنقترح عليكي التركيز على الجلوتس، وتقدري تغيّري ده.',
       ),
       findsOneWidget,
     );
@@ -564,6 +562,42 @@ void main() {
     expect(find.text(questionFor('gender')), findsOneWidget);
     expect(find.text("I'm a coach — enter coach code"), findsNothing);
   });
+
+  for (final (String language, List<String> shown, String review)
+      in <(String, List<String>, String)>[
+    (
+      'en',
+      <String>[
+        "What's your gender?",
+        'We use it to work out your calories. Your training split depends on how many days you train.',
+        "We'll suggest glutes as a focus. You can change it.",
+      ],
+      'Gender',
+    ),
+    (
+      'ar',
+      <String>[
+        'النوع: ذكر ولا أنثى؟',
+        'بنستخدمه في حساب سعراتك. تقسيمة التمرين بتتحدد على حسب عدد أيام تمرينك.',
+        'هنقترح عليكي التركيز على الجلوتس، وتقدري تغيّري ده.',
+      ],
+      'النوع',
+    ),
+  ]) {
+    testWidgets('the first question asks for gender in plain words ($language)',
+        (WidgetTester tester) async {
+      await _pumpOnboarding(tester, _fake(acknowledged: true),
+          languageCode: language);
+
+      for (final String text in shown) {
+        expect(find.text(text), findsOneWidget);
+      }
+      final Finder male = find.byKey(const Key('gender_option_male'));
+      expect(find.descendant(of: male, matching: find.byType(Text)),
+          findsOneWidget);
+      expect(OnboardingCopy(language).reviewLabel('gender'), review);
+    });
+  }
 
   testWidgets('target weight is an optional onboarding answer', (tester) async {
     final Map<String, Object> earlierAnswers =
@@ -834,11 +868,9 @@ void main() {
     final FakeMayosApi fake = _fake(acknowledged: true);
     await _pumpOnboarding(tester, fake);
 
-    // Gender cards carry the per-value training effect from the schema.
+    // The text under Female comes from the schema.
     expect(
-      find.text('Glute- and lower-body-focused by frequency: '
-          'glute-specialised full body at 1-3 days, lower-body (glute bias) '
-          'and upper body + core at 4-5 days.'),
+      find.text("We'll suggest glutes as a focus. You can change it."),
       findsOneWidget,
     );
 
