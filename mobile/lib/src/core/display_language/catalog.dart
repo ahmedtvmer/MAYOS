@@ -54,7 +54,8 @@ class MayosCopy {
   String whatsNewRelease(int release) => switch (release) {
         1 || 4 => isArabic ? 'أكتوبر 2026' : 'October 2026',
         6 || 7 || 8 || 9 || 10 || 11 || 12 => isArabic ? 'نوفمبر 2026' : 'November 2026',
-        13 || 14 || 15 || 16 || 17 || 18 || 19 || 20 || 21 || 22 => isArabic ? 'ديسمبر 2026' : 'December 2026',
+        13 || 14 || 15 || 16 || 17 || 18 || 19 || 20 || 21 || 22 || 23 => isArabic ? 'ديسمبر 2026' : 'December 2026',
+        24 => isArabic ? 'يناير 2027' : 'January 2027',
         _ => isArabic ? 'إصدار $release' : 'Release $release',
       };
   String get whatsNewProfile => whatsNewTitle;
@@ -246,8 +247,11 @@ class MayosCopy {
       ? 'تغيّرت نقاط ضعفك. أعد إنشاء برنامجك التدريبي ليركّز عليها؟'
       : 'Your Weak points changed — rebuild your program to focus on them?';
   String get experienceRegenerateOfferBody => isArabic
-      ? 'تغيّر مستوى خبرتك في التدريب. أعد إنشاء برنامجك التدريبي ليناسبه؟'
-      : 'Your training experience changed — rebuild your program to match it?';
+      ? 'مستواك اتغيّر. نعيد إنشاء برنامجك عشان يناسبه؟'
+      : 'Your level changed — rebuild your program to match it?';
+  String get easierStartFinishedOfferBody => isArabic
+      ? 'أول 4 أسابيع الأسهل خلصوا. نعيد إنشاء برنامجك على مستواك؟'
+      : 'Your easier first 4 weeks are done — rebuild your program for your level?';
   String get designV3RegenerateOfferBody => isArabic
       ? 'أصبح تمرين Push يستهدف أعلى الصدر، ويمكنك الآن تحديد نقاط ضعفك.'
       : 'Push now trains upper chest; you can now set Weak points.';

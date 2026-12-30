@@ -897,14 +897,93 @@ void main() {
   });
 
   for (final (String language, String body) in <(String, String)>[
-    ('en', 'Your training experience changed — rebuild your program to match it?'),
-    ('ar', 'تغيّر مستوى خبرتك في التدريب. أعد إنشاء برنامجك التدريبي ليناسبه؟'),
+    ('en', 'Your level changed — rebuild your program to match it?'),
+    ('ar', 'مستواك اتغيّر. نعيد إنشاء برنامجك عشان يناسبه؟'),
   ]) {
-    testWidgets('changed training experience offers a rebuild in $language',
+    testWidgets('a changed level offers a rebuild in $language',
         (tester) async {
       final FakeMayosApi fake = _signedInFake()
         ..offerProgramDesignRegeneration = true
         ..regenerationOfferReason = 'training_experience_changed';
+      await _pumpProgram(tester, fake,
+          languageCode: language, size: const Size(360, 800));
+      expect(find.text(body), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final (String language, String question) in <(String, String)>[
+    ('en', 'How does a 20-minute brisk walk feel?'),
+    ('ar', 'لو مشيت 20 دقيقة بسرعة، بتحس بإيه؟'),
+  ]) {
+    testWidgets('the starting walk question sends one answer in $language',
+        (tester) async {
+      final FakeMayosApi fake = _signedInFake()
+        ..cardioStep = <String, dynamic>{
+          'step': 1,
+          'ask_start': true,
+          'change': null,
+        };
+      await _pumpProgram(tester, fake,
+          languageCode: language, size: const Size(360, 800));
+      expect(find.text(question), findsOneWidget);
+      await tester.tap(
+          find.byKey(const ValueKey<String>('program.cardio_start.not_sure')));
+      await tester.pumpAndSettle();
+      expect(fake.cardioWalkRequests, <Map<String, dynamic>>[
+        <String, dynamic>{'feel': 'not_sure'},
+      ]);
+      expect(find.text(question), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final (String language, String reason, int from, int to, String title,
+          String why) in <(String, String, int, int, String, String)>[
+    ('en', 'ready', 1, 2, 'Your walk is a little harder now', 'You finished 3 sessions well.'),
+    ('en', 'too_hard', 2, 1, 'Your walk is a little easier now', 'The walk was too hard, so we made it easier.'),
+    ('en', 'break', 2, 1, 'Your walk is a little easier now', "It's been a while, so we start a little easier."),
+    ('ar', 'ready', 1, 2, 'المشي بقى أصعب شوية', 'خلصت 3 مرات كويس.'),
+  ]) {
+    testWidgets('a changed walk ($reason) says why and can go back in $language',
+        (tester) async {
+      final FakeMayosApi fake = _signedInFake()
+        ..cardioStep = <String, dynamic>{
+          'step': to,
+          'ask_start': false,
+          'change': <String, dynamic>{
+            'id': 7,
+            'from_step': from,
+            'to_step': to,
+            'reason': reason,
+            'before': <String, dynamic>{'speed_kmh': 3.0, 'incline_pct': 4.0},
+            'now': <String, dynamic>{'speed_kmh': 3.0, 'incline_pct': 8.0},
+          },
+        };
+      await _pumpProgram(tester, fake,
+          languageCode: language, size: const Size(360, 800));
+      expect(find.text(title), findsOneWidget);
+      expect(find.text(why), findsOneWidget);
+      await tester.tap(
+          find.byKey(const ValueKey<String>('program.cardio_step.keep_old')));
+      await tester.pumpAndSettle();
+      expect(fake.cardioWalkRequests, <Map<String, dynamic>>[
+        <String, dynamic>{'change_id': 7},
+      ]);
+      expect(find.text(title), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final (String language, String body) in <(String, String)>[
+    ('en', 'Your easier first 4 weeks are done — rebuild your program for your level?'),
+    ('ar', 'أول 4 أسابيع الأسهل خلصوا. نعيد إنشاء برنامجك على مستواك؟'),
+  ]) {
+    testWidgets('a finished easier start offers a rebuild in $language (#1289)',
+        (tester) async {
+      final FakeMayosApi fake = _signedInFake()
+        ..offerProgramDesignRegeneration = true
+        ..regenerationOfferReason = 'easier_start_finished';
       await _pumpProgram(tester, fake,
           languageCode: language, size: const Size(360, 800));
       expect(find.text(body), findsOneWidget);

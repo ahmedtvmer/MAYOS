@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 23;
+const int currentFeatureRelease = 24;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -73,7 +73,33 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
         'البرنامج بيفتح على تمرينك الجاي، وفوق زرار لكل يوم، وتسجيل الحصة تحت دايمًا.',
     target: 'program',
     location: TourShellTabLocation(tabIndex: 1),
-    release: 23,
+    release: 24,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'cardio_steps',
+    titleEn: 'Cardio that fits you',
+    sentenceEn:
+        'Losing fat? Your cardio walk starts at a level that suits you, and gets harder or easier from how it felt.',
+    titleAr: 'كارديو على قدّك',
+    sentenceAr:
+        'هدفك تخس؟ مشي الكارديو بيبدأ بمستوى يناسبك، وبعدها بيزيد أو يخف حسب إحساسك بيه.',
+    target: 'program',
+    location: TourShellTabLocation(tabIndex: 1),
+    release: 24,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'level_check',
+    titleEn: 'Check your training level',
+    sentenceEn:
+        'Answer up to four short questions in Profile; MAYOS tells you your level, why, and what it changes in your program.',
+    titleAr: 'راجع مستواك في التمرين',
+    sentenceAr:
+        'جاوب على 4 أسئلة قصيرة بالكتير من ملفك التدريبي، وMAYOS هيقولك مستواك وليه وهيغيّر إيه في برنامجك.',
+    target: 'profile_level',
+    location: TourRouteLocation(profilePath),
+    release: 24,
     audience: 'lifter',
   ),
   FeatureEntry(
@@ -130,13 +156,13 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
   ),
   FeatureEntry(
     id: 'profile_training_experience',
-    titleEn: 'Update your training experience',
+    titleEn: 'Update your training level',
     sentenceEn:
-        'Change how long you have been training in Profile; if your level changes, MAYOS offers to rebuild your program.',
-    titleAr: 'حدّث مدة تدريبك',
+        'Update your level in Profile; if it changes, MAYOS offers to rebuild your program.',
+    titleAr: 'حدّث مستواك في التدريب',
     sentenceAr:
-        'غيّر مدة تدريبك من ملفك التدريبي، وإذا تغيّر مستواك يعرض عليك MAYOS إعادة إنشاء برنامجك.',
-    target: 'profile_training_experience',
+        'حدّث مستواك من ملفك التدريبي، وإذا تغيّر يعرض عليك MAYOS إعادة إنشاء برنامجك.',
+    target: 'profile_level',
     location: TourRouteLocation(profilePath),
     release: 21,
     audience: 'lifter',

@@ -577,6 +577,10 @@ class FakeMayosApi {
   List<dynamic>? lastDesignOfferWeakPoints;
   bool coachControlsProgram = false;
   bool offerProgramDesignRegeneration = false;
+
+  /// The fat-loss walk's step (#1337); null leaves it out of the program.
+  Map<String, dynamic>? cardioStep;
+  final List<Map<String, dynamic>> cardioWalkRequests = <Map<String, dynamic>>[];
   String? regenerationOfferReason;
   bool? coachPreparingProgram;
   bool substitutionVersionConflict = false;
@@ -777,6 +781,7 @@ class FakeMayosApi {
     'program': null,
     'has_draft': false,
   };
+  final List<Map<String, dynamic>> coachCardioDecisions = <Map<String, dynamic>>[];
   Map<String, dynamic> coachPlayerSummary = _defaultCoachSummary();
   Map<String, dynamic> coachPlayerNutrition = <String, dynamic>{
     'authority': 'player', 'goal': 'maintain', 'daily_activity': 'mostly_sitting',
@@ -851,6 +856,197 @@ class FakeMayosApi {
   // When set, the next answer for this field is refused 400 with a server
   // message, so the UI's inline server-error path can be exercised.
   String? intakeRejectField;
+
+  /// The level exam (#1289). Off means a server without it: the training years
+  /// question stays and the level routes don't exist. On, sign-up asks it only
+  /// of a request that says the app can show it.
+  bool levelExam = false;
+
+  /// The result once the level questions are answered.
+  Map<String, dynamic> levelResultBody = levelResult('intermediate', 'years_and_progress');
+
+  /// Lifts the server asks "Is this right?" about until they are confirmed.
+  List<String> unlikelyLifts = <String>[];
+  Map<String, dynamic> playerLevelBody = playerLevel('intermediate');
+  Map<String, dynamic> coachLevelBody = playerLevel('intermediate');
+  bool levelOfferCreated = false;
+  bool levelPlayerControlsProgram = true;
+
+  static Map<String, dynamic> levelResult(
+    String level,
+    String reason, {
+    List<String> lifts = const <String>[],
+    bool easierStart = false,
+    bool liftsCouldRaise = false,
+  }) =>
+      <String, dynamic>{
+        'level': level,
+        'reason': reason,
+        'reason_lifts': lifts,
+        'easier_start': easierStart,
+        'lifts_could_raise': liftsCouldRaise,
+      };
+
+  static Map<String, dynamic> playerLevel(
+    String level, {
+    String source = 'training_years',
+    Map<String, Object?> answers = const <String, Object?>{},
+    bool liftsCouldRaise = false,
+  }) =>
+      <String, dynamic>{
+        'check_enabled': true,
+        'level': level,
+        'source': source,
+        'training_experience': '2_to_5',
+        'answers': answers,
+        'lifts_could_raise': liftsCouldRaise,
+        'easier_levels': switch (level) {
+          'advanced' => <String>['intermediate', 'beginner'],
+          'intermediate' => <String>['beginner'],
+          _ => <String>[],
+        },
+        'regeneration_offer_created': false,
+      };
+
+  /// The level questions these answers lead to, as the server asks them.
+  static List<String> _levelQuestions(Map<String, Object?> answers,
+      {bool bodyweightOnly = false}) {
+    if (answers['level_training_time'] == null ||
+        answers['level_training_time'] == 'under_2_years') {
+      return <String>['level_training_time'];
+    }
+    return <String>[
+      'level_training_time',
+      'level_training_now',
+      if (answers['level_training_now'] != 'stopped_over_3_months') ...<String>[
+        'level_progress',
+        if (answers['level_progress'] != 'most_weeks' && !bodyweightOnly)
+          'level_lifts',
+      ],
+    ];
+  }
+
+  List<String> _unconfirmedLifts(Object? value, Object? confirmed) {
+    final Object? lifts = value is Map ? value['lifts'] : null;
+    return <String>[
+      for (final String lift in unlikelyLifts)
+        if (lifts is Map &&
+            lifts.containsKey(lift) &&
+            !(confirmed is List && confirmed.contains(lift)))
+          lift,
+    ];
+  }
+
+  FakeResponse _profileLevel(FakeRequest request) {
+    if (!_authorized(request)) {
+      return const FakeResponse(
+          401, <String, dynamic>{'detail': 'Token has been revoked.'});
+    }
+    if (request.path == '/profile/level' && request.method == 'GET') {
+      return FakeResponse(200, playerLevelBody);
+    }
+    if (request.path == '/profile/level' && request.method == 'PUT') {
+      playerLevelBody = <String, dynamic>{
+        ...playerLevel(request.body['level'] as String, source: 'chosen'),
+        'regeneration_offer_created': levelOfferCreated,
+      };
+      return FakeResponse(200, playerLevelBody);
+    }
+    final Map<String, Object?> answers = Map<String, Object?>.from(request.body);
+    Map<String, dynamic> step(String status, Map<String, dynamic> more) =>
+        <String, dynamic>{
+          'status': status,
+          'next_question': null,
+          'confirm_lifts': <String>[],
+          'result': null,
+          'regeneration_offer_created': false,
+          'player_controls_program': levelPlayerControlsProgram,
+          ...more,
+        };
+    for (final String name in _levelQuestions(answers)) {
+      if (!answers.containsKey(name)) {
+        return FakeResponse(
+            200, step('question', <String, dynamic>{'next_question': name}));
+      }
+    }
+    final List<String> unlikely = _unconfirmedLifts(
+        answers['level_lifts'], answers['confirmed_lifts']);
+    if (unlikely.isNotEmpty) {
+      return FakeResponse(
+          200, step('confirm_lifts', <String, dynamic>{'confirm_lifts': unlikely}));
+    }
+    playerLevelBody = playerLevel(
+      levelResultBody['level'] as String,
+      source: 'check',
+      answers: <String, Object?>{
+        for (final String name in _levelQuestions(answers)) name: answers[name],
+      },
+    );
+    return FakeResponse(
+        200,
+        step('saved', <String, dynamic>{
+          'result': levelResultBody,
+          'regeneration_offer_created': levelOfferCreated,
+        }));
+  }
+
+  static const List<Map<String, dynamic>> _levelSchema = <Map<String, dynamic>>[
+    <String, dynamic>{
+      'name': 'level_training_time',
+      'profile_field': 'level_training_time',
+      'type': 'enum',
+      'required': true,
+      'allowed_values': <String>['under_2_years', '2_to_3_years', '3_plus_years'],
+    },
+    <String, dynamic>{
+      'name': 'level_training_now',
+      'profile_field': 'level_training_now',
+      'type': 'enum',
+      'required': true,
+      'allowed_values': <String>[
+        'yes', 'stopped_under_3_months', 'stopped_over_3_months',
+      ],
+    },
+    <String, dynamic>{
+      'name': 'level_progress',
+      'profile_field': 'level_progress',
+      'type': 'enum',
+      'required': true,
+      'allowed_values': <String>['most_weeks', 'most_months', 'rarely'],
+    },
+    <String, dynamic>{
+      'name': 'level_lifts',
+      'profile_field': 'level_lifts',
+      'type': 'level_lifts',
+      'required': false,
+    },
+  ];
+
+  bool _asksLevel(FakeRequest request) =>
+      levelExam &&
+      request.headers.entries.any((MapEntry<String, dynamic> header) =>
+          header.key.toLowerCase() == 'x-mayos-features' &&
+          '${header.value}'.contains('level-exam'));
+
+  /// Whether the request being answered gets the level exam.
+  bool _levelFlow = false;
+
+  List<Map<String, dynamic>> get _activeIntakeSchema {
+    if (!_levelFlow) return _intakeSchema;
+    final List<String> asked = _levelQuestions(intakeAnswers,
+        bodyweightOnly: intakeAnswers['equipment_access'] ==
+            equipmentAccessBodyweightOnly);
+    return <Map<String, dynamic>>[
+      for (final Map<String, dynamic> spec in _intakeSchema)
+        if (spec['name'] == 'training_experience') ...<Map<String, dynamic>>[
+          _intakeSchema.singleWhere((Map<String, dynamic> other) =>
+              other['name'] == 'equipment_access'),
+          ..._levelSchema.where((Map<String, dynamic> level) =>
+              asked.contains(level['name'])),
+        ] else if (spec['name'] != 'equipment_access')
+          spec,
+    ];
+  }
   String intakeRejectMessage =
       'The service rejected this answer. Adjust it and try again.';
 
@@ -1342,6 +1538,15 @@ class FakeMayosApi {
       return FakeResponse(200, chartState);
     }
     if (path.startsWith('/coach/assignments/') &&
+        path.endsWith('/program/cardio-suggestion')) {
+      coachCardioDecisions.add(request.body);
+      coachActiveProgram = <String, dynamic>{
+        ...coachActiveProgram,
+        'cardio_suggestion': null,
+      };
+      return FakeResponse(200, coachActiveProgram);
+    }
+    if (path.startsWith('/coach/assignments/') &&
         path.endsWith('/program/approve')) {
       return _coachApproveProgram(request);
     }
@@ -1352,6 +1557,17 @@ class FakeMayosApi {
     if (path.startsWith('/coach/assignments/') &&
         path.endsWith('/program-draft/save-as-template')) {
       return _coachSaveProgramAsTemplate(request, fromDraft: true);
+    }
+    if (levelExam &&
+        path.startsWith('/coach/assignments/') &&
+        path.endsWith('/level')) {
+      return coachHistoryDenied
+          ? const FakeResponse(
+              403, <String, dynamic>{'detail': 'No active assignment.'})
+          : FakeResponse(200, coachLevelBody);
+    }
+    if (levelExam && path.startsWith('/profile/level')) {
+      return _profileLevel(request);
     }
     if (path.startsWith('/coach/assignments/') && path.endsWith('/program')) {
       return _coachPlayerHistory(request);
@@ -1854,6 +2070,15 @@ class FakeMayosApi {
         return _activeProgram(request);
       case '/programs/volume-reviews':
         return FakeResponse(200, volumeReviewPayload);
+      case '/programs/active/cardio-start':
+      case '/programs/active/cardio-step/keep-old':
+        cardioWalkRequests.add(request.body);
+        cardioStep = <String, dynamic>{
+          'step': 2,
+          'ask_start': false,
+          'change': null,
+        };
+        return FakeResponse(200, _activeProgramBody());
       case '/programs/active/repeat-from-week-1':
         return _repeatProgramFromWeekOne(request);
       case '/programs/generate':
@@ -5321,13 +5546,10 @@ class FakeMayosApi {
       'profile_field': 'gender',
       'allowed_values': <String>['male', 'female'],
       'explanation':
-          'Your specialization is required and selects the default split family.',
+          'We use it to work out your calories. Your training split depends '
+              'on how many days you train.',
       'option_descriptions': <String, String>{
-        'male': 'Balanced upper- and lower-body training by frequency: full '
-            'body at 1-3 days, upper/lower at 4 days, Arnold-style at 5 days.',
-        'female': 'Glute- and lower-body-focused by frequency: '
-            'glute-specialised full body at 1-3 days, lower-body (glute bias) '
-            'and upper body + core at 4-5 days.',
+        'female': "We'll suggest glutes as a focus. You can change it.",
       },
     },
     <String, dynamic>{
@@ -5457,7 +5679,7 @@ class FakeMayosApi {
   ];
 
   Map<String, dynamic> _intakeView() {
-    final List<Map<String, dynamic>> fields = _intakeSchema
+    final List<Map<String, dynamic>> fields = _activeIntakeSchema
         .where((spec) => !omittedIntakeFields.contains(spec['name']))
         .map((spec) {
       final String name = spec['name'] as String;
@@ -5506,7 +5728,7 @@ class FakeMayosApi {
         ...?intakeFieldOverrides[name],
       };
     }).toList(growable: false);
-    final List<String> required = _intakeSchema
+    final List<String> required = _activeIntakeSchema
         .where((Map<String, dynamic> s) => s['required'] == true)
         .map((Map<String, dynamic> s) => s['name'] as String)
         .toList(growable: false);
@@ -5532,9 +5754,18 @@ class FakeMayosApi {
         'answered_required': answeredRequired,
         'required_total': required.length,
         'answered': intakeAnswers.length,
-        'total_fields': _intakeSchema.length,
+        'total_fields': _activeIntakeSchema.length,
         'next_unanswered': nextUnanswered,
       },
+      if (_levelFlow)
+        'level_result': _activeIntakeSchema
+                .where((Map<String, dynamic> spec) =>
+                    '${spec['name']}'.startsWith('level_') &&
+                    spec['required'] == true)
+                .every((Map<String, dynamic> spec) =>
+                    intakeAnswers.containsKey(spec['name']))
+            ? levelResultBody
+            : null,
       'program': intakeStatus == 'confirmed' ? intakeProgram : null,
     };
   }
@@ -5553,7 +5784,7 @@ class FakeMayosApi {
 
   String? _validateIntakeAnswer(String field, Object? value) {
     Map<String, dynamic>? spec;
-    for (final Map<String, dynamic> candidate in _intakeSchema) {
+    for (final Map<String, dynamic> candidate in _activeIntakeSchema) {
       if (candidate['name'] == field) {
         spec = candidate;
         break;
@@ -5563,6 +5794,7 @@ class FakeMayosApi {
       return "Unknown onboarding field '$field'.";
     }
     final String type = spec['type'] as String;
+    if (type == 'level_lifts') return value is Map ? null : 'Invalid lifts.';
     if (type == 'enum') {
       final List<String> allowed =
           (spec['allowed_values'] as List<String>?) ?? const <String>[];
@@ -5629,6 +5861,7 @@ class FakeMayosApi {
       return const FakeResponse(
           401, <String, dynamic>{'detail': 'Token has been revoked.'});
     }
+    _levelFlow = _asksLevel(request);
     final String path = request.path;
     if (path == '/onboarding/intake' && request.method == 'GET') {
       if (intakeMalformed) {
@@ -5664,7 +5897,7 @@ class FakeMayosApi {
               'Acknowledge the onboarding privacy notice before creating your program.'
         });
       }
-      final List<String> missing = _intakeSchema
+      final List<String> missing = _activeIntakeSchema
           .where((Map<String, dynamic> s) => s['required'] == true)
           .map((Map<String, dynamic> s) => s['name'] as String)
           .where((String name) => !intakeAnswers.containsKey(name))
@@ -5734,9 +5967,29 @@ class FakeMayosApi {
       if (error != null) {
         return FakeResponse(400, <String, dynamic>{'detail': error});
       }
+      if (field == 'level_lifts') {
+        final List<String> unlikely =
+            _unconfirmedLifts(value, request.body['confirmed_lifts']);
+        if (unlikely.isNotEmpty) {
+          return FakeResponse(409, <String, dynamic>{
+            'error': 'level_lifts_unlikely',
+            'detail': 'Check the lift numbers.',
+            'lifts': unlikely,
+          });
+        }
+      }
       final bool lowercased = field == 'gender';
       intakeAnswers[field] =
           value is String && lowercased ? value.toLowerCase() : value;
+      if (_levelFlow) {
+        // Answers to questions that are no longer asked go, as on the server.
+        final Set<Object?> asked = <Object?>{
+          for (final Map<String, dynamic> spec in _activeIntakeSchema)
+            spec['name'],
+        };
+        intakeAnswers.removeWhere((String name, Object? _) =>
+            name.startsWith('level_') && !asked.contains(name));
+      }
       return FakeResponse(200, _intakeView());
     }
     return const FakeResponse(404, <String, dynamic>{'detail': 'Not found.'});
@@ -5880,6 +6133,7 @@ class FakeMayosApi {
         'player_controls_program': !coachControlsProgram,
         'offer_design_regeneration': offerProgramDesignRegeneration,
         'regeneration_offer_reason': regenerationOfferReason,
+        'cardio_step': cardioStep,
       };
 
   FakeResponse _activeProgram(FakeRequest request) {

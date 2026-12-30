@@ -12,7 +12,7 @@ from agent.program_weeks import (
     normalize_program_weeks,
 )
 from service._base import ledger_scope
-from service import analytics
+from service import analytics, cardio_steps
 from service.exercise_alternatives import ExerciseAlternatives
 from service.focus_extras import label_focus_extras
 from service.program_analytics import ProgramAnalyticsActor, capture_program_exercise_swapped, capture_program_generated
@@ -26,7 +26,9 @@ _PROGRAM_NOT_LOADED = object()
 #: Covers one Saturday-to-Friday week in every timezone.
 TRAINED_DAYS_LOOKBACK = 8
 #: Profile edits that offer a rebuild even when the Program has the current design.
-PROFILE_OFFER_REASONS = ("focus_muscles_changed", "training_experience_changed")
+PROFILE_OFFER_REASONS = (
+    "focus_muscles_changed", "training_experience_changed", "easier_start_finished",
+)
 
 
 class ProgramRepeatError(Exception):
@@ -161,19 +163,30 @@ def trained_program_days(
     ]
 
 
-def program_position_fields(ledger: Any, program: Any) -> dict[str, Any]:
-    """The Player's place in a program: week, next day, block end and trained days."""
+def program_position_fields(
+    ledger: Any, program: Any, *, player_controls: bool
+) -> dict[str, Any]:
+    """The Player's place in a program: week, next day, trained days and walk step.
+
+    `program` is the stored Program, or the payload of the edit or swap just made.
+    """
     version = getattr(program, "version", None)
     if version is None and isinstance(program, dict):
         version = program.get("version")
     completed_days = ledger.completed_program_days(int(version)) if version is not None else set()
     position = ledger.get_program_position(program)
+    final_week_completed = final_week_is_complete(program, completed_days)
+    stored = ledger.get_active_program() if isinstance(program, dict) else program
     return {
         "current_week": position.current_week,
         "week_count": position.week_count,
         "next_day_order": position.next_day_order,
-        "final_week_completed": final_week_is_complete(program, completed_days),
+        "final_week_completed": final_week_completed,
         "trained_days": trained_program_days(ledger, program, completed_days),
+        # The walk can't change until the Player decides what follows a finished block.
+        "cardio_step": None if final_week_completed else cardio_steps.state(
+            ledger, stored, player_controls=player_controls
+        ),
     }
 
 
@@ -182,6 +195,7 @@ def active_program_response(
 ) -> dict[str, Any]:
     """Build the Player API payload with authority, cursor, and block state."""
     payload = with_library_equipment(program, db, ledger)
+    player_controls = player_controls_program(db, ledger, player_account_id, program)
     payload["offer_design_regeneration"] = should_offer_design_regeneration(
         db, ledger, player_account_id, program
     )
@@ -191,10 +205,8 @@ def active_program_response(
     )
     return {
         **payload,
-        "player_controls_program": player_controls_program(
-            db, ledger, player_account_id, program
-        ),
-        **program_position_fields(ledger, program),
+        "player_controls_program": player_controls,
+        **program_position_fields(ledger, program, player_controls=player_controls),
     }
 
 
@@ -217,6 +229,25 @@ def should_offer_design_regeneration(
             )
         )
     )
+
+
+def offer_program_rebuild(db: Any, ledger: Any, player_account_id: str | None, reason: str) -> bool:
+    """Offers one rebuild of a Program the Player controls; never rebuilds by itself.
+
+    A Program from a Coach or from a template gets no offer. The single offer row
+    keeps the latest reason.
+    """
+    if not player_account_id or not player_controls_program(db, ledger, player_account_id):
+        return False
+    active = ledger.get_active_program()
+    if (
+        active is None
+        or active.published_by_coach_account_id is not None
+        or active.source_template_id is not None
+    ):
+        return False
+    ledger.record_program_regeneration_offer(reason)
+    return True
 
 
 def dismiss_design_regeneration_offer(db: Any, ledger: Any, player_account_id: str) -> bool:
@@ -279,7 +310,7 @@ def repeat_program_from_week_one(
             db, ledger, player_account_id, expected_active_version
         )
         ledger.save_training_program(
-            _program_copy_for_new_version(active),
+            program_copy_for_new_version(active),
             published_by_coach_account_id=None,
             continues_block=True,
         )
@@ -304,7 +335,7 @@ def _repeatable_program(
     return active
 
 
-def _program_copy_for_new_version(active: Any) -> dict[str, Any]:
+def program_copy_for_new_version(active: Any) -> dict[str, Any]:
     program_copy = active.model_dump()
     for field in ("id", "version", "created_at", "published_by_coach_account_id"):
         program_copy.pop(field, None)

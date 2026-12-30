@@ -166,6 +166,8 @@ void main() {
     )).selected, isFalse);
     await tester.ensureVisible(find.byKey(const Key('save_weak_points_button')));
     await tester.pumpAndSettle();
+    // A filled button, not plain text (#1355).
+    expect(find.descendant(of: find.byKey(const Key('save_weak_points_button')), matching: find.byType(FilledButton)), findsOneWidget);
     await tester.tap(find.byKey(const Key('save_weak_points_button')));
     await tester.pumpAndSettle();
     expect(fake.weakPoints, <Map<String, String>>[
@@ -240,6 +242,8 @@ void main() {
     await tester.tap(find.byKey(const Key('profile_weak_points_section')));
     await tester.pumpAndSettle();
     expect(tester.widget<FilterChip>(find.byKey(const Key('profile_weak_point_glutes'))).selected, isTrue);
+    await tester.ensureVisible(find.byKey(const Key('save_weak_points_button')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('save_weak_points_button')));
     await tester.pumpAndSettle();
     expect(fake.weakPoints, <Map<String, String>>[
@@ -663,6 +667,8 @@ void main() {
       await tester.scrollUntilVisible(saveRestrictions, 200, scrollable: scrollable.first);
       await tester.ensureVisible(saveRestrictions);
       await tester.pumpAndSettle();
+      // A filled button, not plain text (#1355).
+      expect(find.descendant(of: saveRestrictions, matching: find.byType(FilledButton)), findsOneWidget);
       fake.failOffline('PATCH', '/profile');
       await tester.tap(find.byKey(const Key('save_movement_restrictions_button')));
       await _pumpUntilFound(tester, find.byKey(const Key('save_movement_restrictions_button')));
@@ -728,6 +734,49 @@ void main() {
     expect(fake.trainingExperience, '5_plus');
     expect(fake.profileRebuildCalls, 0);
     expect(find.text('This rebuilds your program'), findsNothing);
+  });
+
+  testWidgets('Training profile shows the level instead of the years (#1289)',
+      (tester) async {
+    final FakeMayosApi fake = _playerFake()
+      ..levelExam = true
+      ..playerLevelBody = FakeMayosApi.playerLevel(
+        'intermediate',
+        source: 'check',
+        liftsCouldRaise: true,
+        answers: <String, Object?>{
+          'level_training_time': '3_plus_years',
+          'level_training_now': 'yes',
+          'level_progress': 'most_months',
+          'level_lifts': null,
+        },
+      );
+    await _pumpApp(tester, fake);
+    await _openProfile(tester);
+    await _scrollProfileUntilBuilt(
+        tester, find.byKey(const Key('profile_level_card')),
+        dragOffset: const Offset(0, -300));
+
+    expect(find.byKey(const Key('training_experience_field')), findsNothing);
+    expect(find.text('Intermediate'), findsOneWidget);
+    expect(find.text('Add your lifts to check if you are Advanced.'),
+        findsOneWidget);
+    expect(find.text('3 years or more'), findsOneWidget);
+    expect(find.text('Not added'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('profile_level_easier')));
+    await tester.tap(find.byKey(const Key('profile_level_easier')));
+    await _pumpUntilFound(tester, find.byKey(const Key('easier_level_save')));
+    expect(find.text('Your level now: Intermediate'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('easier_level_beginner')));
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const Key('easier_level_save')));
+    await tester.tap(find.byKey(const Key('easier_level_save')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Beginner'), findsOneWidget);
+    // Beginner is the lowest level.
+    expect(find.byKey(const Key('profile_level_easier')), findsNothing);
   });
 
   testWidgets('player can log a weight entry from the Training profile',

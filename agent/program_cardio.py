@@ -12,6 +12,7 @@ from agent.program_blueprints import (
     FAT_LOSS_CARDIO_NOTE,
     is_fat_loss_goal,
 )
+from core.cardio_steps import step_settings
 from core.intake_choices import fat_loss_cardio_minutes
 from utils.equipment_access import BODYWEIGHT_ONLY, map_equipment_access
 
@@ -107,6 +108,7 @@ def apply_program_cardio(
     split_days: list[CustomDayPlan],
     profile: Mapping[str, Any],
     options: CoachCardioOptions | None,
+    walk_step: int | None = None,
 ) -> list[dict[str, str]]:
     adjustments: list[dict[str, str]] = []
     if is_fat_loss_goal(profile.get("current_goal"), profile.get("long_term_goal")):
@@ -115,6 +117,8 @@ def apply_program_cardio(
             if map_equipment_access(profile.get("equipment_access")) == BODYWEIGHT_ONLY
             else FAT_LOSS_CARDIO_NOTE
         )
+        if walk_step is not None and cardio is FAT_LOSS_CARDIO_NOTE:
+            cardio = {**cardio, **step_settings(walk_step)}
         restrictions = set(profile.get("movement_restrictions") or ()) & {
             "Knee flexion", "Loaded knee extension", "Deep hip flexion"
         }

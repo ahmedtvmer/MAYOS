@@ -10,15 +10,17 @@ from typing import Any
 
 from service import analytics as analytics_service
 from service import coach_analytics
+from service import coach_cardio
 from service import dashboard as dashboard_service
 from service import injuries as injuries_service
+from service import level as level_service
 from service import programs
 from service.assignments import (  # noqa: F401  (DENIED_ERROR re-exported for routers)
     DENIED_ERROR,
     authorized_player_ledger,
 )
 from service.exercise_labels import ExerciseLabels, exercise_labels
-from service.schedule import current_schedule
+from service.schedule import current_schedule, local_today
 from service.volume_review import current_review
 from service.workouts import is_historical_program
 
@@ -51,15 +53,30 @@ def active_program(db: Any, coach_account_id: str, assignment_id: Any) -> dict[s
         program = ledger.get_active_program_view()
         has_draft = ledger.get_program_draft(str(assignment_id)) is not None
         profile = ledger.get_player_profile() or {}
+        cardio_suggestion = coach_cardio.suggestion(
+            ledger, context["assignment"], program,
+            local_today(db, context["player"]["ledger_id"], ledger=ledger),
+        )
     response = _active_program_response(
         db, program, has_draft, context["assignment"]["coach_account_id"]
     )
+    response["cardio_suggestion"] = cardio_suggestion
     response["weak_points"] = profile.get("weak_points")
     response["focus_muscles"] = (
         (program.program_rationale or {}).get("focus_muscles", [])
         if program is not None else []
     )
     return response
+
+
+def player_level(db: Any, coach_account_id: str, assignment_id: Any) -> dict[str, Any] | None:
+    """The assigned Player's level and the answers behind it (#1289), behind ADR 025."""
+    authorized = authorized_player_ledger(db, coach_account_id, assignment_id)
+    if authorized is None:
+        return None
+    ledger, _ = authorized
+    with ledger:
+        return level_service.read_level(ledger)
 
 
 def volume_review(

@@ -664,7 +664,7 @@ def test_physician_followup_hex_offer_buttons_roundtrip(fresh_store, monkeypatch
         default_turn="Keep the sessions as written.",
     )
     assert offer_state["response_content"].endswith(
-        f"\n\n{assistant_graph.PHYSICIAN_FOLLOWUP_EN}"
+        "\n\nHave you seen a doctor about your knee?"
     )
     yes_action, no_action = _assert_yes_no_actions(
         offer_state["reply_actions"], "physician_followup"
@@ -710,7 +710,7 @@ def test_arabic_physician_followup_hex_tap_replies_in_arabic(fresh_store, monkey
         display_language="ar",
     )
     assert offer_state["response_content"].endswith(
-        f"\n\n{assistant_graph.PHYSICIAN_FOLLOWUP_AR}"
+        "\n\nكشفت عند دكتور على وجع الركبة؟"
     )
     yes_action, _no_action = _assert_yes_no_actions(
         offer_state["reply_actions"], "physician_followup"

@@ -92,6 +92,7 @@ The runtime state (`AssistantState`) flows immutably across nodes in `agent/assi
 ```python
 IntentType = Literal[
     "clinical_intercept",
+    "muscle_soreness",
     "banned_movement",
     "telemetry_intercept",
     "exercise_history",
@@ -169,6 +170,7 @@ flowchart TD
     Start(["Raw Trainee Query"]) --> Tier0{"Tier 0: Clinical Safety\n0a: unconditional trauma regex\n0b: context-gated ambiguous tokens\nSemantic guard: BGE cosine >= 0.70"}
 
     Tier0 -- "Acute Trauma / Diagnosis Request" --> ClinNode["clinical_intercept_node\n(Halt movement / Decline diagnosis)"]
+    Tier0 -- "Plain muscle soreness" --> SoreNode["muscle_soreness_node\n(Fixed calm reply, nothing saved)"]
     Tier0 -- Safe --> Banned{"Banned Biomechanics\nRE_BANNED_MOVEMENT"}
 
     Banned -- "Behind-Neck / Upright Row / Burn Sets" --> BannedNode["banned_movement_node\n(Deterministic VETO)"]

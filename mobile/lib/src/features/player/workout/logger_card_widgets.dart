@@ -1165,6 +1165,50 @@ class CardioLoggingCard extends StatelessWidget {
     );
   }
 
+  Widget _feel(BuildContext context, MayosThemeExtension colors, int index,
+      WorkoutCardio entry, WorkoutCopy copy) => Padding(
+        key: ValueKey<String>('logger.cardio.feel.$index'),
+        padding: const EdgeInsets.only(top: MayosSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              copy.cardioFeelQuestion,
+              style: MayosTypography.of(context).sectionHeading.copyWith(
+                color: colors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: MayosSpacing.sm),
+            Wrap(
+              spacing: MayosSpacing.xs,
+              runSpacing: MayosSpacing.xs,
+              children: <Widget>[
+                for (final String feel in const <String>['easy', 'right', 'too_hard'])
+                  Semantics(
+                    selected: entry.feel == feel,
+                    child: MayosButton(
+                      key: ValueKey<String>('logger.cardio.feel.$index.$feel'),
+                      label: copy.cardioFeel(feel),
+                      expand: false,
+                      variant: entry.feel == feel
+                          ? MayosButtonVariant.primary
+                          : MayosButtonVariant.secondary,
+                      onPressed: () => onChanged(index, entry.withFeel(feel)),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: MayosSpacing.xs),
+            Text(
+              copy.cardioFeelOptional,
+              style: MayosTypography.of(context).bodySecondary.copyWith(
+                color: colors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      );
+
   Widget _entry(BuildContext context, MayosThemeExtension colors, int index,
       WorkoutCardio entry) {
     final WorkoutCopy copy = workoutCopyOf(context);
@@ -1225,6 +1269,7 @@ class CardioLoggingCard extends StatelessWidget {
         _setting(context, index, 'distance', copy.cardioDistance, entry.distanceM,
           (double? n) => onChanged(index, entry.copyWith(distanceM: n, clearDistance: n == null))),
       ],
+      if (entry.showsFeel) _feel(context, colors, index, entry, copy),
     ]);
   }
 

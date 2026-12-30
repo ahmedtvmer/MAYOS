@@ -28,7 +28,9 @@ import '../../router.dart';
 import 'coach_assistant_screen.dart';
 import 'coach_check_in_sheet.dart';
 import 'coach_history_segment.dart';
+import 'coach_level_card.dart';
 import 'coach_nutrition_segment.dart';
+import 'coach_cardio_suggestion_card.dart';
 import 'coach_charts_segment.dart';
 import 'coach_program_card.dart';
 import 'coach_program_draft_screen.dart';
@@ -560,6 +562,7 @@ class _CoachPlayerHistoryScreenState
   bool _assignmentDenied = false;
   CoachPlayerSummary? _summary;
   CoachActiveProgram? _activeProgram;
+  PlayerLevel? _level;
   List<PersonalRecord> _records = const <PersonalRecord>[];
   List<CheckpointReviewListItem> _checkpointReviews =
       const <CheckpointReviewListItem>[];
@@ -572,6 +575,7 @@ class _CoachPlayerHistoryScreenState
   bool _generatingDraft = false;
   bool _copyingActiveProgram = false;
   bool _approvingActiveProgram = false;
+  bool _decidingCardioSuggestion = false;
   bool _downloadingProgramTemplate = false;
   bool _savingProgramTemplate = false;
   FailureMessage? _programActionError;
@@ -665,6 +669,7 @@ class _CoachPlayerHistoryScreenState
         api.coachCheckIns(_entry.assignmentId),
         api.coachActiveProgram(_entry.assignmentId),
         api.coachPlayerVolumeReview(_entry.assignmentId),
+        api.coachPlayerLevel(_entry.assignmentId),
       ]);
 
   void _applyPlayerData(List<Object?> playerData) {
@@ -679,6 +684,7 @@ class _CoachPlayerHistoryScreenState
       _checkIns = sortCheckInsNewestFirst(playerData[6] as List<CheckIn>);
       _activeProgram = playerData[7] as CoachActiveProgram;
       _volumeReview = playerData[8] as VolumeReview?;
+      _level = playerData[9] as PlayerLevel?;
       _loading = false;
       _assignmentDenied = false;
       _requestError = null;
@@ -1060,6 +1066,21 @@ class _CoachPlayerHistoryScreenState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
+        if (active.cardioSuggestion
+            case final CoachCardioSuggestion suggestion) ...<Widget>[
+          CoachCardioSuggestionCard(
+            playerUsername: _entry.playerUsername,
+            suggestion: suggestion,
+            onDecide: _decidingCardioSuggestion
+                ? null
+                : (bool use) => _decideCardioSuggestion(suggestion, use),
+          ),
+          const SizedBox(height: MayosSpacing.md),
+        ],
+        if (_level case final PlayerLevel level when level.checkEnabled) ...<Widget>[
+          CoachLevelCard(level: level),
+          const SizedBox(height: MayosSpacing.md),
+        ],
         CoachProgramCard(
           active: active,
           busyState: (
@@ -1332,6 +1353,41 @@ class _CoachPlayerHistoryScreenState
           );
         },
       );
+
+  Future<void> _decideCardioSuggestion(
+    CoachCardioSuggestion suggestion,
+    bool use,
+  ) async {
+    setState(() {
+      _decidingCardioSuggestion = true;
+      _programActionError = null;
+    });
+    try {
+      final CoachActiveProgram updated = await ref
+          .read(apiClientProvider)
+          .coachDecideCardioSuggestion(_entry.assignmentId, suggestion, use: use);
+      if (!mounted) return;
+      setState(() => _activeProgram = updated);
+      if (!use) return;
+      ref.read(coachRosterRevisionProvider.notifier).state++;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            coachCopyOf(context).programPublished(updated.program?.version),
+          ),
+        ),
+      );
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      // The Player trained or the program changed: show what is true now.
+      if (error.statusCode == 409) await _load(showLoader: false);
+      if (mounted) {
+        setState(() => _programActionError = apiFailureMessage(error));
+      }
+    } finally {
+      if (mounted) setState(() => _decidingCardioSuggestion = false);
+    }
+  }
 
   Future<void> _approveActiveProgramAsIs() async {
     final CoachActiveProgram? active = _activeProgram;

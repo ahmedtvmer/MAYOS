@@ -444,6 +444,7 @@ def test_staging_compose_isolates_data_secrets_and_runtime_settings():
         "JWT_SECRET": "${JWT_SECRET:?set JWT_SECRET in /opt/mayos/staging.env}",
         "ANONYMOUS_ID_SECRET": "${ANONYMOUS_ID_SECRET:?set ANONYMOUS_ID_SECRET in /opt/mayos/staging.env}",
         "MAYOS_ENV": "staging", "SENTRY_ENVIRONMENT": "staging", "MAYOS_LITESTREAM": "false",
+        "CARDIO_STEPS_ENABLED": "${CARDIO_STEPS_ENABLED:-1}",
         "DISCORD_ALERT_WEBHOOK_URL": "", "DISCORD_FEEDBACK_WEBHOOK_URL": "", "SMTP_HOST": "",
         "VAPID_PUBLIC_KEY": "", "VAPID_PRIVATE_KEY": "", "VAPID_SUBJECT": "",
         "MAYOS_DATA_DIR": "/data",

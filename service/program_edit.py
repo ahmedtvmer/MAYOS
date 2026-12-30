@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 from agent.ProgramState import program_exercise_working_sets
-from agent.program_blueprints import experience_level_for_training_age
+from agent.program_blueprints import experience_level_for_profile, prescription_level_for_profile
 from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Any
@@ -205,7 +205,7 @@ def _volume_warnings(
     raise, gives no warning: only an increase the Player just made is flagged.
     """
     from agent.focus_muscles import FOCUS_REVIEW_MUSCLES
-    level = experience_level_for_training_age(float(profile.get("training_age_years") or 0))
+    level = experience_level_for_profile(profile)
     ceilings = {"beginner": 8, "intermediate": 10, "advanced": 13}
     totals = _weekly_sets_by_muscle(ledger, program, current_week)
     before_totals = _weekly_sets_by_muscle(ledger, before, current_week)
@@ -394,7 +394,7 @@ def player_set_prescription(db: Any, ledger: Any, exercise_id: str, target_sets:
         WARMUP_SET_RANGES_BY_CLASS,
     )
     profile = ledger.get_player_profile() or {}
-    level = experience_level_for_training_age(float(profile.get("training_age_years") or 0))
+    level = prescription_level_for_profile(profile)
     row = db.get_exercise_library_entry(exercise_id)
     mechanic = exercise_mechanic(row)
     prescription_class = "calf_abs" if (row.get("primary_muscle") or "").lower() in {"calves", "abs"} else ("medium_compound" if mechanic == "compound" else "isolation")

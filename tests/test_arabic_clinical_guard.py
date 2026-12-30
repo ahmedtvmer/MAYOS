@@ -159,6 +159,11 @@ def test_arabic_injury_uses_arabic_clinical_safeguard():
     response = graph.clinical_intercept_node({**_state("ركبتي بتوجعني أثناء السكوات"), **route})
 
     assert route["intent"] == "clinical_intercept"
+    # An ordinary ache names the joint (#1357); a strong one keeps the full warning.
+    assert response["response_content"].startswith("سلامتك من وجع الركبة.")
+
+    strong = _state("ركبتي بتوجعني جامد أثناء السكوات")
+    response = graph.clinical_intercept_node({**strong, **graph.router_node(strong)})
     assert response["response_content"] == ARABIC_CLINICAL_SAFEGUARD_RESPONSE
 
 

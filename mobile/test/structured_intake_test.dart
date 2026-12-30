@@ -74,7 +74,7 @@ void main() {
     expect(initial.field('gender')!.isRequired, isTrue);
     expect(
       initial.field('gender')!.optionDescriptions.keys,
-      containsAll(<String>['male', 'female']),
+      <String>['female'],
     );
     expect(initial.field('gender')!.explanation!.metadata!.messageCode,
         'intake.gender.explanation.v1');

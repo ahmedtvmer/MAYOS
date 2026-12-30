@@ -10,7 +10,7 @@ first-program path all live here.
 Two disclosures are deliberately made explicit because the program code, not
 guesswork, defines them:
 
-* The male/female specialization is required profile context, but does not
+* Gender is required profile context, but does not
   change the automatic split. This flow collects no custom split, so generation
   uses the deterministic frequency default from
   ``agent.program_blueprints.DEFAULT_SPLIT_BY_FREQUENCY`` (via
@@ -35,6 +35,7 @@ from service import onboarding as onboarding_service
 from service import analytics
 from service import injuries as injuries_service
 from service import injury_followup
+from service import level as level_service
 from service.program_analytics import ProgramAnalyticsActor, capture_program_generated
 from service._base import ledger_scope
 from service.messages import (
@@ -57,6 +58,7 @@ from core.weak_point_suggestions import suggest_weak_points_for_goals
 from core.movement_restriction_suggestions import suggest_movement_restrictions
 from core.movement_restrictions import validate_movement_restrictions
 from core import intake_choices as choices
+from core import level_exam
 
 logger = logging.getLogger(__name__)
 
@@ -67,22 +69,16 @@ STATUS_CONFIRMED = "confirmed"
 MIN_TEXT_LENGTH = 2
 MAX_TEXT_LENGTH = 500
 
-SPECIALIZATION_FREQUENCY_DESCRIPTION = (
-    "Full Body for 1-3 days, Upper/Lower for 4 days, and Upper/Lower plus PPL "
-    "for 5 days. Glute priority is an optional choice for anyone."
+#: Gender sets the calorie target; the default split depends only on training
+#: days. Women start with glutes preselected as a Weak point, so only that
+#: option says something.
+GENDER_EXPLANATION = (
+    "We use it to work out your calories. Your training split depends on how "
+    "many days you train."
 )
 
-#: The required specialization is profile context and does not select the
-#: player's default split. Glute priority is an opt-in for any player.
-SPECIALIZATION_EXPLANATION = (
-    "Your specialization is required profile context and does not change your "
-    "default training split. We use your weekly frequency: "
-    f"{SPECIALIZATION_FREQUENCY_DESCRIPTION}"
-)
-
-SPECIALIZATION_OPTION_DESCRIPTIONS: dict[str, str] = {
-    "male": f"Default split by frequency: {SPECIALIZATION_FREQUENCY_DESCRIPTION}",
-    "female": f"Default split by frequency: {SPECIALIZATION_FREQUENCY_DESCRIPTION}",
+GENDER_OPTION_DESCRIPTIONS: dict[str, str] = {
+    "female": "We'll suggest glutes as a focus. You can change it.",
 }
 
 #: What each goal choice does to the Program and Nutrition.
@@ -151,6 +147,14 @@ class IntakeAlreadyConfirmed(IntakeError):
     """The intake can no longer be edited because it is confirmed -> HTTP 409."""
 
 
+class IntakeLiftsUnlikely(IntakeError):
+    """Lift numbers the Player should confirm first ("Is this right?") -> HTTP 409."""
+
+    def __init__(self, lifts: tuple[str, ...]):
+        super().__init__("Check these lift numbers, then confirm them.")
+        self.lifts = lifts
+
+
 class IntakeConfirmInProgress(IntakeError):
     """Another confirmation owns the claim; a concurrent caller gets HTTP 409."""
 
@@ -178,8 +182,8 @@ class IntakeField:
 INTAKE_FIELDS: tuple[IntakeField, ...] = (
     IntakeField(
         "gender", "enum", True, "gender",
-        allowed=("male", "female"), explanation=SPECIALIZATION_EXPLANATION,
-        option_descriptions=SPECIALIZATION_OPTION_DESCRIPTIONS,
+        allowed=("male", "female"), explanation=GENDER_EXPLANATION,
+        option_descriptions=GENDER_OPTION_DESCRIPTIONS,
     ),
     IntakeField("birthday", "date", True, "birthday", hint=BIRTHDAY_HINT),
     IntakeField("height_cm", "float", True, "height_cm", minimum=100, maximum=250),
@@ -249,6 +253,54 @@ LEGACY_FIELDS: tuple[IntakeField, ...] = (
 LEGACY_FIELD_BY_NAME: dict[str, IntakeField] = {field.name: field for field in LEGACY_FIELDS}
 FIELD_BY_NAME: dict[str, IntakeField] = {field.name: field for field in INTAKE_FIELDS}
 REQUIRED_FIELDS: tuple[str, ...] = tuple(field.name for field in INTAKE_FIELDS if field.required)
+
+#: The level exam's questions (#1289). They replace ``training_experience`` for an
+#: app that can show them. The app owns their words, so there is no copy here.
+LEVEL_FIELDS: tuple[IntakeField, ...] = (
+    *(
+        IntakeField(name, "enum", True, name, allowed=allowed)
+        for name, allowed in level_exam.QUESTION_CHOICES.items()
+    ),
+    # Skippable: no answer means the lifts were skipped.
+    IntakeField(level_exam.LIFTS, "level_lifts", False, level_exam.LIFTS),
+)
+LEVEL_FIELD_BY_NAME: dict[str, IntakeField] = {field.name: field for field in LEVEL_FIELDS}
+
+
+def _exam_player(answers: dict[str, Any]) -> level_exam.ExamPlayer:
+    """The Player as their sign-up answers describe them so far (plain values)."""
+    profile = profile_values_from_answers(
+        {name: answers[name] for name in ("gender", "weight_kg", "birthday", "equipment_access") if name in answers}
+    )
+    return level_exam.ExamPlayer.from_profile(profile)
+
+
+def flow_fields(answers: dict[str, Any], level_exam_flow: bool) -> tuple[IntakeField, ...]:
+    """The questions this sign-up asks, in order.
+
+    With the exam, equipment comes first because bodyweight-only Players skip the
+    lifts, and questions that can't change the level are left out.
+    """
+    if not level_exam_flow:
+        return INTAKE_FIELDS
+    asked = level_exam.questions_for(answers, _exam_player(answers))
+    fields: list[IntakeField] = []
+    for spec in INTAKE_FIELDS:
+        if spec.name == "training_experience":
+            fields.append(FIELD_BY_NAME["equipment_access"])
+            fields.extend(LEVEL_FIELD_BY_NAME[name] for name in asked)
+        elif spec.name != "equipment_access":
+            fields.append(spec)
+    return tuple(fields)
+
+
+def _level_result(answers: dict[str, Any]) -> level_exam.LevelResult | None:
+    """The level these answers give, once every required level question is answered."""
+    player = _exam_player(answers)
+    asked = level_exam.questions_for(answers, player)
+    if any(name not in answers for name in asked if name != level_exam.LIFTS):
+        return None
+    return level_exam.decide_level(answers, player)
 
 def _range_message(spec: IntakeField) -> str:
     if spec.minimum is not None and spec.maximum is not None:
@@ -436,6 +488,11 @@ def validate_skipped_exercises(raw: Any) -> list[dict[str, str]]:
 
 def validate_answer(field_name: str, raw: Any) -> Any:
     """Validates and normalizes one named answer, raising a field-specific error."""
+    if field_name in LEVEL_FIELD_BY_NAME:
+        try:
+            return level_exam.validate_level_answer(field_name, raw)
+        except level_exam.LevelAnswerError as exc:
+            raise IntakeValidationError(f"Invalid value for '{field_name}': {exc}") from None
     spec = FIELD_BY_NAME.get(field_name) or LEGACY_FIELD_BY_NAME.get(field_name)
     if spec is None:
         raise IntakeValidationError(f"Unknown onboarding field '{field_name}'.")
@@ -765,7 +822,7 @@ def warm_common_skipped_exercises(db: Any) -> None:
     _common_skipped_exercises(db)
 
 
-def _current_answers(answers: dict[str, Any]) -> dict[str, Any]:
+def _current_answers(answers: dict[str, Any], level_exam_flow: bool = False) -> dict[str, Any]:
     """Saved answers to questions the intake still asks.
 
     An intake started before #1037 may hold answers to removed questions
@@ -774,28 +831,41 @@ def _current_answers(answers: dict[str, Any]) -> dict[str, Any]:
     """
     current: dict[str, Any] = {}
     for name, entry in answers.items():
-        if name not in FIELD_BY_NAME:
+        if name not in FIELD_BY_NAME and not (level_exam_flow and name in LEVEL_FIELD_BY_NAME):
             continue
         try:
             validate_answer(name, entry["value"])
         except IntakeValidationError:
             continue
         current[name] = entry
+    if level_exam_flow:
+        asked = {spec.name for spec in flow_fields(_plain(current), True)}
+        current = {name: entry for name, entry in current.items() if name in asked}
     return current
 
 
-def build_view(db: Any, ledger_id: str, ledger: Any | None = None) -> dict[str, Any]:
+def _plain(answers: dict[str, Any]) -> dict[str, Any]:
+    return {name: entry["value"] for name, entry in answers.items()}
+
+
+def build_view(
+    db: Any, ledger_id: str, ledger: Any | None = None, *, level_exam_flow: bool = False
+) -> dict[str, Any]:
     """The full intake contract: schema, saved answers, prefill markers, progress."""
     with ledger_scope(db, ledger, ledger_id) as ledger:
         ensure_intake(db, ledger_id, ledger=ledger)
         state = ledger.get_intake_state() or {}
-        answers = _current_answers(ledger.load_intake_answers())
+        answers = _current_answers(ledger.load_intake_answers(), level_exam_flow)
         saved_restrictions = validate_movement_restrictions(
             (ledger.get_player_profile() or {}).get("movement_restrictions") or []
         )
 
+    plain_answers = _plain(answers)
+    asked_fields = flow_fields(plain_answers, level_exam_flow)
+    required = [spec.name for spec in asked_fields if spec.required]
+    level_result = _level_result(plain_answers) if level_exam_flow else None
     fields: list[dict[str, Any]] = []
-    for spec in INTAKE_FIELDS:
+    for spec in asked_fields:
         entry = answers.get(spec.name)
         fields.append(
             {
@@ -862,24 +932,27 @@ def build_view(db: Any, ledger_id: str, ledger: Any | None = None) -> dict[str, 
         "movement_restrictions": saved_restrictions,
         "common_skipped_exercises": _common_skipped_exercises(db),
         "progress": {
-            "answered_required": sum(1 for name in REQUIRED_FIELDS if name in answers),
-            "required_total": len(REQUIRED_FIELDS),
+            "answered_required": sum(1 for name in required if name in answers),
+            "required_total": len(required),
             "answered": len(answers),
-            "total_fields": len(INTAKE_FIELDS),
-            "next_unanswered": next((name for name in REQUIRED_FIELDS if name not in answers), None),
+            "total_fields": len(asked_fields),
+            "next_unanswered": next((name for name in required if name not in answers), None),
         },
+        "level_result": level_service.result_view(level_result) if level_result else None,
         "program": program,
     }
 
 
-def acknowledge_disclosure(db: Any, ledger_id: str, ledger: Any | None = None) -> dict[str, Any]:
+def acknowledge_disclosure(
+    db: Any, ledger_id: str, ledger: Any | None = None, *, level_exam_flow: bool = False
+) -> dict[str, Any]:
     """Records acknowledgment of the onboarding privacy notice before answers."""
     with ledger_scope(db, ledger, ledger_id) as ledger:
         ensure_intake(db, ledger_id, ledger=ledger)
         ledger.save_intake_state(disclosure_acknowledged=1)
         # The same step shows the hosted chat notice: agreed once, never asked again.
         ledger.record_chat_consent()
-    return build_view(db, ledger_id, ledger=ledger)
+    return build_view(db, ledger_id, ledger=ledger, level_exam_flow=level_exam_flow)
 
 
 def save_answer(
@@ -891,11 +964,14 @@ def save_answer(
     *,
     player_account_id: str | None = None,
     client: analytics.ClientContext = analytics.UNKNOWN_CLIENT,
+    level_exam_flow: bool = False,
+    confirmed_lifts: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Validates and persists one answer; refuses after confirmation.
 
     Editing an already-answered field overwrites only that field, so earlier
-    answers are never lost. The write is idempotent.
+    answers are never lost. The write is idempotent. In the level exam, answers
+    to questions that no longer apply are removed, lifts included (#1289).
     """
     with ledger_scope(db, ledger, ledger_id) as ledger:
         ensure_intake(db, ledger_id, ledger=ledger)
@@ -908,9 +984,12 @@ def save_answer(
             raise IntakeDisclosureRequired(
                 "Acknowledge the onboarding privacy notice before saving answers."
             )
-        if field_name not in FIELD_BY_NAME:
+        level_question = level_exam_flow and field_name in LEVEL_FIELD_BY_NAME
+        if field_name not in FIELD_BY_NAME and not level_question:
             raise IntakeValidationError(f"Unknown onboarding field '{field_name}'.")
         value = validate_answer(field_name, raw)
+        if level_question:
+            _check_level_answer(ledger, field_name, value, confirmed_lifts)
         if field_name == "weak_points" and any(
             point.get("source") == "default" for point in value
         ) and (ledger.get_player_profile() or {}).get("gender") != "female":
@@ -919,7 +998,29 @@ def save_answer(
             )
         with ledger.ledger_transaction():
             ledger.save_intake_answer(field_name, value, prefilled=False)
-    return build_view(db, ledger_id, ledger=ledger)
+            if level_exam_flow:
+                saved = ledger.load_intake_answers()
+                asked = _current_answers(saved, level_exam_flow=True)
+                ledger.delete_intake_answers(
+                    name for name in LEVEL_FIELD_BY_NAME if name in saved and name not in asked
+                )
+    return build_view(db, ledger_id, ledger=ledger, level_exam_flow=level_exam_flow)
+
+
+def _check_level_answer(
+    ledger: Any, field_name: str, value: Any, confirmed_lifts: tuple[str, ...]
+) -> None:
+    """Refuses a level answer that isn't asked, or lift numbers to confirm first."""
+    answers = _plain(_current_answers(ledger.load_intake_answers(), level_exam_flow=True))
+    player = _exam_player(answers)
+    if field_name not in level_exam.questions_for(answers, player):
+        raise IntakeValidationError(f"'{field_name}' does not apply to these answers.")
+    if field_name == level_exam.LIFTS:
+        unlikely = tuple(
+            name for name in level_exam.unlikely_lifts(value, player) if name not in confirmed_lifts
+        )
+        if unlikely:
+            raise IntakeLiftsUnlikely(unlikely)
 
 
 INTAKE_INJURY_SOURCE_PREFIX = "intake-area:"
@@ -979,6 +1080,7 @@ def confirm_intake(
     client: analytics.ClientContext = analytics.UNKNOWN_CLIENT,
     movement_restrictions: list[str] | None = None,
     language: str | None = None,
+    level_exam_flow: bool = False,
 ) -> dict[str, Any]:
     """Writes the confirmed profile and creates the first program, exactly once.
 
@@ -1002,8 +1104,12 @@ def confirm_intake(
                 "Acknowledge the onboarding privacy notice before creating your program."
             )
 
-        answers = _current_answers(ledger.load_intake_answers())
-        missing = [name for name in REQUIRED_FIELDS if name not in answers]
+        answers = _current_answers(ledger.load_intake_answers(), level_exam_flow)
+        plain_answers = _plain(answers)
+        missing = [
+            spec.name for spec in flow_fields(plain_answers, level_exam_flow)
+            if spec.required and spec.name not in answers
+        ]
         if missing:
             raise IntakeValidationError(
                 "Missing required onboarding answers: " + ", ".join(missing) + "."
@@ -1022,13 +1128,21 @@ def confirm_intake(
                 return _confirmation_result(state)
             raise IntakeConfirmInProgress("A program is already being generated for this intake.")
 
-        profile = profile_values_from_answers(
-            {name: entry["value"] for name, entry in answers.items()}
-        )
+        profile = profile_values_from_answers(plain_answers)
+        level_result = _level_result(plain_answers) if level_exam_flow else None
+        if level_result is not None:
+            # Decided again here: sex, birthday, weight and equipment may have changed on review.
+            profile.update(
+                level_service.level_columns(plain_answers, level_result, now=confirmed_instant)
+            )
         if normalized_restrictions is not None:
             profile["movement_restrictions"] = normalized_restrictions
         try:
             with ledger.ledger_transaction():
+                if level_result is not None:
+                    ledger.save_intake_answer(
+                        "training_experience", profile["training_experience"], prefilled=False
+                    )
                 ledger.upsert_player_profile_with_weight_history(
                     profile, player_local_date(ledger, ledger_id, confirmed_instant).isoformat()
                 )

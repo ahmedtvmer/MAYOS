@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/models.dart';
 import '../../../core/display_language/copy_context.dart';
 import '../../../core/display_language/catalog.dart';
+import '../../../core/display_language/level_copy.dart';
 import '../../../core/display_language/onboarding_copy.dart';
 import '../../../core/theme/mayos_spacing.dart';
 import '../../../core/theme/mayos_theme.dart';
@@ -41,7 +42,9 @@ String onboardingOptionLabel(
   String value, {
   required OnboardingCopy copy,
 }) {
-  final String? localized = copy.option(field.name, value);
+  final String? localized = levelQuestions.contains(field.name)
+      ? LevelCopy(copy.languageCode).option(value)
+      : copy.option(field.name, value);
   if (localized != null) return localized;
   if (!copy.isArabic) return _readableWireValue(value);
   return field.optionDescriptions[value]?.resolve(copy.languageCode) ??
@@ -66,6 +69,8 @@ String displayAnswer(IntakeField field, {required OnboardingCopy copy}) {
       if (answer.isEmpty) return copy.noWeakPoints;
       return answer.map((dynamic item) => labels.weakPointMuscle(
           (item as Map)['muscle'] as String? ?? '')).join(', ');
+    case levelLifts:
+      return LevelCopy(copy.languageCode).liftsSummary(answer);
     case 'enum':
       final String value = answer.toString();
       return onboardingOptionLabel(field, value, copy: activeCopy);
@@ -131,6 +136,9 @@ bool isFieldAnswerValid(IntakeField field, Object? value) {
       if (date == null) return false;
       final int age = ageOn(date, DateTime.now());
       return age >= 12 && age <= 100;
+    case 'level_lifts':
+      // The lifts form checks its own numbers before they get here.
+      return value is Map && value['lifts'] is Map;
     case 'exercises':
       return value is List &&
           value.length <= 20 &&
@@ -1507,8 +1515,10 @@ class ReviewSection extends StatelessWidget {
     required this.title,
     required this.fields,
     required this.onEdit,
+    this.bodyweightOnly = false,
   });
 
+  final bool bodyweightOnly;
   final String title;
   final List<IntakeField> fields;
   final ValueChanged<IntakeField> onEdit;
@@ -1540,7 +1550,11 @@ class ReviewSection extends StatelessWidget {
             child: Column(
               children: <Widget>[
                 for (int i = 0; i < fields.length; i++) ...<Widget>[
-                  _ReviewRow(field: fields[i], onEdit: () => onEdit(fields[i])),
+                  _ReviewRow(
+                    field: fields[i],
+                    bodyweightOnly: bodyweightOnly,
+                    onEdit: () => onEdit(fields[i]),
+                  ),
                   if (i < fields.length - 1)
                     Divider(height: 1, thickness: 1, color: c.border),
                 ],
@@ -1554,9 +1568,14 @@ class ReviewSection extends StatelessWidget {
 }
 
 class _ReviewRow extends StatelessWidget {
-  const _ReviewRow({required this.field, required this.onEdit});
+  const _ReviewRow({
+    required this.field,
+    required this.bodyweightOnly,
+    required this.onEdit,
+  });
 
   final IntakeField field;
+  final bool bodyweightOnly;
   final VoidCallback onEdit;
 
   @override
@@ -1580,7 +1599,11 @@ class _ReviewRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(
-                    copy.reviewLabel(field.name, serverLabel: field.label),
+                    levelQuestions.contains(field.name)
+                        ? LevelCopy(copy.languageCode).rowLabel(field.name,
+                            bodyweightOnly: bodyweightOnly)
+                        : copy.reviewLabel(field.name,
+                            serverLabel: field.label),
                     style: MayosTypography.of(context).caption.copyWith(color: c.textMuted),
                   ),
                   const SizedBox(height: MayosSpacing.xxs),

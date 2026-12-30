@@ -948,7 +948,7 @@ def test_injury_followup_and_player_reported_clearance_use_http_chat_seam(client
     first = send("How was my training this week?")
     assert first["response_content"] == (
         "Your physician cleared leg curls.\n\n"
-        "Have you seen a physician about this injury?"
+        "Have you seen a doctor about your knee?"
     )
     with db.open_ledger("alice") as ledger:
         marked = ledger.get_injury_record(injury["id"])
@@ -961,7 +961,7 @@ def test_injury_followup_and_player_reported_clearance_use_http_chat_seam(client
         assert ledger.list_exercise_clearances(injury["id"]) == []
 
     repeated_for_advice = send("Can I train my knee?")
-    assert "seen a physician" in repeated_for_advice["response_content"]
+    assert "seen a doctor about your knee" in repeated_for_advice["response_content"]
     seen = send("Yes.")
     assert seen["response_content"].endswith("What did your physician say about Leg Curls?")
     recorded = send("My physician said no leg curls.")

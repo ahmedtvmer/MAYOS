@@ -406,6 +406,7 @@ class ActiveWorkoutController extends StateNotifier<ActiveWorkoutState> {
     required int? programVersion,
     int programWeekCount = 1,
     bool short = false,
+    bool asksCardioFeel = false,
   }) async {
     await syncAccount(accountId);
     if (state.workout != null) {
@@ -464,7 +465,10 @@ class ActiveWorkoutController extends StateNotifier<ActiveWorkoutState> {
             ActiveWarmupMovement.fromPrescription(movement),
       ],
       cardio: day.hasCardio && !short
-          ? <WorkoutCardio>[WorkoutCardio.fromPrescription(day.cardio)]
+          ? <WorkoutCardio>[
+              WorkoutCardio.fromPrescription(day.cardio)
+                  .copyWith(asksFeel: asksCardioFeel),
+            ]
           : const <WorkoutCardio>[],
       deload: prescription?.deload,
       programVersion: programVersion,
