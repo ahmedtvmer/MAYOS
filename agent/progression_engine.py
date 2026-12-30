@@ -17,12 +17,27 @@ EQUIPMENT_INCREMENTS = {
     "olympic barbell": 2.5,
     "smith machine": 2.5,
     "dumbbell": 2.0,
+    "kettlebell": 4.0,
     "cable": 2.5,
     "machine": 2.5,
     "leverage machine": 2.5,
     "bodyweight": 1.0,
     "weighted bodyweight": 1.25,
 }
+DEFAULT_EQUIPMENT_INCREMENT = 2.5
+
+
+def equipment_increment(equipment: str | None) -> float:
+    """The weight step for one Equipment value.
+
+    The app keeps the same steps in ``mobile/lib/src/core/starting_weight.dart``;
+    ``tests/fixtures/equipment_steps.json`` checks both copies (#1290).
+    """
+    normalized = (equipment or "").lower()
+    for key, increment in EQUIPMENT_INCREMENTS.items():
+        if key in normalized:
+            return increment
+    return DEFAULT_EQUIPMENT_INCREMENT
 
 
 def calculate_e1rm(weight_kg: float, reps: int, rpe: float) -> float:
@@ -62,18 +77,15 @@ def project_next_load(
     target_reps_max = target_reps_max or 12
 
     if last_weight <= 0 or last_reps <= 0:
+        # No weight to project from: the Player picks the first one (#1290).
         return {
-            "projected_weight": max(last_weight, 20.0),
+            "projected_weight": None,
             "delta_kg": 0.0,
             "e1rm": 0.0,
             "status": "INITIAL_CALIBRATION",
         }
 
-    increment = 2.5
-    for key, inc in EQUIPMENT_INCREMENTS.items():
-        if key in equipment.lower():
-            increment = inc
-            break
+    increment = equipment_increment(equipment)
 
     current_e1rm = set_e1rm(last_weight, last_reps, last_rpe)
 

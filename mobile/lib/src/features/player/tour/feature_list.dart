@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 21;
+const int currentFeatureRelease = 22;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -63,6 +63,19 @@ List<String> validateFeatureEntries(
 }
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
+  FeatureEntry(
+    id: 'starting_weight',
+    titleEn: 'Help with your first weight',
+    sentenceEn:
+        'New to an exercise? The workout screen tells you how to pick a starting weight, then what to try after your first set.',
+    titleAr: 'مساعدة في اختيار أول وزن',
+    sentenceAr:
+        'أول مرة تلعب تمرين؟ شاشة الحصة هتقولك تختار وزن البداية إزاي، وبعد أول مجموعة هتقولك تجرّب كام.',
+    target: 'home',
+    location: TourShellTabLocation(tabIndex: 0),
+    release: 22,
+    audience: 'lifter',
+  ),
   FeatureEntry(
     id: 'profile_training_experience',
     titleEn: 'Update your training experience',

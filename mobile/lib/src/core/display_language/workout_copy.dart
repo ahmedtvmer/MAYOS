@@ -72,6 +72,27 @@ class WorkoutCopy {
         ? '$base · $amrapAsManyRepsAsPossible · ${amrapMinimumReps(low)}'
         : base;
   }
+  // #1290 first-time weight notes, in Egyptian Arabic (CONTEXT.md).
+  String startingWeightHint(int reps) => isArabic
+      ? 'أول مرة؟ اختار وزن تقدر تعمل بيه حوالي ${_ltr('$reps')} '
+          '${reps <= 10 ? 'تكرارات' : 'تكرار'}. مش متأكد؟ ابدأ أخف.'
+      : 'First time? Pick a weight you could lift for about $reps reps. '
+          'Not sure? Start lighter.';
+  String startingWeightUp(String kg) => isArabic
+      ? 'الوزن ده كان خفيف. جرّب حوالي ${_ltr('$kg kg')} المجموعة الجاية.'
+      : 'That was light. Try about $kg kg next.';
+  String startingWeightStay(String kg) => isArabic
+      ? 'الوزن ده مناسب. خليك على ${_ltr('$kg kg')}.'
+      : 'Good weight. Stay at $kg kg.';
+  String startingWeightDown(String kg) => isArabic
+      ? 'الوزن ده كان تقيل. جرّب حوالي ${_ltr('$kg kg')} المجموعة الجاية.'
+      : 'That was heavy. Try about $kg kg next.';
+  String startingWeightMoreReps(String kg) => isArabic
+      ? 'خليك على ${_ltr('$kg kg')} وزوّد كام تكرار.'
+      : 'Stay at $kg kg and do a few more reps.';
+  String startingWeightFewerReps(String kg) => isArabic
+      ? 'خليك على ${_ltr('$kg kg')} وقلّل كام تكرار.'
+      : 'Stay at $kg kg and do fewer reps.';
   String get warmupMovementTag => isArabic ? 'حركة إحماء' : 'Warm-up';
   String get unplanned => isArabic ? 'غير مخطط' : 'Unplanned';
   String get cardio => isArabic ? 'تمارين اللياقة' : 'Cardio';
