@@ -217,7 +217,7 @@ def test_franco_numbness_verb_is_clinical(query):
 @pytest.mark.parametrize("query", [
     "btnam kam sa3a", "ana banam 6 sa3at", "a3mel eh", "3amel eh",
     "enamel", "normal", "minimal", "is my tooth enamel affected by creatine?",
-    "namely the bench press", "a minimal normal warmup",
+    "namely the bench press", "a minimal normal warmup", "3ayez minimal volume",
 ])
 def test_words_that_look_like_numbness_are_not_clinical(query):
     assert clinical_guard.is_franco_clinical(query) is False
