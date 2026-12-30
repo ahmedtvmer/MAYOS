@@ -1,4 +1,4 @@
-# Litestream v0.5.18; set LITESTREAM_R2_PREFIX in Compose (litestream in production).
+# Litestream v0.5.21; set LITESTREAM_R2_PREFIX in Compose (litestream in production).
 # Until paying users, keep R2 replication and periodic remote work hourly or slower.
 
 # Runtime control for the backup watcher (ADR 099); only its container shares this path.

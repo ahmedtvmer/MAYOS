@@ -1585,7 +1585,7 @@ separate "MAYOS dev" project's key) so local runs never send into trial data;
 
 ## 13. Litestream replication and restore on the production VPS (#372)
 
-The production Compose stack runs one Litestream v0.5.18 process beside the
+The production Compose stack runs one Litestream v0.5.21 process beside the
 single API writer. Bind the same host data directory to `/data` read/write in
 the API and Litestream containers, and mount
 [`deploy/litestream.yml`](../deploy/litestream.yml) as Litestream's config. Set
