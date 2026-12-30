@@ -547,6 +547,13 @@ class FakeMayosApi {
   final Map<String, Map<String, dynamic>> programTemplateReadOverrides =
       <String, Map<String, dynamic>>{};
   List<Map<String, dynamic>>? programDaysOverride;
+  /// Sent once by the next rebuild, as the server does (#550).
+  Map<String, dynamic>? focusCrossDayExplanation;
+  Map<String, dynamic>? _takeFocusExplanation() {
+    final Map<String, dynamic>? explanation = focusCrossDayExplanation;
+    focusCrossDayExplanation = null;
+    return explanation;
+  }
   final List<Map<String, dynamic>> programSubstitutionRequests =
       <Map<String, dynamic>>[];
   final List<Map<String, dynamic>> programSubstitutionUndoRequests =
@@ -5060,6 +5067,8 @@ class FakeMayosApi {
       'profile': _profileBody(),
       'program_rebuilt': rebuildWarranted,
       'program': rebuildWarranted ? _activeProgramBody() : null,
+      'focus_cross_day_explanation':
+          rebuildWarranted ? _takeFocusExplanation() : null,
       'program_blocked': false,
       'program_message': null,
       'removed_exercises': <dynamic>[],
@@ -5895,7 +5904,10 @@ class FakeMayosApi {
     programCurrentWeekOverride = 1;
     programFinalWeekCompleted = false;
     _programNameOverride = 'Generated program';
-    return FakeResponse(200, _activeProgramBody());
+    return FakeResponse(200, <String, dynamic>{
+      ..._activeProgramBody(),
+      'focus_cross_day_explanation': _takeFocusExplanation(),
+    });
   }
 
   FakeResponse _acceptProgramDesignOffer(FakeRequest request) {

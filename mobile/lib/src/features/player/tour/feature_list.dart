@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'focus_extra',
+    titleEn: 'See why a Focus exercise is there',
+    sentenceEn:
+        'Extra exercises for your weak points now carry a Focus tag in Program and in the workout logger; tap it to read why it is on that day.',
+    titleAr: 'اعرف تمرين التركيز موجود ليه',
+    sentenceAr:
+        'التمارين الإضافية لنقاط ضعفك بقى عليها علامة تركيز في البرنامج وفي تسجيل التمرين؛ دوس عليها وهتعرف هي في اليوم ده ليه.',
+    target: 'program',
+    location: TourShellTabLocation(tabIndex: 1),
+    release: 22,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'starting_weight',
     titleEn: 'Help with your first weight',
     sentenceEn:

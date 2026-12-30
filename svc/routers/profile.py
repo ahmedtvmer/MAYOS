@@ -12,6 +12,7 @@ from service import body_composition as body_composition_service
 from service import weight_history as weight_history_service
 from service.weight_history import player_local_date
 from service.weight_history import WeightTrendQuery
+from service.focus_extras import with_focus_extras
 from service.programs import player_controls_program
 from service import schedule as schedule_service
 from service import injury_followup as injury_followup_service
@@ -95,6 +96,9 @@ async def update_profile(
         )
     except profile_service.ProfileRevisionConflict as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from None
+    if result.get("program") is not None:
+        # The app shows this copy straight after the rebuild, tags included (#550).
+        result["program"] = with_focus_extras(result["program"])
     result["profile"] = {
         **(result.get("profile") or {}),
         "player_controls_program": await asyncio.to_thread(

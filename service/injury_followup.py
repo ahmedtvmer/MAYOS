@@ -25,6 +25,7 @@ from typing import Any
 from agent.reply_actions import choice_actions, parse_offer_decision, yes_no_actions
 from core.movement_restrictions import MOVEMENT_RESTRICTIONS
 from database.ledger.injury_followup import OPEN_STEPS
+from service.focus_extras import with_explanation
 
 logger = logging.getLogger(__name__)
 
@@ -523,6 +524,7 @@ def _confirm_turn(
             if language == "ar"
             else "Saved. I rebuilt your program without them."
         )
+        reply = with_explanation(reply, result.get("focus_cross_day_explanation"), language)
     else:
         reply = "تمام، حفظتهم." if language == "ar" else "Saved."
     joined = _joined(reply, ledger, language)

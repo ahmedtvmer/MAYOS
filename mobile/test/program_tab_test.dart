@@ -23,6 +23,7 @@ import 'package:mayos_mobile/src/features/player/workout/workout_logger_screen.d
 
 import 'support/fake_api_adapter.dart';
 import 'support/fake_mayos_api.dart';
+import 'support/focus_extra_fixture.dart';
 import 'support/picker_preview.dart';
 import 'support/finish_flow_test_clock.dart';
 
@@ -352,6 +353,95 @@ Future<void> _chooseCableFly(WidgetTester tester) async {
 }
 
 void main() {
+  for (final String language in <String>['en', 'ar']) {
+    for (final String kind in <String>['weekly_session', 'sets']) {
+      testWidgets('Focus extra tag opens its reason in Program: $language $kind',
+          (WidgetTester tester) async {
+        final FakeMayosApi fake = _signedInFake();
+        fake.programDaysOverride = <Map<String, dynamic>>[
+          <String, dynamic>{
+            'day_name': 'Pull',
+            'day_order': 1,
+            'exercises': <Map<String, dynamic>>[
+              focusExerciseFixture(kind: kind),
+            ],
+          },
+        ];
+        await _pumpProgram(tester, fake, languageCode: language);
+        expect(find.text(focusTagFixture(kind, language)), findsOneWidget);
+        expect(find.byKey(const Key('focus_extra_reason')), findsNothing);
+        await tester.ensureVisible(find.byKey(const Key('focus_extra_tag')));
+        await tester.tap(find.byKey(const Key('focus_extra_tag')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('focus_extra_reason')), findsOneWidget);
+        expect(find.text(focusReasonFixture(kind)[language] as String),
+            findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
+  for (final String language in <String>['en', 'ar']) {
+    testWidgets('Focus extra tag is not cut at 360 px and 2x text: $language',
+        (WidgetTester tester) async {
+      final FakeMayosApi fake = _signedInFake();
+      fake.programDaysOverride = <Map<String, dynamic>>[
+        <String, dynamic>{
+          'day_name': 'Pull',
+          'day_order': 1,
+          'exercises': <Map<String, dynamic>>[focusExerciseFixture()],
+        },
+      ];
+      await _pumpProgram(tester, fake, languageCode: language);
+      await useSmallPhoneWithLargeText(tester);
+      // At this size the exercise starts below the screen, so the list has not
+      // built it yet.
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('focus_extra_tag')),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView).first,
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await expectFocusTagNotCut(
+          tester, focusTagFixture('weekly_session', language));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  test('an unreadable Focus extra leaves the exercise without a tag', () {
+    for (final Object? tag in <Object?>[
+      null,
+      'chest',
+      <String, dynamic>{'muscle': 'chest'},
+      <String, dynamic>{'muscle': 'chest', 'reason': <String, dynamic>{'en': 'x'}},
+    ]) {
+      final ProgramExercise exercise = ProgramExercise.fromJson(
+        <String, dynamic>{...focusExerciseFixture(), 'focus_extra': tag},
+      );
+      expect(exercise.focusExtra, isNull);
+      expect(exercise.toJson().containsKey('focus_extra'), isFalse);
+    }
+  });
+
+  testWidgets('a rebuild shows the cross-day Focus explanation once',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = _signedInFake();
+    _setTwoWeekProgram(fake, finalWeekCompleted: true);
+    fake.focusCrossDayExplanation = <String, dynamic>{
+      'en': 'Chest now trains 3× a week.',
+      'ar': 'دلوقتي فيه شغل على الصدر 3 مرات في الأسبوع.',
+    };
+    await _pumpProgram(tester, fake);
+    await tester.ensureVisible(find.text('Generate a new program'));
+    await tester.tap(find.text('Generate a new program'));
+    await tester.pumpAndSettle();
+    expect(find.text('Chest now trains 3× a week.'), findsOneWidget);
+  });
+
   test('legacy Cardio remains stored as text but reads as treadmill by default', () {
     final ProgramDay day = ProgramDay.fromJson(<String, dynamic>{
       'day_name': 'Day', 'day_order': 1, 'exercises': <dynamic>[],

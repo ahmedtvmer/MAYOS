@@ -95,6 +95,18 @@ class MayosCopy {
         'abs' => isArabic ? 'عضلات البطن' : 'Abs',
         _ => key,
       };
+  String focusExtraTag(String muscle, {required bool isWeeklySession}) {
+    final String name = weakPointMuscle(muscle);
+    if (isArabic) {
+      return isWeeklySession
+          ? 'تركيز: $name · حصة إضافية في الأسبوع'
+          : 'تركيز: $name · مجموعات إضافية';
+    }
+    return isWeeklySession
+        ? 'Focus: $name · extra weekly session'
+        : 'Focus: $name · extra sets';
+  }
+
   String get openAssistant => isArabic ? 'فتح المساعد' : 'Open assistant';
   String get wantDifferentProgramAskAssistant => isArabic
       ? 'هل تريد برنامجًا تدريبيًا مختلفًا؟ اسأل المساعد.'

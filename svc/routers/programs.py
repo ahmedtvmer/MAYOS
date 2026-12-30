@@ -7,6 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from fastapi.responses import JSONResponse
 
 from service import analytics, programs as programs_service
+from service.focus_extras import cross_day_explanation
 from service.messages import MessageMetadata, http_error_message
 from svc.errors import message_http_exception
 from service.program_analytics import ProgramAnalyticsActor
@@ -126,7 +127,10 @@ async def accept_design_regeneration_offer(
             ) from exc
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
-        return programs_service.active_program_response(db, ledger, account_id, program)
+        return {
+            **programs_service.active_program_response(db, ledger, account_id, program),
+            "focus_cross_day_explanation": cross_day_explanation(ledger),
+        }
 
     return await asyncio.to_thread(_run)
 
@@ -254,7 +258,10 @@ async def generate_program(
             )
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-        return programs_service.active_program_response(db, ledger, account_id, program)
+        return {
+            **programs_service.active_program_response(db, ledger, account_id, program),
+            "focus_cross_day_explanation": cross_day_explanation(ledger),
+        }
 
     return await asyncio.to_thread(_run)
 

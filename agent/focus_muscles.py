@@ -94,6 +94,45 @@ FOCUS_REVIEW_PRIMARY_TARGETS = {
     "side_delts": "side delts",
 }
 
+# Which side a Focus muscle belongs to on push/pull days (#550). Side delts and
+# forearms are neutral, and lower-body muscles and abs have no side.
+FOCUS_SIDE = {
+    "chest": "push", "upper_chest": "push", "shoulders": "push", "triceps": "push",
+    "lats": "pull", "traps": "pull", "rear_delts": "pull", "biceps": "pull",
+}
+
+_TORSO_SIDE_SLOTS = {
+    "push": frozenset({"incline_press", "flat_press", "chest_fly", "shoulder_press"}),
+    "pull": frozenset({
+        "vertical_pull", "horizontal_row", "upper_back_pull", "pullover", "shrug",
+    }),
+}
+_SMALL_SIDE_SLOTS = {
+    "push": frozenset({"triceps_pushdown", "triceps_overhead"}),
+    "pull": frozenset({"biceps_preacher", "biceps_alt", "rear_delts"}),
+}
+
+
+def push_pull_role(family, slots):
+    """Return "push" or "pull" for a day that trains only that side, else None.
+
+    ``slots`` are the day's movement slots before any Focus extra. Chest and back
+    work decides; arms and rear delts decide only on an upper day without either.
+    """
+    if family in {"full", "arms"}:
+        return None
+    slots = set(slots)
+    deciding = [_TORSO_SIDE_SLOTS]
+    if family == "upper":
+        deciding.append(_SMALL_SIDE_SLOTS)
+    for side_slots in deciding:
+        sides = [side for side, members in side_slots.items() if slots & members]
+        if sides:
+            return sides[0] if len(sides) == 1 else None
+    return None
+
+
+assert set(FOCUS_SIDE) <= set(WEAK_POINT_MUSCLES)
 assert set(FOCUS_EXTRA_TABLE) == set(WEAK_POINT_MUSCLES)
 assert set(FOCUS_REGION_POLICY) == set(WEAK_POINT_MUSCLES)
 assert set(FOCUS_MUSCLE_SLOTS) == set(WEAK_POINT_MUSCLES)
