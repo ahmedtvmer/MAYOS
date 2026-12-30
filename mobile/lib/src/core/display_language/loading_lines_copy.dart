@@ -61,6 +61,15 @@ class LoadingLinesCopy {
         'بنراجع الأكل الممنوع…',
       ]);
 
+  /// Sending a test notification and waiting for the device to show it (#1205).
+  List<String> get testNotification => _lines(const <String>[
+        'Sending to this device…',
+        'Waiting for it to show…',
+      ], const <String>[
+        'بنبعته للجهاز ده…',
+        'مستنيينه يظهر…',
+      ]);
+
   /// Finding foods for a swap.
   List<String> get swapSearch => _lines(const <String>[
         'Finding foods to swap in…',

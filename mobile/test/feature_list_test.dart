@@ -228,6 +228,20 @@ void main() {
     expect(entry.audience, 'lifter');
   });
 
+  test('test_notification is bilingual in release 22 in Notifications', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'test_notification',
+    );
+    expect(entry.release, 22);
+    expect(currentFeatureRelease, greaterThanOrEqualTo(22));
+    expect(entry.audience, 'lifter');
+    expect(entry.target, 'push_notifications');
+    expect(entry.location, const TourRouteLocation(playerNotificationsPath));
+    expect(entry.titleEn, 'Send yourself a test notification');
+    expect(entry.titleAr, isNotEmpty);
+    expect(entry.sentenceAr, isNotEmpty);
+  });
+
   test('volume_review_edits is bilingual in release 21 on Program', () {
     final FeatureEntry entry = featureList.singleWhere(
       (FeatureEntry entry) => entry.id == 'volume_review_edits',

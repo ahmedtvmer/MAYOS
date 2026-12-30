@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 21;
+const int currentFeatureRelease = 22;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -63,6 +63,19 @@ List<String> validateFeatureEntries(
 }
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
+  FeatureEntry(
+    id: 'test_notification',
+    titleEn: 'Send yourself a test notification',
+    sentenceEn:
+        'In Notifications, send a test to this device; MAYOS tells you if it was shown, and what to try if it was not.',
+    titleAr: 'ابعت لنفسك إشعار تجربة',
+    sentenceAr:
+        'من الإشعارات، ابعت إشعار تجربة للجهاز ده، وMAYOS هيقولك ظهر ولا لأ، وتعمل إيه لو ماظهرش.',
+    target: 'push_notifications',
+    location: TourRouteLocation(playerNotificationsPath),
+    release: 22,
+    audience: 'lifter',
+  ),
   FeatureEntry(
     id: 'profile_training_experience',
     titleEn: 'Update your training experience',

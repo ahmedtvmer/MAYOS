@@ -154,3 +154,32 @@ def test_permission_is_requested_only_by_explicit_enable_and_ios_requires_instal
           assert.equal(JSON.parse(window.MAYOS_PUSH_STATE()).needs_install, false);
         })().catch(error => {console.error(error); process.exitCode = 1;});
     """, BRIDGE=str(WEB / "push_bridge.js"))
+
+
+def test_turning_on_again_replaces_a_subscription_the_push_service_forgot():
+    _node(r"""
+        const fs = require('node:fs');
+        const vm = require('node:vm');
+        const assert = require('node:assert/strict');
+        const log = [];
+        let active = null;
+        const make = name => ({toJSON: () => ({endpoint: name, keys: {}}),
+          unsubscribe: async () => {log.push('unsubscribe ' + name); active = null;}});
+        const Notification = {permission: 'granted', requestPermission: async () => 'granted'};
+        const navigator = {userAgent: 'Desktop', platform: 'Linux', serviceWorker: {ready: Promise.resolve({
+          pushManager: {getSubscription: async () => active, subscribe: async () => {
+            log.push('subscribe'); active = make('new'); return active;
+          }},
+        })}};
+        const window = {Notification, PushManager: {}, matchMedia: () => ({matches: false})};
+        vm.runInNewContext(fs.readFileSync(process.env.BRIDGE, 'utf8'), {
+          window, navigator, Notification, Intl, Uint8Array, atob, setTimeout, clearTimeout,
+          crypto: {randomUUID: () => 'device-id'}, localStorage: {getItem: () => 'device-id', setItem() {}}});
+        (async () => {
+          active = make('old');
+          assert.equal(JSON.parse(await window.MAYOS_PUSH_ENABLE('YQ')).endpoint, 'old');
+          assert.deepEqual(log, []);
+          assert.equal(JSON.parse(await window.MAYOS_PUSH_ENABLE('YQ', true)).endpoint, 'new');
+          assert.deepEqual(log, ['unsubscribe old', 'subscribe']);
+        })().catch(error => {console.error(error); process.exitCode = 1;});
+    """, BRIDGE=str(WEB / "push_bridge.js"))

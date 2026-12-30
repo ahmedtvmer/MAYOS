@@ -644,3 +644,21 @@ def test_all_period_groups_by_week_beyond_60_days(admin_activity_api):
     assert page.status_code == 200
     assert "Grouped by week" in page.text
     assert "Days before 23 November 2026 are incomplete." in page.text
+
+
+def test_activity_page_shows_push_totals_without_accounts(admin_activity_api, monkeypatch):
+    client, db, now, fixed_now = admin_activity_api
+    _login(client, now[0])
+    assert "No notifications sent in this period." in client.get("/admin/activity").text
+
+    from database import push as storage
+    from service import web_push
+
+    monkeypatch.setattr(web_push, "configured_channels", lambda: (storage.FCM,))
+    account_id = _make_account(db, "push-totals-player", created_at="2026-12-01T00:00:00+00:00")
+    storage.subscribe(db, account_id, "android-1", "token-1", {}, fixed_now.isoformat(), storage.FCM, True)
+    assert web_push.send_test(db, account_id, "android-1", fixed_now, None, lambda *_: None)
+
+    page = client.get("/admin/activity?period=7").text
+    assert "<td>Test notifications</td>" in page
+    assert "push-totals-player" not in page and account_id not in page
