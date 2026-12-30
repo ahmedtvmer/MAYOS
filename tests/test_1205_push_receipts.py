@@ -195,7 +195,7 @@ def _one_delivery_is_unknown(db, payload):
 
 
 def test_android_delivery_counts_as_unknown(push_env, monkeypatch):
-    # The Android app can't report yet, so "not shown" would be a wrong claim.
+    # An app version that never said it can report: "not shown" would be a wrong claim.
     db, account = push_env
     with db.catalog_transaction(immediate=True):
         db.catalog_conn.execute("UPDATE push_subscriptions SET channel=?", (storage.FCM,))

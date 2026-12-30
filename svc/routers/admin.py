@@ -26,8 +26,10 @@ from service import account_deletion as account_deletion_service
 from service import analytics as analytics_service
 from service import coach as coach_service
 from service import model_metering as model_metering_service
+from service import push_totals as push_totals_service
 from service import admin_auth, audit_log, email_sender, password_reset as password_reset_service, periodic_status
 from svc import admin_activity as admin_activity_view
+from svc import admin_push as admin_push_view
 from svc.dependencies import get_db
 from svc.html import self_contained_html
 from svc.rate_limit import _ip_key, LOGIN_LIMIT, client_ip, client_ip_bucket, limiter
@@ -294,9 +296,11 @@ async def admin_activity_page(
     session = security.get_session(session_token_for_request(request))
     if session is None:
         return not_found_response()
-    report = await asyncio.to_thread(activity_report_service.activity_report, db, period, _utc_now())
+    now = _utc_now()
+    report = await asyncio.to_thread(activity_report_service.activity_report, db, period, now)
+    push_totals = await asyncio.to_thread(push_totals_service.totals_by_type, db, period, now)
     body = _admin_nav(session.csrf_token, security.login_alert_failed, "activity") + admin_activity_view.activity_page(
-        report
+        report, admin_push_view.push_section(push_totals)
     )
     return _document("Activity", body)
 

@@ -445,6 +445,10 @@ Client connection failures are operational monitoring, not PostHog product
 analytics; the API folds authenticated, route-template-only reports into hourly
 counts in the separate Owner Monitoring store.
 
+The Home card events (#1199) are the one PostHog result shown on the Owner
+dashboard. Monitoring's Home cards tile reads four distinct-person totals with
+a read-only key (`POSTHOG_READ_KEY`, ADR 100) and never requests Account ids.
+
 The server uses the PostHog SDK background queue, sends nothing without a
 project key, and is a no-op in tests. Person deletion uses the MAYOS analytics
 interface and the PostHog persons API. Keep production, development and test

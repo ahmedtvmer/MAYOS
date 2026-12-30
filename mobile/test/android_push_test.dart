@@ -10,6 +10,7 @@ import 'package:mayos_mobile/src/core/display_language/store.dart';
 import 'package:mayos_mobile/src/core/local_reminders.dart';
 import 'package:mayos_mobile/src/core/token_store.dart';
 import 'package:mayos_mobile/src/features/settings/push_settings_card.dart';
+import 'package:mayos_mobile/src/features/settings/test_notification_section.dart';
 import 'package:mayos_mobile/src/providers.dart';
 import 'package:mayos_mobile/src/router.dart';
 
@@ -98,6 +99,12 @@ Future<_Server> _server({bool fcmEnabled = true}) async {
           request.path.startsWith('/push/subscriptions/')) {
         return const FakeResponse(200, <String, dynamic>{'ok': true});
       }
+      if (request.path == '/push/test') {
+        return const FakeResponse(200, <String, dynamic>{
+          'event_id': 'event-1', 'state': 'device_gone', 'tapped': false,
+          'can_report': false, 'wait_seconds': 20,
+        });
+      }
       if (request.path == '/push/local-reminders') {
         return const FakeResponse(200, <String, dynamic>{'timezone': 'UTC', 'reminders': <Object>[]});
       }
@@ -170,6 +177,20 @@ void main() {
       expect(_tokenPuts(allowed.requests), hasLength(1));
     });
 
+    test('renew replaces a token the push service forgot (#1205)', () async {
+      final _Server server = await _server();
+      final _FakeGateway gateway = _FakeGateway(allowed: true);
+      expect(await _registration(gateway, server.api).renew(), isTrue);
+      expect(gateway.deletedTokens, 1);
+      expect(_tokenPuts(server.requests), hasLength(1));
+
+      final _Server refused = await _server();
+      final _FakeGateway denying = _FakeGateway(grant: false);
+      expect(await _registration(denying, refused.api).renew(), isFalse);
+      expect(denying.deletedTokens, 0);
+      expect(refused.requests, isEmpty);
+    });
+
     test('sign-out forgets this phone on the server and revokes the token', () async {
       final _Server server = await _server();
       final _FakeGateway gateway = _FakeGateway(allowed: true);
@@ -189,8 +210,8 @@ void main() {
 
   group('Android Settings alerts and Coach updates', () {
     Future<(_Server, _FakeGateway)> pumpSettings(WidgetTester tester,
-        {bool allowed = false, bool grant = true}) async {
-      final _Server server = await _server();
+        {bool allowed = false, bool grant = true, bool fcmEnabled = true}) async {
+      final _Server server = await _server(fcmEnabled: fcmEnabled);
       final _FakeGateway gateway = _FakeGateway(allowed: allowed, grant: grant);
       await tester.pumpWidget(ProviderScope(
         overrides: <Override>[
@@ -247,6 +268,36 @@ void main() {
       expect(server.requests.where((FakeRequest r) => r.path == '/push/preferences'), isEmpty);
       expect(_tokenPuts(server.requests), isEmpty);
       expect(find.textContaining('Notifications are blocked.'), findsOneWidget);
+    });
+
+    testWidgets('the test notification uses this phone\'s own id and can turn it on again (#1205)',
+        (WidgetTester tester) async {
+      final (_Server server, _FakeGateway gateway) = await pumpSettings(tester, allowed: true);
+      await tester.ensureVisible(find.byKey(TestNotificationSection.sendKey));
+      await tester.tap(find.byKey(TestNotificationSection.sendKey));
+      await tester.pumpAndSettle();
+      final FakeRequest sent =
+          server.requests.singleWhere((FakeRequest r) => r.path == '/push/test');
+      expect(sent.body, <String, dynamic>{'device_id': 'android-0123'});
+
+      await tester.ensureVisible(find.byKey(TestNotificationSection.turnOnKey));
+      await tester.tap(find.byKey(TestNotificationSection.turnOnKey));
+      await tester.pumpAndSettle();
+      expect(gateway.deletedTokens, 1);
+      expect(_tokenPuts(server.requests), hasLength(1));
+      expect(find.text('Send me a test notification'), findsOneWidget);
+    });
+
+    testWidgets('no test button while this phone can\'t get pushes (#1205)',
+        (WidgetTester tester) async {
+      await pumpSettings(tester);
+      expect(find.byKey(TestNotificationSection.sendKey), findsNothing);
+    });
+
+    testWidgets('no test button while the server can\'t send to phones (#1205)',
+        (WidgetTester tester) async {
+      await pumpSettings(tester, allowed: true, fcmEnabled: false);
+      expect(find.byKey(TestNotificationSection.sendKey), findsNothing);
     });
 
     testWidgets('turning Coach updates off saves without asking', (WidgetTester tester) async {

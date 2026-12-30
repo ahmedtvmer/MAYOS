@@ -10,6 +10,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'api_client.dart';
 import 'local_reminders.dart' show dailyReminderBackgroundAction;
 import 'notification_taps.dart';
+import 'push_receipts.dart';
 import 'secure_store.dart';
 
 /// The Android notification channel server pushes use; the server's FCM
@@ -44,8 +45,9 @@ Future<void> showDataPush(
       // A malformed button list still shows the message.
     }
   }
+  final int id = (tag is String ? tag : title).hashCode & 0x7fffffff;
   await plugin.show(
-    id: (tag is String ? tag : title).hashCode & 0x7fffffff,
+    id: id,
     title: title,
     body: body,
     notificationDetails: NotificationDetails(
@@ -59,16 +61,35 @@ Future<void> showDataPush(
         actions: actions.take(2).toList(),
       ),
     ),
-    payload: data['url'] is String ? data['url'] as String : null,
+    payload: pushTapPayload(data),
   );
+  await _reportShown(plugin, data, (ActiveNotification shown) => shown.id == id);
 }
 
-/// FCM data messages while MAYOS is closed: runs in a background isolate.
+Future<void> _reportShown(
+  FlutterLocalNotificationsPlugin plugin,
+  Map<String, dynamic> data,
+  bool Function(ActiveNotification notification) isThisPush,
+) =>
+    reportPushShown(
+      receiptToken: receiptTokenOf(data),
+      activeNotifications: plugin.getActiveNotifications,
+      isThisPush: isThisPush,
+    );
+
+/// FCM messages while MAYOS is closed: runs in a background isolate. MAYOS
+/// shows data messages itself; Android shows the others, and MAYOS only
+/// reports that they reached the notification shade (#1205).
 @pragma('vm:entry-point')
 Future<void> mayosBackgroundMessage(RemoteMessage message) async {
-  if (message.notification != null) return;
   try {
     final FlutterLocalNotificationsPlugin plugin = FlutterLocalNotificationsPlugin();
+    if (message.notification != null) {
+      final Object? tag = message.data['tag'];
+      await _reportShown(plugin, message.data,
+          (ActiveNotification shown) => tag is String && shown.tag == tag);
+      return;
+    }
     await plugin.initialize(settings: mayosNotificationSettings);
     await showDataPush(plugin, message.data);
   } on Object {
@@ -170,6 +191,8 @@ class FirebasePushMessagingGateway implements PushMessagingGateway {
       }();
 
   void _openMessage(RemoteMessage message) {
+    final String? receiptToken = receiptTokenOf(message.data);
+    if (receiptToken != null) unawaited(reportPushTapped(receiptToken));
     final Object? location = message.data['url'];
     if (location is String && location.isNotEmpty) _opened.add(location);
   }
@@ -183,8 +206,9 @@ class FirebasePushMessagingGateway implements PushMessagingGateway {
       return;
     }
     final Object? tag = message.data['tag'];
+    final int id = (tag is String ? tag : notification.hashCode.toString()).hashCode & 0x7fffffff;
     await _local.show(
-      id: (tag is String ? tag : notification.hashCode.toString()).hashCode & 0x7fffffff,
+      id: id,
       title: notification.title,
       body: notification.body,
       notificationDetails: NotificationDetails(
@@ -198,8 +222,10 @@ class FirebasePushMessagingGateway implements PushMessagingGateway {
           autoCancel: true,
         ),
       ),
-      payload: message.data['url'] as String?,
+      payload: pushTapPayload(message.data),
     );
+    await _reportShown(
+        _local, message.data, (ActiveNotification shown) => shown.id == id);
   }
 
   @override
@@ -309,9 +335,7 @@ class AndroidPushRegistration {
     try {
       if (!await gateway.hasPermission()) return;
       await _register();
-      _refreshes ??= gateway.tokenRefreshes.listen((String token) {
-        if (_signedIn()) unawaited(_send(token).catchError((Object _) {}));
-      });
+      _listenForRefreshes();
     } on Object {
       // Best-effort: the next start or resume tries again.
     }
@@ -324,6 +348,22 @@ class AndroidPushRegistration {
     if (!granted) return false;
     await sync();
     return true;
+  }
+
+  /// The push service forgot this phone (#1205): gets a new token and registers
+  /// it. False when notifications aren't allowed; throws when it fails.
+  Future<bool> renew() async {
+    if (!gateway.isSupported || !await gateway.requestPermission()) return false;
+    await gateway.deleteToken();
+    await _register();
+    _listenForRefreshes();
+    return true;
+  }
+
+  void _listenForRefreshes() {
+    _refreshes ??= gateway.tokenRefreshes.listen((String token) {
+      if (_signedIn()) unawaited(_send(token).catchError((Object _) {}));
+    });
   }
 
   /// Before sign-out: the server forgets this phone and the token is revoked,

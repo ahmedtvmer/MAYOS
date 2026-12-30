@@ -96,7 +96,8 @@ def _run_litestream_config_check(tmp_path, deployed_sha, running_sha, config_sou
     docker.write_text(
         "#!/usr/bin/env bash\n"
         "if [[ \"$1\" == compose && \" $* \" == *' ps -q litestream '* ]]; then printf 'litestream-container\\n'; exit 0; fi\n"
-        "if [[ \"$1\" == compose ]]; then printf '%s\\n' \"$*\" >> \"$DOCKER_LOG\"; exit 0; fi\n"
+        "if [[ \"$1\" == compose ]]; then printf '%s\\n' \"$*\" >> \"$DOCKER_LOG\"; "
+        "[[ \" $* \" != *\" ${FAILING_SERVICE:-none} \"* ]]; exit; fi\n"
         "if [[ \"$1\" == inspect && \"$2\" == -f ]]; then printf '%s\\n' \"$CONFIG_SOURCE\"; exit 0; fi\n"
         "if [[ \"$1\" == exec ]]; then printf '%s  /etc/litestream.yml\\n' \"$RUNNING_SHA\"; exit 0; fi\n"
         "exit 2\n",
@@ -145,6 +146,15 @@ def test_litestream_config_change_recreates_container_and_prints_message(tmp_pat
     assert (tmp_path / "sha256.log").read_text(encoding="utf-8").splitlines() == [
         _bash_path(tmp_path / "mounted config.yml")
     ]
+
+
+def test_backup_watcher_that_does_not_start_never_fails_a_deploy(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAILING_SERVICE", "backup-watcher")
+    result, log = _run_litestream_config_check(tmp_path, "same", "same")
+    assert result.returncode == 0, result.stderr
+    assert "the backup watcher did not start" in result.stderr
+    assert "Litestream config unchanged" in result.stdout
+    assert "--no-deps backup-watcher" in log.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("mount_source", ["", "missing", "directory"])

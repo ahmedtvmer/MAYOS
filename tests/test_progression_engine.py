@@ -1,11 +1,13 @@
 # scripts/test_progression_engine.py
+import csv
+import json
 import sys
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.append(str(BASE_DIR))
 
-from agent.progression_engine import calculate_e1rm, project_next_load
+from agent.progression_engine import calculate_e1rm, equipment_increment, project_next_load
 from utils.logger import MayosLogger
 
 logger = MayosLogger().get_logger(__name__)
@@ -189,6 +191,48 @@ def test_progression_targets_follow_logged_week_when_current_week_advances(fresh
     second_signal = get_progression_signals(ledger)
     assert first_signal == second_signal
     assert "+2.5kg target" in first_signal
+
+
+def _shared_equipment():
+    return json.loads((BASE_DIR / "tests" / "fixtures" / "equipment_steps.json").read_text(encoding="utf-8"))
+
+
+def test_equipment_steps_match_the_fixture_shared_with_the_app():
+    for equipment, expected in _shared_equipment().items():
+        assert equipment_increment(equipment) == expected["step_kg"], equipment
+    assert equipment_increment("other") == 2.5
+    assert equipment_increment(None) == 2.5
+
+
+def test_known_equipment_is_in_the_shared_fixture():
+    """Runs without the licensed library file: the tracked sources of Equipment values."""
+    from database.exercise_library.authored import MAYOS_AUTHORED_EXERCISES
+    from database.exercise_library.vocabulary import _EQUIPMENT_CATEGORY_BY_EQUIPMENT
+
+    known = set(_EQUIPMENT_CATEGORY_BY_EQUIPMENT)
+    known |= {exercise["equipment"] for exercise in MAYOS_AUTHORED_EXERCISES}
+    assert known - set(_shared_equipment()) == set()
+
+
+def test_every_library_equipment_value_is_in_the_shared_fixture():
+    """A new value needs a decision: does it show the starting weight help (#1290)?"""
+    from database.exercise_library.authored import MAYOS_AUTHORED_EXERCISES
+    from database.shared import DEFAULT_CSV_PATH
+
+    if not Path(DEFAULT_CSV_PATH).is_file():
+        pytest.skip("Full equipment coverage requires optional licensed data/processed_exercises.csv")
+    with open(DEFAULT_CSV_PATH, newline="", encoding="utf-8") as library_file:
+        library = {row["equipment"] for row in csv.DictReader(library_file)}
+    library |= {exercise["equipment"] for exercise in MAYOS_AUTHORED_EXERCISES}
+    assert library == set(_shared_equipment())
+
+
+@pytest.mark.parametrize(("weight", "reps"), [(0.0, 8), (0.0, 0), (40.0, 0)])
+def test_no_usable_last_set_projects_no_weight(weight, reps):
+    projection = project_next_load(last_weight=weight, last_reps=reps, last_rpe=8.0)
+    assert projection["projected_weight"] is None
+    assert projection["delta_kg"] == 0.0
+    assert projection["status"] == "INITIAL_CALIBRATION"
 
 
 if __name__ == "__main__":

@@ -24,6 +24,7 @@ import '../../../core/models.dart';
 import '../../../core/performed_date_window.dart';
 import '../../../core/personal_records.dart';
 import '../../../core/rest_alerts.dart';
+import '../../../core/starting_weight.dart';
 import '../../../core/training_status_projection.dart';
 import '../../../core/theme/mayos_spacing.dart';
 import '../../../core/theme/mayos_theme.dart';
@@ -2046,7 +2047,10 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen>
     // persisted rows and the frozen baseline, so the badges are what the
     // Active workout holds — restart included (#124).
     final Map<String, SetRecordBadges> badges = _recordBadges(exerciseIndex);
+    final StartingWeightGuide guide =
+        startingWeightGuide(workout, exerciseIndex);
     return ExerciseLoggingCard(
+      startingWeightNote: guide.note,
       exercise: exercise,
       unplanned: exercise.unplanned,
       restSeconds: _controller.restLengthFor(exerciseIndex),
@@ -2070,6 +2074,7 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen>
             exerciseIndex,
             setIndex,
             badges,
+            fadedWeightKg: guide.fadedWeightsKg[exercise.sets[setIndex].id],
             isCurrent: current != null &&
                 current.exerciseIndex == exerciseIndex &&
                 current.setIndex == setIndex,
@@ -2622,6 +2627,7 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen>
     int exerciseIndex,
     int setIndex,
     Map<String, SetRecordBadges> badges, {
+    required double? fadedWeightKg,
     required bool isCurrent,
   }) {
     final ActiveWorkoutExercise exercise = workout.exercises[exerciseIndex];
@@ -2661,6 +2667,7 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen>
       equipment: exercise.equipment,
       previous: previousSetFor(exercise, setIndex, workout.baselines),
       prescriptionHint: setHint,
+      fadedWeightKg: fadedWeightKg,
       badges: badges[set.id] ?? const SetRecordBadges(),
       focus: _focus,
       isCurrent: isCurrent,

@@ -78,6 +78,8 @@ def message_for(token, payload):
     tag = str(payload["tag"])
     ttl = max(0, int(payload.get("ttl", 3600)))
     actions = payload.get("actions")
+    # The app sends this back when the push was shown or tapped (#1205).
+    receipt = {"receipt_token": str(payload["receipt_token"])} if payload.get("receipt_token") else {}
     if actions:
         return {
             "message": {
@@ -87,6 +89,7 @@ def message_for(token, payload):
                     "body": str(payload["body"]),
                     "actions": json.dumps([{"title": str(action["title"]), "url": str(action["url"])}
                                            for action in actions], ensure_ascii=False),
+                    **receipt,
                 },
                 "android": {"ttl": f"{ttl}s", "priority": "high", "collapse_key": tag},
             }
@@ -95,7 +98,7 @@ def message_for(token, payload):
         "message": {
             "token": token,
             "notification": {"title": payload["title"], "body": payload["body"]},
-            "data": {"url": str(payload["url"]), "tag": tag},
+            "data": {"url": str(payload["url"]), "tag": tag, **receipt},
             "android": {
                 "ttl": f"{ttl}s",
                 "priority": "high",

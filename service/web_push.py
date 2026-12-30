@@ -45,6 +45,7 @@ DELIVERY_COLUMN_MAPPING = {
     "state": "d.state",
     "channel": "s.channel",
     "template_id": "e.template_id",
+    "reports_receipts": "s.reports_receipts",
 }
 
 
@@ -299,6 +300,52 @@ def schedule_daily_reminders(db, account, now):
     return queued
 
 
+# A test notification answers "does it work now?", so it is never sent late (#1205).
+TEST_TTL = timedelta(minutes=1)
+# How long the app waits for "shown" before it says the phone didn't show it.
+TEST_WAIT_SECONDS = 20
+TEST_COPY = {
+    "en": ("Test notification", "Notifications work on this device."),
+    "ar": ("إشعار تجربة", "الإشعارات شغالة على الجهاز ده."),
+}
+
+
+def send_test(db, account_id, device_id, now=None, sender=None, fcm_sender=None):
+    """Send a test to one of the account's own devices at once (#1205).
+
+    Returns its event id, or None when the device isn't registered. The Player
+    asked for it now, so Sleep hours and the per-kind switches don't hold it.
+    """
+    now = now or datetime.now(UTC)
+    language = storage.notification_language(storage.preferences(db, account_id))
+    title, body = TEST_COPY[language]
+    payload = dict(title=title, body=body, url="/player-notifications?push=player")
+    event_id = storage.enqueue_test(db, account_id, device_id, payload, now.isoformat())
+    if event_id is not None:
+        _deliver_due(db, now, _senders(sender, fcm_sender), event_id=event_id)
+    return event_id
+
+
+def test_result(db, account_id, event_id):
+    """What is known about a test: sending, sent, shown, failed or device_gone; None if not theirs."""
+    row = storage.test_delivery(db, account_id, event_id)
+    if row is None:
+        return None
+    if row["shown_at"]:
+        state = "shown"
+    elif row["state"] is None:
+        state = "device_gone"
+    elif row["state"] == "sent":
+        state = "sent"
+    elif row["state"] == "pending" and (row["lease_token"] or not row["attempts"]):
+        state = "sending"
+    else:
+        state = "failed"
+    return {"event_id": event_id, "state": state, "tapped": bool(row["tapped_at"]),
+            # False: this device can't report, so "sent" is all MAYOS can know.
+            "can_report": bool(row["receipt_token_hash"]), "wait_seconds": TEST_WAIT_SECONDS}
+
+
 def _webpush(subscription, payload):
     from pywebpush import webpush
 
@@ -327,12 +374,22 @@ def deliver_pending(db, now=None, sender=None, fcm_sender=None):
     A delivery for a channel without credentials stays pending, so it is sent
     once that channel is configured instead of being consumed.
     """
+    return _deliver_due(db, now, _senders(sender, fcm_sender))
+
+
+def _senders(sender, fcm_sender):
+    return {storage.WEBPUSH: sender or _webpush, storage.FCM: fcm_sender or fcm_push.send}
+
+
+def _deliver_due(db, now, senders, event_id=None):
+    """Send every due delivery, or only those of ``event_id``."""
     channels = configured_channels()
     if not channels:
         return 0
     fixed_now = now
     now = now or datetime.now(UTC)
-    senders = {storage.WEBPUSH: sender or _webpush, storage.FCM: fcm_sender or fcm_push.send}
+    only_event = "" if event_id is None else "AND d.event_id=? "
+    event_params = () if event_id is None else (event_id,)
     with db.catalog_locked() as conn:
         columns = ", ".join(DELIVERY_COLUMN_MAPPING.values())
         placeholders = ", ".join("?" for _ in channels)
@@ -341,13 +398,18 @@ def deliver_pending(db, now=None, sender=None, fcm_sender=None):
             "JOIN push_events e USING(event_id) JOIN push_subscriptions s USING(subscription_id) "
             "JOIN accounts a ON a.account_id=e.account_id "
             f"WHERE a.status='active' AND d.state='pending' AND d.next_attempt<=? AND s.channel IN ({placeholders}) "
-            "LIMIT 100", (now.isoformat(), *channels))]
+            f"{only_event}LIMIT 100", (now.isoformat(), *channels, *event_params))]
     return sum(_deliver_one(db, row, fixed_now or datetime.now(UTC), senders[row["channel"]]) for row in rows)
 
 
 def _delivery_preferences(db, claim, now):
     row = claim.row
     prefs = account_preferences(db, row["account_id"])
+    if row["notification_type"] == storage.TEST_TYPE:
+        if now - datetime.fromisoformat(row["created_at"]) > TEST_TTL:
+            _finish(db, claim, "skipped", now)
+            return None
+        return prefs
     expired = now - datetime.fromisoformat(row["created_at"]) > timedelta(days=1)
     if row["notification_type"] == "workout_reminders" and not expired:
         expired = not _reminder_still_due(db, row, now, prefs)
@@ -462,17 +524,19 @@ def _deliver_one(db, row, now, sender):
             now, prefs, row["notification_type"],
             created_at=row["created_at"], template_id=row.get("template_id"),
         )
-        # Only a browser can report back today. Every other delivery keeps empty
-        # receipt columns, so the totals call it unknown and not "not shown".
+        # A browser needs the address to report to; the Android app knows its own
+        # server. An app build that can't report keeps empty receipt columns, so
+        # the totals call it unknown and not "not shown".
         receipt_url = _receipt_url() if row["channel"] == storage.WEBPUSH else None
-        if receipt_url:
+        if receipt_url or (row["channel"] == storage.FCM and row["reports_receipts"]):
             receipt_token = _receipt_token(row["event_id"], row["subscription_id"])
             if not _store_receipt_token(
                 db, claim, storage.hash_receipt_token(receipt_token), now + RECEIPT_TOKEN_TTL
             ):
                 return 0
             payload["receipt_token"] = receipt_token
-            payload["receipt_url"] = receipt_url
+            if receipt_url:
+                payload["receipt_url"] = receipt_url
         sender(dict(endpoint=row["endpoint"], keys=json.loads(row["keys_json"])), payload)
     except Exception as error:
         # WebPushException/FcmSendError/transport failures may include
@@ -511,12 +575,14 @@ def _seconds_until_quiet_start(now, prefs):
 
 def _delivery_ttl(now, prefs, notification_type=None, created_at=None, template_id=None):
     """Push-service TTL by notification type, never extending into Sleep hours (#1205)."""
-    until_sleep = _seconds_until_quiet_start(now, prefs)
-    if until_sleep == 0:
-        return 0
     created = datetime.fromisoformat(created_at) if created_at else now
     if created.tzinfo is None:
         created = created.replace(tzinfo=UTC)
+    if notification_type == storage.TEST_TYPE:
+        return max(0, int(((created + TEST_TTL) - now).total_seconds()))
+    until_sleep = _seconds_until_quiet_start(now, prefs)
+    if until_sleep == 0:
+        return 0
     if notification_type in ("water_reminders", "supplement_reminders"):
         type_limit = min(3600, max(0, int(((created + DAILY_REMINDER_WINDOW) - now).total_seconds())))
     elif notification_type == "workout_reminders":
