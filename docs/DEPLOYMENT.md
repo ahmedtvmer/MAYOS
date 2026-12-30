@@ -1658,6 +1658,79 @@ for Player ledgers, and compaction levels to `30s`, `5m`, and `1h`. Restore
 `l0-retention-check-interval: 15s` as well. Keep the local monitor and
 checkpoint settings independent of the R2 cadence.
 
+### Backup watcher (#616, ADR 099)
+
+The `backup-watcher` container keeps Litestream's memory from growing with every
+Player. It stops replicating the ledger of a Player not seen for 14 days, after
+Litestream confirms a complete replica, and starts it again when the Player returns
+or the ledger changes. Restoring does not change: an idle ledger's last replica is
+its copy.
+
+It is **off** by default. While off it stops nothing, and starts any ledger it finds
+stopped. The API, `/readyz` and deploys do not depend on it.
+
+**Before turning it on**
+
+1. Litestream must be 0.5.20 or newer. With 0.5.18, a ledger that changed while
+   stopped can start again without a new snapshot, so that change can be missing from
+   its replica (fixed upstream in Litestream #1616). On an older version the watcher
+   stops nothing and logs `Stopping no ledgers`. Check the running version:
+
+   ```bash
+   sudo docker exec "$(sudo docker ps -q --filter label=com.docker.compose.project=mayos \
+     --filter label=com.docker.compose.service=litestream)" litestream version
+   ```
+
+2. Owner: in the Cloudflare dashboard, add a public hostname to the production tunnel
+   (for example `backup-status.mayos.online`) that points to
+   `http://backup-watcher:8080`.
+3. Owner: in UptimeRobot, add a second HTTP monitor on that address, every 5 minutes,
+   with the Discord alert contact.
+
+**Turn on, off and check** (on the server)
+
+```bash
+compose() {
+  sudo docker compose -f /opt/mayos/app/deploy/compose.server.yaml \
+    --env-file /opt/mayos/.env --env-file /opt/mayos/app/deploy/.image.env -p mayos "$@"
+}
+
+# On: set MAYOS_BACKUP_WATCHER=on in /opt/mayos/.env, then:
+compose up -d --no-deps backup-watcher
+
+# Off: set MAYOS_BACKUP_WATCHER=off, then run the same command. Every stopped ledger
+# starts again; "Started N ledger(s) again" is logged.
+
+# Check
+compose logs --since=30m backup-watcher
+compose exec backup-watcher curl -sS http://localhost:8080/
+compose exec litestream litestream list -socket /run/litestream/litestream.sock
+```
+
+After a server-pulled deploy (§14), use `/opt/mayos/src/deploy/compose.server.yaml`
+in place of the `app` path.
+
+The page answers `ok` (200), or `stale` (503) when no scan has completed for 2 minutes,
+and nothing else. A scan does not complete while Litestream or the catalog cannot be
+read, or a stopped ledger cannot be started.
+
+If the watcher itself is broken, restart Litestream. It replicates every ledger after
+a restart, whatever was stopped before:
+
+```bash
+compose stop backup-watcher
+compose restart litestream
+```
+
+After turning it on, the owner stops the watcher once (`compose stop backup-watcher`),
+confirms the Discord alert, then starts it (`compose up -d --no-deps backup-watcher`)
+and confirms the recovery message. Then run the restore drill below with
+`--check-players`.
+
+A restarted watcher, including one replaced by a deploy, starts every ledger it finds
+stopped, because it cannot know whether they changed meanwhile. It stops the idle ones
+again from about an hour later.
+
 ### Litestream disaster restore
 
 ### Read-only restore drill (#586)
@@ -1696,6 +1769,14 @@ reapply deletions or start the API; it only restores files and checks them.
    On the production server, `docker run --env-file /opt/mayos/.env` keeps the
    quotes that Compose strips; pass the R2 values unquoted. The 2026-11-30 run is
    recorded in `docs/design-review/377/restore-drill-2026-11-30.md`.
+
+   To also check active and idle Players (ADR 099), add `--check-players` where
+   `MAYOS_DATA_DIR` (or `--live-data-dir`) is the live data directory. It reads the
+   live ledgers and compares their content with the restored ones. Every live ledger
+   must have a restored copy, and an idle Player's must be identical. An active
+   Player's may differ, because R2 is up to an hour behind. An idle ledger written in
+   the last hour, before the watcher stopped it again, can also differ: repeat the
+   drill later. It prints counts only.
 
 5. Confirm every line reports `integrity_check=ok`, and record the printed
    database count, byte sizes and total duration. Keep the scratch copy only as
@@ -1869,7 +1950,8 @@ server.
 Docker builds `api` on the server and reuses its layer cache. The script first
 runs `compose up -d --no-deps api` and polls the API container's `/readyz` for
 up to three minutes. After readiness succeeds, it also runs Compose for the
-`cloudflared` and Litestream services, applying any changed image tags. The
+`cloudflared`, Litestream and `backup-watcher` services, applying any changed image
+tags. A watcher that does not start prints a warning and does not fail the deploy. The
 last three API image tags
 are kept in `/opt/mayos/state/deploy-history.tsv`; older `mayos-api` images are
 removed while the running image is retained. After a successful deploy, the

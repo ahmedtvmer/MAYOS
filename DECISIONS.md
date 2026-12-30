@@ -1115,7 +1115,7 @@ This document records the architectural, algorithmic, and heuristic decisions im
 
 ### ADR 099: Continuous Litestream replication only for active Player ledgers; idle ledgers are stopped by a watcher (amends ADR 044 and ADR 072)
 
-* **Status**: Proposed (design agreed with the owner 2026-11-05 and 2026-11-08; measured 2026-11-30; the watcher is not built yet, #616)
+* **Status**: Proposed (design agreed with the owner 2026-11-05 and 2026-11-08; measured 2026-11-30; the watcher is built and off by default, #616)
 * **Decision**: The Litestream process replicates the catalog, the deletion log and only the **active** Player ledgers continuously. A small **watcher** sidecar in the `mayos` compose project decides which ledgers are active and moves them in and out of replication through Litestream's control socket. The API stays unaware of backups.
   * **Active.** A Player whose account `last_seen_at` day falls within the last **14 days**. The watcher reads it from the catalog, read-only. File modification times are **not** a signal: the hourly alert sweep opens every ledger, which updates the file date of all of them (on 2026-11-30, 37 of 41 production ledgers had the same modification minute) without changing their data.
   * **Leaving replication.** For a ledger that has become idle, the watcher runs `litestream sync -wait`, checks that `replica_txid` is set, and only then runs `litestream stop`. A ledger that has never synced is never stopped. `stop` releases the memory; `unregister` releases nothing more, so the watcher uses `stop` and `start` only.
@@ -1138,6 +1138,13 @@ This document records the architectural, algorithmic, and heuristic decisions im
   `sync -wait` then `stop` took about 0.8 s per ledger and confirmed a replica for all 1,250; a full restart with 2,000 ledgers took 3–7 s.
 * **Rationale**: Stopping idle ledgers cuts memory without a restart and keeps the restore path unchanged, because the idle copy is the same Litestream replica. `last_seen_at` already records real Player activity and is written by the API for its own reasons, so the watcher needs no new API hook. Restarting Litestream alone halves its memory (the first-snapshot memory is never returned), so a planned restart is the immediate relief; the watcher brings it to about 0.37 MiB per active ledger and a near-flat cost for idle ones.
 * **Code References**: `deploy/litestream.yml`, `deploy/compose.server.yaml`, `scripts/litestream_restore.py`, `database/registry/accounts.py` (`last_seen_at`), `service/alert_sweep.py`, `docs/design-review/377/problems-and-solutions.md` (problem 12); measurement scripts in #616.
+* **As built (2026-12-30, #616)**:
+  * **Switch.** `MAYOS_BACKUP_WATCHER` in the server `.env`, off by default. Off starts every stopped ledger and stops none.
+  * **Litestream version.** The watcher stops ledgers only on Litestream 0.5.20 or newer. In 0.5.18, the measured version, a database keeps its in-memory WAL position across `stop` and `start`, so a change made while stopped can be left out of the replica (read in the source; fixed by change 1616 in Litestream's own repository).
+  * **Changed ledgers.** Size and WAL alone miss a small edit that SQLite folds into the file before it removes the WAL. When a stopped ledger's file facts change, the watcher compares a hash of its rows, without Litestream's own tables. The same hash, taken before and after `stop`, catches a write during the stop.
+  * **No stored state.** A restarted watcher starts every ledger it finds stopped. A ledger that was started again, or could not be stopped, is left replicating for an hour. An account with no `last_seen_at` counts as active.
+  * **Recovery point.** While the hourly R2 policy (#710) is in force, an active ledger's recovery point is about one hour, not 10–20 s.
+  * **Code References**: `deploy/backup_watcher.py`, `scripts/restore_drill.py` (`--check-players`), `docs/DEPLOYMENT.md` §13.
 
 ### ADR 100: Operational monitoring lives on an owner Monitoring page, and UptimeRobot watches from outside
 * **Status**: Accepted (2026-11-07).

@@ -237,6 +237,9 @@ REMOTE
 start_companion_services() {
   remote_bash <<'REMOTE'
 "${compose[@]}" up -d --no-build cloudflared litestream
+# Backups run without the watcher, so it never fails a deploy (ADR 099).
+"${compose[@]}" up -d --no-build --no-deps backup-watcher ||
+  printf 'Warning: the backup watcher did not start.\n' >&2
 container="$("${compose[@]}" ps -q litestream)"
 # Compare against the file the container is mounted from (app dir or, in pull mode, the server checkout).
 config_source="$(sudo docker inspect -f '{{range .Mounts}}{{if eq .Destination "/etc/litestream.yml"}}{{.Source}}{{end}}{{end}}' "$container")"

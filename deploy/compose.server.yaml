@@ -85,4 +85,42 @@ services:
         bind:
           create_host_path: false
       - ./litestream.yml:/etc/litestream.yml:ro
+      - litestream-control:/run/litestream
     restart: unless-stopped
+
+  # Stops replicating idle Player ledgers (ADR 099). Off unless /opt/mayos/.env sets
+  # MAYOS_BACKUP_WATCHER=on; while off it only starts ledgers that were left stopped.
+  backup-watcher:
+    image: "mayos-api:${MAYOS_IMAGE_TAG:?set MAYOS_IMAGE_TAG in deploy/.image.env}"
+    environment:
+      MAYOS_BACKUP_WATCHER: "${MAYOS_BACKUP_WATCHER:-off}"
+      MAYOS_DATA_DIR: /data
+      LITESTREAM_SOCKET: /run/litestream/litestream.sock
+    command: ["python", "-m", "deploy.backup_watcher"]
+    expose:
+      - "8080"
+    volumes:
+      - type: bind
+        source: /mnt/mayos-data/data
+        target: /data
+        read_only: true
+        bind:
+          create_host_path: false
+      - litestream-control:/run/litestream
+    # Private ledger copies for change checks; they never reach the disk.
+    tmpfs:
+      - /tmp:size=64m
+    read_only: true
+    init: true
+    mem_limit: 192m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+volumes:
+  # Litestream's control socket. Mount it only in litestream and backup-watcher.
+  litestream-control:
