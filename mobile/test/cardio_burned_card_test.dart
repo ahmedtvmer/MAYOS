@@ -51,6 +51,22 @@ void main() {
     });
   }
 
+  testWidgets('saving a workout brings the card to an open Nutrition tab',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = await _openTab(tester, 'en', burned: 0, added: 0);
+    expect(find.byType(CardioBurnedCard), findsNothing);
+
+    // Planned cardio: the target itself does not change.
+    fake.nutritionState = <String, dynamic>{
+      ...fake.nutritionState,
+      'cardio_burned_kcal': 233,
+    };
+    await ProviderScope.containerOf(tester.element(find.byType(NutritionTab)))
+        .read(_saveWorkoutProvider)();
+    await tester.pumpAndSettle();
+    expect(find.text('~233'), findsOneWidget);
+  });
+
   testWidgets('the number counts up once, then stays still',
       (WidgetTester tester) async {
     await tester.pumpWidget(_card(_day()));
@@ -138,7 +154,7 @@ Widget _card(FoodLogDay day, {bool visible = true, bool reduceMotion = false}) =
       ),
     );
 
-Future<void> _openTab(WidgetTester tester, String language,
+Future<FakeMayosApi> _openTab(WidgetTester tester, String language,
     {required int burned, required int added}) async {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1;
@@ -176,4 +192,9 @@ Future<void> _openTab(WidgetTester tester, String language,
         theme: MayosTheme.light, home: const Scaffold(body: NutritionTab())),
   ));
   await tester.pumpAndSettle();
+  return fake;
 }
+
+final Provider<Future<void> Function()> _saveWorkoutProvider =
+    Provider<Future<void> Function()>((ref) =>
+        () => acceptWorkoutCommit(ref, 'account', const <String, dynamic>{}));
