@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/display_language/copy_context.dart';
+import '../../../core/display_language/move_workout_copy.dart';
 import '../../../core/theme/mayos_spacing.dart';
 import '../../../core/theme/mayos_theme.dart';
 import '../../../core/theme/mayos_typography.dart';
@@ -98,7 +99,8 @@ class _NeedsAttentionCardState extends ConsumerState<NeedsAttentionCard> {
             for (final Map<String, dynamic> alert in _alerts)
               _AlertRow(
                 key: ValueKey<String>('needs_attention.${alert['kind']}'),
-                copy: SlipAlertCopy.of(alert, arabic: ar),
+                copy: SlipAlertCopy.of(alert,
+                    arabic: ar, today: ref.watch(clockProvider)()),
                 onAction: (String id) => _act(context, alert['kind'] as String, id),
                 onDismiss: () => _dismiss(alert['kind'] as String),
                 dismissLabel: ar ? 'مش دلوقتي' : 'Not now',
@@ -242,7 +244,12 @@ class SlipAlertCopy {
   /// The ways forward, first one primary; "Not now" is always added.
   final List<SlipAction> actions;
 
-  static SlipAlertCopy of(Map<String, dynamic> alert, {required bool arabic}) {
+  static SlipAlertCopy of(
+    Map<String, dynamic> alert, {
+    required bool arabic,
+    required DateTime today,
+  }) {
+    final MoveWorkoutCopy move = MoveWorkoutCopy(isArabic: arabic);
     final Map<String, dynamic> d =
         Map<String, dynamic>.from(alert['details'] as Map? ?? const <String, dynamic>{});
     final String lift = '${d['exercise_name'] ?? (arabic ? 'التمرين' : 'Your lift')}';
@@ -251,12 +258,10 @@ class SlipAlertCopy {
       case 'missed_days':
         return SlipAlertCopy(
           title: arabic ? 'أيام زحمة؟ 🙂' : 'Busy few days? 🙂',
-          sentence: arabic
-              ? '20 دقيقة سريعين لسه بيتحسبوا الأسبوع ده، أو أجّل لبكرة.'
-              : 'A quick 20 minutes still counts this week, or move it to tomorrow.',
+          sentence: move.busyDays(today),
           actions: <SlipAction>[
             act('short', '20 min', '20 دقيقة'),
-            act('tomorrow', 'Tomorrow', 'بكرة'),
+            SlipAction('tomorrow', move.moveTo(MoveWorkoutCopy.dayAfter(today))),
             act('pause_week', 'Busy week?', 'أسبوع زحمة؟'),
           ],
         );

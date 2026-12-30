@@ -762,6 +762,8 @@ class FakeMayosApi {
   int moveWorkoutToTomorrowRequests = 0;
   int moveWorkoutToTomorrowStatusCode = 200;
   void Function()? onMoveWorkoutToTomorrow;
+  int undoMoveRequests = 0;
+  int undoMoveStatusCode = 200;
   int localReminderRequests = 0;
 
   // Coach drill-down (#25). Denied mirrors a revoked/foreign assignment.
@@ -1719,6 +1721,20 @@ class FakeMayosApi {
         if (!_authorized(request)) {
           return const FakeResponse(
               401, <String, dynamic>{'detail': 'Token has been revoked.'});
+        }
+        if (request.method == 'DELETE') {
+          undoMoveRequests += 1;
+          if (undoMoveStatusCode != 200) {
+            return FakeResponse(undoMoveStatusCode,
+                const <String, dynamic>{'detail': 'Try again.'});
+          }
+          final int before = trainingPauses.length;
+          trainingPauses = <Map<String, dynamic>>[
+            for (final Map<String, dynamic> pause in trainingPauses)
+              if (pause['moved_to'] == null) pause,
+          ];
+          return FakeResponse(200,
+              <String, dynamic>{'undone': trainingPauses.length < before});
         }
         moveWorkoutToTomorrowRequests += 1;
         if (moveWorkoutToTomorrowStatusCode != 200) {

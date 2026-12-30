@@ -31,6 +31,14 @@ import 'support/fake_tour_seen_retry_store.dart';
 
 const String _account = 'account-alice';
 
+const Map<String, dynamic> _wedToThu = <String, dynamic>{
+  'pause_id': 'p-moved',
+  'starts_on': '2026-12-23',
+  'ends_on': '2026-12-23',
+  'created_at': '2026-12-23T10:00:00Z',
+  'moved_to': '2026-12-24',
+};
+
 class _TrackingReminderScheduler implements LocalReminderScheduler {
   int replaceAllCalls = 0;
 
@@ -263,7 +271,7 @@ void main() {
           tester, find.byKey(const ValueKey<String>('home.restDay')));
 
       expect(find.byKey(const ValueKey<String>('home.restDay')), findsOneWidget);
-      expect(find.textContaining('Thu'), findsOneWidget);
+      expect(find.textContaining('· Thu'), findsOneWidget);
       expect(find.text('Log workout'), findsNothing);
     });
 
@@ -355,11 +363,124 @@ void main() {
       expect(fake.selfAlertsRequests, greaterThan(selfAlertsBefore));
       expect(fake.localReminderRequests, greaterThan(remindersBefore));
       expect(find.byKey(const ValueKey<String>('home.restDay')), findsOneWidget);
-      expect(find.textContaining('Thu'), findsOneWidget);
+      expect(find.textContaining('· Thu'), findsOneWidget);
       expect(
-        find.text("Moved to tomorrow. Today doesn't count against you."),
+        find.text("Wednesday's workout moved to Thursday."),
         findsOneWidget,
       );
+    });
+
+    for (final (String lang, String button, String line, String back)
+        in <(String, String, String, String)>[
+      (
+        'en',
+        'Move to Thursday',
+        "Wednesday's workout is moved to Thursday.",
+        "Wednesday's workout is back.",
+      ),
+      (
+        'ar',
+        'انقله للخميس',
+        'تمرين الأربعاء اتنقل للخميس.',
+        'تمرين الأربعاء رجع مكانه.',
+      ),
+    ]) {
+      for (final bool fromMessage in <bool>[true, false]) {
+        testWidgets(
+            'Undo from ${fromMessage ? 'the message' : 'Home'} brings the workout back ($lang)',
+            (WidgetTester tester) async {
+          final _TrackingReminderScheduler scheduler =
+              _TrackingReminderScheduler();
+          final FakeMayosApi fake = _signedInFake(
+            displayLanguage: lang,
+            selfAlerts: <Map<String, dynamic>>[
+              <String, dynamic>{'kind': 'missed_days', 'details': <String, dynamic>{}},
+            ],
+          );
+          fake.onMoveWorkoutToTomorrow =
+              () => fake.trainingPauses = <Map<String, dynamic>>[_wedToThu];
+          final ProviderContainer container = await _pumpApp(
+            tester,
+            fake,
+            now: DateTime(2026, 12, 23, 10),
+            languageCode: lang,
+            reminderScheduler: scheduler,
+          );
+          final Finder move = find.byKey(
+              const ValueKey<String>('needs_attention.action.tomorrow'));
+          await _pumpUntilFound(tester, move);
+          expect(find.descendant(of: move, matching: find.text(button)),
+              findsOneWidget);
+          await tester.tap(move);
+          final Finder row =
+              find.byKey(const ValueKey<String>('home.movedWorkout'));
+          await _pumpUntilFound(tester, row);
+          expect(find.descendant(of: row, matching: find.text(line)),
+              findsOneWidget);
+
+          final int nutritionBefore =
+              container.read(playerNutritionRevisionProvider);
+          final int remindersBefore = fake.localReminderRequests;
+          if (fromMessage) {
+            await _pumpUntilFound(tester, find.byType(SnackBarAction));
+            await tester.tap(find.byType(SnackBarAction));
+          } else {
+            await tester.tap(find
+                .byKey(const ValueKey<String>('home.movedWorkout.undo')));
+          }
+          await _pumpUntilFound(tester, find.text(back));
+
+          expect(fake.undoMoveRequests, 1);
+          expect(row, findsNothing);
+          expect(find.byKey(const ValueKey<String>('home.restDay')), findsNothing);
+          expect(container.read(playerNutritionRevisionProvider),
+              greaterThan(nutritionBefore));
+          expect(fake.localReminderRequests, greaterThan(remindersBefore));
+        });
+      }
+    }
+
+    testWidgets('a plain rest day has no Undo', (WidgetTester tester) async {
+      await _pumpApp(tester, _signedInFake(),
+          now: DateTime(2026, 12, 24, 10));
+      await _pumpUntilFound(
+          tester, find.byKey(const ValueKey<String>('home.restDay')));
+      expect(find.byKey(const ValueKey<String>('home.movedWorkout')),
+          findsNothing);
+    });
+
+    testWidgets('a failed Undo is told and can be tried again',
+        (WidgetTester tester) async {
+      final FakeMayosApi fake =
+          _signedInFake(pauses: <Map<String, dynamic>>[_wedToThu])
+            ..undoMoveStatusCode = 500;
+      await _pumpApp(tester, fake, now: DateTime(2026, 12, 23, 10));
+      final Finder undo =
+          find.byKey(const ValueKey<String>('home.movedWorkout.undo'));
+      await _pumpUntilFound(tester, undo);
+      await tester.tap(undo);
+      await _pumpUntilFound(
+          tester, find.text("Couldn't undo it now. Try again from Home."));
+      expect(undo, findsOneWidget);
+      fake.undoMoveStatusCode = 200;
+      await tester.tap(undo);
+      await _pumpUntilFound(tester, find.text("Wednesday's workout is back."));
+      expect(undo, findsNothing);
+    });
+
+    testWidgets('Undo with no move left says so and refreshes Home',
+        (WidgetTester tester) async {
+      final FakeMayosApi fake =
+          _signedInFake(pauses: <Map<String, dynamic>>[_wedToThu]);
+      await _pumpApp(tester, fake, now: DateTime(2026, 12, 23, 10));
+      final Finder undo =
+          find.byKey(const ValueKey<String>('home.movedWorkout.undo'));
+      await _pumpUntilFound(tester, undo);
+      fake.trainingPauses = <Map<String, dynamic>>[];
+      await tester.tap(undo);
+      await _pumpUntilFound(
+          tester, find.text('There is no moved workout to undo now.'));
+      expect(undo, findsNothing);
     });
 
     testWidgets(
@@ -722,7 +843,7 @@ void main() {
       await _pumpApp(tester, fake, now: DateTime(2026, 12, 23, 10));
       await _pumpUntilFound(
         tester,
-        find.text("Moved to tomorrow. Today doesn't count against you."),
+        find.text("Wednesday's workout moved to Thursday."),
       );
       expect(fake.moveWorkoutToTomorrowRequests, 1);
     });
@@ -785,7 +906,7 @@ void main() {
       container.read(routerProvider).go('/home?nudge=tomorrow');
       await _pumpUntilFound(
         tester,
-        find.text("Moved to tomorrow. Today doesn't count against you."),
+        find.text("Wednesday's workout moved to Thursday."),
       );
       expect(fake.moveWorkoutToTomorrowRequests, 1);
     });
@@ -801,7 +922,7 @@ void main() {
       container.read(routerProvider).go('/home?nudge=tomorrow');
       await _pumpUntilFound(
         tester,
-        find.text("Moved to tomorrow. Today doesn't count against you."),
+        find.text("Wednesday's workout moved to Thursday."),
       );
       expect(fake.moveWorkoutToTomorrowRequests, 1);
     });
@@ -815,7 +936,7 @@ void main() {
       container.read(routerProvider).go('/home?nudge=tomorrow');
       await _pumpUntilFound(
         tester,
-        find.text("Moved to tomorrow. Today doesn't count against you."),
+        find.text("Wednesday's workout moved to Thursday."),
       );
       expect(fake.moveWorkoutToTomorrowRequests, 1);
       expect(
@@ -859,7 +980,7 @@ void main() {
       authGate.complete();
       await _pumpUntilFound(
         tester,
-        find.text("Moved to tomorrow. Today doesn't count against you."),
+        find.text("Wednesday's workout moved to Thursday."),
       );
       expect(fake.moveWorkoutToTomorrowRequests, 1);
     });
@@ -934,6 +1055,8 @@ void main() {
       await _pumpUntilFound(
           tester, find.byKey(const ValueKey<String>('nudge_choice.short')));
 
+      expect(find.text('Today is Wednesday.'), findsOneWidget);
+      expect(find.text('Move to Thursday'), findsOneWidget);
       // Only the choice sheet is open; no Resume/Discard dialog on top.
       expect(find.byType(AlertDialog), findsNothing);
 
