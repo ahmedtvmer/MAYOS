@@ -51,6 +51,8 @@ def state(ledger: Any, program: Any, *, player_controls: bool) -> dict[str, Any]
     change = None
     if latest is not None and _can_turn_back(latest, step) and not _sessions_since(ledger, latest):
         change = {key: latest[key] for key in ("id", "from_step", "to_step", "reason")}
+        change["before"] = rules.step_settings(int(latest["from_step"]))
+        change["now"] = rules.step_settings(int(latest["to_step"]))
     return {
         "step": step,
         "ask_start": latest is None and step != rules.DEFAULT_WALK_STEP,

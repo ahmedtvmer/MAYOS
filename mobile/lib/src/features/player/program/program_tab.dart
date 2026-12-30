@@ -28,6 +28,7 @@ import '../assignment/program_request_dialog.dart';
 import '../dashboard/home_planning.dart';
 import '../exercise/exercise_detail_screen.dart';
 import '../exercise_picker_dialog.dart';
+import 'cardio_step_cards.dart';
 import '../workout/active_workout_prompt.dart';
 import '../tour/tour_targets.dart';
 import '../tour/feature_list.dart';
@@ -467,6 +468,27 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
       final TrainingProgram updated = await ref
           .read(apiClientProvider)
           .repeatProgramFromWeekOne(expectedActiveVersion: program.version!);
+      if (!mounted) return;
+      setState(() => _programActionBusy = false);
+      _updateProgram(updated, _accountId, fromCache: false);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _programActionBusy = false;
+        _actionError = apiFailureMessage(error);
+      });
+    }
+  }
+
+  Future<void> _changeWalk(
+      Future<TrainingProgram> Function(ApiClient api) change) async {
+    if (_programActionBusy) return;
+    setState(() {
+      _programActionBusy = true;
+      _actionError = null;
+    });
+    try {
+      final TrainingProgram updated = await change(ref.read(apiClientProvider));
       if (!mounted) return;
       setState(() => _programActionBusy = false);
       _updateProgram(updated, _accountId, fromCache: false);
@@ -1416,6 +1438,25 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
             ),
             const SizedBox(height: MayosSpacing.md),
           ],
+          if (!fromCache && (program.cardioStep?.askStart ?? false)) ...<Widget>[
+            CardioStartCard(
+              onAnswer: _programActionBusy
+                  ? null
+                  : (String feel) => unawaited(_changeWalk(
+                      (ApiClient api) => api.answerCardioStart(feel))),
+            ),
+            const SizedBox(height: MayosSpacing.md),
+          ],
+          if (program.cardioStep?.change case final CardioStepChange change
+              when !fromCache) ...<Widget>[
+            CardioStepChangeCard(
+              change: change,
+              busy: _programActionBusy,
+              onKeepOld: () => unawaited(_changeWalk(
+                  (ApiClient api) => api.keepOldCardioStep(change.id))),
+            ),
+            const SizedBox(height: MayosSpacing.md),
+          ],
           if (_programChangeNotice?.programChangeSummary != null) ...<Widget>[
             ProgramChangeSummaryCard(
               summary: _programChangeNotice!.programChangeSummary!,
@@ -1634,6 +1675,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
                           day: day,
                           programVersion: program.version,
                           programWeekCount: program.weekCount,
+                          asksCardioFeel: program.cardioStep != null,
                         );
                       },
                     ),

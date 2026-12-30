@@ -138,6 +138,7 @@ def active_program_response(
     position = ledger.get_program_position(program)
     payload = with_library_equipment(program, db, ledger)
     player_controls = player_controls_program(db, ledger, player_account_id, program)
+    final_week_completed = final_week_is_complete(program, completed_days)
     payload["offer_design_regeneration"] = should_offer_design_regeneration(
         db, ledger, player_account_id, program
     )
@@ -151,8 +152,11 @@ def active_program_response(
         "current_week": position.current_week,
         "week_count": position.week_count,
         "next_day_order": position.next_day_order,
-        "final_week_completed": final_week_is_complete(program, completed_days),
-        "cardio_step": cardio_steps.state(ledger, program, player_controls=player_controls),
+        "final_week_completed": final_week_completed,
+        # The walk can't change until the Player decides what follows a finished block.
+        "cardio_step": None if final_week_completed else cardio_steps.state(
+            ledger, program, player_controls=player_controls
+        ),
     }
 
 

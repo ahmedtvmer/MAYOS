@@ -2256,6 +2256,11 @@ class ActiveProgramWeekOut(PersistedProgramWeekSchema):
     days: list[ActiveProgramDayOut]
 
 
+class CardioWalkOut(BaseModel):
+    speed_kmh: float
+    incline_pct: float
+
+
 class CardioStepChangeOut(BaseModel):
     """The last change MAYOS made to the walk, until the Player does it once."""
 
@@ -2263,6 +2268,8 @@ class CardioStepChangeOut(BaseModel):
     from_step: int
     to_step: int
     reason: str
+    before: CardioWalkOut
+    now: CardioWalkOut
 
 
 class CardioStepOut(BaseModel):

@@ -129,6 +129,8 @@ const Set<String> _templates = <String>{
   '/nutrition/food-log/{id}',
   '/programs/active',
   '/programs/active/repeat-from-week-1',
+  '/programs/active/cardio-start',
+  '/programs/active/cardio-step/keep-old',
   '/programs/active/substitutions',
   '/programs/active/substitutions/undo',
   '/programs/active/edits',

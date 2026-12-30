@@ -572,6 +572,10 @@ class FakeMayosApi {
   List<dynamic>? lastDesignOfferWeakPoints;
   bool coachControlsProgram = false;
   bool offerProgramDesignRegeneration = false;
+
+  /// The fat-loss walk's step (#1337); null leaves it out of the program.
+  Map<String, dynamic>? cardioStep;
+  final List<Map<String, dynamic>> cardioWalkRequests = <Map<String, dynamic>>[];
   String? regenerationOfferReason;
   bool? coachPreparingProgram;
   bool substitutionVersionConflict = false;
@@ -1833,6 +1837,15 @@ class FakeMayosApi {
         return _activeProgram(request);
       case '/programs/volume-reviews':
         return FakeResponse(200, volumeReviewPayload);
+      case '/programs/active/cardio-start':
+      case '/programs/active/cardio-step/keep-old':
+        cardioWalkRequests.add(request.body);
+        cardioStep = <String, dynamic>{
+          'step': 2,
+          'ask_start': false,
+          'change': null,
+        };
+        return FakeResponse(200, _activeProgramBody());
       case '/programs/active/repeat-from-week-1':
         return _repeatProgramFromWeekOne(request);
       case '/programs/generate':
@@ -5858,6 +5871,7 @@ class FakeMayosApi {
         'player_controls_program': !coachControlsProgram,
         'offer_design_regeneration': offerProgramDesignRegeneration,
         'regeneration_offer_reason': regenerationOfferReason,
+        'cardio_step': cardioStep,
       };
 
   FakeResponse _activeProgram(FakeRequest request) {

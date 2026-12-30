@@ -3648,6 +3648,8 @@ class WorkoutCardio {
     this.caloriesKcal,
     this.caloriesAreEstimate = false,
     this.ticked = false,
+    this.asksFeel = false,
+    this.feel,
   });
 
   factory WorkoutCardio.fromJson(Map<String, dynamic> json) {
@@ -3666,6 +3668,8 @@ class WorkoutCardio {
         caloriesKcal: (json['calories_kcal'] as num?)?.toInt(),
         caloriesAreEstimate: json['calories_are_estimate'] as bool? ?? false,
         ticked: json['ticked'] as bool? ?? false,
+        asksFeel: json['asks_feel'] as bool? ?? false,
+        feel: json['feel'] as String?,
       );
   }
 
@@ -3717,6 +3721,14 @@ class WorkoutCardio {
   final bool caloriesAreEstimate;
   final bool ticked;
 
+  /// The Program's own walk, whose step follows how it felt (#1337).
+  final bool asksFeel;
+
+  /// `easy`, `right` or `too_hard`; null until the Player taps one.
+  final String? feel;
+
+  bool get showsFeel => asksFeel && machine == 'treadmill' && isCommitted;
+
   String get prescription => machine;
 
   bool get hasValidMinutes {
@@ -3742,7 +3754,8 @@ class WorkoutCardio {
       (watts == null || (watts >= 1 && watts <= 2500)) &&
       (distanceM == null || (distanceM >= 1 && distanceM <= 100000));
 
-  WorkoutCardio copyWith({bool? ticked, String? machine, double? speedKmh,
+  WorkoutCardio copyWith({bool? ticked, bool? asksFeel, String? feel,
+    String? machine, double? speedKmh,
     double? inclinePct, double? level, double? watts, double? distanceM,
     bool clearSpeed = false, bool clearIncline = false, bool clearLevel = false,
     bool clearWatts = false, bool clearDistance = false}) {
@@ -3769,8 +3782,15 @@ class WorkoutCardio {
         watts: nextWatts,
         distanceM: nextDistance,
         ticked: settingsValid ? ticked ?? this.ticked : false,
+        asksFeel: asksFeel ?? this.asksFeel,
+        feel: feel ?? this.feel,
       );
   }
+
+  /// Tapping the chosen answer again clears it.
+  WorkoutCardio withFeel(String value) => feel == value
+      ? WorkoutCardio.fromJson(<String, dynamic>{...toJson(), 'feel': null})
+      : copyWith(feel: value);
 
   WorkoutCardio withMinutes(int? minutes, {bool? ticked}) => WorkoutCardio(
         entryId: entryId,
@@ -3782,6 +3802,8 @@ class WorkoutCardio {
         watts: watts,
         distanceM: distanceM,
         ticked: ticked ?? this.ticked,
+        asksFeel: asksFeel,
+        feel: feel,
       );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -3794,6 +3816,8 @@ class WorkoutCardio {
         if (watts != null) 'watts': watts,
         if (distanceM != null) 'distance_m': distanceM,
         'ticked': ticked,
+        if (asksFeel) 'asks_feel': true,
+        if (feel != null) 'feel': feel,
       };
 
   Map<String, dynamic> toCommitJson() => <String, dynamic>{
@@ -3804,6 +3828,99 @@ class WorkoutCardio {
         if (level != null) 'level': level,
         if (watts != null) 'watts': watts,
         if (distanceM != null) 'distance_m': distanceM,
+      };
+}
+
+/// How the Program's walk felt, for the session body; null when not answered.
+String? cardioFeelOf(List<WorkoutCardio> cardio) {
+  for (final WorkoutCardio entry in cardio) {
+    if (entry.showsFeel && entry.feel != null) return entry.feel;
+  }
+  return null;
+}
+
+/// One treadmill walk, before or after a Cardio step change (#1337).
+class CardioWalk {
+  const CardioWalk({required this.speedKmh, required this.inclinePct});
+
+  factory CardioWalk.fromJson(Map<String, dynamic> json) => CardioWalk(
+        speedKmh: json['speed_kmh'] as num,
+        inclinePct: json['incline_pct'] as num,
+      );
+
+  final num speedKmh;
+  final num inclinePct;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'speed_kmh': speedKmh,
+        'incline_pct': inclinePct,
+      };
+}
+
+/// The last change MAYOS made to the walk, until the Player does it once.
+class CardioStepChange {
+  const CardioStepChange({
+    required this.id,
+    required this.fromStep,
+    required this.toStep,
+    required this.reason,
+    required this.before,
+    required this.now,
+  });
+
+  factory CardioStepChange.fromJson(Map<String, dynamic> json) =>
+      CardioStepChange(
+        id: (json['id'] as num).toInt(),
+        fromStep: (json['from_step'] as num).toInt(),
+        toStep: (json['to_step'] as num).toInt(),
+        reason: json['reason'] as String,
+        before: CardioWalk.fromJson(json['before'] as Map<String, dynamic>),
+        now: CardioWalk.fromJson(json['now'] as Map<String, dynamic>),
+      );
+
+  final int id;
+  final int fromStep;
+  final int toStep;
+  final String reason;
+  final CardioWalk before;
+  final CardioWalk now;
+
+  bool get isHarder => toStep > fromStep;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'from_step': fromStep,
+        'to_step': toStep,
+        'reason': reason,
+        'before': before.toJson(),
+        'now': now.toJson(),
+      };
+}
+
+/// The fat-loss walk's step, sent only while the Player controls the Program.
+class CardioStep {
+  const CardioStep({required this.step, this.askStart = false, this.change});
+
+  static CardioStep? fromJson(dynamic raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    final dynamic change = raw['change'];
+    return CardioStep(
+      step: (raw['step'] as num).toInt(),
+      askStart: raw['ask_start'] as bool? ?? false,
+      change: change is Map<String, dynamic>
+          ? CardioStepChange.fromJson(change)
+          : null,
+    );
+  }
+
+  final int step;
+  final bool askStart;
+  final CardioStepChange? change;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'step': step,
+        'ask_start': askStart,
+        'change': change?.toJson(),
       };
 }
 
@@ -3839,6 +3956,7 @@ class TrainingProgram {
     this.offerDesignRegeneration = false,
     this.regenerationOfferReason,
     this.focusCrossDayExplanation,
+    this.cardioStep,
   });
 
   factory TrainingProgram.fromJson(Map<String, dynamic> json) {
@@ -3876,6 +3994,7 @@ class TrainingProgram {
         regenerationOfferReason: json['regeneration_offer_reason'] as String?,
         focusCrossDayExplanation:
             BilingualText.fromJson(json['focus_cross_day_explanation']),
+        cardioStep: CardioStep.fromJson(json['cardio_step']),
       );
   }
 
@@ -3914,6 +4033,9 @@ class TrainingProgram {
   /// (#550). Left out of [toJson] so a saved copy never repeats it.
   final BilingualText? focusCrossDayExplanation;
 
+  /// Null when this Program has no walk that MAYOS adjusts (#1337).
+  final CardioStep? cardioStep;
+
   bool get isCoachPublished => publishedByCoachAccountId != null;
 
   /// The same program after its rebuild offer was dismissed.
@@ -3946,6 +4068,7 @@ class TrainingProgram {
         'player_controls_program': playerControlsProgram,
         'offer_design_regeneration': offerDesignRegeneration,
         'regeneration_offer_reason': regenerationOfferReason,
+        'cardio_step': cardioStep?.toJson(),
       };
 }
 
@@ -4581,6 +4704,7 @@ class WorkoutDraft {
             for (final WorkoutCardio entry in cardio)
               if (entry.isCommitted) entry.toCommitJson(),
           ],
+        if (cardioFeelOf(cardio) != null) 'cardio_feel': cardioFeelOf(cardio),
         'client_session_id': clientSessionId,
         'performed_date': performedDate,
         'performed_timezone': performedTimezone,

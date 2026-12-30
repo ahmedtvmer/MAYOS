@@ -1060,6 +1060,7 @@ class ActiveWorkout {
           for (final WorkoutCardio entry in cardio)
             if (entry.isCommitted) entry.toCommitJson(),
         ],
+      if (cardioFeelOf(cardio) != null) 'cardio_feel': cardioFeelOf(cardio),
       'client_session_id': sessionId,
       'performed_date': performedDate ?? startedDate,
       'performed_timezone': timezone,

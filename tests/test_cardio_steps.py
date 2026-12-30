@@ -147,6 +147,8 @@ def test_old_walk_too_hard_moves_to_step_two_once(walk):
     walk.log("too_hard", 0)
     assert walk.steps == [2, 2]
     assert walk.state["change"]["reason"] == "old_walk_too_hard"
+    assert walk.state["change"]["before"] == {"speed_kmh": 5.0, "incline_pct": 10.0}
+    assert walk.state["change"]["now"] == {"speed_kmh": 3.0, "incline_pct": 8.0}
 
 
 @pytest.mark.parametrize("feel", [None, "easy", "right"])
