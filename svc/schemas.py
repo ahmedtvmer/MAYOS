@@ -2098,11 +2098,36 @@ class CoachActiveProgramDetailsOut(BaseModel):
     active_since: str | None = None
 
 
+class CardioWalkOut(BaseModel):
+    speed_kmh: float
+    incline_pct: float
+
+
+class CoachCardioSuggestionOut(BaseModel):
+    """A different fat-loss walk for the Coach to use or put off (#1337)."""
+
+    program_version: int
+    from_step: int
+    to_step: int
+    reason: str
+    before: CardioWalkOut
+    now: CardioWalkOut
+
+
+class CoachCardioSuggestionIn(BaseModel):
+    """The Coach's answer, with what they saw so an old answer can't apply."""
+
+    use: bool
+    program_version: int = Field(ge=1)
+    to_step: int = Field(ge=1, le=5)
+
+
 class CoachActiveProgramOut(BaseModel):
     """The active program and pending Program draft state for one assignment."""
 
     program: CoachActiveProgramDetailsOut | None = None
     has_draft: bool
+    cardio_suggestion: CoachCardioSuggestionOut | None = None
     weak_points: list[dict[str, str]] | None = None
     focus_muscles: list[dict[str, Any]] = Field(default_factory=list)
 
@@ -2254,11 +2279,6 @@ class ActiveProgramDayOut(PersistedProgramDaySchema):
 
 class ActiveProgramWeekOut(PersistedProgramWeekSchema):
     days: list[ActiveProgramDayOut]
-
-
-class CardioWalkOut(BaseModel):
-    speed_kmh: float
-    incline_pct: float
 
 
 class CardioStepChangeOut(BaseModel):

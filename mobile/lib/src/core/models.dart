@@ -1796,6 +1796,7 @@ class CoachActiveProgram {
     required this.activeSince,
     required this.editedByPlayer,
     required this.hasDraft,
+    this.cardioSuggestion,
     this.sourceTemplateName,
     this.weakPoints = const <Map<String, dynamic>>[],
     this.focusMuscles = const <Map<String, dynamic>>[],
@@ -1812,6 +1813,7 @@ class CoachActiveProgram {
       activeSince: programJson?['active_since'] as String?,
       editedByPlayer: json['edited_by_player'] as bool? ?? false,
       hasDraft: json['has_draft'] as bool? ?? false,
+      cardioSuggestion: CoachCardioSuggestion.fromJson(json['cardio_suggestion']),
       sourceTemplateName: programJson?['source_template_name'] as String?,
       weakPoints: (json['weak_points'] as List<dynamic>? ?? const <dynamic>[])
           .whereType<Map<String, dynamic>>()
@@ -1827,6 +1829,9 @@ class CoachActiveProgram {
   final String? activeSince;
   final bool editedByPlayer;
   final bool hasDraft;
+
+  /// A different fat-loss walk MAYOS suggests to the Coach (#1337).
+  final CoachCardioSuggestion? cardioSuggestion;
   final String? sourceTemplateName;
   final List<Map<String, dynamic>> weakPoints;
   final List<Map<String, dynamic>> focusMuscles;
@@ -3999,7 +4004,40 @@ class CardioStepChange {
       };
 }
 
-/// The fat-loss walk's step, sent only while the Player controls the Program.
+/// A walk change for the Coach to use or put off; MAYOS never makes it itself.
+class CoachCardioSuggestion {
+  const CoachCardioSuggestion({
+    required this.programVersion,
+    required this.fromStep,
+    required this.toStep,
+    required this.reason,
+    required this.before,
+    required this.now,
+  });
+
+  static CoachCardioSuggestion? fromJson(dynamic raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    return CoachCardioSuggestion(
+      programVersion: (raw['program_version'] as num).toInt(),
+      fromStep: (raw['from_step'] as num).toInt(),
+      toStep: (raw['to_step'] as num).toInt(),
+      reason: raw['reason'] as String,
+      before: CardioWalk.fromJson(raw['before'] as Map<String, dynamic>),
+      now: CardioWalk.fromJson(raw['now'] as Map<String, dynamic>),
+    );
+  }
+
+  final int programVersion;
+  final int fromStep;
+  final int toStep;
+  final String reason;
+  final CardioWalk before;
+  final CardioWalk now;
+
+  bool get isHarder => toStep > fromStep;
+}
+
+/// The fat-loss walk's step. With a Coach it only means "ask how it felt".
 class CardioStep {
   const CardioStep({required this.step, this.askStart = false, this.change});
 

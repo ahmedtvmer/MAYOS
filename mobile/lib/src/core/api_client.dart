@@ -1497,6 +1497,29 @@ class ApiClient {
     );
   }
 
+  /// Uses the suggested walk now, or puts the suggestion off (#1337).
+  Future<CoachActiveProgram> coachDecideCardioSuggestion(
+    String assignmentId,
+    CoachCardioSuggestion suggestion, {
+    required bool use,
+  }) async {
+    final response = await _send(
+      () => _dio.post<dynamic>(
+        '/coach/assignments/$assignmentId/program/cardio-suggestion',
+        data: <String, dynamic>{
+          'use': use,
+          'program_version': suggestion.programVersion,
+          'to_step': suggestion.toStep,
+        },
+      ),
+    );
+    return _parseBody(
+      response.data,
+      CoachActiveProgram.fromJson,
+      _invalidCoachHistory,
+    );
+  }
+
   /// The assigned player's recent personal records, newest-first.
   Future<List<PersonalRecord>> coachPlayerPersonalRecords(String assignmentId,
       {int limit = 20}) async {

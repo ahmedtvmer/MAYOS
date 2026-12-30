@@ -778,6 +778,7 @@ class FakeMayosApi {
     'program': null,
     'has_draft': false,
   };
+  final List<Map<String, dynamic>> coachCardioDecisions = <Map<String, dynamic>>[];
   Map<String, dynamic> coachPlayerSummary = _defaultCoachSummary();
   Map<String, dynamic> coachPlayerNutrition = <String, dynamic>{
     'authority': 'player', 'goal': 'maintain', 'daily_activity': 'mostly_sitting',
@@ -1532,6 +1533,15 @@ class FakeMayosApi {
         });
       }
       return FakeResponse(200, chartState);
+    }
+    if (path.startsWith('/coach/assignments/') &&
+        path.endsWith('/program/cardio-suggestion')) {
+      coachCardioDecisions.add(request.body);
+      coachActiveProgram = <String, dynamic>{
+        ...coachActiveProgram,
+        'cardio_suggestion': null,
+      };
+      return FakeResponse(200, coachActiveProgram);
     }
     if (path.startsWith('/coach/assignments/') &&
         path.endsWith('/program/approve')) {

@@ -284,3 +284,79 @@ def test_switched_off_changes_nothing(walk, monkeypatch):
     assert walk.steps == [5, 5]
     assert walk.state is None
     assert cardio_steps.step_for_new_program(walk.ledger) is None
+
+
+ASSIGNMENT = {"coach_account_id": "coach-1", "started_at": "2000-01-01"}
+
+
+@pytest.fixture
+def coached(walk):
+    walk.db = _CoachedPlayer()
+    return walk
+
+
+def _suggested(walk, day):
+    from service import coach_cardio
+
+    found = coach_cardio.suggestion(
+        walk.ledger, ASSIGNMENT, walk.ledger.get_active_program(), DAY_ONE + timedelta(days=day)
+    )
+    return found and (found["from_step"], found["to_step"], found["reason"])
+
+
+def test_a_coached_player_is_asked_how_the_walk_felt_and_nothing_else(coached):
+    coached.program(3, coach="coach-1")
+    assert cardio_steps.state(
+        coached.ledger, coached.ledger.get_active_program(), player_controls=False
+    ) == {"step": 3, "ask_start": False, "change": None}
+
+
+@pytest.mark.parametrize(
+    ("sessions", "today", "expected"),
+    [
+        ([("too_hard", 0, 25)], 0, None),
+        ([("too_hard", 0, 25), ("too_hard", 2, 25)], 2, (3, 2, "too_hard")),
+        ([("too_hard", 0, 10)], 0, (3, 2, "too_hard_short")),
+        ([("right", 0, 25), ("easy", 3, 25), ("right", 7, 25)], 7, (3, 4, "ready")),
+        ([("right", 0, 25), ("easy", 3, 25), ("right", 6, 25)], 6, None),
+        ([(None, 0, 25)], 13, None),
+        ([(None, 0, 25)], 14, (3, 2, "break")),
+    ],
+)
+def test_the_coach_gets_a_suggestion_and_the_program_stays(coached, sessions, today, expected):
+    coached.program(3, coach="coach-1")
+    for feel, day, minutes in sessions:
+        coached.log(feel, day, minutes=minutes)
+    assert _suggested(coached, today) == expected
+    assert coached.steps == [3, 3]
+
+
+def test_a_break_never_suggests_a_harder_walk(coached):
+    coached.program(1, coach="coach-1")
+    for day in (0, 3, 7):
+        coached.log("right", day)
+    assert _suggested(coached, 7) == (1, 2, "ready")
+    assert _suggested(coached, 21) is None
+
+
+def test_a_coach_edit_keeps_the_count_while_the_walk_is_the_same(coached):
+    coached.program(3, coach="coach-1")
+    coached.log("too_hard", 0)
+    coached.program(3, coach="coach-1")
+    coached.log("too_hard", 2)
+    assert _suggested(coached, 2) == (3, 2, "too_hard")
+    coached.program(4, coach="coach-1")
+    assert _suggested(coached, 2) is None
+    coached.log("too_hard", 4)
+    assert _suggested(coached, 4) is None
+
+
+def test_no_suggestion_when_the_player_controls_it_or_it_is_switched_off(coached, monkeypatch):
+    coached.program(3)
+    coached.log("too_hard", 0, minutes=10)
+    assert _suggested(coached, 0) is None
+    coached.program(3, coach="coach-1")
+    coached.log("too_hard", 1, minutes=10)
+    assert _suggested(coached, 1) == (3, 2, "too_hard_short")
+    monkeypatch.setenv("CARDIO_STEPS_ENABLED", "0")
+    assert _suggested(coached, 1) is None

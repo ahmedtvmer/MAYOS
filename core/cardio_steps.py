@@ -42,6 +42,9 @@ REASON_UP = "ready"
 REASON_TOO_HARD = "too_hard"
 REASON_BREAK = "break"
 REASON_KEPT_OLD = "kept_old"
+#: What the Coach did with a suggestion.
+REASON_COACH_USED = "coach_used"
+REASON_COACH_KEPT = "coach_kept"
 #: Changes MAYOS made by itself, which the Player can turn back.
 AUTOMATIC_REASONS = frozenset({REASON_OLD_WALK_TOO_HARD, REASON_UP, REASON_TOO_HARD, REASON_BREAK})
 

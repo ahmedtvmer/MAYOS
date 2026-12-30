@@ -827,6 +827,51 @@ Future<void> _tapDayAction(
 }
 
 void main() {
+  for (final (String language, String title, String why, bool use)
+      in <(String, String, String, bool)>[
+    ('en', "Make bob's walk easier?", 'The cardio felt too hard two times in a row.', true),
+    ('ar', 'نخفف مشي bob؟', 'الكارديو كان صعب زيادة مرتين ورا بعض.', false),
+  ]) {
+    testWidgets('the Coach answers a suggested walk in $language (#1337)',
+        (WidgetTester tester) async {
+      final FakeMayosApi fake = _coachFake()
+        ..displayLanguage = language
+        ..coachActiveProgram = <String, dynamic>{
+          ..._coachActiveProgram(provenance: 'coach'),
+          'cardio_suggestion': <String, dynamic>{
+            'program_version': 7,
+            'from_step': 3,
+            'to_step': 2,
+            'reason': 'too_hard',
+            'before': <String, dynamic>{'speed_kmh': 4.0, 'incline_pct': 8.0},
+            'now': <String, dynamic>{'speed_kmh': 3.0, 'incline_pct': 8.0},
+          },
+        };
+      await _pumpApp(tester, fake, logicalWidth: 360);
+      await _pumpUntilFound(tester, find.text('bob'));
+      await tester.tap(find.text('bob').first);
+      await _openProgramSegment(tester,
+          label: language == 'ar' ? 'البرنامج التدريبي' : 'Program');
+      final Finder card = find.byKey(const Key('coach_cardio_suggestion'));
+      await _pumpUntilFound(tester, card);
+      expect(find.text(title), findsOneWidget);
+      expect(find.text(why), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      final Finder button = find.byKey(Key(use
+          ? 'coach_cardio_suggestion_use'
+          : 'coach_cardio_suggestion_later'));
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(fake.coachCardioDecisions, <Map<String, dynamic>>[
+        <String, dynamic>{'use': use, 'program_version': 7, 'to_step': 2},
+      ]);
+      expect(card, findsNothing);
+    });
+  }
+
   testWidgets('catalog exercise opens details while Coach exercise stays put',
       (tester) async {
     final Map<String, dynamic> active =

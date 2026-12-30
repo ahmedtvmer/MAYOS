@@ -72,6 +72,7 @@ const Set<String> _templates = <String>{
   '/coach/assignments/{id}/check-ins',
   '/coach/assignments/{id}/program',
   '/coach/assignments/{id}/program/approve',
+  '/coach/assignments/{id}/program/cardio-suggestion',
   '/coach/assignments/{id}/program/save-as-template',
   '/coach/assignments/{id}/program-draft',
   '/coach/assignments/{id}/program-draft/splits',

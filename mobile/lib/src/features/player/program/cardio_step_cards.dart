@@ -22,7 +22,7 @@ class CardioStartCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          _Heading(copy.cardioStartQuestion, copy.cardioStartReason),
+          CardioCardHeading(copy.cardioStartQuestion, copy.cardioStartReason),
           for (final List<String> row in const <List<String>>[
             <String>['easy', 'ok'],
             <String>['hard', 'not_sure'],
@@ -71,29 +71,16 @@ class CardioStepChangeCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          _Heading(
+          CardioCardHeading(
             copy.cardioStepTitle(harder: change.isHarder),
             copy.cardioStepReason(change.reason),
           ),
           const SizedBox(height: MayosSpacing.sm),
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: _Walk(
-                  label: copy.cardioStepBefore,
-                  walk: change.before,
-                  current: false,
-                ),
-              ),
-              const SizedBox(width: MayosSpacing.sm),
-              Expanded(
-                child: _Walk(
-                  label: copy.cardioStepNow,
-                  walk: change.now,
-                  current: true,
-                ),
-              ),
-            ],
+          CardioWalkComparison(
+            beforeLabel: copy.cardioStepBefore,
+            before: change.before,
+            afterLabel: copy.cardioStepNow,
+            after: change.now,
           ),
           const SizedBox(height: MayosSpacing.sm),
           MayosButton(
@@ -109,8 +96,37 @@ class CardioStepChangeCard extends StatelessWidget {
   }
 }
 
-class _Heading extends StatelessWidget {
-  const _Heading(this.title, this.body);
+/// Two walks side by side, with the new one standing out.
+class CardioWalkComparison extends StatelessWidget {
+  const CardioWalkComparison({
+    required this.beforeLabel,
+    required this.before,
+    required this.afterLabel,
+    required this.after,
+    super.key,
+  });
+
+  final String beforeLabel;
+  final CardioWalk before;
+  final String afterLabel;
+  final CardioWalk after;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        children: <Widget>[
+          Expanded(
+            child: _Walk(label: beforeLabel, walk: before, current: false),
+          ),
+          const SizedBox(width: MayosSpacing.sm),
+          Expanded(
+            child: _Walk(label: afterLabel, walk: after, current: true),
+          ),
+        ],
+      );
+}
+
+class CardioCardHeading extends StatelessWidget {
+  const CardioCardHeading(this.title, this.body, {super.key});
 
   final String title;
   final String body;

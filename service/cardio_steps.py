@@ -45,8 +45,11 @@ def step_for_new_program(ledger: Any) -> int | None:
 def state(ledger: Any, program: Any, *, player_controls: bool) -> dict[str, Any] | None:
     """What the app shows: the step, whether to ask the start question, and a new change."""
     step = program_step(program)
-    if step is None or not player_controls or not rules.cardio_steps_enabled():
+    if step is None or not rules.cardio_steps_enabled():
         return None
+    if not player_controls:
+        # The app still asks how the walk felt, so the Coach can get a suggestion.
+        return {"step": step, "ask_start": False, "change": None}
     latest = ledger.get_latest_cardio_step_change()
     change = None
     if latest is not None and _can_turn_back(latest, step) and not _sessions_since(ledger, latest):
@@ -160,12 +163,11 @@ def _evaluate_session(
     rows = _sessions_since(ledger, latest)
     if not any(row["session_id"] == session_id for row in rows):
         return
-    prescribed = _walk_minutes(program)
     change = rules.next_change(
         step,
-        [rules.CardioSession(int(row["minutes"]), prescribed, row["feel"]) for row in rows],
+        cardio_sessions(program, rows),
         days_on_step=(performed - date.fromisoformat(str(latest["started_on"])[:10])).days,
-        has_pain=_has_walking_pain(ledger),
+        has_pain=has_walking_pain(ledger),
     )
     if change is not None:
         _apply(ledger, program, step, change, performed)
@@ -192,11 +194,12 @@ def _can_turn_back(latest: dict[str, Any], step: int) -> bool:
     return latest["reason"] in rules.AUTOMATIC_REASONS and latest["to_step"] == step
 
 
-def _walk_minutes(program: Any) -> int:
-    return next(int(day.cardio.minutes) for day in program.days if rules.step_of(day.cardio))
+def cardio_sessions(program: Any, rows: list[dict[str, Any]]) -> list[rules.CardioSession]:
+    prescribed = next(int(day.cardio.minutes) for day in program.days if rules.step_of(day.cardio))
+    return [rules.CardioSession(int(row["minutes"]), prescribed, row["feel"]) for row in rows]
 
 
-def _has_walking_pain(ledger: Any) -> bool:
+def has_walking_pain(ledger: Any) -> bool:
     return any(
         record["status"] != "resolved" and record["body_area"] in WALKING_PAIN_AREAS
         for record in ledger.list_injury_records()
@@ -227,7 +230,7 @@ def _changeable_program(db: Any, ledger: Any, account_id: str) -> tuple[Any, int
 def _apply(ledger: Any, program: Any, step: int, change: rules.StepChange, today: date) -> None:
     version = program.version
     if change.step != step:
-        _save_step(ledger, program, step, change)
+        save_step(ledger, program, step, change)
         version = ledger.get_active_program().version
     ledger.add_cardio_step_change(
         from_step=step, to_step=change.step, reason=change.reason, program_version=version,
@@ -235,7 +238,11 @@ def _apply(ledger: Any, program: Any, step: int, change: rules.StepChange, today
     )
 
 
-def _save_step(ledger: Any, program: Any, step: int, change: rules.StepChange) -> None:
+def save_step(
+    ledger: Any, program: Any, step: int, change: rules.StepChange,
+    *, coach_account_id: str | None = None,
+) -> None:
+    """Saves the walk's new step as the next version; with a Coach, as their publication."""
     from service.programs import program_copy_for_new_version
 
     copy = program_copy_for_new_version(program)
@@ -255,6 +262,6 @@ def _save_step(ledger: Any, program: Any, step: int, change: rules.StepChange) -
             }
     copy["program_rationale"] = rationale
     ledger.save_training_program(
-        copy, published_by_coach_account_id=None,
+        copy, published_by_coach_account_id=coach_account_id,
         starting_position=ledger.get_program_position(program),
     )
