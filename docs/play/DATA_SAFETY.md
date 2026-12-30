@@ -37,7 +37,7 @@ deletion page a user can reach without the app).
 | **User content**: onboarding answers, assistant chat, program-request text | Yes | Optional | App functionality (onboarding uses deterministic rules; AI features use the hosted model provider) | No one |
 | **User content — Assistant reply feedback and reports** (ships with #748 in the same release; policy section "Assistant reply feedback and reports"): the 👍/👎 vote or the Report action the Player takes on an assistant reply, stored with their account as the reply's message id and text, the question before it, the language and time, the assistant route or intent that answered, the model and prompt/graph version when available, the chosen reason codes (for example "Wrong information" or "Unsafe advice") and an optional bounded note | Yes | Optional — collected only when the Player votes or reports a reply | App functionality (AI quality); never used to train anything automatically | No one (the exchange you rated — your message and the assistant's reply — and the Player's comment, redacted, reach only the owner, through their Discord webhook, when the Player reports a reply or gives a 👎 with a reason or a comment; the post never includes the username, recovery email or account id) |
 | **App activity — app interactions; Identifiers — user IDs**: pseudonymous feature events keyed by the immutable Account id | Yes | Automatic unless the Account's analytics is off, including preserved opt-outs and objections sent to the privacy contact | Analytics (feature use and product improvement) | PostHog (EU), service provider only |
-| **App activity — App interactions (Notifications)**: a push token or endpoint per device, notification settings, and for each push whether it was sent, shown and tapped, with the times (kept 90 days; policy section "Notifications") | Yes | Optional — only on a device where the Player turns notifications on | App functionality (messaging: deliver notifications and check that they arrive) | No one. Google's FCM delivers Android pushes, service provider only |
+| **Device or other IDs; App activity — App interactions (Notifications)**: a push token or endpoint per device and the Firebase installation ID behind it (Device or other IDs); notification settings, and for each push whether it was sent, shown and tapped, with the times (App interactions; kept 90 days; policy section "Notifications") | Yes | Optional — only on a device where the Player turns notifications on | App functionality (messaging: deliver notifications and check that they arrive) | No one. Google's FCM delivers Android pushes, service provider only |
 | **App info and performance — Crash logs** (release builds): error message and stack trace, app/service release and platform, breadcrumbs reduced to screen names (ids placeholdered) and HTTP method/route template/status | Yes | Automatic in release builds only | App functionality (stability and debugging) | Sentry (EU), service provider only |
 
 Notes on the Health and fitness rows:
@@ -86,7 +86,7 @@ photo stays on the device (it is never uploaded).
 
 | Play question | Answer |
 | :--- | :--- |
-| Data collected | The types in the table above: username, recovery email, health and fitness data (Fitness info and Health info, including Nutrition), user content (including assistant reply feedback and reports), pseudonymous app interactions, notification tokens, settings and delivery records, crash logs, and internal Account ids. No contacts, no location, no device identifiers, no advertising IDs |
+| Data collected | The types in the table above: username, recovery email, health and fitness data (Fitness info and Health info, including Nutrition), user content (including assistant reply feedback and reports), pseudonymous app interactions, notification tokens, settings and delivery records, crash logs, and internal Account ids. The only device-level IDs are the push token and the Firebase installation ID (Device or other IDs). No contacts, no location, no hardware identifiers, no advertising IDs |
 | Data shared | **No data sold, no data shared for advertising, no tracking.** Data *is* processed by service providers: the hosted model provider (AI features, DeepInfra by default), the SMTP provider (emails), Google's FCM (Android push delivery), PostHog EU (product analytics), and Sentry EU (crash reporting) |
 | Data processed securely | Yes — encrypted **in transit** (https/TLS) |
 | Data deletion available | **Yes**, both in-app (Settings → Linked sign-in → Danger zone → Delete account) and on the web (`https://mayos.online/account-deletion`, which links the direct request form) |
@@ -104,7 +104,9 @@ section.
 
 Push notifications are live, and the policy has described them since version
 1.22; version 1.27 adds the record of whether a push was sent, shown and
-tapped (#1205). Declare the Notifications row in the table above. The token is
+tapped (#1205). Declare the Notifications row in the table above. Google's form help names the
+Firebase installation ID as an example of "Device or other IDs", and data handled
+by a service provider does not count as shared (checked 2026-12-30). The token is
 used only to deliver pushes, never for advertising or tracking.
 
 ## Related declarations
