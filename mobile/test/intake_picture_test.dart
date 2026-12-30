@@ -9,6 +9,8 @@ const List<String> _intakeFields = <String>[
   'current_goal', 'training_experience', 'weekly_frequency', 'session_minutes',
   'equipment_access', 'injury_areas', 'stress_level', 'sleep_hours',
   'skipped_exercises', 'weak_points',
+  'level_training_time', 'level_training_now', 'level_progress', 'level_lifts',
+  'level_result',
 ];
 
 void main() {

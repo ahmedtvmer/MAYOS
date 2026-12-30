@@ -82,7 +82,7 @@ from agent.program_blueprints import (
     DEFAULT_SPLIT_BY_FREQUENCY,
     LEGACY_GLUTE_PRIORITY_SPLIT_NAMES,
     SPLIT_DISPLAY_NAMES,
-    experience_level_for_training_age,
+    prescription_level_for_profile,
 )
 from agent.program_rules import SPLIT_FREQUENCY_NAMES, get_split_plan, match_split_keyword
 from agent.program_weeks import normalize_program_weeks
@@ -93,6 +93,7 @@ from agent.prompts import (
     DEFAULT_ASSISTANT_STYLE,
     DIAGNOSIS_SAFEGUARD_RESPONSE,
     FRANCO_ARABIC_INPUT_RESPONSE,
+    FRANCO_CLINICAL_RESPONSE,
 )
 from agent.player_prompt import (
     CONTEXT_TOO_LONG_RESPONSE,
@@ -273,6 +274,7 @@ CLINICAL_SAFEGUARD_RESPONSES = {
     ("ar", "clinical"): ARABIC_CLINICAL_SAFEGUARD_RESPONSE,
     ("ar", "diagnosis"): ARABIC_DIAGNOSIS_SAFEGUARD_RESPONSE,
     ("franco", "input"): FRANCO_ARABIC_INPUT_RESPONSE,
+    ("franco", "clinical"): FRANCO_CLINICAL_RESPONSE,
 }
 
 IntentType = Literal[
@@ -1441,6 +1443,11 @@ def _is_mild_today_adjustment_exempt(text: str) -> bool:
     return is_mild_ache_without_red_flags(text)
 
 
+def _franco_block(is_clinical: bool) -> dict[str, Any]:
+    """Only a clinical Franco message gets the safety advice; an unreadable one is asked to rewrite."""
+    return {"franco": True, "franco_clinical": True} if is_clinical else {"franco": True}
+
+
 def _clinical_candidate_metadata(
     candidate: str,
     routing_context: _SwapRoutingContext | None = None,
@@ -1448,19 +1455,22 @@ def _clinical_candidate_metadata(
     understood_franco: bool = False,
     blocked_food_plan_request: bool = False,
 ) -> dict[str, Any] | None:
-    if is_franco_arabic(candidate) and (
-        (
+    franco_detected = is_franco_arabic(candidate)
+    # Mixed English-Franco with a symptom word is always clinical (ADR 083).
+    franco_clinical = franco_detected and (
+        is_franco_clinical_franco_message(candidate) or has_deterministic_clinical_signal(candidate)
+    )
+    if franco_detected and (
+        franco_clinical
+        or (
             not franco_understanding_enabled()
             and not _is_franco_food_log_request(candidate)
             and not food_swap_chat.is_franco_food_swap_request(candidate)
             and not understood_franco
             and not blocked_food_plan_request
         )
-        or is_franco_clinical_franco_message(candidate)
-        # Mixed English-Franco with a symptom word is always clinical (ADR 083).
-        or has_deterministic_clinical_signal(candidate)
     ):
-        return {"franco": True}
+        return _franco_block(franco_clinical)
     if _acute_injury_hit(candidate):
         return {}
     if RE_DIAGNOSIS.search(candidate) or (
@@ -3770,7 +3780,9 @@ def _clinical_turn_metadata(
         and not blocked_food_plan_request
         and not franco_understanding_enabled()
     ):
-        return {"raw_query": raw_query, "franco": True}
+        return {"raw_query": raw_query, **_franco_block(
+            franco_clinical or (franco_detected and has_deterministic_clinical_signal(query))
+        )}
     # With FRANCO_UNDERSTANDING_ENABLED, non-clinical Franco still takes every English check below.
     query_for_clinical_screen = franco_swap_query or query
     if _is_mild_today_adjustment_exempt(query_for_clinical_screen):
@@ -6507,7 +6519,7 @@ def clinical_intercept_node(state: AssistantState, config: dict[str, Any] | None
         # Not an injury: nothing is saved and nothing is offered (#1257).
         return _response(emergency_reply(meta["emergency"], raw_query))
     if meta.get("franco"):
-        response_key = ("franco", "input")
+        response_key = ("franco", "clinical" if meta.get("franco_clinical") else "input")
     else:
         language = "ar" if ARABIC_SCRIPT_RE.search(raw_query) else "en"
         response_type = "diagnosis" if meta.get("mode") == "diagnosis" else "clinical"
@@ -8956,7 +8968,7 @@ def _validated_swap_success(
 ) -> dict[str, Any]:
     replacement = substitution["replacement"]
     profile = ledger.get_player_profile() or {}
-    experience_level = experience_level_for_training_age(profile.get("training_age_years", 0.0))
+    experience_level = prescription_level_for_profile(profile)
     day_names = _distinct_day_names(substitution["day_names"])
     msg = _routine_slot_updated_message(
         _RoutineSlotUpdateReply(
@@ -9103,7 +9115,7 @@ def exercise_substitution_node(state: AssistantState, config: dict[str, Any] | N
         return {"program_updated": False, "response_content": msg, "messages": [AIMessage(content=msg)]}
     player_profile = ledger.get_player_profile() or {}
     equipment_access = map_equipment_access(player_profile.get("equipment_access", COMMERCIAL_GYM))
-    experience_level = experience_level_for_training_age(player_profile.get("training_age_years", 0.0))
+    experience_level = prescription_level_for_profile(player_profile)
 
     current_week = ledger.get_program_position(active_program).current_week
     current_week_days = [

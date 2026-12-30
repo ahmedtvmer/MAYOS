@@ -217,6 +217,8 @@ class SchemaMixin:
                 sleep_hours TEXT,
                 injury_areas_json TEXT,
                 skipped_exercises_json TEXT,
+                experience_level TEXT,
+                level_return_started_at TEXT,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );

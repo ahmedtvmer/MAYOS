@@ -25,6 +25,9 @@ INTAKE_CHOICE_PROFILE_KEYS = (
     "sleep_hours",
     "injury_areas",
     "skipped_exercises",
+    # Written by the level check (#1289); empty means "use the training years".
+    "experience_level",
+    "level_return_started_at",
 )
 
 
@@ -635,14 +638,14 @@ class LedgerProfileMixin:
                 equipment_access, injuries_or_limitations, stress_and_sleep, coach_tone,
                 custom_instructions, created_at, updated_at, weak_points_json, movement_restrictions_json,
                 birthday, training_experience, session_minutes, stress_level, sleep_hours, injury_areas_json,
-                skipped_exercises_json
+                skipped_exercises_json, experience_level, level_return_started_at
             ) VALUES (
                 :id, :gender, :proportions, :age, :weight_kg, :target_weight_kg, :height_cm, :rep_preference,
                 :current_goal, :long_term_goal, :weekly_frequency, :training_age_years,
                 :equipment_access, :injuries_or_limitations, :stress_and_sleep, :coach_tone,
                 :custom_instructions, :created_at, :updated_at, :weak_points_json, :movement_restrictions_json,
                 :birthday, :training_experience, :session_minutes, :stress_level, :sleep_hours, :injury_areas_json,
-                :skipped_exercises_json
+                :skipped_exercises_json, :experience_level, :level_return_started_at
             )
             ON CONFLICT(id) DO UPDATE SET
                 gender = excluded.gender, proportions = excluded.proportions, age = excluded.age,
@@ -669,11 +672,25 @@ class LedgerProfileMixin:
                 injury_areas_json = CASE WHEN :injury_areas_present = 1
                     THEN excluded.injury_areas_json ELSE user_profile.injury_areas_json END,
                 skipped_exercises_json = CASE WHEN :skipped_exercises_present = 1
-                    THEN excluded.skipped_exercises_json ELSE user_profile.skipped_exercises_json END
+                    THEN excluded.skipped_exercises_json ELSE user_profile.skipped_exercises_json END,
+                experience_level = CASE WHEN :experience_level_present = 1
+                    THEN excluded.experience_level ELSE user_profile.experience_level END,
+                level_return_started_at = CASE WHEN :level_return_started_at_present = 1
+                    THEN excluded.level_return_started_at ELSE user_profile.level_return_started_at END
         """,
             params,
         )
         self._commit_ledger()
+
+    def clear_level_return(self, started_at: str) -> bool:
+        """Ends the easier start that began at ``started_at``; False if it already ended (#1289)."""
+        cursor = self.conn.execute(
+            "UPDATE user_profile SET level_return_started_at = NULL "
+            "WHERE id = 1 AND level_return_started_at = ?",
+            (started_at,),
+        )
+        self._commit_ledger()
+        return cursor.rowcount == 1
 
     def update_player_persona(self, coach_tone: str, custom_instructions: str) -> None:
         cursor = self.conn.cursor()

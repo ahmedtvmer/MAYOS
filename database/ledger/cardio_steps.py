@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-#: Ledger schema v88 (#1337).
+#: Ledger schema v89 (#1337).
 CARDIO_STEPS_DDL: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS cardio_step_changes ("
     " id INTEGER PRIMARY KEY AUTOINCREMENT,"

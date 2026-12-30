@@ -12,6 +12,7 @@ from service import analytics as analytics_service
 from service import coach_analytics
 from service import dashboard as dashboard_service
 from service import injuries as injuries_service
+from service import level as level_service
 from service import programs
 from service.assignments import (  # noqa: F401  (DENIED_ERROR re-exported for routers)
     DENIED_ERROR,
@@ -60,6 +61,16 @@ def active_program(db: Any, coach_account_id: str, assignment_id: Any) -> dict[s
         if program is not None else []
     )
     return response
+
+
+def player_level(db: Any, coach_account_id: str, assignment_id: Any) -> dict[str, Any] | None:
+    """The assigned Player's level and the answers behind it (#1289), behind ADR 025."""
+    authorized = authorized_player_ledger(db, coach_account_id, assignment_id)
+    if authorized is None:
+        return None
+    ledger, _ = authorized
+    with ledger:
+        return level_service.read_level(ledger)
 
 
 def volume_review(

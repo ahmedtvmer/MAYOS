@@ -28,6 +28,7 @@ import '../../router.dart';
 import 'coach_assistant_screen.dart';
 import 'coach_check_in_sheet.dart';
 import 'coach_history_segment.dart';
+import 'coach_level_card.dart';
 import 'coach_nutrition_segment.dart';
 import 'coach_charts_segment.dart';
 import 'coach_program_card.dart';
@@ -560,6 +561,7 @@ class _CoachPlayerHistoryScreenState
   bool _assignmentDenied = false;
   CoachPlayerSummary? _summary;
   CoachActiveProgram? _activeProgram;
+  PlayerLevel? _level;
   List<PersonalRecord> _records = const <PersonalRecord>[];
   List<CheckpointReviewListItem> _checkpointReviews =
       const <CheckpointReviewListItem>[];
@@ -665,6 +667,7 @@ class _CoachPlayerHistoryScreenState
         api.coachCheckIns(_entry.assignmentId),
         api.coachActiveProgram(_entry.assignmentId),
         api.coachPlayerVolumeReview(_entry.assignmentId),
+        api.coachPlayerLevel(_entry.assignmentId),
       ]);
 
   void _applyPlayerData(List<Object?> playerData) {
@@ -679,6 +682,7 @@ class _CoachPlayerHistoryScreenState
       _checkIns = sortCheckInsNewestFirst(playerData[6] as List<CheckIn>);
       _activeProgram = playerData[7] as CoachActiveProgram;
       _volumeReview = playerData[8] as VolumeReview?;
+      _level = playerData[9] as PlayerLevel?;
       _loading = false;
       _assignmentDenied = false;
       _requestError = null;
@@ -1060,6 +1064,10 @@ class _CoachPlayerHistoryScreenState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
+        if (_level case final PlayerLevel level when level.checkEnabled) ...<Widget>[
+          CoachLevelCard(level: level),
+          const SizedBox(height: MayosSpacing.md),
+        ],
         CoachProgramCard(
           active: active,
           busyState: (

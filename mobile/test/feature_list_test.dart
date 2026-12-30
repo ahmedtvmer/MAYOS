@@ -103,6 +103,24 @@ void main() {
     expect(entry.audience, 'lifter');
   });
 
+  test('the level check is a Profile entry in release 22 (#1289)', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'level_check',
+    );
+    expect(entry.release, 22);
+    expect(entry.target, 'profile_level');
+    expect(entry.location, const TourRouteLocation(profilePath));
+    expect(entry.audience, 'lifter');
+    // The years field and the level card share one place on Profile.
+    expect(
+      featureList
+          .singleWhere((FeatureEntry entry) =>
+              entry.id == 'profile_training_experience')
+          .target,
+      'profile_level',
+    );
+  });
+
   test('Food log has bilingual copy and a Nutrition target from release 5', () {
     final FeatureEntry entry = featureList.singleWhere((FeatureEntry entry) => entry.id == 'food_log');
     expect(entry.release, 5);
@@ -273,24 +291,24 @@ void main() {
     expect(entry.sentenceAr, isNotEmpty);
   });
 
-  test('home_move_workout is bilingual in release 20 on Home', () {
+  test('home_move_workout is bilingual in release 22 on Home', () {
     final FeatureEntry entry = featureList.singleWhere(
       (FeatureEntry entry) => entry.id == 'home_move_workout',
     );
-    expect(entry.release, 20);
-    expect(currentFeatureRelease, greaterThanOrEqualTo(20));
+    expect(entry.release, 22);
+    expect(currentFeatureRelease, greaterThanOrEqualTo(22));
     expect(entry.audience, 'lifter');
     expect(entry.target, 'home');
     expect(entry.location, const TourShellTabLocation(tabIndex: 0));
-    expect(entry.titleEn, "Move today's workout to tomorrow");
+    expect(entry.titleEn, "Move today's workout, and undo it");
     expect(
       entry.sentenceEn,
-      'Busy day? Tap Tomorrow on Home or on the notification, and tomorrow becomes your training day, meals included; or tap 20 min for a short session without cardio.',
+      "Busy day? Move today's workout to the next day from Home or the notification, meals included, and undo it any time that day; or tap 20 min for a short session without cardio.",
     );
-    expect(entry.titleAr, 'أجّل تمرين النهارده لبكرة');
+    expect(entry.titleAr, 'انقل تمرين النهارده، وارجع فيها لو حبيت');
     expect(
       entry.sentenceAr,
-      'يومك زحمة؟ دوس بكرة من الرئيسية أو من الإشعار، وبكرة يبقى يوم تمرينك بوجباته؛ أو دوس 20 دقيقة لتمرينة سريعة من غير كارديو.',
+      'يومك زحمة؟ انقل تمرين النهارده لليوم اللي بعده من الرئيسية أو من الإشعار، بوجباته، وتقدر تتراجع في أي وقت في نفس اليوم؛ أو دوس 20 دقيقة لتمرينة سريعة من غير كارديو.',
     );
   });
 

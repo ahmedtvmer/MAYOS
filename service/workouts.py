@@ -861,6 +861,8 @@ def _persist_session(
         uploaded_at=now_iso,
         duration_seconds=duration_seconds,
     )
+    # Trained on the day after all: the move to the next day is off (#1320).
+    ledger.cancel_moved_workout(ledger_id, today_date)
 
     total_tonnage_kg = 0.0
     total_working_sets = 0
@@ -1306,6 +1308,7 @@ def commit_session(
                 ),
             )
         _evaluate_volume_review(db, ledger, today_date, account_id, active_program)
+        _finish_easier_start(db, ledger, account_id)
         cardio_steps.after_session(db, ledger, account_id, session_id, today_date)
 
     _run_post_commit_hooks(
@@ -1456,6 +1459,7 @@ def commit_logged_session(
             )
         if outcome.created:
             _evaluate_volume_review(db, ledger, sync.performed_date, account_id, program)
+            _finish_easier_start(db, ledger, account_id)
             cardio_steps.after_session(db, ledger, account_id, session_id, sync.performed_date)
 
     _run_post_commit_hooks(
@@ -1467,6 +1471,13 @@ def commit_logged_session(
         outcome.body["fatigue_post"],
     )
     return outcome
+
+
+def _finish_easier_start(db: Any, ledger: Any, account_id: str | None) -> None:
+    """After a long break: 4 weeks on, offers the Program for the Player's own level (#1289)."""
+    from service.level import finish_easier_start
+
+    finish_easier_start(db, ledger, account_id)
 
 
 def _evaluate_volume_review(
@@ -1587,6 +1598,7 @@ def correct_performed_date(
 
             corrected_date = performed.isoformat()
             ledger.update_session_performed_date(session_id, corrected_date, now_iso)
+            ledger.cancel_moved_workout(ledger_id, corrected_date)
             cardio = ledger.get_session_cardio(session_id)
             if cardio:
                 estimated = _estimate_session_cardio(

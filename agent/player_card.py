@@ -123,7 +123,13 @@ def _who(ledger: Any) -> str:
     name = valid_preferred_name((ledger.get_assistant_memory() or {}).get("preferred_name"))
     if name:
         parts.append(f"name {quote(name, 80)} (use it the way a gym buddy would)")
+    level = (ledger.get_player_profile() or {}).get("experience_level")
+    if level:
+        # The level check replaces the years answer; its lifts never reach the model (#1289).
+        parts.append(f"training level {level}")
     for key, label in _WHO_FIELDS:
+        if level and key in ("training_experience", "training_age_years"):
+            continue
         value = fields.get(key)
         if not _is_set(value):
             continue
@@ -406,6 +412,12 @@ def _nutrition(ledger: Any, today: date) -> str:
         )
     else:
         targets_text = "no Nutrition targets saved"
+    burned = int(state.get("cardio_burned_kcal") or 0) if targets else 0
+    if burned:
+        added = int(state.get("cardio_adjustment_kcal") or 0)
+        targets_text += f"; cardio burned today ~{burned} kcal, " + (
+            f"more than planned, so +{added} kcal is already in the targets above" if added
+            else "already counted in the targets above")
     entries = ledger.list_food_log_entries(today)
     if entries:
         totals = nutrient_totals([entry["nutrients"] for entry in entries], NUTRIENT_KEYS)

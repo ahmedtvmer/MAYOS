@@ -13,6 +13,7 @@ import '../../../core/analytics_client.dart';
 import '../../../core/display_language/catalog.dart';
 import '../../../core/display_language/controller.dart';
 import '../../../core/display_language/copy_context.dart';
+import '../../../core/display_language/move_workout_copy.dart';
 import '../../../core/display_language/nutrition_copy.dart';
 import '../../../core/models.dart';
 import '../../../core/food_log_models.dart';
@@ -29,6 +30,7 @@ import '../../../providers.dart';
 import '../../../router.dart';
 import 'festive_greeting_card.dart';
 import '../program/preparing_program_banner.dart';
+import '../shell/nudge_actions.dart';
 import '../auth/auth_controller.dart';
 import '../workout/workout_share_card.dart';
 import '../workout/active_workout_prompt.dart';
@@ -605,9 +607,11 @@ class _HomeBody extends StatelessWidget {
     final TrainingProgram? activeProgram = program;
     final ProgramDay? nextDay =
         activeProgram == null ? null : selectNextDay(activeProgram, trainedDays);
-    final bool restDay = !isTrainingDay(data.schedule, now);
+    final TrainingSchedule? schedule =
+        withoutTrainedMoves(data.schedule, trainedDays);
+    final bool restDay = !isTrainingDay(schedule, now);
     final int? nextWeekday = nextTrainingWeekday(
-      data.schedule,
+      schedule,
       DateTime(now.year, now.month, now.day + 1),
     );
     final bool coachPreparing = assignment?.coachPreparingProgram == true;
@@ -625,12 +629,13 @@ class _HomeBody extends StatelessWidget {
         today: now.weekday,
         nextDay: nextDay,
         nextWeekday: nextWeekday,
+        move: workoutMovedFrom(schedule, now),
         onPreview: onOpenProgram,
       );
     } else {
       sessionCard = _NextSessionSection(
         day: nextDay,
-        label: nextSessionLabel(data.schedule, now,
+        label: nextSessionLabel(schedule, now,
             isArabic: displayCopyOf(context).isArabic),
         onOpenExercise: onOpenExercise,
         onOpenProgram: onOpenProgram,
@@ -789,6 +794,7 @@ class _RestDayCard extends StatelessWidget {
     required this.today,
     required this.nextDay,
     required this.nextWeekday,
+    required this.move,
     required this.onPreview,
   });
 
@@ -796,6 +802,9 @@ class _RestDayCard extends StatelessWidget {
   final int today;
   final ProgramDay nextDay;
   final int? nextWeekday;
+
+  /// Today's workout was moved to another day (#1320); null on a plain rest day.
+  final ScheduledPause? move;
   final VoidCallback onPreview;
 
   @override
@@ -825,6 +834,10 @@ class _RestDayCard extends StatelessWidget {
               ),
             ],
           ),
+          if (move case final ScheduledPause moved) ...<Widget>[
+            const SizedBox(height: MayosSpacing.sm),
+            _MovedWorkoutRow(move: moved),
+          ],
           Divider(height: MayosSpacing.lg, color: c.border),
           Row(
             children: <Widget>[
@@ -848,6 +861,66 @@ class _RestDayCard extends StatelessWidget {
                 onPressed: onPreview,
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "Wednesday's workout is moved to Thursday." with Undo, for the rest of the
+/// day it was moved from (#1320).
+class _MovedWorkoutRow extends ConsumerStatefulWidget {
+  const _MovedWorkoutRow({required this.move});
+
+  final ScheduledPause move;
+
+  @override
+  ConsumerState<_MovedWorkoutRow> createState() => _MovedWorkoutRowState();
+}
+
+class _MovedWorkoutRowState extends ConsumerState<_MovedWorkoutRow> {
+  bool _undoing = false;
+
+  Future<void> _undo() async {
+    if (_undoing) return;
+    setState(() => _undoing = true);
+    await undoMovedWorkout(context);
+    if (mounted) setState(() => _undoing = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final MayosThemeExtension c = MayosTheme.of(context);
+    final MoveWorkoutCopy copy =
+        MoveWorkoutCopy(isArabic: displayCopyOf(context).isArabic);
+    return Container(
+      key: const ValueKey<String>('home.movedWorkout'),
+      padding: const EdgeInsets.symmetric(
+          horizontal: MayosSpacing.sm, vertical: MayosSpacing.xs),
+      decoration: BoxDecoration(
+        color: c.isDark ? c.surfaceElevated : c.secondarySurface,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              copy.isMoved(DateTime.parse(widget.move.startsOn),
+                  DateTime.parse(widget.move.movedTo!)),
+              style: MayosTypography.of(context)
+                  .body
+                  .copyWith(color: c.textPrimary),
+            ),
+          ),
+          const SizedBox(width: MayosSpacing.sm),
+          MayosButton(
+            key: const ValueKey<String>('home.movedWorkout.undo'),
+            label: copy.undo,
+            variant: MayosButtonVariant.secondary,
+            expand: false,
+            loading: _undoing,
+            onPressed: _undo,
           ),
         ],
       ),

@@ -77,6 +77,19 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     audience: 'lifter',
   ),
   FeatureEntry(
+    id: 'cardio_burned',
+    titleEn: 'See what your cardio burned',
+    sentenceEn:
+        'Log cardio and Nutrition shows the calories you burned, and whether they changed your target for the day.',
+    titleAr: 'شوف الكارديو حرق كام',
+    sentenceAr:
+        'سجّل الكارديو، والتغذية هتوريك حرقت كام سعرة، وهل هدفك في اليوم ده اتغيّر ولا لأ.',
+    target: 'nutrition',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 23,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'focus_extra',
     titleEn: 'See why a Focus exercise is there',
     sentenceEn:
@@ -116,14 +129,27 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     audience: 'lifter',
   ),
   FeatureEntry(
-    id: 'profile_training_experience',
-    titleEn: 'Update your training experience',
+    id: 'level_check',
+    titleEn: 'Check your training level',
     sentenceEn:
-        'Change how long you have been training in Profile; if your level changes, MAYOS offers to rebuild your program.',
-    titleAr: 'حدّث مدة تدريبك',
+        'Answer up to four short questions in Profile; MAYOS tells you your level, why, and what it changes in your program.',
+    titleAr: 'راجع مستواك في التمرين',
     sentenceAr:
-        'غيّر مدة تدريبك من ملفك التدريبي، وإذا تغيّر مستواك يعرض عليك MAYOS إعادة إنشاء برنامجك.',
-    target: 'profile_training_experience',
+        'جاوب على 4 أسئلة قصيرة بالكتير من ملفك التدريبي، وMAYOS هيقولك مستواك وليه وهيغيّر إيه في برنامجك.',
+    target: 'profile_level',
+    location: TourRouteLocation(profilePath),
+    release: 22,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'profile_training_experience',
+    titleEn: 'Update your training level',
+    sentenceEn:
+        'Update your level in Profile; if it changes, MAYOS offers to rebuild your program.',
+    titleAr: 'حدّث مستواك في التدريب',
+    sentenceAr:
+        'حدّث مستواك من ملفك التدريبي، وإذا تغيّر يعرض عليك MAYOS إعادة إنشاء برنامجك.',
+    target: 'profile_level',
     location: TourRouteLocation(profilePath),
     release: 21,
     audience: 'lifter',
@@ -351,15 +377,15 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
   ),
   FeatureEntry(
     id: 'home_move_workout',
-    titleEn: "Move today's workout to tomorrow",
+    titleEn: "Move today's workout, and undo it",
     sentenceEn:
-        'Busy day? Tap Tomorrow on Home or on the notification, and tomorrow becomes your training day, meals included; or tap 20 min for a short session without cardio.',
-    titleAr: 'أجّل تمرين النهارده لبكرة',
+        "Busy day? Move today's workout to the next day from Home or the notification, meals included, and undo it any time that day; or tap 20 min for a short session without cardio.",
+    titleAr: 'انقل تمرين النهارده، وارجع فيها لو حبيت',
     sentenceAr:
-        'يومك زحمة؟ دوس بكرة من الرئيسية أو من الإشعار، وبكرة يبقى يوم تمرينك بوجباته؛ أو دوس 20 دقيقة لتمرينة سريعة من غير كارديو.',
+        'يومك زحمة؟ انقل تمرين النهارده لليوم اللي بعده من الرئيسية أو من الإشعار، بوجباته، وتقدر تتراجع في أي وقت في نفس اليوم؛ أو دوس 20 دقيقة لتمرينة سريعة من غير كارديو.',
     target: 'home',
     location: TourShellTabLocation(tabIndex: 0),
-    release: 20,
+    release: 22,
     audience: 'lifter',
   ),
   FeatureEntry(

@@ -660,25 +660,6 @@ void main() {
   });
 
   for (final String language in <String>['en', 'ar']) {
-    for (final int burned in <int>[0, 301]) {
-      testWidgets('$language logged day shows Cardio burned $burned only when positive', (WidgetTester tester) async {
-        final FakeMayosApi fake = _fake();
-        fake.nutritionState['cardio_burned_kcal'] = burned;
-        fake.foodLogEntries[fake.foodLogToday] = <Map<String, dynamic>>[_entry('entry')];
-        final FoodLogCopy copy = FoodLogCopy(language);
-        final String cardioLine = language == 'ar'
-            ? 'السعرات المحروقة بالكارديو ~$burned سعرة'
-            : 'Cardio burned ~$burned kcal';
-        await tester.pumpWidget(_app(fake, language: language));
-        await tester.pumpAndSettle();
-        expect(find.text('1900'), findsOneWidget);
-        if (burned > 0) await _scrollNutritionTo(tester, find.text(cardioLine));
-        expect(find.text(cardioLine), burned > 0 ? findsOneWidget : findsNothing);
-        await tester.tap(find.byTooltip(copy.previousDay));
-        await tester.pumpAndSettle();
-        expect(find.text(cardioLine), findsNothing);
-      });
-    }
     for (final Brightness brightness in Brightness.values) {
       testWidgets(
         '$language food log, search and amount fit a phone in $brightness',

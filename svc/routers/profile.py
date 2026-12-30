@@ -16,9 +16,16 @@ from service.focus_extras import with_focus_extras
 from service.programs import player_controls_program
 from service import schedule as schedule_service
 from service import injury_followup as injury_followup_service
+from service import level as level_service
+from core.level_exam import LevelAnswerError
 from svc.dependencies import account_id_of, get_db, get_ledger, get_verified_player
 from svc.llm import register_ai_analytics_background_tasks
 from svc.schemas import (
+    LevelCheckIn,
+    LevelCheckOut,
+    LevelChoiceIn,
+    LevelChoiceOut,
+    LevelOut,
     TrainingPauseStatusOut,
     PersonaUpdate,
     ProfileUpdate,
@@ -106,6 +113,67 @@ async def update_profile(
         ),
     }
     return result
+
+
+def _run_level(action, *args):
+    """Runs one level action and maps its refusals."""
+    try:
+        return action(*args)
+    except level_service.ProfileMissing:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="No profile yet; complete onboarding."
+        ) from None
+    except level_service.LevelCheckOff:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="The level check is not available."
+        ) from None
+    except level_service.LevelNotLower:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="A higher level needs the level check."
+        ) from None
+    except LevelAnswerError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from None
+
+
+@router.get("/level", response_model=LevelOut)
+async def read_level(
+    player: Annotated[Any, Depends(get_verified_player)],
+    ledger: Annotated[Any, Depends(get_ledger)],
+):
+    """The Player's level, where it came from and their answers (#1289)."""
+    return await asyncio.to_thread(_run_level, level_service.read_level, ledger)
+
+
+@router.post("/level/check", response_model=LevelCheckOut)
+async def check_level(
+    body: LevelCheckIn,
+    player: Annotated[Any, Depends(get_verified_player)],
+    ledger: Annotated[Any, Depends(get_ledger)],
+    db: Annotated[Any, Depends(get_db)],
+):
+    """The next question, the lifts to confirm, or the saved result. Saves only when complete."""
+    answers = {
+        name: getattr(body, name)
+        for name in body.model_fields_set
+        if name != "confirmed_lifts" and (name == "level_lifts" or getattr(body, name) is not None)
+    }
+    return await asyncio.to_thread(
+        _run_level, level_service.check_level, db, ledger, account_id_of(player), answers,
+        tuple(body.confirmed_lifts),
+    )
+
+
+@router.put("/level", response_model=LevelChoiceOut)
+async def choose_easier_level(
+    body: LevelChoiceIn,
+    player: Annotated[Any, Depends(get_verified_player)],
+    ledger: Annotated[Any, Depends(get_ledger)],
+    db: Annotated[Any, Depends(get_db)],
+):
+    """Moves to an easier level. A higher one needs the check."""
+    return await asyncio.to_thread(
+        _run_level, level_service.choose_easier_level, db, ledger, account_id_of(player), body.level
+    )
 
 
 @router.get("/injuries", response_model=list[InjuryRecordOut])

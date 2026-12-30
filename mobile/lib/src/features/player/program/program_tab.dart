@@ -1400,6 +1400,8 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
                         displayCopyOf(context).focusMusclesRegenerateOfferBody,
                       'training_experience_changed' =>
                         displayCopyOf(context).experienceRegenerateOfferBody,
+                      'easier_start_finished' =>
+                        displayCopyOf(context).easierStartFinishedOfferBody,
                       _ => displayCopyOf(context).designV3RegenerateOfferBody,
                     },
                     style: MayosTypography.of(context)

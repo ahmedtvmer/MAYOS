@@ -169,7 +169,7 @@ def test_prompt_with_card_and_ten_arabic_messages_stays_within_ceiling(fresh_sto
     assert prompt_token_count(prompt) <= HOSTED_PROMPT_REAL_TOKEN_SAFETY_CEILING
 
 
-def test_franco_add_food_prompt_uses_franco_reply_language(fresh_store):
+def test_franco_add_food_prompt_asks_for_an_arabic_script_reply(fresh_store):
     _seed_player_nutrition(fresh_store)
     card = build_player_card(fresh_store.ledger, fresh_store, today=TODAY).render()
 
@@ -179,7 +179,7 @@ def test_franco_add_food_prompt_uses_franco_reply_language(fresh_store):
     )
     system = prompt[0].content
 
-    assert "Reply language for this turn: Franco (Egyptian Arabic in Latin letters" in system
+    assert "Reply language for this turn: Egyptian Arabic in Arabic script" in system
     assert "When asked whether to add a food to the Nutrition plan" in system
     assert "- plan food limits:" in system
 
@@ -458,7 +458,7 @@ def test_stream_turn_gives_model_rule_card_limits_and_nutrition_tool_in_one_call
     assert "- plan food limits:" in system_prompt
     assert "Chicken gizzards / قوانص فراخ" in system_prompt
     if expected_franco:
-        assert "Reply language for this turn: Franco" in system_prompt
+        assert "Reply language for this turn: Egyptian Arabic in Arabic script" in system_prompt
     tool_messages = [msg for msg in sent if isinstance(msg, ToolMessage)]
     assert len(tool_messages) == 1
     tool_payload = json.loads(tool_messages[0].content)

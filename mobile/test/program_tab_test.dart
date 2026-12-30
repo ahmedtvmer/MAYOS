@@ -709,10 +709,10 @@ void main() {
   });
 
   for (final (String language, String body) in <(String, String)>[
-    ('en', 'Your training experience changed — rebuild your program to match it?'),
-    ('ar', 'تغيّر مستوى خبرتك في التدريب. أعد إنشاء برنامجك التدريبي ليناسبه؟'),
+    ('en', 'Your level changed — rebuild your program to match it?'),
+    ('ar', 'مستواك اتغيّر. نعيد إنشاء برنامجك عشان يناسبه؟'),
   ]) {
-    testWidgets('changed training experience offers a rebuild in $language',
+    testWidgets('a changed level offers a rebuild in $language',
         (tester) async {
       final FakeMayosApi fake = _signedInFake()
         ..offerProgramDesignRegeneration = true
@@ -783,6 +783,22 @@ void main() {
         <String, dynamic>{'change_id': 7},
       ]);
       expect(find.text(title), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final (String language, String body) in <(String, String)>[
+    ('en', 'Your easier first 4 weeks are done — rebuild your program for your level?'),
+    ('ar', 'أول 4 أسابيع الأسهل خلصوا. نعيد إنشاء برنامجك على مستواك؟'),
+  ]) {
+    testWidgets('a finished easier start offers a rebuild in $language (#1289)',
+        (tester) async {
+      final FakeMayosApi fake = _signedInFake()
+        ..offerProgramDesignRegeneration = true
+        ..regenerationOfferReason = 'easier_start_finished';
+      await _pumpProgram(tester, fake,
+          languageCode: language, size: const Size(360, 800));
+      expect(find.text(body), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

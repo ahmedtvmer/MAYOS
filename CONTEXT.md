@@ -254,7 +254,7 @@ Where a player trains, as one of Commercial gym, Home gym, or Bodyweight only. A
 _Avoid_: Gym type, location
 
 **Experience level**:
-How long a player has trained, as one of beginner (under 2 training years), intermediate (2 to under 5) or advanced (5 or more), derived from their training years. It sets working-set effort in reps in reserve and, later, Volume review ceilings.
+How far along a player is in their training, as one of beginner, intermediate or advanced. It comes from the level check (regular training time, a recent break, how often weights go up and, optionally, recent barbell lifts) or from an easier level the player chose. Players who have done neither keep the level from their training years: beginner under 2, intermediate 2 to under 5, advanced 5 or more. It sets working-set effort in reps in reserve and, later, Volume review ceilings.
 _Avoid_: Training level, skill level
 
 **Training ledger**:

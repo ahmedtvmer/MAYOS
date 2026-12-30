@@ -1666,7 +1666,8 @@ def test_franco_pain_flag_off_refuses_without_injury_record_and_flag_on_intercep
     program_store, monkeypatch, message: str
 ):
     """Owner decision (2026-11-17, #754; ADR 083 amendment #939):
-    - Flag OFF: Franco pain gets the input-language refusal and creates no injury record.
+    - Flag OFF: Franco pain gets the safety advice, then the request to write in Arabic or
+      English (owner decision 2026-12-30, #1352), and creates no injury record.
     - Flag ON: clinical Franco is still intercepted.
     """
     _seed_program(program_store, DEFAULT_PROGRAM_DAYS)
@@ -1679,7 +1680,7 @@ def test_franco_pain_flag_off_refuses_without_injury_record_and_flag_on_intercep
     assert off_route["intent"] == "clinical_intercept"
     assert off_route["intent_metadata"].get("franco") is True
     off_reply = clinical_intercept_node({**off_state, **off_route}, config)
-    assert off_reply["response_content"] == assistant_graph.FRANCO_ARABIC_INPUT_RESPONSE
+    assert off_reply["response_content"] == assistant_graph.FRANCO_CLINICAL_RESPONSE
     assert program_store.ledger.list_injury_records() == []
 
     monkeypatch.setenv("FRANCO_UNDERSTANDING_ENABLED", "1")

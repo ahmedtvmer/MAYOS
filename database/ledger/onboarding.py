@@ -4,6 +4,7 @@ Extracted from DatabaseManager; behaviour is unchanged.
 """
 
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -116,6 +117,13 @@ class LedgerOnboardingMixin:
                 value = excluded.value, prefilled = excluded.prefilled, updated_at = excluded.updated_at
             """,
             (str(field), json.dumps(value), 1 if prefilled else 0, datetime.now(UTC).isoformat()),
+        )
+        self._commit_ledger()
+
+    def delete_intake_answers(self, fields: Iterable[str]) -> None:
+        """Removes saved answers to questions that no longer apply (#1289)."""
+        self.conn.executemany(
+            "DELETE FROM intake_answers WHERE field = ?", [(str(field),) for field in fields]
         )
         self._commit_ledger()
 

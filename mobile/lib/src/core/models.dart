@@ -2201,6 +2201,7 @@ class OnboardingIntake {
     this.movementRestrictions = const <String>[],
     this.suggestedMovementRestrictions = const <String>[],
     this.commonSkippedExercises = const <SkippedExercise>[],
+    this.levelResult,
     this.program,
   });
 
@@ -2233,6 +2234,9 @@ class OnboardingIntake {
           json['common_skipped_exercises']),
       progress: IntakeProgress.fromJson(
           json['progress'] as Map<String, dynamic>? ?? const {}),
+      levelResult: json['level_result'] is Map<String, dynamic>
+          ? LevelResult.fromJson(json['level_result'] as Map<String, dynamic>)
+          : null,
       program: json['program'] == null
           ? null
           : IntakeProgram.fromJson(json['program'] as Map<String, dynamic>),
@@ -2250,6 +2254,9 @@ class OnboardingIntake {
   /// One-tap choices for the exercises-to-skip step (#1039).
   final List<SkippedExercise> commonSkippedExercises;
   final IntakeProgress progress;
+
+  /// The level the answers give, once every level question is answered (#1289).
+  final LevelResult? levelResult;
   final IntakeProgram? program;
 
   bool get isConfirmed => status == 'confirmed';
@@ -2262,6 +2269,101 @@ class OnboardingIntake {
     }
     return null;
   }
+}
+
+/// A level and why, as codes (#1289). The app owns the words.
+class LevelResult {
+  const LevelResult({
+    required this.level,
+    required this.reason,
+    this.reasonLifts = const <String>[],
+    this.easierStart = false,
+    this.liftsCouldRaise = false,
+  });
+
+  factory LevelResult.fromJson(Map<String, dynamic> json) => LevelResult(
+        level: json['level'] as String,
+        reason: json['reason'] as String? ?? '',
+        reasonLifts: _stringList(json['reason_lifts']),
+        easierStart: json['easier_start'] as bool? ?? false,
+        liftsCouldRaise: json['lifts_could_raise'] as bool? ?? false,
+      );
+
+  final String level;
+  final String reason;
+  final List<String> reasonLifts;
+  final bool easierStart;
+  final bool liftsCouldRaise;
+}
+
+/// `GET /profile/level`, and what an assigned Coach sees (#1289).
+class PlayerLevel {
+  const PlayerLevel({
+    required this.checkEnabled,
+    required this.level,
+    required this.source,
+    this.trainingExperience,
+    this.answers = const <String, Object?>{},
+    this.liftsCouldRaise = false,
+    this.easierLevels = const <String>[],
+    this.regenerationOfferCreated = false,
+  });
+
+  factory PlayerLevel.fromJson(Map<String, dynamic> json) => PlayerLevel(
+        checkEnabled: json['check_enabled'] as bool? ?? false,
+        level: json['level'] as String,
+        source: json['source'] as String? ?? 'training_years',
+        trainingExperience: json['training_experience'] as String?,
+        answers: Map<String, Object?>.from(
+            json['answers'] as Map<dynamic, dynamic>? ?? const <String, Object?>{}),
+        liftsCouldRaise: json['lifts_could_raise'] as bool? ?? false,
+        easierLevels: _stringList(json['easier_levels']),
+        regenerationOfferCreated:
+            json['regeneration_offer_created'] as bool? ?? false,
+      );
+
+  final bool checkEnabled;
+  final String level;
+
+  /// `check`, `chosen` or `training_years`.
+  final String source;
+  final String? trainingExperience;
+  final Map<String, Object?> answers;
+  final bool liftsCouldRaise;
+  final List<String> easierLevels;
+  final bool regenerationOfferCreated;
+}
+
+/// One step of `POST /profile/level/check` (#1289).
+class LevelCheckStep {
+  const LevelCheckStep({
+    required this.status,
+    this.nextQuestion,
+    this.confirmLifts = const <String>[],
+    this.result,
+    this.regenerationOfferCreated = false,
+    this.playerControlsProgram = true,
+  });
+
+  factory LevelCheckStep.fromJson(Map<String, dynamic> json) => LevelCheckStep(
+        status: json['status'] as String,
+        nextQuestion: json['next_question'] as String?,
+        confirmLifts: _stringList(json['confirm_lifts']),
+        result: json['result'] is Map<String, dynamic>
+            ? LevelResult.fromJson(json['result'] as Map<String, dynamic>)
+            : null,
+        regenerationOfferCreated:
+            json['regeneration_offer_created'] as bool? ?? false,
+        playerControlsProgram: json['player_controls_program'] as bool? ?? true,
+      );
+
+  /// `question`, `confirm_lifts` or `saved`.
+  final String status;
+  final String? nextQuestion;
+  final List<String> confirmLifts;
+  final LevelResult? result;
+  final bool regenerationOfferCreated;
+  final bool playerControlsProgram;
 }
 
 /// `POST /onboarding/intake/confirm`: the confirmed first-program result.
