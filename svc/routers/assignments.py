@@ -32,6 +32,7 @@ from service import coach_program_drafts as coach_program_drafts_service
 from service import program_import as program_import_service
 from service import program_requests as program_requests_service
 from service import program_templates as program_templates_service
+from service.level import ProfileMissing
 from service.weight_history import player_local_date
 from service.messages import (
     MessageMetadata,
@@ -69,6 +70,7 @@ from svc.schemas import (
     CheckInIn,
     CheckInOut,
     CoachActiveProgramOut,
+    LevelOut,
     CoachNutritionTargetsIn,
     NutritionPaceProposalDecisionIn,
     CoachAssignmentsOut,
@@ -330,6 +332,26 @@ async def read_assigned_player_active_program(
     if program is None:
         raise _no_active_assignment()
     return CoachActiveProgramOut(**program)
+
+
+@coach_router.get("/{assignment_id}/level", response_model=LevelOut)
+async def read_assigned_player_level(
+    assignment_id: str,
+    coach: Annotated[VerifiedPlayer, Depends(get_current_coach)],
+    db: Annotated[Any, Depends(get_db)],
+):
+    """The Player's level and answers (#1289). It never changes a Program the Coach controls."""
+    try:
+        level = await asyncio.to_thread(
+            coach_history_service.player_level, db, coach.account_id, assignment_id
+        )
+    except ProfileMissing:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="This Player has no profile yet."
+        ) from None
+    if level is None:
+        raise _no_active_assignment()
+    return LevelOut(**level)
 
 
 @coach_router.get("/{assignment_id}/nutrition")

@@ -23,7 +23,9 @@ COACH_CONTROLLED_REQUEST_ERROR = (
 )
 _PROGRAM_NOT_LOADED = object()
 #: Profile edits that offer a rebuild even when the Program has the current design.
-PROFILE_OFFER_REASONS = ("focus_muscles_changed", "training_experience_changed")
+PROFILE_OFFER_REASONS = (
+    "focus_muscles_changed", "training_experience_changed", "easier_start_finished",
+)
 
 
 class ProgramRepeatError(Exception):
@@ -175,6 +177,25 @@ def should_offer_design_regeneration(
             )
         )
     )
+
+
+def offer_program_rebuild(db: Any, ledger: Any, player_account_id: str | None, reason: str) -> bool:
+    """Offers one rebuild of a Program the Player controls; never rebuilds by itself.
+
+    A Program from a Coach or from a template gets no offer. The single offer row
+    keeps the latest reason.
+    """
+    if not player_account_id or not player_controls_program(db, ledger, player_account_id):
+        return False
+    active = ledger.get_active_program()
+    if (
+        active is None
+        or active.published_by_coach_account_id is not None
+        or active.source_template_id is not None
+    ):
+        return False
+    ledger.record_program_regeneration_offer(reason)
+    return True
 
 
 def dismiss_design_regeneration_offer(db: Any, ledger: Any, player_account_id: str) -> bool:

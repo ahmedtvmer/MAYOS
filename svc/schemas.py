@@ -2591,10 +2591,72 @@ class ChatMessageOut(BaseModel):
     program_updated: bool
 
 
+LiftName = Literal["bench_press", "squat", "deadlift"]
+LevelName = Literal["beginner", "intermediate", "advanced"]
+
+
+class LevelResultOut(BaseModel):
+    """A level and why, as codes (#1289). No cut-offs and nothing about how far away one is."""
+
+    level: LevelName
+    reason: str
+    reason_lifts: list[LiftName] = []
+    easier_start: bool = False
+    lifts_could_raise: bool = False
+
+
+class LevelOut(BaseModel):
+    """`GET /profile/level`, and what an assigned Coach sees."""
+
+    check_enabled: bool
+    level: LevelName
+    source: Literal["check", "chosen", "training_years"]
+    training_experience: str | None = None
+    answers: dict[str, Any] = {}
+    lifts_could_raise: bool = False
+    easier_levels: list[LevelName] = []
+    easier_start_active: bool = False
+
+
+class LevelChoiceIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    level: LevelName
+
+
+class LevelChoiceOut(LevelOut):
+    regeneration_offer_created: bool = False
+
+
+class LevelCheckIn(BaseModel):
+    """Every answer given so far; the server says what to ask next."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    level_training_time: str | None = None
+    level_training_now: str | None = None
+    level_progress: str | None = None
+    #: Send ``null`` to skip the lifts; leave it out while they are unanswered.
+    level_lifts: dict[str, Any] | None = None
+    confirmed_lifts: list[LiftName] = []
+
+
+class LevelCheckOut(BaseModel):
+    status: Literal["question", "confirm_lifts", "saved"]
+    questions: list[str] = []
+    next_question: str | None = None
+    confirm_lifts: list[LiftName] = []
+    result: LevelResultOut | None = None
+    regeneration_offer_created: bool = False
+    player_controls_program: bool | None = None
+
+
 class IntakeAnswerIn(BaseModel):
     """One named onboarding answer; validation is the service's (field-specific)."""
 
     value: Any
+    #: Level lifts the Player said are right after "Is this right?" (#1289).
+    confirmed_lifts: list[LiftName] = []
 
 
 class StructuredMessageOut(BaseModel):
@@ -2662,6 +2724,8 @@ class IntakeOut(BaseModel):
     profile_rebuild_fields: list[str] = []
     progress: IntakeProgressOut
     program: IntakeProgramOut | None = None
+    #: The level exam's result once its questions are answered (#1289).
+    level_result: LevelResultOut | None = None
 
 
 class IntakeConfirmIn(BaseModel):

@@ -9,7 +9,7 @@ from typing import Any
 from agent.program_rationale import CHANGE_VOLUME_REVIEW
 from agent.progression_engine import set_e1rm
 from agent.ProgramState import program_exercise_working_sets
-from agent.program_blueprints import SLOT_STAPLES, classify_goal, experience_level_for_training_age
+from agent.program_blueprints import SLOT_STAPLES, classify_goal, experience_level_for_profile
 from core.muscle_volume import normalize_main_muscle
 from service.training_block import TrainingBlock, current_block
 from agent.focus_muscles import (
@@ -86,8 +86,7 @@ def review_facts(ledger: Any, program: Any, profile: dict[str, Any], as_of: date
                 exercises_by_muscle.setdefault(muscle, []).append((day, ex, exercise_id, credit))
     by_muscle, sessions = _history_by_muscle(history_rows, credits)
     adherence = _adherence(ledger, block, as_of, program.weekly_frequency)
-    experience = float(profile.get("training_age_years") or 0)
-    level = experience_level_for_training_age(experience)
+    level = experience_level_for_profile(profile)
     focus_muscles = _review_focus_muscles(program, primary_muscles)
     results = []
     waiting = []
@@ -489,7 +488,7 @@ def _reconcile_review(
     credits = _exercise_credits(ledger, days, [key[2] for key in proposals])
     before = _inventory_volumes(inventory, credits)
     primaries = ledger.volume_review_exercise_targets([key[2] for key in inventory])
-    level = experience_level_for_training_age(float(profile.get("training_age_years") or 0))
+    level = experience_level_for_profile(profile)
     bounds = _review_bounds(before, level, _review_focus_muscles(program, primaries))
     edits, after = _bounded_review_edits(inventory, proposals, credits, bounds)
     reconciled = [
