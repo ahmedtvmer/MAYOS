@@ -2955,6 +2955,7 @@ def test_empty_active_program_and_pending_draft_are_returned(api):
     assert empty.json() == {
         "program": None,
         "has_draft": False,
+        "cardio_suggestion": None,
         "weak_points": None,
         "focus_muscles": [],
     }
@@ -2966,6 +2967,7 @@ def test_empty_active_program_and_pending_draft_are_returned(api):
     assert pending.json() == {
         "program": None,
         "has_draft": True,
+        "cardio_suggestion": None,
         "weak_points": None,
         "focus_muscles": [],
     }
