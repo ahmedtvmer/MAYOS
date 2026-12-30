@@ -1539,3 +1539,12 @@ This document records the architectural, algorithmic, and heuristic decisions im
 * **Never saved by itself**: The suggestion is a faded value. Ticking an empty KG cell opens the keypad.
 * **Way back**: No stored data changes, so releasing the previous version undoes it.
 * **Code References**: `agent/progression_engine.py`, `service/workouts.py`, `mobile/lib/src/core/starting_weight.dart`, `mobile/lib/src/core/active_workout.dart`, `mobile/lib/src/features/player/workout/active_workout_controller.dart`, `mobile/lib/src/features/player/workout/logger_card_widgets.dart`, `mobile/test/starting_weight_test.dart`, `tests/test_progression_engine.py`.
+
+### ADR 140: Soreness, an ordinary joint ache and whole-body numbness each get their own reply
+
+* **Status**: Accepted for #1357 (Thomas, 2026-12-30). Amends ADR 122 and ADR 138.
+* **Context**: "My elbow hurts" got the warning meant for sharp pain. Plain muscle soreness passed the guard, but the model still refused it, and the doctor question about a saved elbow was added below without naming the elbow. Whole-body numbness got the exercise warning and saved an injury with no area.
+* **Decision**: `agent/pain_replies.py` holds fixed replies for plainly named muscle soreness (nothing saved, no doctor question) and for a short report of an ordinary ache in a known area (the injury is still saved; the reply names the area and asks how bad it is). A strong answer to that question gets the full warning. Numbness of the whole body or one side joins the emergency replies. The doctor question names the saved area.
+* **Trade-off**: The two calmer replies are strict: a long message, a question, a number, a strong word, a hit or fall, or pain lasting weeks keeps the earlier path, so unclear cases still get the full warning.
+* **Way back**: No stored data changes, so releasing the previous version undoes it.
+* **Code References**: `agent/pain_replies.py`, `agent/emergency_guard.py`, `agent/clinical_guard.py`, `agent/assistant_graph.py`, `tests/test_1357_pain_replies.py`.

@@ -1,5 +1,7 @@
 """Chest pain, fainting and trouble breathing get one fixed reply, in code (#1257).
 
+So does numbness across the whole body or one side of it (#1357).
+
 Checked before anything else in a Player chat turn: no model, no saved question
 and no photo comes first. It leans towards the warning. Plain muscle soreness and
 chest training questions go on to the usual checks.
@@ -12,7 +14,7 @@ from typing import Literal
 
 from core.arabic import normalize_arabic_text
 
-EmergencyKind = Literal["chest", "collapse"]
+EmergencyKind = Literal["chest", "collapse", "numb"]
 
 _EN_HEADER = "⚠️ **Stop training now**"
 _AR_HEADER = "⚠️ **وقّف التمرين دلوقتي**"
@@ -61,6 +63,30 @@ EMERGENCY_REPLIES: dict[tuple[EmergencyKind, str], str] = {
         "- معاك كمان ألم في الصدر أو عرق أو غثيان أو ضربات قلب سريعة أو مش منتظمة\n\n"
         "ما تسوقش بنفسك، وما تفضلش لوحدك.\n\n"
         "**لو حاسس إنك كويس دلوقتي،** اكشف عند دكتور قبل ما ترجع تتمرّن.\n\n"
+        "MAYOS مش دكتور ومش هيقدر يعرف السبب."
+    ),
+    ("numb", "en"): (
+        f"{_EN_HEADER}\n\n"
+        "Numbness across your body isn't normal soreness after training.\n\n"
+        "**Call an ambulance now (123 in Egypt) if:**\n"
+        "- it started suddenly, or it's on one side of your body\n"
+        "- your face droops, or you have trouble speaking or seeing\n"
+        "- your arms or legs feel weak, or you can't walk normally\n"
+        "- you also have chest pain or trouble breathing\n\n"
+        "Don't drive yourself, and don't stay alone.\n\n"
+        "**If none of these fit,** see a doctor before you train again, even if the numbness goes away.\n\n"
+        "MAYOS isn't a doctor and can't tell you what's causing it."
+    ),
+    ("numb", "ar"): (
+        f"{_AR_HEADER}\n\n"
+        "التنميل في الجسم كله مش تكسير تمرين عادي.\n\n"
+        "**اتصل بالإسعاف فورًا (123 في مصر) لو:**\n"
+        "- بدأ فجأة، أو في ناحية واحدة من جسمك\n"
+        "- وشك مايل، أو مش قادر تتكلم أو تشوف كويس\n"
+        "- دراعاتك أو رجليك ضعيفة، أو مش قادر تمشي طبيعي\n"
+        "- معاك كمان ألم في الصدر أو ضيق نفس\n\n"
+        "ما تسوقش بنفسك، وما تفضلش لوحدك.\n\n"
+        "**لو مفيش حاجة من دي،** اكشف عند دكتور قبل ما ترجع تتمرّن، حتى لو التنميل راح.\n\n"
         "MAYOS مش دكتور ومش هيقدر يعرف السبب."
     ),
 }
@@ -220,6 +246,26 @@ _FR_COLLAPSE = re.compile(
     r"|\bm(?:e|i|o)?sh\s+(?:2ader|qader|ader|3aref|aref)(?:a|ah)?\s+(?:atnaf+[ei]?s|a(?:5|kh)od\s+nafas[yi])\b"
 )
 
+# --- Numbness of the whole body or one side (#1357) ---------------------------
+
+_EN_NUMB = re.compile(
+    r"\bmy\s+(?:whole\s+|entire\s+|full\s+)?body\s+(?:(?:is|feels?|went|goes|gets|got|has|all|so|completely|"
+    r"totally|suddenly|just|going)\s+){0,3}numb\b"
+    r"|\bnumb(?:ness)?\s+(?:is\s+)?(?:all\s+over|everywhere|(?:in|across|on|down|over)\s+(?:my\s+)?(?:(?:whole|entire|"
+    r"full|all\s+my)\s+)?body|(?:in|on|down)\s+(?:one|the\s+(?:left|right)|half)\s+(?:side\s+)?(?:of\s+)?my\s+body)\b"
+    r"|\b(?:one|left|right)\s+side(?:\s+of\s+my\s+body)?\s+(?:is\s+|feels\s+|went\s+)?numb\b"
+    r"|\bhalf\s+(?:of\s+)?my\s+body\s+(?:is\s+|feels\s+|went\s+)?numb\b"
+)
+_AR_NUMB_WORD = r"(?:م?نمل|منمله|منملين|بينمل|بتنمل|بينملني|تنميل|مخدر|خدران|متخدر)"
+_AR_BODY = r"(?:[وفب]?جسمي|[وفب]?جسدي|(?:في\s+)?جسمي\s+كله|كل\s+جسمي|(?:ال)?جسم\s+كله)"
+_AR_NUMB = re.compile(
+    rf"{_S}{_AR_BODY}(?:\s+(?:كله|كلو|في|فيه|ف|بقي|بدا|حاسه|حاسس|انه|فجاه)){{0,3}}\s+{_AR_NUMB_WORD}{_E}"
+    rf"|{_S}{_AR_NUMB_WORD}\s+(?:(?:في|ف|ب|كل|نص)\s+){{0,2}}{_AR_BODY}{_E}"
+)
+_FR_NUMB = re.compile(
+    r"\b(?:kol\s+)?g[aei]?smy?i?(?:\s+(?:kolo|kollo|kolha)){0,1}\s+(?:me?namm?e?l|mnm?l|b[iy]?y?namm?e?l|bynml|tanmee?l)\b"
+)
+
 # --- After the reply ----------------------------------------------------------
 
 _EN_FOLLOW_UP = re.compile(
@@ -289,6 +335,14 @@ def _names_collapse(text: str) -> bool:
     return bool(_FR_COLLAPSE.search(text))
 
 
+def _names_whole_body_numbness(text: str) -> bool:
+    return (
+        _said(_EN_NUMB, text, _EN_NEGATED)
+        or _said(_AR_NUMB, text, _AR_NEGATED)
+        or bool(_FR_NUMB.search(text))
+    )
+
+
 def emergency_kind(message: str, previous_reply: str = "") -> EmergencyKind | None:
     """The warning this message needs, or None.
 
@@ -300,6 +354,8 @@ def emergency_kind(message: str, previous_reply: str = "") -> EmergencyKind | No
         return "chest"
     if _names_collapse(text):
         return "collapse"
+    if _names_whole_body_numbness(text):
+        return "numb"
     earlier = next(
         (kind for (kind, _language), reply in EMERGENCY_REPLIES.items()
          if previous_reply.strip() == reply),
@@ -320,5 +376,10 @@ def emergency_kind(message: str, previous_reply: str = "") -> EmergencyKind | No
 def emergency_reply(kind: EmergencyKind, message: str) -> str:
     """The fixed reply, in Arabic for Arabic script and Franco, else in English."""
     text = _plain(message)
-    arabic = _ARABIC_SCRIPT.search(message) or _FR_CHEST_PAIN.search(text) or _FR_COLLAPSE.search(text)
+    arabic = (
+        _ARABIC_SCRIPT.search(message)
+        or _FR_CHEST_PAIN.search(text)
+        or _FR_COLLAPSE.search(text)
+        or _FR_NUMB.search(text)
+    )
     return EMERGENCY_REPLIES[(kind, "ar" if arabic else "en")]
