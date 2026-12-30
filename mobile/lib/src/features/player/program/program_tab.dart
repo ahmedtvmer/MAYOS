@@ -124,6 +124,8 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
   Map<int, DeloadDecision> _deloadByDay = <int, DeloadDecision>{};
   Map<String, double> _bestE1rmByExercise = <String, double>{};
 
+  final GlobalKey _logWorkoutBarKey = GlobalKey();
+
   /// The last committed workout, so "Next" here matches Home (#1360).
   LatestSession? _latestSession;
 
@@ -271,7 +273,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
       });
       if (accept) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(displayCopyOf(context).volumeReviewSaved)),
+          _snackBar(content: Text(displayCopyOf(context).volumeReviewSaved)),
         );
       }
     } on ApiException catch (error) {
@@ -513,7 +515,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
     final BilingualText? explanation = program.focusCrossDayExplanation;
     if (explanation == null) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
+      _snackBar(
         duration: const Duration(seconds: 10),
         content: Text(explanation.resolve(displayCopyOf(context).languageCode)),
       ),
@@ -618,7 +620,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(
+        _snackBar(
           content: Text(displayCopyOf(context).programChangeRequestSent),
         ),
       );
@@ -807,7 +809,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
   void _showAuthorityMessage(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+      ..showSnackBar(_snackBar(content: Text(message)));
   }
 
   Future<void> _requestSubstitution(
@@ -870,7 +872,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(
+        _snackBar(
           content: Text(
             MayosCopy(ref.read(displayLanguageProvider))
                 .substitutionRequestSent(
@@ -1027,12 +1029,12 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
       ..hideCurrentSnackBar();
     if (direction == _SwapDirection.undo) {
       messenger.showSnackBar(
-        SnackBar(content: Text(displayCopyOf(context).substitutionUndone)),
+        _snackBar(content: Text(displayCopyOf(context).substitutionUndone)),
       );
       return;
     }
     messenger.showSnackBar(
-      SnackBar(
+      _snackBar(
         content: Text(
           <String>[
             if (swap.authorityNotice != null) swap.authorityNotice!,
@@ -1064,7 +1066,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
       _actionError = mutationFailureMessage(error);
     });
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
+      _snackBar(content: Text(message)),
     );
   }
 
@@ -1200,7 +1202,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
     _updateProgram(updated, accountId, fromCache: false);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
+      ..showSnackBar(_snackBar(
         content: Text(displayCopyOf(context).programEditSaved),
       ));
     return true;
@@ -1232,14 +1234,14 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
         : displayCopyOf(context).programEditAuthorityChanged;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+      ..showSnackBar(_snackBar(content: Text(message)));
   }
 
   void _showProgramEditError(ApiException error) {
     final FailureMessage failure = mutationFailureMessage(error);
     setState(() => _actionError = failure);
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(displayCopyOf(context).failureMessage(failure))),
+      _snackBar(content: Text(displayCopyOf(context).failureMessage(failure))),
     );
   }
 
@@ -1258,6 +1260,22 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
       await _onSubstituteExercise(day, exercise);
     }
   }
+
+  /// A message that sits above the pinned Log workout bar, never over it.
+  SnackBar _snackBar({
+    required Widget content,
+    Duration duration = const Duration(seconds: 4),
+    SnackBarAction? action,
+  }) =>
+      SnackBar(
+        content: content,
+        duration: duration,
+        action: action,
+        margin: const EdgeInsets.all(MayosSpacing.md) +
+            EdgeInsets.only(
+              bottom: _logWorkoutBarKey.currentContext?.size?.height ?? 0,
+            ),
+      );
 
   void _openDay(int week, int day, ProgramDay? next) => setState(() {
         _openedDay = (
@@ -1716,6 +1734,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
       children: <Widget>[
         Expanded(child: programList),
         DecoratedBox(
+          key: _logWorkoutBarKey,
           decoration: BoxDecoration(
             color: c.canvas,
             border: Border(top: BorderSide(color: c.border)),

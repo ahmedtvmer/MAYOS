@@ -376,6 +376,9 @@ Map<String, dynamic> _trainedDay(int order, {int week = 1, String? date}) =>
       'performed_date': date,
     };
 
+Finder _inEditDialog(String text) =>
+    find.descendant(of: find.byType(AlertDialog), matching: find.text(text));
+
 Finder _dayButton(int order) => find.byKey(Key('program_day_button_$order'));
 
 Finder _onDayButton(int order, String text) =>
@@ -517,6 +520,13 @@ void _programDayPickerTests() {
     await _pumpUntilFound(tester, find.text('Undo'));
     expect(find.text('Day 2: Upper 2'), findsOneWidget);
     expect(fake.programSubstitutionRequests.single['day_order'], 2);
+    // The Undo message stays for 10 seconds and must not cover the button.
+    expect(
+      tester.getRect(find.text('Undo')).bottom,
+      lessThan(tester.getRect(find.text('Log workout')).top),
+    );
+    await tester.tap(find.text('Log workout'));
+    await _pumpUntilFound(tester, find.byType(WorkoutLoggerScreen));
   });
 
   testWidgets('a Coach-managed program offers a request and no Edit day',
@@ -1496,7 +1506,9 @@ void main() {
       Directionality.of(tester.element(deloadSummary)),
       TextDirection.rtl,
     );
-    expect(find.text('اسأل المساعد'), findsNWidgets(2));
+    // The deload banner's button; the program's own one is a single line now.
+    expect(find.text('اسأل المساعد'), findsOneWidget);
+    expect(find.byKey(const Key('program_authority_action')), findsOneWidget);
   });
 
   testWidgets('program shows a suggested deload and opens the assistant',
@@ -2091,7 +2103,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('program_edit_day_1')));
     await tester.pumpAndSettle();
-    expect(find.text('Edit day'), findsOneWidget);
+    expect(_inEditDialog('Edit day'), findsOneWidget);
     expect(find.text('Bench Press'), findsWidgets);
     await tester.tap(find.byTooltip('Increase working sets for Bench Press'));
     await tester.pump();
@@ -2784,10 +2796,10 @@ void main() {
     await _pumpProgram(tester, fake, languageCode: 'ar');
     final int initialReads = fake.activeProgramRequests;
 
-    expect(find.byTooltip('تعديل اليوم'), findsOneWidget);
+    expect(find.text('تعديل اليوم'), findsOneWidget);
     await tester.tap(find.byKey(const Key('program_edit_day_1')));
     await tester.pumpAndSettle();
-    expect(find.text('تعديل اليوم'), findsOneWidget);
+    expect(_inEditDialog('تعديل اليوم'), findsOneWidget);
     expect(find.text('حفظ'), findsOneWidget);
     expect(find.byTooltip('إزالة Bench Press'), findsOneWidget);
     fake.coachControlsProgram = true;
