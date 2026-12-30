@@ -46,11 +46,6 @@ class NutritionSummaryCard extends StatelessWidget {
                 copy.carbsShort, 'carbs_g', day.totals.carbs, colors.tertiary),
             _macro(copy.fat, 'fat_g', day.totals.fat, colors.secondary),
           ]),
-          if (day.cardioBurnedKcal > 0) ...<Widget>[
-            const SizedBox(height: MayosSpacing.sm),
-            Text(copy.cardioBurned(day.cardioBurnedKcal),
-                style: Theme.of(context).textTheme.bodySmall),
-          ],
         ]));
   }
 

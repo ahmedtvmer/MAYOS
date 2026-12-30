@@ -17,6 +17,7 @@ import 'food_search_screen.dart';
 import 'copy_food_meal_button.dart';
 import 'quick_add_screen.dart';
 import 'today_meals.dart';
+import 'cardio_burned_card.dart';
 import 'nutrition_summary_card.dart';
 import 'nutrition_tile.dart';
 import '../../../core/connectivity_message.dart';
@@ -343,6 +344,13 @@ class _FoodLogDayViewState extends ConsumerState<FoodLogDayView>
                   id: 'nutrition',
                   child: NutritionSummaryCard(day: day, copy: copy)),
               const SizedBox(height: MayosSpacing.md),
+              if (day.cardioBurnedKcal > 0) ...<Widget>[
+                CardioBurnedCard(
+                    key: ValueKey<String>('cardio_burned_${_dateKey(day.date)}'),
+                    day: day,
+                    copy: copy),
+                const SizedBox(height: MayosSpacing.md),
+              ],
               if (day.date == day.today && widget.mealOffer != null) ...<Widget>[
                 widget.mealOffer!,
                 const SizedBox(height: MayosSpacing.md),
@@ -352,6 +360,7 @@ class _FoodLogDayViewState extends ConsumerState<FoodLogDayView>
                 TodayMeals(
                     key: ValueKey<String>(_dateKey(day.date)),
                     pastPlan: day.plannedMeals,
+                    cardioAdjustmentKcal: day.cardioAdjustmentKcal,
                     revision: _request,
                     loggedEntries: day.entries,
                     onLogged: () => _load(background: true)),

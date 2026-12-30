@@ -36,10 +36,9 @@ def read_day(ledger, entry_date, today):
     totals = nutrient_totals([entry["nutrients"] for entry in entries], NUTRIENT_KEYS)
     if entry_date < today:
         day_plan = nutrition.state_for_day(ledger, entry_date) or {}
-        cardio_burned_kcal = nutrition.cardio_burned_for_day(ledger, entry_date)
     else:
         day_plan = nutrition.read(ledger, today=today)
-        cardio_burned_kcal = day_plan.get("cardio_burned_kcal", 0)
+    cardio = nutrition.cardio_for_day(ledger, entry_date)
     slots = _day_slots(setup, day_plan)
     entries = [{**entry, "meal_slot": meal_slot(
                     entry["meal_label"], entry["logged_time"], setup["meal_count"], slots=slots)}
@@ -55,7 +54,9 @@ def read_day(ledger, entry_date, today):
               "adherence": next((entry["value"] for entry in ledger.list_nutrition_adherence(
                   entry_date.isoformat(), entry_date.isoformat())), None),
               "planned_meals": _past_meals(day_plan, entry_date) if entry_date < today else None,
-              "cardio_burned_kcal": cardio_burned_kcal}
+              "cardio_burned_kcal": cardio["kcal"],
+              "cardio_adjustment_kcal": int(day_plan.get("cardio_adjustment_kcal", 0)),
+              "cardio_entries": cardio["entries"]}
     if day_plan.get("state") in ("blocked", "under_18"):
         result["nutrition_state"] = day_plan["state"]
         if day_plan.get("blocked_reason") is not None:

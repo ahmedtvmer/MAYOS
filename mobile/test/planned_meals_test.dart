@@ -53,11 +53,12 @@ void main() {
               language,
               brightness,
               SingleChildScrollView(
-                child: TodayMeals(onLogged: () => reloads++),
+                child: TodayMeals(cardioAdjustmentKcal: 93, onLogged: () => reloads++),
               ),
             ),
           );
           await tester.pumpAndSettle();
+          expect(find.text(copy.targetFromCardio(93)), findsOneWidget);
           expect(
             find.textContaining(language == 'ar' ? 'جبن قريش' : 'Areesh'),
             findsOneWidget,

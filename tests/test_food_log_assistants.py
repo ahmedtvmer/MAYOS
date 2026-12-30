@@ -268,6 +268,42 @@ def test_player_nutrition_trend_returns_daily_totals_against_saved_targets(assig
     assert by_date[(TODAY - timedelta(days=2)).isoformat()]["targets"]["protein_g"] == 150
 
 
+def _log_cardio(ledger, day, kcal):
+    ledger.conn.execute(
+        "INSERT INTO workout_sessions(id,session_date,split_name,started_at,completed_at) VALUES(?,?,?,?,?)",
+        (f"cardio-{day}", day.isoformat(), "Day 1", "now", "now"))
+    ledger.conn.execute(
+        "INSERT INTO session_cardio_entries(session_id,machine,minutes,calories_kcal,calories_are_estimate,logged_at) "
+        "VALUES(?,?,?,?,?,?)", (f"cardio-{day}", "bike", 30, kcal, 0, "now"))
+
+
+def test_saved_day_targets_and_player_card_mention_cardio_burned(assigned_food_player):
+    from agent.player_card import _nutrition
+    from agent.player_tools import PlayerNutritionArgs, _read_player_nutrition
+
+    db, _coach_id, player = assigned_food_player
+    with db.open_ledger(player["ledger_id"]) as ledger:
+        with ledger.ledger_transaction():
+            ledger.save_nutrition_plan(NutritionPlanVersion(
+                goal="maintain", reason={"code": "test"}, intensity=None, daily_activity="mostly_sitting",
+                targets={"daily": {"calories": 2000, "protein_g": 140, "carbs_g": 225, "fat_g": 60},
+                         "training_day": None, "rest_day": None},
+                created_at="2026-01-01T00:00:00+00:00",
+            ))
+        without = _read_player_nutrition(ledger, PlayerNutritionArgs(day="today"))["days"][0]
+        assert "cardio_burned_kcal" not in without
+        assert "cardio burned" not in _nutrition(ledger, TODAY)
+        with ledger.ledger_transaction():
+            _log_cardio(ledger, TODAY, 301)
+        day = _read_player_nutrition(ledger, PlayerNutritionArgs(day="today"))["days"][0]
+        card = _nutrition(ledger, TODAY)
+
+    assert (day["cardio_burned_kcal"], day["cardio_adjustment_kcal"]) == (301, 150)
+    assert day["targets"]["calories"] == 2150
+    assert "targets 2150 kcal" in card
+    assert "cardio burned today ~301 kcal, more than planned, so +150 kcal is already in the targets above" in card
+
+
 def test_player_nutrition_trend_marks_an_empty_range_without_zeroing_unknowns(
     assigned_food_player, monkeypatch,
 ):

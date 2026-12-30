@@ -9,6 +9,10 @@ class PlannedMealsCopy {
   String get foodColumn => arabic ? 'الطعام' : 'Food';
   String get amountColumn => arabic ? 'الكمية' : 'Amount';
   String get dayTotal => arabic ? 'إجمالي اليوم' : 'Day total';
+  /// Under the Target row when extra cardio raised it (#739).
+  String targetFromCardio(int kcal) => arabic
+      ? 'الهدف زاد $kcal سعرة من الكارديو'
+      : 'Target includes +$kcal kcal from cardio';
   String get target => arabic ? 'الهدف' : 'Target';
   String get logAction => arabic ? 'سجّل' : 'Log';
   String logMeal(String name) => arabic ? 'سجّل وجبة $name' : 'Log $name';

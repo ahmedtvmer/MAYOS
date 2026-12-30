@@ -83,6 +83,25 @@ class FoodLogCopy extends NutritionCopy {
   String eatenOf(num target) => isArabic
       ? 'سعرة متناولة من ${target.round()}'
       : 'kcal eaten of ${target.round()}';
+  // The Cardio burned card (#739).
+  String cardioCardTitle({required bool today}) => today
+      ? (isArabic ? 'حرقت بالكارديو النهارده' : 'Cardio burned today')
+      : (isArabic ? 'حرقت بالكارديو' : 'Cardio burned');
+  String get cardioCardUnit => isArabic ? 'سعرة' : 'kcal';
+  String cardioAlreadyCounted({required bool today}) => today
+      ? (isArabic
+          ? 'محسوبة في هدفك من الأول، فكمّل أكلك عادي.'
+          : 'Already counted in your target, so eat as planned.')
+      : (isArabic
+          ? 'محسوبة في هدفك من الأول.'
+          : 'Already counted in your target.');
+  String cardioRaisedTarget(int kcal, {required bool today}) => today
+      ? (isArabic
+          ? 'عملت أكتر من المطلوب، فهدف النهارده زاد $kcal سعرة.'
+          : "You did more than planned, so today's target went up by $kcal kcal.")
+      : (isArabic
+          ? 'عملت أكتر من المطلوب، فهدف اليوم ده زاد $kcal سعرة.'
+          : "You did more than planned, so that day's target went up by $kcal kcal.");
   String get caloriesEaten => isArabic ? 'سعرة متناولة' : 'kcal eaten';
   String caloriesOver(num amount) => isArabic
       ? '${amount.round()} سعرة فوق الهدف'

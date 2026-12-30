@@ -41,6 +41,7 @@ class TodayMeals extends ConsumerStatefulWidget {
     this.revision = 0,
     this.loggedEntries = const <FoodLogEntry>[],
     this.pastPlan,
+    this.cardioAdjustmentKcal = 0,
     super.key,
   });
 
@@ -48,6 +49,9 @@ class TodayMeals extends ConsumerStatefulWidget {
   final int revision;
   final List<FoodLogEntry> loggedEntries;
   final PlannedMeals? pastPlan;
+
+  /// What extra cardio added to the day's target (#739).
+  final int cardioAdjustmentKcal;
 
   @override
   ConsumerState<TodayMeals> createState() => _TodayMealsState();
@@ -640,6 +644,15 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
               _tableRow(row, foodWidth, widths, columns),
             _tableRow(_dayTotalRow(plan, copy), foodWidth, widths, columns),
             _tableRow(_targetRow(plan, copy), foodWidth, widths, columns),
+            if (widget.cardioAdjustmentKcal > 0)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(
+                  copy.targetFromCardio(widget.cardioAdjustmentKcal),
+                  key: const Key('planned_meals_cardio'),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
           ],
         );
       },

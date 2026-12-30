@@ -414,9 +414,9 @@ final Provider<WorkoutCacheStore> workoutCacheStoreProvider =
 final StateProvider<PlayerRank?> pendingRankUpProvider =
     StateProvider<PlayerRank?>((ref) => null);
 
-/// Accepts one committed workout's response: the training status cache, and a
-/// rank-up for the celebration (#796). Both save paths use it: the web direct
-/// commit and a draft synced later.
+/// Accepts one committed workout's response: the training status cache, a
+/// rank-up for the celebration (#796), and a Nutrition reload (#739). Both
+/// save paths use it: the web direct commit and a draft synced later.
 Future<void> acceptWorkoutCommit(
   Ref ref,
   String accountId,
@@ -426,6 +426,9 @@ Future<void> acceptWorkoutCommit(
   if (rankUp != null) {
     ref.read(pendingRankUpProvider.notifier).state = rankUp;
   }
+  // Nutrition stays alive behind the logger: reload it, so today's cardio
+  // calories and target are there when the Player opens it (#739).
+  ref.read(playerNutritionRevisionProvider.notifier).state++;
   await ref.read(trainingStatusProvider.notifier).acceptCommit(accountId, response);
   // Today is trained: the refreshed plan drops today's reminder (#840).
   unawaited(ref.read(localReminderSyncProvider).sync());
