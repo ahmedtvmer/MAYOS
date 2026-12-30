@@ -1536,3 +1536,14 @@ This document records the architectural, algorithmic, and heuristic decisions im
 * **Never saved by itself**: The suggestion is a faded value. Ticking an empty KG cell opens the keypad.
 * **Way back**: No stored data changes, so releasing the previous version undoes it.
 * **Code References**: `agent/progression_engine.py`, `service/workouts.py`, `mobile/lib/src/core/starting_weight.dart`, `mobile/lib/src/core/active_workout.dart`, `mobile/lib/src/features/player/workout/active_workout_controller.dart`, `mobile/lib/src/features/player/workout/logger_card_widgets.dart`, `mobile/test/starting_weight_test.dart`, `tests/test_progression_engine.py`.
+
+### ADR 141: The fat-loss walk has five steps, and each change is a new Program version
+
+* **Status**: Accepted for #1337 (Thomas, 2026-12-30).
+* **Context**: Every fat-loss Player with equipment got the same treadmill walk (5 km/h, 10%), which can be too hard for a heavy beginner, and nothing changed it later.
+* **Decision**: Five Cardio steps, from 3 km/h at 4% to the old walk. One answer sets the first step (1 to 3; at most 2 with a BMI of 30 or more). After cardio the Player says Easy, Right or Too hard. Three full sessions, none too hard, and 7 days on the step move it up. Too hard twice in a row, too hard once when cut short, or 14 days without cardio move it down one. Everything else holds, and open knee, hip, lower back or ankle pain stops a step up.
+* **How it is saved**: A change is a new version of the same Program at the same place in the week, so a past workout keeps the walk and the Cardio calories it was logged against. `cardio_step_changes` and `session_cardio_feel` (ledger v88) hold the reasons and the answers.
+* **Existing Programs**: They stay on step 5 until the Player says it is too hard, which moves them to step 2. A Program a Coach controls is never changed.
+* **Judgement, not evidence**: The steps, the BMI limit and the timings are MAYOS's own choice.
+* **Way back**: "Keep the old one" for the Player. `CARDIO_STEPS_ENABLED=0` (the default until the app asks the questions) gives new Programs the old walk and stops every change; Programs already on an easier step keep it, so nobody is moved to a harder walk.
+* **Code References**: `core/cardio_steps.py`, `service/cardio_steps.py`, `database/ledger/cardio_steps.py`, `agent/program_cardio.py`, `tests/test_cardio_steps.py`.

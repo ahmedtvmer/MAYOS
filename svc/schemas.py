@@ -37,6 +37,7 @@ from agent.ProgramState import (
     validate_set_group_loads,
 )
 from agent.program_cardio import CardioType
+from core.cardio_steps import CardioFeel, StartFeel
 from agent.program_weeks import default_week_name
 from agent.program_prescription import (
     DEFAULT_TARGET_REPS_MAX,
@@ -2255,6 +2256,29 @@ class ActiveProgramWeekOut(PersistedProgramWeekSchema):
     days: list[ActiveProgramDayOut]
 
 
+class CardioStepChangeOut(BaseModel):
+    """The last change MAYOS made to the walk, until the Player does it once."""
+
+    id: int
+    from_step: int
+    to_step: int
+    reason: str
+
+
+class CardioStepOut(BaseModel):
+    step: int
+    ask_start: bool
+    change: CardioStepChangeOut | None = None
+
+
+class CardioStartIn(BaseModel):
+    feel: StartFeel
+
+
+class CardioKeepOldIn(BaseModel):
+    change_id: int = Field(ge=1)
+
+
 class ActiveProgramOut(PersistedProgramSchema):
     """An active program plus the server's current Program-authority decision."""
 
@@ -2267,6 +2291,8 @@ class ActiveProgramOut(PersistedProgramSchema):
     week_count: int = 1
     next_day_order: int = 1
     final_week_completed: bool = False
+    #: The fat-loss walk's step (#1337); null when this Program has no such walk.
+    cardio_step: CardioStepOut | None = None
     #: Sent once, by the rebuild that first adds a Focus extra on an opposite day (#550).
     focus_cross_day_explanation: dict[str, str] | None = None
 
@@ -2402,6 +2428,8 @@ class SessionCommitIn(BaseModel):
     sets: list[ExerciseSetsIn] = Field(min_length=1)
     warmup_movements: list[WarmupMovementIn] = Field(default_factory=list)
     cardio: list[CardioIn] | None = Field(default=None, max_length=20)
+    #: How the cardio felt (#1337). Older apps don't send it.
+    cardio_feel: CardioFeel | None = None
 
     @field_validator("duration_seconds", mode="before")
     @classmethod

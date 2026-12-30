@@ -11,7 +11,7 @@ from agent.program_weeks import (
     normalize_program_weeks,
 )
 from service._base import ledger_scope
-from service import analytics
+from service import analytics, cardio_steps
 from service.exercise_alternatives import ExerciseAlternatives
 from service.focus_extras import label_focus_extras
 from service.program_analytics import ProgramAnalyticsActor, capture_program_exercise_swapped, capture_program_generated
@@ -137,6 +137,7 @@ def active_program_response(
     completed_days = ledger.completed_program_days(int(version)) if version is not None else set()
     position = ledger.get_program_position(program)
     payload = with_library_equipment(program, db, ledger)
+    player_controls = player_controls_program(db, ledger, player_account_id, program)
     payload["offer_design_regeneration"] = should_offer_design_regeneration(
         db, ledger, player_account_id, program
     )
@@ -146,13 +147,12 @@ def active_program_response(
     )
     return {
         **payload,
-        "player_controls_program": player_controls_program(
-            db, ledger, player_account_id, program
-        ),
+        "player_controls_program": player_controls,
         "current_week": position.current_week,
         "week_count": position.week_count,
         "next_day_order": position.next_day_order,
         "final_week_completed": final_week_is_complete(program, completed_days),
+        "cardio_step": cardio_steps.state(ledger, program, player_controls=player_controls),
     }
 
 
@@ -237,7 +237,7 @@ def repeat_program_from_week_one(
             db, ledger, player_account_id, expected_active_version
         )
         ledger.save_training_program(
-            _program_copy_for_new_version(active),
+            program_copy_for_new_version(active),
             published_by_coach_account_id=None,
             continues_block=True,
         )
@@ -262,7 +262,7 @@ def _repeatable_program(
     return active
 
 
-def _program_copy_for_new_version(active: Any) -> dict[str, Any]:
+def program_copy_for_new_version(active: Any) -> dict[str, Any]:
     program_copy = active.model_dump()
     for field in ("id", "version", "created_at", "published_by_coach_account_id"):
         program_copy.pop(field, None)

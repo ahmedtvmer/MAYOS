@@ -32,7 +32,7 @@ from database.exercise_resolution import resolve_exercise_display_row
 from core.deload_choices import DELOAD_CHOICE_APPLY, DELOAD_CHOICE_UNDO
 from core.warmup import calculate_warmup_sets
 from service._base import ledger_scope
-from service import analytics
+from service import analytics, cardio_steps
 from service import workout_analytics
 from service import stall_alerts, stalling
 from service import training_status as training_status_service
@@ -828,6 +828,7 @@ def _persist_session(
     progression_program: Any | None = None,
     warmup_movements: list[dict[str, Any]] | None = None,
     cardio: list[dict[str, Any]] | None = None,
+    cardio_feel: str | None = None,
     active_program_version_at_sync: int | None = None,
     display_language: str = "en",
 ) -> dict[str, Any]:
@@ -1029,6 +1030,8 @@ def _persist_session(
     if cardio is not None:
         cardio = _estimate_session_cardio(ledger, cardio, today_date, profile)
     ledger.log_session_cardio(session_id, cardio, now_iso)
+    if cardio:
+        ledger.log_session_cardio_feel(session_id, cardio_feel, now_iso)
 
     prescribed_ids = {str(ex.exercise_id) for ex in day_plan.exercises}
     divergences: list[dict[str, str]] = [
@@ -1212,6 +1215,7 @@ def commit_session(
     ledger: Any | None = None,
     warmup_movements: list[dict[str, Any]] | None = None,
     cardio: list[dict[str, Any]] | None = None,
+    cardio_feel: str | None = None,
     *,
     active_program: Any = None,
     client: analytics.ClientContext = analytics.UNKNOWN_CLIENT,
@@ -1264,6 +1268,7 @@ def commit_session(
                 ledger=ledger,
                 warmup_movements=warmup_movements,
                 cardio=cardio,
+                cardio_feel=cardio_feel,
                 display_language=display_language,
             )
             body["training_status"] = (
@@ -1301,6 +1306,7 @@ def commit_session(
                 ),
             )
         _evaluate_volume_review(db, ledger, today_date, account_id, active_program)
+        cardio_steps.after_session(db, ledger, account_id, session_id, today_date)
 
     _run_post_commit_hooks(
         db,
@@ -1328,6 +1334,7 @@ def commit_logged_session(
     ledger: Any | None = None,
     warmup_movements: list[dict[str, Any]] | None = None,
     cardio: list[dict[str, Any]] | None = None,
+    cardio_feel: str | None = None,
     client: analytics.ClientContext = analytics.UNKNOWN_CLIENT,
 ) -> CommitOutcome:
     """Idempotently commits one offline-captured workout (ADR 020/033/034).
@@ -1400,6 +1407,7 @@ def commit_logged_session(
                     progression_program=committed_program,
                     warmup_movements=warmup_movements,
                     cardio=cardio,
+                    cardio_feel=cardio_feel,
                     active_program_version_at_sync=active_version,
                     display_language=display_language,
                 )
@@ -1448,6 +1456,7 @@ def commit_logged_session(
             )
         if outcome.created:
             _evaluate_volume_review(db, ledger, sync.performed_date, account_id, program)
+            cardio_steps.after_session(db, ledger, account_id, session_id, sync.performed_date)
 
     _run_post_commit_hooks(
         db,

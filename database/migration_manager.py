@@ -20,7 +20,7 @@ from utils.equipment_access import (
 logger = MayosLogger().get_logger(__name__)
 
 # Current target schema version for all user ledgers
-CURRENT_LEDGER_SCHEMA_VERSION: int = 87
+CURRENT_LEDGER_SCHEMA_VERSION: int = 88
 
 MEAL_SETUP_DDL: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS meal_setup ("
@@ -1807,6 +1807,14 @@ def _migrate_v86_to_v87(conn: sqlite3.Connection) -> None:
         )
 
 
+def _migrate_v87_to_v88(conn: sqlite3.Connection) -> None:
+    """Adds the walk steps and how each cardio session felt (#1337)."""
+    from database.ledger.cardio_steps import CARDIO_STEPS_DDL
+
+    for statement in CARDIO_STEPS_DDL:
+        conn.execute(statement)
+
+
 def get_ledger_schema_version(conn: sqlite3.Connection) -> int:
     """Reads the current user_version PRAGMA from the SQLite connection."""
     cursor = conn.cursor()
@@ -1990,6 +1998,7 @@ MIGRATION_REGISTRY: dict[int, MigrationCallable] = {
     84: _migrate_v84_to_v85,
     85: _migrate_v85_to_v86,
     86: _migrate_v86_to_v87,
+    87: _migrate_v87_to_v88,
 }
 
 
