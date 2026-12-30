@@ -1011,3 +1011,105 @@ def test_sampling_error_still_produces_entry(capture_stall_logs, monkeypatch):
     assert "in_flight=" in header
     assert "cpu_by_thread=" not in header
     assert "host_steal=" not in header
+
+
+def _header(capture: _CapturingHandler, kind: str) -> str:
+    entries = [m for m in capture.messages() if f"kind={kind} " in m]
+    assert len(entries) == 1
+    return entries[0].splitlines()[0]
+
+
+def test_process_pause_reports_counters_and_host_busy(capture_stall_logs, monkeypatch):
+    now = [100.0]
+    usage = [stall_recorder_module._ProcessUsage(1.0, 2.0, 100, 3, 50, 7)]
+    stat = [stall_recorder_module._ProcStatSample(total=1000, iowait=10, steal=0, idle=800)]
+    monkeypatch.setattr(stall_recorder_module, "_read_process_usage", lambda: usage[0])
+    monkeypatch.setattr(stall_recorder_module, "_read_proc_stat", lambda: stat[0])
+    recorder = StallRecorder(enabled=True, tick_seconds=0.25, clock=lambda: now[0])
+
+    usage[0] = stall_recorder_module._ProcessUsage(1.2, 3.1, 900, 5, 60, 47)
+    # 100 ticks pass: 60 idle, 10 waiting for the disk, 30 in use.
+    stat[0] = stall_recorder_module._ProcStatSample(total=1100, iowait=20, steal=0, idle=860)
+    now[0] += 2.0
+    recorder.check_once()
+
+    header = _header(capture_stall_logs, "process pause")
+    assert "cpu_user=0.20s cpu_system=1.10s page_faults=800/2 switches=10/40" in header
+    assert "host_steal=0.0% host_iowait=10.0% host_busy=30.0%" in header
+
+
+def test_process_pause_tells_a_late_recorder_from_a_stopped_event_loop(capture_stall_logs):
+    now = [100.0]
+    recorder = StallRecorder(
+        enabled=True, tick_seconds=0.25, stall_cooldown_seconds=0.0, clock=lambda: now[0]
+    )
+
+    # The event loop kept beating; only the recorder's thread woke late.
+    for _ in range(8):
+        now[0] += 0.25
+        recorder._beat()
+    recorder.check_once()
+    assert "loop_gap=0.25s" in _header(capture_stall_logs, "process pause")
+
+    # Both stopped, and the event loop ran again just before the recorder.
+    capture_stall_logs.records.clear()
+    now[0] += 2.0
+    recorder._beat()
+    recorder.check_once()
+    assert "loop_gap=2.00s" in _header(capture_stall_logs, "process pause")
+
+
+def test_process_pause_reports_a_slow_previous_check(capture_stall_logs, monkeypatch):
+    now = [100.0]
+    recorder = StallRecorder(enabled=True, tick_seconds=0.25, clock=lambda: now[0])
+
+    def slow_read() -> None:
+        now[0] += 1.5
+
+    now[0] += 0.25
+    with monkeypatch.context() as patch:
+        patch.setattr(recorder, "_safe_read_thread_cpu", slow_read)
+        recorder.check_once()
+    now[0] += 0.25
+    recorder.check_once()
+
+    header = _header(capture_stall_logs, "process pause")
+    assert "lateness=1.50s" in header
+    assert "last_check=1.50s" in header
+
+
+def test_slow_request_reports_cpu_since_the_request_started(capture_stall_logs):
+    now = [100.0]
+    cpu = [10.0]
+    recorder = StallRecorder(
+        enabled=True,
+        tick_seconds=0.25,
+        clock=lambda: now[0],
+        process_clock=lambda: cpu[0],
+    )
+    recorder.begin_request({"type": "http", "method": "GET"})
+
+    # Healthy checks keep moving the baseline while the request runs.
+    for _ in range(13):
+        now[0] += 0.25
+        cpu[0] += 0.125
+        recorder._beat()
+        recorder.check_once()
+
+    header = _header(capture_stall_logs, "slow_request")
+    assert "process_cpu=0.00s cpu_since_request_start=1.62s" in header
+
+
+def test_unreadable_process_counters_still_produce_an_entry(capture_stall_logs, monkeypatch):
+    def broken_usage() -> Any:
+        raise RuntimeError("simulated counter read failure")
+
+    monkeypatch.setattr(stall_recorder_module, "_read_process_usage", broken_usage)
+    now = [100.0]
+    recorder = StallRecorder(enabled=True, tick_seconds=0.25, clock=lambda: now[0])
+    now[0] += 2.0
+    recorder.check_once()
+
+    header = _header(capture_stall_logs, "process pause")
+    assert "cpu_user=" not in header
+    assert "in_flight=" in header

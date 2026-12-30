@@ -18,6 +18,10 @@ person wrote. They use the glossary term when naming something in the app
 (Training program, Exercise library, Checkpoint) and everyday Egyptian gym
 words otherwise, such as **سيتات** for sets and **عدّات** for reps.
 
+The workout logger's **first-time weight notes** (#1290) are also Egyptian, and
+keep the glossary words **مجموعة** and **تكرار** because they sit beside the
+logger's own labels.
+
 **MAYOS**:
 From Greek μυός, meaning “muscle”; pronounced /ˈmeɪ.os/. The Latin wordmark stays “MAYOS” in both languages.
 _Arabic_: ميوس

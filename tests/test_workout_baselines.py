@@ -746,6 +746,35 @@ def test_zero_kg_bodyweight_session_is_still_previous_performance(api):
     assert targets["row"]["last_perf"] == [{"set_index": 1, "weight_kg": 0.0, "reps": 8, "rpe": 8.0}]
     # An exercise with no committed session still has no previous performance.
     assert targets["sq"]["last_perf"] == []
+    # Neither has a weight to project from, so nothing is built on one (#1290).
+    for exercise_id in ("row", "sq"):
+        assert targets[exercise_id]["projected_weight"] is None
+        assert "plates" not in targets[exercise_id]
+        assert "warmups" not in targets[exercise_id]
+
+
+@pytest.mark.parametrize(
+    ("equipment", "projected"),
+    [("dumbbell", 12.0), ("kettlebell", 14.0), ("barbell", 12.5), ("cable", 12.5)],
+)
+def test_next_workout_moves_by_the_library_equipment_step(api, equipment, projected):
+    """The saved program has no equipment, so the step comes from the library (#1290)."""
+    client, db = api
+    db.catalog_conn.execute("UPDATE exercises SET equipment = ? WHERE id = 'bp'", (equipment,))
+    db.catalog_conn.commit()
+    headers, version = _prepare_player(client, db)
+    outcome = _commit(
+        client, headers, version,
+        [{"exercise": _exercise_payload("bp", "Bench Press"), "sets": [{"weight_kg": 10.0, "reps": 8, "rpe": 8.5}]}],
+        client_session_id=CLIENT_A, performed_date="2026-09-25", captured_at="2026-09-25T11:00:00+00:00",
+    )
+    assert f"Advance load to {projected} kg" in outcome["exercise_summaries"][0]["target_text"]
+
+    prescription = client.get("/workouts/prescription", params={"day_order": 1}, headers=headers)
+    assert prescription.status_code == 200, prescription.text
+    targets = {target["exercise_id"]: target for target in prescription.json()["targets"]}
+    assert targets["bp"]["projected_weight"] == projected
+    assert targets["bp"]["warmups"]
 
 
 def test_baselines_never_leak_another_players_data(api):
