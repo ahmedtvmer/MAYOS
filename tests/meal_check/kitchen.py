@@ -84,17 +84,7 @@ def load_mayos() -> None:
     )
     import svc.app  # noqa: F401
     from core import meal_execution
-    from database import sqlite_connection
 
-    class TemporaryConnection(sqlite_connection.TimedConnection):
-        """Doesn't wait for the disk after each request; a power cut may lose this data."""
-
-        def execute(self, sql, *args):
-            if sql.startswith("PRAGMA synchronous"):
-                sql = "PRAGMA synchronous = OFF;"
-            return super().execute(sql, *args)
-
-    sqlite_connection.TimedConnection = TemporaryConnection
     meal_execution._generation_pool = _SearchHere()
     meal_execution._cheapest_pools = dict.fromkeys((True, False), _SearchHere())
 
