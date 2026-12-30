@@ -87,6 +87,8 @@ FRANCO_REFUSAL = (
     "ممكن تكتب رسالتك بالعربي أو بالإنجليزي لو سمحت؟\n"
     "Please write your message in Arabic or English."
 )
+#: Franco pain: the Arabic safety advice, then the same request (#1352).
+FRANCO_PAIN_REPLY = assistant_graph.ARABIC_CLINICAL_SAFEGUARD_RESPONSE + "\n\n" + FRANCO_REFUSAL
 
 
 @pytest.fixture
@@ -2493,13 +2495,13 @@ def test_ppl_upper_lower_muscle_totals_follow_volume_review_groups(fresh_store):
 
 
 @pytest.mark.parametrize(
-    "content",
+    ("content", "expected_reply"),
     [
-        "ana 3ayez abadel el squat",
-        "rokbety bt-wga3ny awy ba3d el squat",
+        ("ana 3ayez abadel el squat", FRANCO_REFUSAL),
+        ("rokbety bt-wga3ny awy ba3d el squat", FRANCO_PAIN_REPLY),
     ],
 )
-def test_franco_chat_is_refused_before_model_or_training_action(api, monkeypatch, content):
+def test_franco_chat_is_refused_before_model_or_training_action(api, monkeypatch, content, expected_reply):
     client, db = api
     username = "franco-intercept-player"
     coach_headers, headers, _assignment_id = _assigned_player(api, username)
@@ -2525,11 +2527,11 @@ def test_franco_chat_is_refused_before_model_or_training_action(api, monkeypatch
         body = response.read().decode("utf-8")
         assert response.status_code == 200
 
-    assert _done_content(body) == FRANCO_REFUSAL
+    assert _done_content(body) == expected_reply
     assert model.calls == []
     history = client.get("/chat/history", headers=headers).json()
     assert [message["role"] for message in history] == ["user", "assistant"]
-    assert history[-1]["content"] == FRANCO_REFUSAL
+    assert history[-1]["content"] == expected_reply
     with db.open_ledger(ledger_id) as ledger:
         assert ledger.get_active_program().version == version_before
         assert ledger.list_injury_records() == []
@@ -2538,15 +2540,15 @@ def test_franco_chat_is_refused_before_model_or_training_action(api, monkeypatch
 
 
 @pytest.mark.parametrize(
-    "content",
+    ("content", "expected_reply"),
     [
-        "ana 3ayez abadel el squat",
-        "rokbety bt-wga3ny awy ba3d el squat",
+        ("ana 3ayez abadel el squat", FRANCO_REFUSAL),
+        ("rokbety bt-wga3ny awy ba3d el squat", FRANCO_PAIN_REPLY),
     ],
     ids=["benign", "clinical"],
 )
 def test_buffered_franco_chat_refusal_has_no_training_or_coach_side_effects(
-    api, monkeypatch, content
+    api, monkeypatch, content, expected_reply
 ):
     client, db = api
     username = "buffered-franco-intercept-player"
@@ -2562,7 +2564,7 @@ def test_buffered_franco_chat_refusal_has_no_training_or_coach_side_effects(
     )
 
     assert response.status_code == 200
-    assert _done_content(response.text) == FRANCO_REFUSAL
+    assert _done_content(response.text) == expected_reply
     assert model.calls == []
     with db.open_ledger(ledger_id) as ledger:
         assert ledger.list_injury_records() == []
@@ -2591,7 +2593,7 @@ def test_franco_refusal_does_not_consume_pending_injury_clarification(api, monke
         body = response.read().decode("utf-8")
         assert response.status_code == 200
 
-    assert _done_content(body) == FRANCO_REFUSAL
+    assert _done_content(body) == FRANCO_PAIN_REPLY
     assert model.calls == []
     with db.open_ledger(ledger_id) as ledger:
         assert ledger.get_injury_record(pending["id"])["clarification_pending"] == 1
