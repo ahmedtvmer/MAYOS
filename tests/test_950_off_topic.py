@@ -1,12 +1,12 @@
 """#950: off-topic chat gets a rotating code reply, a warning at 3 and a pause at 5."""
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from agent import assistant_graph
 from agent.player_prompt import STATIC_SYSTEM_CORE
-from service import off_topic
+from service import off_topic, weight_history
 from svc.routers.admin import _off_topic_panel
 from tests.fakes.chat_model import ScriptedChatModel
 from tests.test_808_routing_swaps import (  # noqa: F401 - program_store is a pytest fixture
@@ -14,7 +14,19 @@ from tests.test_808_routing_swaps import (  # noqa: F401 - program_store is a py
 )
 
 ACCOUNT = "acct-950"
-TODAY = date.today().isoformat()
+TODAY = "2026-12-09"
+
+
+@pytest.fixture(autouse=True)
+def _fixed_day(monkeypatch):
+    """The chat turn counts replies on TODAY, so a run that crosses midnight still passes (#1295)."""
+    class _FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 9, 12, 0, tzinfo=UTC).astimezone(tz)
+
+    # off_topic.local_day resolves the Player's day through weight_history.player_local_date.
+    monkeypatch.setattr(weight_history, "datetime", _FrozenDateTime)
 
 
 @pytest.mark.parametrize("text", ["OFF_TOPIC", " off_topic \n", "`OFF_TOPIC`", "**OFF_TOPIC**", "OFF-TOPIC."])
