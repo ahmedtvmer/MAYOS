@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'starting_weight',
+    titleEn: 'Help with your first weight',
+    sentenceEn:
+        'New to an exercise? The workout screen tells you how to pick a starting weight, then what to try after your first set.',
+    titleAr: 'مساعدة في اختيار أول وزن',
+    sentenceAr:
+        'أول مرة تلعب تمرين؟ شاشة الحصة هتقولك تختار وزن البداية إزاي، وبعد أول مجموعة هتقولك تجرّب كام.',
+    target: 'home',
+    location: TourShellTabLocation(tabIndex: 0),
+    release: 22,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'test_notification',
     titleEn: 'Send yourself a test notification',
     sentenceEn:

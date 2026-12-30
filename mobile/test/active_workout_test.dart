@@ -9,6 +9,7 @@ import 'package:mayos_mobile/src/core/baseline_service.dart';
 import 'package:mayos_mobile/src/core/baselines.dart';
 import 'package:mayos_mobile/src/core/models.dart';
 import 'package:mayos_mobile/src/core/personal_records.dart';
+import 'package:mayos_mobile/src/core/starting_weight.dart';
 import 'package:mayos_mobile/src/core/token_store.dart';
 import 'package:mayos_mobile/src/core/workout_storage.dart';
 import 'package:mayos_mobile/src/features/player/workout/active_workout_controller.dart';
@@ -917,6 +918,139 @@ void main() {
       expect(planned.sets, hasLength(4));
       expect(planned.sets.first.weightKg, 90);
       expect(planned.sets[1].weightKg, 0);
+    });
+  });
+
+  group('First-time weights (#1290)', () {
+    /// Starts one bench exercise offline from a prescription saved on the
+    /// device, which still holds the server's old fixed 20 kg.
+    Future<ActiveWorkout> startWithSavedTwenty({
+      Map<String, dynamic> extra = const <String, dynamic>{},
+      List<Map<String, dynamic>>? baselines = const <Map<String, dynamic>>[],
+      List<WorkoutDraft> drafts = const <WorkoutDraft>[],
+    }) async {
+      final FakeMayosApi fake = _signedInFake()..prescriptionOffline = true;
+      if (baselines == null) {
+        fake.baselinesFails = true;
+      } else {
+        fake.baselinesBody = baselines;
+      }
+      final InMemoryWorkoutCacheStore workoutCache =
+          InMemoryWorkoutCacheStore();
+      await workoutCache.writePrescription(
+        _account,
+        1,
+        Prescription.fromJson(<String, dynamic>{
+          'targets': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'exercise_id': 'bench_press',
+              'exercise_name': 'Bench Press',
+              'effective_sets': 3,
+              'target_rpe_cap': 8.0,
+              'projected_weight': 20.0,
+              'last_perf': <dynamic>[],
+            },
+          ],
+        }),
+      );
+      final InMemoryDraftStore draftStore = InMemoryDraftStore();
+      await draftStore.write(_account, drafts);
+      final ProviderContainer container = _container(
+        fake: fake,
+        tokens: await _tokens(),
+        store: InMemoryActiveWorkoutStore(),
+        cache: InMemoryBaselineCacheStore(),
+        drafts: draftStore,
+        workoutCache: workoutCache,
+      );
+      final ActiveWorkoutController controller =
+          container.read(activeWorkoutControllerProvider.notifier);
+      await controller.startFromDay(
+        accountId: _account,
+        day: ProgramDay(
+          dayName: 'Upper',
+          dayOrder: 1,
+          exercises: <ProgramExercise>[
+            ProgramExercise.fromJson(<String, dynamic>{
+              'exercise_id': 'bench_press',
+              'exercise_name': 'Bench Press',
+              'target_sets': 3,
+              'target_reps_min': 6,
+              'target_reps_max': 8,
+              'target_rpe': 8.0,
+              ...extra,
+            }),
+          ],
+        ),
+        programVersion: 3,
+      );
+      return controller.workout!;
+    }
+
+    void expectNoWeight(ActiveWorkout workout) {
+      final ActiveWorkoutExercise exercise = workout.exercises.single;
+      expect(exercise.prescriptionHint!.weightKg, isNull);
+      expect(exercise.targetLabel, isNot(contains('kg')));
+      expect(exercise.sets.map((ActiveWorkoutSet set) => set.weightKg),
+          everyElement(0));
+    }
+
+    test('a saved 20 kg with no history behind it is ignored', () async {
+      final ActiveWorkout workout = await startWithSavedTwenty();
+      expectNoWeight(workout);
+      expect(workout.historyKnown, isTrue);
+      expect(startingWeightGuide(workout, 0).note?.kind,
+          StartingWeightNoteKind.hint);
+    });
+
+    test('a percentage of e1RM no longer falls back to 20 kg', () async {
+      expectNoWeight(await startWithSavedTwenty(extra: <String, dynamic>{
+        'load': <String, dynamic>{'kind': 'pct_e1rm', 'value': 75},
+      }));
+    });
+
+    test('a percentage of the first group is not taken from 20 kg', () async {
+      Map<String, dynamic> groups(Map<String, dynamic>? firstLoad) =>
+          <String, dynamic>{
+            'set_groups': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'sets': 1, 'reps_min': 6, 'reps_max': 8, 'target_rir': 2,
+                'load': firstLoad,
+              },
+              <String, dynamic>{
+                'sets': 2, 'reps_min': 8, 'reps_max': 10, 'target_rir': 2,
+                'load': <String, dynamic>{
+                  'kind': 'pct_of_first_group', 'value': 80,
+                },
+              },
+            ],
+          };
+      expectNoWeight(await startWithSavedTwenty(extra: groups(null)));
+
+      // The Coach's own kg for the first group is a real weight to go by.
+      final ActiveWorkout coached = await startWithSavedTwenty(
+        extra: groups(<String, dynamic>{'kind': 'kg', 'value': 100}),
+      );
+      expect(
+        coached.exercises.single.sets
+            .map((ActiveWorkoutSet set) => set.weightKg),
+        <double>[100, 80, 80],
+      );
+    });
+
+    test('offline with nothing saved, the history is unknown', () async {
+      final ActiveWorkout workout =
+          await startWithSavedTwenty(baselines: null);
+      expect(workout.historyKnown, isFalse);
+      expect(startingWeightGuide(workout, 0).note, isNull);
+    });
+
+    test('a workout still waiting to sync counts as history', () async {
+      final ActiveWorkout workout = await startWithSavedTwenty(
+        drafts: <WorkoutDraft>[_unsyncedDraft()],
+      );
+      expect(workout.historyKnown, isTrue);
+      expect(startingWeightGuide(workout, 0).note, isNull);
     });
   });
 
