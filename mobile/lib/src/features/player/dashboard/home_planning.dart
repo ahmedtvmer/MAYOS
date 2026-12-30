@@ -1,5 +1,6 @@
 import '../../../core/models.dart';
 import '../../../core/display_language/catalog.dart';
+import '../../../core/training_status_projection.dart';
 
 /// Pure planning rules for the Home "next session" block (#53).
 ///
@@ -216,6 +217,54 @@ ProgramDay? selectNextDay(
     return ordered.first;
   }
   return ordered[(index + 1) % ordered.length];
+}
+
+/// The `day_order`s of [weekOrder] the Player already trained (#1360).
+///
+/// A one-week program repeats, so only workouts of [now]'s Saturday-to-Friday
+/// week count. [trained] adds workouts the server's list does not have yet.
+Set<int> doneDayOrders(
+  TrainingProgram program,
+  int weekOrder,
+  Iterable<TrainedDay> trained,
+  DateTime now,
+) {
+  if (program.weekCount > 1) {
+    return <int>{
+      for (final ProgramDay day in program.days)
+        if (day.weekOrder == weekOrder &&
+            (weekOrder < program.currentWeek ||
+                (weekOrder == program.currentWeek &&
+                    day.dayOrder < program.nextDayOrder)))
+          day.dayOrder,
+      for (final TrainedProgramDay day in program.trainedDays)
+        if (day.weekOrder == weekOrder) day.dayOrder,
+      for (final TrainedDay day in trained)
+        if ((day.programVersion == null ||
+                day.programVersion == program.version) &&
+            (day.weekOrder ?? 1) == weekOrder &&
+            day.dayOrder != null)
+          day.dayOrder!,
+    };
+  }
+  final DateTime start = saturdayWeekStart(now);
+  final String first = _isoDate(start);
+  final String nextWeek =
+      _isoDate(DateTime(start.year, start.month, start.day + 7));
+  bool thisWeek(String? date) =>
+      date != null &&
+      date.compareTo(first) >= 0 &&
+      date.compareTo(nextWeek) < 0;
+  return <int>{
+    for (final TrainedProgramDay day in program.trainedDays)
+      if (thisWeek(day.performedDate)) day.dayOrder,
+    for (final TrainedDay session in trained)
+      if (thisWeek(session.performedDate))
+        for (final ProgramDay day in program.days)
+          if (day.dayOrder == session.dayOrder &&
+              (session.dayName == null || session.dayName == day.dayName))
+            day.dayOrder,
+  };
 }
 
 ProgramDay? _nextLocallyKnownWeekDay(

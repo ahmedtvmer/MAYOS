@@ -549,6 +549,9 @@ class FakeMayosApi {
   final Map<String, Map<String, dynamic>> programTemplateReadOverrides =
       <String, Map<String, dynamic>>{};
   List<Map<String, dynamic>>? programDaysOverride;
+
+  /// `trained_days` of the active program (#1360).
+  List<Map<String, dynamic>> programTrainedDays = <Map<String, dynamic>>[];
   /// Sent once by the next rebuild, as the server does (#550).
   Map<String, dynamic>? focusCrossDayExplanation;
   Map<String, dynamic>? _takeFocusExplanation() {
@@ -5868,6 +5871,7 @@ class FakeMayosApi {
           'week_count': programWeeksOverride!.length,
         if (programWeeksOverride != null) 'next_day_order': 1,
         'final_week_completed': programFinalWeekCompleted,
+        'trained_days': programTrainedDays,
         if (programVersion != null) 'version': programVersion,
         if (programPublishedByCoachAccountId != null)
           'published_by_coach_account_id': programPublishedByCoachAccountId,

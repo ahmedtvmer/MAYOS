@@ -159,7 +159,7 @@ void main() {
         await _pumpApp(tester, _signedInFake());
 
     await tester.tap(find.text('Program'));
-    await _pumpUntilFound(tester, find.text('Day 1: Upper 1'));
+    await _pumpUntilFound(tester, find.byKey(const Key('program_day_heading')));
     await tester.tap(_logWorkoutIn(1));
     await _pumpUntilFound(tester, find.byType(WorkoutLoggerScreen));
     await tester.pumpAndSettle();

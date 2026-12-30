@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'program_day_buttons',
+    titleEn: 'Find your workout faster',
+    sentenceEn:
+        'Program opens on your next workout, with a button for each day at the top and Log workout always at the bottom.',
+    titleAr: 'وصّل لتمرينك أسرع',
+    sentenceAr:
+        'البرنامج بيفتح على تمرينك الجاي، وفوق زرار لكل يوم، وتسجيل الحصة تحت دايمًا.',
+    target: 'program',
+    location: TourShellTabLocation(tabIndex: 1),
+    release: 23,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'cardio_burned',
     titleEn: 'See what your cardio burned',
     sentenceEn:

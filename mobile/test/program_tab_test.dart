@@ -159,13 +159,11 @@ Future<void> _pumpProgram(
       .tap(find.text(languageCode == 'ar' ? 'البرنامج التدريبي' : 'Program'));
   await _pumpUntilFound(
     tester,
-    find.text(fake.noActiveProgram
-        ? languageCode == 'ar'
+    fake.noActiveProgram
+        ? find.text(languageCode == 'ar'
             ? 'لا يوجد برنامج تدريبي نشط بعد. أكمل إعدادك لإنشاء برنامج.'
-            : 'No active program yet. Complete onboarding to build one.'
-        : languageCode == 'ar'
-            ? 'اليوم 1: Upper 1'
-            : 'Day 1: Upper 1'),
+            : 'No active program yet. Complete onboarding to build one.')
+        : find.byKey(const Key('program_day_heading')),
   );
 
   // Resize after navigating so the layout is exercised at the target size
@@ -352,7 +350,187 @@ Future<void> _chooseCableFly(WidgetTester tester) async {
   await usePreviewedExercise(tester);
 }
 
+Map<String, dynamic> _pickerDay(int order, {int week = 1}) => <String, dynamic>{
+      'day_name': 'Workout $order',
+      'day_order': order,
+      'week_order': week,
+      'warmup_exercises': <dynamic>[],
+      'exercises': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'exercise_id': 'bench_press',
+          'exercise_name': 'Exercise $week-$order',
+          'target_sets': 3,
+          'target_reps_min': 6,
+          'target_reps_max': 10,
+          'target_rpe': 8.0,
+          'rest_seconds': 120,
+        },
+      ],
+      'cardio': null,
+    };
+
+Map<String, dynamic> _trainedDay(int order, {int week = 1, String? date}) =>
+    <String, dynamic>{
+      'week_order': week,
+      'day_order': order,
+      'performed_date': date,
+    };
+
+Finder _dayButton(int order) => find.byKey(Key('program_day_button_$order'));
+
+Finder _onDayButton(int order, String text) =>
+    find.descendant(of: _dayButton(order), matching: find.text(text));
+
+void _programDayPickerTests() {
+  // Wednesday 2026-12-30; its training week runs from Saturday the 26th.
+  DateTime now() => DateTime(2026, 12, 30, 12);
+
+  FakeMayosApi weekOf(int days) => _signedInFake()
+    ..programVersion = 1
+    ..programDaysOverride = <Map<String, dynamic>>[
+      for (int order = 1; order <= days; order++) _pickerDay(order),
+    ];
+
+  testWidgets('a one-week program opens on the next workout and marks this week',
+      (tester) async {
+    final FakeMayosApi fake = weekOf(5)
+      ..latestSessionBody = <String, dynamic>{
+        'session_id': 'session-2',
+        'session_date': '2026-12-28',
+        'split_name': 'Workout 2',
+        'day_order': 2,
+      }
+      ..programTrainedDays = <Map<String, dynamic>>[
+        _trainedDay(5, date: '2026-12-25'),
+        _trainedDay(1, date: '2026-12-26'),
+        _trainedDay(2, date: '2026-12-28'),
+      ];
+    await _pumpProgram(tester, fake, clock: now);
+
+    expect(find.text('Day 3: Workout 3'), findsOneWidget);
+    expect(find.text('Exercise 1-3'), findsOneWidget);
+    expect(find.text('Exercise 1-1'), findsNothing);
+    expect(_onDayButton(1, 'Done'), findsOneWidget);
+    expect(_onDayButton(2, 'Done'), findsOneWidget);
+    expect(_onDayButton(3, 'Next'), findsOneWidget);
+    expect(_onDayButton(5, 'Done'), findsNothing,
+        reason: 'last Friday belongs to the week before');
+
+    await tester.tap(_dayButton(5));
+    await tester.pumpAndSettle();
+    expect(find.text('Day 5: Workout 5'), findsOneWidget);
+    expect(find.text('Exercise 1-3'), findsNothing);
+    expect(find.text('Log workout'), findsOneWidget);
+  });
+
+  testWidgets('Log workout starts the day that is open', (tester) async {
+    await _pumpProgram(tester, weekOf(3), clock: now);
+    await tester.tap(_dayButton(2));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Log workout'));
+    await _pumpUntilFound(tester, find.byType(WorkoutLoggerScreen));
+    expect(find.text('Exercise 1-2'), findsWidgets);
+    expect(find.text('Exercise 1-1'), findsNothing);
+  });
+
+  testWidgets('several weeks: opens the current one and marks its trained days',
+      (tester) async {
+    final List<Map<String, dynamic>> weekOne = <Map<String, dynamic>>[
+      _pickerDay(1), _pickerDay(2), _pickerDay(3),
+    ];
+    final List<Map<String, dynamic>> weekTwo = <Map<String, dynamic>>[
+      _pickerDay(1, week: 2), _pickerDay(2, week: 2), _pickerDay(3, week: 2),
+    ];
+    final FakeMayosApi fake = _signedInFake()
+      ..programVersion = 1
+      ..programDaysOverride = <Map<String, dynamic>>[...weekOne, ...weekTwo]
+      ..programWeeksOverride = <Map<String, dynamic>>[
+        <String, dynamic>{'week_name': 'Week 1', 'week_order': 1, 'days': weekOne},
+        <String, dynamic>{'week_name': 'Week 2', 'week_order': 2, 'days': weekTwo},
+      ]
+      ..programCurrentWeekOverride = 2
+      ..programTrainedDays = <Map<String, dynamic>>[_trainedDay(3, week: 2)];
+    await _pumpProgram(tester, fake, clock: now);
+
+    expect(find.text('Week 2 of 2'), findsOneWidget);
+    expect(find.text('Week 2'), findsNothing, reason: 'no name to add');
+    expect(find.text('Exercise 2-1'), findsOneWidget);
+    expect(_onDayButton(1, 'Next'), findsOneWidget);
+    expect(_onDayButton(3, 'Done'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('program_previous_week')));
+    await tester.pumpAndSettle();
+    expect(find.text('Week 1 of 2'), findsOneWidget);
+    expect(find.text('Exercise 1-1'), findsOneWidget);
+    for (int order = 1; order <= 3; order++) {
+      expect(_onDayButton(order, 'Done'), findsOneWidget);
+    }
+  });
+
+  for (final String language in <String>['en', 'ar']) {
+    for (final int days in <int>[6, 7]) {
+      testWidgets('$days day buttons fit one 360 px row with large text: $language',
+          (tester) async {
+        await _pumpProgram(tester, weekOf(days),
+            clock: now, languageCode: language, size: const Size(360, 640));
+        for (int order = 1; order <= days; order++) {
+          final Rect rect = tester.getRect(_dayButton(order));
+          expect(rect.width, greaterThanOrEqualTo(44));
+          expect(rect.height, greaterThanOrEqualTo(44));
+          expect(rect.top, tester.getRect(_dayButton(1)).top);
+        }
+        tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
+  testWidgets('a screen reader hears the day, its name and its state',
+      (tester) async {
+    final SemanticsHandle semantics = tester.ensureSemantics();
+    await _pumpProgram(tester, weekOf(3), clock: now);
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Day 1: Workout 1, Next')),
+      matchesSemantics(
+        label: 'Day 1: Workout 1, Next',
+        isButton: true,
+        hasSelectedState: true,
+        isSelected: true,
+        hasTapAction: true,
+      ),
+    );
+    expect(find.bySemanticsLabel('Day 2: Workout 2'), findsOneWidget);
+    semantics.dispose();
+  });
+
+  testWidgets('a swap keeps the chosen day open', (tester) async {
+    final FakeMayosApi fake = _signedInFake()
+      ..repeatBenchPressOnOtherDays = true;
+    await _pumpProgram(tester, fake, clock: now);
+    await tester.tap(_dayButton(2));
+    await tester.pumpAndSettle();
+    await _chooseCableFly(tester);
+    await tester.tap(find.text('Substitute'));
+    await tester.pumpAndSettle();
+    await _pumpUntilFound(tester, find.text('Undo'));
+    expect(find.text('Day 2: Upper 2'), findsOneWidget);
+    expect(fake.programSubstitutionRequests.single['day_order'], 2);
+  });
+
+  testWidgets('a Coach-managed program offers a request and no Edit day',
+      (tester) async {
+    final FakeMayosApi fake = weekOf(3)..coachControlsProgram = true;
+    await _pumpProgram(tester, fake, clock: now);
+    expect(find.text('Edit day'), findsNothing);
+    expect(find.text('Request a change'), findsOneWidget);
+    expect(find.text('Want a different program? Ask the assistant.'), findsNothing);
+  });
+}
+
 void main() {
+  _programDayPickerTests();
   for (final String language in <String>['en', 'ar']) {
     for (final String kind in <String>['weekly_session', 'sets']) {
       testWidgets('Focus extra tag opens its reason in Program: $language $kind',
@@ -752,7 +930,7 @@ void main() {
     // Saving Profile shares the reloaded program with this open tab.
     fake.offerProgramDesignRegeneration = true;
     final ProviderContainer container = ProviderScope.containerOf(
-      tester.element(find.text('Day 1: Upper 1')),
+      tester.element(find.byKey(const Key('program_day_heading'))),
       listen: false,
     );
     final TrainingProgram updated = (await _waitWithPumps(
@@ -776,7 +954,7 @@ void main() {
     final Finder offer =
         find.byKey(const ValueKey<String>('program.design_offer'));
     final ProviderContainer container = ProviderScope.containerOf(
-      tester.element(find.text('Day 1: Upper 1')),
+      tester.element(find.byKey(const Key('program_day_heading'))),
       listen: false,
     );
     final Completer<void> release = Completer<void>();
@@ -831,7 +1009,7 @@ void main() {
     expect(find.textContaining('RIR'), findsWidgets);
   });
 
-  testWidgets('multi-week Program view marks next day but lets any day start',
+  testWidgets('multi-week Program opens on the next week and lets any week open',
       (tester) async {
     final FakeMayosApi fake = _signedInFake()
       ..programVersion = 3
@@ -888,14 +1066,16 @@ void main() {
     await _pumpProgram(tester, fake);
 
     expect(find.text('Week 1 of 2'), findsOneWidget);
-    expect(find.byKey(const ValueKey<String>('program.next_day')), findsOneWidget);
+    expect(find.text('Base'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('program_day_1_1')), findsOneWidget);
     expect(find.text('Log workout'), findsOneWidget);
-    final Finder weekTwoTile =
-        find.byKey(const ValueKey<String>('program_day_2_1'));
-    await tester.ensureVisible(weekTwoTile);
-    await tester.tap(weekTwoTile);
+    await tester.tap(find.byKey(const Key('program_next_week')));
     await tester.pumpAndSettle();
-    expect(find.text('Log workout'), findsNWidgets(2));
+    expect(find.text('Week 2 of 2'), findsOneWidget);
+    expect(find.text('Build'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('program_day_2_1')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('program_day_1_1')), findsNothing);
+    expect(find.text('Log workout'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -973,8 +1153,12 @@ void main() {
       (tester) async {
     final FakeMayosApi fake = _signedInFake();
     await _pumpProgram(tester, fake, languageCode: 'ar');
-    expect(find.text('اليوم 1: Upper 1'), findsOneWidget);
-    expect(find.text('مجموعات التدريب'), findsOneWidget);
+    // A program with one day shows no buttons and needs no day number (#1360).
+    expect(find.text('Upper 1'), findsOneWidget);
+    expect(find.text('4 تمارين · 12 مجموعة'), findsOneWidget);
+    expect(find.text('الإحماء · حركة واحدة'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('program_warmup_toggle')));
+    await tester.pumpAndSettle();
     expect(find.text('Bench Press'), findsOneWidget);
     expect(find.textContaining('4 أيام في الأسبوع'), findsOneWidget);
     final Finder warmupPrescription =
@@ -985,8 +1169,6 @@ void main() {
       TextDirection.rtl,
     );
     expect(find.text('2 × 15 · rest 45s'), findsNothing);
-    expect(Directionality.of(tester.element(find.text('مجموعات التدريب'))),
-        TextDirection.rtl);
     expect(
       find.text('هل تريد برنامجًا تدريبيًا مختلفًا؟ اسأل المساعد.'),
       findsOneWidget,
@@ -1004,10 +1186,10 @@ void main() {
       find.text('Want a different program? Ask the assistant.'),
       findsOneWidget,
     );
-    expect(find.text('Ask the assistant'), findsOneWidget);
     expect(find.text('Regenerate program'), findsNothing);
 
-    await tester.tap(find.text('Ask the assistant'));
+    await tester.ensureVisible(find.byKey(const Key('program_authority_action')));
+    await tester.tap(find.byKey(const Key('program_authority_action')));
     await _pumpUntilFound(tester, find.byKey(const Key('chat_composer')));
     expect(find.byKey(const Key('chat_composer')), findsOneWidget);
   });
@@ -1060,7 +1242,7 @@ void main() {
     await _pumpUntilFound(tester, find.text('Appearance'));
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    await _pumpUntilFound(tester, find.text('Day 1: Upper 1'));
+    await _pumpUntilFound(tester, find.byKey(const Key('program_day_heading')));
 
     expect(find.textContaining('preparing your program'), findsNothing);
   });
@@ -1119,7 +1301,7 @@ void main() {
       ..coachControlsProgram = true;
     await _pumpProgram(tester, fake);
     await tester.tap(find.text('Home'));
-    await _pumpUntilFound(tester, find.text('Day 1: Upper 1'));
+    await _pumpUntilFound(tester, find.byKey(const Key('program_day_heading')));
 
     expect(find.textContaining('preparing your program'), findsNothing);
   });
@@ -1154,7 +1336,7 @@ void main() {
     final int programRequests = fake.activeProgramRequests;
 
     await tester.tap(find.text('Program'));
-    await _pumpUntilFound(tester, find.text('Day 1: Upper 1'));
+    await _pumpUntilFound(tester, find.byKey(const Key('program_day_heading')));
 
     expect(fake.myAssignmentRequests, assignmentRequests + 1);
     expect(fake.activeProgramRequests, programRequests);
@@ -1188,7 +1370,6 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Your coach manages this program.'), findsNothing);
-    expect(find.text('Ask the assistant'), findsOneWidget);
   });
 
   testWidgets('coach authority opens the program change request flow',
@@ -1205,6 +1386,7 @@ void main() {
     expect(find.text('Published by your coach'), findsOneWidget);
     expect(find.text('Regenerate program'), findsNothing);
 
+    await tester.ensureVisible(find.text('Request a change'));
     await tester.tap(find.text('Request a change'));
     await tester.pumpAndSettle();
     expect(find.text('Request a program change'), findsOneWidget);
@@ -1363,9 +1545,12 @@ void main() {
     expect(find.text('Version 6'), findsNothing);
     expect(find.text('Former coach'), findsOneWidget);
 
-    // The expanded first day sections warm-up, working sets, and cardio.
-    expect(find.text('Warm-up'), findsOneWidget);
-    expect(find.text('Working sets'), findsOneWidget);
+    // The warm-up stays on one line until it is tapped (#1360).
+    expect(find.text('4 exercises · 12 sets'), findsOneWidget);
+    expect(find.text('Warm-up · 1 move'), findsOneWidget);
+    expect(find.text('Band Pull-Apart'), findsNothing);
+    await tester.tap(find.byKey(const Key('program_warmup_toggle')));
+    await tester.pumpAndSettle();
     expect(find.text('Bench Press'), findsOneWidget);
     expect(
         find.text('Suggested substitutes: Incline DB Press'), findsOneWidget);
@@ -1786,7 +1971,7 @@ void main() {
         InMemoryActiveWorkoutStore();
     await _pumpProgram(tester, fake, activeWorkoutStore: activeWorkouts);
     final ProviderContainer container = ProviderScope.containerOf(
-      tester.element(find.text('Day 1: Upper 1')),
+      tester.element(find.byKey(const Key('program_day_heading'))),
       listen: false,
     );
     final ApiClient api = container.read(apiClientProvider);
@@ -2624,7 +2809,7 @@ void main() {
         InMemoryActiveWorkoutStore();
     await _pumpProgram(tester, fake, activeWorkoutStore: activeWorkouts);
     final ProviderContainer container = ProviderScope.containerOf(
-      tester.element(find.text('Day 1: Upper 1')),
+      tester.element(find.byKey(const Key('program_day_heading'))),
       listen: false,
     );
     final TrainingProgram initialProgram =

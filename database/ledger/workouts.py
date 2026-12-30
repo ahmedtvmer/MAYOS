@@ -232,6 +232,16 @@ class LedgerWorkoutsMixin:
         ).fetchall()
         return {(int(row[0]), int(row[1])) for row in rows}
 
+    def program_day_sessions_since(self, since: str) -> list[tuple[int, str, str]]:
+        """Day order, day name and performed date of workouts on or after ``since``."""
+        rows = self.conn.execute(
+            "SELECT DISTINCT program_day_order, split_name, session_date FROM workout_sessions"
+            " WHERE program_day_order IS NOT NULL AND session_date >= ?"
+            " ORDER BY session_date, program_day_order",
+            (since,),
+        ).fetchall()
+        return [(int(row[0]), str(row[1]), str(row[2])) for row in rows]
+
     def latest_program_day_order(self, program_version: int, week_order: int) -> int | None:
         """Last committed day order in one Program week and version."""
         columns = {
