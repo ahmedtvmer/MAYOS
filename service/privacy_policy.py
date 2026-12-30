@@ -26,7 +26,7 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 #: Bumped whenever the policy text changes; rendered at the top of the page.
-POLICY_VERSION = "1.27"
+POLICY_VERSION = "1.28"
 POLICY_EFFECTIVE_DATE = "2026-12-30"
 
 POLICY_PATH = Path(__file__).resolve().parent.parent / "docs" / "PRIVACY_POLICY.md"
