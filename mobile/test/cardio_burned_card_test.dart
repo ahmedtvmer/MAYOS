@@ -88,7 +88,8 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     expect(find.text('~0'), findsOneWidget);
     await tester.pumpWidget(_card(_day()));
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('~0'), findsNothing);
     expect(find.text('~233'), findsNothing);
     await tester.pumpAndSettle();
     expect(find.text('~233'), findsOneWidget);

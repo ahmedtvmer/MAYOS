@@ -8,8 +8,8 @@ import '../../../core/theme/mayos_spacing.dart';
 
 /// The calories the day's cardio burned, and what they did to the target (#739).
 ///
-/// The number counts up the first time it is seen. The shell mutes tickers on
-/// hidden tabs, so cardio saved on another tab still counts up here later.
+/// The number counts up the first time it is seen. A muted ticker's time still
+/// runs on a hidden tab, so the count waits until the tab is shown.
 class CardioBurnedCard extends StatefulWidget {
   const CardioBurnedCard({required this.day, required this.copy, super.key});
   final FoodLogDay day;
@@ -28,6 +28,9 @@ class CardioBurnedCard extends StatefulWidget {
 class _CardioBurnedCardState extends State<CardioBurnedCard>
     with SingleTickerProviderStateMixin {
   static const Duration _countUp = Duration(milliseconds: 1100);
+
+  /// The approved design's one big number, larger than any shared text role.
+  static const double _numberSize = 52;
 
   late final AnimationController _controller =
       AnimationController(vsync: this, duration: _countUp);
@@ -67,6 +70,11 @@ class _CardioBurnedCardState extends State<CardioBurnedCard>
       return;
     }
     if (_shown == _seenKey) return;
+    if (!CardioBurnedCard._seen.contains(_seenKey) &&
+        !TickerMode.valuesOf(context).enabled) {
+      _controller.value = 0;
+      return;
+    }
     _shown = _seenKey;
     if (CardioBurnedCard._seen.contains(_seenKey)) {
       _controller.value = 1;
@@ -149,6 +157,7 @@ class _CardioBurnedCardState extends State<CardioBurnedCard>
                                 key: const Key('cardio_burned_kcal'),
                                 textDirection: TextDirection.ltr,
                                 style: text.displayMedium?.copyWith(
+                                    fontSize: _numberSize,
                                     fontWeight: FontWeight.w700,
                                     fontFeatures: const <FontFeature>[
                                       FontFeature.tabularFigures()
