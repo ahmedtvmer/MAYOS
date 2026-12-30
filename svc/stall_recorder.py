@@ -18,7 +18,12 @@ import time
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, NamedTuple
+
+try:
+    import resource
+except ImportError:  # Windows
+    resource = None
 
 logger = logging.getLogger(__name__)
 
@@ -110,6 +115,7 @@ class _ProcStatSample:
     total: int
     iowait: int
     steal: int
+    idle: int
 
 
 def _read_proc_stat() -> _ProcStatSample | None:
@@ -130,13 +136,14 @@ def _read_proc_stat() -> _ProcStatSample | None:
     total = sum(values[:8])
     iowait = values[4]
     steal = values[7] if len(values) > 7 else 0
-    return _ProcStatSample(total=total, iowait=iowait, steal=steal)
+    return _ProcStatSample(total=total, iowait=iowait, steal=steal, idle=values[3])
 
 
 def _proc_stat_shares(
     prev: _ProcStatSample | None,
     curr: _ProcStatSample | None,
-) -> tuple[float, float] | None:
+) -> tuple[float, float, float] | None:
+    """Return the host's (steal, iowait, busy) percentages between two samples."""
     if prev is None or curr is None:
         return None
     delta_total = curr.total - prev.total
@@ -144,7 +151,34 @@ def _proc_stat_shares(
         return None
     steal_pct = max(0.0, 100.0 * (curr.steal - prev.steal) / delta_total)
     iowait_pct = max(0.0, 100.0 * (curr.iowait - prev.iowait) / delta_total)
-    return steal_pct, iowait_pct
+    unused = (curr.idle - prev.idle) + (curr.iowait - prev.iowait) + (curr.steal - prev.steal)
+    busy_pct = min(100.0, max(0.0, 100.0 * (delta_total - unused) / delta_total))
+    return steal_pct, iowait_pct, busy_pct
+
+
+class _ProcessUsage(NamedTuple):
+    """Kernel counters for this process; numbers only."""
+
+    user_seconds: float
+    system_seconds: float
+    minor_faults: int
+    major_faults: int
+    voluntary_switches: int
+    forced_switches: int
+
+
+def _read_process_usage() -> _ProcessUsage | None:
+    if resource is None:
+        return None
+    usage = resource.getrusage(resource.RUSAGE_SELF)
+    return _ProcessUsage(
+        usage.ru_utime,
+        usage.ru_stime,
+        usage.ru_minflt,
+        usage.ru_majflt,
+        usage.ru_nvcsw,
+        usage.ru_nivcsw,
+    )
 
 
 def _read_thread_cpu_times(
@@ -303,6 +337,7 @@ class _InFlightRequest:
     method: str
     scope: dict[str, Any]
     started_at: float
+    started_cpu: float
     reported: bool = False
 
 
@@ -374,6 +409,9 @@ class StallRecorder:
         self._last_healthy_cpu = self._process_clock()
         self._last_healthy_thread_cpu = self._safe_read_thread_cpu()
         self._last_healthy_stat = self._safe_read_proc_stat()
+        self._last_healthy_usage = self._safe_read_process_usage()
+        self._longest_loop_gap = 0.0
+        self._last_check_seconds = 0.0
         self._last_healthy_gc_seconds = self._gc_total_seconds
         self._last_healthy_gc_runs = self._gc_total_runs
         self._stall_started_at: float | None = None
@@ -396,6 +434,7 @@ class StallRecorder:
             method=_safe_method(scope),
             scope=scope,
             started_at=self._clock(),
+            started_cpu=self._process_clock(),
         )
         with self._lock:
             self._in_flight[req_id] = entry
@@ -462,8 +501,13 @@ class StallRecorder:
 
     async def _heartbeat_loop(self) -> None:
         while True:
-            self._last_heartbeat = self._clock()
+            self._beat()
             await asyncio.sleep(self._tick_seconds)
+
+    def _beat(self) -> None:
+        now = self._clock()
+        self._longest_loop_gap = max(self._longest_loop_gap, now - self._last_heartbeat)
+        self._last_heartbeat = now
 
     def _watcher_loop(self) -> None:
         self._watcher_thread_id = threading.get_ident()
@@ -525,6 +569,7 @@ class StallRecorder:
                 self._refresh_healthy_baseline()
 
         self._check_slow_requests(now)
+        self._last_check_seconds = max(0.0, self._clock() - now)
 
     def _gc_callback(self, phase: str, info: dict[str, Any]) -> None:
         try:
@@ -553,6 +598,12 @@ class StallRecorder:
         except Exception:
             return None
 
+    def _safe_read_process_usage(self) -> _ProcessUsage | None:
+        try:
+            return _read_process_usage()
+        except Exception:
+            return None
+
     def _safe_read_thread_cpu(self) -> dict[int, float] | None:
         try:
             return _read_thread_cpu_times(self._proc_task_root)
@@ -575,28 +626,32 @@ class StallRecorder:
         self._last_healthy_cpu = self._process_clock()
         self._last_healthy_thread_cpu = self._safe_read_thread_cpu()
         self._last_healthy_stat = self._safe_read_proc_stat()
+        self._last_healthy_usage = self._safe_read_process_usage()
+        self._longest_loop_gap = 0.0
         self._last_healthy_gc_seconds = self._gc_total_seconds
         self._last_healthy_gc_runs = self._gc_total_runs
         self._gc_longest_seconds = 0.0
         self._gc_longest_gen = 0
 
     def _check_slow_requests(self, now: float) -> None:
-        due: list[tuple[float, str, str]] = []
+        due: list[tuple[float, str, str, float]] = []
         with self._lock:
             for req in self._in_flight.values():
                 if not req.reported:
                     age = now - req.started_at
                     if age > self._slow_request_threshold:
                         req.reported = True
-                        due.append((age, req.method, _route_template(req.scope)))
+                        due.append(
+                            (age, req.method, _route_template(req.scope), req.started_cpu)
+                        )
 
         if not due:
             return
 
         due.sort(key=lambda item: item[0], reverse=True)
-        chosen: tuple[float, str, str] | None = None
+        chosen: tuple[float, str, str, float] | None = None
         for item in due:
-            _age, _method, route = item
+            _age, _method, route, _started_cpu = item
             if self._slow_budget.can_allow(now, route):
                 chosen = item
                 break
@@ -605,7 +660,7 @@ class StallRecorder:
             self._slow_budget.record_skip()
             return
 
-        age, method, route = chosen
+        age, method, route, started_cpu = chosen
         skipped = self._slow_budget.consume(now, route)
         also_slow = len(due) - 1
         self._safe_report(
@@ -616,6 +671,7 @@ class StallRecorder:
             skipped=skipped,
             request_label=f"{method} {route}",
             also_slow=also_slow,
+            request_started_cpu=started_cpu,
         )
 
     def _safe_report(
@@ -628,6 +684,7 @@ class StallRecorder:
         skipped: int,
         request_label: str | None = None,
         also_slow: int = 0,
+        request_started_cpu: float | None = None,
     ) -> bool:
         try:
             message = self._format_entry(
@@ -638,6 +695,7 @@ class StallRecorder:
                 skipped=skipped,
                 request_label=request_label,
                 also_slow=also_slow,
+                request_started_cpu=request_started_cpu,
             )
             self._logger.warning("%s", message)
             return True
@@ -709,6 +767,24 @@ class StallRecorder:
         kept = active[: self._max_threads]
         return kept, idle_count, truncated
 
+    def _pause_evidence(
+        self, kind: str, now: float, usage: _ProcessUsage | None
+    ) -> list[str]:
+        """Header fields that tell a frozen machine from work in this process."""
+        fields: list[str] = []
+        if kind == "process pause":
+            loop_gap = max(self._longest_loop_gap, now - self._last_heartbeat)
+            fields.append(f"loop_gap={loop_gap:.2f}s")
+            fields.append(f"last_check={self._last_check_seconds:.2f}s")
+        before = self._last_healthy_usage
+        if usage is not None and before is not None:
+            delta = _ProcessUsage(*(max(0, new - old) for new, old in zip(usage, before)))
+            fields.append(f"cpu_user={delta.user_seconds:.2f}s")
+            fields.append(f"cpu_system={delta.system_seconds:.2f}s")
+            fields.append(f"page_faults={delta.minor_faults}/{delta.major_faults}")
+            fields.append(f"switches={delta.voluntary_switches}/{delta.forced_switches}")
+        return fields
+
     def _format_entry(
         self,
         *,
@@ -719,8 +795,11 @@ class StallRecorder:
         skipped: int,
         request_label: str | None = None,
         also_slow: int = 0,
+        request_started_cpu: float | None = None,
     ) -> str:
-        cpu_delta = max(0.0, self._process_clock() - self._last_healthy_cpu)
+        cpu_now = self._process_clock()
+        cpu_delta = max(0.0, cpu_now - self._last_healthy_cpu)
+        usage = self._safe_read_process_usage()
         curr_thread_cpu = self._safe_read_thread_cpu()
         shares = _proc_stat_shares(self._last_healthy_stat, self._safe_read_proc_stat())
         try:
@@ -752,10 +831,15 @@ class StallRecorder:
             parts.append(f"also_slow={also_slow}")
         parts.append(f"{duration_label}={max(0.0, duration):.2f}s")
         parts.append(f"process_cpu={cpu_delta:.2f}s")
+        if request_started_cpu is not None:
+            request_cpu = max(0.0, cpu_now - request_started_cpu)
+            parts.append(f"cpu_since_request_start={request_cpu:.2f}s")
+        parts.extend(self._pause_evidence(kind, now, usage))
         if shares is not None:
-            steal_pct, iowait_pct = shares
+            steal_pct, iowait_pct, busy_pct = shares
             parts.append(f"host_steal={steal_pct:.1f}%")
             parts.append(f"host_iowait={iowait_pct:.1f}%")
+            parts.append(f"host_busy={busy_pct:.1f}%")
         if thread_cpu_deltas:
             ranked = sorted(
                 (

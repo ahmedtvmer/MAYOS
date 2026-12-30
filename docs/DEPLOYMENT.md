@@ -728,6 +728,20 @@ least 0.20 s of process CPU, `cpu_ended_threads=...s` reports that remainder
 right after `cpu_by_thread`. Read them together: one thread with nearly all of the
 pause means its stack names the cause, `gc` close to the pause means garbage
 collection, and both small alongside high `host_iowait` points to the disk.
+A `process pause` also carries `loop_gap`, the longest time the event loop went
+without running (if it is small, only the recorder's own thread was late), and
+`last_check`, how long the recorder's previous check took. `cpu_user` and
+`cpu_system` split the process CPU, `page_faults=minor/major` and
+`switches=voluntary/forced` count over the same window, and `host_busy` is the
+share of the whole machine's CPU in use. Much `cpu_system` with many page faults
+points to memory work in the kernel; many forced switches with a high
+`host_busy` point to other programs on the server. High CPU on threads that do
+almost nothing, with none of those, suggests the machine itself was held up:
+`host_steal` can stay at 0 when the hypervisor does not report it.
+In a `slow_request` entry, `process_cpu` and the host shares cover only the time
+since the last healthy check (normally under a second);
+`cpu_since_request_start` is the whole process's CPU over the request's life. It
+leaves out the separate meal-builder processes.
 Rate limits cap loop stalls
 and process pauses at 1/min (20/hour) and slow requests at 1/route/10 min
 (20/hour).
