@@ -22,6 +22,7 @@ void main() {
           (WidgetTester tester) async {
         _phone(tester);
         final FakeMayosApi fake = _ready()
+          ..gender = 'female'
           ..nutritionState = <String, dynamic>{
             'state': 'not_started',
             'targets': null
