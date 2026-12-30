@@ -709,10 +709,10 @@ void main() {
   });
 
   for (final (String language, String body) in <(String, String)>[
-    ('en', 'Your training experience changed — rebuild your program to match it?'),
-    ('ar', 'تغيّر مستوى خبرتك في التدريب. أعد إنشاء برنامجك التدريبي ليناسبه؟'),
+    ('en', 'Your level changed — rebuild your program to match it?'),
+    ('ar', 'مستواك اتغيّر. نعيد إنشاء برنامجك عشان يناسبه؟'),
   ]) {
-    testWidgets('changed training experience offers a rebuild in $language',
+    testWidgets('a changed level offers a rebuild in $language',
         (tester) async {
       final FakeMayosApi fake = _signedInFake()
         ..offerProgramDesignRegeneration = true
