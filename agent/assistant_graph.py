@@ -281,6 +281,7 @@ CLINICAL_SAFEGUARD_RESPONSES = {
 
 IntentType = Literal[
     "clinical_intercept",
+    "muscle_soreness",
     "banned_movement",
     "telemetry_intercept",
     "exercise_history",
@@ -5987,8 +5988,8 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
     if soreness_reply(query) is not None:
         # Not an injury: a fixed reply, nothing saved and no doctor question (#1357).
         return {
-            "intent": "clinical_intercept",
-            "intent_metadata": {"raw_query": query, "soreness": True},
+            "intent": "muscle_soreness",
+            "intent_metadata": {"raw_query": query},
             "active_intents": [],
         }
 
@@ -6535,8 +6536,6 @@ def clinical_intercept_node(state: AssistantState, config: dict[str, Any] | None
     if meta.get("emergency"):
         # Not an injury: nothing is saved and nothing is offered (#1257).
         return _response(emergency_reply(meta["emergency"], raw_query))
-    if meta.get("soreness"):
-        return _response(soreness_reply(raw_query) or CLINICAL_SAFEGUARD_RESPONSE)
     if meta.get("strong_pain"):
         arabic = bool(ARABIC_SCRIPT_RE.search(raw_query))
         return _response(CLINICAL_SAFEGUARD_RESPONSES[("ar" if arabic else "en", "clinical")])
@@ -7600,6 +7599,12 @@ def _reopen_exercise_followup(
         ledger.reset_exercise_followup_asked_count(str(injury["id"]))
         injury = ledger.get_injury_record(str(injury["id"])) or injury
     return _ask_next_clearance_exercise(ledger, store, injury, arabic=arabic)
+
+
+def muscle_soreness_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Normal soreness is not an injury: one fixed reply, nothing saved (#1357)."""
+    query = _get_message_text(state["messages"][-1])
+    return _response(soreness_reply(query) or CLINICAL_SAFEGUARD_RESPONSE)
 
 
 def banned_movement_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -12786,6 +12791,7 @@ def composite_intent_node(state: AssistantState, config: dict[str, Any] | None =
     handler_map = {
         "clinical_intercept": clinical_intercept_node,
         "banned_movement": banned_movement_node,
+        "muscle_soreness": muscle_soreness_node,
         "telemetry_intercept": telemetry_intercept_node,
         "exercise_history": exercise_history_node,
         "exercise_substitution": exercise_substitution_node,
@@ -12906,6 +12912,7 @@ builder.add_node("hydrate_context", _safe_node(hydrate_context_node))
 builder.add_node("router", _safe_node(router_node))
 builder.add_node("clinical_intercept", _safe_node(clinical_intercept_node))
 builder.add_node("banned_movement", _safe_node(banned_movement_node))
+builder.add_node("muscle_soreness", _safe_node(muscle_soreness_node))
 builder.add_node("telemetry_intercept", _safe_node(telemetry_intercept_node))
 builder.add_node("exercise_history", _safe_node(exercise_history_node))
 builder.add_node("exercise_substitution", _safe_node(exercise_substitution_node))
@@ -12940,6 +12947,7 @@ builder.add_conditional_edges(
     {
         "clinical_intercept": "clinical_intercept",
         "banned_movement": "banned_movement",
+        "muscle_soreness": "muscle_soreness",
         "telemetry_intercept": "telemetry_intercept",
         "exercise_history": "exercise_history",
         "exercise_substitution": "exercise_substitution",
@@ -12968,7 +12976,7 @@ builder.add_conditional_edges(
 )
 
 for node in [
-    "clinical_intercept", "banned_movement", "telemetry_intercept",
+    "clinical_intercept", "muscle_soreness", "banned_movement", "telemetry_intercept",
     "exercise_substitution", "arabic_swap_clarification", "program_mutation", "program_edit", "program_edit_confirmation", "program_edit_reprompt",
     "catalog_search", "injury_area_clarification", "injury_status_update",
     "injury_physician_followup", "injury_doctor_permission", "exercise_clearance_update", "exercise_clearance_disambiguation",
@@ -13180,6 +13188,7 @@ def stream_assistant_turn(
             "telemetry_intercept": telemetry_intercept_node,
             "clinical_intercept": clinical_intercept_node,
             "banned_movement": banned_movement_node,
+            "muscle_soreness": muscle_soreness_node,
             "exercise_substitution": exercise_substitution_node,
             "arabic_swap_clarification": arabic_swap_clarification_node,
             "program_mutation": program_mutation_node,

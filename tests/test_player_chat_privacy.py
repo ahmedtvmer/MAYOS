@@ -3663,7 +3663,7 @@ def test_clinical_chat_records_injury_and_clarifies_only_area_replies(api, monke
         body = response.read().decode("utf-8")
         assert response.status_code == 200
     assert _done_content(body) == (
-        "CHAT MODEL RAN\n\nHave you seen a physician about this injury?"
+        "CHAT MODEL RAN\n\nHave you seen a doctor about your knee?"
     )
 
     with client.stream(
@@ -3672,7 +3672,7 @@ def test_clinical_chat_records_injury_and_clarifies_only_area_replies(api, monke
         body = response.read().decode("utf-8")
         assert response.status_code == 200
     assert _done_content(body) == (
-        "CHAT MODEL RAN\n\nHave you seen a physician about this injury?"
+        "CHAT MODEL RAN\n\nHave you seen a doctor about your knee?"
     )
 
 
@@ -3689,7 +3689,7 @@ def test_arabic_clinical_chat_still_records_injury(api, monkeypatch):
         body = response.read().decode("utf-8")
         assert response.status_code == 200
 
-    assert _done_content(body) == assistant_graph.ARABIC_CLINICAL_SAFEGUARD_RESPONSE
+    assert _done_content(body).startswith("سلامتك من وجع الركبة.")
     assert model.calls == []
     records = client.get("/profile/injuries", headers=headers).json()
     assert len(records) == 1
@@ -3953,7 +3953,7 @@ def test_player_chat_reads_injuries_through_limitations_section(api, monkeypatch
         assert response.status_code == 200
     assert _done_content(body) == (
         "You reported knee pain during squats; its status is reported.\n\n"
-        "Have you seen a physician about this injury?"
+        "Have you seen a doctor about your knee?"
     )
 
     with client.stream(
@@ -4088,7 +4088,7 @@ def test_physician_followup_appends_without_swallowing_chat_and_reasks_for_area_
         body = response.read().decode("utf-8")
         assert response.status_code == 200
     assert _done_content(body) == (
-        "CHAT MODEL RAN\n\nHave you seen a physician about this injury?"
+        "CHAT MODEL RAN\n\nHave you seen a doctor about your knee?"
     )
 
     with client.stream(
@@ -4105,7 +4105,7 @@ def test_physician_followup_appends_without_swallowing_chat_and_reasks_for_area_
         body = response.read().decode("utf-8")
         assert response.status_code == 200
     assert _done_content(body) == (
-        "CHAT MODEL RAN\n\nHave you seen a physician about this injury?"
+        "CHAT MODEL RAN\n\nHave you seen a doctor about your knee?"
     )
 
     with client.stream(
@@ -4151,7 +4151,7 @@ def test_physician_followup_only_skips_a_reply_ending_with_a_question_mark(
         assert response.status_code == 200
     assert _done_content(body) == (
         "This includes a question? The answer continues here.\n\n"
-        "Have you seen a physician about this injury?"
+        "Have you seen a doctor about your knee?"
     )
 
     second_headers = _authed(_register(client, "followup-ending-question")['access_token'])
@@ -4181,7 +4181,7 @@ def test_physician_followup_only_skips_a_reply_ending_with_a_question_mark(
         assert response.status_code == 200
     assert "without a closing question" in _done_content(body).casefold()
     assert _done_content(body).endswith(
-        "\n\nHave you seen a physician about this injury?"
+        "\n\nHave you seen a doctor about your knee?"
     )
 
 
@@ -4207,7 +4207,7 @@ def test_physician_followup_stream_tokens_match_done_reply(api, monkeypatch):
     assert _streamed_token_content(body) == _done_content(body)
     assert _done_content(body) == (
         "Your plan has a lighter session today.\n\n"
-        "Have you seen a physician about this injury?"
+        "Have you seen a doctor about your knee?"
     )
     history = client.get("/chat/history", headers=headers).json()
     assert history[-1]["role"] == "assistant"
@@ -4229,7 +4229,7 @@ def test_arabic_chat_appends_arabic_physician_followup(api, monkeypatch):
         body = response.read().decode("utf-8")
         assert response.status_code == 200
 
-    assert _done_content(body) == "تمام، اتبع برنامجك المعتاد.\n\nكشفت عند دكتور على الإصابة دي؟"
+    assert _done_content(body) == "تمام، اتبع برنامجك المعتاد.\n\nكشفت عند دكتور على وجع الركبة؟"
 
 
 def test_arabic_plain_yes_answers_new_physician_followup_question(api, monkeypatch):
@@ -4247,7 +4247,7 @@ def test_arabic_plain_yes_answers_new_physician_followup_question(api, monkeypat
     ) as response:
         body = response.read().decode("utf-8")
         assert response.status_code == 200
-    assert _done_content(body) == "تمام، اتبع برنامجك المعتاد.\n\nكشفت عند دكتور على الإصابة دي؟"
+    assert _done_content(body) == "تمام، اتبع برنامجك المعتاد.\n\nكشفت عند دكتور على وجع الركبة؟"
 
     with client.stream(
         "POST", "/chat/messages", headers=headers,

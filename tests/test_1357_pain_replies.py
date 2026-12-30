@@ -5,11 +5,11 @@ from __future__ import annotations
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
-from agent.assistant_graph import CLINICAL_SAFEGUARD_RESPONSES, stream_assistant_turn
+from agent.assistant_graph import CLINICAL_SAFEGUARD_RESPONSES, router_node, stream_assistant_turn
 from agent.emergency_guard import EMERGENCY_REPLIES, emergency_kind
 from agent.pain_replies import SORENESS_REPLIES, answers_strong_pain, joint_ache_reply, soreness_reply
 from service import injuries as injuries_service
-from tests.test_808_routing_swaps import _scripted, _turn, program_store  # noqa: F401 - fixture
+from tests.test_808_routing_swaps import _config, _scripted, _turn, program_store  # noqa: F401 - fixture
 
 
 def _stream(store, message, *, before=()):
@@ -31,6 +31,8 @@ def _stream(store, message, *, before=()):
 def test_normal_soreness_gets_the_calm_reply_and_saves_nothing(program_store, monkeypatch, message, language):
     model = _scripted(monkeypatch, [])
     assert _stream(program_store, message) == SORENESS_REPLIES[language]
+    # Not filed as an injury report either.
+    assert router_node(_turn(message), _config(program_store))["intent"] == "muscle_soreness"
     assert model.calls == []
     assert injuries_service.list_injuries(program_store.ledger) == []
 
