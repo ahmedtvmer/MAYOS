@@ -14,6 +14,8 @@ services:
       JWT_SECRET: "${JWT_SECRET:?set JWT_SECRET in /opt/mayos/staging.env}"
       ANONYMOUS_ID_SECRET: "${ANONYMOUS_ID_SECRET:?set ANONYMOUS_ID_SECRET in /opt/mayos/staging.env}"
       MAYOS_ENV: staging
+      # On here before production, so the walk steps (#1337) can be tried.
+      CARDIO_STEPS_ENABLED: "${CARDIO_STEPS_ENABLED:-1}"
       SENTRY_ENVIRONMENT: staging
       MAYOS_LITESTREAM: "false"
       DISCORD_ALERT_WEBHOOK_URL: ""

@@ -103,11 +103,20 @@ void main() {
     expect(entry.audience, 'lifter');
   });
 
-  test('the level check is a Profile entry in release 22 (#1289)', () {
+  test('every current release shows a month, not a number', () {
+    for (final int release in <int>[23, currentFeatureRelease]) {
+      for (final String language in <String>['en', 'ar']) {
+        expect(MayosCopy(language).whatsNewRelease(release),
+            isNot(endsWith(' $release')), reason: '$language $release');
+      }
+    }
+  });
+
+  test('the level check is a Profile entry in release 24 (#1289)', () {
     final FeatureEntry entry = featureList.singleWhere(
       (FeatureEntry entry) => entry.id == 'level_check',
     );
-    expect(entry.release, 22);
+    expect(entry.release, 24);
     expect(entry.target, 'profile_level');
     expect(entry.location, const TourRouteLocation(profilePath));
     expect(entry.audience, 'lifter');
