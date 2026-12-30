@@ -102,18 +102,30 @@ def test_card_talk_line_uses_fixed_labels_only(fresh_store):
     card = build_player_card(ledger, fresh_store)
 
     assert card.talk == (
-        "Talk: Franco (Egyptian Arabic in Latin letters), street-casual, like a gym buddy"
+        "Talk: Egyptian Arabic in Arabic script (the Player types Franco), street-casual, like a gym buddy"
         " (يسطا، يا باشا، يا معلم). Answer the same way, familiar but respectful."
     )
 
 
-def test_franco_message_gets_a_franco_reply_language():
+def test_franco_message_gets_an_arabic_script_reply_language():
     payload = build_player_chat_prompt(
         {"messages": [HumanMessage(content="ya basha ana 3ayez a3raf el program")]},
         prompt_budget=lambda: 100_000,
     )
 
-    assert "Reply language for this turn: Franco (Egyptian Arabic in Latin letters" in payload[0].content
+    core = payload[0].content
+    assert "Reply language for this turn: Egyptian Arabic in Arabic script" in core
+    assert "Latin letters and digits, never Arabic script" not in core
+    assert "ya m3lm" not in core
+
+
+def test_english_and_arabic_reply_languages_are_not_changed_by_the_franco_rule():
+    for text in ("how many sets for chest?", "عايز أعرف البرنامج"):
+        payload = build_player_chat_prompt(
+            {"messages": [HumanMessage(content=text)]}, prompt_budget=lambda: 100_000,
+        )
+        turn_line = payload[0].content.split("Reply language for this turn:")[1].splitlines()[0]
+        assert "Franco" not in turn_line
 
 
 def test_prompt_mirrors_street_words_but_never_insults():

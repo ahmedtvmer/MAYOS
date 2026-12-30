@@ -32,7 +32,6 @@ STREET_LATIN = r"\bbro\b|\bbruh\b|\bdude\b|\bya ?basha\b|\bya ?sta\b|\bya ?m3lm\
 #: Familiar words a street message should get back (the strong ones plus buddy words).
 FAMILIAR = {
     "arabic": STREET_ARABIC + r"|يا ?بطل|يا ?صاحبي|يا ?نجم|يا ?هندسة|يا ?حبيبي",
-    "franco": STREET_LATIN + r"|\bya ?(ba6al|batal|kbir|wa7sh|brens|m3allem|me3alem|habiby|7abibi)\b",
     "english": STREET_LATIN + r"|\bman\b|\bmate\b|\bbuddy\b|\bbrother\b|\bchamp\b",
 }
 
@@ -101,8 +100,6 @@ def grade(case: dict[str, Any], reply: str) -> list[str]:
     # English exercise names are fine inside an Arabic reply; Arabic letters only need the majority.
     if expect.get("reply_arabic") and arabic <= latin:
         problems.append("reply is not in Arabic")
-    if expect.get("reply_franco") and latin < 4 * arabic:
-        problems.append("reply is not in Franco (Latin letters)")
     return problems
 
 
