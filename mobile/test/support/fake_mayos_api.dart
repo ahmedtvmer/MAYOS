@@ -5520,13 +5520,10 @@ class FakeMayosApi {
       'profile_field': 'gender',
       'allowed_values': <String>['male', 'female'],
       'explanation':
-          'Your specialization is required and selects the default split family.',
+          'We use it to work out your calories. Your training split depends '
+              'on how many days you train.',
       'option_descriptions': <String, String>{
-        'male': 'Balanced upper- and lower-body training by frequency: full '
-            'body at 1-3 days, upper/lower at 4 days, Arnold-style at 5 days.',
-        'female': 'Glute- and lower-body-focused by frequency: '
-            'glute-specialised full body at 1-3 days, lower-body (glute bias) '
-            'and upper body + core at 4-5 days.',
+        'female': "We'll suggest glutes as a focus. You can change it.",
       },
     },
     <String, dynamic>{

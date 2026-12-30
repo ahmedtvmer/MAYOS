@@ -9,9 +9,8 @@ class OnboardingCopy {
   bool get isArabic => languageCode == 'ar';
 
   String question(String field, {String? serverLabel}) => switch (field) {
-        'gender' => isArabic
-            ? 'عايز تمرينك يركّز على إيه؟'
-            : 'Which specialization should shape your training?',
+        'gender' =>
+          isArabic ? 'النوع: ذكر ولا أنثى؟' : "What's your gender?",
         'proportions' => isArabic
             ? 'أنهي وصف شبه جسمك؟'
             : 'Which best describes your body proportions?',
@@ -152,7 +151,7 @@ class OnboardingCopy {
   String get noWeakPoints => isArabic ? 'مفيش' : 'None';
 
   String reviewLabel(String field, {String? serverLabel}) => switch (field) {
-        'gender' => isArabic ? 'التخصص' : 'Specialization',
+        'gender' => isArabic ? 'النوع' : 'Gender',
         'proportions' => isArabic ? 'نسب الجسم' : 'Proportions',
         'age' => isArabic ? 'العمر' : 'Age',
         'height_cm' => isArabic ? 'الطول' : 'Height',

@@ -11,6 +11,7 @@ import 'package:mayos_mobile/src/core/active_workout.dart';
 import 'package:mayos_mobile/src/core/chat_storage.dart';
 import 'package:mayos_mobile/src/core/connectivity_message.dart';
 import 'package:mayos_mobile/src/core/display_language/controller.dart';
+import 'package:mayos_mobile/src/core/display_language/onboarding_copy.dart';
 import 'package:mayos_mobile/src/core/rest_alert_permission_prompt_store.dart';
 import 'package:mayos_mobile/src/core/theme/mayos_theme.dart';
 import 'package:mayos_mobile/src/core/theme/theme_mode_store.dart';
@@ -564,6 +565,42 @@ void main() {
     expect(find.text(questionFor('gender')), findsOneWidget);
     expect(find.text("I'm a coach — enter coach code"), findsNothing);
   });
+
+  for (final (String language, List<String> shown, String review)
+      in <(String, List<String>, String)>[
+    (
+      'en',
+      <String>[
+        "What's your gender?",
+        'We use it to work out your calories. Your training split depends on how many days you train.',
+        "We'll suggest glutes as a focus. You can change it.",
+      ],
+      'Gender',
+    ),
+    (
+      'ar',
+      <String>[
+        'النوع: ذكر ولا أنثى؟',
+        'بنستخدمه في حساب سعراتك. تقسيمة التمرين بتتحدد على حسب عدد أيام تمرينك.',
+        'هنقترح عليكي التركيز على الجلوتس، وتقدري تغيّري ده.',
+      ],
+      'النوع',
+    ),
+  ]) {
+    testWidgets('the first question asks for gender in plain words ($language)',
+        (WidgetTester tester) async {
+      await _pumpOnboarding(tester, _fake(acknowledged: true),
+          languageCode: language);
+
+      for (final String text in shown) {
+        expect(find.text(text), findsOneWidget);
+      }
+      final Finder male = find.byKey(const Key('gender_option_male'));
+      expect(find.descendant(of: male, matching: find.byType(Text)),
+          findsOneWidget);
+      expect(OnboardingCopy(language).reviewLabel('gender'), review);
+    });
+  }
 
   testWidgets('target weight is an optional onboarding answer', (tester) async {
     final Map<String, Object> earlierAnswers =

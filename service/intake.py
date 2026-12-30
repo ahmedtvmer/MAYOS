@@ -10,7 +10,7 @@ first-program path all live here.
 Two disclosures are deliberately made explicit because the program code, not
 guesswork, defines them:
 
-* The male/female specialization is required profile context, but does not
+* Gender is required profile context, but does not
   change the automatic split. This flow collects no custom split, so generation
   uses the deterministic frequency default from
   ``agent.program_blueprints.DEFAULT_SPLIT_BY_FREQUENCY`` (via
@@ -69,22 +69,16 @@ STATUS_CONFIRMED = "confirmed"
 MIN_TEXT_LENGTH = 2
 MAX_TEXT_LENGTH = 500
 
-SPECIALIZATION_FREQUENCY_DESCRIPTION = (
-    "Full Body for 1-3 days, Upper/Lower for 4 days, and Upper/Lower plus PPL "
-    "for 5 days. Glute priority is an optional choice for anyone."
+#: Gender sets the calorie target; the default split depends only on training
+#: days. Women start with glutes preselected as a Weak point, so only that
+#: option says something.
+GENDER_EXPLANATION = (
+    "We use it to work out your calories. Your training split depends on how "
+    "many days you train."
 )
 
-#: The required specialization is profile context and does not select the
-#: player's default split. Glute priority is an opt-in for any player.
-SPECIALIZATION_EXPLANATION = (
-    "Your specialization is required profile context and does not change your "
-    "default training split. We use your weekly frequency: "
-    f"{SPECIALIZATION_FREQUENCY_DESCRIPTION}"
-)
-
-SPECIALIZATION_OPTION_DESCRIPTIONS: dict[str, str] = {
-    "male": f"Default split by frequency: {SPECIALIZATION_FREQUENCY_DESCRIPTION}",
-    "female": f"Default split by frequency: {SPECIALIZATION_FREQUENCY_DESCRIPTION}",
+GENDER_OPTION_DESCRIPTIONS: dict[str, str] = {
+    "female": "We'll suggest glutes as a focus. You can change it.",
 }
 
 #: What each goal choice does to the Program and Nutrition.
@@ -188,8 +182,8 @@ class IntakeField:
 INTAKE_FIELDS: tuple[IntakeField, ...] = (
     IntakeField(
         "gender", "enum", True, "gender",
-        allowed=("male", "female"), explanation=SPECIALIZATION_EXPLANATION,
-        option_descriptions=SPECIALIZATION_OPTION_DESCRIPTIONS,
+        allowed=("male", "female"), explanation=GENDER_EXPLANATION,
+        option_descriptions=GENDER_OPTION_DESCRIPTIONS,
     ),
     IntakeField("birthday", "date", True, "birthday", hint=BIRTHDAY_HINT),
     IntakeField("height_cm", "float", True, "height_cm", minimum=100, maximum=250),

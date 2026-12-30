@@ -416,15 +416,15 @@ def test_intake_contract_lists_fields_and_explanations(api):
     gender = _field(view, "gender")
     assert gender["allowed_values"] == ["male", "female"]
     assert gender["required"] is True
-    assert "does not change" in gender["explanation"]
-    assert "Full Body" in gender["explanation"]
-    assert "Upper/Lower" in gender["explanation"]
-    assert "PPL" in gender["explanation"]
-    # Every enum value carries the training-effect description shown on its card.
-    assert set(gender["option_descriptions"]) == {"male", "female"}
-    assert all(gender["option_descriptions"].values())
-    assert gender["option_descriptions"]["male"] == gender["option_descriptions"]["female"]
-    assert "glute priority" in gender["option_descriptions"]["female"].casefold()
+    # #1361: plain words, true for the split rules, nothing under Male.
+    assert gender["explanation"] == (
+        "We use it to work out your calories. Your training split depends on "
+        "how many days you train."
+    )
+    assert gender["option_descriptions"] == {
+        "female": "We'll suggest glutes as a focus. You can change it.",
+    }
+    assert set(gender["option_description_messages"]) == {"female"}
     goal = _field(view, "current_goal")
     assert goal["type"] == "enum"
     assert goal["allowed_values"] == ["lose_fat", "build_muscle", "stay_fit"]
