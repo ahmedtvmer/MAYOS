@@ -5,7 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from dataclasses import asdict, dataclass, field, replace
+from copy import deepcopy
+from dataclasses import dataclass, field, fields, replace
 from datetime import UTC, date, datetime
 from functools import partial
 from typing import TYPE_CHECKING
@@ -278,7 +279,12 @@ def variant_generation_requests(ledger, plan) -> dict[str, MealGenerationInput]:
 
 def request_inputs(request) -> dict:
     """The request as saved and hashed. Unset newer fields stay out, so earlier plans keep their keys (#1241, #1245)."""
-    inputs = asdict(request)
+    return deepcopy(request_inputs_to_hash(request))
+
+
+def request_inputs_to_hash(request) -> dict:
+    """``request_inputs`` without its copy, which costs more than the hash. Only for reading."""
+    inputs = {item.name: getattr(request, item.name) for item in fields(request)}
     for name in ("day_budget_egp", "avoid_proteins"):
         if inputs[name] is None:
             del inputs[name]
@@ -296,7 +302,7 @@ def _variant_fingerprint(
 ):
     payload = {
         "version": MEAL_GENERATION_CACHE_VERSION,
-        "request": request_inputs(request),
+        "request": request_inputs_to_hash(request),
         "replacements": replacements,
         "checked": checked,
     }

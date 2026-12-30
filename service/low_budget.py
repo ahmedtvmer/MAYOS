@@ -250,7 +250,7 @@ class _Minimums:
         from database.ledger.nutrition_meals import (
             MEAL_GENERATION_CACHE_VERSION,
             day_type_days_per_week,
-            request_inputs,
+            request_inputs_to_hash,
         )
 
         self.handle = ledger
@@ -265,7 +265,7 @@ class _Minimums:
         self.key = hashlib.sha256(json.dumps(
             {
                 "version": MEAL_GENERATION_CACHE_VERSION, "prices": prices, "days": days,
-                "requests": {day_type: request_inputs(request) for day_type, request in self.requests.items()},
+                "requests": {day_type: request_inputs_to_hash(request) for day_type, request in self.requests.items()},
             },
             sort_keys=True, separators=(",", ":"), ensure_ascii=False,
         ).encode("utf-8")).hexdigest()
