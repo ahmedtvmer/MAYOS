@@ -143,11 +143,15 @@ void main() {
     await _pumpUntilFound(tester, find.text('Day 1: Upper 1'));
     expect(find.text('Upper/Lower · 4 days/week'), findsOneWidget);
 
-    // Warm-up, working-set details, and cardio are all rendered.
-    expect(find.text('Warm-up'), findsOneWidget);
+    // Warm-up (one line until tapped, #1360), exercises, and cardio are all
+    // rendered.
+    expect(find.textContaining('Warm-up · '), findsOneWidget);
+    expect(find.text('Band Pull-Apart'), findsNothing);
+    await tester.tap(find.byKey(const Key('program_warmup_toggle')));
+    await tester.pumpAndSettle();
     expect(find.text('Band Pull-Apart'), findsOneWidget);
     expect(find.textContaining('Squeeze at the top.'), findsOneWidget);
-    expect(find.text('Working sets'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'\d+ exercises? · \d+ sets?')), findsOneWidget);
     expect(find.textContaining('rest 180s'), findsOneWidget);
     expect(find.textContaining('Pause on the chest.'), findsNothing);
     expect(find.text('Cardio'), findsOneWidget);
