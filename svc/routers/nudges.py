@@ -2,7 +2,8 @@
 
 * Tomorrow: today's session moves to tomorrow. Today becomes a one-day
   training pause, so it is not counted against the lifter; the program keeps
-  the same next session.
+  the same next session. Undo (#1320) takes that move back for the rest of
+  the day; training today cancels it too (``service.workouts``).
 * Pause week: a busy week neither breaks nor extends the Weekly streak. The
   pause covers the whole Saturday-to-Friday week when nothing was trained in
   it yet, otherwise today to Friday.
@@ -63,10 +64,25 @@ def _pause(db: Any, ledger_id: str, *, whole_week: bool) -> dict[str, Any]:
     return {"pause": pause}
 
 
+def _undo_tomorrow(db: Any, ledger_id: str) -> dict[str, Any]:
+    with db.open_ledger(ledger_id) as ledger:
+        _, today = current_schedule(db, ledger_id, ledger=ledger)
+        with ledger.ledger_transaction():
+            undone = ledger.cancel_moved_workout(ledger_id, today.isoformat())
+    return {"undone": undone}
+
+
 @router.post("/tomorrow")
 @limiter.limit(ASSIGNMENT_MUTATE_LIMIT)
 async def tomorrow(request: Request, player: Player, db: Store):
     return await asyncio.to_thread(_pause, db, str(player), whole_week=False)
+
+
+@router.delete("/tomorrow")
+@limiter.limit(ASSIGNMENT_MUTATE_LIMIT)
+async def undo_tomorrow(request: Request, player: Player, db: Store):
+    """Takes back today's move; ``undone`` is false when today has none (#1320)."""
+    return await asyncio.to_thread(_undo_tomorrow, db, str(player))
 
 
 @router.post("/pause-week")

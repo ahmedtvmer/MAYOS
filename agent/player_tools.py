@@ -27,6 +27,8 @@ from core.muscle_volume import (
 from service.injuries import render_public_injury_record
 from service.nutrition import (
     assistant_projection,
+    cardio_adjustment_for_day,
+    cardio_for_day,
     targets_blocked,
     targets_for_day as nutrition_targets_for_day,
 )
@@ -447,12 +449,21 @@ def _read_saved_nutrition_targets(ledger: Any, args: PlayerNutritionArgs, today:
         # of "no_data", as the unscoped read does (#757).
         return {"status": "blocked", "start_date": start.isoformat(),
                 "end_date": end.isoformat(), "days": []}
-    days = [{"date": (start + timedelta(days=offset)).isoformat(),
-             "targets": _nutrition_target_values(nutrition_targets_for_day(
-                 ledger, start + timedelta(days=offset)))}
+    days = [_saved_targets_day(ledger, start + timedelta(days=offset))
             for offset in range((end - start).days + 1)]
     return {"status": "ok" if any(day["targets"] is not None for day in days) else "no_data",
             "start_date": start.isoformat(), "end_date": end.isoformat(), "days": days}
+
+
+def _saved_targets_day(ledger: Any, day: date) -> dict[str, Any]:
+    """One day's saved targets, with its Cardio calories when any were logged (#739)."""
+    result = {"date": day.isoformat(),
+              "targets": _nutrition_target_values(nutrition_targets_for_day(ledger, day))}
+    burned = cardio_for_day(ledger, day)["kcal"]
+    if burned:
+        result["cardio_burned_kcal"] = burned
+        result["cardio_adjustment_kcal"] = cardio_adjustment_for_day(ledger, day)
+    return result
 
 
 def _nutrition_target_values(targets: dict[str, Any] | None) -> dict[str, Any] | None:

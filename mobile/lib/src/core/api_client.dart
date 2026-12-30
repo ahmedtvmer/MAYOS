@@ -213,8 +213,22 @@ class ApiClient {
   }
 
   /// Moves today's session to tomorrow: today becomes a one-day pause (#983).
-  Future<void> moveWorkoutToTomorrow() async {
-    await _send(() => _dio.post<dynamic>('/nudges/tomorrow'));
+  /// Returns the move with its two days, or null when the answer has none.
+  Future<ScheduledPause?> moveWorkoutToTomorrow() async {
+    final response = await _send(() => _dio.post<dynamic>('/nudges/tomorrow'));
+    final dynamic data = response.data;
+    final dynamic pause = data is Map ? data['pause'] : null;
+    return pause is Map
+        ? ScheduledPause.fromJson(Map<String, dynamic>.from(pause))
+        : null;
+  }
+
+  /// Takes today's move back (#1320); false when today has no move.
+  Future<bool> undoMoveToTomorrow() async {
+    final response =
+        await _send(() => _dio.delete<dynamic>('/nudges/tomorrow'));
+    final dynamic data = response.data;
+    return data is Map && data['undone'] == true;
   }
 
   /// Pauses this Saturday-to-Friday week, so the streak holds (#983).

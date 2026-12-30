@@ -102,6 +102,44 @@ bool isTrainingDay(TrainingSchedule? schedule, DateTime date) {
   return weekdays.contains(date.weekday);
 }
 
+/// The move Tomorrow made on [date], or null (#1320).
+ScheduledPause? workoutMovedFrom(TrainingSchedule? schedule, DateTime date) {
+  final String iso = _isoDate(date);
+  for (final ScheduledPause pause in schedule?.pauses ?? const <ScheduledPause>[]) {
+    if (pause.movedTo != null && pause.startsOn == iso && pause.endsOn == iso) {
+      return pause;
+    }
+  }
+  return null;
+}
+
+/// [schedule] without the moves the Player trained on anyway (#1320).
+///
+/// The server cancels such a move when the workout arrives; this gives the
+/// same answer while a workout logged offline still waits on the phone.
+TrainingSchedule? withoutTrainedMoves(
+  TrainingSchedule? schedule,
+  Iterable<TrainedDay> trained,
+) {
+  if (schedule == null) return null;
+  final Set<String> dates = <String>{
+    for (final TrainedDay day in trained) day.performedDate,
+  };
+  bool cancelled(ScheduledPause pause) =>
+      pause.movedTo != null &&
+      pause.startsOn == pause.endsOn &&
+      dates.contains(pause.startsOn);
+  if (!schedule.pauses.any(cancelled)) return schedule;
+  return TrainingSchedule(
+    current: schedule.current,
+    versions: schedule.versions,
+    pauses: <ScheduledPause>[
+      for (final ScheduledPause pause in schedule.pauses)
+        if (!cancelled(pause)) pause,
+    ],
+  );
+}
+
 /// The weekday (1=Mon..7=Sun) of the first training day on or after [from],
 /// accounting for moved workouts, or null without a weekly schedule.
 int? nextTrainingWeekday(TrainingSchedule? schedule, DateTime from) {

@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 22;
+const int currentFeatureRelease = 23;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -63,6 +63,19 @@ List<String> validateFeatureEntries(
 }
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
+  FeatureEntry(
+    id: 'cardio_burned',
+    titleEn: 'See what your cardio burned',
+    sentenceEn:
+        'Log cardio and Nutrition shows the calories you burned, and whether they changed your target for the day.',
+    titleAr: 'شوف الكارديو حرق كام',
+    sentenceAr:
+        'سجّل الكارديو، والتغذية هتوريك حرقت كام سعرة، وهل هدفك في اليوم ده اتغيّر ولا لأ.',
+    target: 'nutrition',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 23,
+    audience: 'lifter',
+  ),
   FeatureEntry(
     id: 'focus_extra',
     titleEn: 'See why a Focus exercise is there',
@@ -351,15 +364,15 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
   ),
   FeatureEntry(
     id: 'home_move_workout',
-    titleEn: "Move today's workout to tomorrow",
+    titleEn: "Move today's workout, and undo it",
     sentenceEn:
-        'Busy day? Tap Tomorrow on Home or on the notification, and tomorrow becomes your training day, meals included; or tap 20 min for a short session without cardio.',
-    titleAr: 'أجّل تمرين النهارده لبكرة',
+        "Busy day? Move today's workout to the next day from Home or the notification, meals included, and undo it any time that day; or tap 20 min for a short session without cardio.",
+    titleAr: 'انقل تمرين النهارده، وارجع فيها لو حبيت',
     sentenceAr:
-        'يومك زحمة؟ دوس بكرة من الرئيسية أو من الإشعار، وبكرة يبقى يوم تمرينك بوجباته؛ أو دوس 20 دقيقة لتمرينة سريعة من غير كارديو.',
+        'يومك زحمة؟ انقل تمرين النهارده لليوم اللي بعده من الرئيسية أو من الإشعار، بوجباته، وتقدر تتراجع في أي وقت في نفس اليوم؛ أو دوس 20 دقيقة لتمرينة سريعة من غير كارديو.',
     target: 'home',
     location: TourShellTabLocation(tabIndex: 0),
-    release: 20,
+    release: 22,
     audience: 'lifter',
   ),
   FeatureEntry(

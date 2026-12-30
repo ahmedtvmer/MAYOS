@@ -122,6 +122,8 @@ class FakeMayosApi {
   final List<String> nutritionPaceDecisions = <String>[];
   /// An old profile without the onboarding answer (#1322).
   bool nutritionSexMissing = false;
+  /// The Cardio entries behind today's burned calories (#739).
+  List<Map<String, dynamic>> cardioEntries = <Map<String, dynamic>>[];
   Map<String, dynamic> nutritionState = <String, dynamic>{
     'state': 'not_started', 'targets': null,
   };
@@ -762,6 +764,8 @@ class FakeMayosApi {
   int moveWorkoutToTomorrowRequests = 0;
   int moveWorkoutToTomorrowStatusCode = 200;
   void Function()? onMoveWorkoutToTomorrow;
+  int undoMoveRequests = 0;
+  int undoMoveStatusCode = 200;
   int localReminderRequests = 0;
 
   // Coach drill-down (#25). Denied mirrors a revoked/foreign assignment.
@@ -1921,6 +1925,20 @@ class FakeMayosApi {
         if (!_authorized(request)) {
           return const FakeResponse(
               401, <String, dynamic>{'detail': 'Token has been revoked.'});
+        }
+        if (request.method == 'DELETE') {
+          undoMoveRequests += 1;
+          if (undoMoveStatusCode != 200) {
+            return FakeResponse(undoMoveStatusCode,
+                const <String, dynamic>{'detail': 'Try again.'});
+          }
+          final int before = trainingPauses.length;
+          trainingPauses = <Map<String, dynamic>>[
+            for (final Map<String, dynamic> pause in trainingPauses)
+              if (pause['moved_to'] == null) pause,
+          ];
+          return FakeResponse(200,
+              <String, dynamic>{'undone': trainingPauses.length < before});
         }
         moveWorkoutToTomorrowRequests += 1;
         if (moveWorkoutToTomorrowStatusCode != 200) {
@@ -7331,6 +7349,8 @@ class FakeMayosApi {
         .cast<Map<String, dynamic>>().where((Map<String, dynamic> entry) => entry['date'] == date)
         .map((Map<String, dynamic> entry) => entry['value']).firstOrNull,
       'cardio_burned_kcal': selected == today ? nutritionState['cardio_burned_kcal'] ?? 0 : 0,
+      'cardio_adjustment_kcal': selected == today ? nutritionState['cardio_adjustment_kcal'] ?? 0 : 0,
+      'cardio_entries': selected == today ? cardioEntries : const <Map<String, dynamic>>[],
       'remaining': targets == null ? null : <String, dynamic>{
         for (final String key in targetKeys.keys)
           key: (targets[targetKeys[key]] as num? ?? 0) - (totals[key] as num),

@@ -860,6 +860,8 @@ def _persist_session(
         uploaded_at=now_iso,
         duration_seconds=duration_seconds,
     )
+    # Trained on the day after all: the move to the next day is off (#1320).
+    ledger.cancel_moved_workout(ledger_id, today_date)
 
     total_tonnage_kg = 0.0
     total_working_sets = 0
@@ -1587,6 +1589,7 @@ def correct_performed_date(
 
             corrected_date = performed.isoformat()
             ledger.update_session_performed_date(session_id, corrected_date, now_iso)
+            ledger.cancel_moved_workout(ledger_id, corrected_date)
             cardio = ledger.get_session_cardio(session_id)
             if cardio:
                 estimated = _estimate_session_cardio(
