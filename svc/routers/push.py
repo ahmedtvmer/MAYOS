@@ -8,13 +8,20 @@ from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 from database import push as storage
 from service import fcm_push, web_push
 from svc.dependencies import VerifiedAccount, get_verified_account, get_db
-from svc.rate_limit import _ip_key, ASSIGNMENT_MUTATE_LIMIT, PUSH_RECEIPT_LIMIT, limiter
+from svc.rate_limit import (
+    _ip_key,
+    ASSIGNMENT_MUTATE_LIMIT,
+    PUSH_RECEIPT_LIMIT,
+    PUSH_TEST_LIMIT,
+    PUSH_TEST_RESULT_LIMIT,
+    limiter,
+)
 
 router = APIRouter(prefix="/push", tags=["push"])
 Account = Annotated[VerifiedAccount, Depends(get_verified_account)]
@@ -101,6 +108,11 @@ class FcmToken(BaseModel):
     model_config = ConfigDict(extra="forbid")
     device_id: str = Field(min_length=1, max_length=100, pattern=r"^[a-zA-Z0-9_-]+$")
     token: str = Field(min_length=20, max_length=4096, pattern=r"^[A-Za-z0-9_:\-]+$")
+
+
+class PushTest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    device_id: str = Field(min_length=1, max_length=100, pattern=r"^[a-zA-Z0-9_-]+$")
 
 
 class PushReceipt(BaseModel):
@@ -190,13 +202,23 @@ async def subscribe(request: Request, body: PushSubscription, account: Account, 
 
 @router.put("/fcm-tokens")
 @limiter.limit(ASSIGNMENT_MUTATE_LIMIT)
-async def register_fcm_token(request: Request, body: FcmToken, account: Account, db: Store):
-    """Register or refresh this Android installation's FCM token."""
+async def register_fcm_token(
+    request: Request,
+    body: FcmToken,
+    account: Account,
+    db: Store,
+    reports_receipts: Annotated[str | None, Header(alias="X-MAYOS-Push-Receipts")] = None,
+):
+    """Register or refresh this Android installation's FCM token.
+
+    App builds that report shown and tapped say so in the header (#1205).
+    """
     if not fcm_push.configured():
         raise HTTPException(503, "Push notifications are unavailable.")
     try:
         await asyncio.to_thread(storage.subscribe, db, account.account_id, body.device_id,
-                                body.token, {}, datetime.now(UTC).isoformat(), storage.FCM)
+                                body.token, {}, datetime.now(UTC).isoformat(), storage.FCM,
+                                reports_receipts == "1")
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
     return {"ok": True}
@@ -215,3 +237,32 @@ async def record_receipt(request: Request, body: PushReceipt, db: Store):
     """Record a delivery receipt without sign-in; always returns the same answer (#1205)."""
     await asyncio.to_thread(storage.record_receipt, db, body.token, body.kind)
     return {"ok": True}
+
+
+@router.post("/test")
+@limiter.limit(PUSH_TEST_LIMIT)
+async def send_test(request: Request, body: PushTest, account: Account, db: Store):
+    """Send a test notification to the Player's own device (#1205)."""
+    channel = await asyncio.to_thread(storage.subscription_channel, db, account.account_id, body.device_id)
+    if channel is None:
+        raise HTTPException(409, "Notifications are off on this device.")
+    if channel not in web_push.configured_channels():
+        raise HTTPException(503, "Push notifications are unavailable.")
+    event_id = await asyncio.to_thread(web_push.send_test, db, account.account_id, body.device_id)
+    if event_id is None:
+        raise HTTPException(409, "Notifications are off on this device.")
+    return await _test_result(db, account.account_id, event_id)
+
+
+@router.get("/test/{event_id}")
+@limiter.limit(PUSH_TEST_RESULT_LIMIT)
+async def test_result(request: Request, event_id: str, account: Account, db: Store):
+    """Whether the Player's own test notification was sent and shown (#1205)."""
+    return await _test_result(db, account.account_id, event_id)
+
+
+async def _test_result(db, account_id, event_id):
+    result = await asyncio.to_thread(web_push.test_result, db, account_id, event_id)
+    if result is None:
+        raise HTTPException(404, "Test notification not found.")
+    return result

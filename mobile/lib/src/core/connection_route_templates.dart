@@ -207,6 +207,8 @@ const Set<String> _templates = <String>{
   '/push/subscriptions/{id}',
   '/push/voice',
   '/push/fcm-tokens',
+  '/push/test',
+  '/push/test/{id}',
   '/nudges/tomorrow',
   '/nudges/pause-week',
   '/self-alerts',

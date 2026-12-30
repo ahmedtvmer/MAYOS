@@ -565,8 +565,11 @@ Food log stays empty (at most 3 a week), good news, and Coach updates.
   your device.
 - **What we keep**: your notification settings, a token or endpoint per device
   you turned notifications on, and the notifications sent in the last 90 days
-  (to keep the weekly limit and never send one twice). Turning notifications
-  off on a device removes its token; deleting your account removes all of it.
+  (to keep the weekly limit and never send one twice). For each notification we
+  also record whether it was sent, and when your device showed it and when you
+  tapped it, if your device can tell us. We use this to check that notifications
+  arrive, and delete it after the same 90 days. Turning notifications off on a
+  device removes its token; deleting your account removes all of it.
 
 ## How long we keep your data
 
@@ -657,6 +660,10 @@ policy. When we change what the service collects or how it is used — for
 example by enabling product analytics or adding a new AI feature — we will
 update this page and bump the version before the change takes effect.
 
+- **1.27 (2026-12-30)**: Notifications now say that we record whether each
+  notification was sent, and when your device showed it and when you tapped it,
+  if your device can tell us, to check that notifications arrive; deleted after
+  90 days.
 - **1.26 (2026-12-24)**: added Players' food prices (the price you set for a
   food, with those of at least four other Players, may set the typical price
   MAYOS shows; nobody sees your price or your name; removing your price or

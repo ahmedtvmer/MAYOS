@@ -10,6 +10,7 @@ import '../../providers.dart';
 import '../player/dashboard/home_question_store.dart';
 import 'daily_reminder_settings.dart';
 import 'kind_push_settings.dart';
+import 'test_notification_section.dart';
 import '../../core/display_language/settings_copy.dart';
 
 /// Full notification settings card for Settings (web push or Android local
@@ -71,9 +72,10 @@ class _PushSettingsCardState extends ConsumerState<PushSettingsCard> {
     }
   }
 
-  Future<void> _enable() async {
+  Future<void> _enable({bool fresh = false}) async {
     // This call starts before any await, preserving the originating tap.
-    final pending = enablePushDevice(_status!['public_key'] as String);
+    final pending =
+        enablePushDevice(_status!['public_key'] as String, fresh: fresh);
     setState(() {
       _busy = true;
       _failed = false;
@@ -94,6 +96,19 @@ class _PushSettingsCardState extends ConsumerState<PushSettingsCard> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// The push service forgot this device (#1205): the next visit shows Turn on.
+  void _deviceGone() {
+    ref.read(pushStatusCacheProvider.notifier).state = (
+      deviceId: _device['device_id'] as String,
+      status: <String, dynamic>{..._status!, 'subscribed': false},
+    );
+  }
+
+  Future<bool> _turnOnAgain() async {
+    await _enable(fresh: true);
+    return mounted && !_failed && _status?['subscribed'] == true;
   }
 
   Future<void> _disable() async {
@@ -250,10 +265,19 @@ class _PushSettingsCardState extends ConsumerState<PushSettingsCard> {
               ),
             settingsGroup(context, _ui.groupThisDevice),
             if (subscribed)
-              TextButton(
-                onPressed: _busy ? null : _disable,
-                child: Text(
-                  _copy('Turn off on this device', 'إيقاف على هذا الجهاز'),
+              TestNotificationSection(
+                platform: defaultTargetPlatform == TargetPlatform.iOS
+                    ? TestNotificationPlatform.iphone
+                    : TestNotificationPlatform.web,
+                busy: _busy,
+                deviceId: () async => _device['device_id'] as String,
+                onDeviceGone: _deviceGone,
+                onTurnOn: _turnOnAgain,
+                turnOff: TextButton(
+                  onPressed: _busy ? null : _disable,
+                  child: Text(
+                    _copy('Turn off on this device', 'إيقاف على هذا الجهاز'),
+                  ),
                 ),
               )
             else if (canEnable)
@@ -369,6 +393,9 @@ class _AndroidReminderSettingsCardState
   /// show them on only when they can really reach this phone (#749).
   bool _pushAllowed = false;
 
+  /// The server can send pushes to Android phones.
+  bool _pushAvailable = false;
+
   bool get _ar => ref.read(displayLanguageProvider).startsWith('ar');
   SettingsCopy get _ui => SettingsCopy(ref.read(displayLanguageProvider));
   String _copy(String en, String ar) => _ar ? ar : en;
@@ -406,6 +433,7 @@ class _AndroidReminderSettingsCardState
       }
       setState(() {
         _prefs = Map<String, dynamic>.from(status['preferences'] as Map);
+        _pushAvailable = status['fcm_enabled'] == true;
         _failed = false;
       });
     } on Object {
@@ -484,6 +512,29 @@ class _AndroidReminderSettingsCardState
       if (!granted) return;
     }
     await _save(key, value);
+  }
+
+  /// The push service forgot this phone (#1205).
+  Future<bool> _turnOnAgain() async {
+    setState(() {
+      _busy = true;
+      _failed = false;
+    });
+    try {
+      final bool granted =
+          await ref.read(androidPushRegistrationProvider).renew();
+      if (!mounted) return false;
+      setState(() {
+        _blocked = !granted;
+        _pushAllowed = granted;
+      });
+      return granted;
+    } on Object {
+      if (mounted) setState(() => _failed = true);
+      return false;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _time(String key) async {
@@ -566,6 +617,16 @@ class _AndroidReminderSettingsCardState
               ),
             if (prefs == null && !_failed) const LinearProgressIndicator(),
             if (prefs != null) ...<Widget>[
+              if (_pushAllowed && _pushAvailable) ...<Widget>[
+                settingsGroup(context, _ui.groupThisDevice),
+                TestNotificationSection(
+                  platform: TestNotificationPlatform.android,
+                  busy: _busy,
+                  deviceId: () =>
+                      ref.read(androidPushRegistrationProvider).deviceId(),
+                  onTurnOn: _turnOnAgain,
+                ),
+              ],
               settingsGroup(context, _ui.groupReminderVoice),
               // Kind push (#983): voice, nudges and the way back from quieter.
               KindPushSettings(
