@@ -338,15 +338,15 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
   ),
   FeatureEntry(
     id: 'home_move_workout',
-    titleEn: "Move today's workout to tomorrow",
+    titleEn: "Move today's workout, and undo it",
     sentenceEn:
-        'Busy day? Tap Tomorrow on Home or on the notification, and tomorrow becomes your training day, meals included; or tap 20 min for a short session without cardio.',
-    titleAr: 'أجّل تمرين النهارده لبكرة',
+        "Busy day? Move today's workout to the next day from Home or the notification, meals included, and undo it any time that day; or tap 20 min for a short session without cardio.",
+    titleAr: 'انقل تمرين النهارده، وارجع فيها لو حبيت',
     sentenceAr:
-        'يومك زحمة؟ دوس بكرة من الرئيسية أو من الإشعار، وبكرة يبقى يوم تمرينك بوجباته؛ أو دوس 20 دقيقة لتمرينة سريعة من غير كارديو.',
+        'يومك زحمة؟ انقل تمرين النهارده لليوم اللي بعده من الرئيسية أو من الإشعار، بوجباته، وتقدر تتراجع في أي وقت في نفس اليوم؛ أو دوس 20 دقيقة لتمرينة سريعة من غير كارديو.',
     target: 'home',
     location: TourShellTabLocation(tabIndex: 0),
-    release: 20,
+    release: 22,
     audience: 'lifter',
   ),
   FeatureEntry(
