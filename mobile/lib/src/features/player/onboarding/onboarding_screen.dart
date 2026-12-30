@@ -13,6 +13,7 @@ import '../../../core/connectivity_message.dart';
 import '../../../core/display_language/catalog.dart';
 import '../../../core/display_language/controller.dart';
 import '../../../core/display_language/copy_context.dart';
+import '../../../core/display_language/level_copy.dart';
 import '../../../core/display_language/localized_text.dart';
 import '../../../core/display_language/onboarding_copy.dart';
 import '../../../core/display_language/profile_copy.dart';
@@ -28,6 +29,8 @@ import '../../../core/ui/mayos_player_column.dart';
 import '../../../core/ui/mayos_progress.dart';
 import '../../../providers.dart';
 import '../../../router.dart';
+import '../level/level_lifts_form.dart';
+import '../level/level_result_view.dart';
 import 'coach_code_form.dart';
 import 'intake_picture.dart';
 import 'onboarding_widgets.dart';
@@ -69,6 +72,10 @@ class _CoachInviteRedeemDialog extends StatelessWidget {
       );
 }
 
+/// The level result comes after the level questions (#1289). It is a step of
+/// the flow, not a question.
+const String _levelResultStep = 'level_result';
+
 enum _OnboardingPhase { loading, error, disclosure, answering }
 
 class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
@@ -87,6 +94,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
   final Set<String> _movementRestrictions = <String>{};
   final Map<String, TextEditingController> _controllers =
       <String, TextEditingController>{};
+  LiftsFormController? _lifts;
 
   bool _saving = false;
   bool _disclosureSaving = false;
@@ -197,6 +205,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
     for (final TextEditingController controller in _controllers.values) {
       controller.dispose();
     }
+    _lifts?.dispose();
     super.dispose();
   }
 
@@ -208,7 +217,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
       _error = null;
     });
     try {
-      final OnboardingIntake intake = await _api.onboardingIntake();
+      final OnboardingIntake intake = await _api.onboardingIntake(levelExam: true);
       if (!mounted) {
         return;
       }
@@ -251,10 +260,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
   }
 
   /// The first required field with no saved answer, or null when they are all
-  /// answered (the flow then opens on the review screen).
+  /// answered (the flow then opens on the review screen). The lifts count too:
+  /// skipping them is saved, so no answer means they were never shown.
   String? _firstUnanswered(OnboardingIntake intake) {
     for (final IntakeField field in intake.fields) {
-      if (field.isRequired && !field.answered) {
+      if ((field.isRequired || field.name == levelLifts) && !field.answered) {
         return field.name;
       }
     }
@@ -312,7 +322,44 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
     if (field.type == 'text') {
       _controllerFor(field);
     }
+    if (field.name == levelLifts) {
+      _lifts ??= LiftsFormController(field.answer);
+    }
   }
+
+  bool get _bodyweightOnly =>
+      _fieldByName('equipment_access')?.answer == equipmentAccessBodyweightOnly;
+
+  bool get _female {
+    final IntakeField? gender = _fieldByName('gender');
+    return gender != null && _valueFor(gender) == 'female';
+  }
+
+  Map<String, Object?> get _levelAnswers => <String, Object?>{
+        for (final IntakeField field in _fields)
+          if (levelQuestions.contains(field.name) && field.answered)
+            field.name: field.answer,
+      };
+
+  /// The next level question without an answer, or null.
+  String? get _openLevelQuestion {
+    for (final IntakeField field in _fields) {
+      if (levelQuestions.contains(field.name) && !field.answered) {
+        return field.name;
+      }
+    }
+    return null;
+  }
+
+  /// Whether [field] is the last level question these answers ask.
+  bool _endsLevelExam(String field) =>
+      _intake?.levelResult != null &&
+      _fields.lastWhere(
+            (IntakeField f) => levelQuestions.contains(f.name),
+            orElse: () => _fields.last,
+          ).name ==
+          field &&
+      levelQuestions.contains(field);
 
   void _toggleWeakPoint(String muscle, Object? currentValue) {
     final List<Map<String, String>> current = currentValue is List
@@ -367,6 +414,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
       _stepError = null;
       _stepFailure = null;
     });
+    if (name == _levelResultStep) {
+      _timedStep = null;
+      return;
+    }
     _reportStepViewed(name ?? 'review');
   }
 
@@ -381,8 +432,23 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
     _reportStepViewed(name);
   }
 
-  void _advance(IntakeField field) {
+  /// [levelBefore] is the level result before this answer was saved.
+  void _advance(IntakeField field, {LevelResult? levelBefore}) {
     if (_editingFromReview) {
+      // An edited answer can open more level questions or change the level.
+      final String? open = _openLevelQuestion;
+      if (open != null) {
+        _showField(open);
+        return;
+      }
+      final LevelResult? level = _intake?.levelResult;
+      if (level != null &&
+          (levelQuestions.contains(field.name) ||
+              level.level != levelBefore?.level ||
+              level.reason != levelBefore?.reason)) {
+        _showField(_levelResultStep);
+        return;
+      }
       setState(() {
         _currentField = null;
         _editingFromReview = false;
@@ -392,12 +458,31 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
       _reportStepViewed('review');
       return;
     }
-    final int index =
-        _fields.indexWhere((IntakeField f) => f.name == field.name);
+    if (_endsLevelExam(field.name)) {
+      _showField(_levelResultStep);
+      return;
+    }
+    _showFieldAfter(field.name);
+  }
+
+  void _showFieldAfter(String name) {
+    final int index = _fields.indexWhere((IntakeField f) => f.name == name);
     final String? next = (index < 0 || index >= _fields.length - 1)
         ? null
         : _fields[index + 1].name;
     _showField(next);
+  }
+
+  void _continueFromLevelResult() {
+    if (_editingFromReview) {
+      _goBack();
+      return;
+    }
+    _showFieldAfter(
+      _fields.lastWhere(
+        (IntakeField f) => levelQuestions.contains(f.name),
+      ).name,
+    );
   }
 
   void _goBack() {
@@ -411,12 +496,19 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
       _reportStepViewed('review');
       return;
     }
+    if (_currentField == _levelResultStep) {
+      _showField(_fields.lastWhere(
+        (IntakeField f) => levelQuestions.contains(f.name),
+      ).name);
+      return;
+    }
     final int index =
         _fields.indexWhere((IntakeField f) => f.name == _currentField);
     if (index <= 0) {
       return;
     }
-    _showField(_fields[index - 1].name);
+    final String previous = _fields[index - 1].name;
+    _showField(_endsLevelExam(previous) ? _levelResultStep : previous);
   }
 
   // -- actions --------------------------------------------------------------
@@ -457,13 +549,27 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
     }
   }
 
-  Future<void> _continueStep(IntakeField field, {bool skip = false}) async {
-    if (skip) {
+  Future<void> _continueStep(
+    IntakeField field, {
+    bool skip = false,
+    List<String> confirmedLifts = const <String>[],
+  }) async {
+    final bool lifts = field.name == levelLifts;
+    // Skipped lifts are saved as an empty answer, so numbers entered earlier go.
+    if (skip && !lifts) {
       _reportStepCompleted(field.name);
-      _advance(field);
+      _advance(field, levelBefore: _intake?.levelResult);
       return;
     }
-    final Object? value = _valueFor(field);
+    if (lifts && !skip && !(_lifts?.validate() ?? false)) {
+      _reportStepError(field.name, 'validation');
+      return;
+    }
+    final Object? value = !lifts
+        ? _valueFor(field)
+        : skip
+            ? skippedLifts
+            : _lifts!.answer;
     if (!isFieldAnswerValid(field, value)) {
       _reportStepError(field.name, 'validation');
       setState(() => _stepError = _localValidationMessage(field, value));
@@ -475,8 +581,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
       _stepFailure = null;
     });
     try {
-      final OnboardingIntake intake =
-          await _api.saveIntakeAnswer(field.name, value);
+      final LevelResult? levelBefore = _intake?.levelResult;
+      final OnboardingIntake intake = await _api.saveIntakeAnswer(
+        field.name,
+        value,
+        confirmedLifts: confirmedLifts,
+      );
       if (!mounted) {
         return;
       }
@@ -484,8 +594,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
         _intake = intake;
         _saving = false;
       });
+      if (lifts && skip) _lifts?.clear();
       _reportStepCompleted(field.name);
-      _advance(field);
+      _advance(field, levelBefore: levelBefore);
     } on ApiException catch (error) {
       if (!mounted) {
         return;
@@ -497,6 +608,16 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
           _phase = _OnboardingPhase.disclosure;
         });
         _reportStepViewed('disclosure');
+        return;
+      }
+      if (error.errorCode == 'level_lifts_unlikely') {
+        _reportStepError(field.name, 'validation');
+        setState(() => _saving = false);
+        _lifts?.askAbout(<String>[
+          for (final dynamic lift
+              in error.serverDetails?['lifts'] as List<dynamic>? ?? const <dynamic>[])
+            '$lift',
+        ]);
         return;
       }
       // Offline/network: keep the answer on screen so it can be retried.
@@ -676,15 +797,21 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
   /// action stay put while the central content slides between decisions.
   Widget _buildFlow(String displayLanguage) {
     final IntakeField? field = _fieldByName(_currentField);
+    final LevelResult? levelResult =
+        _currentField == _levelResultStep ? _intake?.levelResult : null;
     final IntakeProgress progress = _intake?.progress ??
         const IntakeProgress(
             answeredRequired: 0, requiredTotal: 0, answered: 0, totalFields: 0);
 
     return OnboardingScaffold(
-      onBack: _flowOnBack(field),
+      onBack: levelResult == null ? _flowOnBack(field) : _goBack,
       answered: progress.answered,
       total: progress.totalFields,
-      bottomBar: field == null ? _reviewBottomBar() : _stepBottomBar(field),
+      bottomBar: levelResult != null
+          ? _levelResultBottomBar()
+          : field == null
+              ? _reviewBottomBar()
+              : _stepBottomBar(field),
       child: AnimatedSwitcher(
         duration: MayosMotion.base,
         switchInCurve: MayosMotion.standard,
@@ -699,10 +826,19 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
           ],
         ),
         child: KeyedSubtree(
-          key: ValueKey<String>(field?.name ?? 'review'),
-          child: field == null
-              ? _reviewContent(progress)
-              : _stepContent(field, displayLanguage),
+          key: ValueKey<String>(levelResult != null
+              ? _levelResultStep
+              : field?.name ?? 'review'),
+          child: levelResult != null
+              ? LevelResultView(
+                  result: levelResult,
+                  answers: _levelAnswers,
+                  female: _female,
+                  bodyweightOnly: _bodyweightOnly,
+                )
+              : field == null
+                  ? _reviewContent(progress)
+                  : _stepContent(field, displayLanguage),
         ),
       ),
     );
@@ -753,7 +889,25 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
     );
   }
 
+  Widget _levelResultBottomBar() => OnboardingActions(
+        primary: MayosButton(
+          key: const Key('level_result_continue'),
+          label: displayCopyOf(context).continueAction,
+          onPressed: _continueFromLevelResult,
+        ),
+      );
+
   Widget _stepBottomBar(IntakeField field) {
+    final LiftsFormController? lifts = _lifts;
+    if (field.name == levelLifts && lifts != null) {
+      return LiftsActions(
+        controller: lifts,
+        saving: _saving,
+        onContinue: (List<String> confirmed) =>
+            _continueStep(field, confirmedLifts: confirmed),
+        onSkip: () => _continueStep(field, skip: true),
+      );
+    }
     final Object? value = _valueFor(field);
     final bool canContinue = _canContinue(field, value);
     final bool isLast = _fields.isNotEmpty && _fields.last.name == field.name;
@@ -781,20 +935,28 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
 
   Widget _stepContent(IntakeField field, String displayLanguage) {
     final Object? value = _valueFor(field);
-    final IntakeField? gender = _fieldByName('gender');
-    final bool female = gender != null && _valueFor(gender) == 'female';
+    final LevelCopy? level = levelQuestions.contains(field.name)
+        ? LevelCopy(displayLanguage)
+        : null;
     return OnboardingStepBody(
       children: <Widget>[
         IntakePicture(
           fieldName: field.name,
-          female: female,
-          height: MediaQuery.sizeOf(context).height < 700 ? 80 : 100,
+          female: _female,
+          height: field.name == levelLifts ||
+                  MediaQuery.sizeOf(context).height < 700
+              ? 80
+              : 100,
         ),
         const SizedBox(height: MayosSpacing.sm),
         OnboardingQuestion(
-          question: OnboardingCopy(displayLanguage)
-              .question(field.name, serverLabel: field.label),
-          explanation: field.explanation?.resolve(displayLanguage),
+          question: level?.question(field.name,
+                  bodyweightOnly: _bodyweightOnly) ??
+              OnboardingCopy(displayLanguage)
+                  .question(field.name, serverLabel: field.label),
+          explanation: level?.help(field.name,
+                  bodyweightOnly: _bodyweightOnly) ??
+              field.explanation?.resolve(displayLanguage),
           note: field.prefilled
               ? displayCopyOf(context).savedFromEarlierSetup
               : null,
@@ -825,6 +987,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
     Object? value,
     String displayLanguage,
   ) {
+    final LiftsFormController? lifts = _lifts;
+    if (field.name == levelLifts && lifts != null) {
+      return LiftsForm(controller: lifts, enabled: !_saving);
+    }
     if (field.name == 'weak_points') {
       final List<Map<String, String>> selections = value is List
           ? value.map((dynamic item) => Map<String, String>.from(item as Map)).toList()
@@ -960,7 +1126,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
             value,
             copy: OnboardingCopy(displayLanguage),
           ),
-          subtitle: field.optionDescriptions[value]?.resolve(displayLanguage),
+          subtitle: field.optionDescriptions[value]?.resolve(displayLanguage) ??
+              LevelCopy(displayLanguage).optionSubtitle(value),
           icon: _iconFor(field.name, value),
         ),
     ];
@@ -1006,7 +1173,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
             'weight_kg',
             'target_weight_kg',
             'training_experience',
+            ...levelQuestions,
           ]),
+          bodyweightOnly: _bodyweightOnly,
           onEdit: (IntakeField field) => _editField(field.name),
         ),
         ReviewSection(

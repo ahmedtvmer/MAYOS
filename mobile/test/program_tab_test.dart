@@ -724,6 +724,22 @@ void main() {
     });
   }
 
+  for (final (String language, String body) in <(String, String)>[
+    ('en', 'Your easier first 4 weeks are done — rebuild your program for your level?'),
+    ('ar', 'أول 4 أسابيع الأسهل خلصوا. نعيد إنشاء برنامجك على مستواك؟'),
+  ]) {
+    testWidgets('a finished easier start offers a rebuild in $language (#1289)',
+        (tester) async {
+      final FakeMayosApi fake = _signedInFake()
+        ..offerProgramDesignRegeneration = true
+        ..regenerationOfferReason = 'easier_start_finished';
+      await _pumpProgram(tester, fake,
+          languageCode: language, size: const Size(360, 800));
+      expect(find.text(body), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('dismissing the program design offer hides its card',
       (tester) async {
     final FakeMayosApi fake = _signedInFake()

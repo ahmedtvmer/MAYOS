@@ -103,14 +103,27 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     audience: 'lifter',
   ),
   FeatureEntry(
-    id: 'profile_training_experience',
-    titleEn: 'Update your training experience',
+    id: 'level_check',
+    titleEn: 'Check your training level',
     sentenceEn:
-        'Change how long you have been training in Profile; if your level changes, MAYOS offers to rebuild your program.',
-    titleAr: 'حدّث مدة تدريبك',
+        'Answer up to four short questions in Profile; MAYOS tells you your level, why, and what it changes in your program.',
+    titleAr: 'راجع مستواك في التمرين',
     sentenceAr:
-        'غيّر مدة تدريبك من ملفك التدريبي، وإذا تغيّر مستواك يعرض عليك MAYOS إعادة إنشاء برنامجك.',
-    target: 'profile_training_experience',
+        'جاوب على 4 أسئلة قصيرة بالكتير من ملفك التدريبي، وMAYOS هيقولك مستواك وليه وهيغيّر إيه في برنامجك.',
+    target: 'profile_level',
+    location: TourRouteLocation(profilePath),
+    release: 22,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'profile_training_experience',
+    titleEn: 'Update your training level',
+    sentenceEn:
+        'Update your level in Profile; if it changes, MAYOS offers to rebuild your program.',
+    titleAr: 'حدّث مستواك في التدريب',
+    sentenceAr:
+        'حدّث مستواك من ملفك التدريبي، وإذا تغيّر يعرض عليك MAYOS إعادة إنشاء برنامجك.',
+    target: 'profile_level',
     location: TourRouteLocation(profilePath),
     release: 21,
     audience: 'lifter',

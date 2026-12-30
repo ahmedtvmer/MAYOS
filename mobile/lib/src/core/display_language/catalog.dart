@@ -248,6 +248,9 @@ class MayosCopy {
   String get experienceRegenerateOfferBody => isArabic
       ? 'تغيّر مستوى خبرتك في التدريب. أعد إنشاء برنامجك التدريبي ليناسبه؟'
       : 'Your training experience changed — rebuild your program to match it?';
+  String get easierStartFinishedOfferBody => isArabic
+      ? 'أول 4 أسابيع الأسهل خلصوا. نعيد إنشاء برنامجك على مستواك؟'
+      : 'Your easier first 4 weeks are done — rebuild your program for your level?';
   String get designV3RegenerateOfferBody => isArabic
       ? 'أصبح تمرين Push يستهدف أعلى الصدر، ويمكنك الآن تحديد نقاط ضعفك.'
       : 'Push now trains upper chest; you can now set Weak points.';

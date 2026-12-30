@@ -906,9 +906,12 @@ class ApiClient {
         errorCode: _machineCode(body),
         failureMessage: serverFailure ?? ServerFailureMessage(detail),
         // A program edit names the refused exercise by its list position (#787).
+        // A refused lifts answer names the lifts to check (#1289).
         serverDetails: body['exercise_position'] is int
             ? <String, dynamic>{'exercise_position': body['exercise_position']}
-            : null,
+            : body['lifts'] is List
+                ? <String, dynamic>{'lifts': body['lifts']}
+                : null,
       );
 
   static ApiException _validationMapFailure(
@@ -3424,6 +3427,55 @@ class ApiClient {
     );
   }
 
+  static const String _invalidLevel =
+      'The service returned invalid level data.';
+
+  /// The Player's level and the answers behind it, or null on a server
+  /// without the level check (#1289).
+  Future<PlayerLevel?> playerLevel() => _levelOrNull(
+      () => _dio.get<dynamic>('/profile/level'));
+
+  /// The assigned Player's level for their Coach, or null when there is none.
+  Future<PlayerLevel?> coachPlayerLevel(String assignmentId) => _levelOrNull(
+      () => _dio.get<dynamic>('/coach/assignments/$assignmentId/level'));
+
+  Future<PlayerLevel?> _levelOrNull(
+      Future<Response<dynamic>> Function() request) async {
+    try {
+      final response = await _send(request);
+      return await _parseBody(
+          response.data, PlayerLevel.fromJson, _invalidLevel);
+    } on ApiException catch (error) {
+      if (error.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
+  /// One step of the level check: [answers] holds every answer given so far.
+  /// Nothing is saved until every question is answered (#1289).
+  Future<LevelCheckStep> checkLevel(
+    Map<String, Object?> answers, {
+    List<String> confirmedLifts = const <String>[],
+  }) async {
+    final response = await _send(() => _dio.post<dynamic>(
+          '/profile/level/check',
+          data: <String, dynamic>{
+            ...answers,
+            if (confirmedLifts.isNotEmpty) 'confirmed_lifts': confirmedLifts,
+          },
+        ));
+    return _parseBody(response.data, LevelCheckStep.fromJson, _invalidLevel);
+  }
+
+  /// Moves the Player to an easier level; a higher one needs the check (#1289).
+  Future<PlayerLevel> chooseEasierLevel(String level) async {
+    final response = await _send(() => _dio.put<dynamic>(
+          '/profile/level',
+          data: <String, dynamic>{'level': level},
+        ));
+    return _parseBody(response.data, PlayerLevel.fromJson, _invalidLevel);
+  }
+
   /// Sets or clears the player's preferred name used in assistant chat.
   Future<ProfileUpdateResult> updatePreferredName(String? preferredName) async {
     final response = await _send(
@@ -3606,12 +3658,21 @@ class ApiClient {
         'The service returned invalid training status data.');
   }
 
+  /// Tells the server this app can show the level exam (#1289). A server
+  /// without it, or with it switched off, keeps the training years question.
+  static Options get _levelExamOptions => Options(
+        headers: <String, dynamic>{'X-MAYOS-Features': 'level-exam'},
+      );
+
   /// The structured, resumable intake contract (`GET /onboarding/intake`, #50).
+  /// Sign-up asks for the level exam; Profile keeps the training years field.
   Future<OnboardingIntake> onboardingIntake({
+    bool levelExam = false,
     String invalidDataMessage =
         'The service returned invalid onboarding intake data.',
   }) async {
-    final response = await _send(() => _dio.get<dynamic>('/onboarding/intake'));
+    final response = await _send(() => _dio.get<dynamic>('/onboarding/intake',
+        options: levelExam ? _levelExamOptions : null));
     return _parseBody(
         response.data, OnboardingIntake.fromJson, invalidDataMessage);
   }
@@ -3620,18 +3681,28 @@ class ApiClient {
   /// (`POST /onboarding/intake/disclosure`).
   Future<OnboardingIntake> acknowledgeIntakeDisclosure() async {
     final response =
-        await _send(() => _dio.post<dynamic>('/onboarding/intake/disclosure'));
+        await _send(() => _dio.post<dynamic>('/onboarding/intake/disclosure',
+            options: _levelExamOptions));
     return _parseBody(response.data, OnboardingIntake.fromJson,
         'The service returned invalid onboarding intake data.');
   }
 
   /// Validates and saves one named intake answer
   /// (`PUT /onboarding/intake/answers/{field}`, #50). Idempotent until confirmed.
-  Future<OnboardingIntake> saveIntakeAnswer(String field, Object? value) async {
+  /// [confirmedLifts] are the lifts the Player said are right (#1289).
+  Future<OnboardingIntake> saveIntakeAnswer(
+    String field,
+    Object? value, {
+    List<String> confirmedLifts = const <String>[],
+  }) async {
     final response = await _send(
       () => _dio.put<dynamic>(
           '/onboarding/intake/answers/${Uri.encodeComponent(field)}',
-          data: <String, dynamic>{'value': value}),
+          data: <String, dynamic>{
+            'value': value,
+            if (confirmedLifts.isNotEmpty) 'confirmed_lifts': confirmedLifts,
+          },
+          options: _levelExamOptions),
     );
     return _parseBody(response.data, OnboardingIntake.fromJson,
         'The service returned invalid onboarding intake data.');
@@ -3649,6 +3720,7 @@ class ApiClient {
         'movement_restrictions': movementRestrictions,
         if (language == 'en' || language == 'ar') 'language': language,
       },
+      options: _levelExamOptions,
     ));
     return _parseBody(response.data, IntakeConfirmation.fromJson,
         'The service returned invalid onboarding confirmation data.');

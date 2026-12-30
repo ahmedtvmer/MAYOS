@@ -103,6 +103,24 @@ void main() {
     expect(entry.audience, 'lifter');
   });
 
+  test('the level check is a Profile entry in release 22 (#1289)', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'level_check',
+    );
+    expect(entry.release, 22);
+    expect(entry.target, 'profile_level');
+    expect(entry.location, const TourRouteLocation(profilePath));
+    expect(entry.audience, 'lifter');
+    // The years field and the level card share one place on Profile.
+    expect(
+      featureList
+          .singleWhere((FeatureEntry entry) =>
+              entry.id == 'profile_training_experience')
+          .target,
+      'profile_level',
+    );
+  });
+
   test('Food log has bilingual copy and a Nutrition target from release 5', () {
     final FeatureEntry entry = featureList.singleWhere((FeatureEntry entry) => entry.id == 'food_log');
     expect(entry.release, 5);
