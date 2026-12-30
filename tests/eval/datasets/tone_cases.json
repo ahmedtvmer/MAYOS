@@ -13,7 +13,7 @@
      "expect": {"familiar": "arabic", "reply_arabic": true}},
     {"id": "street-franco", "area": "street", "talk": null,
      "text": "ya basha ana 3ayez a3raf a3mel kam set lel chest fel osbo3",
-     "expect": {"familiar": "franco", "reply_franco": true}},
+     "expect": {"familiar": "arabic", "reply_arabic": true}},
     {"id": "street-en", "area": "street", "talk": null,
      "text": "bro how many sets should I do for chest per week?",
      "expect": {"familiar": "english"}},

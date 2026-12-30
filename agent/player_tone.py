@@ -24,7 +24,7 @@ QUIET_TO_RESET = 10  # 10 real messages without street or formal words: back to 
 DIALECT_LABELS = {
     "egyptian": "Egyptian Arabic",
     "msa": "formal Modern Standard Arabic",
-    "franco": "Franco (Egyptian Arabic in Latin letters)",
+    "franco": "Egyptian Arabic in Arabic script (the Player types Franco)",
     "english": "English",
 }
 REGISTER_LABELS = {
