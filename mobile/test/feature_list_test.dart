@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mayos_mobile/src/core/display_language/catalog.dart';
 import 'package:mayos_mobile/src/features/player/tour/feature_list.dart';
 import 'package:mayos_mobile/src/features/player/tour/tour_targets.dart';
 import 'package:mayos_mobile/src/router.dart';
@@ -226,6 +227,22 @@ void main() {
     expect(entry.target, 'whats_new_edit_program_chat');
     expect(entry.location, const TourRouteLocation(chatPath));
     expect(entry.audience, 'lifter');
+  });
+
+  test('focus_extra is bilingual in release 22 on Program', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'focus_extra',
+    );
+    expect(entry.release, 22);
+    expect(currentFeatureRelease, greaterThanOrEqualTo(22));
+    expect(entry.audience, 'lifter');
+    expect(entry.target, 'program');
+    expect(entry.location, const TourShellTabLocation(tabIndex: 1));
+    expect(entry.titleEn, 'See why a Focus exercise is there');
+    expect(const MayosCopy('en').whatsNewRelease(22), 'December 2026');
+    expect(const MayosCopy('ar').whatsNewRelease(22), 'ديسمبر 2026');
+    expect(entry.titleAr, isNotEmpty);
+    expect(entry.sentenceAr, isNotEmpty);
   });
 
   test('volume_review_edits is bilingual in release 21 on Program', () {

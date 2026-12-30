@@ -13,6 +13,7 @@ from agent.program_weeks import (
 from service._base import ledger_scope
 from service import analytics
 from service.exercise_alternatives import ExerciseAlternatives
+from service.focus_extras import label_focus_extras
 from service.program_analytics import ProgramAnalyticsActor, capture_program_exercise_swapped, capture_program_generated
 
 COACH_CONTROLLED_ERROR = "Your assigned coach controls your program. Ask your coach for changes."
@@ -116,6 +117,7 @@ def with_library_equipment(program: Any, db: Any, ledger: Any = None) -> dict[st
                     technique.strip() and notes.strip() == technique.strip()
                 )
                 label_suggested_substitutes(exercise, db)
+    label_focus_extras(weeks, payload.get("program_rationale"))
     payload["weeks"] = weeks
     payload["days"] = flatten_program_days(weeks)
     source_template_id = payload.get("source_template_id")

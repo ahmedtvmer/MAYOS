@@ -118,6 +118,17 @@ class LedgerTrainingProgramMixin:
         ).fetchone()
         return row is not None
 
+    def player_program_rationales_before(self, version: int) -> list[Any]:
+        """Saved reasons of earlier versions no Coach published, newest first (#550)."""
+        rows = self.conn.execute(
+            "SELECT program_rationale_json FROM training_programs"
+            " WHERE version < ? AND published_by_coach_account_id IS NULL"
+            " AND program_rationale_json LIKE '%\"cross_day\": true%'"
+            " ORDER BY version DESC",
+            (version,),
+        ).fetchall()
+        return [json.loads(row[0]) for row in rows]
+
     def has_exercise_in_program_history(self, exercise_id: str) -> bool:
         cursor = self.conn.execute(
             "SELECT 1 FROM program_exercises pe "

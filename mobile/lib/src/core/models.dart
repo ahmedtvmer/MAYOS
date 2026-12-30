@@ -2513,6 +2513,7 @@ class ProfileUpdateResult {
     this.coachNotifiedOfMovementRestrictions = false,
     this.removedExercises = const <Map<String, dynamic>>[],
     this.movementRestrictionConflicts = const <Map<String, dynamic>>[],
+    this.focusCrossDayExplanation,
     this.profile,
     this.program,
   });
@@ -2525,6 +2526,8 @@ class ProfileUpdateResult {
         coachNotifiedOfMovementRestrictions: json['coach_notified_of_movement_restrictions'] as bool? ?? false,
         removedExercises: (json['removed_exercises'] as List<dynamic>? ?? const <dynamic>[]).map((dynamic item) => Map<String, dynamic>.from(item as Map)).toList(growable: false),
         movementRestrictionConflicts: (json['movement_restriction_conflicts'] as List<dynamic>? ?? const <dynamic>[]).map((dynamic item) => Map<String, dynamic>.from(item as Map)).toList(growable: false),
+        focusCrossDayExplanation:
+            BilingualText.fromJson(json['focus_cross_day_explanation']),
         profile: json['profile'] is Map<String, dynamic>
             ? PlayerProfile.fromJson(json['profile'] as Map<String, dynamic>)
             : null,
@@ -2539,6 +2542,9 @@ class ProfileUpdateResult {
   final bool coachNotifiedOfMovementRestrictions;
   final List<Map<String, dynamic>> removedExercises;
   final List<Map<String, dynamic>> movementRestrictionConflicts;
+
+  /// Sent once, when a rebuild first puts a Focus extra on an opposite day (#550).
+  final BilingualText? focusCrossDayExplanation;
   final PlayerProfile? profile;
   final TrainingProgram? program;
 }
@@ -3122,6 +3128,59 @@ class TrainingPauseCreateResult {
   final bool noticeSent;
 }
 
+/// A server sentence sent in both display languages.
+class BilingualText {
+  const BilingualText({required this.en, required this.ar});
+
+  static BilingualText? fromJson(dynamic json) {
+    if (json is! Map<String, dynamic>) return null;
+    final dynamic en = json['en'];
+    final dynamic ar = json['ar'];
+    return en is String && ar is String ? BilingualText(en: en, ar: ar) : null;
+  }
+
+  final String en;
+  final String ar;
+
+  String resolve(String languageCode) => languageCode == 'ar' ? ar : en;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{'en': en, 'ar': ar};
+}
+
+/// Why a Focus extra is on its day (#550). Read-only: the server derives it.
+class FocusExtra {
+  const FocusExtra({
+    required this.muscle,
+    required this.isWeeklySession,
+    required this.reason,
+  });
+
+  /// Null for a missing or unreadable tag, so the exercise still shows.
+  static FocusExtra? fromJson(dynamic json) {
+    if (json is! Map<String, dynamic>) return null;
+    final dynamic muscle = json['muscle'];
+    final BilingualText? reason = BilingualText.fromJson(json['reason']);
+    if (muscle is! String || reason == null) return null;
+    return FocusExtra(
+      muscle: muscle,
+      isWeeklySession: json['kind'] == 'weekly_session',
+      reason: reason,
+    );
+  }
+
+  final String muscle;
+
+  /// True for an extra weekly session, false for extra sets on a day that fits.
+  final bool isWeeklySession;
+  final BilingualText reason;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'muscle': muscle,
+        'kind': isWeeklySession ? 'weekly_session' : 'sets',
+        'reason': reason.toJson(),
+      };
+}
+
 class ProgramExercise {
   const ProgramExercise({
     required this.exerciseId,
@@ -3147,6 +3206,7 @@ class ProgramExercise {
     this.equipmentCategory,
     this.loadType,
     this.slotKey,
+    this.focusExtra,
     this.coachEquipment,
     this.load,
     this.setGroups = const <Map<String, dynamic>>[],
@@ -3200,6 +3260,7 @@ class ProgramExercise {
         equipmentCategory: json['equipment_category'] as String?,
         loadType: json['load_type'] as String?,
         slotKey: json['slot_key'] as String?,
+        focusExtra: FocusExtra.fromJson(json['focus_extra']),
         coachEquipment: json['coach_equipment'] as String?,
         load: rawLoad is Map<String, dynamic>
             ? ProgramLoad.fromJson(rawLoad)
@@ -3244,6 +3305,7 @@ class ProgramExercise {
   final String? equipmentCategory;
   final String? loadType;
   final String? slotKey;
+  final FocusExtra? focusExtra;
   final String? coachEquipment;
   final ProgramLoad? load;
   final List<Map<String, dynamic>> setGroups;
@@ -3286,6 +3348,7 @@ class ProgramExercise {
         equipmentCategory: equipmentCategory,
         loadType: loadType,
         slotKey: slotKey,
+        focusExtra: focusExtra,
         coachEquipment: coachEquipment,
         load: load,
         setGroups: setGroups,
@@ -3328,6 +3391,8 @@ class ProgramExercise {
     }
     json['notes'] = notes;
     if (notesAreTechnique) json['notes_are_technique'] = true;
+    // Kept so the Workout logger still shows the tag after a resume (#550).
+    if (focusExtra != null) json['focus_extra'] = focusExtra!.toJson();
     if (load != null) json['load'] = load!.toJson();
     if (tempo != null) {
       json['tempo'] = tempo;
@@ -3773,6 +3838,7 @@ class TrainingProgram {
     this.playerControlsProgram = false,
     this.offerDesignRegeneration = false,
     this.regenerationOfferReason,
+    this.focusCrossDayExplanation,
   });
 
   factory TrainingProgram.fromJson(Map<String, dynamic> json) {
@@ -3808,6 +3874,8 @@ class TrainingProgram {
         offerDesignRegeneration:
             json['offer_design_regeneration'] as bool? ?? false,
         regenerationOfferReason: json['regeneration_offer_reason'] as String?,
+        focusCrossDayExplanation:
+            BilingualText.fromJson(json['focus_cross_day_explanation']),
       );
   }
 
@@ -3841,6 +3909,10 @@ class TrainingProgram {
   final bool offerDesignRegeneration;
 
   final String? regenerationOfferReason;
+
+  /// Sent once, by the rebuild that first adds a Focus extra on an opposite day
+  /// (#550). Left out of [toJson] so a saved copy never repeats it.
+  final BilingualText? focusCrossDayExplanation;
 
   bool get isCoachPublished => publishedByCoachAccountId != null;
 

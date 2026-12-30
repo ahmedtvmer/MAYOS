@@ -24,7 +24,9 @@ Program readers can render or explain them in the selected language.
 selection.focus_muscle_extra, position.focus_first, sets.focus_multiplier,
 focus.unavailable, focus.already_at_target, focus.new_weekly_exposure and
 focus.lightest_training_day
-are the Focus muscle codes (#492, #512, #713).
+are the Focus muscle codes (#492, #512, #713). A day-choice reason also records
+cross_day, whether the day trains only the opposite push/pull side, and
+weekly_exposures, the days a week the muscle is trained in the finished Program (#550).
 """
 
 from dataclasses import dataclass
@@ -115,21 +117,21 @@ _FOCUS_MUSCLE_LABELS = {
 }
 
 
+def focus_muscle_labels(muscle: str) -> tuple[str, str]:
+    """The Focus muscle's Player-facing name, English then Arabic."""
+    return _FOCUS_MUSCLE_LABELS.get(muscle, (muscle.replace("_", " ").title(), muscle))
+
+
 def focus_already_at_target_messages(
     muscle: str, covered_by_muscle: str | None
 ) -> dict[str, str]:
-    muscle_en, muscle_ar = _FOCUS_MUSCLE_LABELS.get(
-        muscle, (muscle.replace("_", " ").title(), muscle)
-    )
+    muscle_en, muscle_ar = focus_muscle_labels(muscle)
     if covered_by_muscle is None:
         return {
             "en": f"{muscle_en} already gets its Focus volume from the current program.",
             "ar": f"يحصل {muscle_ar} بالفعل على حجم التركيز من البرنامج الحالي.",
         }
-    covering_en, covering_ar = _FOCUS_MUSCLE_LABELS.get(
-        covered_by_muscle,
-        (covered_by_muscle.replace("_", " ").title(), covered_by_muscle),
-    )
+    covering_en, covering_ar = focus_muscle_labels(covered_by_muscle)
     return {
         "en": f"{muscle_en} already gets its Focus volume from {covering_en} work.",
         "ar": f"يحصل {muscle_ar} بالفعل على حجم التركيز من تمارين {covering_ar}.",
