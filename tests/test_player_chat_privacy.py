@@ -3662,8 +3662,9 @@ def test_clinical_chat_records_injury_and_clarifies_only_area_replies(api, monke
     ) as response:
         body = response.read().decode("utf-8")
         assert response.status_code == 200
+    # The newer injury has no body area, so its question cannot name one (#1357).
     assert _done_content(body) == (
-        "CHAT MODEL RAN\n\nHave you seen a doctor about your knee?"
+        "CHAT MODEL RAN\n\nHave you seen a physician about this injury?"
     )
 
     with client.stream(
