@@ -123,7 +123,13 @@ def _who(ledger: Any) -> str:
     name = valid_preferred_name((ledger.get_assistant_memory() or {}).get("preferred_name"))
     if name:
         parts.append(f"name {quote(name, 80)} (use it the way a gym buddy would)")
+    level = (ledger.get_player_profile() or {}).get("experience_level")
+    if level:
+        # The level check replaces the years answer; its lifts never reach the model (#1289).
+        parts.append(f"training level {level}")
     for key, label in _WHO_FIELDS:
+        if level and key in ("training_experience", "training_age_years"):
+            continue
         value = fields.get(key)
         if not _is_set(value):
             continue

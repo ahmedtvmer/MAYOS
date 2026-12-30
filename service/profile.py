@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Any
 
-from agent.program_blueprints import experience_level_for_training_age, is_fat_loss_goal
+from agent.program_blueprints import is_fat_loss_goal
 from agent.program_generator import (
     PROGRAM_DESIGN_VERSION,
     ProgramGenerationRequest,
@@ -12,8 +12,9 @@ from agent.program_generator import (
 from service._base import ledger_scope
 from service import analytics
 from service.profile_change_alerts import normalize_profile_value
-from service.programs import COACH_CONTROLLED_ERROR, player_controls_program
+from service.programs import COACH_CONTROLLED_ERROR, offer_program_rebuild, player_controls_program
 from service.program_analytics import ProgramAnalyticsActor, capture_program_generated
+from service import level as level_service
 from service import profile_change_alerts
 from service import injuries as injuries_service
 from service import weight_history
@@ -109,7 +110,9 @@ def _profile_with_preferred_name(
     if profile is None:
         return None
     return {
-        **profile,
+        # The level has its own endpoint (#1289).
+        **{key: value for key, value in profile.items()
+           if key not in ("experience_level", "level_return_started_at")},
         # Accounts from before the experience question show the choice their years match.
         "training_experience": profile.get("training_experience")
         or experience_for_training_age(profile.get("training_age_years")),
@@ -187,11 +190,16 @@ def update_profile(
             and normalize_profile_value("weak_points", payload["weak_points"])
             != normalize_profile_value("weak_points", profile.get("weak_points"))
         )
-        experience_level_changed = "training_age_years" in payload and (
-            experience_level_for_training_age(float(payload["training_age_years"]))
-            != experience_level_for_training_age(float(profile.get("training_age_years") or 0))
-        )
+        level_columns = level_service.columns_for_years_edit(profile, payload)
+        payload = {**payload, **level_columns}
+        if level_columns.get("experience_level"):
+            intake_answers = {
+                **intake_answers, level_service.CHOSEN_LEVEL_ANSWER: level_columns["experience_level"],
+            }
         updated = {**profile, **payload}
+        experience_level_changed = "training_age_years" in payload and level_service.level_changed(
+            profile, updated
+        )
 
         def persist_profile() -> None:
             nonlocal updated
@@ -301,17 +309,11 @@ def update_profile(
             and player_account_id
             and player_controls_program(db, ledger, player_account_id)
         ):
-            active = ledger.get_active_program()
-            if (
-                active is not None
-                and active.published_by_coach_account_id is None
-                and active.source_template_id is None
-            ):
-                # Keep the single offer pending and show the latest change reason.
-                ledger.record_program_regeneration_offer(
-                    "training_experience_changed" if experience_level_changed else "focus_muscles_changed"
-                )
-                regeneration_offer_created = True
+            # Keep the single offer pending and show the latest change reason.
+            regeneration_offer_created = offer_program_rebuild(
+                db, ledger, player_account_id,
+                "training_experience_changed" if experience_level_changed else "focus_muscles_changed",
+            )
         if "weight_kg" in payload and player_account_id:
             evaluate_for_player(db, player_account_id, ledger=ledger)
         if program is not None and player_account_id:

@@ -17,7 +17,7 @@ from agent.program_generator import (
     DayGenerationContext,
     _eligible_focus_candidate,
 )
-from agent.program_blueprints import experience_level_for_training_age
+from agent.program_blueprints import prescription_level_for_profile
 from service.program_analytics import ProgramAnalyticsActor
 from service.program_edit import (
     ProgramEdit,
@@ -202,7 +202,7 @@ def _build_requested_day_edits(context: _EditPlanningContext) -> dict[str, Any]:
         equipment_access=map_equipment_access(profile.get("equipment_access", COMMERCIAL_GYM)),
         limitations=profile.get("injuries_or_limitations", "None"),
         rep_preference=profile.get("rep_preference", "balanced"), recovery_cut=False,
-        experience_level=experience_level_for_training_age(float(profile.get("training_age_years") or 0)),
+        experience_level=prescription_level_for_profile(profile),
     )
     return _collect_requested_day_edits(context, edit_days, move_sources, moved_ids, generation_context)
 
@@ -1358,7 +1358,10 @@ def _profile_fingerprint(profile):
     inputs = ("weekly_frequency", "equipment_access", "injuries_or_limitations", "rep_preference",
         "training_age_years", "weak_points", "stress_and_sleep", "gender",
         "session_minutes", "stress_level", "sleep_hours")
-    payload = json.dumps({key: profile.get(key) for key in inputs}, sort_keys=True,
+    values = {key: profile.get(key) for key in inputs}
+    # Added only when set, so previews saved before the level check stay valid (#1289).
+    values.update({key: profile[key] for key in ("experience_level", "level_return_started_at") if profile.get(key)})
+    payload = json.dumps(values, sort_keys=True,
         separators=(",", ":"), default=str)
     return hashlib.sha256(payload.encode()).hexdigest()
 

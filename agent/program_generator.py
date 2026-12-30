@@ -30,7 +30,7 @@ from agent.program_blueprints import (
     WARMUP_REPS,
     WARMUP_REST_SECONDS,
     WARMUP_SETS,
-    experience_level_for_training_age,
+    prescription_level_for_profile,
     is_escalated_isolation,
     is_poor_recovery_profile,
     rest_seconds_for_exercise_class,
@@ -1079,7 +1079,7 @@ def _build_program(
 
 
 def _order_generated_program(program, day_families, profile):
-    experience_level = experience_level_for_training_age(profile.get("training_age_years", 0.0))
+    experience_level = prescription_level_for_profile(profile)
     rationale_days = {
         day["day_order"]: day for day in program.program_rationale["days"]
     }
@@ -1122,7 +1122,7 @@ def _apply_focus_muscles(program, focus_muscles, profile, ledger, day_families):
         limitations=profile.get("injuries_or_limitations", NO_LIMITATIONS),
         rep_preference=profile.get("rep_preference", "balanced"),
         recovery_cut=False,
-        experience_level=experience_level_for_training_age(profile.get("training_age_years", 0.0)),
+        experience_level=prescription_level_for_profile(profile),
         movement_restrictions=tuple(profile.get("movement_restrictions", ())),
         skipped_exercise_ids=skipped_exercise_ids(profile),
     )
@@ -1707,7 +1707,7 @@ def _generate_program_days(
         limitations=profile.get("injuries_or_limitations", NO_LIMITATIONS),
         rep_preference=request.rep_preference_override or profile.get("rep_preference", "balanced"),
         recovery_cut=is_poor_recovery_profile(profile),
-        experience_level=experience_level_for_training_age(profile.get("training_age_years", 0.0)),
+        experience_level=prescription_level_for_profile(profile),
         movement_restrictions=tuple(profile.get("movement_restrictions", ())),
         skipped_exercise_ids=skipped_exercise_ids(profile),
     )
