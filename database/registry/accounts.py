@@ -292,6 +292,16 @@ class RegistryAccountsMixin:
             ).fetchone()
         return (row is not None, str(row[0]) if row else None)
 
+    def count_product_email_opt_ins(self) -> int:
+        """How many live accounts have product emails on (#1199)."""
+        self.ensure_account_schema()
+        with self._catalog_lock:
+            row = self.catalog_conn.execute(
+                "SELECT COUNT(*) FROM product_email_consent c JOIN accounts a ON a.account_id = c.account_id "
+                "WHERE a.status = 'active' AND a.deleted_at IS NULL"
+            ).fetchone()
+        return int(row[0])
+
     def list_product_email_contacts(self) -> list[str]:
         """Opted-in contacts with a verified recovery or Google email."""
         self.ensure_account_schema()

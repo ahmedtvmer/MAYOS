@@ -112,6 +112,7 @@ export JWT_SECRET="$(python -c 'import secrets; print(secrets.token_hex(32))')"
 | `SENTRY_API_BASE_URL` | `https://de.sentry.io` | HTTPS API origin for Monitoring and Discord issue reads; keep the EU region required by ADR 097 |
 | `UPTIMEROBOT_READ_KEY` | unset | Server-only UptimeRobot read-only API key covering all monitors; unset disables only the uptime tile |
 | `POSTHOG_PROJECT_URL` | unset | Plain HTTPS project link for product analytics on Monitoring; no PostHog read credential required |
+| `POSTHOG_READ_KEY` | unset | Server-only PostHog key restricted to the MAYOS project with only the `query:read` scope, for the Home cards totals on Monitoring; also needs `POSTHOG_PROJECT_ID`. Unset disables only those totals. Never reuse `POSTHOG_PERSONAL_API_KEY` |
 | `ANONYMOUS_ID_SECRET` | falls back to `JWT_SECRET` | Secret for stable, non-reversible Sentry account ids; set a distinct random secret to decouple identifiers |
 | `GIT_COMMIT` | image build argument | Release commit baked into the API image and attached to Sentry events |
 | `ADMIN_USERNAME` | unset | Separate owner identity for `/admin`; all three `ADMIN_*` secrets must be valid or every `/admin` route returns 404 |
@@ -210,6 +211,13 @@ the UptimeRobot plan. Missing credentials show a setup note only on that tile.
 Failures show a generic refresh notice and retain the last successful values,
 marked as possibly stale with their refresh time; retries wait five minutes.
 Credentials and exception text are neither rendered nor logged by the reader.
+
+**Home cards totals (#1199).** The Home cards tile asks PostHog for four totals
+(who saw each card, who turned notifications on, who said yes to product emails)
+with `POSTHOG_READ_KEY`, on the same five-minute background refresh and with a
+15-second timeout. The query returns counts only, never Account ids. Players who
+turned analytics off are missing from these totals; the "opted in now" number
+comes from the registry and includes them.
 
 **Monitoring card alerts to Discord (#965).** The same
 `DISCORD_ALERT_WEBHOOK_URL` also receives Monitoring card alerts; no Sentry
