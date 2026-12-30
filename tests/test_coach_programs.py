@@ -10,6 +10,8 @@ non-active assignment case.
 
 import copy
 import sqlite3
+import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -2953,6 +2955,7 @@ def test_empty_active_program_and_pending_draft_are_returned(api):
     assert empty.json() == {
         "program": None,
         "has_draft": False,
+        "cardio_suggestion": None,
         "weak_points": None,
         "focus_muscles": [],
     }
@@ -2964,6 +2967,7 @@ def test_empty_active_program_and_pending_draft_are_returned(api):
     assert pending.json() == {
         "program": None,
         "has_draft": True,
+        "cardio_suggestion": None,
         "weak_points": None,
         "focus_muscles": [],
     }
@@ -2983,3 +2987,111 @@ def test_active_program_read_uses_generic_assignment_denial(api):
     assert foreign.status_code == unknown.status_code == ended.status_code == 403
     assert foreign.json()["detail"] == unknown.json()["detail"] == ended.json()["detail"]
     assert foreign.json()["detail"] == coach_history_service.DENIED_ERROR
+
+
+def _coached_walk(db, player_account_id, coach_account_id, feels):
+    """A Coach's two-day Program on walk step 3, with today's cardio logged on it."""
+    walk = {"machine": "treadmill", "minutes": 25, "speed_kmh": 4.0, "incline_pct": 8.0}
+    program = _program().model_dump()
+    first = program["days"][0]
+    program["weekly_frequency"] = 2
+    program["days"] = [
+        {**copy.deepcopy(first), "day_order": order, "cardio": walk} for order in (1, 2)
+    ]
+    program["weeks"] = []
+    with db.open_ledger(db.get_account(player_account_id)["ledger_id"]) as ledger:
+        ledger.save_training_program(program, published_by_coach_account_id=coach_account_id)
+    _log_walks(db, player_account_id, feels)
+
+
+def _log_walks(db, player_account_id, feels):
+    now = datetime.now(UTC).isoformat()
+    with db.open_ledger(db.get_account(player_account_id)["ledger_id"]) as ledger:
+        version = ledger.get_active_program().version
+        for feel in feels:
+            session_id = uuid.uuid4().hex
+            ledger.conn.execute(
+                "INSERT INTO workout_sessions (id,session_date,split_name,started_at,completed_at,"
+                "program_version,program_week_order,program_day_order) VALUES (?,?,?,?,?,?,1,1)",
+                (session_id, now[:10], "Full A", now, now, version),
+            )
+            ledger.log_session_cardio(session_id, [{"machine": "treadmill", "minutes": 25}], now)
+            ledger.log_session_cardio_feel(session_id, feel, now)
+
+
+def test_coach_uses_the_suggested_walk(api, monkeypatch):
+    monkeypatch.setenv("CARDIO_STEPS_ENABLED", "1")
+    client, db, _ = api
+    coach_headers, player_headers, assignment_id, coach_id, player_id = _assigned_player(api)
+    _coached_walk(db, player_id, coach_id, ["too_hard", "too_hard"])
+    path = f"/coach/assignments/{assignment_id}/program"
+
+    before = client.get(path, headers=coach_headers).json()
+    offered = before["cardio_suggestion"]
+    assert offered == {
+        "program_version": before["program"]["version"], "from_step": 3, "to_step": 2,
+        "reason": "too_hard",
+        "before": {"speed_kmh": 4.0, "incline_pct": 8.0},
+        "now": {"speed_kmh": 3.0, "incline_pct": 8.0},
+    }
+    answer = {"use": True, "program_version": offered["program_version"], "to_step": 2}
+    used = client.post(f"{path}/cardio-suggestion", headers=coach_headers, json=answer)
+
+    assert used.status_code == 200, used.text
+    after = used.json()
+    assert after["cardio_suggestion"] is None
+    assert after["program"]["version"] == before["program"]["version"] + 1
+    assert after["program"]["provenance"] == "coach"
+    assert [day["cardio"]["speed_kmh"] for day in after["program"]["days"]] == [3.0, 3.0]
+    assert [
+        [exercise["exercise_id"] for exercise in day["exercises"]]
+        for day in after["program"]["days"]
+    ] == [["sq", "bp", "row"]] * 2
+    assert [
+        notice["kind"] for notice in db.list_assignment_notices(player_id)
+    ].count("program_published") == 1
+    # The Coach still controls the Program, so the Player gets no change card.
+    active = client.get("/programs/active", headers=player_headers).json()
+    assert active["player_controls_program"] is False
+    assert active["cardio_step"] == {"step": 2, "ask_start": False, "change": None}
+
+    again = client.post(f"{path}/cardio-suggestion", headers=coach_headers, json=answer)
+    assert again.status_code == 409
+    assert again.json()["error"] == "program_version_mismatch"
+
+
+def test_not_now_hides_the_walk_suggestion_until_there_is_a_new_reason(api, monkeypatch):
+    monkeypatch.setenv("CARDIO_STEPS_ENABLED", "1")
+    client, db, _ = api
+    coach_headers, _, assignment_id, coach_id, player_id = _assigned_player(api)
+    _coached_walk(db, player_id, coach_id, ["too_hard", "too_hard"])
+    path = f"/coach/assignments/{assignment_id}/program"
+    before = client.get(path, headers=coach_headers).json()
+
+    kept = client.post(
+        f"{path}/cardio-suggestion", headers=coach_headers,
+        json={"use": False, "program_version": before["program"]["version"], "to_step": 2},
+    )
+
+    assert kept.status_code == 200, kept.text
+    assert kept.json() == {**before, "cardio_suggestion": None}
+    assert db.list_assignment_notices(player_id) == []
+    _log_walks(db, player_id, ["too_hard"])
+    assert client.get(path, headers=coach_headers).json()["cardio_suggestion"] is None
+    _log_walks(db, player_id, ["too_hard"])
+    assert client.get(path, headers=coach_headers).json()["cardio_suggestion"]["to_step"] == 2
+
+
+def test_another_coach_cannot_answer_the_walk_suggestion(api, monkeypatch):
+    monkeypatch.setenv("CARDIO_STEPS_ENABLED", "1")
+    client, db, _ = api
+    _, _, assignment_id, coach_id, player_id = _assigned_player(api)
+    _coached_walk(db, player_id, coach_id, ["too_hard", "too_hard"])
+    other = _make_coach(client, db, "other")
+    denied = client.post(
+        f"/coach/assignments/{assignment_id}/program/cardio-suggestion", headers=other,
+        json={"use": True, "program_version": 1, "to_step": 2},
+    )
+    assert denied.status_code == 403
+    with db.open_ledger(db.get_account(player_id)["ledger_id"]) as ledger:
+        assert ledger.get_active_program().version == 1

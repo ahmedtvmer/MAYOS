@@ -247,6 +247,6 @@ def test_migration_v84_to_v85_matches_a_fresh_ledger(store, tmp_path):
     conn.commit()
     for _ in range(2):
         apply_lazy_migrations(conn, "mig-1159c", tmp_path / "ledgers", tmp_path / "backups")
-    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 88
+    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 89
     assert _shape() == fresh
     assert ledger.get_declined_meal_rules_version() is None

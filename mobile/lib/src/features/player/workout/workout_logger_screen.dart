@@ -615,6 +615,7 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen>
         day: day,
         programVersion: program?.version,
         programWeekCount: program?.weekCount ?? 1,
+        asksCardioFeel: program?.cardioStep != null,
         short: widget.short,
       );
       if (outcome == StartWorkoutOutcome.started) {

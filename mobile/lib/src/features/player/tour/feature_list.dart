@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'cardio_steps',
+    titleEn: 'Cardio that fits you',
+    sentenceEn:
+        'Losing fat? Your cardio walk starts at a level that suits you, and gets harder or easier from how it felt.',
+    titleAr: 'كارديو على قدّك',
+    sentenceAr:
+        'هدفك تخس؟ مشي الكارديو بيبدأ بمستوى يناسبك، وبعدها بيزيد أو يخف حسب إحساسك بيه.',
+    target: 'program',
+    location: TourShellTabLocation(tabIndex: 1),
+    release: 23,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'cardio_burned',
     titleEn: 'See what your cardio burned',
     sentenceEn:

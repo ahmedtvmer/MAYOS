@@ -418,8 +418,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
 
   void _logWorkout(
     ProgramDay day,
-    int? programVersion,
-    int programWeekCount,
+    TrainingProgram program,
   ) {
     // Runs the Resume/Discard guard and creates the Active workout before
     // routing to the logger (#123). The returned future only matters to the
@@ -428,8 +427,9 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
       context,
       ref,
       day: day,
-      programVersion: programVersion,
-      programWeekCount: programWeekCount,
+      programVersion: program.version,
+      programWeekCount: program.weekCount,
+      asksCardioFeel: program.cardioStep != null,
     );
   }
 
@@ -588,8 +588,7 @@ class _HomeBody extends StatelessWidget {
   final VoidCallback onOpenProgram;
   final VoidCallback onOpenNutrition;
   final VoidCallback onOpenProgress;
-  final void Function(ProgramDay day, int? programVersion, int programWeekCount)
-      onLogWorkout;
+  final void Function(ProgramDay day, TrainingProgram program) onLogWorkout;
   final Future<void> Function(LatestSession session) onShareLatest;
   final List<TrainedDay> trainedDays;
   final int pendingDrafts;
@@ -640,11 +639,7 @@ class _HomeBody extends StatelessWidget {
             isArabic: displayCopyOf(context).isArabic),
         onOpenExercise: onOpenExercise,
         onOpenProgram: onOpenProgram,
-        onLogWorkout: () => onLogWorkout(
-          nextDay,
-          activeProgram.version,
-          activeProgram.weekCount,
-        ),
+        onLogWorkout: () => onLogWorkout(nextDay, activeProgram),
         logEnabled: true,
       );
     }

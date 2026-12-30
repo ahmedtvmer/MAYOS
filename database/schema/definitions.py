@@ -27,6 +27,7 @@ from database.migration_manager import CHECKPOINT_REVIEWS_DDL
 from database.ledger.nutrition_drafts import NUTRITION_DRAFTS_DDL
 from database.ledger.food_prices import FOOD_PRICE_OVERRIDES_DDL
 from database.ledger.nutrition_budget import NUTRITION_BUDGET_DDL
+from database.ledger.cardio_steps import CARDIO_STEPS_DDL
 from database.ledger.nutrition_meal_offer import NUTRITION_MEAL_OFFER_DDL
 from database.ledger.nutrition import (
     NUTRITION_MEAL_GENERATION_CACHE_DDL,
@@ -465,6 +466,7 @@ class SchemaMixin:
                 *SESSION_WARMUP_SETS_DDL,
                 *SESSION_CARDIO_DDL,
                 *SESSION_CARDIO_ENTRIES_DDL,
+                *CARDIO_STEPS_DDL,
                 *CHECKPOINT_REVIEWS_DDL,
                 *DELOAD_CHOICES_DDL,
                 *INJURY_RECORDS_DDL,

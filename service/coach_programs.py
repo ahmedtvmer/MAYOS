@@ -180,6 +180,26 @@ def generate_program_draft(
         return coach_program_drafts.create_generated_program_draft(ledger, assignment_id, draft)
 
 
+def create_program_published_notice(
+    db: Any, context: dict[str, Any], version: int, now: datetime,
+    change_summary: dict[str, Any] | None = None,
+) -> None:
+    db.create_assignment_notice_record(
+        build_assignment_notice_record(
+            AssignmentNoticeRecord(
+                account_id=context["player"]["account_id"],
+                assignment_id=context["assignment"]["assignment_id"],
+                kind="program_published",
+                message=f"Your coach published program version {version}.",
+                created_at=now.isoformat(),
+                program_change_summary=change_summary,
+            ),
+            "assignment_notice.program_published.v1",
+            {"version": version},
+        )
+    )
+
+
 def record_program_publication(
     db: Any,
     context: dict[str, Any],
@@ -199,21 +219,7 @@ def record_program_publication(
     except Exception:
         logger.warning("Volume review alert resolution failed after program publication", exc_info=True)
     program_end_alerts.resolve_for_publish(db, assignment_id, now)
-    message = f"Your coach published program version {published.version}."
-    db.create_assignment_notice_record(
-        build_assignment_notice_record(
-            AssignmentNoticeRecord(
-                account_id=player_account_id,
-                assignment_id=assignment_id,
-                kind="program_published",
-                message=message,
-                created_at=now.isoformat(),
-                program_change_summary=details.change_summary,
-            ),
-            "assignment_notice.program_published.v1",
-            {"version": published.version},
-        )
-    )
+    create_program_published_notice(db, context, published.version, now, details.change_summary)
     # Attendance evaluation is not run here, so refresh the roster's cached name.
     db.set_roster_program_name(assignment_id, published.program_name)
     capture_coach_program_published(

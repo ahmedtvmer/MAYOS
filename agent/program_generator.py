@@ -1829,7 +1829,11 @@ def _generate_program_days(
         if skipped_restrictions:
             day_rationale["skipped"] = skipped_restrictions
         rationale_days.append(day_rationale)
-    cardio_adjustments = apply_program_cardio(days, split_plan.days, profile, request.coach_cardio)
+    from service.cardio_steps import step_for_new_program
+
+    cardio_adjustments = apply_program_cardio(
+        days, split_plan.days, profile, request.coach_cardio, step_for_new_program(ledger)
+    )
     if cardio_adjustments:
         for day_rationale in rationale_days:
             day_rationale["cardio_restriction"] = cardio_adjustments
