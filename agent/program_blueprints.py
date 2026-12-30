@@ -171,6 +171,25 @@ def experience_level_for_training_age(training_age_years: float) -> ExperienceLe
     return "advanced"
 
 
+def experience_level_for_profile(profile: Mapping[str, Any]) -> ExperienceLevel:
+    """The Player's level: the one saved by the level check, else from training years (#1289).
+
+    Set limits, the Coach and anything shown to people use this one.
+    """
+    stored = profile.get("experience_level")
+    if stored in ("beginner", "intermediate", "advanced"):
+        return stored
+    return experience_level_for_training_age(float(profile.get("training_age_years") or 0.0))
+
+
+def prescription_level_for_profile(profile: Mapping[str, Any]) -> ExperienceLevel:
+    """The level that sets effort and exercise order: beginner during the easier start
+    after a long break, else the Player's own level (#1289)."""
+    if profile.get("level_return_started_at"):
+        return "beginner"
+    return experience_level_for_profile(profile)
+
+
 def prescription_class(spec: SlotSpec) -> PrescriptionClass:
     if spec.key in CALF_ABS_SLOT_KEYS:
         return "calf_abs"

@@ -15,6 +15,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from service.google_sign_in import GoogleIdentity
 from service.app_version import ANDROID_BUILD_HEADER, parse_android_build
+from service.level import FEATURES_HEADER, app_has_level_exam
 from service.messages import MessageMetadata
 from svc.auth import signup_ticket_subject, token_claims, token_version_of
 from svc.errors import message_http_exception
@@ -36,6 +37,11 @@ _GOOGLE_ISSUERS = ("https://accounts.google.com", "accounts.google.com")
 #: Leeway for ``exp``/``iat`` so a few seconds of clock drift between the app
 #: server and Google does not refuse an otherwise valid ID token.
 GOOGLE_CLOCK_SKEW_SECONDS = 10
+
+
+def wants_level_exam(request: Request) -> bool:
+    """Whether to give this app the level exam instead of the training years question (#1289)."""
+    return app_has_level_exam(request.headers.get(FEATURES_HEADER))
 
 
 class AccountDeletedError(HTTPException):

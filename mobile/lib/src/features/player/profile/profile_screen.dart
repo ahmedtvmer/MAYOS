@@ -27,6 +27,8 @@ import '../../../core/ui/first_strong_direction.dart';
 import '../../../providers.dart';
 import '../../../router.dart';
 import '../auth/auth_controller.dart';
+import '../level/level_check_screen.dart';
+import '../level/level_profile_card.dart';
 import '../tour/tour_targets.dart';
 import '../tour/tour_controller.dart';
 import '../xp/xp_widgets.dart';
@@ -116,6 +118,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
   List<Map<String, String>> _weakPoints = const <Map<String, String>>[];
   List<String> _movementRestrictions = <String>[];
   OnboardingIntake? _intake;
+
+  /// The level card's data; null shows the training years field instead,
+  /// when the level check is off or the service is older (#1289).
+  PlayerLevel? _level;
 
   bool _loading = true;
   bool _saving = false;
@@ -235,6 +241,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     });
     try {
       final ApiClient api = ref.read(apiClientProvider);
+      final Future<PlayerLevel?> levelRequest = api.playerLevel();
+      // Awaited below; an earlier failure must not leave it unhandled.
+      levelRequest.ignore();
       final List<Object> results = await Future.wait<Object>(<Future<Object>>[
         api.profile(),
         api.trainingSchedule(),
@@ -242,6 +251,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         api.currentAccount(),
         api.onboardingIntake(invalidDataMessage: _profileContractError),
       ]);
+      final PlayerLevel? level = await levelRequest;
       if (!mounted) return;
       final PlayerProfile profile = results[0] as PlayerProfile;
       final TrainingSchedule schedule = results[1] as TrainingSchedule;
@@ -266,6 +276,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
             ? const <Map<String, String>>[<String, String>{'muscle': 'glutes', 'source': 'default'}]
             : const <Map<String, String>>[]);
         _intake = intake;
+        _level = level != null && level.checkEnabled ? level : null;
         _equipmentAccess = equipmentOptions.contains(profile.equipmentAccess)
             ? profile.equipmentAccess
             : equipmentOptions.first;
@@ -343,7 +354,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       if (_equipmentAccess != saved.equipmentAccess)
         'equipment_access': _equipmentAccess,
       if (currentGoal != saved.currentGoal) 'current_goal': currentGoal,
-      if (_trainingExperience != null &&
+      if (_level == null &&
+          _trainingExperience != null &&
           _trainingExperience != saved.trainingExperience)
         'training_experience': _trainingExperience,
       if (_sessionMinutes != null &&
@@ -919,6 +931,48 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     );
   }
 
+  bool get _playerControlsProgram =>
+      _savedProfile?.playerControlsProgram ?? true;
+
+  Future<void> _openLevelCheck() async {
+    final PlayerProfile? profile = _savedProfile;
+    if (profile == null) return;
+    await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+      builder: (BuildContext context) => LevelCheckScreen(
+        female: profile.gender == 'female',
+        bodyweightOnly: profile.equipmentAccess == equipmentAccessBodyweightOnly,
+        playerControlsProgram: _playerControlsProgram,
+        onSaved: (LevelCheckStep saved) => unawaited(_afterLevelCheck(saved)),
+      ),
+    ));
+  }
+
+  Future<void> _afterLevelCheck(LevelCheckStep saved) async {
+    if (!mounted) return;
+    // The Program tab shows the rebuild offer from the reloaded Program.
+    if (saved.regenerationOfferCreated) unawaited(_refreshProgramCache());
+    try {
+      final PlayerLevel? level = await ref.read(apiClientProvider).playerLevel();
+      if (mounted && level != null) setState(() => _level = level);
+    } on ApiException {
+      // The level is saved; the card catches up the next time Profile opens.
+    }
+  }
+
+  Future<void> _chooseEasierLevel() async {
+    final PlayerLevel? current = _level;
+    if (current == null) return;
+    final PlayerLevel? saved = await showEasierLevelPicker(
+      context,
+      level: current,
+      playerControlsProgram: _playerControlsProgram,
+      onSave: ref.read(apiClientProvider).chooseEasierLevel,
+    );
+    if (saved == null || !mounted) return;
+    setState(() => _level = saved);
+    if (saved.regenerationOfferCreated) unawaited(_refreshProgramCache());
+  }
+
   Future<void> _logWeight() async {
     final OnboardingIntake? intake = _intake;
     final PlayerProfile? saved = _savedProfile;
@@ -1264,8 +1318,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         ),
         const SizedBox(height: MayosSpacing.sm),
         TourTarget(
-          id: 'profile_training_experience',
-          child: DropdownButtonFormField<String>(
+          id: 'profile_level',
+          child: _level != null
+              ? LevelProfileCard(
+                  level: _level!,
+                  bodyweightOnly: _savedProfile?.equipmentAccess ==
+                      equipmentAccessBodyweightOnly,
+                  onCheck: _saving ? null : _openLevelCheck,
+                  onChooseEasier: _saving ? null : _chooseEasierLevel,
+                )
+              : DropdownButtonFormField<String>(
             key: const Key('training_experience_field'),
             initialValue: _trainingExperience,
             isExpanded: true,

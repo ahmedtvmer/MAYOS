@@ -68,6 +68,14 @@ Your training record is stored privately for your account and includes:
   and any custom instructions or preferred name you wrote, and your **IANA time
   zone**. Your birthday stays in your Training ledger: the assistant sees only
   your age, and the birthday is never sent to analytics or error reports.
+- Your **training level** (beginner, intermediate or advanced) and the answers
+  behind it: how long you have trained, whether you train now, how often your
+  weights go up and, only if you choose to give them, your best bench press,
+  squat and deadlift (weight and reps). MAYOS uses them with your gender, body
+  weight, age and equipment to set your level. Taking the check again replaces
+  the old answers. The assistant sees your level, never these lift numbers, and
+  they are never sent to analytics or error reports. They are deleted with
+  your account.
 - **Health conditions you choose to save in chat** (high blood pressure,
   diabetes, a kidney or liver condition, anemia, a heart condition or asthma),
   and a daily protein limit if your doctor gave you one. MAYOS asks before
@@ -283,6 +291,9 @@ While the assignment is **active**, your coach sees:
   the **performed-date corrections** you made, upload/edit timestamps, your
   program and its versions, volume figures, personal records, and
   per-exercise progression (weight, reps, RIR, estimated one-rep max);
+- your **training level**, whether it came from the level check or your own
+  choice, and your level check answers, including the bench press, squat and
+  deadlift numbers if you gave them;
 - your **schedule**: expected training weekdays, your **time zone**, and your
   schedule pauses;
 - your **Nutrition targets**, who set them, Nutrition goal and pace, proposed
@@ -660,6 +671,9 @@ policy. When we change what the service collects or how it is used — for
 example by enabling product analytics or adding a new AI feature — we will
 update this page and bump the version before the change takes effect.
 
+- **1.28 (2026-12-30)**: added the training level check: your level, your
+  answers and optional bench press, squat and deadlift numbers. Your Coach can
+  see them while the assignment is active; the assistant sees only the level.
 - **1.27 (2026-12-30)**: Notifications now say that we record whether each
   notification was sent, and when your device showed it and when you tapped it,
   if your device can tell us, to check that notifications arrive; deleted after

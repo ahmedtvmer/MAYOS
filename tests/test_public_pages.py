@@ -519,9 +519,11 @@ def test_policy_source_file_exists_and_every_section_is_served(api):
     # wraps across lines and bolds its lead-ins.
     flat = " ".join(source.split()).replace("**", "")
     from service import privacy_policy
-    assert privacy_policy.POLICY_VERSION == "1.27"
+    assert privacy_policy.POLICY_VERSION == "1.28"
     assert privacy_policy.POLICY_EFFECTIVE_DATE == "2026-12-30"
-    assert "Effective date: 2026-12-30 — Policy version 1.27" in body
+    assert "Effective date: 2026-12-30 — Policy version 1.28" in body
+    assert "The assistant sees your level, never these lift numbers" in flat
+    assert "your level check answers, including the bench press, squat and deadlift numbers" in flat
     assert (
         "For each notification we also record whether it was sent, and when your device showed it"
         " and when you tapped it, if your device can tell us. We use this to check that"

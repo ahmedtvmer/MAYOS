@@ -82,7 +82,7 @@ from agent.program_blueprints import (
     DEFAULT_SPLIT_BY_FREQUENCY,
     LEGACY_GLUTE_PRIORITY_SPLIT_NAMES,
     SPLIT_DISPLAY_NAMES,
-    experience_level_for_training_age,
+    prescription_level_for_profile,
 )
 from agent.program_rules import SPLIT_FREQUENCY_NAMES, get_split_plan, match_split_keyword
 from agent.program_weeks import normalize_program_weeks
@@ -8968,7 +8968,7 @@ def _validated_swap_success(
 ) -> dict[str, Any]:
     replacement = substitution["replacement"]
     profile = ledger.get_player_profile() or {}
-    experience_level = experience_level_for_training_age(profile.get("training_age_years", 0.0))
+    experience_level = prescription_level_for_profile(profile)
     day_names = _distinct_day_names(substitution["day_names"])
     msg = _routine_slot_updated_message(
         _RoutineSlotUpdateReply(
@@ -9115,7 +9115,7 @@ def exercise_substitution_node(state: AssistantState, config: dict[str, Any] | N
         return {"program_updated": False, "response_content": msg, "messages": [AIMessage(content=msg)]}
     player_profile = ledger.get_player_profile() or {}
     equipment_access = map_equipment_access(player_profile.get("equipment_access", COMMERCIAL_GYM))
-    experience_level = experience_level_for_training_age(player_profile.get("training_age_years", 0.0))
+    experience_level = prescription_level_for_profile(player_profile)
 
     current_week = ledger.get_program_position(active_program).current_week
     current_week_days = [

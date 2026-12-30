@@ -1303,6 +1303,7 @@ def commit_session(
                 ),
             )
         _evaluate_volume_review(db, ledger, today_date, account_id, active_program)
+        _finish_easier_start(db, ledger, account_id)
 
     _run_post_commit_hooks(
         db,
@@ -1450,6 +1451,7 @@ def commit_logged_session(
             )
         if outcome.created:
             _evaluate_volume_review(db, ledger, sync.performed_date, account_id, program)
+            _finish_easier_start(db, ledger, account_id)
 
     _run_post_commit_hooks(
         db,
@@ -1460,6 +1462,13 @@ def commit_logged_session(
         outcome.body["fatigue_post"],
     )
     return outcome
+
+
+def _finish_easier_start(db: Any, ledger: Any, account_id: str | None) -> None:
+    """After a long break: 4 weeks on, offers the Program for the Player's own level (#1289)."""
+    from service.level import finish_easier_start
+
+    finish_easier_start(db, ledger, account_id)
 
 
 def _evaluate_volume_review(
