@@ -136,6 +136,9 @@ bool isFieldAnswerValid(IntakeField field, Object? value) {
       if (date == null) return false;
       final int age = ageOn(date, DateTime.now());
       return age >= 12 && age <= 100;
+    case 'level_lifts':
+      // The lifts form checks its own numbers before they get here.
+      return value is Map && value['lifts'] is Map;
     case 'exercises':
       return value is List &&
           value.length <= 20 &&

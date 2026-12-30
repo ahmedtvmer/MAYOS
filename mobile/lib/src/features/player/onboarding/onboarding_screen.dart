@@ -827,7 +827,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
         ),
         child: KeyedSubtree(
           key: ValueKey<String>(levelResult != null
-              ? _levelResultStep
+              ? 'level_result_step'
               : field?.name ?? 'review'),
           child: levelResult != null
               ? LevelResultView(
