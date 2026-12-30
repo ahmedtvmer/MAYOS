@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 23;
+const int currentFeatureRelease = 24;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -73,7 +73,20 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
         'هدفك تخس؟ مشي الكارديو بيبدأ بمستوى يناسبك، وبعدها بيزيد أو يخف حسب إحساسك بيه.',
     target: 'program',
     location: TourShellTabLocation(tabIndex: 1),
-    release: 23,
+    release: 24,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'level_check',
+    titleEn: 'Check your training level',
+    sentenceEn:
+        'Answer up to four short questions in Profile; MAYOS tells you your level, why, and what it changes in your program.',
+    titleAr: 'راجع مستواك في التمرين',
+    sentenceAr:
+        'جاوب على 4 أسئلة قصيرة بالكتير من ملفك التدريبي، وMAYOS هيقولك مستواك وليه وهيغيّر إيه في برنامجك.',
+    target: 'profile_level',
+    location: TourRouteLocation(profilePath),
+    release: 24,
     audience: 'lifter',
   ),
   FeatureEntry(
@@ -125,19 +138,6 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
         'من الإشعارات، ابعت إشعار تجربة للجهاز ده، وMAYOS هيقولك ظهر ولا لأ، وتعمل إيه لو ماظهرش.',
     target: 'push_notifications',
     location: TourRouteLocation(playerNotificationsPath),
-    release: 22,
-    audience: 'lifter',
-  ),
-  FeatureEntry(
-    id: 'level_check',
-    titleEn: 'Check your training level',
-    sentenceEn:
-        'Answer up to four short questions in Profile; MAYOS tells you your level, why, and what it changes in your program.',
-    titleAr: 'راجع مستواك في التمرين',
-    sentenceAr:
-        'جاوب على 4 أسئلة قصيرة بالكتير من ملفك التدريبي، وMAYOS هيقولك مستواك وليه وهيغيّر إيه في برنامجك.',
-    target: 'profile_level',
-    location: TourRouteLocation(profilePath),
     release: 22,
     audience: 'lifter',
   ),
