@@ -909,6 +909,35 @@ _ARABIC_MILD_ACHE_WORDS = re.compile(
 )
 
 
+#: Soreness here is a joint, the head, the throat or the skin, not a worked muscle.
+_ENGLISH_NOT_A_MUSCLE = re.compile(
+    r"\b(?:knees?|shoulders?|elbows?|wrists?|ankles?|hips?|back|neck|spine|joints?|tendons?|throat|eyes?|ears?|"
+    r"head|mouth|gums?|tooth|teeth|skin|groin|foot|feet|heels?|ribs?|stomach)\b",
+    re.IGNORECASE,
+)
+
+
+def is_normal_muscle_soreness(query: str) -> bool:
+    """True for plainly named muscle soreness with no joint and no warning sign (#1357)."""
+    text = (query or "").strip()
+    if (
+        not text
+        or RE_TRAUMA_SENSATIONS.search(text)
+        or RE_ACUTE_PAIN_SIGNALS.search(text)
+        or _ENGLISH_RED_FLAG_SIGNALS.search(text)
+        or _EXPLICIT_CLINICAL_MENTIONS.search(text)
+        or RE_ENGLISH_INJURY_PHRASES.search(text)
+        or _ENGLISH_NOT_A_MUSCLE.search(text)
+    ):
+        return False
+    if ARABIC_SCRIPT_RE.search(text):
+        normalized = normalize_arabic_text(text)
+        return bool(
+            re.search(r"\bdoms\b|تكسير|متكسر", normalized, re.IGNORECASE)
+        ) and not _ARABIC_RED_FLAG_WORDS.search(normalized) and _arabic_benign_soreness(normalized, text)
+    return bool(re.search(r"\b(?:sore|soreness|doms)\b", text, re.IGNORECASE))
+
+
 def is_mild_ache_without_red_flags(query: str) -> bool:
     """True when the message describes an ordinary post-training ache or soreness
     with no clinical red flags (#958). Only used for today-adjustment questions."""

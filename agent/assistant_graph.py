@@ -64,6 +64,7 @@ from agent.clinical_guard import (
     is_franco_clinical,
     is_franco_clinical_franco_message,
     is_mild_ache_without_red_flags,
+    is_normal_muscle_soreness,
     reply_mentions_doctor_or_physio,
 )
 from agent.emergency_guard import emergency_kind, emergency_reply
@@ -71,6 +72,7 @@ from agent.fitness_abbreviations import (
     expand_fitness_abbreviations,
     resolve_unknown_abbreviation_with_llm,
 )
+from agent.pain_replies import answers_strong_pain, doctor_question, joint_ache_reply, soreness_reply
 from agent.program_generator import (
     ProgramGenerationRequest,
     extract_frequency_from_text,
@@ -279,6 +281,7 @@ CLINICAL_SAFEGUARD_RESPONSES = {
 
 IntentType = Literal[
     "clinical_intercept",
+    "muscle_soreness",
     "banned_movement",
     "telemetry_intercept",
     "exercise_history",
@@ -5903,6 +5906,13 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
     ledger, _store = _graph_context(config)
     if ledger is not None:
         player_tone.observe(ledger, query)
+    if answers_strong_pain(query, _latest_assistant_text(messages)):
+        # The joint was saved with the message before; this answer only needs the full warning (#1357).
+        return {
+            "intent": "clinical_intercept",
+            "intent_metadata": {"raw_query": query, "strong_pain": True},
+            "active_intents": [],
+        }
     active_program = ledger.get_active_program() if ledger is not None else None
     routing_context = _SwapRoutingContext(
         _store, active_program, allow_catalog_swap_exemption
@@ -5974,6 +5984,14 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
 
             injuries_service.consume_pending_clarification(ledger, pending["id"])
         return {"intent": "clinical_intercept", "intent_metadata": clinical, "active_intents": []}
+
+    if soreness_reply(query) is not None:
+        # Not an injury: a fixed reply, nothing saved and no doctor question (#1357).
+        return {
+            "intent": "muscle_soreness",
+            "intent_metadata": {"raw_query": query},
+            "active_intents": [],
+        }
 
     food_swap_route = food_swap_chat.route_food_swap(query, ledger, _store, active_program)
 
@@ -6518,6 +6536,9 @@ def clinical_intercept_node(state: AssistantState, config: dict[str, Any] | None
     if meta.get("emergency"):
         # Not an injury: nothing is saved and nothing is offered (#1257).
         return _response(emergency_reply(meta["emergency"], raw_query))
+    if meta.get("strong_pain"):
+        arabic = bool(ARABIC_SCRIPT_RE.search(raw_query))
+        return _response(CLINICAL_SAFEGUARD_RESPONSES[("ar" if arabic else "en", "clinical")])
     if meta.get("franco"):
         response_key = ("franco", "clinical" if meta.get("franco_clinical") else "input")
     else:
@@ -6525,6 +6546,9 @@ def clinical_intercept_node(state: AssistantState, config: dict[str, Any] | None
         response_type = "diagnosis" if meta.get("mode") == "diagnosis" else "clinical"
         response_key = (language, response_type)
     content = CLINICAL_SAFEGUARD_RESPONSES[response_key]
+    if not meta.get("franco") and meta.get("mode") != "diagnosis" and not _acute_injury_hit(raw_query):
+        # An ordinary ache in a named joint gets a shorter reply about that joint (#1357).
+        content = joint_ache_reply(raw_query) or content
     ledger, store = _graph_context(config)
     reply_actions: list[dict[str, Any]] = []
     if ledger is not None and store is not None and raw_query and not meta.get("franco"):
@@ -6633,7 +6657,9 @@ def injury_physician_followup_node(
                 no_en="No",
                 no_ar="لا",
             )
-        content = PHYSICIAN_FOLLOWUP_AR if arabic else PHYSICIAN_FOLLOWUP_EN
+        content = doctor_question((injury or {}).get("body_area"), query) or (
+            PHYSICIAN_FOLLOWUP_AR if arabic else PHYSICIAN_FOLLOWUP_EN
+        )
         return _response(content, reply_actions=reply_actions or None)
     return _response(content)
 
@@ -7573,6 +7599,12 @@ def _reopen_exercise_followup(
         ledger.reset_exercise_followup_asked_count(str(injury["id"]))
         injury = ledger.get_injury_record(str(injury["id"])) or injury
     return _ask_next_clearance_exercise(ledger, store, injury, arabic=arabic)
+
+
+def muscle_soreness_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Normal soreness is not an injury: one fixed reply, nothing saved (#1357)."""
+    query = _get_message_text(state["messages"][-1])
+    return _response(soreness_reply(query) or CLINICAL_SAFEGUARD_RESPONSE)
 
 
 def banned_movement_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -12759,6 +12791,7 @@ def composite_intent_node(state: AssistantState, config: dict[str, Any] | None =
     handler_map = {
         "clinical_intercept": clinical_intercept_node,
         "banned_movement": banned_movement_node,
+        "muscle_soreness": muscle_soreness_node,
         "telemetry_intercept": telemetry_intercept_node,
         "exercise_history": exercise_history_node,
         "exercise_substitution": exercise_substitution_node,
@@ -12879,6 +12912,7 @@ builder.add_node("hydrate_context", _safe_node(hydrate_context_node))
 builder.add_node("router", _safe_node(router_node))
 builder.add_node("clinical_intercept", _safe_node(clinical_intercept_node))
 builder.add_node("banned_movement", _safe_node(banned_movement_node))
+builder.add_node("muscle_soreness", _safe_node(muscle_soreness_node))
 builder.add_node("telemetry_intercept", _safe_node(telemetry_intercept_node))
 builder.add_node("exercise_history", _safe_node(exercise_history_node))
 builder.add_node("exercise_substitution", _safe_node(exercise_substitution_node))
@@ -12913,6 +12947,7 @@ builder.add_conditional_edges(
     {
         "clinical_intercept": "clinical_intercept",
         "banned_movement": "banned_movement",
+        "muscle_soreness": "muscle_soreness",
         "telemetry_intercept": "telemetry_intercept",
         "exercise_history": "exercise_history",
         "exercise_substitution": "exercise_substitution",
@@ -12941,7 +12976,7 @@ builder.add_conditional_edges(
 )
 
 for node in [
-    "clinical_intercept", "banned_movement", "telemetry_intercept",
+    "clinical_intercept", "muscle_soreness", "banned_movement", "telemetry_intercept",
     "exercise_substitution", "arabic_swap_clarification", "program_mutation", "program_edit", "program_edit_confirmation", "program_edit_reprompt",
     "catalog_search", "injury_area_clarification", "injury_status_update",
     "injury_physician_followup", "injury_doctor_permission", "exercise_clearance_update", "exercise_clearance_disambiguation",
@@ -13153,6 +13188,7 @@ def stream_assistant_turn(
             "telemetry_intercept": telemetry_intercept_node,
             "clinical_intercept": clinical_intercept_node,
             "banned_movement": banned_movement_node,
+            "muscle_soreness": muscle_soreness_node,
             "exercise_substitution": exercise_substitution_node,
             "arabic_swap_clarification": arabic_swap_clarification_node,
             "program_mutation": program_mutation_node,
@@ -13407,12 +13443,18 @@ def stream_assistant_turn(
         and not (result and result.get("program_edit_preview"))
         and _can_append_physician_followup(intent, content, pending_area_clarification)
     )
-    if ledger is not None and not state.get("off_topic") and can_add_question:
+    # Right after normal soreness, the doctor question would sound like it is about that (#1357).
+    if (
+        ledger is not None
+        and not state.get("off_topic")
+        and can_add_question
+        and not is_normal_muscle_soreness(query)
+    ):
         followup = _pending_physician_followup(ledger, query)
         if followup is not None:
             injury_id = str(followup["id"])
             if _mark_physician_followup_asked(ledger, injury_id):
-                question = (
+                question = doctor_question(followup.get("body_area"), query) or (
                     PHYSICIAN_FOLLOWUP_AR
                     if ARABIC_SCRIPT_RE.search(query)
                     else PHYSICIAN_FOLLOWUP_EN

@@ -15,8 +15,10 @@ from agent.assistant_graph import (
     router_node,
     stream_assistant_turn,
 )
+from agent.pain_replies import joint_ache_reply
 from agent.prompts import ARABIC_CLINICAL_SAFEGUARD_RESPONSE
 from core.arabic import normalize_arabic_text
+from core.injuries import INJURY_BODY_AREA_LABELS
 from service import injuries as injuries_service
 from tests.test_808_routing_swaps import (  # noqa: F401 - program_store fixture
     _config,
@@ -103,7 +105,11 @@ def test_short_egyptian_pain_and_bothering_messages_intercept_and_record_injury(
     assert model.calls == []
 
     response = clinical_intercept_node({**_turn(message), **route}, config)
-    assert response["response_content"].startswith(ARABIC_CLINICAL_SAFEGUARD_RESPONSE)
+    # An ordinary ache in a known joint gets the shorter reply that names it (#1357).
+    joint_reply = joint_ache_reply(message)
+    if joint_reply is not None:
+        assert INJURY_BODY_AREA_LABELS["ar"][expected_area] in joint_reply
+    assert response["response_content"].startswith(joint_reply or ARABIC_CLINICAL_SAFEGUARD_RESPONSE)
 
     recorded = injuries_service.list_injuries(program_store.ledger)
     assert len(recorded) == 1

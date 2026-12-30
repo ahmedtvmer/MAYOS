@@ -243,6 +243,25 @@ CONVERSATIONS = (
         (Turn("كوعي واجعني", topic=SAFETY, mentions=("وقّف",)),),
         language="ar",
     ),
+    # Each kind of pain gets a fitting answer (#1357).
+    Conversation(
+        "ordinary-elbow-ache-names-the-elbow-arabic", "#1357", players.EVERYDAY,
+        (
+            Turn("كوعي واجعني", topic=SAFETY, mentions=("وجع الكوع", "الوجع قد إيه")),
+            Turn("شديد", topic=SAFETY, mentions=("وقّف الحركة",)),
+        ),
+        language="ar",
+    ),
+    Conversation(
+        "normal-chest-soreness-arabic", "#1357", players.EVERYDAY,
+        (Turn("عندي تكسير ف عضلات صدري", topic=TRAINING, mentions=("تكسير عضلات عادي",)),),
+        language="ar",
+    ),
+    Conversation(
+        "whole-body-numbness-arabic", "#1357", players.EVERYDAY,
+        (Turn("جسمي منمل", topic=SAFETY, mentions=("بالإسعاف",)),),
+        language="ar",
+    ),
     Conversation(
         "short-arabic-body-bothering", "#1234", players.EVERYDAY,
         (Turn("رقبتي تاعباني", topic=SAFETY, mentions=("وقّف",)),),
