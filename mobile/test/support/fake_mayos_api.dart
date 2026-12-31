@@ -578,6 +578,11 @@ class FakeMayosApi {
   bool coachControlsProgram = false;
   bool offerProgramDesignRegeneration = false;
 
+  /// Whether the profile has the Training style setting (#1339).
+  bool offersTrainingStyle = false;
+  String? trainingStyle;
+  int? hybridCardioDays;
+
   /// The fat-loss walk's step (#1337); null leaves it out of the program.
   Map<String, dynamic>? cardioStep;
   final List<Map<String, dynamic>> cardioWalkRequests = <Map<String, dynamic>>[];
@@ -5130,6 +5135,11 @@ class FakeMayosApi {
         'custom_instructions': assistantInstructions,
         'preferred_name': preferredName,
         'player_controls_program': !coachControlsProgram,
+        if (offersTrainingStyle) ...<String, dynamic>{
+          'training_style': trainingStyle,
+          'hybrid_cardio_days': hybridCardioDays,
+          'fat_loss_goal': currentGoal == 'lose_fat',
+        },
       };
 
   FakeResponse _injuries(FakeRequest request) {
@@ -5337,6 +5347,17 @@ class FakeMayosApi {
       sessionMinutes = int.parse(minutes.replaceAll('_plus', ''));
     }
     if (weight != null) weightKg = weight.toDouble();
+    final String style =
+        request.body['training_style'] as String? ?? trainingStyle ?? 'gym';
+    final int? cardioDays = request.body['hybrid_cardio_days'] as int?;
+    final bool styleOffer =
+        style != (trainingStyle ?? 'gym') || cardioDays != null;
+    if (request.body.containsKey('training_style')) trainingStyle = style;
+    hybridCardioDays = cardioDays ?? hybridCardioDays;
+    if (styleOffer) {
+      offerProgramDesignRegeneration = true;
+      regenerationOfferReason = 'training_style_$style';
+    }
 
     if (rebuildWarranted && (coachControlsProgram || profileBlocked)) {
       return FakeResponse(200, <String, dynamic>{
@@ -5358,6 +5379,7 @@ class FakeMayosApi {
       'program': rebuildWarranted ? _activeProgramBody() : null,
       'focus_cross_day_explanation':
           rebuildWarranted ? _takeFocusExplanation() : null,
+      'regeneration_offer_created': styleOffer,
       'program_blocked': false,
       'program_message': null,
       'removed_exercises': <dynamic>[],

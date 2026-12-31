@@ -470,6 +470,7 @@ class ActiveWorkoutController extends StateNotifier<ActiveWorkoutState> {
                   .copyWith(asksFeel: asksCardioFeel),
             ]
           : const <WorkoutCardio>[],
+      stretches: short ? const <ProgramStretch>[] : day.stretches,
       deload: prescription?.deload,
       programVersion: programVersion,
       exercises: <ActiveWorkoutExercise>[
@@ -724,6 +725,13 @@ class ActiveWorkoutController extends StateNotifier<ActiveWorkoutState> {
     final List<WorkoutCardio> updated = List<WorkoutCardio>.of(current.cardio)
       ..removeAt(index);
     await _persist(current.copyWith(cardio: updated));
+  }
+
+  /// Hides the finishing stretches for this workout (#1339).
+  Future<void> skipStretches() async {
+    final ActiveWorkout? current = state.workout;
+    if (current == null) return;
+    await _persist(current.copyWith(stretches: const <ProgramStretch>[]));
   }
 
   /// Toggles a set row between working and warm-up (`N ↔ W`); warm-ups never

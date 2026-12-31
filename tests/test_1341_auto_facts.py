@@ -48,10 +48,10 @@ def _texts(ledger):
     return [fact["text"] for fact in ledger.list_player_facts()]
 
 
-def test_v91_migration_adds_the_tables_and_is_repeatable():
+def test_v92_migration_adds_the_tables_and_is_repeatable():
     conn = sqlite3.connect(":memory:")
-    MIGRATION_REGISTRY[90](conn)
-    MIGRATION_REGISTRY[90](conn)
+    MIGRATION_REGISTRY[91](conn)
+    MIGRATION_REGISTRY[91](conn)
     tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"player_fact_updates", "player_fact_settings"} <= tables
 

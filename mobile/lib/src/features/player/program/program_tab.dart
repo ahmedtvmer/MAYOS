@@ -28,6 +28,8 @@ import '../assignment/program_request_dialog.dart';
 import '../dashboard/home_planning.dart';
 import '../exercise/exercise_detail_screen.dart';
 import '../exercise_picker_dialog.dart';
+import '../../../core/display_language/training_style_copy.dart';
+import '../profile/training_style_section.dart';
 import 'cardio_step_cards.dart';
 import '../workout/active_workout_prompt.dart';
 import '../tour/tour_targets.dart';
@@ -544,6 +546,20 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
     );
   }
 
+  /// Asks once, before a new program, whether to try Hybrid (#1339). [style]
+  /// is null when there was nothing to ask; [closed] leaves the program as it is.
+  Future<({bool closed, String? style})> _askTrainingStyle(
+      PlayerProfile profile) async {
+    if (!profile.offersTrainingStyle ||
+        profile.trainingStyle != null ||
+        !profile.playerControlsProgram) {
+      return (closed: false, style: null);
+    }
+    final String? style =
+        await showTrainingStyleOffer(context, fatLoss: profile.fatLossGoal);
+    return (closed: style == null, style: style);
+  }
+
   Future<void> _generateNewProgram() async {
     if (_programActionBusy) return;
     setState(() {
@@ -551,6 +567,17 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
       _actionError = null;
     });
     try {
+      final PlayerProfile profile = await ref.read(apiClientProvider).profile();
+      if (!mounted) return;
+      setState(() => _programActionBusy = false);
+      final ({bool closed, String? style}) choice =
+          await _askTrainingStyle(profile);
+      if (choice.closed || !mounted) return;
+      setState(() => _programActionBusy = true);
+      if (choice.style case final String style) {
+        await ref.read(apiClientProvider).updateProfile(trainingStyle: style);
+        if (!mounted) return;
+      }
       final TrainingProgram updated =
           await ref.read(apiClientProvider).generateProgram();
       if (!mounted) return;
@@ -567,24 +594,40 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
     }
   }
 
-  Future<void> _acceptProgramDesignOffer() async {
+  /// [askFirst] is false after a Training style change: the Player has just
+  /// chosen, so "New program" makes it without more questions (#1339).
+  Future<void> _acceptProgramDesignOffer({bool askFirst = true}) async {
     if (_programActionBusy) return;
-    final PlayerProfile profile = await ref.read(apiClientProvider).profile();
-    if (!mounted) return;
-    final ({bool skipped, List<Map<String, String>> weakPoints})? answer =
-        await showDialog<({bool skipped, List<Map<String, String>> weakPoints})>(
-      context: context,
-      builder: (BuildContext context) => _DesignOfferWeakPointsDialog(
-        female: profile.gender == 'female',
-        existing: profile.weakPoints,
-      ),
-    );
+    ({bool skipped, List<Map<String, String>> weakPoints})? answer =
+        (skipped: true, weakPoints: const <Map<String, String>>[]);
+    PlayerProfile? profile;
+    if (askFirst) {
+      profile = await ref.read(apiClientProvider).profile();
+      if (!mounted) return;
+      final PlayerProfile asked = profile;
+      answer = await showDialog<
+          ({bool skipped, List<Map<String, String>> weakPoints})>(
+        context: context,
+        builder: (BuildContext context) => _DesignOfferWeakPointsDialog(
+          female: asked.gender == 'female',
+          existing: asked.weakPoints,
+        ),
+      );
+    }
     if (answer == null || !mounted) return;
+    final ({bool closed, String? style}) choice = profile == null
+        ? (closed: false, style: null)
+        : await _askTrainingStyle(profile);
+    if (choice.closed || !mounted) return;
     setState(() {
       _programActionBusy = true;
       _actionError = null;
     });
     try {
+      if (choice.style case final String style) {
+        await ref.read(apiClientProvider).updateProfile(trainingStyle: style);
+        if (!mounted) return;
+      }
       final TrainingProgram updated = await ref
           .read(apiClientProvider)
           .acceptProgramDesignOffer(
@@ -1414,6 +1457,24 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
           _SectionLabel(displayCopyOf(context).cardio),
           _CardioRow(cardio: day.cardio!),
         ],
+        if (TrainingStyleCopy.known(day.stretches)
+            case final List<ProgramStretch> stretches
+            when stretches.isNotEmpty) ...<Widget>[
+          _SectionLabel(trainingStyleCopyOf(context).stretches),
+          Padding(
+            key: const ValueKey<String>('program.stretches'),
+            padding: const EdgeInsets.symmetric(vertical: MayosSpacing.xs),
+            child: Text(
+              stretches
+                  .map((ProgramStretch stretch) =>
+                      trainingStyleCopyOf(context).muscle(stretch.muscle))
+                  .join(' · '),
+              style: MayosTypography.of(context)
+                  .bodySecondary
+                  .copyWith(color: MayosTheme.of(context).textSecondary),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -1502,6 +1563,12 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
     final bool showWaitingForCoach =
         isFinalWeek && program.finalWeekCompleted && !program.playerControlsProgram;
     final MayosThemeExtension c = MayosTheme.of(context);
+    // The style a Training style offer names; null for every other offer.
+    final String? styleChange = switch (program.regenerationOfferReason) {
+      'training_style_hybrid' => trainingStyleHybrid,
+      'training_style_gym' => trainingStyleGym,
+      _ => null,
+    };
     final Widget programList = RefreshIndicator(
       onRefresh: _load,
       child: ListView(
@@ -1534,7 +1601,9 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(
-                    displayCopyOf(context).regenerateProgramOfferTitle,
+                    styleChange == null
+                        ? displayCopyOf(context).regenerateProgramOfferTitle
+                        : trainingStyleCopyOf(context).title,
                     key: const ValueKey<String>('program.design_offer'),
                     style: MayosTypography.of(context)
                         .sectionHeading
@@ -1549,6 +1618,8 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
                         displayCopyOf(context).experienceRegenerateOfferBody,
                       'easier_start_finished' =>
                         displayCopyOf(context).easierStartFinishedOfferBody,
+                      _ when styleChange != null =>
+                        trainingStyleCopyOf(context).changed(styleChange),
                       _ => displayCopyOf(context).designV3RegenerateOfferBody,
                     },
                     style: MayosTypography.of(context)
@@ -1561,17 +1632,22 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
                     runSpacing: MayosSpacing.xs,
                     children: <Widget>[
                       MayosButton(
-                        label: displayCopyOf(context)
-                            .regenerateProgramOfferAccept,
+                        label: styleChange == null
+                            ? displayCopyOf(context)
+                                .regenerateProgramOfferAccept
+                            : trainingStyleCopyOf(context).newProgram,
                         loading: _programActionBusy,
                         expand: false,
                         onPressed: _programActionBusy
                             ? null
-                            : () => unawaited(_acceptProgramDesignOffer()),
+                            : () => unawaited(_acceptProgramDesignOffer(
+                                askFirst: styleChange == null)),
                       ),
                       MayosButton(
-                        label: displayCopyOf(context)
-                            .regenerateProgramOfferDismiss,
+                        label: styleChange == null
+                            ? displayCopyOf(context)
+                                .regenerateProgramOfferDismiss
+                            : trainingStyleCopyOf(context).keepThisOne,
                         variant: MayosButtonVariant.tertiary,
                         expand: false,
                         loading: _dismissingProgramDesignOffer,

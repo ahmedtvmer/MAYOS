@@ -28,6 +28,9 @@ INTAKE_CHOICE_PROFILE_KEYS = (
     # Written by the level check (#1289); empty means "use the training years".
     "experience_level",
     "level_return_started_at",
+    # Empty until the Player chooses (#1339).
+    "training_style",
+    "hybrid_cardio_days",
 )
 
 
@@ -66,7 +69,7 @@ def _intake_choice_params(profile_data: dict) -> dict[str, Any]:
                 json.dumps(list(value), separators=(",", ":"), ensure_ascii=False)
                 if value is not None else None
             )
-        elif key == "session_minutes":
+        elif key in ("session_minutes", "hybrid_cardio_days"):
             params[key] = int(value) if value is not None else None
         elif key == "birthday":
             params[key] = parse_birthday(value).isoformat() if value else None
@@ -638,14 +641,16 @@ class LedgerProfileMixin:
                 equipment_access, injuries_or_limitations, stress_and_sleep, coach_tone,
                 custom_instructions, created_at, updated_at, weak_points_json, movement_restrictions_json,
                 birthday, training_experience, session_minutes, stress_level, sleep_hours, injury_areas_json,
-                skipped_exercises_json, experience_level, level_return_started_at
+                skipped_exercises_json, experience_level, level_return_started_at,
+                training_style, hybrid_cardio_days
             ) VALUES (
                 :id, :gender, :proportions, :age, :weight_kg, :target_weight_kg, :height_cm, :rep_preference,
                 :current_goal, :long_term_goal, :weekly_frequency, :training_age_years,
                 :equipment_access, :injuries_or_limitations, :stress_and_sleep, :coach_tone,
                 :custom_instructions, :created_at, :updated_at, :weak_points_json, :movement_restrictions_json,
                 :birthday, :training_experience, :session_minutes, :stress_level, :sleep_hours, :injury_areas_json,
-                :skipped_exercises_json, :experience_level, :level_return_started_at
+                :skipped_exercises_json, :experience_level, :level_return_started_at,
+                :training_style, :hybrid_cardio_days
             )
             ON CONFLICT(id) DO UPDATE SET
                 gender = excluded.gender, proportions = excluded.proportions, age = excluded.age,
@@ -676,7 +681,11 @@ class LedgerProfileMixin:
                 experience_level = CASE WHEN :experience_level_present = 1
                     THEN excluded.experience_level ELSE user_profile.experience_level END,
                 level_return_started_at = CASE WHEN :level_return_started_at_present = 1
-                    THEN excluded.level_return_started_at ELSE user_profile.level_return_started_at END
+                    THEN excluded.level_return_started_at ELSE user_profile.level_return_started_at END,
+                training_style = CASE WHEN :training_style_present = 1
+                    THEN excluded.training_style ELSE user_profile.training_style END,
+                hybrid_cardio_days = CASE WHEN :hybrid_cardio_days_present = 1
+                    THEN excluded.hybrid_cardio_days ELSE user_profile.hybrid_cardio_days END
         """,
             params,
         )

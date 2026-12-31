@@ -13,7 +13,7 @@ from typing import Any, Literal
 
 FactDecision = Literal["yes", "no", "undo"]
 
-#: Ledger schema v91 (#1341).
+#: Ledger schema v92 (#1341).
 FACT_UPDATES_DDL: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS player_fact_updates ("
     " id TEXT PRIMARY KEY,"

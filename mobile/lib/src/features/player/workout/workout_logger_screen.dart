@@ -48,6 +48,7 @@ import 'logger_program_substitution.dart';
 import 'logger_replace_confirmation.dart';
 import 'logger_bottom_bar.dart';
 import 'logger_card_widgets.dart';
+import 'stretch_finisher_card.dart';
 import 'logger_keypad.dart';
 import 'rest_timer_widgets.dart';
 import 'workout_share_card.dart';
@@ -2015,6 +2016,10 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen>
               onAdd: () => unawaited(_controller.addCardio()),
               onRemove: (int index) => unawaited(_controller.removeCardio(index)),
             ),
+          StretchFinisherCard(
+            stretches: workout.stretches,
+            onSkip: () => unawaited(_controller.skipStretches()),
+          ),
           // Add exercise stays the list's last action; Finish lives in the
           // fixed bottom bar (#160), so it never needs scrolling to.
           MayosButton(

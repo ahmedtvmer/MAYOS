@@ -8,6 +8,7 @@ import 'package:mayos_mobile/src/core/active_workout.dart';
 import 'package:mayos_mobile/src/features/player/exercise/exercise_detail_screen.dart';
 import 'package:mayos_mobile/src/core/app_mode.dart';
 import 'package:mayos_mobile/src/core/display_language/controller.dart';
+import 'package:mayos_mobile/src/core/display_language/training_style_copy.dart';
 import 'package:mayos_mobile/src/core/device_timezone.dart';
 import 'package:mayos_mobile/src/core/api_client.dart';
 import 'package:mayos_mobile/src/core/chat_storage.dart';
@@ -3059,5 +3060,101 @@ void main() {
     expect(fake.generateProgramRequests, 1);
     expect(fake.programFinalWeekCompleted, isFalse);
     expect(find.text('Generated program'), findsOneWidget);
+  });
+
+  group('Training style (#1339)', () {
+    const TrainingStyleCopy copy = TrainingStyleCopy('en');
+
+    testWidgets('a program day lists its stretches', (tester) async {
+      final FakeMayosApi fake = _signedInFake()
+        ..programDaysOverride = <Map<String, dynamic>>[
+          <String, dynamic>{
+            'day_name': 'Push',
+            'day_order': 1,
+            'warmup_exercises': <dynamic>[],
+            'exercises': <dynamic>[],
+            'cardio': null,
+            'stretches': <dynamic>[
+              <String, dynamic>{'muscle': 'chest', 'seconds': 30, 'per_side': false},
+              <String, dynamic>{'muscle': 'shoulders', 'seconds': 30, 'per_side': true},
+            ],
+          },
+        ];
+      await _pumpProgram(tester, fake);
+      expect(find.text('Chest · Shoulders'), findsOneWidget);
+    });
+
+    Future<FakeMayosApi> askForNewProgram(WidgetTester tester,
+        {String? style}) async {
+      final FakeMayosApi fake = _signedInFake()
+        ..offersTrainingStyle = true
+        ..trainingStyle = style
+        ..offerProgramDesignRegeneration = true;
+      await _pumpProgram(tester, fake);
+      await tester.tap(find.text('Regenerate program'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Regenerate program').last);
+      await tester.pumpAndSettle();
+      return fake;
+    }
+
+    for (final String choice in <String>['hybrid', 'gym']) {
+      testWidgets('$choice is saved before the program is made',
+          (tester) async {
+        final FakeMayosApi fake = await askForNewProgram(tester);
+        expect(find.text(copy.offerTitle), findsOneWidget);
+        expect(fake.acceptProgramDesignOfferRequests, 0);
+        await tester
+            .tap(find.byKey(ValueKey<String>('training_style_offer.$choice')));
+        await tester.pumpAndSettle();
+        expect(fake.trainingStyle, choice);
+        expect(fake.acceptProgramDesignOfferRequests, 1);
+      });
+    }
+
+    testWidgets('closing the question changes nothing', (tester) async {
+      final FakeMayosApi fake = await askForNewProgram(tester);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      expect(find.text(copy.offerTitle), findsNothing);
+      expect(fake.profileUpdateBodies, isEmpty);
+      expect(fake.acceptProgramDesignOfferRequests, 0);
+    });
+
+    testWidgets('a Player who chose is not asked again', (tester) async {
+      final FakeMayosApi fake = await askForNewProgram(tester, style: 'gym');
+      expect(find.text(copy.offerTitle), findsNothing);
+      expect(fake.acceptProgramDesignOfferRequests, 1);
+    });
+
+    testWidgets('the next block asks too', (tester) async {
+      final FakeMayosApi fake = _signedInFake()..offersTrainingStyle = true;
+      _setTwoWeekProgram(fake, finalWeekCompleted: true);
+      await _pumpProgram(tester, fake);
+      await tester.ensureVisible(find.text('Generate a new program'));
+      await tester.tap(find.text('Generate a new program'));
+      await tester.pumpAndSettle();
+      expect(fake.generateProgramRequests, 0);
+      await tester
+          .tap(find.byKey(const ValueKey<String>('training_style_offer.hybrid')));
+      await tester.pumpAndSettle();
+      expect(fake.trainingStyle, 'hybrid');
+      expect(fake.generateProgramRequests, 1);
+    });
+
+    testWidgets('a style change is made without more questions',
+        (tester) async {
+      final FakeMayosApi fake = _signedInFake()
+        ..offersTrainingStyle = true
+        ..trainingStyle = 'hybrid'
+        ..offerProgramDesignRegeneration = true
+        ..regenerationOfferReason = 'training_style_hybrid';
+      await _pumpProgram(tester, fake);
+      expect(find.text(copy.changed('hybrid')), findsOneWidget);
+      expect(find.text(copy.keepThisOne), findsOneWidget);
+      await tester.tap(find.text(copy.newProgram));
+      await tester.pumpAndSettle();
+      expect(fake.acceptProgramDesignOfferRequests, 1);
+    });
   });
 }

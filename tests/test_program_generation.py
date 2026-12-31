@@ -439,14 +439,14 @@ def test_coach_cardio_days_are_evenly_spread_and_intervals_prefer_non_leg_days(f
     for split_id, _ in program_rules.valid_splits_for(frequency):
         split = program_rules.resolve_split(frequency, split_id)
         for cardio_days in range(1, frequency + 1):
-            selected = select_cardio_day_indices(split.days, cardio_days, "steady")
+            selected = select_cardio_day_indices(split.days, cardio_days, avoid_leg_days=False)
             expected = tuple(
                 int((index + 0.5) * frequency / cardio_days)
                 for index in range(cardio_days)
             )
             assert selected == expected
 
-            intervals = select_cardio_day_indices(split.days, cardio_days, "intervals")
+            intervals = select_cardio_day_indices(split.days, cardio_days, avoid_leg_days=True)
             non_leg_days = {
                 index
                 for index, day in enumerate(split.days)

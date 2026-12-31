@@ -20,7 +20,7 @@ from utils.equipment_access import (
 logger = MayosLogger().get_logger(__name__)
 
 # Current target schema version for all user ledgers
-CURRENT_LEDGER_SCHEMA_VERSION: int = 91
+CURRENT_LEDGER_SCHEMA_VERSION: int = 92
 
 MEAL_SETUP_DDL: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS meal_setup ("
@@ -1868,6 +1868,14 @@ def _migrate_v89_to_v90(conn: sqlite3.Connection) -> None:
         counted.append(day)
 
 
+def _migrate_v90_to_v91(conn: sqlite3.Connection) -> None:
+    """Adds the Training style and Hybrid cardio days (#1339); empty means never asked."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(user_profile)")}
+    for name, kind in (("training_style", "TEXT"), ("hybrid_cardio_days", "INTEGER")):
+        if columns and name not in columns:
+            conn.execute(f"ALTER TABLE user_profile ADD COLUMN {name} {kind}")
+
+
 def get_ledger_schema_version(conn: sqlite3.Connection) -> int:
     """Reads the current user_version PRAGMA from the SQLite connection."""
     cursor = conn.cursor()
@@ -1956,7 +1964,7 @@ def prune_ledger_backups(ledger_backup_dir: Path, max_rolling: int = 3) -> None:
             logger.warning(f"Failed to prune snapshot {oldest}: {e}")
 
 
-def _migrate_v90_to_v91(conn: sqlite3.Connection) -> None:
+def _migrate_v91_to_v92(conn: sqlite3.Connection) -> None:
     """Adds the facts chat saved by itself, with Undo, and the Player's switch (#1341). Starts empty."""
     from database.ledger.fact_updates import FACT_UPDATES_DDL
 
@@ -2064,6 +2072,7 @@ MIGRATION_REGISTRY: dict[int, MigrationCallable] = {
     88: _migrate_v88_to_v89,
     89: _migrate_v89_to_v90,
     90: _migrate_v90_to_v91,
+    91: _migrate_v91_to_v92,
 }
 
 

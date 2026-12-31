@@ -11,6 +11,8 @@ import '../../../core/connectivity_message.dart';
 import '../../../core/display_language/controller.dart';
 import '../../../core/display_language/catalog.dart';
 import '../../../core/display_language/copy_context.dart';
+import '../../../core/display_language/training_style_copy.dart';
+import 'training_style_section.dart';
 import '../../../core/display_language/profile_copy.dart';
 import '../../../core/device_timezone.dart';
 import '../../../core/models.dart';
@@ -107,6 +109,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
   /// The goal choice, or null while a legacy free-text goal is kept (#1037).
   String? _currentGoal;
   String? _trainingExperience;
+  String _trainingStyle = trainingStyleGym;
+  int _hybridCardioDays = defaultHybridCardioDays;
   String? _sessionMinutes;
   String? _birthday;
   List<SkippedExercise> _skipped = const <SkippedExercise>[];
@@ -284,6 +288,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
             ? profile.currentGoal
             : null;
         _trainingExperience = profile.trainingExperience;
+        _trainingStyle = profile.trainingStyle ?? trainingStyleGym;
+        _hybridCardioDays =
+            profile.hybridCardioDays ?? defaultHybridCardioDays;
         _sessionMinutes = sessionMinutesChoice(profile.sessionMinutes);
         _birthday = profile.birthday;
         _skipped = profile.skippedExercises;
@@ -411,6 +418,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       );
       if (confirmed != true || !mounted) return;
     }
+    final bool styleShown =
+        saved.offersTrainingStyle && saved.playerControlsProgram;
+    final bool styleChanged = styleShown &&
+        _trainingStyle != (saved.trainingStyle ?? trainingStyleGym);
+    final bool cardioDaysChanged = styleShown &&
+        _trainingStyle == trainingStyleHybrid &&
+        _hybridCardioDays !=
+            (saved.hybridCardioDays ?? defaultHybridCardioDays);
     setState(() {
       _saving = true;
       _notice = null;
@@ -436,7 +451,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                 skippedExercises: changedValues.containsKey('skipped_exercises')
                     ? _skipped
                     : null,
+                trainingStyle: styleChanged ? _trainingStyle : null,
+                hybridCardioDays: cardioDaysChanged ? _hybridCardioDays : null,
               );
+      final bool offerNewProgram = (styleChanged || cardioDaysChanged) &&
+          result.regenerationOfferCreated;
       if (!mounted) return;
       List<Map<String, String>> weakPoints = List<Map<String, String>>.from(
         result.profile?.weakPoints ?? saved.weakPoints ?? const <Map<String, String>>[],
@@ -498,6 +517,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                 ? _withFocusExplanation(_copy.programRebuilt, result)
                 : _copy.profileSaved;
       });
+      if (offerNewProgram) await _offerProgramForStyle();
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -505,6 +525,60 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         _noticeFailure = _mutationFailure(error);
         _noticeIsError = true;
       });
+    }
+  }
+
+  /// The style is saved; the program changes only after a yes (#1339).
+  Future<void> _offerProgramForStyle() async {
+    final TrainingStyleCopy copy = trainingStyleCopyOf(context);
+    final bool? accepted = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        content: Text(copy.changed(_trainingStyle)),
+        actions: <Widget>[
+          TextButton(
+            key: const Key('training_style_keep_program'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(copy.keepThisOne),
+          ),
+          FilledButton(
+            key: const Key('training_style_new_program'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(copy.newProgram),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    final ApiClient api = ref.read(apiClientProvider);
+    if (accepted == null) {
+      // Closed without an answer: the Program tab keeps the offer.
+      unawaited(_refreshProgramCache());
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      if (accepted) {
+        final TrainingProgram program = await api.acceptProgramDesignOffer();
+        if (!mounted) return;
+        unawaited(_refreshProgramCache(rebuiltProgram: program));
+      } else {
+        await api.dismissProgramDesignOffer();
+        if (!mounted) return;
+        unawaited(_refreshProgramCache());
+      }
+      setState(() {
+        _saving = false;
+        _notice = accepted ? _copy.programRebuilt : _copy.profileSaved;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _noticeFailure = _mutationFailure(error);
+        _noticeIsError = true;
+      });
+      unawaited(_refreshProgramCache());
     }
   }
 
@@ -1503,6 +1577,26 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                     _equipmentAccess = selectedAccess ?? _equipmentAccess;
                   }),
         ),
+        if (_savedProfile?.offersTrainingStyle ?? false) ...<Widget>[
+          const SizedBox(height: MayosSpacing.md),
+          TourTarget(
+            id: 'profile_training_style',
+            child: TrainingStyleSection(
+              style: _trainingStyle,
+              cardioDays: _hybridCardioDays,
+              fatLoss: _currentGoal == null
+                  ? _savedProfile!.fatLossGoal
+                  : _currentGoal == 'lose_fat',
+              playerControlsProgram: _playerControlsProgram,
+              onStyle: _saving
+                  ? null
+                  : (String style) => setState(() => _trainingStyle = style),
+              onCardioDays: _saving
+                  ? null
+                  : (int days) => setState(() => _hybridCardioDays = days),
+            ),
+          ),
+        ],
         if (_notice != null || _noticeFailure != null) ...<Widget>[
           const SizedBox(height: MayosSpacing.sm),
           FirstStrongDirection(
