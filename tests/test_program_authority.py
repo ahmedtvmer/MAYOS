@@ -1501,6 +1501,81 @@ def _commit_program_week_day(client, player_headers, program_version, week_order
     )
 
 
+def test_active_program_lists_trained_days_and_a_swap_keeps_the_place(api):
+    """#1360: the Program tab marks trained days Done, also after an edit."""
+    client, db, _ = api
+    _, player_headers, _, _, _ = _assigned_player(api)
+    db.switch_user("p1")
+    db.ledger.save_training_program(_three_week_program_data(_program().model_dump()))
+    version = db.ledger.get_active_program().version
+    for week_order, day_order in ((1, 1), (1, 3)):
+        response = _commit_program_week_day(
+            client, player_headers, version, week_order, day_order
+        )
+        assert response.status_code == 201, response.text
+
+    active = client.get("/programs/active", headers=player_headers).json()
+    assert (active["current_week"], active["next_day_order"]) == (1, 2)
+    assert active["trained_days"] == [
+        {"week_order": 1, "day_order": 1, "performed_date": None},
+        {"week_order": 1, "day_order": 3, "performed_date": None},
+    ]
+
+    day = active["weeks"][1]["days"][0]
+    edited = client.post(
+        "/programs/active/edits",
+        headers=player_headers,
+        json={
+            "day_name": day["day_name"],
+            "week_order": 2,
+            "day_order": day["day_order"],
+            "expected_active_version": version,
+            "exercises": [
+                {
+                    "source_index": index,
+                    "exercise_id": item["exercise_id"],
+                    "target_sets": 1 if index == 0 else item["target_sets"],
+                }
+                for index, item in enumerate(day["exercises"])
+            ],
+        },
+    )
+    assert edited.status_code == 200, edited.text
+    assert (edited.json()["current_week"], edited.json()["week_count"]) == (1, 3)
+    assert edited.json()["next_day_order"] == 2
+
+
+def test_one_week_program_lists_recent_trained_days_with_dates(api):
+    client, db, _ = api
+    _, player_headers, _, _, _ = _assigned_player(api)
+    db.switch_user("p1")
+    db.ledger.save_training_program(_program().model_dump())
+    program = db.ledger.get_active_program()
+    today = datetime.now(UTC).date()
+    old = (today - timedelta(days=20)).isoformat()
+    first = program.days[0]
+    for session_id, name, performed in (
+        ("recent", first.day_name, today.isoformat()),
+        ("old", first.day_name, old),
+        ("renamed", "Another program", today.isoformat()),
+    ):
+        db.ledger.log_workout_session(
+            session_id,
+            performed,
+            name,
+            f"{performed}T10:00:00+00:00",
+            f"{performed}T11:00:00+00:00",
+            program_version=program.version,
+            program_week_order=1,
+            program_day_order=1,
+        )
+
+    active = client.get("/programs/active", headers=player_headers).json()
+    assert active["trained_days"] == [
+        {"week_order": 1, "day_order": 1, "performed_date": today.isoformat()}
+    ]
+
+
 def test_final_week_alerts_are_deduplicated_and_resolved_by_publish(api):
     client, db, _ = api
     coach_headers, player_headers, assignment_id, coach_id, _ = _assigned_player(api)

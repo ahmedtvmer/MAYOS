@@ -4075,6 +4075,33 @@ List<WorkoutCardio> workoutCardioListFromJson(dynamic raw) {
   return const <WorkoutCardio>[];
 }
 
+/// A program day the Player trained. [performedDate] is null for a multi-week
+/// program, whose days are trained once each (#1360).
+class TrainedProgramDay {
+  const TrainedProgramDay({
+    required this.weekOrder,
+    required this.dayOrder,
+    this.performedDate,
+  });
+
+  factory TrainedProgramDay.fromJson(Map<String, dynamic> json) =>
+      TrainedProgramDay(
+        weekOrder: (json['week_order'] as num?)?.toInt() ?? 1,
+        dayOrder: (json['day_order'] as num).toInt(),
+        performedDate: json['performed_date'] as String?,
+      );
+
+  final int weekOrder;
+  final int dayOrder;
+  final String? performedDate;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'week_order': weekOrder,
+        'day_order': dayOrder,
+        'performed_date': performedDate,
+      };
+}
+
 /// `GeneratedProgramSchema` from `GET /programs/active`.
 class TrainingProgram {
   const TrainingProgram({
@@ -4088,6 +4115,7 @@ class TrainingProgram {
     this.weekCount = 1,
     this.nextDayOrder = 1,
     this.finalWeekCompleted = false,
+    this.trainedDays = const <TrainedProgramDay>[],
     this.version,
     this.publishedByCoachAccountId,
     this.sourceTemplateId,
@@ -4122,6 +4150,10 @@ class TrainingProgram {
             (weeks.isEmpty ? 1 : weeks.length),
         nextDayOrder: (json['next_day_order'] as num?)?.toInt() ?? 1,
         finalWeekCompleted: json['final_week_completed'] as bool? ?? false,
+        trainedDays: (json['trained_days'] as List<dynamic>? ?? const [])
+            .map((dynamic day) =>
+                TrainedProgramDay.fromJson(day as Map<String, dynamic>))
+            .toList(growable: false),
         version: (json['version'] as num?)?.toInt(),
         publishedByCoachAccountId:
             json['published_by_coach_account_id'] as String?,
@@ -4148,6 +4180,10 @@ class TrainingProgram {
   final int weekCount;
   final int nextDayOrder;
   final bool finalWeekCompleted;
+
+  /// Days already trained: every one for a multi-week program, the recent dated
+  /// ones for a one-week program.
+  final List<TrainedProgramDay> trainedDays;
 
   /// Stable ledger version recorded at publication; null for legacy payloads.
   final int? version;
@@ -4201,6 +4237,9 @@ class TrainingProgram {
         'week_count': weekCount,
         'next_day_order': nextDayOrder,
         'final_week_completed': finalWeekCompleted,
+        'trained_days': <Map<String, dynamic>>[
+          for (final TrainedProgramDay day in trainedDays) day.toJson(),
+        ],
         'version': version,
         'published_by_coach_account_id': publishedByCoachAccountId,
         'source_template_id': sourceTemplateId,

@@ -395,8 +395,12 @@ void main() {
       await tester.tap(find.text(listLabel));
       await tester.pumpAndSettle();
       expect(container.read(routerProvider).routerDelegate.state.uri.path, whatsNewPath);
-      // The current release is grouped under December 2026.
-      expect(find.text(language == 'ar' ? 'ديسمبر 2026' : 'December 2026'), findsOneWidget);
+      // The current release is grouped under January 2027, above December 2026.
+      expect(find.text(language == 'ar' ? 'يناير 2027' : 'January 2027'), findsOneWidget);
+      final Finder decemberReleases = find.text(language == 'ar' ? 'ديسمبر 2026' : 'December 2026');
+      await tester.scrollUntilVisible(decemberReleases, 180,
+          scrollable: find.byType(Scrollable).first, maxScrolls: 200);
+      expect(decemberReleases, findsOneWidget);
       for (final FeatureEntry entry in releaseSevenEntries) {
         await tester.scrollUntilVisible(
           find.text(language == 'ar' ? entry.titleAr : entry.titleEn),

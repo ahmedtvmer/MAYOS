@@ -2306,7 +2306,27 @@ class CardioKeepOldIn(BaseModel):
     change_id: int = Field(ge=1)
 
 
-class ActiveProgramOut(PersistedProgramSchema):
+class TrainedProgramDayOut(BaseModel):
+    """One program day the Player trained; undated for a multi-week program (#1360)."""
+
+    week_order: int
+    day_order: int
+    performed_date: str | None = None
+
+
+class ProgramPositionOut(BaseModel):
+    """The Player's place in a program, sent with every program the app shows."""
+
+    current_week: int = 1
+    week_count: int = 1
+    next_day_order: int = 1
+    final_week_completed: bool = False
+    trained_days: list[TrainedProgramDayOut] = Field(default_factory=list)
+    #: The fat-loss walk's step (#1337); null when this Program has no such walk.
+    cardio_step: CardioStepOut | None = None
+
+
+class ActiveProgramOut(ProgramPositionOut, PersistedProgramSchema):
     """An active program plus the server's current Program-authority decision."""
 
     days: list[ActiveProgramDayOut]
@@ -2314,12 +2334,6 @@ class ActiveProgramOut(PersistedProgramSchema):
     player_controls_program: bool
     offer_design_regeneration: bool = False
     regeneration_offer_reason: str | None = None
-    current_week: int = 1
-    week_count: int = 1
-    next_day_order: int = 1
-    final_week_completed: bool = False
-    #: The fat-loss walk's step (#1337); null when this Program has no such walk.
-    cardio_step: CardioStepOut | None = None
     #: Sent once, by the rebuild that first adds a Focus extra on an opposite day (#550).
     focus_cross_day_explanation: dict[str, str] | None = None
 
@@ -2328,14 +2342,14 @@ class ProgramRepeatIn(BaseModel):
     expected_active_version: int = Field(ge=1)
 
 
-class ProgramSubstitutionOut(PersistedProgramSchema):
+class ProgramSubstitutionOut(ProgramPositionOut, PersistedProgramSchema):
     days: list[SwapProgramDayOut]
     weeks: list[SwapProgramWeekOut] = Field(default_factory=list, max_length=MAX_PROGRAM_WEEKS)
     previous_version: int
     player_controls_program: bool
 
 
-class ProgramEditOut(PersistedProgramSchema):
+class ProgramEditOut(ProgramPositionOut, PersistedProgramSchema):
     days: list[SwapProgramDayOut]
     weeks: list[SwapProgramWeekOut] = Field(default_factory=list, max_length=MAX_PROGRAM_WEEKS)
     previous_version: int

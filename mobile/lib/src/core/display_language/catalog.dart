@@ -774,6 +774,17 @@ class MayosCopy {
   String programWeekLabel(int current, int total) => isArabic
       ? 'الأسبوع ${_ltr('$current')} من ${_ltr('$total')}'
       : 'Week $current of $total';
+  String get programDayNext => isArabic ? 'التالي' : 'Next';
+  String get programDayDone => isArabic ? 'تم' : 'Done';
+  String get previousProgramWeek =>
+      isArabic ? 'الأسبوع السابق' : 'Previous week';
+  String get nextProgramWeek => isArabic ? 'الأسبوع التالي' : 'Next week';
+  String programDayCounts(int exercises, int sets) => isArabic
+      ? '${arabicCountPhrase(exercises, ArabicCountNoun.exercise)} · ${arabicCountPhrase(sets, ArabicCountNoun.group)}'
+      : '$exercises ${exercises == 1 ? 'exercise' : 'exercises'} · $sets ${sets == 1 ? 'set' : 'sets'}';
+  String programWarmupSummary(int count) => isArabic
+      ? '$warmup · ${arabicCountPhrase(count, ArabicCountNoun.movement)}'
+      : '$warmup · $count ${count == 1 ? 'move' : 'moves'}';
   String get programFinalWeek => isArabic
       ? 'الأسبوع الأخير في برنامجك التدريبي'
       : "Your program's final week";

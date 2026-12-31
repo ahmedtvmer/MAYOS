@@ -436,8 +436,12 @@ async def substitute_active_program_exercise(
         substitution["player_controls_program"] = programs_service.player_controls_program(
             db, ledger, account_id_of(player)
         )
-        substitution = programs_service.with_library_equipment(substitution, db, ledger)
-        return substitution
+        return {
+            **programs_service.with_library_equipment(substitution, db, ledger),
+            **programs_service.program_position_fields(
+                ledger, substitution, player_controls=substitution["player_controls_program"]
+            ),
+        }
 
     substitution = await asyncio.to_thread(_run)
     if "code" in substitution:
@@ -465,7 +469,16 @@ async def edit_active_program_day_route(
     if "code" in edit:
         return _program_edit_error_response(edit)
     edit["player_controls_program"] = programs_service.player_controls_program(db, ledger, account_id)
-    return await asyncio.to_thread(programs_service.with_library_equipment, edit, db, ledger)
+
+    def _with_position():
+        return {
+            **programs_service.with_library_equipment(edit, db, ledger),
+            **programs_service.program_position_fields(
+                ledger, edit, player_controls=edit["player_controls_program"]
+            ),
+        }
+
+    return await asyncio.to_thread(_with_position)
 
 
 @router.post("/active/substitutions/undo", response_model=ProgramSubstitutionOut)
@@ -496,8 +509,12 @@ async def undo_active_program_exercise_substitution(
         restoration["player_controls_program"] = programs_service.player_controls_program(
             db, ledger, account_id_of(player)
         )
-        restoration = programs_service.with_library_equipment(restoration, db, ledger)
-        return restoration
+        return {
+            **programs_service.with_library_equipment(restoration, db, ledger),
+            **programs_service.program_position_fields(
+                ledger, restoration, player_controls=restoration["player_controls_program"]
+            ),
+        }
 
     restoration = await asyncio.to_thread(_run)
     if "code" in restoration:

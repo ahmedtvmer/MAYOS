@@ -129,13 +129,14 @@ TrainingStatusSummaryLine _checkpointLine(int mayosWorkouts) {
   );
 }
 
-DateTime _saturdayWeekStart(DateTime day) {
+/// The Saturday that starts [day]'s Saturday-to-Friday week.
+DateTime saturdayWeekStart(DateTime day) {
   final int daysSinceSaturday = (day.weekday + 1) % 7;
   return DateTime(day.year, day.month, day.day - daysSinceSaturday);
 }
 
 String _weekStartIso(DateTime day) =>
-    _saturdayWeekStart(day).toIso8601String().substring(0, 10);
+    saturdayWeekStart(day).toIso8601String().substring(0, 10);
 
 DateTime? _parseDate(String value) {
   if (value.length < 10) {

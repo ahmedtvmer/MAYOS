@@ -37,6 +37,7 @@ import 'focus_extra_tag.dart';
 import 'program_authority_recovery.dart';
 import 'program_change_summary_card.dart';
 import 'program_day_edit_dialog.dart';
+import 'program_day_picker.dart';
 import 'preparing_program_banner.dart';
 import '../../../core/ui/mayos_error_text.dart';
 
@@ -124,6 +125,15 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
   Map<int, DeloadDecision> _deloadByDay = <int, DeloadDecision>{};
   Map<String, double> _bestE1rmByExercise = <String, double>{};
 
+  final GlobalKey _logWorkoutBarKey = GlobalKey();
+
+  /// The last committed workout, so "Next" here matches Home (#1360).
+  LatestSession? _latestSession;
+
+  /// The day the Player opened, or null to follow the next workout. It lasts
+  /// until the next workout changes, so an edit or a swap keeps the day open.
+  ({int week, int day, int? nextWeek, int? nextDay})? _openedDay;
+
   /// The player's active assignment, or null when none (used for coach
   /// provenance). [_assignmentKnown] is false when the assignment lookup failed
   /// (e.g. offline), so the label never wrongly claims a coach is "former".
@@ -171,12 +181,14 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
     });
     final WorkoutCacheStore cache = ref.read(workoutCacheStoreProvider);
     final int dismissedOffers = _dismissedDesignOffers;
+    final Future<LatestSession?> latestSession = _loadLatestSession(accountId);
     try {
       final ActiveProgram result = await loadActiveProgram(
         api: ref.read(apiClientProvider),
         cache: cache,
         accountId: accountId,
       );
+      _latestSession = await latestSession;
       if (!mounted) return;
       _updateProgram(
         dismissedOffers == _dismissedDesignOffers
@@ -262,7 +274,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
       });
       if (accept) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(displayCopyOf(context).volumeReviewSaved)),
+          _snackBar(content: Text(displayCopyOf(context).volumeReviewSaved)),
         );
       }
     } on ApiException catch (error) {
@@ -271,6 +283,24 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
         _decidingVolumeReview = null;
         _actionError = apiFailureMessage(error);
       });
+    }
+  }
+
+  /// The latest committed workout, or the saved one offline. Never throws.
+  Future<LatestSession?> _loadLatestSession(String? accountId) async {
+    try {
+      return await ref.read(apiClientProvider).latestSession();
+    } on ApiException {
+      if (accountId == null || !mounted) return null;
+      try {
+        return await ref
+            .read(workoutCacheStoreProvider)
+            .readLatestSession(accountId)
+            .timeout(kActiveProgramCacheTimeout);
+      } on Object {
+        // Without it the program still opens, on its first day.
+        return null;
+      }
     }
   }
 
@@ -469,6 +499,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
           .read(apiClientProvider)
           .repeatProgramFromWeekOne(expectedActiveVersion: program.version!);
       if (!mounted) return;
+      _openedDay = null;
       setState(() => _programActionBusy = false);
       _updateProgram(updated, _accountId, fromCache: false);
     } on ApiException catch (error) {
@@ -506,7 +537,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
     final BilingualText? explanation = program.focusCrossDayExplanation;
     if (explanation == null) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
+      _snackBar(
         duration: const Duration(seconds: 10),
         content: Text(explanation.resolve(displayCopyOf(context).languageCode)),
       ),
@@ -523,6 +554,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
       final TrainingProgram updated =
           await ref.read(apiClientProvider).generateProgram();
       if (!mounted) return;
+      _openedDay = null;
       setState(() => _programActionBusy = false);
       _updateProgram(updated, _accountId, fromCache: false);
       _showFocusExplanation(updated);
@@ -559,6 +591,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
             weakPoints: answer.skipped ? null : answer.weakPoints,
           );
       if (!mounted) return;
+      _openedDay = null;
       setState(() => _programActionBusy = false);
       _updateProgram(updated, _accountId, fromCache: false);
       _showFocusExplanation(updated);
@@ -609,7 +642,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(
+        _snackBar(
           content: Text(displayCopyOf(context).programChangeRequestSent),
         ),
       );
@@ -798,7 +831,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
   void _showAuthorityMessage(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+      ..showSnackBar(_snackBar(content: Text(message)));
   }
 
   Future<void> _requestSubstitution(
@@ -861,7 +894,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(
+        _snackBar(
           content: Text(
             MayosCopy(ref.read(displayLanguageProvider))
                 .substitutionRequestSent(
@@ -1018,12 +1051,12 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
       ..hideCurrentSnackBar();
     if (direction == _SwapDirection.undo) {
       messenger.showSnackBar(
-        SnackBar(content: Text(displayCopyOf(context).substitutionUndone)),
+        _snackBar(content: Text(displayCopyOf(context).substitutionUndone)),
       );
       return;
     }
     messenger.showSnackBar(
-      SnackBar(
+      _snackBar(
         content: Text(
           <String>[
             if (swap.authorityNotice != null) swap.authorityNotice!,
@@ -1055,7 +1088,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
       _actionError = mutationFailureMessage(error);
     });
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
+      _snackBar(content: Text(message)),
     );
   }
 
@@ -1191,7 +1224,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
     _updateProgram(updated, accountId, fromCache: false);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
+      ..showSnackBar(_snackBar(
         content: Text(displayCopyOf(context).programEditSaved),
       ));
     return true;
@@ -1223,14 +1256,14 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
         : displayCopyOf(context).programEditAuthorityChanged;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+      ..showSnackBar(_snackBar(content: Text(message)));
   }
 
   void _showProgramEditError(ApiException error) {
     final FailureMessage failure = mutationFailureMessage(error);
     setState(() => _actionError = failure);
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(displayCopyOf(context).failureMessage(failure))),
+      _snackBar(content: Text(displayCopyOf(context).failureMessage(failure))),
     );
   }
 
@@ -1250,14 +1283,139 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
     }
   }
 
-  ProgramDay? _nextWorkoutDay(TrainingProgram program) {
-    if (program.weekCount <= 1) return null;
-    final List<TrainedDay> trained = ref
-        .read(draftSyncServiceProvider)
-        .drafts
-        .map(TrainedDay.fromDraft)
-        .toList(growable: false);
-    return selectNextDay(program, trained);
+  /// A message that sits above the pinned Log workout bar, never over it.
+  SnackBar _snackBar({
+    required Widget content,
+    Duration duration = const Duration(seconds: 4),
+    SnackBarAction? action,
+  }) =>
+      SnackBar(
+        content: content,
+        duration: duration,
+        action: action,
+        margin: const EdgeInsets.all(MayosSpacing.md) +
+            EdgeInsets.only(
+              bottom: _logWorkoutBarKey.currentContext?.size?.height ?? 0,
+            ),
+      );
+
+  void _openDay(int week, int day, ProgramDay? next) => setState(() {
+        _openedDay = (
+          week: week,
+          day: day,
+          nextWeek: next?.weekOrder,
+          nextDay: next?.dayOrder,
+        );
+      });
+
+  /// Opens [week] on the next workout when it holds it, else on its first day.
+  void _openWeek(TrainingProgram program, int week, ProgramDay? next) {
+    final List<ProgramDay> days = _daysOfWeek(program, week);
+    if (days.isEmpty) return;
+    _openDay(
+      week,
+      next?.weekOrder == week ? next!.dayOrder : days.first.dayOrder,
+      next,
+    );
+  }
+
+  List<ProgramDay> _daysOfWeek(TrainingProgram program, int week) =>
+      program.days.where((ProgramDay day) => day.weekOrder == week).toList()
+        ..sort((ProgramDay a, ProgramDay b) => a.dayOrder.compareTo(b.dayOrder));
+
+  ProgramDay? _dayToShow(TrainingProgram program, ProgramDay? next) {
+    final opened = _openedDay;
+    if (opened != null &&
+        opened.nextWeek == next?.weekOrder &&
+        opened.nextDay == next?.dayOrder) {
+      for (final ProgramDay day in program.days) {
+        if (day.weekOrder == opened.week && day.dayOrder == opened.day) {
+          return day;
+        }
+      }
+    }
+    return next;
+  }
+
+  Widget _programDayHeading(TrainingProgram program, ProgramDay day) {
+    final MayosThemeExtension c = MayosTheme.of(context);
+    final MayosCopy copy = displayCopyOf(context);
+    final bool onlyDay = _daysOfWeek(program, day.weekOrder).length == 1;
+    final int sets = day.exercises.fold(
+        0, (int total, ProgramExercise item) => total + item.targetSets);
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: MayosSpacing.sm,
+      runSpacing: MayosSpacing.xs,
+      children: <Widget>[
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              onlyDay
+                  ? day.dayName
+                  : copy.dayHeading(day.dayOrder, day.dayName),
+              key: const Key('program_day_heading'),
+              style: MayosTypography.of(context)
+                  .sectionHeading
+                  .copyWith(color: c.textPrimary),
+            ),
+            Text(
+              copy.programDayCounts(day.exercises.length, sets),
+              style: MayosTypography.of(context)
+                  .bodySecondary
+                  .copyWith(color: c.textSecondary),
+            ),
+          ],
+        ),
+        if (program.playerControlsProgram)
+          TourTarget(
+            id: 'whats_new_add_exercises',
+            child: MayosButton(
+              key: Key('program_edit_day_${day.dayOrder}'),
+              label: copy.editDay,
+              icon: Icons.edit_outlined,
+              variant: MayosButtonVariant.secondary,
+              expand: false,
+              onPressed: _editingProgramDay || _substituting
+                  ? null
+                  : () => unawaited(_editProgramDay(day, program.version)),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _programDaySection(TrainingProgram program, ProgramDay day) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        ..._deloadBannerFor(day),
+        if (day.hasWarmup)
+          ProgramWarmupSection(
+            count: day.warmupExercises.length,
+            children: <Widget>[
+              for (final WarmupExercise warmup in day.warmupExercises)
+                _WarmupRow(warmup: warmup),
+            ],
+          ),
+        for (final ProgramExercise exercise in day.exercises)
+          _ExerciseRow(
+            exercise: exercise,
+            bestE1rmKg: _bestE1rmByExercise[exercise.exerciseId],
+            showCoachNotes: program.isCoachPublished,
+            onTap: () => unawaited(_openExercise(day, exercise)),
+            onSubstitute: _substituting || _pickerBusy
+                ? null
+                : () => unawaited(_onSubstituteExercise(day, exercise)),
+          ),
+        if (day.hasCardio) ...<Widget>[
+          _SectionLabel(displayCopyOf(context).cardio),
+          _CardioRow(cardio: day.cardio!),
+        ],
+      ],
+    );
   }
 
   @override
@@ -1325,7 +1483,16 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
         onAction: () => context.push(chatPath),
       );
     }
-    final ProgramDay? nextWorkoutDay = _nextWorkoutDay(program);
+    final List<TrainedDay> trained = <TrainedDay>[
+      if (_latestSession != null) TrainedDay.fromLatestSession(_latestSession!),
+      for (final WorkoutDraft draft in ref.watch(draftSyncServiceProvider).drafts)
+        TrainedDay.fromDraft(draft),
+    ];
+    final ProgramDay? nextWorkoutDay = selectNextDay(program, trained);
+    final ProgramDay? shownDay = _dayToShow(program, nextWorkoutDay);
+    final List<ProgramDay> weekDays = shownDay == null
+        ? const <ProgramDay>[]
+        : _daysOfWeek(program, shownDay.weekOrder);
     final bool isFinalWeek =
         program.weekCount > 1 && program.currentWeek == program.weekCount;
     final bool showFinalWeekMessage =
@@ -1335,30 +1502,10 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
     final bool showWaitingForCoach =
         isFinalWeek && program.finalWeekCompleted && !program.playerControlsProgram;
     final MayosThemeExtension c = MayosTheme.of(context);
-    final ({
-      String message,
-      String actionLabel,
-      IconData icon,
-      VoidCallback onPressed,
-    }) authorityAction;
-    if (program.playerControlsProgram) {
-      authorityAction = (
-        message: displayCopyOf(context).wantDifferentProgramAskAssistant,
-        actionLabel: displayCopyOf(context).askAssistant,
-        icon: Icons.chat_outlined,
-        onPressed: () => context.push(chatPath),
-      );
-    } else {
-      authorityAction = (
-        message: displayCopyOf(context).coachManagesProgram,
-        actionLabel: assignmentCopyOf(context).requestChange,
-        icon: Icons.edit_outlined,
-        onPressed: _requestProgramChange,
-      );
-    }
-    return RefreshIndicator(
+    final Widget programList = RefreshIndicator(
       onRefresh: _load,
       child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(MayosSpacing.lg, MayosSpacing.md,
             MayosSpacing.lg, MayosSpacing.xxl),
         children: <Widget>[
@@ -1487,16 +1634,6 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
                   .copyWith(color: c.textSecondary),
             ),
           ],
-          if (program.weekCount > 1) ...<Widget>[
-            const SizedBox(height: MayosSpacing.xs),
-            Text(
-              displayCopyOf(context)
-                  .programWeekLabel(program.currentWeek, program.weekCount),
-              key: const ValueKey<String>('program.current_week'),
-              style: MayosTypography.of(context).bodySecondary
-                  .copyWith(color: c.textSecondary),
-            ),
-          ],
           if (showFinalWeekMessage) ...<Widget>[
             const SizedBox(height: MayosSpacing.xs),
             Text(
@@ -1564,154 +1701,111 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
                   ),
                 ],
               ),
-            )
-          else
-            MayosCard(
+            ),
+          if (shownDay != null) ...<Widget>[
+            if (showWaitingForCoach || showFinalWeekChoices)
+              const SizedBox(height: MayosSpacing.md),
+            // The Tour points at the day picker and heading, not at the whole
+            // day, which can be taller than the screen.
+            TourTarget(
+              id: 'program',
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                key: ValueKey<String>(
+                    'program_day_${shownDay.weekOrder}_${shownDay.dayOrder}'),
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  Text(
-                    authorityAction.message,
-                    style: MayosTypography.of(context).bodySecondary
-                        .copyWith(color: c.textSecondary),
-                  ),
-                  const SizedBox(height: MayosSpacing.sm),
-                  MayosButton(
-                    label: authorityAction.actionLabel,
-                    icon: authorityAction.icon,
-                    loading: _requestingProgramChange,
-                    expand: false,
-                    onPressed: _requestingProgramChange
-                        ? null
-                        : authorityAction.onPressed,
-                  ),
+                  if (program.weekCount > 1)
+                    ProgramWeekPicker(
+                      weeks: program.weeks,
+                      selectedWeekOrder: shownDay.weekOrder,
+                      onSelected: (int week) =>
+                          _openWeek(program, week, nextWorkoutDay),
+                    ),
+                  if (weekDays.length > 1) ...<Widget>[
+                    if (program.weekCount > 1)
+                      const SizedBox(height: MayosSpacing.sm),
+                    ProgramDayButtons(
+                      days: weekDays,
+                      selectedDayOrder: shownDay.dayOrder,
+                      nextDayOrder:
+                          nextWorkoutDay?.weekOrder == shownDay.weekOrder
+                              ? nextWorkoutDay?.dayOrder
+                              : null,
+                      doneDayOrders: doneDayOrders(
+                        program,
+                        shownDay.weekOrder,
+                        trained,
+                        ref.watch(clockProvider)(),
+                      ),
+                      onSelected: (int day) =>
+                          _openDay(shownDay.weekOrder, day, nextWorkoutDay),
+                    ),
+                  ],
+                  if (program.weekCount > 1 || weekDays.length > 1)
+                    const SizedBox(height: MayosSpacing.sm),
+                  _programDayHeading(program, shownDay),
                 ],
               ),
             ),
-          const SizedBox(height: MayosSpacing.lg),
-          for (final ProgramDay day in program.days) ...<Widget>[
-            if (program.weekCount > 1 && day.dayOrder == 1) ...<Widget>[
-              Padding(
-                padding: const EdgeInsets.only(bottom: MayosSpacing.xs),
-                child: Text(
-                  program.weeks
-                      .firstWhere((ProgramWeek week) =>
-                          week.weekOrder == day.weekOrder)
-                      .weekName,
-                  style: MayosTypography.of(context).sectionHeading
-                      .copyWith(color: c.textPrimary),
-                ),
-              ),
-            ],
-            Padding(
-              padding: const EdgeInsets.only(bottom: MayosSpacing.md),
-              child: TourTarget(
-                id: day.weekOrder == program.days.first.weekOrder &&
-                        day.dayOrder == program.days.first.dayOrder
-                    ? 'program'
-                    : 'program_day_${day.weekOrder}_${day.dayOrder}',
-                child: MayosCard(
-                padding: EdgeInsets.zero,
-                child: ExpansionTile(
-                  key: ValueKey<String>(
-                    'program_day_${day.weekOrder}_${day.dayOrder}',
-                  ),
-                  initiallyExpanded: program.weekCount > 1
-                      ? nextWorkoutDay?.weekOrder == day.weekOrder &&
-                          nextWorkoutDay?.dayOrder == day.dayOrder
-                      : day.dayOrder == 1,
-                  tilePadding:
-                      const EdgeInsets.symmetric(horizontal: MayosSpacing.md),
-                  childrenPadding: const EdgeInsets.fromLTRB(
-                      MayosSpacing.md, 0, MayosSpacing.md, MayosSpacing.md),
-                  shape: const Border(),
-                  collapsedShape: const Border(),
-                  title: Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: Text(
-                          displayCopyOf(context)
-                              .dayHeading(day.dayOrder, day.dayName),
-                          style: MayosTypography.of(context).sectionHeading
-                              .copyWith(color: c.textPrimary),
-                        ),
-                      ),
-                      if (program.weekCount > 1 &&
-                          nextWorkoutDay?.weekOrder == day.weekOrder &&
-                          nextWorkoutDay?.dayOrder == day.dayOrder)
-                        Icon(
-                          Icons.play_arrow_rounded,
-                          key: const ValueKey<String>('program.next_day'),
-                          color: c.accent,
-                        ),
-                      if (program.playerControlsProgram)
-                        TourTarget(
-                          id: day.weekOrder == program.days.first.weekOrder &&
-                                  day.dayOrder == program.days.first.dayOrder
-                              ? 'whats_new_add_exercises'
-                              : 'program_edit_day_${day.weekOrder}_${day.dayOrder}',
-                          child: IconButton(
-                            key: Key('program_edit_day_${day.dayOrder}'),
-                            tooltip: displayCopyOf(context).editDay,
-                            onPressed: _editingProgramDay || _substituting
-                                ? null
-                                : () => unawaited(
-                                      _editProgramDay(day, program.version),
-                                    ),
-                            icon: const Icon(Icons.edit_outlined),
-                          ),
-                        ),
-                    ],
-                  ),
-                  children: <Widget>[
-                    ..._deloadBannerFor(day),
-                    MayosButton(
-                      label: displayCopyOf(context).logWorkout,
-                      icon: Icons.edit_note,
-                      onPressed: () {
-                        // Runs the Resume/Discard guard and creates the
-                        // workout before routing to the logger (#123).
-                        startWorkoutFromDay(
-                          context,
-                          ref,
-                          day: day,
-                          programVersion: program.version,
-                          programWeekCount: program.weekCount,
-                          asksCardioFeel: program.cardioStep != null,
-                        );
-                      },
-                    ),
-                    const SizedBox(height: MayosSpacing.md),
-                    if (day.hasWarmup) ...<Widget>[
-                      _SectionLabel(workoutCopyOf(context).warmup),
-                      for (final WarmupExercise warmup in day.warmupExercises)
-                        _WarmupRow(warmup: warmup),
-                    ],
-                    _SectionLabel(displayCopyOf(context).workingSets),
-                    for (final ProgramExercise exercise in day.exercises)
-                      _ExerciseRow(
-                        exercise: exercise,
-                        bestE1rmKg: _bestE1rmByExercise[exercise.exerciseId],
-                        showCoachNotes: program.isCoachPublished,
-                        onTap: () => unawaited(_openExercise(day, exercise)),
-                        onSubstitute: _substituting || _pickerBusy
-                            ? null
-                            : () => unawaited(
-                                  _onSubstituteExercise(day, exercise),
-                                ),
-                      ),
-                    if (day.hasCardio) ...<Widget>[
-                      _SectionLabel(displayCopyOf(context).cardio),
-                      _CardioRow(cardio: day.cardio!),
-                    ],
-                  ],
-                ),
-                ),
-              ),
+            const SizedBox(height: MayosSpacing.xs),
+            KeyedSubtree(
+              key: ValueKey<String>(
+                  'program_day_section_${shownDay.weekOrder}_${shownDay.dayOrder}'),
+              child: _programDaySection(program, shownDay),
             ),
+          ],
+          if (!showWaitingForCoach && !showFinalWeekChoices) ...<Widget>[
+            const SizedBox(height: MayosSpacing.sm),
+            if (program.playerControlsProgram)
+              ProgramAuthorityLine(
+                message:
+                    displayCopyOf(context).wantDifferentProgramAskAssistant,
+                onTap: () => context.push(chatPath),
+              )
+            else
+              ProgramAuthorityLine(
+                message: displayCopyOf(context).coachManagesProgram,
+                actionLabel: assignmentCopyOf(context).requestChange,
+                onTap: _requestingProgramChange ? null : _requestProgramChange,
+              ),
           ],
         ],
       ),
+    );
+    if (shownDay == null) return programList;
+    return Column(
+      children: <Widget>[
+        Expanded(child: programList),
+        DecoratedBox(
+          key: _logWorkoutBarKey,
+          decoration: BoxDecoration(
+            color: c.canvas,
+            border: Border(top: BorderSide(color: c.border)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: MayosSpacing.lg,
+              vertical: MayosSpacing.xs,
+            ),
+            child: MayosButton(
+              label: displayCopyOf(context).logWorkout,
+              icon: Icons.edit_note,
+              onPressed: () {
+                // Runs the Resume/Discard guard and creates the workout before
+                // routing to the logger (#123).
+                startWorkoutFromDay(
+                  context,
+                  ref,
+                  day: shownDay,
+                  programVersion: program.version,
+                  programWeekCount: program.weekCount,
+                  asksCardioFeel: program.cardioStep != null,
+                );
+              },
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -1903,25 +1997,43 @@ class _ExerciseRow extends StatelessWidget {
                   if (exercise.isCoachExercise)
                     _CoachExerciseDetails(exercise: exercise),
                   const SizedBox(height: 2),
-                  Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: Text(
-                      <String>[
-                        exercise.prescriptionFor(
-                          amrapLabel: displayCopyOf(context).amrapLabel,
+                  Wrap(
+                    spacing: MayosSpacing.xs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: <Widget>[
+                      Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: Text(
+                          <String>[
+                            exercise.prescriptionFor(
+                              amrapLabel: displayCopyOf(context).amrapLabel,
+                            ),
+                            if (exercise.load != null)
+                              displayCopyOf(context).programLoadLine(
+                                exercise.load!.kind,
+                                exercise.load!.value,
+                                estimatedKg: exercise.load!
+                                    .suggestedWeightKg(bestE1rmKg),
+                              ),
+                          ].join(' · '),
+                          style: MayosTypography.of(context)
+                              .bodySecondary
+                              .copyWith(color: c.textSecondary),
                         ),
-                        if (exercise.load != null)
-                          displayCopyOf(context).programLoadLine(
-                            exercise.load!.kind,
-                            exercise.load!.value,
-                            estimatedKg:
-                                exercise.load!.suggestedWeightKg(bestE1rmKg),
-                          ),
-                      ].join(' · '),
-                      style: MayosTypography.of(context).bodySecondary.copyWith(
-                        color: c.textSecondary,
                       ),
-                    ),
+                      Text(
+                        <String>[
+                          if (exercise.hasWarmupSets)
+                            displayCopyOf(context)
+                                .warmupSetCount(exercise.warmupSets),
+                          displayCopyOf(context)
+                              .restTime(exercise.restSecondsOrDefault),
+                        ].join(' · '),
+                        style: MayosTypography.of(context)
+                            .caption
+                            .copyWith(color: c.textMuted),
+                      ),
+                    ],
                   ),
                   if (exercise.suggestedSubstitutes.isNotEmpty) ...<Widget>[
                     const SizedBox(height: 2),
@@ -1934,17 +2046,6 @@ class _ExerciseRow extends StatelessWidget {
                           MayosTypography.of(context).caption.copyWith(color: c.textMuted),
                     ),
                   ],
-                  const SizedBox(height: 2),
-                  Text(
-                    <String>[
-                      if (exercise.hasWarmupSets)
-                        displayCopyOf(context)
-                            .warmupSetCount(exercise.warmupSets),
-                      displayCopyOf(context)
-                          .restTime(exercise.restSecondsOrDefault),
-                    ].join(' · '),
-                    style: MayosTypography.of(context).caption.copyWith(color: c.textMuted),
-                  ),
                   if (exercise.tempo != null && exercise.tempo!.isNotEmpty) ...<Widget>[
                     const SizedBox(height: 2),
                     Text(
@@ -1963,11 +2064,6 @@ class _ExerciseRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: MayosSpacing.xs),
-            if (!exercise.isCoachExercise)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Icon(Icons.chevron_right, size: 20, color: c.textMuted),
-              ),
             PopupMenuButton<String>(
               tooltip: displayCopyOf(context)
                   .moreActionsForExercise(exercise.exerciseName),

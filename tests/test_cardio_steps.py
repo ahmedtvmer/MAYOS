@@ -8,6 +8,7 @@ import pytest
 from core import cardio_steps as rules
 from core.cardio_steps import CardioSession, StepChange, next_change
 from service import cardio_steps
+from service.programs import program_position_fields
 
 DAY_ONE = date(2027, 1, 4)
 PLAYER = "00000000-0000-4000-8000-000000000001"
@@ -185,6 +186,20 @@ def test_start_answer_moves_the_walk_and_is_asked_once(walk):
     assert walk.state == {"step": 2, "ask_start": False, "change": None}
     with pytest.raises(cardio_steps.CardioStepError):
         cardio_steps.answer_start(walk.db, walk.ledger, PLAYER, "easy", DAY_ONE)
+
+
+def test_an_edited_program_payload_keeps_the_walk_step(walk):
+    """#1360: an edit or a swap answers with a payload, not the stored Program."""
+    walk.program(1)
+    stored = walk.ledger.get_active_program()
+
+    from_store = program_position_fields(walk.ledger, stored, player_controls=True)
+    from_edit = program_position_fields(
+        walk.ledger, stored.model_dump(), player_controls=True
+    )
+
+    assert from_edit == from_store
+    assert from_edit["cardio_step"]["step"] == 1
 
 
 def test_keep_the_old_one_restores_the_step_and_counts_again(walk):

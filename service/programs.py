@@ -1,5 +1,6 @@
 """Program generation, retrieval, and editing."""
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pydantic import BaseModel
@@ -22,6 +23,8 @@ COACH_CONTROLLED_REQUEST_ERROR = (
     "You can review and send a request to your coach."
 )
 _PROGRAM_NOT_LOADED = object()
+#: Covers one Saturday-to-Friday week in every timezone.
+TRAINED_DAYS_LOOKBACK = 8
 #: Profile edits that offer a rebuild even when the Program has the current design.
 PROFILE_OFFER_REASONS = (
     "focus_muscles_changed", "training_experience_changed", "easier_start_finished",
@@ -131,16 +134,68 @@ def with_library_equipment(program: Any, db: Any, ledger: Any = None) -> dict[st
     return payload
 
 
+def trained_program_days(
+    ledger: Any, program: Any, completed_days: set[tuple[int, int]]
+) -> list[dict[str, Any]]:
+    """The program days the Player trained, so the Program tab can mark them Done (#1360).
+
+    A multi-week program lists every day committed against this version. A
+    one-week program repeats, so it lists recent workouts with their dates and
+    the app keeps those of its current week. A day edit makes a new version, so
+    those are matched by day order and name instead of version.
+    """
+    weeks = normalize_program_weeks(program)
+    if len(weeks) != 1:
+        return [
+            {"week_order": week_order, "day_order": day_order, "performed_date": None}
+            for week_order, day_order in sorted(completed_days)
+        ]
+    names = {int(day["day_order"]): str(day["day_name"]) for day in weeks[0]["days"]}
+    since = (datetime.now(UTC).date() - timedelta(days=TRAINED_DAYS_LOOKBACK)).isoformat()
+    return [
+        {
+            "week_order": weeks[0]["week_order"],
+            "day_order": day_order,
+            "performed_date": performed_date,
+        }
+        for day_order, day_name, performed_date in ledger.program_day_sessions_since(since)
+        if names.get(day_order) == day_name
+    ]
+
+
+def program_position_fields(
+    ledger: Any, program: Any, *, player_controls: bool
+) -> dict[str, Any]:
+    """The Player's place in a program: week, next day, trained days and walk step.
+
+    `program` is the stored Program, or the payload of the edit or swap just made.
+    """
+    version = getattr(program, "version", None)
+    if version is None and isinstance(program, dict):
+        version = program.get("version")
+    completed_days = ledger.completed_program_days(int(version)) if version is not None else set()
+    position = ledger.get_program_position(program)
+    final_week_completed = final_week_is_complete(program, completed_days)
+    stored = ledger.get_active_program() if isinstance(program, dict) else program
+    return {
+        "current_week": position.current_week,
+        "week_count": position.week_count,
+        "next_day_order": position.next_day_order,
+        "final_week_completed": final_week_completed,
+        "trained_days": trained_program_days(ledger, program, completed_days),
+        # The walk can't change until the Player decides what follows a finished block.
+        "cardio_step": None if final_week_completed else cardio_steps.state(
+            ledger, stored, player_controls=player_controls
+        ),
+    }
+
+
 def active_program_response(
     db: Any, ledger: Any, player_account_id: str, program: Any
 ) -> dict[str, Any]:
     """Build the Player API payload with authority, cursor, and block state."""
-    version = getattr(program, "version", None)
-    completed_days = ledger.completed_program_days(int(version)) if version is not None else set()
-    position = ledger.get_program_position(program)
     payload = with_library_equipment(program, db, ledger)
     player_controls = player_controls_program(db, ledger, player_account_id, program)
-    final_week_completed = final_week_is_complete(program, completed_days)
     payload["offer_design_regeneration"] = should_offer_design_regeneration(
         db, ledger, player_account_id, program
     )
@@ -151,14 +206,7 @@ def active_program_response(
     return {
         **payload,
         "player_controls_program": player_controls,
-        "current_week": position.current_week,
-        "week_count": position.week_count,
-        "next_day_order": position.next_day_order,
-        "final_week_completed": final_week_completed,
-        # The walk can't change until the Player decides what follows a finished block.
-        "cardio_step": None if final_week_completed else cardio_steps.state(
-            ledger, program, player_controls=player_controls
-        ),
+        **program_position_fields(ledger, program, player_controls=player_controls),
     }
 
 
