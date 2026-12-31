@@ -1437,6 +1437,8 @@ PLAYER_READ_TOOL_REGISTRY: tuple[PlayerReadTool, ...] = (
             "Choose day or days, not both. Without either period argument: "
             "Read the current player's active Nutrition targets, author, Nutrition goal, pace, "
             "last-14-day adherence counts, and today's Cardio calories and calorie adjustment. "
+            "target_explanation says why the calorie target is that number: reword it if asked, but "
+            "never recalculate it, add numbers, or suggest eating below the target. "
             "Includes today's planned meals for the current day_type, not a Food log. Use "
             "get_player_food_log for logged foods and get_player_nutrition_trend for recent "
             "daily intake against targets. "

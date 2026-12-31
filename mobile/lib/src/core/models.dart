@@ -33,7 +33,12 @@ class NutritionPlanState {
     this.adherenceDays = const <Map<String, dynamic>>[],
     this.latestWeight, this.targetWeight, this.coachSeesAdherence = false,
     this.pendingGoal, this.author, this.authority = 'player', this.paceProposal,
-    this.cardioBurnedKcal = 0, this.cardioAdjustmentKcal = 0, this.healthNote});
+    this.cardioBurnedKcal = 0, this.cardioAdjustmentKcal = 0, this.healthNote,
+    this.explanation});
+
+  /// Why the calorie target is this number, in the server's words, by language
+  /// code (#1338).
+  final Map<String, dynamic>? explanation;
 
   /// The plan's fixed note when a saved health condition shapes it (#1061).
   final String? healthNote;
@@ -68,6 +73,8 @@ class NutritionPlanState {
           ? json['pace_proposal'] as Map<String, dynamic> : null,
       cardioBurnedKcal: (json['cardio_burned_kcal'] as num?)?.toInt() ?? 0,
       cardioAdjustmentKcal: (json['cardio_adjustment_kcal'] as num?)?.toInt() ?? 0,
+      explanation: json['explanation'] is Map<String, dynamic>
+          ? json['explanation'] as Map<String, dynamic> : null,
     );
   }
 

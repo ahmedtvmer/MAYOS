@@ -8,6 +8,7 @@ import '../../../core/theme/mayos_spacing.dart';
 import 'nutrition_meal_settings_rows.dart';
 import 'meal_setup_screen.dart';
 import 'nutrition_tile.dart';
+import 'number_card.dart';
 
 class NutritionTargetsView extends StatelessWidget {
   const NutritionTargetsView(
@@ -121,14 +122,21 @@ class NutritionTargetsView extends StatelessWidget {
                 width: 200,
                 height: 200,
                 child: Center(
-                    child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Text('${_amount('calories').round()}',
-                        style: Theme.of(context).textTheme.headlineLarge),
-                    Text(copy.calories),
-                  ],
-                ))),
+                    // Large text shrinks to stay inside the ring.
+                    child: Padding(
+                        padding: const EdgeInsets.all(MayosSpacing.lg),
+                        child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                Text('${_amount('calories').round()}',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .headlineLarge),
+                                Text(copy.calories),
+                              ],
+                            ))))),
           ))),
       Wrap(
           alignment: WrapAlignment.center,
@@ -139,9 +147,14 @@ class NutritionTargetsView extends StatelessWidget {
               Row(mainAxisSize: MainAxisSize.min, children: <Widget>[
                 Icon(Icons.circle, size: 10, color: macro.$3),
                 const SizedBox(width: MayosSpacing.xxs),
-                Text(macro.$1),
+                Flexible(child: Text(macro.$1)),
               ]),
           ]),
+      if (plan.explanation?[copy.isArabic ? 'ar' : 'en']
+          case final Map<String, dynamic> explanation) ...<Widget>[
+        const SizedBox(height: MayosSpacing.sm),
+        NumberCard(explanation: explanation),
+      ],
     ]));
   }
 

@@ -397,10 +397,7 @@ void main() {
       expect(container.read(routerProvider).routerDelegate.state.uri.path, whatsNewPath);
       // The current release is grouped under January 2027, above December 2026.
       expect(find.text(language == 'ar' ? 'يناير 2027' : 'January 2027'), findsOneWidget);
-      final Finder decemberReleases = find.text(language == 'ar' ? 'ديسمبر 2026' : 'December 2026');
-      await tester.scrollUntilVisible(decemberReleases, 180,
-          scrollable: find.byType(Scrollable).first, maxScrolls: 200);
-      expect(decemberReleases, findsOneWidget);
+      // Newest first, so these come before scrolling down to December.
       for (final FeatureEntry entry in releaseSevenEntries) {
         await tester.scrollUntilVisible(
           find.text(language == 'ar' ? entry.titleAr : entry.titleEn),
@@ -410,6 +407,10 @@ void main() {
         );
         expect(find.text(language == 'ar' ? entry.titleAr : entry.titleEn), findsOneWidget, reason: entry.id);
       }
+      final Finder decemberReleases = find.text(language == 'ar' ? 'ديسمبر 2026' : 'December 2026');
+      await tester.scrollUntilVisible(decemberReleases, 180,
+          scrollable: find.byType(Scrollable).first, maxScrolls: 200);
+      expect(decemberReleases, findsOneWidget);
       final Finder novemberReleases = find.text(language == 'ar' ? 'نوفمبر 2026' : 'November 2026');
       await tester.scrollUntilVisible(novemberReleases, 180,
           scrollable: find.byType(Scrollable).first, maxScrolls: 200);
