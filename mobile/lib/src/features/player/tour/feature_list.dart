@@ -444,10 +444,10 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     id: 'nutrition_day_switch',
     titleEn: 'Change today to a rest or training day',
     sentenceEn:
-        'Plans changed? One tap on the Nutrition tab gives you the right meals and water for today; your training schedule stays the same.',
+        'Plans changed? One tap on the Nutrition tab switches right away to the right meals and water for today; your training schedule stays the same.',
     titleAr: 'غيّر النهارده ليوم راحة أو تدريب',
     sentenceAr:
-        'يومك اتغير؟ دوسة واحدة في التغذية تديك وجبات وماية النهارده الصح؛ وجدول تمرينك زي ما هو.',
+        'يومك اتغير؟ دوسة واحدة في التغذية تديك على طول وجبات وماية النهارده الصح؛ وجدول تمرينك زي ما هو.',
     target: 'nutrition_day_switch',
     location: TourShellTabLocation(tabIndex: 2),
     release: 20,
