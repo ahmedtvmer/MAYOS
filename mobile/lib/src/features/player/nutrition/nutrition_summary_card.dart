@@ -63,9 +63,8 @@ class NutritionSummaryCard extends StatelessWidget {
                     Expanded(
                         child: Text(copy.howWeGotYourNumber,
                             style: Theme.of(context).textTheme.titleMedium)),
-                    Icon(copy.isArabic
-                        ? Icons.chevron_left
-                        : Icons.chevron_right),
+                    // Mirrors itself in Arabic.
+                    const Icon(Icons.chevron_right),
                   ]),
                 ),
               ),
