@@ -138,7 +138,7 @@ export JWT_SECRET="$(python -c 'import secrets; print(secrets.token_hex(32))')"
 | `ANDROID_STORE_URL` | `https://play.google.com/store/apps/details?id=com.mayos.mayos_mobile` | Play Store link returned by `/app/version-policy` and HTTP 426 responses |
 | `CARDIO_STEPS_ENABLED` | off | Fat-loss walk steps (#1337). Turn on (`1`) only once the released app asks the questions; off gives new programs the old walk and stops every step change, and programs already on an easier step keep it |
 | `FESTIVE_LOOK_ENABLED` | on (`1`) | New Year look in the apps (#1273), shown from 26 December 2026 to 10 January 2027; set to `0`, `false`, `off`, or `no` and restart the API to turn it off |
-| `HYBRID_STYLE_ENABLED` | off | Training style setting (#1339). Turn on (`1`) only once the released app has it; off hides the setting and the stretches and gives new programs no Hybrid cardio days. Saved choices and programs stay |
+| `HYBRID_STYLE_ENABLED` | off | Training style setting (#1339). Turn on (`1`) with the release that brings it to the app, because What's new points Players to it; off hides the setting and the stretches and gives new programs no Hybrid cardio days. Saved choices and programs stay |
 | `LEVEL_EXAM_ENABLED` | on (`1`) | Short level exam instead of the training years question (#1289), for apps that send `X-MAYOS-Features: level-exam`; set to `0`, `false`, `off`, or `no` and restart the API to bring back the years question. Saved levels stay |
 | `RESET_TOKEN_TTL_MINUTES` | `30` | Reset-link lifetime (clamped 5–120) |
 | `EMAIL_VERIFICATION_CODE_TTL_MINUTES` | `10` | Recovery-email code lifetime (clamped 5–60) |
