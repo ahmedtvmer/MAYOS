@@ -40,6 +40,14 @@ enum ArabicCountNoun {
     many: 'مجموعة إحماء',
     other: 'مجموعة إحماء',
   ),
+  movement(
+    zeroAndFew: 'حركات',
+    one: 'حركة واحدة',
+    dualNominative: 'حركتان',
+    dualOblique: 'حركتين',
+    many: 'حركة',
+    other: 'حركة',
+  ),
   session(
     zeroAndFew: 'حصص',
     one: 'حصة واحدة',

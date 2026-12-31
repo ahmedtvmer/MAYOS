@@ -22,6 +22,7 @@ void main() {
           (WidgetTester tester) async {
         _phone(tester);
         final FakeMayosApi fake = _ready()
+          ..gender = 'female'
           ..nutritionState = <String, dynamic>{
             'state': 'not_started',
             'targets': null
@@ -29,13 +30,12 @@ void main() {
         final FoodLogCopy copy = FoodLogCopy(language);
         await tester.pumpWidget(_app(fake, language, brightness));
         await tester.pumpAndSettle();
-        expect(find.byType(NutritionCard), findsNWidgets(3));
-        expect(find.byType(SegmentedButton<String>), findsOneWidget);
+        expect(find.byType(NutritionCard), findsNWidgets(2));
+        expect(find.byType(SegmentedButton<String>), findsNothing);
         expect(find.byType(RadioListTile<String>), findsNWidgets(3));
         expect(find.byType(CheckboxListTile), findsNWidgets(3));
         expect(find.byKey(const Key('meal_setup_entry')), findsNothing);
         expect(find.byKey(const Key('food_swap_requests_entry')), findsNothing);
-        await tester.tap(find.text(copy.female));
         await scrollToControl(tester, find.text(copy.onFeet));
         await tester.tap(find.text(copy.onFeet));
         await scrollToControl(tester, find.text(copy.showTargets));

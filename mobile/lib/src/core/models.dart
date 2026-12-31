@@ -1796,6 +1796,7 @@ class CoachActiveProgram {
     required this.activeSince,
     required this.editedByPlayer,
     required this.hasDraft,
+    this.cardioSuggestion,
     this.sourceTemplateName,
     this.weakPoints = const <Map<String, dynamic>>[],
     this.focusMuscles = const <Map<String, dynamic>>[],
@@ -1812,6 +1813,7 @@ class CoachActiveProgram {
       activeSince: programJson?['active_since'] as String?,
       editedByPlayer: json['edited_by_player'] as bool? ?? false,
       hasDraft: json['has_draft'] as bool? ?? false,
+      cardioSuggestion: CoachCardioSuggestion.fromJson(json['cardio_suggestion']),
       sourceTemplateName: programJson?['source_template_name'] as String?,
       weakPoints: (json['weak_points'] as List<dynamic>? ?? const <dynamic>[])
           .whereType<Map<String, dynamic>>()
@@ -1827,6 +1829,9 @@ class CoachActiveProgram {
   final String? activeSince;
   final bool editedByPlayer;
   final bool hasDraft;
+
+  /// A different fat-loss walk MAYOS suggests to the Coach (#1337).
+  final CoachCardioSuggestion? cardioSuggestion;
   final String? sourceTemplateName;
   final List<Map<String, dynamic>> weakPoints;
   final List<Map<String, dynamic>> focusMuscles;
@@ -2201,6 +2206,7 @@ class OnboardingIntake {
     this.movementRestrictions = const <String>[],
     this.suggestedMovementRestrictions = const <String>[],
     this.commonSkippedExercises = const <SkippedExercise>[],
+    this.levelResult,
     this.program,
   });
 
@@ -2233,6 +2239,9 @@ class OnboardingIntake {
           json['common_skipped_exercises']),
       progress: IntakeProgress.fromJson(
           json['progress'] as Map<String, dynamic>? ?? const {}),
+      levelResult: json['level_result'] is Map<String, dynamic>
+          ? LevelResult.fromJson(json['level_result'] as Map<String, dynamic>)
+          : null,
       program: json['program'] == null
           ? null
           : IntakeProgram.fromJson(json['program'] as Map<String, dynamic>),
@@ -2250,6 +2259,9 @@ class OnboardingIntake {
   /// One-tap choices for the exercises-to-skip step (#1039).
   final List<SkippedExercise> commonSkippedExercises;
   final IntakeProgress progress;
+
+  /// The level the answers give, once every level question is answered (#1289).
+  final LevelResult? levelResult;
   final IntakeProgram? program;
 
   bool get isConfirmed => status == 'confirmed';
@@ -2262,6 +2274,101 @@ class OnboardingIntake {
     }
     return null;
   }
+}
+
+/// A level and why, as codes (#1289). The app owns the words.
+class LevelResult {
+  const LevelResult({
+    required this.level,
+    required this.reason,
+    this.reasonLifts = const <String>[],
+    this.easierStart = false,
+    this.liftsCouldRaise = false,
+  });
+
+  factory LevelResult.fromJson(Map<String, dynamic> json) => LevelResult(
+        level: json['level'] as String,
+        reason: json['reason'] as String? ?? '',
+        reasonLifts: _stringList(json['reason_lifts']),
+        easierStart: json['easier_start'] as bool? ?? false,
+        liftsCouldRaise: json['lifts_could_raise'] as bool? ?? false,
+      );
+
+  final String level;
+  final String reason;
+  final List<String> reasonLifts;
+  final bool easierStart;
+  final bool liftsCouldRaise;
+}
+
+/// `GET /profile/level`, and what an assigned Coach sees (#1289).
+class PlayerLevel {
+  const PlayerLevel({
+    required this.checkEnabled,
+    required this.level,
+    required this.source,
+    this.trainingExperience,
+    this.answers = const <String, Object?>{},
+    this.liftsCouldRaise = false,
+    this.easierLevels = const <String>[],
+    this.regenerationOfferCreated = false,
+  });
+
+  factory PlayerLevel.fromJson(Map<String, dynamic> json) => PlayerLevel(
+        checkEnabled: json['check_enabled'] as bool? ?? false,
+        level: json['level'] as String,
+        source: json['source'] as String? ?? 'training_years',
+        trainingExperience: json['training_experience'] as String?,
+        answers: Map<String, Object?>.from(
+            json['answers'] as Map<dynamic, dynamic>? ?? const <String, Object?>{}),
+        liftsCouldRaise: json['lifts_could_raise'] as bool? ?? false,
+        easierLevels: _stringList(json['easier_levels']),
+        regenerationOfferCreated:
+            json['regeneration_offer_created'] as bool? ?? false,
+      );
+
+  final bool checkEnabled;
+  final String level;
+
+  /// `check`, `chosen` or `training_years`.
+  final String source;
+  final String? trainingExperience;
+  final Map<String, Object?> answers;
+  final bool liftsCouldRaise;
+  final List<String> easierLevels;
+  final bool regenerationOfferCreated;
+}
+
+/// One step of `POST /profile/level/check` (#1289).
+class LevelCheckStep {
+  const LevelCheckStep({
+    required this.status,
+    this.nextQuestion,
+    this.confirmLifts = const <String>[],
+    this.result,
+    this.regenerationOfferCreated = false,
+    this.playerControlsProgram = true,
+  });
+
+  factory LevelCheckStep.fromJson(Map<String, dynamic> json) => LevelCheckStep(
+        status: json['status'] as String,
+        nextQuestion: json['next_question'] as String?,
+        confirmLifts: _stringList(json['confirm_lifts']),
+        result: json['result'] is Map<String, dynamic>
+            ? LevelResult.fromJson(json['result'] as Map<String, dynamic>)
+            : null,
+        regenerationOfferCreated:
+            json['regeneration_offer_created'] as bool? ?? false,
+        playerControlsProgram: json['player_controls_program'] as bool? ?? true,
+      );
+
+  /// `question`, `confirm_lifts` or `saved`.
+  final String status;
+  final String? nextQuestion;
+  final List<String> confirmLifts;
+  final LevelResult? result;
+  final bool regenerationOfferCreated;
+  final bool playerControlsProgram;
 }
 
 /// `POST /onboarding/intake/confirm`: the confirmed first-program result.
@@ -2401,6 +2508,7 @@ class PlayerProfile {
     this.equipmentAccess = equipmentAccessCommercialGym,
     this.currentGoal = '',
     this.birthday,
+    this.trainingExperience,
     this.sessionMinutes,
     this.skippedExercises = const <SkippedExercise>[],
     this.injuriesOrLimitations = 'None',
@@ -2427,6 +2535,7 @@ class PlayerProfile {
             json['equipment_access'] as String? ?? equipmentAccessCommercialGym,
         currentGoal: json['current_goal'] as String? ?? '',
         birthday: json['birthday'] as String?,
+        trainingExperience: json['training_experience'] as String?,
         sessionMinutes: (json['session_minutes'] as num?)?.toInt(),
         skippedExercises: SkippedExercise.listFrom(json['skipped_exercises']),
         injuriesOrLimitations:
@@ -2456,6 +2565,9 @@ class PlayerProfile {
   /// YYYY-MM-DD, or null for an older account that has not added it (#1037).
   final String? birthday;
 
+  /// The training experience choice, or null from an older server (#1286).
+  final String? trainingExperience;
+
   /// Minutes per session, or null when never answered (#1037).
   final int? sessionMinutes;
 
@@ -2481,6 +2593,7 @@ class PlayerProfile {
         equipmentAccess: equipmentAccess,
         currentGoal: currentGoal,
         birthday: birthday,
+        trainingExperience: trainingExperience,
         sessionMinutes: sessionMinutes,
         skippedExercises: skippedExercises,
         injuriesOrLimitations: injuriesOrLimitations,
@@ -2507,6 +2620,7 @@ class ProfileUpdateResult {
     this.coachNotifiedOfMovementRestrictions = false,
     this.removedExercises = const <Map<String, dynamic>>[],
     this.movementRestrictionConflicts = const <Map<String, dynamic>>[],
+    this.focusCrossDayExplanation,
     this.profile,
     this.program,
   });
@@ -2519,6 +2633,8 @@ class ProfileUpdateResult {
         coachNotifiedOfMovementRestrictions: json['coach_notified_of_movement_restrictions'] as bool? ?? false,
         removedExercises: (json['removed_exercises'] as List<dynamic>? ?? const <dynamic>[]).map((dynamic item) => Map<String, dynamic>.from(item as Map)).toList(growable: false),
         movementRestrictionConflicts: (json['movement_restriction_conflicts'] as List<dynamic>? ?? const <dynamic>[]).map((dynamic item) => Map<String, dynamic>.from(item as Map)).toList(growable: false),
+        focusCrossDayExplanation:
+            BilingualText.fromJson(json['focus_cross_day_explanation']),
         profile: json['profile'] is Map<String, dynamic>
             ? PlayerProfile.fromJson(json['profile'] as Map<String, dynamic>)
             : null,
@@ -2533,6 +2649,9 @@ class ProfileUpdateResult {
   final bool coachNotifiedOfMovementRestrictions;
   final List<Map<String, dynamic>> removedExercises;
   final List<Map<String, dynamic>> movementRestrictionConflicts;
+
+  /// Sent once, when a rebuild first puts a Focus extra on an opposite day (#550).
+  final BilingualText? focusCrossDayExplanation;
   final PlayerProfile? profile;
   final TrainingProgram? program;
 }
@@ -2994,8 +3113,28 @@ class VolumeReviewMuscle {
   final Map<String, dynamic>? focusReason;
 }
 
+/// A muscle an edit left out of a Volume review until [checkOn] (#1287).
+class VolumeReviewWaitingMuscle {
+  const VolumeReviewWaitingMuscle({required this.muscle, required this.checkOn});
+
+  factory VolumeReviewWaitingMuscle.fromJson(Map<String, dynamic> json) =>
+      VolumeReviewWaitingMuscle(
+        muscle: json['muscle'] as String,
+        checkOn: DateTime.parse(json['check_on'] as String),
+      );
+
+  final String muscle;
+  final DateTime checkOn;
+}
+
 class VolumeReview {
-  const VolumeReview({required this.reviewId, required this.programVersion, required this.status, required this.muscles});
+  const VolumeReview({
+    required this.reviewId,
+    required this.programVersion,
+    required this.status,
+    required this.muscles,
+    this.waiting = const <VolumeReviewWaitingMuscle>[],
+  });
 
   factory VolumeReview.fromJson(Map<String, dynamic> json) => VolumeReview(
         reviewId: json['review_id'] as String,
@@ -3004,12 +3143,16 @@ class VolumeReview {
         muscles: (json['muscles'] as List<dynamic>)
             .map((dynamic item) => VolumeReviewMuscle.fromJson(item as Map<String, dynamic>))
             .toList(growable: false),
+        waiting: (json['waiting'] as List<dynamic>? ?? const <dynamic>[])
+            .map((dynamic item) => VolumeReviewWaitingMuscle.fromJson(item as Map<String, dynamic>))
+            .toList(growable: false),
       );
 
   final String reviewId;
   final int programVersion;
   final String status;
   final List<VolumeReviewMuscle> muscles;
+  final List<VolumeReviewWaitingMuscle> waiting;
 }
 
 /// Full Checkpoint review returned by the player and active-assignment APIs.
@@ -3092,6 +3235,59 @@ class TrainingPauseCreateResult {
   final bool noticeSent;
 }
 
+/// A server sentence sent in both display languages.
+class BilingualText {
+  const BilingualText({required this.en, required this.ar});
+
+  static BilingualText? fromJson(dynamic json) {
+    if (json is! Map<String, dynamic>) return null;
+    final dynamic en = json['en'];
+    final dynamic ar = json['ar'];
+    return en is String && ar is String ? BilingualText(en: en, ar: ar) : null;
+  }
+
+  final String en;
+  final String ar;
+
+  String resolve(String languageCode) => languageCode == 'ar' ? ar : en;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{'en': en, 'ar': ar};
+}
+
+/// Why a Focus extra is on its day (#550). Read-only: the server derives it.
+class FocusExtra {
+  const FocusExtra({
+    required this.muscle,
+    required this.isWeeklySession,
+    required this.reason,
+  });
+
+  /// Null for a missing or unreadable tag, so the exercise still shows.
+  static FocusExtra? fromJson(dynamic json) {
+    if (json is! Map<String, dynamic>) return null;
+    final dynamic muscle = json['muscle'];
+    final BilingualText? reason = BilingualText.fromJson(json['reason']);
+    if (muscle is! String || reason == null) return null;
+    return FocusExtra(
+      muscle: muscle,
+      isWeeklySession: json['kind'] == 'weekly_session',
+      reason: reason,
+    );
+  }
+
+  final String muscle;
+
+  /// True for an extra weekly session, false for extra sets on a day that fits.
+  final bool isWeeklySession;
+  final BilingualText reason;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'muscle': muscle,
+        'kind': isWeeklySession ? 'weekly_session' : 'sets',
+        'reason': reason.toJson(),
+      };
+}
+
 class ProgramExercise {
   const ProgramExercise({
     required this.exerciseId,
@@ -3117,6 +3313,7 @@ class ProgramExercise {
     this.equipmentCategory,
     this.loadType,
     this.slotKey,
+    this.focusExtra,
     this.coachEquipment,
     this.load,
     this.setGroups = const <Map<String, dynamic>>[],
@@ -3170,6 +3367,7 @@ class ProgramExercise {
         equipmentCategory: json['equipment_category'] as String?,
         loadType: json['load_type'] as String?,
         slotKey: json['slot_key'] as String?,
+        focusExtra: FocusExtra.fromJson(json['focus_extra']),
         coachEquipment: json['coach_equipment'] as String?,
         load: rawLoad is Map<String, dynamic>
             ? ProgramLoad.fromJson(rawLoad)
@@ -3214,6 +3412,7 @@ class ProgramExercise {
   final String? equipmentCategory;
   final String? loadType;
   final String? slotKey;
+  final FocusExtra? focusExtra;
   final String? coachEquipment;
   final ProgramLoad? load;
   final List<Map<String, dynamic>> setGroups;
@@ -3256,6 +3455,7 @@ class ProgramExercise {
         equipmentCategory: equipmentCategory,
         loadType: loadType,
         slotKey: slotKey,
+        focusExtra: focusExtra,
         coachEquipment: coachEquipment,
         load: load,
         setGroups: setGroups,
@@ -3298,6 +3498,8 @@ class ProgramExercise {
     }
     json['notes'] = notes;
     if (notesAreTechnique) json['notes_are_technique'] = true;
+    // Kept so the Workout logger still shows the tag after a resume (#550).
+    if (focusExtra != null) json['focus_extra'] = focusExtra!.toJson();
     if (load != null) json['load'] = load!.toJson();
     if (tempo != null) {
       json['tempo'] = tempo;
@@ -3553,6 +3755,8 @@ class WorkoutCardio {
     this.caloriesKcal,
     this.caloriesAreEstimate = false,
     this.ticked = false,
+    this.asksFeel = false,
+    this.feel,
   });
 
   factory WorkoutCardio.fromJson(Map<String, dynamic> json) {
@@ -3571,6 +3775,8 @@ class WorkoutCardio {
         caloriesKcal: (json['calories_kcal'] as num?)?.toInt(),
         caloriesAreEstimate: json['calories_are_estimate'] as bool? ?? false,
         ticked: json['ticked'] as bool? ?? false,
+        asksFeel: json['asks_feel'] as bool? ?? false,
+        feel: json['feel'] as String?,
       );
   }
 
@@ -3622,6 +3828,14 @@ class WorkoutCardio {
   final bool caloriesAreEstimate;
   final bool ticked;
 
+  /// The Program's own walk, whose step follows how it felt (#1337).
+  final bool asksFeel;
+
+  /// `easy`, `right` or `too_hard`; null until the Player taps one.
+  final String? feel;
+
+  bool get showsFeel => asksFeel && machine == 'treadmill' && isCommitted;
+
   String get prescription => machine;
 
   bool get hasValidMinutes {
@@ -3647,7 +3861,8 @@ class WorkoutCardio {
       (watts == null || (watts >= 1 && watts <= 2500)) &&
       (distanceM == null || (distanceM >= 1 && distanceM <= 100000));
 
-  WorkoutCardio copyWith({bool? ticked, String? machine, double? speedKmh,
+  WorkoutCardio copyWith({bool? ticked, bool? asksFeel, String? feel,
+    String? machine, double? speedKmh,
     double? inclinePct, double? level, double? watts, double? distanceM,
     bool clearSpeed = false, bool clearIncline = false, bool clearLevel = false,
     bool clearWatts = false, bool clearDistance = false}) {
@@ -3674,8 +3889,15 @@ class WorkoutCardio {
         watts: nextWatts,
         distanceM: nextDistance,
         ticked: settingsValid ? ticked ?? this.ticked : false,
+        asksFeel: asksFeel ?? this.asksFeel,
+        feel: feel ?? this.feel,
       );
   }
+
+  /// Tapping the chosen answer again clears it.
+  WorkoutCardio withFeel(String value) => feel == value
+      ? WorkoutCardio.fromJson(<String, dynamic>{...toJson(), 'feel': null})
+      : copyWith(feel: value);
 
   WorkoutCardio withMinutes(int? minutes, {bool? ticked}) => WorkoutCardio(
         entryId: entryId,
@@ -3687,6 +3909,8 @@ class WorkoutCardio {
         watts: watts,
         distanceM: distanceM,
         ticked: ticked ?? this.ticked,
+        asksFeel: asksFeel,
+        feel: feel,
       );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -3699,6 +3923,8 @@ class WorkoutCardio {
         if (watts != null) 'watts': watts,
         if (distanceM != null) 'distance_m': distanceM,
         'ticked': ticked,
+        if (asksFeel) 'asks_feel': true,
+        if (feel != null) 'feel': feel,
       };
 
   Map<String, dynamic> toCommitJson() => <String, dynamic>{
@@ -3712,6 +3938,132 @@ class WorkoutCardio {
       };
 }
 
+/// How the Program's walk felt, for the session body; null when not answered.
+String? cardioFeelOf(List<WorkoutCardio> cardio) {
+  for (final WorkoutCardio entry in cardio) {
+    if (entry.showsFeel && entry.feel != null) return entry.feel;
+  }
+  return null;
+}
+
+/// One treadmill walk, before or after a Cardio step change (#1337).
+class CardioWalk {
+  const CardioWalk({required this.speedKmh, required this.inclinePct});
+
+  factory CardioWalk.fromJson(Map<String, dynamic> json) => CardioWalk(
+        speedKmh: json['speed_kmh'] as num,
+        inclinePct: json['incline_pct'] as num,
+      );
+
+  final num speedKmh;
+  final num inclinePct;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'speed_kmh': speedKmh,
+        'incline_pct': inclinePct,
+      };
+}
+
+/// The last change MAYOS made to the walk, until the Player does it once.
+class CardioStepChange {
+  const CardioStepChange({
+    required this.id,
+    required this.fromStep,
+    required this.toStep,
+    required this.reason,
+    required this.before,
+    required this.now,
+  });
+
+  factory CardioStepChange.fromJson(Map<String, dynamic> json) =>
+      CardioStepChange(
+        id: (json['id'] as num).toInt(),
+        fromStep: (json['from_step'] as num).toInt(),
+        toStep: (json['to_step'] as num).toInt(),
+        reason: json['reason'] as String,
+        before: CardioWalk.fromJson(json['before'] as Map<String, dynamic>),
+        now: CardioWalk.fromJson(json['now'] as Map<String, dynamic>),
+      );
+
+  final int id;
+  final int fromStep;
+  final int toStep;
+  final String reason;
+  final CardioWalk before;
+  final CardioWalk now;
+
+  bool get isHarder => toStep > fromStep;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'from_step': fromStep,
+        'to_step': toStep,
+        'reason': reason,
+        'before': before.toJson(),
+        'now': now.toJson(),
+      };
+}
+
+/// A walk change for the Coach to use or put off; MAYOS never makes it itself.
+class CoachCardioSuggestion {
+  const CoachCardioSuggestion({
+    required this.programVersion,
+    required this.fromStep,
+    required this.toStep,
+    required this.reason,
+    required this.before,
+    required this.now,
+  });
+
+  static CoachCardioSuggestion? fromJson(dynamic raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    return CoachCardioSuggestion(
+      programVersion: (raw['program_version'] as num).toInt(),
+      fromStep: (raw['from_step'] as num).toInt(),
+      toStep: (raw['to_step'] as num).toInt(),
+      reason: raw['reason'] as String,
+      before: CardioWalk.fromJson(raw['before'] as Map<String, dynamic>),
+      now: CardioWalk.fromJson(raw['now'] as Map<String, dynamic>),
+    );
+  }
+
+  final int programVersion;
+  final int fromStep;
+  final int toStep;
+  final String reason;
+  final CardioWalk before;
+  final CardioWalk now;
+
+  bool get isHarder => toStep > fromStep;
+}
+
+/// The fat-loss walk's step. With a Coach it only means "ask how it felt".
+class CardioStep {
+  const CardioStep({required this.step, this.askStart = false, this.change});
+
+  static CardioStep? fromJson(dynamic raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    final dynamic change = raw['change'];
+    return CardioStep(
+      step: (raw['step'] as num).toInt(),
+      askStart: raw['ask_start'] as bool? ?? false,
+      change: change is Map<String, dynamic>
+          ? CardioStepChange.fromJson(change)
+          : null,
+    );
+  }
+
+  final int step;
+  final bool askStart;
+  final CardioStepChange? change;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'step': step,
+        'ask_start': askStart,
+        'change': change?.toJson(),
+      };
+}
+
 List<WorkoutCardio> workoutCardioListFromJson(dynamic raw) {
   if (raw is List<dynamic>) {
     return raw.whereType<Map<String, dynamic>>()
@@ -3721,6 +4073,33 @@ List<WorkoutCardio> workoutCardioListFromJson(dynamic raw) {
     return <WorkoutCardio>[WorkoutCardio.fromJson(raw)];
   }
   return const <WorkoutCardio>[];
+}
+
+/// A program day the Player trained. [performedDate] is null for a multi-week
+/// program, whose days are trained once each (#1360).
+class TrainedProgramDay {
+  const TrainedProgramDay({
+    required this.weekOrder,
+    required this.dayOrder,
+    this.performedDate,
+  });
+
+  factory TrainedProgramDay.fromJson(Map<String, dynamic> json) =>
+      TrainedProgramDay(
+        weekOrder: (json['week_order'] as num?)?.toInt() ?? 1,
+        dayOrder: (json['day_order'] as num).toInt(),
+        performedDate: json['performed_date'] as String?,
+      );
+
+  final int weekOrder;
+  final int dayOrder;
+  final String? performedDate;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'week_order': weekOrder,
+        'day_order': dayOrder,
+        'performed_date': performedDate,
+      };
 }
 
 /// `GeneratedProgramSchema` from `GET /programs/active`.
@@ -3736,6 +4115,7 @@ class TrainingProgram {
     this.weekCount = 1,
     this.nextDayOrder = 1,
     this.finalWeekCompleted = false,
+    this.trainedDays = const <TrainedProgramDay>[],
     this.version,
     this.publishedByCoachAccountId,
     this.sourceTemplateId,
@@ -3743,6 +4123,8 @@ class TrainingProgram {
     this.playerControlsProgram = false,
     this.offerDesignRegeneration = false,
     this.regenerationOfferReason,
+    this.focusCrossDayExplanation,
+    this.cardioStep,
   });
 
   factory TrainingProgram.fromJson(Map<String, dynamic> json) {
@@ -3768,6 +4150,10 @@ class TrainingProgram {
             (weeks.isEmpty ? 1 : weeks.length),
         nextDayOrder: (json['next_day_order'] as num?)?.toInt() ?? 1,
         finalWeekCompleted: json['final_week_completed'] as bool? ?? false,
+        trainedDays: (json['trained_days'] as List<dynamic>? ?? const [])
+            .map((dynamic day) =>
+                TrainedProgramDay.fromJson(day as Map<String, dynamic>))
+            .toList(growable: false),
         version: (json['version'] as num?)?.toInt(),
         publishedByCoachAccountId:
             json['published_by_coach_account_id'] as String?,
@@ -3778,6 +4164,9 @@ class TrainingProgram {
         offerDesignRegeneration:
             json['offer_design_regeneration'] as bool? ?? false,
         regenerationOfferReason: json['regeneration_offer_reason'] as String?,
+        focusCrossDayExplanation:
+            BilingualText.fromJson(json['focus_cross_day_explanation']),
+        cardioStep: CardioStep.fromJson(json['cardio_step']),
       );
   }
 
@@ -3791,6 +4180,10 @@ class TrainingProgram {
   final int weekCount;
   final int nextDayOrder;
   final bool finalWeekCompleted;
+
+  /// Days already trained: every one for a multi-week program, the recent dated
+  /// ones for a one-week program.
+  final List<TrainedProgramDay> trainedDays;
 
   /// Stable ledger version recorded at publication; null for legacy payloads.
   final int? version;
@@ -3812,7 +4205,22 @@ class TrainingProgram {
 
   final String? regenerationOfferReason;
 
+  /// Sent once, by the rebuild that first adds a Focus extra on an opposite day
+  /// (#550). Left out of [toJson] so a saved copy never repeats it.
+  final BilingualText? focusCrossDayExplanation;
+
+  /// Null when this Program has no walk that MAYOS adjusts (#1337).
+  final CardioStep? cardioStep;
+
   bool get isCoachPublished => publishedByCoachAccountId != null;
+
+  /// The same program after its rebuild offer was dismissed.
+  TrainingProgram withoutRegenerationOffer() =>
+      TrainingProgram.fromJson(<String, dynamic>{
+        ...toJson(),
+        'offer_design_regeneration': false,
+        'regeneration_offer_reason': null,
+      });
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'program_name': programName,
@@ -3829,6 +4237,9 @@ class TrainingProgram {
         'week_count': weekCount,
         'next_day_order': nextDayOrder,
         'final_week_completed': finalWeekCompleted,
+        'trained_days': <Map<String, dynamic>>[
+          for (final TrainedProgramDay day in trainedDays) day.toJson(),
+        ],
         'version': version,
         'published_by_coach_account_id': publishedByCoachAccountId,
         'source_template_id': sourceTemplateId,
@@ -3836,6 +4247,7 @@ class TrainingProgram {
         'player_controls_program': playerControlsProgram,
         'offer_design_regeneration': offerDesignRegeneration,
         'regeneration_offer_reason': regenerationOfferReason,
+        'cardio_step': cardioStep?.toJson(),
       };
 }
 
@@ -4471,6 +4883,7 @@ class WorkoutDraft {
             for (final WorkoutCardio entry in cardio)
               if (entry.isCommitted) entry.toCommitJson(),
           ],
+        if (cardioFeelOf(cardio) != null) 'cardio_feel': cardioFeelOf(cardio),
         'client_session_id': clientSessionId,
         'performed_date': performedDate,
         'performed_timezone': performedTimezone,

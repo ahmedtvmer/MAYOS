@@ -137,7 +137,12 @@ def saved_reply(value: str, previous: str | None, result: dict[str, Any], langua
     if result.get("program_blocked"):
         return copy["coach"].format(label=label)
     if result.get("program_rebuilt"):
-        return copy["saved"].format(label=label)
+        from service.focus_extras import with_explanation
+
+        return with_explanation(
+            copy["saved"].format(label=label),
+            result.get("focus_cross_day_explanation"), _lang(language),
+        )
     return copy["saved_no_rebuild"].format(label=label)
 
 

@@ -20,6 +20,11 @@ the official Google Fonts OFL sources:
 Licenses: `assets/fonts/OFL-BaiJamjuree.txt`, `assets/fonts/OFL-Inter.txt`
 (SIL Open Font License 1.1).
 
+Emoji on the web app: **Noto Color Emoji** in `web/fallback-fonts/`, the 12 files
+Flutter asks for. The browser fetches only the ones a screen needs. After a
+Flutter upgrade the names can change; `scripts/check_web_build.py` then stops the
+deploy and names the missing files.
+
 ### Arabic Display language
 
 When the account's Display language is Arabic, every MAYOS typography role,
@@ -91,6 +96,8 @@ home-screen icon: the logo red `#B3001B` mark on a `#141414` tile; it was
 and the mark alone in `#B3001B` (`mark-red.svg`), `#E63946`, white and charcoal.
 Every icon (Android launcher, web, favicon, Play Store) comes from
 `mobile/tool/make_brand_assets.py`, then `dart run flutter_launcher_icons`.
+For New Year 2027 the phone icons wear snow and a Santa hat (`--new-year`,
+#1273); revert that commit after 10 January to bring the normal ones back.
 
 **In the app the mark is drawn, not shipped as an image.** `MayosBrandMark`
 (`lib/src/core/ui/mayos_logo.dart`) paints the SVG's geometry (four rounded

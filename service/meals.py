@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from uuid import uuid4
 
+from core.meal_edit import has_own_meals
 from core.meal_generator import (
     TARGET_KEYS,
     meals_with_food_macros,
@@ -56,6 +57,8 @@ def read(ledger, today):
         "enabled": enabled,
         "targets": state["targets"],
         "can_swap": active["author"] == "Player",
+        "can_edit_meals": active["author"] == "Player" and meal_edit_available(ledger),
+        "has_own_meals": has_own_meals(payload),
     }
     if not enabled:
         if active["author"] == "Coach":
@@ -128,6 +131,12 @@ def day_comparison(ledger, today):
         "training_time": requests["training_day"].setup.get("training_time"),
         "days": days,
     }
+
+
+def meal_edit_available(ledger):
+    from service import meal_edit
+
+    return meal_edit.available(ledger)
 
 
 def _save_player_meals(ledger, active, payload):

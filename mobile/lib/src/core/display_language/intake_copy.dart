@@ -1,10 +1,8 @@
 const Map<String, String> arabicIntakeCopy = <String, String>{
   'intake.gender.explanation.v1':
-      'لازم تختار. ده بيحدد تقسيمة التمرين اللي هنبنيها لك: تقسيمات البنات بتركّز على الجلوتس والجزء السفلي، وتقسيمات الشباب ماشية على تقسيمتنا المتوازنة. وعدد أيام تمرينك في الأسبوع بيحدد شكل التقسيمة بالتفصيل.',
-  'intake.gender.option.male.v1':
-      'تمرين متوازن للجزء العلوي والسفلي على حسب عدد الأيام: Full Body لـ 1-3 أيام، وUpper/Lower لـ 4 أيام، وArnold-style لـ 5 أيام.',
+      'بنستخدمه في حساب سعراتك. تقسيمة التمرين بتتحدد على حسب عدد أيام تمرينك.',
   'intake.gender.option.female.v1':
-      'التقسيمة على حسب عدد الأيام: Glute-specialised Full Body لـ 1-3 أيام، وLower-body (glute bias) وUpper body + core لـ 4-5 أيام.',
+      'هنقترح عليكي التركيز على الجلوتس، وتقدري تغيّري ده.',
   'intake.equipment_access.option.commercial_gym.v1':
       'جيم فيه كل الأجهزة.',
   'intake.equipment_access.option.home_gym.v1':
@@ -23,7 +21,7 @@ const Map<String, String> arabicIntakeCopy = <String, String>{
       'برنامج للمبتدئين: تدرّج أبسط.',
   'intake.training_experience.option.2_to_5.v1': 'برنامج للمستوى المتوسط.',
   'intake.training_experience.option.5_plus.v1':
-      'برنامج متقدم: حجم تمرين أكبر للعضلات الضعيفة عندك.',
+      'برنامج متقدم: مساحة لمجموعات أسبوعية أكثر عندما يتوقف تقدمك.',
   'intake.session_minutes.explanation.v1':
       'وقتك كله في الجيم، بالإحماء والكارديو. تمارين اليوم ومجموعاته هتتظبط على قده.',
   'intake.session_minutes.option.30.v1': 'كارديو خسارة الدهون: 10 دقايق.',

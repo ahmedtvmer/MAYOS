@@ -5,6 +5,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, HumanMessage
 
 from agent.chat_markers import chat_message_kind
+from agent.emergency_guard import emergency_kind
 from agent.prompts import DEFAULT_ASSISTANT_STYLE
 from agent.reply_actions import (
     legacy_marker_actions,
@@ -81,6 +82,16 @@ def get_history(
 def add_user_message(db: Any, ledger_id: str, content: str, ledger: Any | None = None) -> None:
     with ledger_scope(db, ledger, ledger_id) as ledger:
         ledger.add_chat_message("user", content)
+
+
+def is_emergency_message(db: Any, ledger_id: str, content: str) -> bool:
+    """Whether this message gets the fixed emergency reply, which no limit may hold back (#1257)."""
+    if emergency_kind(content) is not None:
+        return True
+    with ledger_scope(db, None, ledger_id) as ledger:
+        history = ledger.get_chat_history()
+    previous = next((row["content"] for row in reversed(history) if row["role"] == "assistant"), "")
+    return emergency_kind(content, previous or "") is not None
 
 
 def prepare_user_turn(

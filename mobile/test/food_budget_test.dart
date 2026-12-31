@@ -8,6 +8,7 @@ import 'package:mayos_mobile/src/core/food_budget_models.dart';
 import 'package:mayos_mobile/src/core/theme/mayos_theme.dart';
 import 'package:mayos_mobile/src/core/token_store.dart';
 import 'package:mayos_mobile/src/features/player/nutrition/food_budget_card.dart';
+import 'package:mayos_mobile/src/features/player/nutrition/food_budget_polling.dart';
 import 'package:mayos_mobile/src/features/player/nutrition/food_budget_screen.dart';
 import 'package:mayos_mobile/src/features/player/nutrition/nutrition_tab.dart';
 import 'package:mayos_mobile/src/providers.dart';
@@ -36,6 +37,7 @@ Map<String, dynamic> _budget({
   double minLow = 690,
   List<dynamic> unpriced = const <dynamic>[],
   bool stale = false,
+  bool calculating = false,
 }) =>
     <String, dynamic>{
       'available': available,
@@ -43,8 +45,9 @@ Map<String, dynamic> _budget({
       'weekly_budget_egp': weekly,
       'low_budget': low,
       'plan_weekly_cost': cost,
-      'minimum_full_rule': available ? minFull : null,
-      'minimum_low_budget': available ? minLow : null,
+      'minimum_full_rule': available && !calculating ? minFull : null,
+      'minimum_low_budget': available && !calculating ? minLow : null,
+      if (calculating) 'calculating': true,
       'rule_in_force': rule,
       'over_budget_by': over,
       'unpriced': unpriced,
@@ -135,6 +138,21 @@ void main() {
     expect(find.text(_en.lowestLowBudget), findsOneWidget);
     expect(find.text('690 EGP'), findsOneWidget);
     expect(find.text(_en.offNote), findsOneWidget);
+    expect(find.text(_en.fullRuleOverBudget), findsNothing);
+
+    // Off, with a budget the full rule cannot meet (#1267).
+    await tester.pumpWidget(_card(_budget(weekly: 750, over: 230)));
+    expect(find.text(_en.fullRuleOverBudget), findsOneWidget);
+    expect(find.text(_en.cheapestReached), findsNothing);
+
+    // Over the budget because of the Player's own changes: not the cheapest plan.
+    for (final bool low in <bool>[true, false]) {
+      await tester.pumpWidget(
+          _card(_budget(weekly: 1000, low: low, cost: 1100, over: 100)));
+      expect(find.text(_en.ownChangesOverBudget), findsOneWidget);
+      expect(find.text(_en.cheapestReached), findsNothing);
+      expect(find.text(_en.fullRuleOverBudget), findsNothing);
+    }
 
     await tester.pumpWidget(_card(
         _budget(weekly: 750, low: true, cost: 740, rule: 'one_meal', over: 0)));
@@ -146,6 +164,17 @@ void main() {
     expect(find.text(_en.fullRuleNote), findsOneWidget);
     expect(find.text(_en.notSet), findsOneWidget);
 
+    await tester.pumpWidget(
+        _card(_budget(weekly: 1000, low: true, cost: 990, over: 0)));
+    expect(find.text(_en.withinBudgetNote), findsOneWidget);
+    expect(find.text(_en.fullRuleNote), findsNothing);
+
+    // A budget below the lowest cost is not one the plan fits.
+    await tester.pumpWidget(
+        _card(_budget(weekly: 900, low: true, cost: 990, over: 90)));
+    expect(find.text(_en.withinBudgetNote), findsNothing);
+    expect(find.text(_en.fullRuleNote), findsOneWidget);
+
     await tester.pumpWidget(_card(_budget(
         weekly: 450, low: true, cost: 690, rule: 'one_meal', over: 240,
         unpriced: <dynamic>[<String, dynamic>{'name': 'Halawa'}],
@@ -155,7 +184,7 @@ void main() {
     expect(find.text(_en.stale), findsOneWidget);
 
     await tester.pumpWidget(_card(_budget(low: true), busy: true));
-    expect(find.text(_en.building), findsOneWidget);
+    expect(find.text('Building your meals…'), findsOneWidget);
     expect(find.byKey(const Key('food_budget_low_switch')), findsNothing);
   });
 
@@ -245,6 +274,53 @@ void main() {
     await tester.pump();
     expect(find.text(_en.invalidAmount), findsOneWidget);
     expect(fake.foodBudgetWrites, isEmpty);
+  });
+
+  testWidgets('the screen opens while calculating and the numbers appear',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = _fake(_budget(calculating: true));
+    await tester.pumpWidget(_app(fake, const FoodBudgetScreen()));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text(_en.calculating), findsOneWidget);
+    expect(find.byKey(const Key('food_budget_note')), findsNothing);
+
+    fake.foodBudgetState = _budget();
+    await tester.pump(foodBudgetPollWait);
+    await tester.pumpAndSettle();
+    expect(find.text(_en.calculating), findsNothing);
+    expect(find.text('980 EGP'), findsOneWidget);
+    expect(find.text(_en.optionBelow(690)), findsOneWidget);
+  });
+
+  testWidgets('the app stops asking after the limit and hides the numbers',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = _fake(_budget(calculating: true));
+    await tester.pumpWidget(_app(
+        fake,
+        FoodBudgetScreen(
+            initial: FoodBudget.fromJson(_budget(calculating: true)))));
+    for (int read = 0; read < foodBudgetPollLimit; read++) {
+      expect(find.text(_en.calculating), findsOneWidget, reason: '$read');
+      await tester.pump(foodBudgetPollWait);
+      await tester.pump();
+      await tester.pump();
+    }
+    expect(find.text(_en.calculating), findsNothing);
+    expect(find.text(_en.lowestFullRule), findsNothing);
+    // A pending timer would fail this test when it ends.
+  });
+
+  testWidgets('a failed calculation leaves the card without the numbers',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(_card(_budget(calculating: true)));
+    expect(find.text(_en.calculating), findsNWidgets(2));
+    final Map<String, dynamic> failed = _budget(calculating: true)
+      ..remove('calculating');
+    await tester.pumpWidget(_card(failed));
+    expect(find.text(_en.calculating), findsNothing);
+    expect(find.text(_en.lowestFullRule), findsNothing);
+    expect(find.text('980 EGP a week'), findsOneWidget);
   });
 
   testWidgets('changing and removing the budget return the saved budget',

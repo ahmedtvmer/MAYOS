@@ -32,7 +32,7 @@ from database.exercise_resolution import resolve_exercise_display_row
 from core.deload_choices import DELOAD_CHOICE_APPLY, DELOAD_CHOICE_UNDO
 from core.warmup import calculate_warmup_sets
 from service._base import ledger_scope
-from service import analytics
+from service import analytics, cardio_steps
 from service import workout_analytics
 from service import stall_alerts, stalling
 from service import training_status as training_status_service
@@ -441,6 +441,15 @@ def _is_barbell(exercise: Any) -> bool:
     return "barbell" in exercise.exercise_name.lower() or "barbell" in str(getattr(exercise, "equipment", "")).lower()
 
 
+def _exercise_equipment(db: Any, exercise: Any) -> str:
+    """The exercise's equipment; older saved programs lack it, so ask the library."""
+    equipment = getattr(exercise, "equipment", None)
+    if not equipment:
+        row = resolve_exercise_display_row(db, str(exercise.exercise_id)) or {}
+        equipment = row.get("equipment")
+    return equipment or ("barbell" if _is_barbell(exercise) else "other")
+
+
 def evaluate_fatigue(db: Any, ledger_id: str, ledger: Any | None = None) -> dict[str, Any]:
     with ledger_scope(db, ledger, ledger_id) as ledger:
         return evaluate_systemic_fatigue(ledger)
@@ -493,7 +502,7 @@ def _build_prescription(db: Any, ledger: Any, day_plan: Any, assignment: dict[st
             "set_groups": [group.model_dump() for group in groups],
             "target_rpe_cap": target_rpe_cap,
             "last_perf": last_perf,
-            "projected_weight": 20.0,
+            "projected_weight": None,
         }
         if restrictions:
             from core.movement_restrictions import restriction_for_candidate
@@ -516,7 +525,7 @@ def _build_prescription(db: Any, ledger: Any, day_plan: Any, assignment: dict[st
                 target_reps_min=ex.target_reps_min,
                 target_reps_max=ex.target_reps_max,
                 target_rpe=target_rpe_cap,
-                equipment="barbell" if is_barbell else "other",
+                equipment=_exercise_equipment(db, ex),
             )
             entry["projected_weight"] = proj["projected_weight"]
             entry["projection"] = proj
@@ -524,10 +533,12 @@ def _build_prescription(db: Any, ledger: Any, day_plan: Any, assignment: dict[st
             entry["large_jump"] = bool(
                 delta >= 5.0 or (top_prev["weight_kg"] > 0 and (delta / top_prev["weight_kg"]) >= 0.10)
             )
-        if is_barbell and entry["projected_weight"] > 0:
-            entry["plates"] = calculate_barbell_plates(entry["projected_weight"])
-        if ex_idx == 1 or ex.target_reps_min <= 8:
-            entry["warmups"] = calculate_warmup_sets(entry["projected_weight"])
+        projected_weight = entry["projected_weight"]
+        if projected_weight:
+            if is_barbell:
+                entry["plates"] = calculate_barbell_plates(projected_weight)
+            if ex_idx == 1 or ex.target_reps_min <= 8:
+                entry["warmups"] = calculate_warmup_sets(projected_weight)
         targets.append(entry)
     return {"fatigue_info": fatigue_info, "deload": deload_state, "targets": targets}
 
@@ -817,6 +828,7 @@ def _persist_session(
     progression_program: Any | None = None,
     warmup_movements: list[dict[str, Any]] | None = None,
     cardio: list[dict[str, Any]] | None = None,
+    cardio_feel: str | None = None,
     active_program_version_at_sync: int | None = None,
     display_language: str = "en",
 ) -> dict[str, Any]:
@@ -849,6 +861,8 @@ def _persist_session(
         uploaded_at=now_iso,
         duration_seconds=duration_seconds,
     )
+    # Trained on the day after all: the move to the next day is off (#1320).
+    ledger.cancel_moved_workout(ledger_id, today_date)
 
     total_tonnage_kg = 0.0
     total_working_sets = 0
@@ -934,7 +948,7 @@ def _persist_session(
                 target_reps_min=target_group.reps_min,
                 target_reps_max=target_group.reps_max,
                 target_rpe=target_rpe,
-                equipment="barbell" if ("barbell" in ex_obj.exercise_name.lower()) else "other",
+                equipment=_exercise_equipment(db, ex_obj),
             )
             if progression_sets
             else {
@@ -1018,6 +1032,8 @@ def _persist_session(
     if cardio is not None:
         cardio = _estimate_session_cardio(ledger, cardio, today_date, profile)
     ledger.log_session_cardio(session_id, cardio, now_iso)
+    if cardio:
+        ledger.log_session_cardio_feel(session_id, cardio_feel, now_iso)
 
     prescribed_ids = {str(ex.exercise_id) for ex in day_plan.exercises}
     divergences: list[dict[str, str]] = [
@@ -1201,6 +1217,7 @@ def commit_session(
     ledger: Any | None = None,
     warmup_movements: list[dict[str, Any]] | None = None,
     cardio: list[dict[str, Any]] | None = None,
+    cardio_feel: str | None = None,
     *,
     active_program: Any = None,
     client: analytics.ClientContext = analytics.UNKNOWN_CLIENT,
@@ -1253,6 +1270,7 @@ def commit_session(
                 ledger=ledger,
                 warmup_movements=warmup_movements,
                 cardio=cardio,
+                cardio_feel=cardio_feel,
                 display_language=display_language,
             )
             body["training_status"] = (
@@ -1290,6 +1308,8 @@ def commit_session(
                 ),
             )
         _evaluate_volume_review(db, ledger, today_date, account_id, active_program)
+        _finish_easier_start(db, ledger, account_id)
+        cardio_steps.after_session(db, ledger, account_id, session_id, today_date)
 
     _run_post_commit_hooks(
         db,
@@ -1317,6 +1337,7 @@ def commit_logged_session(
     ledger: Any | None = None,
     warmup_movements: list[dict[str, Any]] | None = None,
     cardio: list[dict[str, Any]] | None = None,
+    cardio_feel: str | None = None,
     client: analytics.ClientContext = analytics.UNKNOWN_CLIENT,
 ) -> CommitOutcome:
     """Idempotently commits one offline-captured workout (ADR 020/033/034).
@@ -1389,6 +1410,7 @@ def commit_logged_session(
                     progression_program=committed_program,
                     warmup_movements=warmup_movements,
                     cardio=cardio,
+                    cardio_feel=cardio_feel,
                     active_program_version_at_sync=active_version,
                     display_language=display_language,
                 )
@@ -1437,6 +1459,8 @@ def commit_logged_session(
             )
         if outcome.created:
             _evaluate_volume_review(db, ledger, sync.performed_date, account_id, program)
+            _finish_easier_start(db, ledger, account_id)
+            cardio_steps.after_session(db, ledger, account_id, session_id, sync.performed_date)
 
     _run_post_commit_hooks(
         db,
@@ -1447,6 +1471,13 @@ def commit_logged_session(
         outcome.body["fatigue_post"],
     )
     return outcome
+
+
+def _finish_easier_start(db: Any, ledger: Any, account_id: str | None) -> None:
+    """After a long break: 4 weeks on, offers the Program for the Player's own level (#1289)."""
+    from service.level import finish_easier_start
+
+    finish_easier_start(db, ledger, account_id)
 
 
 def _evaluate_volume_review(
@@ -1567,6 +1598,7 @@ def correct_performed_date(
 
             corrected_date = performed.isoformat()
             ledger.update_session_performed_date(session_id, corrected_date, now_iso)
+            ledger.cancel_moved_workout(ledger_id, corrected_date)
             cardio = ledger.get_session_cardio(session_id)
             if cardio:
                 estimated = _estimate_session_cardio(

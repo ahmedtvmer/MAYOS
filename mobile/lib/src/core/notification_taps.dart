@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import 'push_receipts.dart';
+
 /// Taps on notifications MAYOS shows itself: workout reminders (#840) and
 /// pushes that arrive while the app is open or as data messages (#749, #983).
 ///
@@ -58,13 +60,15 @@ void resetNotificationTapsForTest() {
 /// Water and supplement reminders (#975) carry a JSON payload with their
 /// buttons; those go to [localActionHandler] instead of the router.
 void onLocalNotificationTap(NotificationResponse response) {
+  final ReportablePush? push = ReportablePush.tryParse(response.payload);
+  if (push != null) unawaited(reportPushTapped(push.receiptToken));
   // A kind-push button (#983) carries its own app location as its id.
   final String? button = response.actionId;
   if (button != null && button.startsWith('/')) {
     _emitLocation(button);
     return;
   }
-  final String? payload = response.payload;
+  final String? payload = push == null ? response.payload : push.url;
   if (payload == null || payload.isEmpty) return;
   if (payload.startsWith('{')) {
     final void Function(NotificationResponse response)? handler =

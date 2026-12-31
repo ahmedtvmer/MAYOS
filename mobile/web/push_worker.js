@@ -16,6 +16,32 @@ function pushTarget(route) {
   return new URL(`.${safe}`, self.registration.scope).href;
 }
 
+function receiptEndpoint(raw) {
+  if (typeof raw !== 'string' || !raw) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    if (!parsed.pathname.endsWith('/push/receipts')) return null;
+    return parsed.href;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function reportReceipt(url, token, kind) {
+  if (!url || !token || typeof fetch !== 'function') return;
+  try {
+    await fetch(url, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({token, kind}),
+      keepalive: true,
+    });
+  } catch (_) {
+    // Receipt reporting is best-effort and must never fail notification handling.
+  }
+}
+
 // Store before display for at-most-once presentation, including sender timeouts
 // after the push service accepted a request and concurrent deliveries.
 async function firstPush(tag) {
@@ -59,12 +85,23 @@ self.addEventListener('push', event => {
         routes[`a${index}`] = pushTarget(button.url);
         return {action: `a${index}`, title: button.title};
       });
+    const receiptToken = typeof payload.receipt_token === 'string' && payload.receipt_token
+      ? payload.receipt_token : null;
+    const receiptUrl = receiptEndpoint(payload.receipt_url);
+    const data = {url: pushTarget(payload.url), routes};
+    if (receiptToken && receiptUrl) {
+      data.receiptToken = receiptToken;
+      data.receiptUrl = receiptUrl;
+    }
     await self.registration.showNotification(title, {
       body: payload.body, tag: payload.tag, renotify: false,
       icon: new URL('mayos-icon-192.png', self.registration.scope).href,
-      data: {url: pushTarget(payload.url), routes},
+      data,
       actions,
     });
+    if (receiptToken && receiptUrl) {
+      await reportReceipt(receiptUrl, receiptToken, 'shown');
+    }
   })());
 });
 
@@ -72,17 +109,27 @@ self.addEventListener('notificationclick', event => {
   event.notification.close();
   event.waitUntil((async () => {
     const data = event.notification.data || {};
+    const receipt = reportReceipt(
+      receiptEndpoint(data.receiptUrl),
+      typeof data.receiptToken === 'string' ? data.receiptToken : null,
+      'tapped',
+    );
     const supplied = (event.action && data.routes && data.routes[event.action]) || data.url;
     const allowed = [...pushRoutes].map(pushTarget);
     const target = allowed.includes(supplied) ? supplied : pushTarget('/home');
     const windows = await self.clients.matchAll({type: 'window', includeUncontrolled: true});
+    let opened = false;
     for (const client of windows) {
       if (client.url.startsWith(self.registration.scope) && 'navigate' in client) {
         await client.navigate(target);
         await client.focus();
-        return;
+        opened = true;
+        break;
       }
     }
-    await self.clients.openWindow(target);
+    if (!opened) {
+      await self.clients.openWindow(target);
+    }
+    await receipt;
   })());
 });

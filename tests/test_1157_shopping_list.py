@@ -1131,6 +1131,26 @@ def test_no_schedule_midlist_schedule_change_and_midlist_plan_change(meals_api, 
     # Dec 17-20 (new plan training: 300*4=1200) = 1200g chicken
     assert by_key2["buy:Chicken breast fillet, raw"]["plan_grams"] == 1200.0
     assert after_plan_change["missing_days"] == 0
+    # Dec 14 and 15 differ from what the new plan has for a rest day (#1270).
+    assert after_plan_change["earlier_plan_days"] == 2
+    rice = by_key2["buy:White rice, dry"]
+    assert after_plan_change["earlier_plan_egp"] == pytest.approx(rice["cost_egp"] * 200 / 350, abs=0.02)
+    assert no_sched["earlier_plan_days"] == 0 and no_sched["earlier_plan_egp"] is None
+    assert mid_sched["earlier_plan_days"] == 0
+
+    # Saving the plan again with the same meals isn't an earlier plan for those days.
+    day4 = date(2026, 12, 17)
+    monkeypatch.setattr(nutrition_router, "player_local_date", lambda ledger, lid: day4)
+    with db.open_ledger(ledger_id) as ledger:
+        _save_plan_with_variants(
+            ledger,
+            training_foods=[{"id": "2705956", "name": "Chicken breast", "grams": 300.0}],
+            rest_foods=[{"id": "169753", "name": "White rice", "grams": 150.0}],
+            created_at="2026-12-17T08:00:00+00:00",
+        )
+    same_meals = client.get("/nutrition/shopping-list", headers=headers).json()
+    assert same_meals["earlier_plan_days"] == 2  # Dec 14 and 15 only, not Dec 16
+    assert same_meals["total_egp"] == after_plan_change["total_egp"]
 
 
 def test_coach_plan_and_custom_food_and_missing_past_day(meals_api, monkeypatch):
@@ -1277,7 +1297,7 @@ def test_v81_to_v82_migration_preserves_prices_and_matches_fresh_schema(meals_ap
         apply_lazy_migrations(conn, "shopping-v82", tmp_path / "ledgers", tmp_path / "backups")
         apply_lazy_migrations(conn, "shopping-v82", tmp_path / "ledgers", tmp_path / "backups")
 
-        assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 85
+        assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 89
 
         for name, expected_sql in fresh_schemas.items():
             actual_sql = conn.execute(

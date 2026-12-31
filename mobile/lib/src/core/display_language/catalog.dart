@@ -54,7 +54,8 @@ class MayosCopy {
   String whatsNewRelease(int release) => switch (release) {
         1 || 4 => isArabic ? 'أكتوبر 2026' : 'October 2026',
         6 || 7 || 8 || 9 || 10 || 11 || 12 => isArabic ? 'نوفمبر 2026' : 'November 2026',
-        13 || 14 || 15 || 16 || 17 || 18 || 19 || 20 => isArabic ? 'ديسمبر 2026' : 'December 2026',
+        13 || 14 || 15 || 16 || 17 || 18 || 19 || 20 || 21 || 22 || 23 => isArabic ? 'ديسمبر 2026' : 'December 2026',
+        24 => isArabic ? 'يناير 2027' : 'January 2027',
         _ => isArabic ? 'إصدار $release' : 'Release $release',
       };
   String get whatsNewProfile => whatsNewTitle;
@@ -95,6 +96,18 @@ class MayosCopy {
         'abs' => isArabic ? 'عضلات البطن' : 'Abs',
         _ => key,
       };
+  String focusExtraTag(String muscle, {required bool isWeeklySession}) {
+    final String name = weakPointMuscle(muscle);
+    if (isArabic) {
+      return isWeeklySession
+          ? 'تركيز: $name · حصة إضافية في الأسبوع'
+          : 'تركيز: $name · مجموعات إضافية';
+    }
+    return isWeeklySession
+        ? 'Focus: $name · extra weekly session'
+        : 'Focus: $name · extra sets';
+  }
+
   String get openAssistant => isArabic ? 'فتح المساعد' : 'Open assistant';
   String get wantDifferentProgramAskAssistant => isArabic
       ? 'هل تريد برنامجًا تدريبيًا مختلفًا؟ اسأل المساعد.'
@@ -233,6 +246,12 @@ class MayosCopy {
   String get focusMusclesRegenerateOfferBody => isArabic
       ? 'تغيّرت نقاط ضعفك. أعد إنشاء برنامجك التدريبي ليركّز عليها؟'
       : 'Your Weak points changed — rebuild your program to focus on them?';
+  String get experienceRegenerateOfferBody => isArabic
+      ? 'مستواك اتغيّر. نعيد إنشاء برنامجك عشان يناسبه؟'
+      : 'Your level changed — rebuild your program to match it?';
+  String get easierStartFinishedOfferBody => isArabic
+      ? 'أول 4 أسابيع الأسهل خلصوا. نعيد إنشاء برنامجك على مستواك؟'
+      : 'Your easier first 4 weeks are done — rebuild your program for your level?';
   String get designV3RegenerateOfferBody => isArabic
       ? 'أصبح تمرين Push يستهدف أعلى الصدر، ويمكنك الآن تحديد نقاط ضعفك.'
       : 'Push now trains upper chest; you can now set Weak points.';
@@ -276,8 +295,6 @@ class MayosCopy {
       ? 'سيؤدي هذا إلى حذف سجل محادثتك مع المساعد نهائيًا.'
       : 'This permanently deletes your assistant chat history.';
   String get sessionDebrief => isArabic ? 'ملخص الحصة' : 'Session debrief';
-  String get assistantReplying =>
-      isArabic ? 'المساعد يرد…' : 'Assistant is replying…';
   String get messageAssistant =>
       isArabic ? 'أرسل رسالة إلى المساعد' : 'Message your assistant';
   // Chat photo attachments (#901).
@@ -757,6 +774,17 @@ class MayosCopy {
   String programWeekLabel(int current, int total) => isArabic
       ? 'الأسبوع ${_ltr('$current')} من ${_ltr('$total')}'
       : 'Week $current of $total';
+  String get programDayNext => isArabic ? 'التالي' : 'Next';
+  String get programDayDone => isArabic ? 'تم' : 'Done';
+  String get previousProgramWeek =>
+      isArabic ? 'الأسبوع السابق' : 'Previous week';
+  String get nextProgramWeek => isArabic ? 'الأسبوع التالي' : 'Next week';
+  String programDayCounts(int exercises, int sets) => isArabic
+      ? '${arabicCountPhrase(exercises, ArabicCountNoun.exercise)} · ${arabicCountPhrase(sets, ArabicCountNoun.group)}'
+      : '$exercises ${exercises == 1 ? 'exercise' : 'exercises'} · $sets ${sets == 1 ? 'set' : 'sets'}';
+  String programWarmupSummary(int count) => isArabic
+      ? '$warmup · ${arabicCountPhrase(count, ArabicCountNoun.movement)}'
+      : '$warmup · $count ${count == 1 ? 'move' : 'moves'}';
   String get programFinalWeek => isArabic
       ? 'الأسبوع الأخير في برنامجك التدريبي'
       : "Your program's final week";
@@ -1165,11 +1193,8 @@ class MayosCopy {
       : 'You can change any answer before your first program is created.';
   String get setupLoadFailed =>
       isArabic ? 'تعذر تحميل إعدادك' : 'Could not load your setup';
-  String get buildingYourProgram =>
-      isArabic ? 'جارٍ إنشاء برنامجك التدريبي' : 'Building your program';
-  String get answersSavedBuilding => isArabic
-      ? 'قد يستغرق هذا بعض الوقت. حُفظت إجاباتك.'
-      : 'This can take a moment. Your answers are saved.';
+  String get answersSaved =>
+      isArabic ? 'إجاباتك اتحفظت.' : 'Your answers are saved.';
   String get genericError => isArabic ? 'حدث خطأ ما.' : 'Something went wrong.';
   String get programBeingGenerated => isArabic
       ? 'يجري إنشاء برنامج تدريبي بالفعل. انتظر قليلًا ثم أعد المحاولة.'
@@ -1393,6 +1418,10 @@ class MayosCopy {
         ? '${delta > 0 ? '+' : ''}$amount مجموعة أسبوعيًا'
         : '${delta > 0 ? '+' : ''}$amount sets per week';
   }
+  String volumeReviewWaiting(String muscle, DateTime checkOn) => isArabic
+      ? 'تغيّرت تمارين $muscle مؤخرًا، وستُراجع بدءًا من ${shortDate(checkOn)}.'
+      : '$muscle exercises changed recently; they will be checked from ${shortDate(checkOn)}.';
+
   String volumeReviewReason(String verdict, String muscle) {
     if (isArabic) {
       switch (verdict) {
@@ -1402,6 +1431,8 @@ class MayosCopy {
           return 'هناك تراجع أو إجهاد في التعافي لدى $muscle؛ تُقترح مجموعات أقل.';
         case 'low_adherence':
           return 'الانتظام أولًا؛ أكمل ٧٥٪ على الأقل من الحصص المخططة قبل تغيير حجم التدريب.';
+        case 'holding':
+          return '$muscle محافظة على قوتها مع خسارة الدهون، وهذه نتيجة جيدة؛ حافظ على عدد المجموعات الحالي.';
         case 'at_ceiling':
           return '$muscle عند الحد الأعلى للمجموعات الأسبوعية؛ حافظ على العدد الحالي.';
         case 'at_floor':
@@ -1417,6 +1448,8 @@ class MayosCopy {
         return '$muscle is regressing or showing recovery strain; fewer sets are proposed.';
       case 'low_adherence':
         return 'Consistency comes first; complete at least 75% of planned sessions before changing volume.';
+      case 'holding':
+        return '$muscle strength is holding while you lose fat, and that is a good result; keep the current set count.';
       case 'at_ceiling':
         return '$muscle is at its weekly set ceiling; keep the current set count.';
       case 'at_floor':

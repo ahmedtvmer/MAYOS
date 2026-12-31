@@ -1442,6 +1442,17 @@ def pending_route(
             or actions_have_offer_id(latest_actions, pending_offer.get("offer_id"))
         )
         if answer is not None and matches_turn:
+            amounts = pending_offer.get("amounts")
+            if answer == "yes" and amounts:
+                return {
+                    "intent": "food_swap",
+                    "intent_metadata": {
+                        "action": "amounts_confirm",
+                        "plan_id": pending_offer.get("plan_id"),
+                        "amounts": amounts,
+                        "language": pending_offer.get("language"),
+                    },
+                }
             if answer == "yes":
                 return {
                     "intent": "food_swap",
@@ -1459,6 +1470,12 @@ def pending_route(
                 if lang == "ar"
                 else "Okay, I cancelled the food swap. Nothing changed."
             )
+            if amounts:
+                cancelled = (
+                    "تمام، سيبت الكميات زي ما هي. مفيش حاجة اتغيرت."
+                    if lang == "ar"
+                    else "Okay, I left the amounts as they were. Nothing changed."
+                )
             return {
                 "intent": "telemetry_intercept",
                 "intent_metadata": {"response_content": cancelled},
@@ -1539,6 +1556,12 @@ def route_food_swap(
     """
     if ledger is None or store is None:
         return None
+
+    from agent import meal_amounts_chat
+
+    amounts_route = meal_amounts_chat.route(query, ledger, store)
+    if amounts_route is not None:
+        return amounts_route
 
     candidates = extract_swap_candidates(query)
     if candidates:
@@ -1846,7 +1869,10 @@ def _format_offer_text(preview: dict[str, Any], language: str) -> str:
 
     sections = [header, "\n".join(meal_lines), "", cost_line, "\n".join(total_lines)]
 
-    warning_lines = []
+    warning_lines = [
+        f"{days.get(day_type, day_type)}: {note['ar' if arabic else 'en']}"
+        for day_type, note in (preview.get("gap_notes") or {}).items()
+    ]
     organ_warning = _organ_meat_warning_text(preview, language)
     if organ_warning:
         warning_lines.append(organ_warning)
@@ -1864,6 +1890,14 @@ def _format_offer_text(preview: dict[str, Any], language: str) -> str:
         if arabic
         else "Reply yes to save this swap, or no to cancel."
     )
+    if preview.get("kind") == "amounts":
+        confirm = (
+            "لو عملت وجبات جديدة بعد كده، هتاخد كميات جديدة.\n"
+            "رد بـ «أيوه» عشان أحفظ الكميات دي، أو «لا» عشان ألغيها."
+            if arabic
+            else "New meals you build later get new amounts.\n"
+            "Reply yes to save these amounts, or no to cancel."
+        )
     sections.extend(["", confirm])
     return "\n".join(sections)
 
@@ -2301,6 +2335,13 @@ def food_swap_reply(
         return _plan_state_text("coach", language)
 
     action = metadata.get("action")
+
+    if action in {"amounts", "amounts_confirm"}:
+        from agent import meal_amounts_chat
+
+        if action == "amounts":
+            return meal_amounts_chat.reply(str(metadata.get("query") or ""), ledger, store, language)
+        return meal_amounts_chat.confirm(metadata, ledger, language)
 
     if action == "plan_unavailable":
         return _plan_state_text(str(metadata.get("plan_state") or "no_plan"), language, ledger=ledger)

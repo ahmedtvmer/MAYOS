@@ -11,6 +11,7 @@ module.exports = {
     'mayos-loading-wallpaper.jpg',
     'mayos-lockup-white.png',
     'safe_area.js',
+    'festive.js',
     'posthog_init.js',
     'pwa_bridge.js',
     'push_bridge.js',

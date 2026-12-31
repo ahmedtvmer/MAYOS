@@ -30,6 +30,7 @@ ARABIC_CLINICAL_STEMS = {
         "toothache", "toothaches",
         "موجوع", "وجعان", "بتوجع", "بيوجع", "يحرقني",
         "توجع", "تالم", "بتالم", "بيالم", "وجعت", "وجعني",
+        "واجع", "واجعه", "واجعا", "واجعت", "مواجع",
     ),
     "trauma_sensation": (
         "فرقعه", "فرقع", "طقطق", "يطقطق", "طقطقه", "طقت", "طق", "تطق", "تكتكه",
@@ -121,7 +122,8 @@ _ARABIC_ABNORMAL_STATE_PATTERN = re.compile(
     # Fused Egyptian negation: «مقدرش أثني ركبتي» (#1036).
     r"|(?<![\u0621-\u064a])(?:مقدرش|ماقدرش|مبقدرش|مبقدرتش|مقدرتش)\s+"
     r"(?:احرك|اتحرك|افرد|اثني|ارفع|انزل|اقف|امشي|ادور|اقعد)"
-    r"|(?:بيضايقني|بتضايقني|مضايقني|مضايقاني|يزعجني|تزعجني|بيتعبني\s+من\s+ساعه)"
+    r"|(?<![\u0621-\u064a])[وف]?(?:بيضايقني|بتضايقني|مضايقني|مضايقاني|يزعجني|تزعجني"
+    r"|تاعبني|تاعباني|تعباني|تعبني|بيتعبني|بتتعبني|بتعبني|يتعبني|تتعبني)(?![\u0621-\u064a])"
 )
 _ARABIC_BODY_TOKEN_PATTERN = re.compile(
     rf"{_ARABIC_CLITIC_PREFIX}(?:{_ARABIC_BODY_PART_PATTERN})"
@@ -153,6 +155,16 @@ def _is_own_body_token(tokens: list[str], index: int) -> bool:
             tail = token[token.index(word) + len(word):]
             return word.endswith("ي") or tail in _ARABIC_OWN_BODY_SUFFIXES
     return False
+
+
+def arabic_own_body_part_tokens(normalized: str) -> list[str]:
+    """Body-part tokens in normalized Arabic text that refer to the Player's own body."""
+    tokens = normalized.split()
+    return [
+        tokens[index].strip("،,.؟?!")
+        for index in range(len(tokens))
+        if _is_own_body_token(tokens, index)
+    ]
 
 
 def _arabic_body_abnormal_hit(normalized: str) -> bool:
@@ -361,6 +373,44 @@ def is_benign_arabic_doctor_message(query: str, normalized: str | None = None) -
     return parse_clearance_statement(query) is not None
 
 
+_ARABIC_DOCTOR_STATUS_QUESTION_RE = re.compile(
+    r"[؟?]\s*$"
+    r"|^(?:(?:و|ف)\s*)?(?:هل|هو|هي|ممكن|ينفع|اقدر|لازم|تفتكر|تعتقد|ياتري|يا\s+تري|ازاي|امتي|ليه|ايه)(?=\s)"
+)
+
+
+def is_arabic_doctor_status_message(query: str, normalized: str | None = None) -> bool:
+    """True when an Arabic message hits ONLY doctor_or_physio (no symptoms,
+    pain, named condition, abnormal body state, tear, or trauma signal) and
+    reports a completed doctor visit or full physician clearance (#768).
+
+    Callers MUST also verify the Player has a matching open injury record and
+    that no other body part is named before bypassing the clinical guard.
+    """
+    if not ARABIC_SCRIPT_RE.search(query):
+        return False
+    norm = normalize_arabic_text(query) if normalized is None else normalized
+    if _arabic_lexical_categories(norm) != {"doctor_or_physio"}:
+        return False
+    if _ARABIC_DOCTOR_STATUS_QUESTION_RE.search(norm):
+        return False
+    if (
+        _ARABIC_DOCTOR_QUESTION_CONDITION_RE.search(norm)
+        or _ARABIC_UNKNOWN_BODY_SENSATION_PATTERN.search(norm)
+        or _ARABIC_TEAR_STRUCTURE_PATTERN.search(norm)
+        or _arabic_body_abnormal_hit(norm)
+        or RE_TRAUMA_SENSATIONS.search(query)
+        or RE_ACUTE_PAIN_SIGNALS.search(query)
+        or RE_ENGLISH_INJURY_PHRASES.search(query)
+        or _ENGLISH_DOCTOR_QUESTION_CLINICAL_BLOCK_RE.search(query)
+        or _ENGLISH_PAIN_OR_ACHE_PATTERN.search(query)
+    ):
+        return False
+    from service.injuries import full_physician_clearance, is_physician_seen_statement
+
+    return full_physician_clearance(query) or is_physician_seen_statement(query)
+
+
 _ARABIC_FEELING_VERB_PATTERN = r"[وف]?(?:حاسس|حاسه|بحس|احس|حسيت)"
 _ARABIC_STRANGE_SENSATION_PATTERN = r"(?:حاجه|احساس)\s+(?:غريب|غريبه|مش\s+طبيعيه?|مش\s+مظبوطه?)"
 _ARABIC_UNKNOWN_BODY_SENSATION_PATTERN = re.compile(
@@ -383,10 +433,12 @@ _FRANCO_CHARACTERS = {
     "7": ("ح",), "8": ("غ",), "9": ("ص",),
 }
 _FRANCO_MAX_CANDIDATES = 128
-FRANCO_GUARD_VERSION = "419.2"
+FRANCO_GUARD_VERSION = "419.3"
 _FRANCO_TECH_TOKENS = frozenset({
     "b2b", "b2c", "c2b", "c2c", "e2e", "h2o", "m2m", "p2p", "r2d2", "x2x",
 })
+# English words whose letters also spell an Arabic symptom: "minimal" reads as numb (#1349).
+_FRANCO_ENGLISH_LOOKALIKES = frozenset({"minimal"})
 _FRANCO_UNIT_SUFFIX = re.compile(
     r"^[2356789](?:kgs?|lbs?|gs?|gms?|grams?|ml|l|kcal|cals?|km|mi|mins?|secs?|hrs?|am|pm|x|rm|reps?|sets?|days?|wks?|"
     r"st|nd|rd|th|rpe|rir|k|m|s|h|d|w)$",
@@ -398,6 +450,7 @@ def _franco_token_is_excluded(token: str) -> bool:
     normalized = token.casefold()
     return bool(
         normalized in _FRANCO_TECH_TOKENS
+        or normalized in _FRANCO_ENGLISH_LOOKALIKES
         or _FRANCO_UNIT_SUFFIX.fullmatch(normalized)
         or re.fullmatch(r"\d+[xX]\d+", normalized)
         or re.fullmatch(r"\d+(?:st|nd|rd|th)", normalized)
@@ -512,14 +565,28 @@ _FRANCO_TEAR_STRUCTURE_PATTERN = re.compile(
 )
 
 
+# Franco "going numb" as a verb or adjective: btnamel, betnamel, bynamel, mnamela,
+# namelet (#1349). These words have no digit, so the token gate would drop them.
+_FRANCO_NUMBNESS_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9])(?:[wf][ei]?)?"
+    r"(?:(?:b[ei]?)?[ty][ei]?n[ae]?mm?[ei]?l|m[ei]?n[ae]?mm?[ei]?l(?:a|ah|een|in)?|namm?[ei]?l[ei]?t)"
+    r"(?![A-Za-z0-9])",
+    re.IGNORECASE,
+)
+
+
+def _has_franco_clinical_phrase(text: str) -> bool:
+    return bool(_FRANCO_TEAR_STRUCTURE_PATTERN.search(text) or _FRANCO_NUMBNESS_PATTERN.search(text))
+
+
 def is_franco_clinical(text: str) -> bool:
-    return bool(_FRANCO_TEAR_STRUCTURE_PATTERN.search(text)) or _has_franco_clinical_candidate(
+    return _has_franco_clinical_phrase(text) or _has_franco_clinical_candidate(
         _eligible_franco_clinical_tokens(text)
     )
 
 
 def is_franco_clinical_franco_message(text: str) -> bool:
-    return bool(_FRANCO_TEAR_STRUCTURE_PATTERN.search(text)) or _has_franco_clinical_candidate(
+    return _has_franco_clinical_phrase(text) or _has_franco_clinical_candidate(
         _franco_message_tokens(text)
     )
 
@@ -738,9 +805,6 @@ def evaluate_clinical_semantic_guard(query: str, threshold: float = 0.70) -> tup
 # --- Pain / ache detection for coaching_qa doctor-line safeguard (#958) ------
 # Reuses the existing pain stems, DOMS/fatigue bypasses, and Franco
 # transliteration without changing what triggers the clinical stop reply.
-_ARABIC_PAIN_PARTICIPLE_PATTERN = _arabic_stem_pattern(
-    ("واجع", "واجعه", "واجعا", "واجعت", "مواجع")
-)
 _ENGLISH_PAIN_OR_ACHE_PATTERN = re.compile(
     r"(?<![A-Za-z0-9_])(?:pain|painful|hurt(?:s|ing)?|"
     r"(?:head|back|tooth)?ache(?:s)?|ach(?:ing|y)|twinge|throbbing|stinging)(?![A-Za-z0-9_])",
@@ -759,7 +823,7 @@ def _franco_has_pain_candidate(tokens) -> bool:
     try:
         for token in tokens:
             for candidate in _franco_arabic_candidates(token):
-                if pain_pattern.fullmatch(candidate) or _ARABIC_PAIN_PARTICIPLE_PATTERN.fullmatch(candidate):
+                if pain_pattern.fullmatch(candidate):
                     return True
         return False
     except Exception:
@@ -777,10 +841,7 @@ def has_pain_or_ache_mention(query: str, *, franco_message: bool = False) -> boo
         return False
     if ARABIC_SCRIPT_RE.search(text):
         normalized = normalize_arabic_text(text)
-        has_ar_pain = bool(
-            _ARABIC_CATEGORY_PATTERNS["pain"].search(normalized)
-            or _ARABIC_PAIN_PARTICIPLE_PATTERN.search(normalized)
-        )
+        has_ar_pain = bool(_ARABIC_CATEGORY_PATTERNS["pain"].search(normalized))
         has_en_pain = bool(_ENGLISH_PAIN_OR_ACHE_PATTERN.search(text))
         if not (has_ar_pain or has_en_pain):
             return False
@@ -848,6 +909,35 @@ _ARABIC_MILD_ACHE_WORDS = re.compile(
 )
 
 
+#: Soreness here is a joint, the head, the throat or the skin, not a worked muscle.
+_ENGLISH_NOT_A_MUSCLE = re.compile(
+    r"\b(?:knees?|shoulders?|elbows?|wrists?|ankles?|hips?|back|neck|spine|joints?|tendons?|throat|eyes?|ears?|"
+    r"head|mouth|gums?|tooth|teeth|skin|groin|foot|feet|heels?|ribs?|stomach)\b",
+    re.IGNORECASE,
+)
+
+
+def is_normal_muscle_soreness(query: str) -> bool:
+    """True for plainly named muscle soreness with no joint and no warning sign (#1357)."""
+    text = (query or "").strip()
+    if (
+        not text
+        or RE_TRAUMA_SENSATIONS.search(text)
+        or RE_ACUTE_PAIN_SIGNALS.search(text)
+        or _ENGLISH_RED_FLAG_SIGNALS.search(text)
+        or _EXPLICIT_CLINICAL_MENTIONS.search(text)
+        or RE_ENGLISH_INJURY_PHRASES.search(text)
+        or _ENGLISH_NOT_A_MUSCLE.search(text)
+    ):
+        return False
+    if ARABIC_SCRIPT_RE.search(text):
+        normalized = normalize_arabic_text(text)
+        return bool(
+            re.search(r"\bdoms\b|تكسير|متكسر", normalized, re.IGNORECASE)
+        ) and not _ARABIC_RED_FLAG_WORDS.search(normalized) and _arabic_benign_soreness(normalized, text)
+    return bool(re.search(r"\b(?:sore|soreness|doms)\b", text, re.IGNORECASE))
+
+
 def is_mild_ache_without_red_flags(query: str) -> bool:
     """True when the message describes an ordinary post-training ache or soreness
     with no clinical red flags (#958). Only used for today-adjustment questions."""
@@ -877,7 +967,6 @@ def is_mild_ache_without_red_flags(query: str) -> bool:
         return bool(
             _ARABIC_MILD_ACHE_WORDS.search(normalized)
             or _ARABIC_CATEGORY_PATTERNS["pain"].search(normalized)
-            or _ARABIC_PAIN_PARTICIPLE_PATTERN.search(normalized)
             or _ENGLISH_MILD_ACHE_WORDS.search(text)
         )
     return bool(_ENGLISH_MILD_ACHE_WORDS.search(text))

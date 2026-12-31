@@ -18,6 +18,10 @@ person wrote. They use the glossary term when naming something in the app
 (Training program, Exercise library, Checkpoint) and everyday Egyptian gym
 words otherwise, such as **سيتات** for sets and **عدّات** for reps.
 
+The workout logger's **first-time weight notes** (#1290) are also Egyptian, and
+keep the glossary words **مجموعة** and **تكرار** because they sit beside the
+logger's own labels.
+
 **MAYOS**:
 From Greek μυός, meaning “muscle”; pronounced /ˈmeɪ.os/. The Latin wordmark stays “MAYOS” in both languages.
 _Arabic_: ميوس
@@ -120,8 +124,11 @@ A player who keeps training without a personal record on any exercise in the cur
 **Stall length**:
 The number of consecutive committing sessions without a personal record on any exercise in the current program. A personal-record session resets it to zero; otherwise the first session under a new program version counts as one.
 
+**Training block**:
+The stretch of training a Volume review looks back over. It carries on through edits to the same program; an accepted Volume review, a new program or a different number of training days starts a new one for every muscle.
+
 **Volume review**:
-A per-muscle assessment of a player's weekly working sets, made once at least four weeks of the current program have enough training behind them. Each muscle is judged progressing, stalled, or under-recovered from its primary exercises, which leads to keeping, adding, or removing sets. It is distinct from Stalling, which concerns the whole player.
+A per-muscle assessment of a player's weekly working sets, made once at least four weeks of the current Training block have enough training behind them. A muscle an edit touched in the last four weeks is left out until its own four weeks are up. Each muscle is judged progressing, holding, stalled, or under-recovered from its primary exercises, which leads to keeping, adding, or removing sets. Holding is steady strength with good recovery while the player's goal is to lose fat; for any other goal that is stalled. It is distinct from Stalling, which concerns the whole player.
 _Arabic_: مراجعة مجموعات التدريب
 
 **Roster briefing**:
@@ -247,7 +254,7 @@ Where a player trains, as one of Commercial gym, Home gym, or Bodyweight only. A
 _Avoid_: Gym type, location
 
 **Experience level**:
-How long a player has trained, as one of beginner (under 2 training years), intermediate (2 to under 5) or advanced (5 or more), derived from their training years. It sets working-set effort in reps in reserve and, later, Volume review ceilings.
+How far along a player is in their training, as one of beginner, intermediate or advanced. It comes from the level check (regular training time, a recent break, how often weights go up and, optionally, recent barbell lifts) or from an easier level the player chose. Players who have done neither keep the level from their training years: beginner under 2, intermediate 2 to under 5, advanced 5 or more. It sets working-set effort in reps in reserve and, later, Volume review ceilings.
 _Avoid_: Training level, skill level
 
 **Training ledger**:
@@ -431,6 +438,10 @@ The conditioning work a training day prescribes, recorded in a workout as a Card
 The kind of cardio done: Treadmill, Stairmaster, Bike, Elliptical, Rower, Outdoor walk or run, or Other.
 _Arabic_: جهاز الكارديو
 
+**Cardio step**:
+One of five settings of the fat-loss treadmill walk, from easiest to hardest. A Player starts on the step their answer gives and moves with how their sessions feel.
+_Avoid_: Cardio level, tier
+
 **Cardio calories**:
 The net calories a Cardio entry burned above resting, estimated deterministically from the machine, its settings, the minutes and the Player's bodyweight. Half of the Cardio calories logged beyond the day's prescribed cardio are added to that day's calorie target.
 _Arabic_: سعرات الكارديو
@@ -571,6 +582,10 @@ _Arabic_: تبديل طعام في الخطة
 A Player replaces one planned food for the current Player-local date only. The Nutrition plan does not change, and the original food is back the next day.
 _Arabic_: تبديل النهارده بس
 
+**Meal edit**:
+A Player changes, adds or deletes the foods of one planned meal with their own grams, for the current Player-local date only or for good. The other foods keep their grams. A rebuild of the Nutrition plan replaces an edit made for good.
+_Arabic_: تعديل الوجبة
+
 **Food swap request**:
 A Player's request for their Coach to replace a food in a Coach-authored Nutrition plan. The plan does not change until the Coach applies a replacement.
 _Arabic_: طلب تبديل طعام من المدرب
@@ -617,5 +632,5 @@ The amount in EGP a Lifter Pro wants to spend on food each week. On its own it o
 _Arabic_: ميزانية الأكل
 
 **Low budget**:
-A button in the Nutrition tab that switches the plan to the cheapest meals for the same Nutrition targets. If those still cost more than the Weekly food budget, animal protein is required in at least one meal a day instead of every main meal.
+A button in the Nutrition tab that builds the plan around the Weekly food budget for the same Nutrition targets: at or just under the budget, with animal protein at lunch and then dinner first. If even the cheapest plan with animal protein in every main meal costs more, animal protein is required in at least one meal a day instead. Without a budget it gives the cheapest plan; a budget above the normal plan's cost keeps the normal plan.
 _Arabic_: ميزانية قليلة

@@ -184,6 +184,7 @@ def test_app_version_policy_is_public_and_uses_configured_values(api, monkeypatc
         "min_build": 0,
         "latest_build": 0,
         "store_url": "https://play.google.com/store/apps/details?id=com.mayos.mayos_mobile",
+        "festive_look": True,
     }
     monkeypatch.setenv("MIN_ANDROID_BUILD", "321")
     monkeypatch.setenv("ANDROID_STORE_URL", "https://play.example.test/mayos")
@@ -195,26 +196,36 @@ def test_app_version_policy_is_public_and_uses_configured_values(api, monkeypatc
         "min_build": 321,
         "latest_build": 0,
         "store_url": "https://play.example.test/mayos",
+        "festive_look": True,
     }
+
+
+@pytest.mark.parametrize("value", ["0", "false", "off", "no"])
+def test_festive_look_can_be_switched_off(api, monkeypatch, value):
+    """One setting turns the New Year look off for everyone (#1273)."""
+    client, _db = api
+    monkeypatch.setenv("FESTIVE_LOOK_ENABLED", value)
+    assert client.get("/app/version-policy").json()["festive_look"] is False
 
 
 @pytest.mark.parametrize(
     ("released", "expected_min", "expected_latest"),
     [
-        ("3,4,5,7,8,9,11", 8, 11),
-        ("11, 9 ,12", 9, 12),
-        ("9,11", 0, 11),
-        ("12", 0, 12),
+        ("3,4,5,7,8,9,11", 9, 11),
+        ("11, 9 ,12", 10, 12),
+        ("13,15,16", 14, 16),
+        ("12", 10, 12),
+        ("2", 0, 2),
         ("", 0, 0),
         ("9,x,11", 0, 0),
         ("9,-11", 0, 0),
     ],
-    ids=("seven", "unsorted-spaces", "two", "one", "empty", "malformed", "negative"),
+    ids=("seven", "unsorted-spaces", "skipped-14", "one", "first-builds", "empty", "malformed", "negative"),
 )
-def test_released_builds_set_latest_and_force_three_releases_behind(
+def test_released_builds_set_latest_and_force_three_builds_behind(
     api, monkeypatch, released, expected_min, expected_latest
 ):
-    """The latest release drives the banner; 3+ releases behind is forced (#1020)."""
+    """The latest release drives the banner; 3+ version numbers behind is forced (#1020, #1281)."""
     client, _db = api
     monkeypatch.delenv("MIN_ANDROID_BUILD", raising=False)
     monkeypatch.setenv("ANDROID_RELEASED_BUILDS", released)
@@ -228,15 +239,15 @@ def test_manual_minimum_overrides_the_released_list(api, monkeypatch):
     monkeypatch.setenv("MIN_ANDROID_BUILD", "5")
     assert client.get("/app/version-policy").json()["min_build"] == 5
     monkeypatch.setenv("MIN_ANDROID_BUILD", "0")
-    assert client.get("/app/version-policy").json()["min_build"] == 8
+    assert client.get("/app/version-policy").json()["min_build"] == 9
 
 
-def test_build_three_releases_behind_gets_upgrade_required(api, monkeypatch):
+def test_build_three_versions_behind_gets_upgrade_required(api, monkeypatch):
     client, _db = api
     monkeypatch.delenv("MIN_ANDROID_BUILD", raising=False)
     monkeypatch.setenv("ANDROID_RELEASED_BUILDS", "7,8,9,11")
-    assert client.get("/auth/me", headers={"X-MAYOS-Build": "7"}).status_code == 426
-    assert client.get("/auth/me", headers={"X-MAYOS-Build": "8"}).status_code == 401
+    assert client.get("/auth/me", headers={"X-MAYOS-Build": "8"}).status_code == 426
+    assert client.get("/auth/me", headers={"X-MAYOS-Build": "9"}).status_code == 401
 
 
 def test_register_is_exempt_from_android_build_policy(api, monkeypatch):
@@ -508,9 +519,16 @@ def test_policy_source_file_exists_and_every_section_is_served(api):
     # wraps across lines and bolds its lead-ins.
     flat = " ".join(source.split()).replace("**", "")
     from service import privacy_policy
-    assert privacy_policy.POLICY_VERSION == "1.26"
-    assert privacy_policy.POLICY_EFFECTIVE_DATE == "2026-12-24"
-    assert "Effective date: 2026-12-24 — Policy version 1.26" in body
+    assert privacy_policy.POLICY_VERSION == "1.28"
+    assert privacy_policy.POLICY_EFFECTIVE_DATE == "2026-12-30"
+    assert "Effective date: 2026-12-30 — Policy version 1.28" in body
+    assert "The assistant sees your level, never these lift numbers" in flat
+    assert "your level check answers, including the bench press, squat and deadlift numbers" in flat
+    assert (
+        "For each notification we also record whether it was sent, and when your device showed it"
+        " and when you tapped it, if your device can tell us. We use this to check that"
+        " notifications arrive, and delete it after the same 90 days."
+    ) in flat
     assert "may set the typical price MAYOS shows; nobody sees your price or your name" in flat
     assert "محدش بيشوف سعرك ولا اسمك" in flat
     assert "Germany (Contabo)" in flat and "fly.io" not in flat.lower()

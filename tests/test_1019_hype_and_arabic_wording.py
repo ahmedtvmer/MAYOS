@@ -369,7 +369,9 @@ def test_reported_short_typod_and_franco_photo_questions_across_all_three_regist
     )
     system = payload[0].content
 
-    assert f"Reply language for this turn: {expected_lang}" in system
+    # Franco is answered in Egyptian Arabic script (#1353).
+    expected_reply_language = "Egyptian Arabic in Arabic script" if expected_lang == "Franco" else expected_lang
+    assert f"Reply language for this turn: {expected_reply_language}" in system
     assert IMAGE_RULES.strip() in system
     expected_tone_prefix = {
         "street": "Tone for this turn: street-casual.",

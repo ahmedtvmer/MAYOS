@@ -68,6 +68,48 @@ void main() {
     expect(tapped, isNotNull);
   });
 
+  testWidgets('only three foods show until See more', (WidgetTester tester) async {
+    final WeeklyFoodCost cost = WeeklyFoodCost.fromJson(<String, dynamic>{
+      'state': 'ready',
+      'weekly': 500,
+      'training_days': 7,
+      'rest_days': 0,
+      'day_costs': <String, dynamic>{
+        'training_day': <String, dynamic>{
+          'cost': 70,
+          'lines': <dynamic>[
+            for (int i = 1; i <= 5; i++)
+              <String, dynamic>{
+                'food_id': '$i', 'name': 'Food $i', 'grams': 100,
+                'cost': 60 - i, 'label': 'MAYOS list', 'stale': false,
+              },
+          ],
+        },
+      },
+    });
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: SingleChildScrollView(
+                child: WeeklyCostCard(
+                    cost: cost, copy: const NutritionCopy('en'))))));
+    expect(find.textContaining('Food '), findsNWidgets(3));
+
+    await tester.tap(find.text('See more'));
+    await tester.pump();
+    expect(find.textContaining('Food '), findsNWidgets(5));
+
+    await tester.tap(find.text('See less'));
+    await tester.pump();
+    expect(find.textContaining('Food '), findsNWidgets(3));
+  });
+
+  testWidgets('a short list has no See more', (WidgetTester tester) async {
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: WeeklyCostCard(cost: _cost(), copy: const NutritionCopy('en')))));
+    expect(find.byKey(const Key('weekly_cost_see_more')), findsNothing);
+  });
+
   test('a line says whose price it is, also with a label-only older server', () {
     String origin(String language, Map<String, dynamic> json) {
       final WeeklyCostLine line = WeeklyCostLine.fromJson(json);

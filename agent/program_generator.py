@@ -30,7 +30,7 @@ from agent.program_blueprints import (
     WARMUP_REPS,
     WARMUP_REST_SECONDS,
     WARMUP_SETS,
-    experience_level_for_training_age,
+    prescription_level_for_profile,
     is_escalated_isolation,
     is_poor_recovery_profile,
     rest_seconds_for_exercise_class,
@@ -59,6 +59,7 @@ from agent.program_cardio import CoachCardioOptions, apply_program_cardio
 from agent.program_order import order_program_exercises
 from agent.focus_muscles import (
     FOCUS_EXTRA_TABLE, FOCUS_MUSCLE_SLOTS, FOCUS_MULTIPLIER, FOCUS_REGION_POLICY,
+    FOCUS_SIDE, push_pull_role,
 )
 from core.muscle_volume import main_group_for_focus
 from agent.program_rationale import (
@@ -1079,7 +1080,7 @@ def _build_program(
 
 
 def _order_generated_program(program, day_families, profile):
-    experience_level = experience_level_for_training_age(profile.get("training_age_years", 0.0))
+    experience_level = prescription_level_for_profile(profile)
     rationale_days = {
         day["day_order"]: day for day in program.program_rationale["days"]
     }
@@ -1122,7 +1123,7 @@ def _apply_focus_muscles(program, focus_muscles, profile, ledger, day_families):
         limitations=profile.get("injuries_or_limitations", NO_LIMITATIONS),
         rep_preference=profile.get("rep_preference", "balanced"),
         recovery_cut=False,
-        experience_level=experience_level_for_training_age(profile.get("training_age_years", 0.0)),
+        experience_level=prescription_level_for_profile(profile),
         movement_restrictions=tuple(profile.get("movement_restrictions", ())),
         skipped_exercise_ids=skipped_exercise_ids(profile),
     )
@@ -1150,6 +1151,7 @@ def _apply_focus_muscles(program, focus_muscles, profile, ledger, day_families):
         focus_reason = _insert_focus_extras(program, plan, ledger, focus_reasons)
         focus_reasons.append(focus_reason)
     _recompute_focus_actual_weekly_sets(program, focus_reasons, ledger)
+    _record_focus_weekly_exposures(program, focus_reasons, ledger)
     _recompute_focus_positions(program, focus_reasons)
     program.program_rationale["focus_muscles"] = focus_reasons
 
@@ -1283,12 +1285,62 @@ def _insert_next_focus_extra(program, plan, opened_days, ledger):
     day, day_choice = _focus_target_day_for_extra(
         program, plan, slot_key, opened_days
     )
+    if day is not None and _is_cross_day(plan, day) and not _is_isolation(candidate, slot_key):
+        # The opposite push/pull day only takes isolations (#550): keep the extra
+        # weekly session with one, or move the compound to a day of its own side.
+        isolation, isolation_slot = _focus_isolation_candidate(program, plan, ledger)
+        if isolation is not None:
+            candidate, slot_key = isolation, isolation_slot
+            day, day_choice = _focus_target_day_for_extra(program, plan, slot_key, opened_days)
+        else:
+            day, day_choice = _focus_target_day_for_extra(
+                program, plan, slot_key, opened_days, allow_cross_days=False
+            )
     if day is None:
         return None
+    day_choice["params"]["cross_day"] = _is_cross_day(plan, day)
     actual = _current_focus_weekly_sets(program, plan, ledger)
     placement = _FocusExtraPlacement(plan, slot_key, actual, day_choice)
     exercise = _insert_focus_exercise(program, day, candidate, placement)
     return day, exercise, day_choice
+
+
+def _is_cross_day(plan, day):
+    """Whether the day trains only the opposite push/pull side of the Focus muscle.
+
+    Judged on the day before any Focus extra, so an earlier extra can't change it.
+    """
+    side = FOCUS_SIDE.get(plan.focus["muscle"])
+    role = push_pull_role(
+        plan.day_families[day.day_order],
+        [exercise.slot_key for exercise in plan.baseline_exercises[day.day_order]],
+    )
+    return side is not None and role is not None and side != role
+
+
+def _is_isolation(candidate, slot_key):
+    return (
+        SLOT_SPECS[slot_key].archetype == "isolation"
+        and candidate.get("mechanic") == "isolation"
+    )
+
+
+def _focus_isolation_candidate(program, plan, ledger):
+    """First eligible isolation for the Focus muscle, from any of its slots."""
+    used_ids = {exercise.exercise_id for day in program.days for exercise in day.exercises}
+    for slot_key in plan.candidate_policy["candidate_slots"]:
+        if SLOT_SPECS[slot_key].archetype != "isolation":
+            continue
+        candidate = _eligible_focus_candidate(
+            plan.candidate_policy, slot_key, used_ids, plan.context, ledger, isolation_only=True
+        )
+        if candidate is None:
+            continue
+        candidate_id = str(candidate["id"])
+        plan.exercise_credits.update(_focus_placement_credits(ledger, {candidate_id: slot_key}))
+        if _focus_exercise_credit(plan, candidate_id) > 0:
+            return candidate, slot_key
+    return None, None
 
 
 def _focus_extra_candidate_for_program(program, focus_policy, context, ledger):
@@ -1420,6 +1472,25 @@ def _recompute_focus_actual_weekly_sets(program, focus_reasons, ledger):
         _record_focus_actual(program, focus_reason, actual)
 
 
+def _record_focus_weekly_exposures(program, focus_reasons, ledger):
+    """Store how many days a week train each Focus muscle once every extra is placed."""
+    current_exercises = _current_focus_exercises(program)
+    exercise_credits = _focus_placement_credits(ledger, {
+        str(exercise.exercise_id): exercise.slot_key
+        for exercises in current_exercises.values()
+        for exercise in exercises
+    })
+    for focus_reason in focus_reasons:
+        target_group = main_group_for_focus(focus_reason["muscle"]) or focus_reason["muscle"]
+        weekly_exposures = sum(
+            _focus_baseline_sets(target_group, {day_order: exercises}, exercise_credits) > 0
+            for day_order, exercises in current_exercises.items()
+        )
+        for extra in focus_reason.get("extras", ()):
+            # The exercise's own rationale holds this same day-choice record.
+            extra["day_choice_reason"]["params"]["weekly_exposures"] = weekly_exposures
+
+
 def _recompute_focus_positions(program, focus_reasons):
     focus_muscles_by_exercise = {
         exercise_id: item["muscle"]
@@ -1492,11 +1563,14 @@ def _focus_target_weekly_sets(baseline: float) -> float:
     return max(baseline + 2, nearest_two_set_step)
 
 
-def _focus_target_day_for_extra(program, plan, slot_key, opened_days):
+def _focus_target_day_for_extra(
+    program, plan, slot_key, opened_days, *, allow_cross_days=True
+):
     muscle = plan.focus["muscle"]
     eligible_days = [
         day for day in _focus_days_under_cap(program)
         if _focus_day_region_eligible(day, plan, slot_key)
+        and (allow_cross_days or not _is_cross_day(plan, day))
     ]
     available = [day for day in eligible_days if day.day_order not in opened_days]
     if not eligible_days:
@@ -1634,7 +1708,9 @@ def _focus_day_choice_reason(code, muscle, exposures, day_order):
     }}
 
 
-def _eligible_focus_candidate(focus_policy, slot_key, used_ids, context, ledger):
+def _eligible_focus_candidate(
+    focus_policy, slot_key, used_ids, context, ledger, *, isolation_only=False
+):
     used_ids = set(used_ids) | set(context.skipped_exercise_ids)
     candidates, _ = _fetch_generation_candidates(slot_key, context, used_ids, ledger=ledger)
     excluded_equipment = {
@@ -1643,6 +1719,7 @@ def _eligible_focus_candidate(focus_policy, slot_key, used_ids, context, ledger)
     candidates = [
         candidate for candidate in candidates
         if str(candidate.get("equipment") or "").strip().casefold() not in excluded_equipment
+        and (not isolation_only or _is_isolation(candidate, slot_key))
     ]
     preferred_ids = focus_policy.get("preferred_exercise_ids_by_slot", {}).get(slot_key)
     if preferred_ids:
@@ -1707,7 +1784,7 @@ def _generate_program_days(
         limitations=profile.get("injuries_or_limitations", NO_LIMITATIONS),
         rep_preference=request.rep_preference_override or profile.get("rep_preference", "balanced"),
         recovery_cut=is_poor_recovery_profile(profile),
-        experience_level=experience_level_for_training_age(profile.get("training_age_years", 0.0)),
+        experience_level=prescription_level_for_profile(profile),
         movement_restrictions=tuple(profile.get("movement_restrictions", ())),
         skipped_exercise_ids=skipped_exercise_ids(profile),
     )
@@ -1752,7 +1829,11 @@ def _generate_program_days(
         if skipped_restrictions:
             day_rationale["skipped"] = skipped_restrictions
         rationale_days.append(day_rationale)
-    cardio_adjustments = apply_program_cardio(days, split_plan.days, profile, request.coach_cardio)
+    from service.cardio_steps import step_for_new_program
+
+    cardio_adjustments = apply_program_cardio(
+        days, split_plan.days, profile, request.coach_cardio, step_for_new_program(ledger)
+    )
     if cardio_adjustments:
         for day_rationale in rationale_days:
             day_rationale["cardio_restriction"] = cardio_adjustments

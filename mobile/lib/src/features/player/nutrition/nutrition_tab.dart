@@ -27,9 +27,11 @@ import '../../../router.dart';
 import '../../nutrition/pace_proposal_card.dart';
 import '../tour/tour_targets.dart';
 import 'nutrition_pace_dial.dart';
+import 'own_meals_warning.dart';
 import 'food_log_day_view.dart';
 import 'nutrition_targets_view.dart';
 import 'food_budget_card.dart';
+import 'food_budget_polling.dart';
 import 'food_budget_screen.dart';
 import 'food_price_sheet.dart';
 import 'meal_offer_card.dart';
@@ -47,14 +49,17 @@ class NutritionTab extends ConsumerStatefulWidget {
 }
 
 class _NutritionTabState extends ConsumerState<NutritionTab>
-    with RefetchOnReconnect<NutritionTab> {
+    with RefetchOnReconnect<NutritionTab>, FoodBudgetPolling<NutritionTab> {
   @override
   Future<void> refreshAfterReconnect() async {
     if (!_saving && !_waterSaving && _plan?.state != 'not_started') await _load();
   }
 
   NutritionPlanState? _plan;
-  String _sex = 'male';
+
+  /// The onboarding answer. Setup asks only when the profile has none (#1322).
+  String? _sex;
+  bool _askSex = false;
   String _activity = 'mostly_sitting';
   bool _pregnancy = false;
   bool _condition = false;
@@ -101,7 +106,8 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
       if (mounted) {
         setState(() {
           _plan = plan;
-          _sex = plan.sex ?? 'male';
+          _askSex = plan.sex == null;
+          _sex = plan.sex ?? _sex;
           _activity = plan.dailyActivity ?? _activity;
           // A reload that started before a tap must not undo it (#906).
           if (!_waterSaving) _waterGlasses = plan.todayWaterGlasses;
@@ -154,7 +160,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
     if (!mounted) return;
     try {
       final FoodBudget budget = await ref.read(apiClientProvider).foodBudget();
-      if (mounted && !_budgetBusy) setState(() => _budget = budget);
+      if (mounted && !_budgetBusy) followBudget(budget);
     } on ApiException {
       // Supplementary card: a failed load hides it and never breaks the tab.
       if (mounted && !_budgetBusy) setState(() => _budget = null);
@@ -176,6 +182,10 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
 
   Future<void> _answerMealOffer(bool accept) async {
     final int planVersionId = _mealOffer!.planVersionId!;
+    if (accept &&
+        (!await confirmReplacingOwnMeals(context, ref) || !mounted)) {
+      return;
+    }
     // A No is saved in the background; only a Yes builds something.
     setState(() {
       if (accept) {
@@ -223,13 +233,18 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
   /// The server has already rebuilt the meals: show them everywhere.
   void _budgetSaved(FoodBudget budget) {
     setState(() {
-      _budget = budget;
       _budgetBusy = false;
     });
+    followBudget(budget);
     ref.read(playerNutritionRevisionProvider.notifier).state++;
   }
 
+  @override
+  void showBudget(FoodBudget budget) => setState(() => _budget = budget);
+
   Future<void> _setLowBudget(bool enabled) async {
+    if (!await confirmReplacingOwnMeals(context, ref) || !mounted) return;
+    stopFollowingBudget();
     setState(() => _budgetBusy = true);
     try {
       final FoodBudget budget =
@@ -238,6 +253,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() => _budgetBusy = false);
+      followBudget(_budget!);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(
               displayCopyOf(context).failureMessage(apiFailureMessage(error)))));
@@ -288,6 +304,8 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
   }
 
   Future<void> _save() async {
+    final String? sex = _sex;
+    if (sex == null) return;
     setState(() {
       _saving = true;
       _error = null;
@@ -295,7 +313,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
     try {
       final NutritionPlanState plan =
           await ref.read(apiClientProvider).setupNutrition(
-        sex: _sex,
+        sex: sex,
         sexConfirmed: true,
         dailyActivity: _activity,
         screening: <String, bool>{
@@ -494,8 +512,10 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
                       style: Theme.of(context).textTheme.headlineMedium),
                 ),
                 const SizedBox(height: MayosSpacing.md),
-                _sexConfirmation(copy),
-                const SizedBox(height: 16),
+                if (_askSex) ...<Widget>[
+                  _sexConfirmation(copy),
+                  const SizedBox(height: 16),
+                ],
                 _activityQuestion(copy),
                 const SizedBox(height: 16),
                 _healthCheck(copy),
@@ -518,7 +538,8 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
                   ButtonSegment(value: 'male', label: Text(copy.male)),
                   ButtonSegment(value: 'female', label: Text(copy.female)),
                 ],
-                selected: <String>{_sex},
+                emptySelectionAllowed: _sex == null,
+                selected: <String>{if (_sex != null) _sex!},
                 onSelectionChanged: _saving
                     ? null
                     : (Set<String> selected) =>
@@ -684,7 +705,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
                               id: 'food_log',
                               child: FilledButton(
                                   key: const Key('food_log_entry_point'),
-                                  onPressed: _saving ? null : _save,
+                                  onPressed: _saving || _sex == null ? null : _save,
                                   child: Text(_saving
                                       ? copy.saving
                                       : copy.showTargets)))))))))));
@@ -938,6 +959,10 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
     final int? proposalId =
         rawId is num ? rawId.toInt() : int.tryParse('$rawId');
     if (proposalId == null || _saving) return;
+    if (decision == 'accepted' &&
+        (!await confirmReplacingOwnMeals(context, ref) || !mounted)) {
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;

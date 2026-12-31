@@ -27,6 +27,7 @@ from database.migration_manager import CHECKPOINT_REVIEWS_DDL
 from database.ledger.nutrition_drafts import NUTRITION_DRAFTS_DDL
 from database.ledger.food_prices import FOOD_PRICE_OVERRIDES_DDL
 from database.ledger.nutrition_budget import NUTRITION_BUDGET_DDL
+from database.ledger.cardio_steps import CARDIO_STEPS_DDL
 from database.ledger.nutrition_meal_offer import NUTRITION_MEAL_OFFER_DDL
 from database.ledger.nutrition import (
     NUTRITION_MEAL_GENERATION_CACHE_DDL,
@@ -39,6 +40,7 @@ from database.ledger.physique_notes import PHYSIQUE_NOTES_DDL
 from database.ledger.health_conditions import HEALTH_CONDITIONS_DDL
 from database.ledger.chat_consent import CHAT_CONSENT_DDL
 from database.ledger.nutrition_day_type import NUTRITION_DAY_TYPE_DDL
+from database.ledger.nutrition_today_meals import NUTRITION_TODAY_MEALS_DDL
 from database.ledger.nutrition_today_swaps import NUTRITION_TODAY_SWAPS_DDL
 from database.ledger.shopping_list import SHOPPING_LIST_DDL
 from database.ledger.xp import XP_DDL
@@ -215,6 +217,8 @@ class SchemaMixin:
                 sleep_hours TEXT,
                 injury_areas_json TEXT,
                 skipped_exercises_json TEXT,
+                experience_level TEXT,
+                level_return_started_at TEXT,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );
@@ -298,7 +302,8 @@ class SchemaMixin:
                 published_by_coach_account_id TEXT,
                 source_template_id TEXT,
                 design_version INTEGER,
-                program_rationale_json TEXT
+                program_rationale_json TEXT,
+                continues_block INTEGER NOT NULL DEFAULT 0
             );
             CREATE TABLE IF NOT EXISTS program_days (
                 id TEXT PRIMARY KEY,
@@ -461,6 +466,7 @@ class SchemaMixin:
                 *SESSION_WARMUP_SETS_DDL,
                 *SESSION_CARDIO_DDL,
                 *SESSION_CARDIO_ENTRIES_DDL,
+                *CARDIO_STEPS_DDL,
                 *CHECKPOINT_REVIEWS_DDL,
                 *DELOAD_CHOICES_DDL,
                 *INJURY_RECORDS_DDL,
@@ -500,6 +506,7 @@ class SchemaMixin:
                 *SHOPPING_LIST_DDL,
                 *NUTRITION_BUDGET_DDL,
                 *NUTRITION_MEAL_OFFER_DDL,
+                *NUTRITION_TODAY_MEALS_DDL,
             )
         ))
         ensure_revision_schema(
@@ -1130,6 +1137,7 @@ class SchemaMixin:
             self._ensure_model_usage_cached_input_tokens_column()
             self._ensure_linked_sign_in_account_provider()
             self._ensure_google_email_and_product_contact()
+            self._ensure_exercise_technique_translations_schema()
             self._ensure_program_request_week_columns()
             ensure_food_swap_request_schema(self.catalog_conn)
             self._ensure_coach_invites_revoked_at()
@@ -1554,4 +1562,18 @@ class SchemaMixin:
             self.catalog_conn.execute(
                 "CREATE TABLE IF NOT EXISTS product_email_consent ("
                 "account_id TEXT PRIMARY KEY, consented_at TEXT NOT NULL)"
+            )
+
+    def _ensure_exercise_technique_translations_schema(self) -> None:
+        """Shared catalog cache for lazy Egyptian Arabic exercise techniques (ADR 136, #535)."""
+        with self._catalog_lock, self.catalog_conn:
+            self.catalog_conn.execute(
+                "CREATE TABLE IF NOT EXISTS exercise_technique_translations ("
+                "exercise_id TEXT NOT NULL, "
+                "source_hash TEXT NOT NULL, "
+                "arabic_text TEXT NOT NULL, "
+                "reviewed INTEGER NOT NULL DEFAULT 0 CHECK (reviewed IN (0, 1)), "
+                "created_at TEXT NOT NULL, "
+                "updated_at TEXT NOT NULL, "
+                "PRIMARY KEY (exercise_id, source_hash))"
             )

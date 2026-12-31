@@ -318,7 +318,7 @@ def _typical_player_section(typical: dict[str, Any]) -> str:
     return '<section class="health-panel"><h2>The typical Player</h2>' + body + "</section>"
 
 
-def activity_page(report: dict[str, Any]) -> str:
+def activity_page(report: dict[str, Any], push_section: str = "") -> str:
     """Renders the full Activity page main element (totals only, no names or scripts)."""
     return (
         '<main class="activity-page"><h1>Activity</h1>'
@@ -329,5 +329,6 @@ def activity_page(report: dict[str, Any]) -> str:
         + _features_section(report["features"], report["has_feature_activity"])
         + _funnel_section(report["funnel"])
         + _typical_player_section(report["typical"])
+        + push_section
         + "</main>"
     )

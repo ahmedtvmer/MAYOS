@@ -628,8 +628,8 @@ def test_preview_equals_saved_for_always_swap_and_swap_base_never_in_api(meals_a
 
 
 def test_doctor_protein_limit_refuses_balanced_swap_and_weekly_limits_stay_safe(program_store, tmp_path):
-    # The plan has 109 g; with 75 g of chicken (#1220) the day reaches 115 g, over 107 g + 5%.
-    store = _beans_chicken_store(program_store, tmp_path, doctor_protein_g=107)
+    # The plan has 109 g; with 75 g of chicken (#1220) the day reaches 115 g, over 112 g.
+    store = _beans_chicken_store(program_store, tmp_path, doctor_protein_g=112)
     ledger = store.ledger
     active = ledger.get_active_nutrition_plan()
 

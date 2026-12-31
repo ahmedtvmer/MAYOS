@@ -11,6 +11,7 @@ import '../../../core/client_session_id.dart';
 import '../../../core/models.dart';
 import '../../../core/rest_alerts.dart';
 import '../../../core/rest_length.dart';
+import '../../../core/starting_weight.dart';
 
 /// Why [ActiveWorkoutController.startFromDay] refused to start: there is at
 /// most one Active workout per account, so a second start must first be
@@ -405,6 +406,7 @@ class ActiveWorkoutController extends StateNotifier<ActiveWorkoutState> {
     required int? programVersion,
     int programWeekCount = 1,
     bool short = false,
+    bool asksCardioFeel = false,
   }) async {
     await syncAccount(accountId);
     if (state.workout != null) {
@@ -463,7 +465,10 @@ class ActiveWorkoutController extends StateNotifier<ActiveWorkoutState> {
             ActiveWarmupMovement.fromPrescription(movement),
       ],
       cardio: day.hasCardio && !short
-          ? <WorkoutCardio>[WorkoutCardio.fromPrescription(day.cardio)]
+          ? <WorkoutCardio>[
+              WorkoutCardio.fromPrescription(day.cardio)
+                  .copyWith(asksFeel: asksCardioFeel),
+            ]
           : const <WorkoutCardio>[],
       deload: prescription?.deload,
       programVersion: programVersion,
@@ -481,6 +486,7 @@ class ActiveWorkoutController extends StateNotifier<ActiveWorkoutState> {
           ),
       ],
       baselines: baselinesByExercise,
+      historyKnown: resolution.source != BaselineSource.empty,
     );
     await _persist(created);
     return StartWorkoutOutcome.started;
@@ -1510,11 +1516,12 @@ class ActiveWorkoutController extends StateNotifier<ActiveWorkoutState> {
       baseline: baselines[exercise.exerciseId],
     );
     final double? bestE1rmKg = baselines[exercise.exerciseId]?.bestE1rmKg;
-    final double? firstGroupResolvedKg = hint?.weightKg;
+    final double? firstGroupResolvedKg = hint?.weightKg ??
+        programLoadForSet(exercise, 0)?.suggestedWeightKg(bestE1rmKg);
     final List<ActiveWorkoutSet> prescribedSets = <ActiveWorkoutSet>[
       for (int index = 0; index < setCount; index++)
         ActiveWorkoutSet(
-          weightKg: _loadForSetIndex(exercise, index)
+          weightKg: programLoadForSet(exercise, index)
                   ?.suggestedWeightKg(
                     bestE1rmKg,
                     firstGroupResolvedKg: firstGroupResolvedKg,
@@ -1549,22 +1556,6 @@ class ActiveWorkoutController extends StateNotifier<ActiveWorkoutState> {
     );
   }
 
-  static ProgramLoad? _loadForSetIndex(ProgramExercise exercise, int setIndex) {
-    int groupEnd = 0;
-    for (final Map<String, dynamic> group in exercise.setGroups) {
-      groupEnd += (group['sets'] as num?)?.toInt() ?? 0;
-      if (setIndex < groupEnd) {
-        final dynamic rawLoad = group['load'];
-        return rawLoad is Map<String, dynamic>
-            ? ProgramLoad.fromJson(rawLoad)
-            : exercise.setGroups.length > 1
-                ? null
-                : exercise.load;
-      }
-    }
-    return exercise.load;
-  }
-
   /// The prescription target an empty cell shows as its faded hint when there
   /// is no previous set: the projected weight (when the prescription projects
   /// one), the target rep floor, and the target RPE cap as its equivalent
@@ -1578,7 +1569,12 @@ class ActiveWorkoutController extends StateNotifier<ActiveWorkoutState> {
   ) {
     final Map<String, dynamic>? load =
         exercise['load'] as Map<String, dynamic>?;
-    double projected = target?.projectedWeight ?? 0;
+    // A projection with no weight behind it is the fixed 20 kg the server used
+    // to send; prescriptions saved on the device can still hold it (#1290).
+    final bool projectedFromHistory = target != null &&
+        target.lastPerf.any((Map<String, dynamic> set) =>
+            ((set['weight_kg'] as num?) ?? 0) > 0);
+    double projected = projectedFromHistory ? target.projectedWeight : 0;
     if (load != null) {
       final ProgramLoad prescriptionLoad = ProgramLoad.fromJson(load);
       projected =

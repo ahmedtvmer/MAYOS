@@ -319,8 +319,16 @@ def test_personal_and_searched_ungrouped_food_on_rules_plan_survive_two_rebuilds
     }
     reply = "".join(stream_assistant_turn(state, ledger=ledger, store=store))
     assert state["intent"] == "nutrition_rebuild"
-    assert not state.get("reply_actions")
     assert "already match your current profile" in reply
+    # The offer of different meals (#1241), not the one that replaces rule-breaking meals.
+    assert [action["label_en"] for action in state["reply_actions"]] == ["Yes, new meals", "No"]
+    assert ledger.get_pending_nutrition_rebuild()["different_meals"] is True
+    assert "old swaps won't carry over" not in reply.lower()
+    # Nothing is replaced before the Player says yes.
+    saved = json.loads(ledger.get_active_nutrition_plan()["meals_json"])
+    training_day = saved["variants"]["training_day"]
+    assert _slot_food_ids(training_day, "breakfast")["carb"] == PERSONAL_FLATBREAD
+    assert _slot_food_ids(training_day, "lunch")["protein"] == BLACK_BEANS
 
     # Rebuild 2: both personal food and black beans still survive!
     t3 = {**targets, "calories": int(targets["calories"]) + 80}

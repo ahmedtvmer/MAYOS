@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../router.dart';
 import '../display_language/catalog.dart';
 import '../display_language/copy_context.dart';
+import '../festive_look.dart';
 import '../theme/mayos_spacing.dart';
 import '../theme/mayos_theme.dart';
 import '../theme/mayos_typography.dart';
@@ -20,6 +21,7 @@ class MayosAppHeader extends StatelessWidget {
     this.showLogo = true,
     this.showBack = false,
     this.actions = const <Widget>[],
+    this.festiveSeason,
   });
 
   /// Key on the centred brand treatment, exposed so layout tests can assert its
@@ -37,6 +39,9 @@ class MayosAppHeader extends StatelessWidget {
   final bool showLogo;
   final bool showBack;
   final List<Widget> actions;
+
+  /// Dresses the centred mark for New Year (#1273).
+  final FestiveSeason? festiveSeason;
 
   @override
   Widget build(BuildContext context) {
@@ -56,7 +61,10 @@ class MayosAppHeader extends StatelessWidget {
         child: Stack(
           alignment: Alignment.center,
           children: <Widget>[
-            const _MayosWordmark(key: MayosAppHeader.brandKey),
+            _MayosWordmark(
+              key: MayosAppHeader.brandKey,
+              festiveSeason: festiveSeason,
+            ),
             if (actions.isNotEmpty)
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
@@ -92,9 +100,9 @@ class MayosAppHeader extends StatelessWidget {
               icon: const Icon(Icons.arrow_back),
             )
           else if (showLogo)
-            const Padding(
-              padding: EdgeInsetsDirectional.only(start: 4),
-              child: _MayosWordmark(),
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: 4),
+              child: _MayosWordmark(festiveSeason: festiveSeason),
             )
           else
             const SizedBox(width: MayosSpacing.xs),
@@ -125,7 +133,9 @@ class MayosAppHeader extends StatelessWidget {
 /// The small-placement brand treatment (#886): the red dumbbell M alone, with
 /// no word under it. Screen readers still hear the brand name.
 class _MayosWordmark extends StatelessWidget {
-  const _MayosWordmark({super.key});
+  const _MayosWordmark({super.key, this.festiveSeason});
+
+  final FestiveSeason? festiveSeason;
 
   @override
   Widget build(BuildContext context) {
@@ -133,7 +143,7 @@ class _MayosWordmark extends StatelessWidget {
     return Semantics(
       label: brandName,
       excludeSemantics: true,
-      child: const MayosBrandMark(size: 24),
+      child: MayosBrandMark(size: 24, festive: festiveSeason != null),
     );
   }
 }

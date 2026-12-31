@@ -395,8 +395,12 @@ void main() {
       await tester.tap(find.text(listLabel));
       await tester.pumpAndSettle();
       expect(container.read(routerProvider).routerDelegate.state.uri.path, whatsNewPath);
-      // The current release is grouped under December 2026.
-      expect(find.text(language == 'ar' ? 'ديسمبر 2026' : 'December 2026'), findsOneWidget);
+      // The current release is grouped under January 2027, above December 2026.
+      expect(find.text(language == 'ar' ? 'يناير 2027' : 'January 2027'), findsOneWidget);
+      final Finder decemberReleases = find.text(language == 'ar' ? 'ديسمبر 2026' : 'December 2026');
+      await tester.scrollUntilVisible(decemberReleases, 180,
+          scrollable: find.byType(Scrollable).first, maxScrolls: 200);
+      expect(decemberReleases, findsOneWidget);
       for (final FeatureEntry entry in releaseSevenEntries) {
         await tester.scrollUntilVisible(
           find.text(language == 'ar' ? entry.titleAr : entry.titleEn),
@@ -2458,9 +2462,9 @@ void main() {
     await _pumpHome(tester, fake);
     await _pumpUntilFound(tester, find.byKey(NeedsAttentionCard.cardKey));
     expect(find.text('Busy few days? 🙂'), findsOneWidget);
-    expect(find.text('A quick 20 minutes still counts this week, or move it to tomorrow.'), findsOneWidget);
+    expect(find.textContaining('A quick 20 minutes still counts this week, or move '), findsOneWidget);
     expect(find.text('20 min'), findsOneWidget);
-    expect(find.text('Tomorrow'), findsOneWidget);
+    expect(find.textContaining('Move to '), findsOneWidget);
     expect(find.text('Busy week?'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey<String>('needs_attention.dismiss')));
@@ -2571,7 +2575,8 @@ void main() {
     for (final MapEntry<String, Map<String, dynamic>> entry in details.entries) {
       for (final bool arabic in <bool>[false, true]) {
         final SlipAlertCopy copy = SlipAlertCopy.of(
-            <String, dynamic>{'kind': entry.key, 'details': entry.value}, arabic: arabic);
+            <String, dynamic>{'kind': entry.key, 'details': entry.value},
+            arabic: arabic, today: DateTime(2026, 12, 23));
         final String text = '${copy.title} ${copy.sentence}';
         expect(copy.title, isNotEmpty);
         expect(copy.actions, isNotEmpty, reason: entry.key);
@@ -2585,7 +2590,8 @@ void main() {
       }
     }
     expect(SlipAlertCopy.of(<String, dynamic>{'kind': 'regression', 'details': details['regression']},
-        arabic: false).title, 'Bench Press felt heavier today');
+        arabic: false, today: DateTime(2026, 12, 23)).title,
+        'Bench Press felt heavier today');
   });
 
   testWidgets('a resume refresh keeps loaded Home on screen (#894)', (tester) async {

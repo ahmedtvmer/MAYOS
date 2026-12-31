@@ -94,12 +94,10 @@ void main() {
       };
     await tester.pumpWidget(_app(fake, 'en', ThemeData.light()));
     await tester.pumpAndSettle();
-    expect(find.text('Choose your sex for Nutrition targets.'), findsOneWidget);
+    expect(find.text('Choose your sex for Nutrition targets.'), findsNothing);
     expect(find.text('What is your Daily activity?'), findsOneWidget);
     expect(find.text('I confirm'), findsNothing);
     expect(find.byType(CheckboxListTile), findsNWidgets(3));
-    await tester.tap(find.text('Male'));
-    await tester.pumpAndSettle();
     await scrollToControl(tester, find.text('On my feet'));
     await tester.tap(find.text('On my feet'));
     await tester.pumpAndSettle();
@@ -117,9 +115,43 @@ void main() {
     expect(find.textContaining('70.0'), findsOneWidget);
     expect(find.textContaining('65.0'), findsOneWidget);
     expect(find.textContaining('Training profile'), findsNothing);
-    expect(fake.lastNutritionSetupBody?['sex'], 'male');
+    // The onboarding answer, not a default (#1322).
+    expect(fake.lastNutritionSetupBody?['sex'], 'female');
     expect(fake.lastNutritionSetupBody?['daily_activity'], 'on_feet');
     expect(fake.lastNutritionSetupBody?['sex_confirmed'], isTrue);
+  });
+
+  testWidgets('a man\'s onboarding answer is used without asking (#1322)',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = _fake()..gender = 'male';
+    await tester.pumpWidget(_app(fake, 'en', ThemeData.light()));
+    await tester.pumpAndSettle();
+    expect(find.text('Male'), findsNothing);
+    await scrollToControl(tester, find.text('Show my targets'));
+    await tester.tap(find.text('Show my targets'));
+    await tester.pumpAndSettle();
+    expect(fake.lastNutritionSetupBody?['sex'], 'male');
+  });
+
+  testWidgets('a profile without the answer is asked, never guessed (#1322)',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = _fake()..nutritionSexMissing = true;
+    await tester.pumpWidget(_app(fake, 'en', ThemeData.light()));
+    await tester.pumpAndSettle();
+    expect(find.text('Choose your sex for Nutrition targets.'), findsOneWidget);
+    await scrollToControl(tester, find.text('Show my targets'));
+    await tester.tap(find.text('Show my targets'));
+    await tester.pumpAndSettle();
+    expect(fake.lastNutritionSetupBody, isNull);
+
+    await tester.drag(find.byType(ListView), const Offset(0, 3000));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Female'));
+    await tester.pumpAndSettle();
+    await scrollToControl(tester, find.text('Show my targets'));
+    await tester.tap(find.text('Show my targets'));
+    await tester.pumpAndSettle();
+    expect(fake.lastNutritionSetupBody?['sex'], 'female');
   });
 
   testWidgets('positive screening shows referral and no targets',

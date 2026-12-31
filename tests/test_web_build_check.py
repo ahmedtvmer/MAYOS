@@ -67,6 +67,31 @@ def test_every_font_in_the_font_manifest_must_exist(tmp_path):
     assert check_local(build) == [f"assets/{FONT} is missing"]
 
 
+def test_every_emoji_font_the_app_asks_for_must_be_in_the_build(tmp_path):
+    build = _build(tmp_path)
+    name = "notocoloremoji/v32/abc-D_e.9.woff2"
+    (build / "main.dart.js").write_text(f'x("Noto Color Emoji 9","{name}")', encoding="utf-8")
+
+    assert check_local(build) == [f"fallback-fonts/{name} is missing"]
+
+    font = build / "fallback-fonts" / name
+    font.parent.mkdir(parents=True)
+    font.write_bytes(b"font")
+    assert check_local(build) == []
+
+
+def test_emoji_come_from_this_site_and_not_from_google():
+    bootstrap = (WEB / "flutter_bootstrap.js").read_text(encoding="utf-8")
+    headers = (WEB / "_headers").read_text(encoding="utf-8")
+
+    assert "fontFallbackBaseUrl: new URL('fallback-fonts/', document.baseURI).href" in bootstrap
+    assert "https://fonts.gstatic.com" not in headers
+    fonts = sorted((WEB / "fallback-fonts" / "notocoloremoji" / "v32").glob("*.woff2"))
+    assert len(fonts) == 12
+    assert all(font.read_bytes()[:4] == b"wOF2" for font in fonts)
+    assert (WEB / "fallback-fonts" / "notocoloremoji" / "OFL.txt").is_file()
+
+
 def test_a_font_manifest_that_is_not_json_is_refused(tmp_path):
     build = _build(tmp_path)
     (build / "assets" / "FontManifest.json").write_text("<!doctype html>", encoding="utf-8")
@@ -221,6 +246,6 @@ def test_the_bootstrap_catches_failures_and_watches_for_the_first_frame():
     assert "fail('script_failed'" in bootstrap
     assert ".origin !== window.location.origin) return;" in bootstrap
     # The watchdog for the first frame starts only once the engine is ready.
-    assert bootstrap.index("initializeEngine()") < bootstrap.index(
+    assert bootstrap.index("initializeEngine(") < bootstrap.index(
         "mayosStartup.watch(mayosStartup.FIRST_FRAME_TIMEOUT_MS"
     )

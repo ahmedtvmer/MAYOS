@@ -112,6 +112,7 @@ export JWT_SECRET="$(python -c 'import secrets; print(secrets.token_hex(32))')"
 | `SENTRY_API_BASE_URL` | `https://de.sentry.io` | HTTPS API origin for Monitoring and Discord issue reads; keep the EU region required by ADR 097 |
 | `UPTIMEROBOT_READ_KEY` | unset | Server-only UptimeRobot read-only API key covering all monitors; unset disables only the uptime tile |
 | `POSTHOG_PROJECT_URL` | unset | Plain HTTPS project link for product analytics on Monitoring; no PostHog read credential required |
+| `POSTHOG_READ_KEY` | unset | Server-only PostHog key restricted to the MAYOS project with only the `query:read` scope, for the Home cards totals on Monitoring; also needs `POSTHOG_PROJECT_ID`. Unset disables only those totals. Never reuse `POSTHOG_PERSONAL_API_KEY` |
 | `ANONYMOUS_ID_SECRET` | falls back to `JWT_SECRET` | Secret for stable, non-reversible Sentry account ids; set a distinct random secret to decouple identifiers |
 | `GIT_COMMIT` | image build argument | Release commit baked into the API image and attached to Sentry events |
 | `ADMIN_USERNAME` | unset | Separate owner identity for `/admin`; all three `ADMIN_*` secrets must be valid or every `/admin` route returns 404 |
@@ -135,6 +136,9 @@ export JWT_SECRET="$(python -c 'import secrets; print(secrets.token_hex(32))')"
 | `MIN_ANDROID_BUILD` | `0` | Manual override of the minimum Android `versionCode`; `0` or unset uses `ANDROID_RELEASED_BUILDS` |
 | `ANDROID_RELEASED_BUILDS` | empty | Comma list of Android builds live on Play for everyone, e.g. `3,4,5,7,8,9,11,12,13`; drives the update banner and the forced update (#1020) |
 | `ANDROID_STORE_URL` | `https://play.google.com/store/apps/details?id=com.mayos.mayos_mobile` | Play Store link returned by `/app/version-policy` and HTTP 426 responses |
+| `CARDIO_STEPS_ENABLED` | off | Fat-loss walk steps (#1337). Turn on (`1`) only once the released app asks the questions; off gives new programs the old walk and stops every step change, and programs already on an easier step keep it |
+| `FESTIVE_LOOK_ENABLED` | on (`1`) | New Year look in the apps (#1273), shown from 26 December 2026 to 10 January 2027; set to `0`, `false`, `off`, or `no` and restart the API to turn it off |
+| `LEVEL_EXAM_ENABLED` | on (`1`) | Short level exam instead of the training years question (#1289), for apps that send `X-MAYOS-Features: level-exam`; set to `0`, `false`, `off`, or `no` and restart the API to bring back the years question. Saved levels stay |
 | `RESET_TOKEN_TTL_MINUTES` | `30` | Reset-link lifetime (clamped 5–120) |
 | `EMAIL_VERIFICATION_CODE_TTL_MINUTES` | `10` | Recovery-email code lifetime (clamped 5–60) |
 | `SMTP_HOST` | unset | **Unset ⇒ console-dev backend** (reset links and verification codes logged, not sent). Configure for real deployments |
@@ -172,6 +176,7 @@ export JWT_SECRET="$(python -c 'import secrets; print(secrets.token_hex(32))')"
 | `PROGRAM_IMPORT_AI_EVAL_REPORT` | unset | Path to the recorded free-form Program import evaluation report; template imports do not use this gate |
 | `PROGRAM_IMPORT_TEXT_AI_ENABLED` | `false` | Enables plain-text Program import only when its independent live report passes |
 | `PROGRAM_IMPORT_TEXT_AI_EVAL_REPORT` | unset | Path to the separate text report, normally `reports/program_import_text_eval.json` |
+| `TECHNIQUE_TRANSLATION_ENABLED` | `false` | Enables lazy Egyptian Arabic translation of Exercise library techniques on first Arabic Player open (#535, ADR 136); off returns `technique_status: "unavailable"` with no model call |
 | `RATE_LIMIT_COACH_ASSISTANT` | `30/minute` | Per-client limit on `POST /coach/assignments/{id}/assistant`; the per-account model limits (`MODEL_*`) still apply |
 | `PRIVACY_CONTACT_EMAIL` | unset (⇒ placeholder + warning) | Owner contact rendered on the public privacy policy at `GET /privacy`; unset still serves the page |
 | `OWNER_ALERT_EMAIL` | unset | Recipient for model-spend and `/admin` login alerts. Model-spend alerts retry on the sweep; an admin login still succeeds if this is unset or email delivery fails, and the dashboard shows a red banner and audit event |
@@ -208,6 +213,13 @@ the UptimeRobot plan. Missing credentials show a setup note only on that tile.
 Failures show a generic refresh notice and retain the last successful values,
 marked as possibly stale with their refresh time; retries wait five minutes.
 Credentials and exception text are neither rendered nor logged by the reader.
+
+**Home cards totals (#1199).** The Home cards tile asks PostHog for four totals
+(who saw each card, who turned notifications on, who said yes to product emails)
+with `POSTHOG_READ_KEY`, on the same five-minute background refresh and with a
+15-second timeout. The query returns counts only, never Account ids. Players who
+turned analytics off are missing from these totals; the "opted in now" number
+comes from the registry and includes them.
 
 **Monitoring card alerts to Discord (#965).** The same
 `DISCORD_ALERT_WEBHOOK_URL` also receives Monitoring card alerts; no Sentry
@@ -272,9 +284,9 @@ addresses remain per-address. Admin audit entries retain the full caller IP.
 `ANDROID_RELEASED_BUILDS` lists the Android `versionCode`s that are live on
 Google Play for everyone. `/app/version-policy` returns its last entry as
 `latest_build`: builds older than that show an "update available" banner on Home.
-Builds three or more releases behind are forced to update: `min_build` is the
-entry two places before the latest, so with `…,9,11,12,13` the minimum is 11.
-Releases are counted, not version codes, because codes skip (10 was never released).
+Builds three or more version numbers behind are forced to update: with 16 live,
+13 and older are blocked. Version codes are counted, so a skipped code counts
+too (owner decision 2026-12-27, #1281).
 
 **Owner step after each Play release:** once Play shows the new build as fully
 published (not uploaded, in review or mid-rollout), append its code to
@@ -726,6 +738,20 @@ least 0.20 s of process CPU, `cpu_ended_threads=...s` reports that remainder
 right after `cpu_by_thread`. Read them together: one thread with nearly all of the
 pause means its stack names the cause, `gc` close to the pause means garbage
 collection, and both small alongside high `host_iowait` points to the disk.
+A `process pause` also carries `loop_gap`, the longest time the event loop went
+without running (if it is small, only the recorder's own thread was late), and
+`last_check`, how long the recorder's previous check took. `cpu_user` and
+`cpu_system` split the process CPU, `page_faults=minor/major` and
+`switches=voluntary/forced` count over the same window, and `host_busy` is the
+share of the whole machine's CPU in use. Much `cpu_system` with many page faults
+points to memory work in the kernel; many forced switches with a high
+`host_busy` point to other programs on the server. High CPU on threads that do
+almost nothing, with none of those, suggests the machine itself was held up:
+`host_steal` can stay at 0 when the hypervisor does not report it.
+In a `slow_request` entry, `process_cpu` and the host shares cover only the time
+since the last healthy check (normally under a second);
+`cpu_since_request_start` is the whole process's CPU over the request's life. It
+leaves out the separate meal-builder processes.
 Rate limits cap loop stalls
 and process pauses at 1/min (20/hour) and slow requests at 1/route/10 min
 (20/hour).
@@ -738,8 +764,13 @@ stacks):
 sudo docker logs -t mayos-api-1 2>&1 | grep -A 200 "\[STALL_RECORDER\]"
 ```
 
-A deploy replaces the `mayos-api-1` container and its container logs, so read
-or save any stall entries **before** deploying.
+A deploy replaces the `mayos-api-1` container and its container logs. Before
+every swap (deploy, rollback or automatic restore, from the PC or from Discord),
+`deploy_server.sh` therefore saves the old container's stall entries, and only
+those, on the server as
+`/opt/mayos/state/freeze-logs/stall-recorder-<image tag>-<UTC time>.log`. The
+newest 30 files are kept. A failed save prints a warning and does not stop the
+deploy.
 
 To turn the recorder off completely (no watcher thread, no heartbeat task, and
 pass-through middleware), set `MAYOS_STALL_RECORDER=false` (or `0`, `off`,
@@ -1556,7 +1587,7 @@ separate "MAYOS dev" project's key) so local runs never send into trial data;
 
 ## 13. Litestream replication and restore on the production VPS (#372)
 
-The production Compose stack runs one Litestream v0.5.18 process beside the
+The production Compose stack runs one Litestream v0.5.21 process beside the
 single API writer. Bind the same host data directory to `/data` read/write in
 the API and Litestream containers, and mount
 [`deploy/litestream.yml`](../deploy/litestream.yml) as Litestream's config. Set
@@ -1637,6 +1668,79 @@ for Player ledgers, and compaction levels to `30s`, `5m`, and `1h`. Restore
 `l0-retention-check-interval: 15s` as well. Keep the local monitor and
 checkpoint settings independent of the R2 cadence.
 
+### Backup watcher (#616, ADR 099)
+
+The `backup-watcher` container keeps Litestream's memory from growing with every
+Player. It stops replicating the ledger of a Player not seen for 14 days, after
+Litestream confirms a complete replica, and starts it again when the Player returns
+or the ledger changes. Restoring does not change: an idle ledger's last replica is
+its copy.
+
+It is **off** by default. While off it stops nothing, and starts any ledger it finds
+stopped. The API, `/readyz` and deploys do not depend on it.
+
+**Before turning it on**
+
+1. Litestream must be 0.5.20 or newer. With 0.5.18, a ledger that changed while
+   stopped can start again without a new snapshot, so that change can be missing from
+   its replica (fixed upstream in Litestream #1616). On an older version the watcher
+   stops nothing and logs `Stopping no ledgers`. Check the running version:
+
+   ```bash
+   sudo docker exec "$(sudo docker ps -q --filter label=com.docker.compose.project=mayos \
+     --filter label=com.docker.compose.service=litestream)" litestream version
+   ```
+
+2. Owner: in the Cloudflare dashboard, add a public hostname to the production tunnel
+   (for example `backup-status.mayos.online`) that points to
+   `http://backup-watcher:8080`.
+3. Owner: in UptimeRobot, add a second HTTP monitor on that address, every 5 minutes,
+   with the Discord alert contact.
+
+**Turn on, off and check** (on the server)
+
+```bash
+compose() {
+  sudo docker compose -f /opt/mayos/app/deploy/compose.server.yaml \
+    --env-file /opt/mayos/.env --env-file /opt/mayos/app/deploy/.image.env -p mayos "$@"
+}
+
+# On: set MAYOS_BACKUP_WATCHER=on in /opt/mayos/.env, then:
+compose up -d --no-deps backup-watcher
+
+# Off: set MAYOS_BACKUP_WATCHER=off, then run the same command. Every stopped ledger
+# starts again; "Started N ledger(s) again" is logged.
+
+# Check
+compose logs --since=30m backup-watcher
+compose exec backup-watcher curl -sS http://localhost:8080/
+compose exec litestream litestream list -socket /run/litestream/litestream.sock
+```
+
+After a server-pulled deploy (§14), use `/opt/mayos/src/deploy/compose.server.yaml`
+in place of the `app` path.
+
+The page answers `ok` (200), or `stale` (503) when no scan has completed for 2 minutes,
+and nothing else. A scan does not complete while Litestream or the catalog cannot be
+read, or a stopped ledger cannot be started.
+
+If the watcher itself is broken, restart Litestream. It replicates every ledger after
+a restart, whatever was stopped before:
+
+```bash
+compose stop backup-watcher
+compose restart litestream
+```
+
+After turning it on, the owner stops the watcher once (`compose stop backup-watcher`),
+confirms the Discord alert, then starts it (`compose up -d --no-deps backup-watcher`)
+and confirms the recovery message. Then run the restore drill below with
+`--check-players`.
+
+A restarted watcher, including one replaced by a deploy, starts every ledger it finds
+stopped, because it cannot know whether they changed meanwhile. It stops the idle ones
+again from about an hour later.
+
 ### Litestream disaster restore
 
 ### Read-only restore drill (#586)
@@ -1675,6 +1779,14 @@ reapply deletions or start the API; it only restores files and checks them.
    On the production server, `docker run --env-file /opt/mayos/.env` keeps the
    quotes that Compose strips; pass the R2 values unquoted. The 2026-11-30 run is
    recorded in `docs/design-review/377/restore-drill-2026-11-30.md`.
+
+   To also check active and idle Players (ADR 099), add `--check-players` where
+   `MAYOS_DATA_DIR` (or `--live-data-dir`) is the live data directory. It reads the
+   live ledgers and compares their content with the restored ones. Every live ledger
+   must have a restored copy, and an idle Player's must be identical. An active
+   Player's may differ, because R2 is up to an hour behind. An idle ledger written in
+   the last hour, before the watcher stopped it again, can also differ: repeat the
+   drill later. It prints counts only.
 
 5. Confirm every line reports `integrity_check=ok`, and record the printed
    database count, byte sizes and total duration. Keep the scratch copy only as
@@ -1848,7 +1960,8 @@ server.
 Docker builds `api` on the server and reuses its layer cache. The script first
 runs `compose up -d --no-deps api` and polls the API container's `/readyz` for
 up to three minutes. After readiness succeeds, it also runs Compose for the
-`cloudflared` and Litestream services, applying any changed image tags. The
+`cloudflared`, Litestream and `backup-watcher` services, applying any changed image
+tags. A watcher that does not start prints a warning and does not fail the deploy. The
 last three API image tags
 are kept in `/opt/mayos/state/deploy-history.tsv`; older `mayos-api` images are
 removed while the running image is retained. After a successful deploy, the

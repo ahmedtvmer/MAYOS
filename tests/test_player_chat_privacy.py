@@ -87,6 +87,8 @@ FRANCO_REFUSAL = (
     "ممكن تكتب رسالتك بالعربي أو بالإنجليزي لو سمحت؟\n"
     "Please write your message in Arabic or English."
 )
+#: Franco pain: the Arabic safety advice, then the same request (#1352).
+FRANCO_PAIN_REPLY = assistant_graph.ARABIC_CLINICAL_SAFEGUARD_RESPONSE + "\n\n" + FRANCO_REFUSAL
 
 
 @pytest.fixture
@@ -345,7 +347,6 @@ def _save_goal_chat_program(db: DatabaseManager, username: str) -> None:
     ("goal_request", "yes", "expected", "goal_text", "offer_fragment"),
     [
         ("عايز أكبر الأكتاف الخلفية", "أيوه", ["rear_delts"], "أكبر الأكتاف الخلفية", "الأكتاف الخلفية"),
-        ("هدفي أكبر صدري", "نعم", ["chest"], "أكبر صدري", "نقطة ضعف"),
         ("عايز أكبر صدري", "ايوة", ["chest"], "أكبر صدري", "نقطة ضعف"),
         ("نفسي أكبر دراعاتي", "تمام", ["biceps", "triceps"], "أكبر دراعاتي", "نقطة ضعف"),
     ],
@@ -452,6 +453,8 @@ def test_own_body_weight_and_size_still_ask_goal_question(api, message, username
     ("goal_request", "goal_text", "offer_fragment"),
     [
         ("هدفي هو أكبر صدري", "أكبر صدري", "نقطة ضعف"),
+        # "My goal is ..." without «هو» is just as clear (#1106).
+        ("هدفي أكبر صدري", "أكبر صدري", "نقطة ضعف"),
         ("my goal is to build my chest", "to build my chest", "Weak point"),
     ],
 )
@@ -2492,13 +2495,13 @@ def test_ppl_upper_lower_muscle_totals_follow_volume_review_groups(fresh_store):
 
 
 @pytest.mark.parametrize(
-    "content",
+    ("content", "expected_reply"),
     [
-        "ana 3ayez abadel el squat",
-        "rokbety bt-wga3ny awy ba3d el squat",
+        ("ana 3ayez abadel el squat", FRANCO_REFUSAL),
+        ("rokbety bt-wga3ny awy ba3d el squat", FRANCO_PAIN_REPLY),
     ],
 )
-def test_franco_chat_is_refused_before_model_or_training_action(api, monkeypatch, content):
+def test_franco_chat_is_refused_before_model_or_training_action(api, monkeypatch, content, expected_reply):
     client, db = api
     username = "franco-intercept-player"
     coach_headers, headers, _assignment_id = _assigned_player(api, username)
@@ -2524,11 +2527,11 @@ def test_franco_chat_is_refused_before_model_or_training_action(api, monkeypatch
         body = response.read().decode("utf-8")
         assert response.status_code == 200
 
-    assert _done_content(body) == FRANCO_REFUSAL
+    assert _done_content(body) == expected_reply
     assert model.calls == []
     history = client.get("/chat/history", headers=headers).json()
     assert [message["role"] for message in history] == ["user", "assistant"]
-    assert history[-1]["content"] == FRANCO_REFUSAL
+    assert history[-1]["content"] == expected_reply
     with db.open_ledger(ledger_id) as ledger:
         assert ledger.get_active_program().version == version_before
         assert ledger.list_injury_records() == []
@@ -2537,15 +2540,15 @@ def test_franco_chat_is_refused_before_model_or_training_action(api, monkeypatch
 
 
 @pytest.mark.parametrize(
-    "content",
+    ("content", "expected_reply"),
     [
-        "ana 3ayez abadel el squat",
-        "rokbety bt-wga3ny awy ba3d el squat",
+        ("ana 3ayez abadel el squat", FRANCO_REFUSAL),
+        ("rokbety bt-wga3ny awy ba3d el squat", FRANCO_PAIN_REPLY),
     ],
     ids=["benign", "clinical"],
 )
 def test_buffered_franco_chat_refusal_has_no_training_or_coach_side_effects(
-    api, monkeypatch, content
+    api, monkeypatch, content, expected_reply
 ):
     client, db = api
     username = "buffered-franco-intercept-player"
@@ -2561,7 +2564,7 @@ def test_buffered_franco_chat_refusal_has_no_training_or_coach_side_effects(
     )
 
     assert response.status_code == 200
-    assert _done_content(response.text) == FRANCO_REFUSAL
+    assert _done_content(response.text) == expected_reply
     assert model.calls == []
     with db.open_ledger(ledger_id) as ledger:
         assert ledger.list_injury_records() == []
@@ -2590,7 +2593,7 @@ def test_franco_refusal_does_not_consume_pending_injury_clarification(api, monke
         body = response.read().decode("utf-8")
         assert response.status_code == 200
 
-    assert _done_content(body) == FRANCO_REFUSAL
+    assert _done_content(body) == FRANCO_PAIN_REPLY
     assert model.calls == []
     with db.open_ledger(ledger_id) as ledger:
         assert ledger.get_injury_record(pending["id"])["clarification_pending"] == 1
@@ -3659,6 +3662,7 @@ def test_clinical_chat_records_injury_and_clarifies_only_area_replies(api, monke
     ) as response:
         body = response.read().decode("utf-8")
         assert response.status_code == 200
+    # The newer injury has no body area, so its question cannot name one (#1357).
     assert _done_content(body) == (
         "CHAT MODEL RAN\n\nHave you seen a physician about this injury?"
     )
@@ -3669,7 +3673,7 @@ def test_clinical_chat_records_injury_and_clarifies_only_area_replies(api, monke
         body = response.read().decode("utf-8")
         assert response.status_code == 200
     assert _done_content(body) == (
-        "CHAT MODEL RAN\n\nHave you seen a physician about this injury?"
+        "CHAT MODEL RAN\n\nHave you seen a doctor about your knee?"
     )
 
 
@@ -3686,7 +3690,7 @@ def test_arabic_clinical_chat_still_records_injury(api, monkeypatch):
         body = response.read().decode("utf-8")
         assert response.status_code == 200
 
-    assert _done_content(body) == assistant_graph.ARABIC_CLINICAL_SAFEGUARD_RESPONSE
+    assert _done_content(body).startswith("سلامتك من وجع الركبة.")
     assert model.calls == []
     records = client.get("/profile/injuries", headers=headers).json()
     assert len(records) == 1
@@ -3950,7 +3954,7 @@ def test_player_chat_reads_injuries_through_limitations_section(api, monkeypatch
         assert response.status_code == 200
     assert _done_content(body) == (
         "You reported knee pain during squats; its status is reported.\n\n"
-        "Have you seen a physician about this injury?"
+        "Have you seen a doctor about your knee?"
     )
 
     with client.stream(
@@ -4085,7 +4089,7 @@ def test_physician_followup_appends_without_swallowing_chat_and_reasks_for_area_
         body = response.read().decode("utf-8")
         assert response.status_code == 200
     assert _done_content(body) == (
-        "CHAT MODEL RAN\n\nHave you seen a physician about this injury?"
+        "CHAT MODEL RAN\n\nHave you seen a doctor about your knee?"
     )
 
     with client.stream(
@@ -4102,7 +4106,7 @@ def test_physician_followup_appends_without_swallowing_chat_and_reasks_for_area_
         body = response.read().decode("utf-8")
         assert response.status_code == 200
     assert _done_content(body) == (
-        "CHAT MODEL RAN\n\nHave you seen a physician about this injury?"
+        "CHAT MODEL RAN\n\nHave you seen a doctor about your knee?"
     )
 
     with client.stream(
@@ -4148,7 +4152,7 @@ def test_physician_followup_only_skips_a_reply_ending_with_a_question_mark(
         assert response.status_code == 200
     assert _done_content(body) == (
         "This includes a question? The answer continues here.\n\n"
-        "Have you seen a physician about this injury?"
+        "Have you seen a doctor about your knee?"
     )
 
     second_headers = _authed(_register(client, "followup-ending-question")['access_token'])
@@ -4178,7 +4182,7 @@ def test_physician_followup_only_skips_a_reply_ending_with_a_question_mark(
         assert response.status_code == 200
     assert "without a closing question" in _done_content(body).casefold()
     assert _done_content(body).endswith(
-        "\n\nHave you seen a physician about this injury?"
+        "\n\nHave you seen a doctor about your knee?"
     )
 
 
@@ -4204,7 +4208,7 @@ def test_physician_followup_stream_tokens_match_done_reply(api, monkeypatch):
     assert _streamed_token_content(body) == _done_content(body)
     assert _done_content(body) == (
         "Your plan has a lighter session today.\n\n"
-        "Have you seen a physician about this injury?"
+        "Have you seen a doctor about your knee?"
     )
     history = client.get("/chat/history", headers=headers).json()
     assert history[-1]["role"] == "assistant"
@@ -4226,7 +4230,7 @@ def test_arabic_chat_appends_arabic_physician_followup(api, monkeypatch):
         body = response.read().decode("utf-8")
         assert response.status_code == 200
 
-    assert _done_content(body) == "تمام، اتبع برنامجك المعتاد.\n\nكشفت عند دكتور على الإصابة دي؟"
+    assert _done_content(body) == "تمام، اتبع برنامجك المعتاد.\n\nكشفت عند دكتور على وجع الركبة؟"
 
 
 def test_arabic_plain_yes_answers_new_physician_followup_question(api, monkeypatch):
@@ -4244,7 +4248,7 @@ def test_arabic_plain_yes_answers_new_physician_followup_question(api, monkeypat
     ) as response:
         body = response.read().decode("utf-8")
         assert response.status_code == 200
-    assert _done_content(body) == "تمام، اتبع برنامجك المعتاد.\n\nكشفت عند دكتور على الإصابة دي؟"
+    assert _done_content(body) == "تمام، اتبع برنامجك المعتاد.\n\nكشفت عند دكتور على وجع الركبة؟"
 
     with client.stream(
         "POST", "/chat/messages", headers=headers,

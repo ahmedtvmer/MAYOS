@@ -37,6 +37,7 @@ from agent.ProgramState import (
     validate_set_group_loads,
 )
 from agent.program_cardio import CardioType
+from core.cardio_steps import CardioFeel, StartFeel
 from agent.program_weeks import default_week_name
 from agent.program_prescription import (
     DEFAULT_TARGET_REPS_MAX,
@@ -2097,11 +2098,36 @@ class CoachActiveProgramDetailsOut(BaseModel):
     active_since: str | None = None
 
 
+class CardioWalkOut(BaseModel):
+    speed_kmh: float
+    incline_pct: float
+
+
+class CoachCardioSuggestionOut(BaseModel):
+    """A different fat-loss walk for the Coach to use or put off (#1337)."""
+
+    program_version: int
+    from_step: int
+    to_step: int
+    reason: str
+    before: CardioWalkOut
+    now: CardioWalkOut
+
+
+class CoachCardioSuggestionIn(BaseModel):
+    """The Coach's answer, with what they saw so an old answer can't apply."""
+
+    use: bool
+    program_version: int = Field(ge=1)
+    to_step: int = Field(ge=1, le=5)
+
+
 class CoachActiveProgramOut(BaseModel):
     """The active program and pending Program draft state for one assignment."""
 
     program: CoachActiveProgramDetailsOut | None = None
     has_draft: bool
+    cardio_suggestion: CoachCardioSuggestionOut | None = None
     weak_points: list[dict[str, str]] | None = None
     focus_muscles: list[dict[str, Any]] = Field(default_factory=list)
 
@@ -2202,10 +2228,27 @@ class SuggestedSubstituteOut(SuggestedSubstitute):
     image_path: str | None = None
 
 
+class FocusExtraReasonOut(BaseModel):
+    en: str
+    ar: str
+
+
+class FocusExtraOut(BaseModel):
+    """Why a Focus extra is on its day; derived at read time, never stored (#550)."""
+
+    muscle: str
+    kind: Literal["weekly_session", "sets"]
+    reason: FocusExtraReasonOut
+
+
 class SwapProgramExerciseOut(PersistedProgramExerciseSchema):
     """A Player prescription whose alternatives keep their labels (#1093)."""
 
     suggested_substitutes: list[SuggestedSubstituteOut] = Field(default_factory=list)
+    focus_extra: FocusExtraOut | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+        description="Present only on a Focus extra",
+    )
 
 
 class SwapProgramDayOut(PersistedProgramDaySchema):
@@ -2238,7 +2281,52 @@ class ActiveProgramWeekOut(PersistedProgramWeekSchema):
     days: list[ActiveProgramDayOut]
 
 
-class ActiveProgramOut(PersistedProgramSchema):
+class CardioStepChangeOut(BaseModel):
+    """The last change MAYOS made to the walk, until the Player does it once."""
+
+    id: int
+    from_step: int
+    to_step: int
+    reason: str
+    before: CardioWalkOut
+    now: CardioWalkOut
+
+
+class CardioStepOut(BaseModel):
+    step: int
+    ask_start: bool
+    change: CardioStepChangeOut | None = None
+
+
+class CardioStartIn(BaseModel):
+    feel: StartFeel
+
+
+class CardioKeepOldIn(BaseModel):
+    change_id: int = Field(ge=1)
+
+
+class TrainedProgramDayOut(BaseModel):
+    """One program day the Player trained; undated for a multi-week program (#1360)."""
+
+    week_order: int
+    day_order: int
+    performed_date: str | None = None
+
+
+class ProgramPositionOut(BaseModel):
+    """The Player's place in a program, sent with every program the app shows."""
+
+    current_week: int = 1
+    week_count: int = 1
+    next_day_order: int = 1
+    final_week_completed: bool = False
+    trained_days: list[TrainedProgramDayOut] = Field(default_factory=list)
+    #: The fat-loss walk's step (#1337); null when this Program has no such walk.
+    cardio_step: CardioStepOut | None = None
+
+
+class ActiveProgramOut(ProgramPositionOut, PersistedProgramSchema):
     """An active program plus the server's current Program-authority decision."""
 
     days: list[ActiveProgramDayOut]
@@ -2246,24 +2334,22 @@ class ActiveProgramOut(PersistedProgramSchema):
     player_controls_program: bool
     offer_design_regeneration: bool = False
     regeneration_offer_reason: str | None = None
-    current_week: int = 1
-    week_count: int = 1
-    next_day_order: int = 1
-    final_week_completed: bool = False
+    #: Sent once, by the rebuild that first adds a Focus extra on an opposite day (#550).
+    focus_cross_day_explanation: dict[str, str] | None = None
 
 
 class ProgramRepeatIn(BaseModel):
     expected_active_version: int = Field(ge=1)
 
 
-class ProgramSubstitutionOut(PersistedProgramSchema):
+class ProgramSubstitutionOut(ProgramPositionOut, PersistedProgramSchema):
     days: list[SwapProgramDayOut]
     weeks: list[SwapProgramWeekOut] = Field(default_factory=list, max_length=MAX_PROGRAM_WEEKS)
     previous_version: int
     player_controls_program: bool
 
 
-class ProgramEditOut(PersistedProgramSchema):
+class ProgramEditOut(ProgramPositionOut, PersistedProgramSchema):
     days: list[SwapProgramDayOut]
     weeks: list[SwapProgramWeekOut] = Field(default_factory=list, max_length=MAX_PROGRAM_WEEKS)
     previous_version: int
@@ -2383,6 +2469,8 @@ class SessionCommitIn(BaseModel):
     sets: list[ExerciseSetsIn] = Field(min_length=1)
     warmup_movements: list[WarmupMovementIn] = Field(default_factory=list)
     cardio: list[CardioIn] | None = Field(default=None, max_length=20)
+    #: How the cardio felt (#1337). Older apps don't send it.
+    cardio_feel: CardioFeel | None = None
 
     @field_validator("duration_seconds", mode="before")
     @classmethod
@@ -2572,10 +2660,72 @@ class ChatMessageOut(BaseModel):
     program_updated: bool
 
 
+LiftName = Literal["bench_press", "squat", "deadlift"]
+LevelName = Literal["beginner", "intermediate", "advanced"]
+
+
+class LevelResultOut(BaseModel):
+    """A level and why, as codes (#1289). No cut-offs and nothing about how far away one is."""
+
+    level: LevelName
+    reason: str
+    reason_lifts: list[LiftName] = []
+    easier_start: bool = False
+    lifts_could_raise: bool = False
+
+
+class LevelOut(BaseModel):
+    """`GET /profile/level`, and what an assigned Coach sees."""
+
+    check_enabled: bool
+    level: LevelName
+    source: Literal["check", "chosen", "training_years"]
+    training_experience: str | None = None
+    answers: dict[str, Any] = {}
+    lifts_could_raise: bool = False
+    easier_levels: list[LevelName] = []
+    easier_start_active: bool = False
+
+
+class LevelChoiceIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    level: LevelName
+
+
+class LevelChoiceOut(LevelOut):
+    regeneration_offer_created: bool = False
+
+
+class LevelCheckIn(BaseModel):
+    """Every answer given so far; the server says what to ask next."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    level_training_time: str | None = None
+    level_training_now: str | None = None
+    level_progress: str | None = None
+    #: Send ``null`` to skip the lifts; leave it out while they are unanswered.
+    level_lifts: dict[str, Any] | None = None
+    confirmed_lifts: list[LiftName] = []
+
+
+class LevelCheckOut(BaseModel):
+    status: Literal["question", "confirm_lifts", "saved"]
+    questions: list[str] = []
+    next_question: str | None = None
+    confirm_lifts: list[LiftName] = []
+    result: LevelResultOut | None = None
+    regeneration_offer_created: bool = False
+    player_controls_program: bool | None = None
+
+
 class IntakeAnswerIn(BaseModel):
     """One named onboarding answer; validation is the service's (field-specific)."""
 
     value: Any
+    #: Level lifts the Player said are right after "Is this right?" (#1289).
+    confirmed_lifts: list[LiftName] = []
 
 
 class StructuredMessageOut(BaseModel):
@@ -2643,6 +2793,8 @@ class IntakeOut(BaseModel):
     profile_rebuild_fields: list[str] = []
     progress: IntakeProgressOut
     program: IntakeProgramOut | None = None
+    #: The level exam's result once its questions are answered (#1289).
+    level_result: LevelResultOut | None = None
 
 
 class IntakeConfirmIn(BaseModel):

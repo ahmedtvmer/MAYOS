@@ -548,10 +548,10 @@ def test_accept_pace_proposal_applies_health_protein_cap_for_player_plans(fresh_
     assert result["targets"]["protein_g"] == 60
 
 
-# --- 12: Generated meals > 5% over doctor's protein number -------------------
+# --- 12: Generated meals over the doctor's protein number --------------------
 
 
-def test_generated_meals_over_5_pct_doctor_protein_are_unavailable(fresh_store):
+def test_generated_meals_over_the_doctor_protein_number_are_unavailable(fresh_store):
     ledger = fresh_store.ledger
     assert _setup_player_plan(ledger)["state"] == "ready"
     ledger.upsert_health_condition("kidney_failure", status="saved", doctor_protein_g=60)
@@ -559,13 +559,13 @@ def test_generated_meals_over_5_pct_doctor_protein_are_unavailable(fresh_store):
 
     over_variant = {
         "status": "ready",
-        "totals": {"calories": 2000.0, "protein_g": 64.0, "carbs_g": 300.0, "fat_g": 60.0},
-        "meals": [{"slot": "lunch", "totals": {"protein_g": 64.0}, "foods": []}],
+        "totals": {"calories": 2000.0, "protein_g": 60.1, "carbs_g": 300.0, "fat_g": 60.0},
+        "meals": [{"slot": "lunch", "totals": {"protein_g": 60.1}, "foods": []}],
     }
     ok_variant = {
         "status": "ready",
-        "totals": {"calories": 2000.0, "protein_g": 63.0, "carbs_g": 300.0, "fat_g": 60.0},
-        "meals": [{"slot": "lunch", "totals": {"protein_g": 63.0}, "foods": []}],
+        "totals": {"calories": 2000.0, "protein_g": 60.0, "carbs_g": 300.0, "fat_g": 60.0},
+        "meals": [{"slot": "lunch", "totals": {"protein_g": 60.0}, "foods": []}],
     }
     payload = {"enabled": True, "variants": {"training_day": over_variant, "rest_day": ok_variant}}
 
@@ -1047,7 +1047,7 @@ def test_make_swap_rejects_food_over_doctor_protein_and_allows_safe_swap(fresh_s
     day_type = meals_state["day_type"]
     plans_before = _plan_count(ledger)
 
-    # Swapping breakfast carb (Rice) for high_prot_carb pushes day protein well over 60 g (+5%).
+    # Swapping breakfast carb (Rice) for high_prot_carb pushes day protein well over 60 g.
     with pytest.raises(ValueError, match="doctor's protein limit"):
         food_swaps.make_swap(
             ledger,

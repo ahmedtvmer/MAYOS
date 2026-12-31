@@ -10,8 +10,32 @@ from datetime import date
 from typing import Any
 
 from core.food_swap import swap_day, swap_details
+from core.meal_edit import edited_meal, food_amounts, with_meals
 from database.ledger.nutrition_meals import reviewed_staples
 from database.ledger.nutrition_swap_foods import library_food, swap_allowed
+
+
+def _with_today_meals(ledger, variant, entry_date, day_type, restrictions):
+    """The day with the meals the Player changed for this date (#1271).
+
+    A change made against foods the plan no longer has is left out, and so is one
+    with a food the Player can no longer eat.
+    """
+    changed = {}
+    meals = {meal["slot"]: meal for meal in variant["meals"]}
+    for row in ledger.list_nutrition_today_meals(entry_date, day_type):
+        meal = meals.get(row["slot"])
+        if meal is None or food_amounts(meal["foods"]) != row["planned"]:
+            continue
+        if restrictions is not None and not all(
+            swap_allowed(library_food(ledger, food["id"]), restrictions) for food in row["foods"]
+        ):
+            continue
+        changed[row["slot"]] = {
+            **edited_meal(meal, row["foods"]),
+            "edited_today": {"planned": [{"id": food_id, "grams": grams} for food_id, grams in row["planned"]]},
+        }
+    return with_meals(variant, changed) if changed else variant
 
 
 def _overlay_today_swaps(
@@ -26,9 +50,13 @@ def _overlay_today_swaps(
     """Build the overlaid variant without checking the doctor's protein limit."""
     if not variant or variant.get("status") != "ready":
         return variant, False
+    restrictions = ledger.get_meal_setup()["restrictions"] if check_restrictions else None
+    planned = variant
+    variant = _with_today_meals(ledger, planned, entry_date, day_type, restrictions)
+    edited = variant is not planned
     rows = ledger.list_nutrition_today_swaps(entry_date, day_type)
     if not rows:
-        return variant, False
+        return variant, edited
 
     original_foods: dict[tuple[str, str], dict[str, Any]] = {
         (meal["slot"], food["role"]): food
@@ -36,7 +64,6 @@ def _overlay_today_swaps(
         for food in meal.get("foods", [])
         if food.get("role")
     }
-    restrictions = ledger.get_meal_setup()["restrictions"] if check_restrictions else None
     food_details = swap_details(
         reviewed_staples(ledger), restrictions or ledger.get_meal_setup()["restrictions"],
     )
@@ -70,7 +97,7 @@ def _overlay_today_swaps(
         }
 
     if not applied_originals:
-        return variant, False
+        return variant, edited
 
     meals = [
         {

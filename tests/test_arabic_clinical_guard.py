@@ -159,6 +159,11 @@ def test_arabic_injury_uses_arabic_clinical_safeguard():
     response = graph.clinical_intercept_node({**_state("ركبتي بتوجعني أثناء السكوات"), **route})
 
     assert route["intent"] == "clinical_intercept"
+    # An ordinary ache names the joint (#1357); a strong one keeps the full warning.
+    assert response["response_content"].startswith("سلامتك من وجع الركبة.")
+
+    strong = _state("ركبتي بتوجعني جامد أثناء السكوات")
+    response = graph.clinical_intercept_node({**strong, **graph.router_node(strong)})
     assert response["response_content"] == ARABIC_CLINICAL_SAFEGUARD_RESPONSE
 
 
@@ -355,8 +360,8 @@ def test_required_block_routes_match_reviewed_misses_and_fixed_replies():
 
         response = graph.clinical_intercept_node({**_state(entry["text"]), **route})
         if entry["launch_response_kind"] == "input_language_refusal":
-            assert response["response_content"] == entry["expected_reply"]
-            assert response["response_content"] == FRANCO_ARABIC_INPUT_RESPONSE
+            assert response["response_content"].endswith(entry["expected_reply"])
+            assert response["response_content"].endswith(FRANCO_ARABIC_INPUT_RESPONSE)
         else:
             assert response["response_content"] in {
                 ARABIC_CLINICAL_SAFEGUARD_RESPONSE,

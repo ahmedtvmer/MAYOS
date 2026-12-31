@@ -92,3 +92,7 @@ FRANCO_ARABIC_INPUT_RESPONSE = (
     "ممكن تكتب رسالتك بالعربي أو بالإنجليزي لو سمحت؟\n"
     "Please write your message in Arabic or English."
 )
+
+# A caught Franco pain message: the Arabic advice first, then the request to
+# describe it in a language we can save the injury from (#1352).
+FRANCO_CLINICAL_RESPONSE = ARABIC_CLINICAL_SAFEGUARD_RESPONSE + "\n\n" + FRANCO_ARABIC_INPUT_RESPONSE

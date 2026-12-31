@@ -1,5 +1,6 @@
 import '../../../core/models.dart';
 import '../../../core/display_language/catalog.dart';
+import '../../../core/training_status_projection.dart';
 
 /// Pure planning rules for the Home "next session" block (#53).
 ///
@@ -102,6 +103,44 @@ bool isTrainingDay(TrainingSchedule? schedule, DateTime date) {
   return weekdays.contains(date.weekday);
 }
 
+/// The move Tomorrow made on [date], or null (#1320).
+ScheduledPause? workoutMovedFrom(TrainingSchedule? schedule, DateTime date) {
+  final String iso = _isoDate(date);
+  for (final ScheduledPause pause in schedule?.pauses ?? const <ScheduledPause>[]) {
+    if (pause.movedTo != null && pause.startsOn == iso && pause.endsOn == iso) {
+      return pause;
+    }
+  }
+  return null;
+}
+
+/// [schedule] without the moves the Player trained on anyway (#1320).
+///
+/// The server cancels such a move when the workout arrives; this gives the
+/// same answer while a workout logged offline still waits on the phone.
+TrainingSchedule? withoutTrainedMoves(
+  TrainingSchedule? schedule,
+  Iterable<TrainedDay> trained,
+) {
+  if (schedule == null) return null;
+  final Set<String> dates = <String>{
+    for (final TrainedDay day in trained) day.performedDate,
+  };
+  bool cancelled(ScheduledPause pause) =>
+      pause.movedTo != null &&
+      pause.startsOn == pause.endsOn &&
+      dates.contains(pause.startsOn);
+  if (!schedule.pauses.any(cancelled)) return schedule;
+  return TrainingSchedule(
+    current: schedule.current,
+    versions: schedule.versions,
+    pauses: <ScheduledPause>[
+      for (final ScheduledPause pause in schedule.pauses)
+        if (!cancelled(pause)) pause,
+    ],
+  );
+}
+
 /// The weekday (1=Mon..7=Sun) of the first training day on or after [from],
 /// accounting for moved workouts, or null without a weekly schedule.
 int? nextTrainingWeekday(TrainingSchedule? schedule, DateTime from) {
@@ -178,6 +217,54 @@ ProgramDay? selectNextDay(
     return ordered.first;
   }
   return ordered[(index + 1) % ordered.length];
+}
+
+/// The `day_order`s of [weekOrder] the Player already trained (#1360).
+///
+/// A one-week program repeats, so only workouts of [now]'s Saturday-to-Friday
+/// week count. [trained] adds workouts the server's list does not have yet.
+Set<int> doneDayOrders(
+  TrainingProgram program,
+  int weekOrder,
+  Iterable<TrainedDay> trained,
+  DateTime now,
+) {
+  if (program.weekCount > 1) {
+    return <int>{
+      for (final ProgramDay day in program.days)
+        if (day.weekOrder == weekOrder &&
+            (weekOrder < program.currentWeek ||
+                (weekOrder == program.currentWeek &&
+                    day.dayOrder < program.nextDayOrder)))
+          day.dayOrder,
+      for (final TrainedProgramDay day in program.trainedDays)
+        if (day.weekOrder == weekOrder) day.dayOrder,
+      for (final TrainedDay day in trained)
+        if ((day.programVersion == null ||
+                day.programVersion == program.version) &&
+            (day.weekOrder ?? 1) == weekOrder &&
+            day.dayOrder != null)
+          day.dayOrder!,
+    };
+  }
+  final DateTime start = saturdayWeekStart(now);
+  final String first = _isoDate(start);
+  final String nextWeek =
+      _isoDate(DateTime(start.year, start.month, start.day + 7));
+  bool thisWeek(String? date) =>
+      date != null &&
+      date.compareTo(first) >= 0 &&
+      date.compareTo(nextWeek) < 0;
+  return <int>{
+    for (final TrainedProgramDay day in program.trainedDays)
+      if (thisWeek(day.performedDate)) day.dayOrder,
+    for (final TrainedDay session in trained)
+      if (thisWeek(session.performedDate))
+        for (final ProgramDay day in program.days)
+          if (day.dayOrder == session.dayOrder &&
+              (session.dayName == null || session.dayName == day.dayName))
+            day.dayOrder,
+  };
 }
 
 ProgramDay? _nextLocallyKnownWeekDay(

@@ -6,7 +6,7 @@ import json
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from agent.program_prescription import MAX_PROGRAM_WEEKS
@@ -15,6 +15,7 @@ from database.exercise_library.filters import exercise_filters_for
 from service import analytics
 from service import programs as programs_service
 from service import sessions as sessions_service
+from service import technique_translation
 from service import workouts as workouts_service
 from service import workout_analytics
 from service.exercise_alternatives import ExerciseAlternatives
@@ -185,6 +186,7 @@ async def search_exercises(
 @router.get("/exercises/{exercise_id}")
 async def read_exercise_library_detail(
     exercise_id: str,
+    background_tasks: BackgroundTasks,
     player: Annotated[Any, Depends(get_verified_player)],
     db: Annotated[Any, Depends(get_db)],
     ledger: Annotated[Any, Depends(get_ledger)],
@@ -198,18 +200,29 @@ async def read_exercise_library_detail(
     its build-time media flag; this endpoint does not serve media.
     ``suggested_substitutes`` fills the Alternatives tab for an exercise that is not in
     the saved program, such as one replaced for this workout only (#1093).
+    Optional ``technique``, ``technique_english``, and ``technique_status`` fields
+    support lazy Egyptian Arabic technique translation (#535, ADR 136) while
+    leaving ``instructions`` unchanged for older apps.
     """
 
     def _run():
         detail = db.get_exercise_library_detail(exercise_id)
-        if detail is not None:
-            detail["suggested_substitutes"] = ExerciseAlternatives(db, ledger).top_up(exercise_id)
-            programs_service.label_suggested_substitutes(detail, db)
-        return detail
+        if detail is None:
+            return None, None
+        detail["suggested_substitutes"] = ExerciseAlternatives(db, ledger).top_up(exercise_id)
+        programs_service.label_suggested_substitutes(detail, db)
+        account = db.get_account(player.account_id)
+        display_language = (account or {}).get("display_language", "en")
+        pending_job = technique_translation.attach_exercise_technique(
+            db, detail, display_language=display_language
+        )
+        return detail, pending_job
 
-    detail = await asyncio.to_thread(_run)
+    detail, pending_job = await asyncio.to_thread(_run)
     if detail is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown exercise id.")
+    if pending_job is not None:
+        background_tasks.add_task(pending_job)
     return detail
 
 
@@ -272,6 +285,7 @@ async def commit_session(
                 ),
                 warmup_movements=_warmup_movements_payload(db, body),
                 cardio=[entry.model_dump() for entry in body.cardio] if body.cardio is not None else None,
+                cardio_feel=body.cardio_feel,
                 account_id=account_id_of(player), ledger=ledger,
                 active_program=program,
                 client=analytics.client_context(request),
@@ -315,6 +329,7 @@ async def commit_session(
             week_order=body.week_order,
             warmup_movements=_warmup_movements_payload(db, body),
             cardio=[entry.model_dump() for entry in body.cardio] if body.cardio is not None else None,
+            cardio_feel=body.cardio_feel,
             account_id=account_id_of(player),
             ledger=ledger,
             client=analytics.client_context(request),

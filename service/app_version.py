@@ -12,8 +12,8 @@ _NONNEGATIVE_SETTING = re.compile(r"^\+?[0-9]+$")
 _CLIENT_HEADER = re.compile(r"^(android|web)/([0-9][0-9A-Za-z.+_-]{0,31})$")
 
 
-#: Builds this many releases behind the latest are forced to update (#1020).
-FORCED_RELEASES_BEHIND = 3
+#: Builds this many version numbers behind the latest must update (#1020, #1281).
+FORCED_BUILDS_BEHIND = 3
 
 
 def released_android_builds() -> tuple[int, ...]:
@@ -42,8 +42,8 @@ def minimum_android_build() -> int:
     """The oldest build still allowed; older builds must update.
 
     ``MIN_ANDROID_BUILD``, when set, is a manual override. Otherwise builds
-    three or more releases behind the latest are forced (the entry two places
-    before the latest is the minimum). Bad values disable the force.
+    three or more version numbers behind the latest released one are forced:
+    with 16 out, 13 and older must update. Bad values disable the force.
     """
     raw = os.getenv("MIN_ANDROID_BUILD", "").strip()
     if raw:
@@ -51,15 +51,21 @@ def minimum_android_build() -> int:
             return 0
         if int(raw) > 0:
             return int(raw)
-    released = released_android_builds()
-    if len(released) < FORCED_RELEASES_BEHIND:
-        return 0
-    return released[-FORCED_RELEASES_BEHIND]
+    return max(0, latest_android_build() - FORCED_BUILDS_BEHIND + 1)
 
 
 def android_store_url() -> str:
     """Returns the Play Store URL shown to clients that need an update."""
     return os.getenv("ANDROID_STORE_URL", DEFAULT_ANDROID_STORE_URL).strip() or DEFAULT_ANDROID_STORE_URL
+
+
+def festive_look_enabled() -> bool:
+    """Whether the apps may show the New Year look (#1273).
+
+    On by default; the apps end it by date. ``FESTIVE_LOOK_ENABLED=0`` turns it
+    off for everyone.
+    """
+    return os.getenv("FESTIVE_LOOK_ENABLED", "1").strip().lower() not in {"0", "false", "off", "no"}
 
 
 def parse_android_build(header_value: str | None) -> int | None:

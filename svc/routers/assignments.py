@@ -26,12 +26,14 @@ from service import assignments as assignment_service
 from service import analytics as analytics_service
 from service import check_ins as check_ins_service
 from service import checkpoint_reviews as checkpoint_reviews_service
+from service import coach_cardio as coach_cardio_service
 from service import coach_history as coach_history_service
 from service import coach_programs as coach_programs_service
 from service import coach_program_drafts as coach_program_drafts_service
 from service import program_import as program_import_service
 from service import program_requests as program_requests_service
 from service import program_templates as program_templates_service
+from service.level import ProfileMissing
 from service.weight_history import player_local_date
 from service.messages import (
     MessageMetadata,
@@ -69,6 +71,8 @@ from svc.schemas import (
     CheckInIn,
     CheckInOut,
     CoachActiveProgramOut,
+    CoachCardioSuggestionIn,
+    LevelOut,
     CoachNutritionTargetsIn,
     NutritionPaceProposalDecisionIn,
     CoachAssignmentsOut,
@@ -330,6 +334,61 @@ async def read_assigned_player_active_program(
     if program is None:
         raise _no_active_assignment()
     return CoachActiveProgramOut(**program)
+
+
+@coach_router.post(
+    "/{assignment_id}/program/cardio-suggestion", response_model=CoachActiveProgramOut
+)
+@limiter.limit(ASSIGNMENT_MUTATE_LIMIT)
+async def decide_assigned_player_cardio_suggestion(
+    request: Request,
+    assignment_id: str,
+    body: CoachCardioSuggestionIn,
+    coach: Annotated[VerifiedPlayer, Depends(get_current_coach)],
+    db: Annotated[Any, Depends(get_db)],
+):
+    """Uses the suggested walk now, or puts the suggestion off (#1337)."""
+    def _run():
+        try:
+            decided = coach_cardio_service.decide(
+                db, coach.account_id, assignment_id,
+                program_version=body.program_version, to_step=body.to_step, use=body.use,
+            )
+        except coach_cardio_service.SuggestionChanged:
+            return JSONResponse(
+                status_code=status.HTTP_409_CONFLICT,
+                content={
+                    "error": "program_version_mismatch", **program_version_mismatch_message(),
+                },
+            )
+        program = decided and coach_history_service.active_program(
+            db, coach.account_id, assignment_id
+        )
+        if not program:
+            raise _no_active_assignment()
+        return CoachActiveProgramOut(**program)
+
+    return await asyncio.to_thread(_run)
+
+
+@coach_router.get("/{assignment_id}/level", response_model=LevelOut)
+async def read_assigned_player_level(
+    assignment_id: str,
+    coach: Annotated[VerifiedPlayer, Depends(get_current_coach)],
+    db: Annotated[Any, Depends(get_db)],
+):
+    """The Player's level and answers (#1289). It never changes a Program the Coach controls."""
+    try:
+        level = await asyncio.to_thread(
+            coach_history_service.player_level, db, coach.account_id, assignment_id
+        )
+    except ProfileMissing:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="This Player has no profile yet."
+        ) from None
+    if level is None:
+        raise _no_active_assignment()
+    return LevelOut(**level)
 
 
 @coach_router.get("/{assignment_id}/nutrition")

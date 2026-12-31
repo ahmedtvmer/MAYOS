@@ -46,6 +46,7 @@ import 'package:mayos_mobile/src/router.dart';
 import 'support/fake_api_adapter.dart';
 import 'support/fake_analytics_client.dart';
 import 'support/fake_mayos_api.dart';
+import 'support/focus_extra_fixture.dart';
 
 Uint8List _validShareTestPng() => Uint8List.fromList(<int>[
   137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
@@ -841,6 +842,46 @@ Future<void> _assertNoOverflowAt360(
 }
 
 void main() {
+  for (final String language in <String>['en', 'ar']) {
+    testWidgets('logger Focus extra tag is not cut at 360 px and 2x text: $language',
+        (WidgetTester tester) async {
+      final ProgramDay day = ProgramDay.fromJson(<String, dynamic>{
+        'day_name': 'Pull',
+        'day_order': 1,
+        'exercises': <Map<String, dynamic>>[focusExerciseFixture()],
+      });
+      await _openLogger(tester, day: day, languageCode: language);
+      await useSmallPhoneWithLargeText(tester);
+      await expectFocusTagNotCut(
+          tester, focusTagFixture('weekly_session', language));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final String language in <String>['en', 'ar']) {
+    for (final String kind in <String>['weekly_session', 'sets']) {
+      testWidgets('logger keeps the Focus extra tag after a resume: $language $kind',
+          (WidgetTester tester) async {
+        final ProgramDay day = ProgramDay.fromJson(<String, dynamic>{
+          'day_name': 'Pull',
+          'day_order': 1,
+          'exercises': <Map<String, dynamic>>[focusExerciseFixture(kind: kind)],
+        });
+        await _openLogger(tester,
+            day: day, languageCode: language, roundTripStoredWorkout: true);
+        expect(find.text(focusTagFixture(kind, language)), findsOneWidget);
+        expect(find.byKey(const Key('focus_extra_reason')), findsNothing);
+        await tester.ensureVisible(find.byKey(const Key('focus_extra_tag')));
+        await tester.tap(find.byKey(const Key('focus_extra_tag')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('focus_extra_reason')), findsOneWidget);
+        expect(find.text(focusReasonFixture(kind)[language] as String),
+            findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
   for (final String language in <String>['en', 'ar']) {
     for (final bool deload in <bool>[false, true]) {
       testWidgets('each set row shows its target RIR in $language (deload: $deload)',

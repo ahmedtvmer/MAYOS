@@ -665,6 +665,32 @@ class CoachCopy {
       : 'Generating a new draft will replace the current Program draft, including its days. Continue?';
   String get replaceProgramDraftAction =>
       isArabic ? 'استبدال المسودة' : 'Replace draft';
+  // The walk MAYOS suggests to the Coach (#1337).
+  String cardioSuggestionTitle(String player, {required bool harder}) => harder
+      ? (isArabic ? 'نصعّب مشي $player شوية؟' : "Make $player's walk harder?")
+      : (isArabic ? 'نخفف مشي $player؟' : "Make $player's walk easier?");
+  String cardioSuggestionReason(String reason) => switch (reason) {
+        'ready' => isArabic
+            ? 'خلص الكارديو كويس 3 مرات.'
+            : 'The last 3 cardio sessions went well.',
+        'break' => isArabic
+            ? 'بقاله أسبوعين أو أكتر من غير كارديو.'
+            : 'No cardio for 2 weeks or more.',
+        'too_hard_short' => isArabic
+            ? 'الكارديو كان صعب زيادة ووقف قبل ما يخلص.'
+            : 'The cardio felt too hard and stopped early.',
+        _ => isArabic
+            ? 'الكارديو كان صعب زيادة مرتين ورا بعض.'
+            : 'The cardio felt too hard two times in a row.',
+      };
+  String get cardioSuggestionNow => isArabic ? 'دلوقتي' : 'Now';
+  String get cardioSuggestionNew => isArabic ? 'المقترح' : 'Suggested';
+  String get cardioSuggestionUse =>
+      isArabic ? 'استخدم المشي ده' : 'Use this walk';
+  String get cardioSuggestionLater => isArabic ? 'مش دلوقتي' : 'Not now';
+  String get cardioSuggestionNote => isArabic
+      ? 'مفيش حاجة هتتغير غير لما تختار. اللي هيتغير مشي الكارديو بس.'
+      : 'Nothing changes until you choose. Only the cardio walk changes.';
   String get program => isArabic ? 'البرنامج التدريبي' : 'Program';
   String get generatedAutomatically =>
       isArabic ? 'تم إنشاؤه تلقائيًا' : 'Generated automatically';

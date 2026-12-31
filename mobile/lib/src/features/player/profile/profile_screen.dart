@@ -27,6 +27,8 @@ import '../../../core/ui/first_strong_direction.dart';
 import '../../../providers.dart';
 import '../../../router.dart';
 import '../auth/auth_controller.dart';
+import '../level/level_check_screen.dart';
+import '../level/level_profile_card.dart';
 import '../tour/tour_targets.dart';
 import '../tour/tour_controller.dart';
 import '../xp/xp_widgets.dart';
@@ -61,6 +63,7 @@ const Map<String, String> _profileFieldTypes = <String, String>{
   'target_weight_kg': 'float',
   'weekly_frequency': 'int',
   'equipment_access': 'enum',
+  'training_experience': 'enum',
   'session_minutes': 'enum',
   'birthday': 'date',
 };
@@ -103,6 +106,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
   String _equipmentAccess = equipmentAccessCommercialGym;
   /// The goal choice, or null while a legacy free-text goal is kept (#1037).
   String? _currentGoal;
+  String? _trainingExperience;
   String? _sessionMinutes;
   String? _birthday;
   List<SkippedExercise> _skipped = const <SkippedExercise>[];
@@ -114,6 +118,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
   List<Map<String, String>> _weakPoints = const <Map<String, String>>[];
   List<String> _movementRestrictions = <String>[];
   OnboardingIntake? _intake;
+
+  /// The level card's data; null shows the training years field instead,
+  /// when the level check is off or the service is older (#1289).
+  PlayerLevel? _level;
 
   bool _loading = true;
   bool _saving = false;
@@ -233,6 +241,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     });
     try {
       final ApiClient api = ref.read(apiClientProvider);
+      final Future<PlayerLevel?> levelRequest = api.playerLevel();
+      // Awaited below; an earlier failure must not leave it unhandled.
+      levelRequest.ignore();
       final List<Object> results = await Future.wait<Object>(<Future<Object>>[
         api.profile(),
         api.trainingSchedule(),
@@ -240,6 +251,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         api.currentAccount(),
         api.onboardingIntake(invalidDataMessage: _profileContractError),
       ]);
+      final PlayerLevel? level = await levelRequest;
       if (!mounted) return;
       final PlayerProfile profile = results[0] as PlayerProfile;
       final TrainingSchedule schedule = results[1] as TrainingSchedule;
@@ -264,12 +276,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
             ? const <Map<String, String>>[<String, String>{'muscle': 'glutes', 'source': 'default'}]
             : const <Map<String, String>>[]);
         _intake = intake;
+        _level = level != null && level.checkEnabled ? level : null;
         _equipmentAccess = equipmentOptions.contains(profile.equipmentAccess)
             ? profile.equipmentAccess
             : equipmentOptions.first;
         _currentGoal = goalOptions.contains(profile.currentGoal)
             ? profile.currentGoal
             : null;
+        _trainingExperience = profile.trainingExperience;
         _sessionMinutes = sessionMinutesChoice(profile.sessionMinutes);
         _birthday = profile.birthday;
         _skipped = profile.skippedExercises;
@@ -340,6 +354,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       if (_equipmentAccess != saved.equipmentAccess)
         'equipment_access': _equipmentAccess,
       if (currentGoal != saved.currentGoal) 'current_goal': currentGoal,
+      if (_level == null &&
+          _trainingExperience != null &&
+          _trainingExperience != saved.trainingExperience)
+        'training_experience': _trainingExperience,
       if (_sessionMinutes != null &&
           _sessionMinutes != sessionMinutesChoice(saved.sessionMinutes))
         'session_minutes': _sessionMinutes,
@@ -411,6 +429,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                 targetWeightKg: parsedTargetWeight,
                 updateTargetWeight: changedValues.containsKey('target_weight_kg'),
                 equipmentAccess: changedValues['equipment_access'] as String?,
+                trainingExperience:
+                    changedValues['training_experience'] as String?,
                 sessionMinutes: changedValues['session_minutes'] as String?,
                 birthday: changedValues['birthday'] as String?,
                 skippedExercises: changedValues.containsKey('skipped_exercises')
@@ -437,6 +457,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
             programRebuilt: result.programRebuilt || weakPointResult.programRebuilt,
             programBlocked: result.programBlocked || weakPointResult.programBlocked,
             programMessage: weakPointResult.programMessage ?? result.programMessage,
+            focusCrossDayExplanation: weakPointResult.focusCrossDayExplanation ??
+                result.focusCrossDayExplanation,
             profile: weakPointResult.profile ?? result.profile,
             program: weakPointResult.program ?? result.program,
           );
@@ -460,6 +482,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
               currentGoal: currentGoal,
               birthday: _birthday ?? saved.birthday,
               skippedExercises: _skipped,
+              trainingExperience: _trainingExperience,
               sessionMinutes: _sessionMinutes == null
                   ? saved.sessionMinutes
                   : int.parse(_sessionMinutes!.replaceAll('_plus', '')),
@@ -472,7 +495,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         _notice = result.programBlocked
             ? result.programMessage
             : result.programRebuilt
-                ? _copy.programRebuilt
+                ? _withFocusExplanation(_copy.programRebuilt, result)
                 : _copy.profileSaved;
       });
     } on ApiException catch (error) {
@@ -483,6 +506,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         _noticeIsError = true;
       });
     }
+  }
+
+  String _withFocusExplanation(String notice, ProfileUpdateResult result) {
+    final BilingualText? explanation = result.focusCrossDayExplanation;
+    return explanation == null
+        ? notice
+        : '$notice ${explanation.resolve(_copy.languageCode)}';
   }
 
   Future<bool?> _confirmGoalWeakPoint(String muscle) => showDialog<bool>(
@@ -531,7 +561,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         }
       }
       if (!mounted) return;
-      setState(() { _saving = false; _noticeFailure = null; _noticeIsError = false; _savedProfile = result.profile ?? _savedProfile; _notice = result.coachNotifiedOfMovementRestrictions ? _copy.coachNotifiedMovementRestrictions : result.removedExercises.isNotEmpty ? _copy.removedMovementExercises(result.removedExercises.map((Map<String, dynamic> item) => '${item['exercise_name'] ?? item['name']}: ${_copy.movementRestriction(item['restriction'] as String? ?? '')}').join(', ')) : result.programMessage ?? (result.programRebuilt ? _copy.programRebuilt : _copy.profileSaved); });
+      setState(() { _saving = false; _noticeFailure = null; _noticeIsError = false; _savedProfile = result.profile ?? _savedProfile; _notice = result.coachNotifiedOfMovementRestrictions ? _copy.coachNotifiedMovementRestrictions : result.removedExercises.isNotEmpty ? _copy.removedMovementExercises(result.removedExercises.map((Map<String, dynamic> item) => '${item['exercise_name'] ?? item['name']}: ${_copy.movementRestriction(item['restriction'] as String? ?? '')}').join(', ')) : result.programMessage ?? (result.programRebuilt ? _copy.programRebuilt : _copy.profileSaved); _notice = _withFocusExplanation(_notice!, result); });
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() { _saving = false; _noticeFailure = _mutationFailure(error); _noticeIsError = true; });
@@ -901,6 +931,48 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     );
   }
 
+  bool get _playerControlsProgram =>
+      _savedProfile?.playerControlsProgram ?? true;
+
+  Future<void> _openLevelCheck() async {
+    final PlayerProfile? profile = _savedProfile;
+    if (profile == null) return;
+    await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+      builder: (BuildContext context) => LevelCheckScreen(
+        female: profile.gender == 'female',
+        bodyweightOnly: profile.equipmentAccess == equipmentAccessBodyweightOnly,
+        playerControlsProgram: _playerControlsProgram,
+        onSaved: (LevelCheckStep saved) => unawaited(_afterLevelCheck(saved)),
+      ),
+    ));
+  }
+
+  Future<void> _afterLevelCheck(LevelCheckStep saved) async {
+    if (!mounted) return;
+    // The Program tab shows the rebuild offer from the reloaded Program.
+    if (saved.regenerationOfferCreated) unawaited(_refreshProgramCache());
+    try {
+      final PlayerLevel? level = await ref.read(apiClientProvider).playerLevel();
+      if (mounted && level != null) setState(() => _level = level);
+    } on ApiException {
+      // The level is saved; the card catches up the next time Profile opens.
+    }
+  }
+
+  Future<void> _chooseEasierLevel() async {
+    final PlayerLevel? current = _level;
+    if (current == null) return;
+    final PlayerLevel? saved = await showEasierLevelPicker(
+      context,
+      level: current,
+      playerControlsProgram: _playerControlsProgram,
+      onSave: ref.read(apiClientProvider).chooseEasierLevel,
+    );
+    if (saved == null || !mounted) return;
+    setState(() => _level = saved);
+    if (saved.regenerationOfferCreated) unawaited(_refreshProgramCache());
+  }
+
   Future<void> _logWeight() async {
     final OnboardingIntake? intake = _intake;
     final PlayerProfile? saved = _savedProfile;
@@ -1245,6 +1317,45 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
           ),
         ),
         const SizedBox(height: MayosSpacing.sm),
+        TourTarget(
+          id: 'profile_level',
+          child: _level != null
+              ? LevelProfileCard(
+                  level: _level!,
+                  bodyweightOnly: _savedProfile?.equipmentAccess ==
+                      equipmentAccessBodyweightOnly,
+                  onCheck: _saving ? null : _openLevelCheck,
+                  onChooseEasier: _saving ? null : _chooseEasierLevel,
+                )
+              : DropdownButtonFormField<String>(
+            key: const Key('training_experience_field'),
+            initialValue: _trainingExperience,
+            isExpanded: true,
+            decoration: InputDecoration(
+              labelText: OnboardingCopy(ref.read(displayLanguageProvider))
+                  .reviewLabel('training_experience'),
+              border: const OutlineInputBorder(),
+            ),
+            items: <DropdownMenuItem<String>>[
+              for (final String experience
+                  in _intake!.field('training_experience')!.allowedValues)
+                DropdownMenuItem<String>(
+                  value: experience,
+                  child: Text(
+                    onboardingOptionLabel(
+                        _intake!.field('training_experience')!, experience,
+                        copy: OnboardingCopy(ref.read(displayLanguageProvider))),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: _saving
+                ? null
+                : (String? value) =>
+                    setState(() => _trainingExperience = value),
+          ),
+        ),
+        const SizedBox(height: MayosSpacing.sm),
         DropdownButtonFormField<String>(
           key: const Key('session_minutes_field'),
           initialValue: _sessionMinutes,
@@ -1552,7 +1663,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
             ])),
             if (_savedProfile?.suggestedMovementRestrictions.isNotEmpty == true)
               Text('${copy.movementsToAvoid}: ${_savedProfile!.suggestedMovementRestrictions.map(copy.movementRestriction).join(', ')}'),
-            Align(alignment: AlignmentDirectional.centerStart, child: TextButton(key: const Key('save_movement_restrictions_button'), onPressed: _saving ? null : _saveMovementRestrictions, child: Text(copy.saveMovementsToAvoid))),
+            const SizedBox(height: MayosSpacing.sm),
+            MayosButton(
+              key: const Key('save_movement_restrictions_button'),
+              label: copy.saveMovementsToAvoid,
+              loading: _saving,
+              onPressed: _saving ? null : _saveMovementRestrictions,
+            ),
+            const SizedBox(height: MayosSpacing.sm),
           ],
         )),
         const SizedBox(height: MayosSpacing.sm),
@@ -1576,14 +1694,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                   ),
               ]),
             ),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton(
-                key: const Key('save_weak_points_button'),
-                onPressed: _saving ? null : _saveWeakPoints,
-                child: Text(copy.saveWeakPoints),
-              ),
+            const SizedBox(height: MayosSpacing.sm),
+            MayosButton(
+              key: const Key('save_weak_points_button'),
+              label: copy.saveWeakPoints,
+              loading: _saving,
+              onPressed: _saving ? null : _saveWeakPoints,
             ),
+            const SizedBox(height: MayosSpacing.sm),
           ],
         )),
         const SizedBox(height: MayosSpacing.md),

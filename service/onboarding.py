@@ -96,6 +96,7 @@ def _resolve_onboarding_program(
     language: str | None = None,
 ) -> tuple[Any, str, bool]:
     from agent.program_generator import generate_program_pipeline
+    from service.focus_extras import cross_day_explanation, with_explanation
     from service.programs import COACH_CONTROLLED_ERROR, ensure_active_program, player_controls_program
 
     had_program = ledger.get_active_program_view() is not None
@@ -110,7 +111,9 @@ def _resolve_onboarding_program(
     if program is None and player_controls_program(db, ledger, player_account_id):
         program = generate_program_pipeline(ledger=ledger)[0]
 
-    program_message = COACH_CONTROLLED_ERROR if program is None else _welcome_text(program, language)
+    program_message = COACH_CONTROLLED_ERROR if program is None else with_explanation(
+        _welcome_text(program, language), cross_day_explanation(ledger), language or "en"
+    )
     _record_welcome_message_once(
         ledger, f"Welcome! {program_message}" if program is None else program_message
     )

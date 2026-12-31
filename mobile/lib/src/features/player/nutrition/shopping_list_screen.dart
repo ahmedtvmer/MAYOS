@@ -428,6 +428,14 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
               style: text.bodySmall?.copyWith(color: c.textSecondary),
             ),
           ],
+          if (data.earlierPlanDays > 0) ...<Widget>[
+            const SizedBox(height: MayosSpacing.xs),
+            Text(
+              copy.earlierPlanNote(data.earlierPlanDays, data.earlierPlanEgp),
+              key: const Key('shopping_list_earlier_plan_note'),
+              style: text.bodySmall?.copyWith(color: c.textSecondary),
+            ),
+          ],
           const SizedBox(height: MayosSpacing.md),
           ClipRRect(
             borderRadius: BorderRadius.circular(6),

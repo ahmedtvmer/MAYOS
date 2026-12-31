@@ -139,6 +139,15 @@ APPROVED_MEALS = MadeUpPlayer(weekdays=(1, 2, 3, 4), foods=(
 ))
 
 
+#: The approved meals with more than one fish, meat or chicken to build lunch and dinner from (#1241).
+MORE_PROTEINS = MadeUpPlayer(weekdays=(1, 2, 3, 4), foods=(
+    *APPROVED_MEALS.foods,
+    Food("2706320", "Grilled tilapia", "بلطي مشوي", "main_protein", 26, 0, 2.7, 128, 160.0),
+    Food("2706363", "Boiled shrimp", "جمبري مسلوق", "main_protein", 24, 0.2, 1.7, 119, 400.0),
+    Food("172179", "Cottage cheese", "جبنة قريش", "breakfast_protein|main_protein", 11.1, 3.4, 4.3, 98, 120.0),
+))
+
+
 def seed_foods(store, folder, foods) -> None:
     """Put the made-up foods and their prices in the test catalog."""
     from database.food_library.builder import NUTRIENTS
@@ -224,6 +233,7 @@ def snapshot(player: MadeUpPlayer, store) -> Snapshot:
     foods, training_days = player.by_id, len(player.weekdays)
     cheaper_by, example = truth.cheaper_swaps(plan, foods, training_days) if plan else (0.0, "")
     program = store.ledger.get_active_program()
+    profile = store.ledger.get_player_profile() or {}
     return Snapshot(
         plan=plan,
         plan_version=version,
@@ -236,4 +246,5 @@ def snapshot(player: MadeUpPlayer, store) -> Snapshot:
             (day.day_name, tuple(exercise.exercise_name for exercise in day.exercises))
             for day in program.days
         ) if program else (),
+        goal=profile.get("current_goal"),
     )

@@ -37,6 +37,7 @@ from database.ledger.food_log import LedgerFoodLogMixin
 from database.ledger.meal_setup import LedgerMealSetupMixin
 from database.ledger.food_prices import LedgerFoodPriceMixin
 from database.ledger.nutrition_budget import LedgerNutritionBudgetMixin
+from database.ledger.cardio_steps import LedgerCardioStepsMixin
 from database.ledger.nutrition_meal_offer import LedgerNutritionMealOfferMixin
 from database.ledger.profile import LedgerProfileMixin
 from database.ledger.schedule import LedgerScheduleMixin
@@ -47,6 +48,7 @@ from database.ledger.physique_notes import LedgerPhysiqueNotesMixin
 from database.ledger.health_conditions import LedgerHealthConditionsMixin
 from database.ledger.chat_consent import LedgerChatConsentMixin
 from database.ledger.nutrition_day_type import LedgerNutritionDayTypeMixin
+from database.ledger.nutrition_today_meals import LedgerNutritionTodayMealsMixin
 from database.ledger.nutrition_today_swaps import LedgerNutritionTodaySwapsMixin
 from database.ledger.shopping_list import LedgerShoppingListMixin
 from database.ledger.training_program import LedgerTrainingProgramMixin
@@ -76,6 +78,7 @@ class TrainingLedger(
     LedgerMealSetupMixin,
     LedgerFoodPriceMixin,
     LedgerNutritionBudgetMixin,
+    LedgerCardioStepsMixin,
     LedgerNutritionMealOfferMixin,
     LedgerSelfAlertsMixin,
     LedgerInjuryFollowupMixin,
@@ -83,6 +86,7 @@ class TrainingLedger(
     LedgerHealthConditionsMixin,
     LedgerChatConsentMixin,
     LedgerNutritionDayTypeMixin,
+    LedgerNutritionTodayMealsMixin,
     LedgerNutritionTodaySwapsMixin,
     LedgerShoppingListMixin,
 ):

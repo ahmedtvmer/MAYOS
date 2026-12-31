@@ -5,6 +5,8 @@ import '../../../core/food_budget_models.dart';
 import '../../../core/theme/mayos_spacing.dart';
 import '../../../core/theme/mayos_theme.dart';
 import 'nutrition_tile.dart';
+import '../../../core/display_language/loading_lines_copy.dart';
+import '../../../core/ui/mayos_loading_lines.dart';
 
 /// The weekly food budget with the Low budget button (#1192).
 class FoodBudgetCard extends StatelessWidget {
@@ -49,17 +51,26 @@ class FoodBudgetCard extends StatelessWidget {
             FoodBudgetLine(
                 label: copy.planCost, value: copy.perWeek(cost), strong: true),
           if (budget.available && !budget.lowBudget) ...<Widget>[
-            if (budget.minimumFullRule != null)
+            if (budget.minimumFullRule != null || budget.calculating)
               FoodBudgetLine(
                   label: copy.lowestFullRule,
-                  value: copy.amount(budget.minimumFullRule!)),
+                  value: budget.minimumFullRule == null
+                      ? copy.calculating
+                      : copy.amount(budget.minimumFullRule!)),
+            if (budget.calculating)
+              FoodBudgetLine(
+                  label: copy.lowestLowBudget, value: copy.calculating),
             if (budget.hasCheaperOption)
               FoodBudgetLine(
                   label: copy.lowestLowBudget,
                   value: copy.amount(budget.minimumLowBudget!)),
           ],
-          if (budget.lowBudget && (budget.overBudgetBy ?? 0) >= 1)
-            FoodBudgetNote(copy.cheapestReached),
+          if (budget.isOverBudget && budget.budgetIsTooLow != null)
+            FoodBudgetNote(!budget.budgetIsTooLow!
+                ? copy.ownChangesOverBudget
+                : budget.lowBudget || !budget.hasCheaperOption
+                    ? copy.cheapestReached
+                    : copy.fullRuleOverBudget),
           if (budget.unpricedCount > 0) Text(copy.unpriced, style: small),
           if (budget.stalePrices) Text(copy.stale, style: small),
           const Divider(height: MayosSpacing.lg),
@@ -83,19 +94,23 @@ class FoodBudgetCard extends StatelessWidget {
       MayosThemeExtension c) {
     final String note = !budget.available
         ? copy.proNote
-        : busy
-            ? copy.building
-            : !budget.lowBudget
-                ? copy.offNote
-                : budget.oneMealRule
-                    ? copy.oneMealNote
-                    : copy.fullRuleNote;
+        : !budget.lowBudget
+            ? copy.offNote
+            : budget.oneMealRule
+                ? copy.oneMealNote
+                : budget.weeklyBudget == null || budget.isOverBudget
+                    ? copy.fullRuleNote
+                    : copy.withinBudgetNote;
     final Widget words = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Text(copy.lowBudget, style: text.titleSmall),
         const SizedBox(height: MayosSpacing.xxs),
-        Text(note, style: small),
+        if (budget.available && busy)
+          MayosLoadingLines(LoadingLinesCopy(copy.language).lowBudget,
+              style: small)
+        else
+          Text(note, style: small),
       ],
     );
     final Widget trailing = !budget.available

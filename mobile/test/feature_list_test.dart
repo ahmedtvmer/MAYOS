@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mayos_mobile/src/core/display_language/catalog.dart';
 import 'package:mayos_mobile/src/features/player/tour/feature_list.dart';
 import 'package:mayos_mobile/src/features/player/tour/tour_targets.dart';
 import 'package:mayos_mobile/src/router.dart';
@@ -100,6 +101,33 @@ void main() {
     expect(entry.release, 7);
     expect(currentFeatureRelease, greaterThanOrEqualTo(7));
     expect(entry.audience, 'lifter');
+  });
+
+  test('every current release shows a month, not a number', () {
+    for (final int release in <int>[23, currentFeatureRelease]) {
+      for (final String language in <String>['en', 'ar']) {
+        expect(MayosCopy(language).whatsNewRelease(release),
+            isNot(endsWith(' $release')), reason: '$language $release');
+      }
+    }
+  });
+
+  test('the level check is a Profile entry in release 24 (#1289)', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'level_check',
+    );
+    expect(entry.release, 24);
+    expect(entry.target, 'profile_level');
+    expect(entry.location, const TourRouteLocation(profilePath));
+    expect(entry.audience, 'lifter');
+    // The years field and the level card share one place on Profile.
+    expect(
+      featureList
+          .singleWhere((FeatureEntry entry) =>
+              entry.id == 'profile_training_experience')
+          .target,
+      'profile_level',
+    );
   });
 
   test('Food log has bilingual copy and a Nutrition target from release 5', () {
@@ -228,24 +256,68 @@ void main() {
     expect(entry.audience, 'lifter');
   });
 
-  test('home_move_workout is bilingual in release 20 on Home', () {
+  test('focus_extra is bilingual in release 22 on Program', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'focus_extra',
+    );
+    expect(entry.release, 22);
+    expect(currentFeatureRelease, greaterThanOrEqualTo(22));
+    expect(entry.audience, 'lifter');
+    expect(entry.target, 'program');
+    expect(entry.location, const TourShellTabLocation(tabIndex: 1));
+    expect(entry.titleEn, 'See why a Focus exercise is there');
+    expect(const MayosCopy('en').whatsNewRelease(22), 'December 2026');
+    expect(const MayosCopy('ar').whatsNewRelease(22), 'ديسمبر 2026');
+    expect(entry.titleAr, isNotEmpty);
+    expect(entry.sentenceAr, isNotEmpty);
+  });
+
+  test('test_notification is bilingual in release 22 in Notifications', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'test_notification',
+    );
+    expect(entry.release, 22);
+    expect(currentFeatureRelease, greaterThanOrEqualTo(22));
+    expect(entry.audience, 'lifter');
+    expect(entry.target, 'push_notifications');
+    expect(entry.location, const TourRouteLocation(playerNotificationsPath));
+    expect(entry.titleEn, 'Send yourself a test notification');
+    expect(entry.titleAr, isNotEmpty);
+    expect(entry.sentenceAr, isNotEmpty);
+  });
+
+  test('volume_review_edits is bilingual in release 21 on Program', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'volume_review_edits',
+    );
+    expect(entry.release, 21);
+    expect(currentFeatureRelease, greaterThanOrEqualTo(21));
+    expect(entry.audience, 'lifter');
+    expect(entry.target, 'program');
+    expect(entry.location, const TourShellTabLocation(tabIndex: 1));
+    expect(entry.titleEn, 'Edits no longer delay your whole volume review');
+    expect(entry.titleAr, isNotEmpty);
+    expect(entry.sentenceAr, isNotEmpty);
+  });
+
+  test('home_move_workout is bilingual in release 22 on Home', () {
     final FeatureEntry entry = featureList.singleWhere(
       (FeatureEntry entry) => entry.id == 'home_move_workout',
     );
-    expect(entry.release, 20);
-    expect(currentFeatureRelease, greaterThanOrEqualTo(20));
+    expect(entry.release, 22);
+    expect(currentFeatureRelease, greaterThanOrEqualTo(22));
     expect(entry.audience, 'lifter');
     expect(entry.target, 'home');
     expect(entry.location, const TourShellTabLocation(tabIndex: 0));
-    expect(entry.titleEn, "Move today's workout to tomorrow");
+    expect(entry.titleEn, "Move today's workout, and undo it");
     expect(
       entry.sentenceEn,
-      'Busy day? Tap Tomorrow on Home or on the notification, and tomorrow becomes your training day, meals included; or tap 20 min for a short session without cardio.',
+      "Busy day? Move today's workout to the next day from Home or the notification, meals included, and undo it any time that day; or tap 20 min for a short session without cardio.",
     );
-    expect(entry.titleAr, 'أجّل تمرين النهارده لبكرة');
+    expect(entry.titleAr, 'انقل تمرين النهارده، وارجع فيها لو حبيت');
     expect(
       entry.sentenceAr,
-      'يومك زحمة؟ دوس بكرة من الرئيسية أو من الإشعار، وبكرة يبقى يوم تمرينك بوجباته؛ أو دوس 20 دقيقة لتمرينة سريعة من غير كارديو.',
+      'يومك زحمة؟ انقل تمرين النهارده لليوم اللي بعده من الرئيسية أو من الإشعار، بوجباته، وتقدر تتراجع في أي وقت في نفس اليوم؛ أو دوس 20 دقيقة لتمرينة سريعة من غير كارديو.',
     );
   });
 
@@ -267,6 +339,40 @@ void main() {
       entry.sentenceAr,
       'لو بتاكل 3 وجبات وبتتمرن بالليل، أيام التمرين بقى فيها سناك صغير قبلها بساعة تقريبًا، زي موزة أو بلح، ومحسوب من سعراتك.',
     );
+  });
+
+  test('assistant_new_meals is bilingual in release 20 on the assistant', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'assistant_new_meals',
+    );
+    expect(entry.release, 20);
+    expect(entry.audience, 'lifter');
+    expect(entry.target, 'assistant');
+    expect(entry.location, const TourShellTabLocation(tabIndex: 0));
+    expect(entry.titleEn, 'Ask for different meals');
+    expect(
+      entry.sentenceEn,
+      'Bored of your meals? Ask the assistant for a new eating plan and get different meals for the same calories and protein target. Nothing changes until you say yes.',
+    );
+    expect(entry.titleAr, 'اطلب وجبات مختلفة');
+    expect(
+      entry.sentenceAr,
+      'زهقت من وجباتك؟ اطلب من المساعد خطة أكل جديدة وهتاخد وجبات مختلفة بنفس السعرات وهدف البروتين. ومفيش حاجة بتتغير غير لما توافق.',
+    );
+  });
+
+  test('assistant_meal_amounts is bilingual in release 20 on the assistant', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'assistant_meal_amounts',
+    );
+    expect(entry.release, 20);
+    expect(entry.audience, 'lifter');
+    expect(entry.target, 'assistant');
+    expect(entry.location, const TourShellTabLocation(tabIndex: 0));
+    expect(entry.titleEn, 'Set your own meal amounts');
+    expect(entry.sentenceEn, contains('nothing changes until you say yes'));
+    expect(entry.titleAr, 'حدد كميات وجباتك بنفسك');
+    expect(entry.sentenceAr, contains('غير لما توافق'));
   });
 
   test('home_notifications_card is bilingual in release 20 on Home', () {
@@ -305,6 +411,18 @@ void main() {
     );
   });
 
+  test('nutrition_edit_meal is bilingual in release 20 on Nutrition', () {
+    final FeatureEntry entry = featureList.singleWhere(
+      (FeatureEntry entry) => entry.id == 'nutrition_edit_meal',
+    );
+    expect(entry.release, 20);
+    expect(entry.audience, 'lifter');
+    expect(entry.target, 'nutrition_today_swap');
+    expect(entry.location, const TourShellTabLocation(tabIndex: 2));
+    expect(entry.titleAr, isNotEmpty);
+    expect(entry.sentenceAr, isNotEmpty);
+  });
+
   test('nutrition_players_prices is bilingual in release 20 on Nutrition', () {
     final FeatureEntry entry = featureList.singleWhere(
       (FeatureEntry entry) => entry.id == 'nutrition_players_prices',
@@ -316,12 +434,12 @@ void main() {
     expect(entry.titleEn, 'Prices players really pay');
     expect(
       entry.sentenceEn,
-      'When you set no price, MAYOS uses what at least five players paid in the last 60 days. Nobody sees your price or your name.',
+      'When you set no price, MAYOS uses what at least five players paid in the last 60 days. Nobody sees your price or your name. Press See more under Weekly food cost to see every price.',
     );
     expect(entry.titleAr, 'أسعار اللاعيبة الحقيقية');
     expect(
       entry.sentenceAr,
-      'لو ما حطيتش سعر، مايوس بيستخدم اللي دفعه خمس لاعيبة على الأقل في آخر 60 يوم. ومحدش بيشوف سعرك ولا اسمك.',
+      'لو ما حطيتش سعر، مايوس بيستخدم اللي دفعه خمس لاعيبة على الأقل في آخر 60 يوم. ومحدش بيشوف سعرك ولا اسمك. دوس شوف أكتر تحت تكلفة الأكل في الأسبوع عشان تشوف كل الأسعار.',
     );
   });
 

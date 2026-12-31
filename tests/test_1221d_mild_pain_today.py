@@ -126,4 +126,5 @@ def test_non_today_adjustment_arabic_pain_still_takes_clinical_intercept(
 
     assert state["intent"] == "clinical_intercept"
     assert model.calls == []
-    assert streamed.startswith(ARABIC_CLINICAL_SAFEGUARD_RESPONSE)
+    # An ordinary knee ache: the shorter reply that names the knee (#1357).
+    assert streamed.startswith("سلامتك من وجع الركبة.")

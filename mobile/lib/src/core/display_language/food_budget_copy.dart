@@ -17,17 +17,26 @@ class FoodBudgetCopy {
       ? 'أقل تكلفة مع «ميزانية قليلة»'
       : 'Lowest cost with Low budget';
   String get offNote => isArabic
-      ? 'لو ميزانيتك متكفّيش، نخلّي البروتين الحيواني في وجبة واحدة على الأقل كل يوم.'
-      : 'If your budget is not enough, animal protein stays in at least one meal a day.';
+      ? 'خطتك بتفضل على قد ميزانيتك، والبروتين الحيواني في كل وجبة أساسية. لو ميزانيتك مش كفاية لكده، شغّلها: البروتين الحيواني يفضل في وجبة واحدة على الأقل كل يوم.'
+      : 'Your plan stays within your budget, with animal protein in every main meal. If your budget is not enough for that, turn this on: animal protein stays in at least one meal a day.';
   String get oneMealNote => isArabic
-      ? 'البروتين الحيواني في وجبة واحدة على الأقل كل يوم. اقفلها عشان يرجع في كل وجبة أساسية.'
-      : 'Animal protein in at least one meal a day. Turn it off to bring it back to every main meal.';
+      ? 'البروتين الحيواني في وجبة واحدة على الأقل كل يوم، وأكتر على قد ما ميزانيتك تسمح. اقفلها عشان يرجع في كل وجبة أساسية.'
+      : 'Animal protein in at least one meal a day, and in more when your budget allows. Turn it off to bring it back to every main meal.';
   String get fullRuleNote => isArabic
       ? 'أرخص خطة ببروتين حيواني في كل وجبة أساسية.'
       : 'The cheapest plan with animal protein in every main meal.';
+  String get withinBudgetNote => isArabic
+      ? 'خطة على قد ميزانيتك، ببروتين حيواني في كل وجبة أساسية.'
+      : 'A plan that fits your budget, with animal protein in every main meal.';
   String get targetsStay => isArabic
-      ? 'سعراتك وهدف البروتين مش بيتغيّروا.'
-      : 'Your calories and protein target stay the same.';
+      ? 'سعراتك وهدف البروتين مش بيتغيّروا. لما الخطة تتبني من جديد، التبديلات اللي تعدّي ميزانيتك بتتشال.'
+      : 'Your calories and protein target stay the same. When your plan is rebuilt, food swaps that would pass your budget are taken out.';
+  String get fullRuleOverBudget => isArabic
+      ? 'ميزانيتك مش كفاية لبروتين حيواني في كل وجبة أساسية. دي أرخص خطة كده. شغّل «ميزانية قليلة» لو عايز أرخص.'
+      : 'Your budget is not enough for animal protein in every main meal. This is the cheapest plan with it. Turn on Low budget to go lower.';
+  String get ownChangesOverBudget => isArabic
+      ? 'خطتك عدّت ميزانيتك بسبب تبديلاتك أو الكميات اللي حددتها. اطلب وجبات مختلفة من الشات عشان ترجع على قد الميزانية.'
+      : 'Your own swaps or amounts take this plan over your budget. Ask for different meals in chat to bring it back.';
   String get cheapestReached => isArabic
       ? 'دي أرخص خطة قدرنا نوصلها من غير ما نقلل سعراتك أو البروتين.'
       : 'This is the cheapest plan we could reach without cutting your calories or protein.';
@@ -36,8 +45,6 @@ class FoodBudgetCopy {
       : 'A cheaper plan that fits your budget, with the same calories and protein target. Part of Lifter Pro.';
   String get change => isArabic ? 'غيّر الميزانية' : 'Change budget';
   String get setBudget => isArabic ? 'حدد ميزانيتك' : 'Set your budget';
-  String get building =>
-      isArabic ? 'بنجهّز وجباتك…' : 'Building your meals…';
   String get unpriced => isArabic
       ? 'فيه أكل من غير سعر، فالتكلفة الحقيقية أعلى شوية.'
       : 'Some foods have no price, so the real cost is a bit higher.';
@@ -62,7 +69,6 @@ class FoodBudgetCopy {
       : 'Enter an amount from 50 to 20,000 EGP.';
   String get saveAndContinue => isArabic ? 'احفظ وكمّل' : 'Save and continue';
   String get save => isArabic ? 'احفظ' : 'Save';
-  String get saving => isArabic ? 'بنحفظ…' : 'Saving…';
   String get skip => isArabic ? 'تخطّي' : 'Skip';
   String get remove => isArabic ? 'شيل الميزانية' : 'Remove budget';
 

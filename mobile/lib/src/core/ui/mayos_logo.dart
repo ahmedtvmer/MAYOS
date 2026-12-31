@@ -4,6 +4,7 @@ import '../display_language/copy_context.dart';
 import '../theme/mayos_colors.dart';
 import '../theme/mayos_theme.dart';
 import '../theme/mayos_typography.dart';
+import 'festive_art.dart';
 
 /// Which colour the "MAYOS" word under the mark takes. The mark itself is
 /// always the logo red (#886).
@@ -87,19 +88,28 @@ class MayosBrandMark extends StatelessWidget {
     super.key,
     this.size = 24,
     this.color = MayosPalette.red,
+    this.festive = false,
+    this.onDark,
   });
 
   final double size;
   final Color color;
 
+  /// Dresses the mark like the New Year app icon (#1273).
+  final bool festive;
+
+  /// The background behind a [festive] mark; null follows the theme.
+  final bool? onDark;
+
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
+    final Widget mark = SizedBox(
       key: const ValueKey<String>('mayos_brand_mark'),
       height: size,
       width: size * _MarkGeometry.aspectRatio,
       child: CustomPaint(painter: _MarkPainter(color)),
     );
+    return festive ? FestiveMarkOrnament(onDark: onDark, child: mark) : mark;
   }
 }
 
@@ -115,11 +125,16 @@ class MayosBrandLockup extends StatelessWidget {
     this.height = 120,
     this.gap = 5,
     this.variant = MayosBrandVariant.auto,
+    this.festive = false,
   });
 
   final double height;
   final double gap;
   final MayosBrandVariant variant;
+
+  /// Dresses the mark for New Year (#1273). The share card stays plain,
+  /// because people keep those pictures.
+  final bool festive;
 
   /// The word's size and line height relative to the mark's height.
   static const double _wordToMark = 0.36;
@@ -149,7 +164,11 @@ class MayosBrandLockup extends StatelessWidget {
           key: const ValueKey<String>('mayos_brand_lockup'),
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            MayosBrandMark(size: markHeight),
+            MayosBrandMark(
+              size: markHeight,
+              festive: festive,
+              onDark: resolved == MayosBrandVariant.white,
+            ),
             SizedBox(height: gap),
             // A fixed box for the word keeps mark + gap + word exactly at
             // [height], whatever line metrics the platform reports.

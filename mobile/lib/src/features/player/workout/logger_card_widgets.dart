@@ -12,12 +12,14 @@ import '../../../core/external_url_launcher.dart';
 import '../../../core/models.dart';
 import '../../../core/personal_records.dart';
 import '../../../core/rest_length.dart';
+import '../../../core/starting_weight.dart';
 import '../../../core/theme/mayos_spacing.dart';
 import '../../../core/theme/mayos_theme.dart';
 import '../../../core/theme/mayos_typography.dart';
 import '../../../core/ui/mayos_button.dart';
 import '../../../core/ui/mayos_card.dart';
 import '../../../core/workout_equipment.dart';
+import '../program/focus_extra_tag.dart';
 import 'logger_keypad.dart';
 import 'personal_record_badge.dart';
 
@@ -49,12 +51,16 @@ class LoggerCellState {
     required this.previous,
     required this.prescriptionHint,
     required this.equipment,
+    this.fadedWeightKg,
   });
 
   final ActiveWorkoutSet set;
   final BaselineSet? previous;
   final PrescriptionHint? prescriptionHint;
   final String? equipment;
+
+  /// The weight to hint when last time's performance has none (#1290).
+  final double? fadedWeightKg;
 }
 
 /// The one mapping from a field to what its cell shows (#123 item 12): the
@@ -104,7 +110,9 @@ class LoggerCellState {
             : labelKind == null
                 ? null
                 : copy.zeroLoadWeightLabel(labelKind),
-        hint: fromPrevious ?? fromPrescription,
+        hint: row.fadedWeightKg != null
+            ? formatCellWeight(row.fadedWeightKg!)
+            : fromPrevious ?? fromPrescription,
       );
     case LoggerField.reps:
       fromPrevious =
@@ -161,6 +169,74 @@ class PreviousPerformanceSummary extends StatelessWidget {
       textAlign: copy.isArabic ? TextAlign.end : null,
       style: MayosTypography.of(context).caption.copyWith(color: c.textSecondary),
     );
+  }
+}
+
+/// The first-time weight note above the table (#1290): a hint before the first
+/// set, then what to do with the weight. Neutral colours whatever it says.
+class StartingWeightNoteLine extends StatelessWidget {
+  const StartingWeightNoteLine({super.key, required this.note});
+
+  static const double _iconSize = 18;
+
+  final StartingWeightNote note;
+
+  @override
+  Widget build(BuildContext context) {
+    final MayosThemeExtension c = MayosTheme.of(context);
+    return Container(
+      margin: const EdgeInsets.only(top: MayosSpacing.xs),
+      padding: const EdgeInsets.symmetric(
+        vertical: MayosSpacing.xs,
+        horizontal: MayosSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: c.secondarySurface,
+        border: Border.all(color: c.border),
+        borderRadius: MayosRadii.mediumRadius,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(
+            switch (note.kind) {
+              StartingWeightNoteKind.hint => Icons.info_outline,
+              StartingWeightNoteKind.up => Icons.arrow_upward,
+              StartingWeightNoteKind.down => Icons.arrow_downward,
+              StartingWeightNoteKind.stay ||
+              StartingWeightNoteKind.moreReps ||
+              StartingWeightNoteKind.fewerReps =>
+                Icons.check,
+            },
+            size: _iconSize,
+            color: c.textSecondary,
+          ),
+          const SizedBox(width: MayosSpacing.xs),
+          Expanded(
+            child: Text(
+              _text(workoutCopyOf(context)),
+              style: MayosTypography.of(context)
+                  .bodySecondary
+                  .copyWith(color: c.textPrimary),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _text(WorkoutCopy copy) {
+    if (note.kind == StartingWeightNoteKind.hint) {
+      return copy.startingWeightHint(note.reps!);
+    }
+    final String weight = formatCellWeight(note.weightKg!);
+    return switch (note.kind) {
+      StartingWeightNoteKind.up => copy.startingWeightUp(weight),
+      StartingWeightNoteKind.down => copy.startingWeightDown(weight),
+      StartingWeightNoteKind.moreReps => copy.startingWeightMoreReps(weight),
+      StartingWeightNoteKind.fewerReps => copy.startingWeightFewerReps(weight),
+      _ => copy.startingWeightStay(weight),
+    };
   }
 }
 
@@ -399,6 +475,7 @@ class ExerciseLoggingCard extends StatelessWidget {
     this.onRemove,
     this.onUndoReplace,
     this.unplanned = false,
+    this.startingWeightNote,
     this.menuKey,
     this.reorderKey,
     this.replaceKey,
@@ -442,6 +519,9 @@ class ExerciseLoggingCard extends StatelessWidget {
   final VoidCallback? onUndoReplace;
 
   final bool unplanned;
+
+  /// Help with the weight on a first-time exercise (#1290), or null.
+  final StartingWeightNote? startingWeightNote;
 
   /// Keys for the menu and its entries, so tests open what a player opens.
   final Key? menuKey;
@@ -553,6 +633,9 @@ class ExerciseLoggingCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (FocusExtra.fromJson(exercise.exercise['focus_extra'])
+                case final FocusExtra extra)
+              FocusExtraTag(extra: extra),
             if (exercise.isCoachExercise)
               _CoachExerciseLoggerDetails(exercise: exercise),
             // The picture sits beside the caption lines rather than the title
@@ -618,6 +701,8 @@ class ExerciseLoggingCard extends StatelessWidget {
                 ],
               ),
             ),
+            if (startingWeightNote case final StartingWeightNote note)
+              StartingWeightNoteLine(note: note),
             const LoggerTableHeader(),
             ...rows,
             MayosButton(
@@ -1080,6 +1165,50 @@ class CardioLoggingCard extends StatelessWidget {
     );
   }
 
+  Widget _feel(BuildContext context, MayosThemeExtension colors, int index,
+      WorkoutCardio entry, WorkoutCopy copy) => Padding(
+        key: ValueKey<String>('logger.cardio.feel.$index'),
+        padding: const EdgeInsets.only(top: MayosSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              copy.cardioFeelQuestion,
+              style: MayosTypography.of(context).sectionHeading.copyWith(
+                color: colors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: MayosSpacing.sm),
+            Wrap(
+              spacing: MayosSpacing.xs,
+              runSpacing: MayosSpacing.xs,
+              children: <Widget>[
+                for (final String feel in const <String>['easy', 'right', 'too_hard'])
+                  Semantics(
+                    selected: entry.feel == feel,
+                    child: MayosButton(
+                      key: ValueKey<String>('logger.cardio.feel.$index.$feel'),
+                      label: copy.cardioFeel(feel),
+                      expand: false,
+                      variant: entry.feel == feel
+                          ? MayosButtonVariant.primary
+                          : MayosButtonVariant.secondary,
+                      onPressed: () => onChanged(index, entry.withFeel(feel)),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: MayosSpacing.xs),
+            Text(
+              copy.cardioFeelOptional,
+              style: MayosTypography.of(context).bodySecondary.copyWith(
+                color: colors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      );
+
   Widget _entry(BuildContext context, MayosThemeExtension colors, int index,
       WorkoutCardio entry) {
     final WorkoutCopy copy = workoutCopyOf(context);
@@ -1140,6 +1269,7 @@ class CardioLoggingCard extends StatelessWidget {
         _setting(context, index, 'distance', copy.cardioDistance, entry.distanceM,
           (double? n) => onChanged(index, entry.copyWith(distanceM: n, clearDistance: n == null))),
       ],
+      if (entry.showsFeel) _feel(context, colors, index, entry, copy),
     ]);
   }
 
@@ -1253,6 +1383,7 @@ class SetLoggingRow extends StatelessWidget {
     required this.equipment,
     required this.previous,
     required this.prescriptionHint,
+    this.fadedWeightKg,
     required this.badges,
     required this.focus,
     required this.isCurrent,
@@ -1271,6 +1402,7 @@ class SetLoggingRow extends StatelessWidget {
   /// This row's frozen previous working set, for hints and tick-to-fill.
   final BaselineSet? previous;
   final PrescriptionHint? prescriptionHint;
+  final double? fadedWeightKg;
   final SetRecordBadges badges;
   final LoggerCellFocus? focus;
 
@@ -1292,6 +1424,7 @@ class SetLoggingRow extends StatelessWidget {
           previous: previous,
           prescriptionHint: prescriptionHint,
           equipment: equipment,
+          fadedWeightKg: fadedWeightKg,
         ),
         field,
         copy,

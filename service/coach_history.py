@@ -6,20 +6,22 @@ An unknown, revoked, or other coach's assignment is denied with one generic erro
 so its existence is never revealed. Player-assistant chats are never read here.
 """
 
-import json
 from typing import Any
 
 from service import analytics as analytics_service
 from service import coach_analytics
+from service import coach_cardio
 from service import dashboard as dashboard_service
 from service import injuries as injuries_service
+from service import level as level_service
 from service import programs
 from service.assignments import (  # noqa: F401  (DENIED_ERROR re-exported for routers)
     DENIED_ERROR,
     authorized_player_ledger,
 )
 from service.exercise_labels import ExerciseLabels, exercise_labels
-from service.schedule import current_schedule
+from service.schedule import current_schedule, local_today
+from service.volume_review import current_review
 from service.workouts import is_historical_program
 
 DEFAULT_RECENT_SESSIONS = 10
@@ -51,15 +53,30 @@ def active_program(db: Any, coach_account_id: str, assignment_id: Any) -> dict[s
         program = ledger.get_active_program_view()
         has_draft = ledger.get_program_draft(str(assignment_id)) is not None
         profile = ledger.get_player_profile() or {}
+        cardio_suggestion = coach_cardio.suggestion(
+            ledger, context["assignment"], program,
+            local_today(db, context["player"]["ledger_id"], ledger=ledger),
+        )
     response = _active_program_response(
         db, program, has_draft, context["assignment"]["coach_account_id"]
     )
+    response["cardio_suggestion"] = cardio_suggestion
     response["weak_points"] = profile.get("weak_points")
     response["focus_muscles"] = (
         (program.program_rationale or {}).get("focus_muscles", [])
         if program is not None else []
     )
     return response
+
+
+def player_level(db: Any, coach_account_id: str, assignment_id: Any) -> dict[str, Any] | None:
+    """The assigned Player's level and the answers behind it (#1289), behind ADR 025."""
+    authorized = authorized_player_ledger(db, coach_account_id, assignment_id)
+    if authorized is None:
+        return None
+    ledger, _ = authorized
+    with ledger:
+        return level_service.read_level(ledger)
 
 
 def volume_review(
@@ -75,19 +92,11 @@ def volume_review(
         if not programs.coach_controls_program(context["assignment"], program):
             return {"review": None}
         row = ledger.latest_volume_review_record(int(program.version))
-    if row is None or row["status"] == "deferred":
-        return {"review": None}
-    return {"review": _volume_review_dict(row)}
-
-
-def _volume_review_dict(row: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "review_id": str(row["id"]),
-        "program_version": int(row["program_version"]),
-        "review_date": row["review_date"],
-        "status": row["status"],
-        "muscles": json.loads(row["payload_json"]),
-    }
+        if row is None:
+            return {"review": None}
+        review = current_review(ledger, program, row)
+    review.pop("next_eligible_date")
+    return {"review": review}
 
 
 def _active_program_response(

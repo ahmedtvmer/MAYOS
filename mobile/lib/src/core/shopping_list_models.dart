@@ -180,6 +180,8 @@ class ShoppingListData {
     this.endDate,
     this.days = 7,
     this.missingDays = 0,
+    this.earlierPlanDays = 0,
+    this.earlierPlanEgp,
     this.totalEgp,
     this.unpricedCount = 0,
     this.categories = const <ShoppingListCategoryGroup>[],
@@ -215,6 +217,8 @@ class ShoppingListData {
       endDate: json['end_date'] as String?,
       days: (json['days'] as num?)?.toInt() ?? 7,
       missingDays: (json['missing_days'] as num?)?.toInt() ?? 0,
+      earlierPlanDays: (json['earlier_plan_days'] as num?)?.toInt() ?? 0,
+      earlierPlanEgp: (json['earlier_plan_egp'] as num?)?.toDouble(),
       totalEgp: (json['total_egp'] as num?)?.toDouble(),
       unpricedCount: (json['unpriced_count'] as num?)?.toInt() ?? unpriced.length,
       categories: categories,
@@ -233,6 +237,10 @@ class ShoppingListData {
   final String? endDate;
   final int days;
   final int missingDays;
+
+  /// Past days whose meals came from an earlier plan (#1270); 0 from an older server.
+  final int earlierPlanDays;
+  final double? earlierPlanEgp;
   final double? totalEgp;
   final int unpricedCount;
   final List<ShoppingListCategoryGroup> categories;
@@ -258,6 +266,8 @@ class ShoppingListData {
       endDate: endDate,
       days: days,
       missingDays: missingDays,
+      earlierPlanDays: earlierPlanDays,
+      earlierPlanEgp: earlierPlanEgp,
       totalEgp: totalEgp,
       unpricedCount: unpricedCount,
       categories: categories

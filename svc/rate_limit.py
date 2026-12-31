@@ -113,3 +113,8 @@ CLIENT_CONNECTION_FAILURE_LIMIT = os.getenv(
     "RATE_LIMIT_CLIENT_CONNECTION_FAILURES", "10/minute"
 )
 UNSUBSCRIBE_LIMIT = os.getenv("RATE_LIMIT_UNSUBSCRIBE", "30/minute")
+PUSH_RECEIPT_LIMIT = os.getenv("RATE_LIMIT_PUSH_RECEIPT", "60/minute")
+#: Test notifications the Player sends to their own device (#1205).
+PUSH_TEST_LIMIT = os.getenv("RATE_LIMIT_PUSH_TEST", "6/hour")
+#: The app asks for the result every 2 seconds for a short while.
+PUSH_TEST_RESULT_LIMIT = os.getenv("RATE_LIMIT_PUSH_TEST_RESULT", "60/minute")

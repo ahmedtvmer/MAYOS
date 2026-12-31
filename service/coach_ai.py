@@ -40,7 +40,7 @@ from typing import Any
 from agent.program_blueprints import (
     COMPOUND_ARCHETYPES,
     SLOT_SPECS,
-    experience_level_for_training_age,
+    experience_level_for_profile,
 )
 from agent.ProgramState import program_exercise_working_sets
 from agent.progression_engine import set_e1rm
@@ -774,10 +774,8 @@ def _program_day_facts(
 
 def _training_profile_facts(ledger: Any) -> dict[str, Any]:
     profile = ledger.get_player_profile() or {}
-    training_age = profile.get("training_age_years")
-    experience_level = (
-        experience_level_for_training_age(float(training_age)) if training_age is not None else None
-    )
+    has_level = profile.get("experience_level") or profile.get("training_age_years") is not None
+    experience_level = experience_level_for_profile(profile) if has_level else None
     return {
         # Goal choices (#1037) are stored as codes; the Coach reads the label.
         "current_goal": GOAL_LABELS.get(profile.get("current_goal"), profile.get("current_goal")),

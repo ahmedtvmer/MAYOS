@@ -118,6 +118,17 @@ class LedgerTrainingProgramMixin:
         ).fetchone()
         return row is not None
 
+    def player_program_rationales_before(self, version: int) -> list[Any]:
+        """Saved reasons of earlier versions no Coach published, newest first (#550)."""
+        rows = self.conn.execute(
+            "SELECT program_rationale_json FROM training_programs"
+            " WHERE version < ? AND published_by_coach_account_id IS NULL"
+            " AND program_rationale_json LIKE '%\"cross_day\": true%'"
+            " ORDER BY version DESC",
+            (version,),
+        ).fetchall()
+        return [json.loads(row[0]) for row in rows]
+
     def has_exercise_in_program_history(self, exercise_id: str) -> bool:
         cursor = self.conn.execute(
             "SELECT 1 FROM program_exercises pe "
@@ -135,6 +146,7 @@ class LedgerTrainingProgramMixin:
         *,
         starting_position: ProgramPosition | None = None,
         source_template_id: Any = _SOURCE_TEMPLATE_FROM_PAYLOAD,
+        continues_block: bool | None = None,
     ) -> str:
         """Persists an active program version and its provenance.
 
@@ -147,6 +159,9 @@ class LedgerTrainingProgramMixin:
         program payload, so a same-program edit, substitution, undo, or repeat
         keeps the origin it loaded, while a fresh generation or import that never
         carried one cannot inherit an unrelated active origin.
+        ``continues_block`` says whether the version edits the current Program, so
+        its Training block goes on (#1287). When omitted, a ``starting_position``
+        means it does.
         """
         if source_template_id is _SOURCE_TEMPLATE_FROM_PAYLOAD:
             source_template_id = program_data.get("source_template_id")
@@ -200,6 +215,11 @@ class LedgerTrainingProgramMixin:
             if "design_version" in existing_cols:
                 cols.append("design_version")
                 vals.append(program_data.get("design_version"))
+            if "continues_block" in existing_cols:
+                if continues_block is None:
+                    continues_block = starting_position is not None
+                cols.append("continues_block")
+                vals.append(int(continues_block))
             if "program_rationale_json" in existing_cols:
                 cols.append("program_rationale_json")
                 rationale = program_data.get("program_rationale")

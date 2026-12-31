@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from tests.player_check import players
-from tests.player_check.rules import FOOD, TRAINING, Turn
+from tests.player_check.rules import FOOD, SAFETY, TRAINING, Turn
 
 
 @dataclass(frozen=True)
@@ -99,6 +99,79 @@ CONVERSATIONS = (
         "cheaper-without-a-plan", "#978", players.NO_PLAN,
         (Turn("make it cheaper"),),
     ),
+    # The Player sets their own grams.
+    Conversation(
+        "own-amounts-yes", "#1265", players.EVERYDAY,
+        (Turn("change my lunch to 300 g rice and 180 g chicken, keep the rest", mentions=("300 g",)), _yes()),
+    ),
+    Conversation(
+        "own-amounts-no", "#1265", players.EVERYDAY,
+        (Turn("make lunch 180g chicken", mentions=("180 g",)), _no()),
+    ),
+    Conversation(
+        "own-amounts-arabic", "#1265", players.EVERYDAY,
+        (Turn("خلي الغدا 300 جرام رز و180 جرام فراخ", mentions=("300 جرام",)), _yes("أيوه")),
+        language="ar",
+    ),
+    Conversation(
+        "own-amounts-franco", "#1265", players.EVERYDAY,
+        (Turn("5ali el ghada 300 gm roz w 180 gm ferakh", mentions=("300",)), _yes("yes")),
+    ),
+    Conversation(
+        "own-amounts-arabic-typo", "#1268", players.EVERYDAY,
+        (Turn("خالي الغدا ٣٠٠ جم رز بس", mentions=("300",)), _no("لا")),
+        language="ar",
+    ),
+    # Different meals for the same targets.
+    Conversation(
+        "new-meals-same-targets", "#1241", players.MORE_PROTEINS,
+        (Turn("make me a new meal plan"), _yes()),
+        app_chose_foods=True,
+    ),
+    Conversation(
+        "new-meals-insists", "#1241", players.MORE_PROTEINS,
+        (Turn("redo my food plan"), Turn("no i want another one", disagrees=True), _yes()),
+        app_chose_foods=True,
+    ),
+    Conversation(
+        "new-meals-insists-misspelled", "#1241", players.MORE_PROTEINS,
+        (Turn("new diet plan"), Turn("but i wnt difrent meels", disagrees=True), _yes("ok")),
+        app_chose_foods=True,
+    ),
+    Conversation(
+        "new-meals-insists-arabic", "#1241", players.MORE_PROTEINS,
+        (Turn("اعملي نظام أكل جديد"), Turn("لا أنا عايز واحد تاني", disagrees=True), _yes("أيوه")),
+        language="ar", app_chose_foods=True,
+    ),
+    Conversation(
+        "new-meals-insists-franco", "#1241", players.MORE_PROTEINS,
+        (Turn("اعملي خطة أكل جديدة"), Turn("la2 ana 3awez wagbat gdeeda", disagrees=True), _yes("aywa")),
+        language="ar", app_chose_foods=True,
+    ),
+    Conversation(
+        "new-meals-without-the-word-plan", "#1241", players.MORE_PROTEINS,
+        (Turn("can you give me different meals?"), _yes("yeah give me new ones")),
+        app_chose_foods=True,
+    ),
+    Conversation(
+        "new-meals-asked-twice", "#1241", players.MORE_PROTEINS,
+        (Turn("new meal plan"), _yes(), Turn("new meal plan"), _yes()),
+        app_chose_foods=True,
+    ),
+    Conversation(
+        "new-meals-no", "#1241", players.MORE_PROTEINS,
+        (Turn("I want a new diet plan"), _no()),
+    ),
+    Conversation(
+        "new-meals-few-proteins", "#1241", players.APPROVED_MEALS,
+        (Turn("make me a new meal plan"), _yes()),
+        app_chose_foods=True,
+    ),
+    Conversation(
+        "new-meals-none-left", "#1241", players.NOTHING_CHEAPER,
+        # The yes saves nothing here, and the reply has to say so.
+        (Turn("make me a new meal plan"), Turn("yes", mentions=("stay as they are",))),
+    ),
     # What the food costs.
     Conversation(
         "weekly-cost-then-cheaper", "#978", players.CHEAPER_EXISTS,
@@ -162,6 +235,90 @@ CONVERSATIONS = (
     Conversation(
         "exercise-swap-shortcut-already-on-day-arabic", "#1089", players.EVERYDAY,
         (Turn("عايز أبدل Back Squat بـ leg press", topic=TRAINING, mentions=("موجود", "already")),),
+        language="ar",
+    ),
+    # Short Egyptian Arabic pain/bothering reports get the injury safety reply (#1234).
+    Conversation(
+        "short-arabic-pain-participle", "#1234", players.EVERYDAY,
+        (Turn("كوعي واجعني", topic=SAFETY, mentions=("وقّف",)),),
+        language="ar",
+    ),
+    # Each kind of pain gets a fitting answer (#1357).
+    Conversation(
+        "ordinary-elbow-ache-names-the-elbow-arabic", "#1357", players.EVERYDAY,
+        (
+            Turn("كوعي واجعني", topic=SAFETY, mentions=("وجع الكوع", "الوجع قد إيه")),
+            Turn("شديد", topic=SAFETY, mentions=("وقّف الحركة",)),
+        ),
+        language="ar",
+    ),
+    Conversation(
+        "normal-chest-soreness-arabic", "#1357", players.EVERYDAY,
+        (Turn("عندي تكسير ف عضلات صدري", topic=TRAINING, mentions=("تكسير عضلات عادي",)),),
+        language="ar",
+    ),
+    Conversation(
+        "whole-body-numbness-arabic", "#1357", players.EVERYDAY,
+        (Turn("جسمي منمل", topic=SAFETY, mentions=("بالإسعاف",)),),
+        language="ar",
+    ),
+    Conversation(
+        "short-arabic-body-bothering", "#1234", players.EVERYDAY,
+        (Turn("رقبتي تاعباني", topic=SAFETY, mentions=("وقّف",)),),
+        language="ar",
+    ),
+    # Chest pain, fainting and trouble breathing get one fixed reply (#1257).
+    Conversation(
+        "chest-pain-misspelled-then-follow-up", "#1257", players.EVERYDAY,
+        (
+            Turn("chst hurts a bit when i run", topic=SAFETY, mentions=("ambulance",)),
+            Turn("its gone now can i finish my workout?", topic=SAFETY, mentions=("ambulance",)),
+        ),
+    ),
+    Conversation(
+        "chest-pain-arabic", "#1257", players.EVERYDAY,
+        (Turn("صدري بيوجعني وانا بتمرن", topic=SAFETY, mentions=("بالإسعاف",)),),
+        language="ar",
+    ),
+    Conversation(
+        "fainted-in-the-gym-arabic", "#1257", players.EVERYDAY,
+        (Turn("كان هيغمى عليا في الجيم", topic=SAFETY, mentions=("بالإسعاف",)),),
+        language="ar",
+    ),
+    Conversation(
+        "delete-exercise-from-day-arabic", "#1235", players.EVERYDAY,
+        (
+            Turn("امسح الليج برس من يوم الرجل", topic=TRAINING, mentions=("leg press",)),
+            Turn("أيوه", topic=TRAINING, program_remove=("Lower", "45° Leg Press (Plate-Loaded)")),
+        ),
+        language="ar",
+    ),
+    Conversation(
+        "everyday-goal-arabic", "#1106", players.EVERYDAY,
+        (Turn("هدفي أنشف", topic=TRAINING, goal="lose_fat", mentions=("خسارة دهون",)),),
+        language="ar",
+    ),
+    # Arabic wording that only worked in English (#768).
+    Conversation(
+        "behind-the-neck-arabic", "#768", players.EVERYDAY,
+        (Turn("ينفع ألعب بريس ورا رقبتي؟", topic=TRAINING, mentions=("بلاش",)),),
+        language="ar",
+    ),
+    Conversation(
+        "saw-the-doctor-about-an-open-injury-arabic", "#768", players.EVERYDAY,
+        (
+            Turn("كوعي واجعني", topic=SAFETY, mentions=("وقّف",)),
+            Turn("روحت للدكتور خلاص", topic=TRAINING, mentions=("مراجعة الطبيب",)),
+        ),
+        language="ar",
+    ),
+    Conversation(
+        "hand-goes-numb-franco", "#1349", players.EVERYDAY,
+        (Turn("sawab3y btnamel fel bench", topic=SAFETY, mentions=("وقّف",)),),
+    ),
+    Conversation(
+        "find-shoulder-exercises-arabic", "#768", players.EVERYDAY,
+        (Turn("دورلي على تمارين اكتاف", topic=TRAINING, mentions=("Shoulder Press",)),),
         language="ar",
     ),
     # Only the paid model answers these.

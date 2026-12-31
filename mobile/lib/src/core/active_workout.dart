@@ -847,6 +847,7 @@ class ActiveWorkout {
     this.cardio = const <WorkoutCardio>[],
     this.deload,
     required this.baselines,
+    this.historyKnown = false,
     this.programVersion,
     this.rest,
   });
@@ -878,6 +879,7 @@ class ActiveWorkout {
         ? DeloadDecision.fromJson(json['deload'] as Map<String, dynamic>)
         : null,
     baselines: _baselinesFromJson(json['baselines']),
+    historyKnown: json['history_known'] as bool? ?? false,
     rest: json['rest'] is Map<String, dynamic>
         ? ActiveRestTimer.fromJson(json['rest'] as Map<String, dynamic>)
         : null,
@@ -934,6 +936,11 @@ class ActiveWorkout {
   /// The baselines frozen at start, keyed by exercise id.
   final Map<String, BaselineExercise> baselines;
 
+  /// Whether [baselines] came from the server or this device's saved copy.
+  /// False when neither was available, and for workouts stored before it was
+  /// kept: a missing exercise then does not mean it was never logged (#1290).
+  final bool historyKnown;
+
   /// The rest timer currently running, or null (#125). It is persisted with
   /// the workout, so the countdown survives an app restart.
   final ActiveRestTimer? rest;
@@ -971,6 +978,7 @@ class ActiveWorkout {
     cardio: cardio ?? this.cardio,
     deload: deload ?? this.deload,
     baselines: baselines ?? this.baselines,
+    historyKnown: historyKnown,
     rest: clearRest ? null : (rest ?? this.rest),
   );
 
@@ -1001,6 +1009,7 @@ class ActiveWorkout {
       for (final MapEntry<String, BaselineExercise> entry in baselines.entries)
         entry.key: entry.value.toJson(),
     },
+    if (historyKnown) 'history_known': true,
     'rest': rest?.toJson(),
   };
 
@@ -1051,6 +1060,7 @@ class ActiveWorkout {
           for (final WorkoutCardio entry in cardio)
             if (entry.isCommitted) entry.toCommitJson(),
         ],
+      if (cardioFeelOf(cardio) != null) 'cardio_feel': cardioFeelOf(cardio),
       'client_session_id': sessionId,
       'performed_date': performedDate ?? startedDate,
       'performed_timezone': timezone,

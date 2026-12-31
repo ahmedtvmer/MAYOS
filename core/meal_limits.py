@@ -49,6 +49,14 @@ RAW_ONION_IDS = frozenset({"170000"})
 #: Cooked oats only (excludes dry/raw oats: 2346396, 2346397, 2708489, #1195).
 COOKED_OATS_IDS = frozenset({"173905", "2708383"})
 
+#: Fried foods MAYOS never picks or suggests by itself (Thomas, 2026-12-25, #1247).
+#: A Player can still search for one, log it or swap it in.
+FRIED_IDS = frozenset({
+    "172455",   # Falafel
+    "2706322",  # Fried tilapia
+    "2707156",  # Fried egg
+})
+
 MAX_ORGAN_MEAT_MEALS_PER_DAY = 1
 MAX_LIVER_DAYS_PER_WEEK = 2
 #: Weekly limit for organ meats (liver and gizzards together, #1151, #1159).
@@ -87,6 +95,15 @@ def meal_amount_limit_grams(food: Mapping[str, Any] | str) -> int | None:
     if food_id in COOKED_OATS_IDS:
         return MAX_COOKED_OATS_GRAMS_PER_MEAL
     return None
+
+
+def is_fried(food: Mapping[str, Any]) -> bool:
+    return str(food.get("id")) in FRIED_IDS
+
+
+def without_fried(foods: Iterable[Mapping[str, Any]]) -> list:
+    """``foods`` MAYOS may pick or suggest by itself (#1247)."""
+    return [food for food in foods if not is_fried(food)]
 
 
 def is_organ_meat(food: dict[str, Any]) -> bool:

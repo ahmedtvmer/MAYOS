@@ -198,7 +198,37 @@ printf 'MAYOS_IMAGE_TAG=%s\n' "$tag" > "${MAYOS_PULL_IMAGE_ENV:-/opt/mayos/app/d
 REMOTE
 }
 
+# Replacing the container deletes its log, and with it the freeze records (#1134).
+save_freeze_records() {
+  remote_bash <<'REMOTE'
+umask 077
+container="$(sudo docker ps -aq --filter label=com.docker.compose.project=mayos --filter label=com.docker.compose.service=api | awk 'NR == 1 { print }')"
+[[ -n "$container" ]] || exit 0
+image="$(sudo docker inspect --format '{{.Config.Image}}' "$container")"
+tag="${image#mayos-api:}"
+[[ "$tag" =~ $IMAGE_TAG_RE ]] || { echo "Unexpected API image reference: $image" >&2; exit 1; }
+saved_dir="${MAYOS_SERVER_STATE:-/opt/mayos/state}/freeze-logs"
+mkdir -p "$saved_dir"
+temporary="$(mktemp "$saved_dir/.saving.XXXXXX")"
+trap 'rm -f -- "$temporary"' EXIT
+# A record is its header and the indented lines under it. Nothing else is kept.
+timeout 60s sudo docker logs -t "$container" 2>&1 < /dev/null | awk '
+  { line = substr($0, index($0, " ") + 1) }
+  line ~ /\[STALL_RECORDER\]/ { keep = 1; print; next }
+  keep && line ~ /^[ \t]/ { print; next }
+  { keep = 0 }' > "$temporary"
+[[ -s "$temporary" ]] || exit 0
+saved="$saved_dir/stall-recorder-$tag-$(date -u +%Y%m%dT%H%M%SZ).log"
+mv -- "$temporary" "$saved"
+printf 'Saved freeze records: %s\n' "$saved"
+find "$saved_dir" -maxdepth 1 -type f -name 'stall-recorder-*.log' -printf '%T@ %p\n' |
+  sort -rn | awk 'NR > 30 { sub(/^[^ ]+ /, ""); print }' |
+  while IFS= read -r old; do rm -f -- "$old"; done
+REMOTE
+}
+
 compose_up() {
+  save_freeze_records || printf 'Warning: the freeze records of the old API were not saved.\n' >&2
   remote_bash <<'REMOTE'
 "${compose[@]}" up -d --no-deps --no-build api
 REMOTE
@@ -207,6 +237,9 @@ REMOTE
 start_companion_services() {
   remote_bash <<'REMOTE'
 "${compose[@]}" up -d --no-build cloudflared litestream
+# Backups run without the watcher, so it never fails a deploy (ADR 099).
+"${compose[@]}" up -d --no-build --no-deps backup-watcher ||
+  printf 'Warning: the backup watcher did not start.\n' >&2
 container="$("${compose[@]}" ps -q litestream)"
 # Compare against the file the container is mounted from (app dir or, in pull mode, the server checkout).
 config_source="$(sudo docker inspect -f '{{range .Mounts}}{{if eq .Destination "/etc/litestream.yml"}}{{.Source}}{{end}}{{end}}' "$container")"

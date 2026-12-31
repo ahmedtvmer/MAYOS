@@ -24,6 +24,7 @@ import 'core/config.dart';
 import 'core/connection_failures.dart';
 import 'core/display_language/controller.dart';
 import 'core/display_language/store.dart';
+import 'core/festive_look.dart';
 import 'core/models.dart';
 import 'core/saved_player_data.dart';
 import 'core/saved_player_reads.dart';
@@ -161,8 +162,10 @@ final StateNotifierProvider<AppUpdateRequiredController, AppVersionPolicy?>
   (ref) => AppUpdateRequiredController(
     api: ref.read(apiClientProvider),
     androidBuildNumber: () => ref.read(androidBuildNumberProvider),
-    onPolicy: (AppVersionPolicy policy) =>
-        ref.read(appUpdateAvailableProvider.notifier).consider(policy),
+    onPolicy: (AppVersionPolicy policy) {
+      ref.read(festiveLookProvider.notifier).setAllowed(policy.festiveLook);
+      unawaited(ref.read(appUpdateAvailableProvider.notifier).consider(policy));
+    },
   ),
 );
 
@@ -411,9 +414,9 @@ final Provider<WorkoutCacheStore> workoutCacheStoreProvider =
 final StateProvider<PlayerRank?> pendingRankUpProvider =
     StateProvider<PlayerRank?>((ref) => null);
 
-/// Accepts one committed workout's response: the training status cache, and a
-/// rank-up for the celebration (#796). Both save paths use it: the web direct
-/// commit and a draft synced later.
+/// Accepts one committed workout's response: the training status cache, a
+/// rank-up for the celebration (#796), and a Nutrition reload (#739). Both
+/// save paths use it: the web direct commit and a draft synced later.
 Future<void> acceptWorkoutCommit(
   Ref ref,
   String accountId,
@@ -423,6 +426,9 @@ Future<void> acceptWorkoutCommit(
   if (rankUp != null) {
     ref.read(pendingRankUpProvider.notifier).state = rankUp;
   }
+  // Nutrition stays alive behind the logger: reload it, so today's cardio
+  // calories and target are there when the Player opens it (#739).
+  ref.read(playerNutritionRevisionProvider.notifier).state++;
   await ref.read(trainingStatusProvider.notifier).acceptCommit(accountId, response);
   // Today is trained: the refreshed plan drops today's reminder (#840).
   unawaited(ref.read(localReminderSyncProvider).sync());
@@ -712,6 +718,11 @@ final StateProvider<int> coachNewAlertsCountProvider = StateProvider<int>((
 /// Nutrition tab stays alive in the shell, so it listens and reloads.
 ///
 /// Only chat bumps it; the Nutrition tab never does, so a bump cannot loop.
+/// Whether the plan holds a meal the Player changed for good (#1271); set each
+/// time the planned meals load, and read before new meals are built.
+final StateProvider<bool> hasOwnMealsProvider =
+    StateProvider<bool>((ref) => false);
+
 final StateProvider<int> playerNutritionRevisionProvider = StateProvider<int>(
   (ref) => 0,
 );

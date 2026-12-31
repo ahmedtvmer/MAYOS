@@ -277,6 +277,61 @@ def test_program_rebuild_offer_actions_apply_and_cancel(
     assert store.ledger.get_pending_program_rebuild() is None
 
 
+@pytest.mark.parametrize(
+    ("request_text", "turns", "language", "expected"),
+    [
+        ("rebuild my program as a 3-day PPL", (), "en", "a fly on Pull"),
+        ("اعملي برنامج PPL 3 أيام", (ARABIC_PPL,), "ar", "تمرين تفتيح في يوم Pull"),
+    ],
+)
+def test_confirmed_program_rebuild_explains_a_cross_day_focus_extra(
+    rebuild_store, monkeypatch, request_text, turns, language, expected
+):
+    """#550: the preview stays silent; the rebuild the Player confirms explains it."""
+    from agent import assistant_graph
+
+    store = rebuild_store
+    build = assistant_graph.generate_program_pipeline
+
+    def with_cross_day_extra(*args, ledger, **kwargs):
+        program, markdown = build(*args, ledger=ledger, **kwargs)
+        day = program.days[1]
+        exercise_id = day.exercises[0].exercise_id
+        day.day_name = "Pull"
+        program.program_rationale = {"days": [{"day_order": day.day_order, "exercises": [{
+            "position": 1, "exercise_id": exercise_id, "rationale": {
+                "selection": {"code": "selection.focus_muscle_extra", "params": {
+                    "muscle": "chest", "slot": "chest_fly", "exercise_id": exercise_id}},
+                "day_choice": {"code": "focus.new_weekly_exposure", "params": {
+                    "exposures_after": 2, "weekly_exposures": 2, "cross_day": True}},
+            },
+        }]}]}
+        ledger.save_training_program(program.model_dump())
+        return program, markdown
+
+    monkeypatch.setattr(assistant_graph, "generate_program_pipeline", with_cross_day_extra)
+    offer_state, _ = _run_turn(
+        store, monkeypatch, [HumanMessage(content=request_text)], turns=turns, display_language=language
+    )
+    assert expected not in offer_state["response_content"]
+    yes_action, _no = _assert_yes_no_actions(offer_state["reply_actions"], "program_rebuild")
+    reply_state, _ = _run_turn(
+        store,
+        monkeypatch,
+        [
+            HumanMessage(content=request_text),
+            AIMessage(
+                content=offer_state["response_content"],
+                additional_kwargs={"reply_actions": offer_state["reply_actions"]},
+            ),
+            HumanMessage(content=yes_action["answer"]),
+        ],
+        display_language=language,
+    )
+    assert reply_state["program_updated"] is True
+    assert expected in reply_state["response_content"]
+
+
 # --- 4. Swap & change offers (chat_change) -----------------------------------
 
 
@@ -609,7 +664,7 @@ def test_physician_followup_hex_offer_buttons_roundtrip(fresh_store, monkeypatch
         default_turn="Keep the sessions as written.",
     )
     assert offer_state["response_content"].endswith(
-        f"\n\n{assistant_graph.PHYSICIAN_FOLLOWUP_EN}"
+        "\n\nHave you seen a doctor about your knee?"
     )
     yes_action, no_action = _assert_yes_no_actions(
         offer_state["reply_actions"], "physician_followup"
@@ -655,7 +710,7 @@ def test_arabic_physician_followup_hex_tap_replies_in_arabic(fresh_store, monkey
         display_language="ar",
     )
     assert offer_state["response_content"].endswith(
-        f"\n\n{assistant_graph.PHYSICIAN_FOLLOWUP_AR}"
+        "\n\nكشفت عند دكتور على وجع الركبة؟"
     )
     yes_action, _no_action = _assert_yes_no_actions(
         offer_state["reply_actions"], "physician_followup"

@@ -547,4 +547,46 @@ void main() {
       expect((next?.weekOrder, next?.dayOrder), (2, 1));
     });
   });
+
+  group('a moved workout and Undo (#1320)', () {
+    const ScheduledPause move = ScheduledPause(
+      pauseId: 'move',
+      startsOn: '2026-12-23',
+      endsOn: '2026-12-23',
+      createdAt: '2026-12-23T10:00:00Z',
+      movedTo: '2026-12-24',
+    );
+    const ScheduledPause busyWeek = ScheduledPause(
+      pauseId: 'busy',
+      startsOn: '2026-12-23',
+      endsOn: '2026-12-25',
+      createdAt: '2026-12-23T09:00:00Z',
+    );
+    const TrainingSchedule schedule =
+        TrainingSchedule(pauses: <ScheduledPause>[busyWeek, move]);
+
+    test('the move is found only on the day it was made for', () {
+      expect(workoutMovedFrom(schedule, DateTime(2026, 12, 23, 22)), same(move));
+      expect(workoutMovedFrom(schedule, DateTime(2026, 12, 24)), isNull);
+      expect(workoutMovedFrom(null, DateTime(2026, 12, 23)), isNull);
+    });
+
+    test('training that day drops the move and keeps other pauses', () {
+      final TrainingSchedule? trained = withoutTrainedMoves(
+        schedule,
+        <TrainedDay>[_trained(dayOrder: 1, performedDate: '2026-12-23')],
+      );
+      expect(trained!.pauses, <ScheduledPause>[busyWeek]);
+    });
+
+    test('training on another day keeps the move', () {
+      expect(
+        withoutTrainedMoves(
+          schedule,
+          <TrainedDay>[_trained(dayOrder: 1, performedDate: '2026-12-24')],
+        ),
+        same(schedule),
+      );
+    });
+  });
 }

@@ -171,6 +171,25 @@ def experience_level_for_training_age(training_age_years: float) -> ExperienceLe
     return "advanced"
 
 
+def experience_level_for_profile(profile: Mapping[str, Any]) -> ExperienceLevel:
+    """The Player's level: the one saved by the level check, else from training years (#1289).
+
+    Set limits, the Coach and anything shown to people use this one.
+    """
+    stored = profile.get("experience_level")
+    if stored in ("beginner", "intermediate", "advanced"):
+        return stored
+    return experience_level_for_training_age(float(profile.get("training_age_years") or 0.0))
+
+
+def prescription_level_for_profile(profile: Mapping[str, Any]) -> ExperienceLevel:
+    """The level that sets effort and exercise order: beginner during the easier start
+    after a long break, else the Player's own level (#1289)."""
+    if profile.get("level_return_started_at"):
+        return "beginner"
+    return experience_level_for_profile(profile)
+
+
 def prescription_class(spec: SlotSpec) -> PrescriptionClass:
     if spec.key in CALF_ABS_SLOT_KEYS:
         return "calf_abs"
@@ -1822,13 +1841,14 @@ FAT_LOSS_GOAL_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     re.compile(pattern)
     for pattern in (
         r"\bfat\s*loss\b",
-        r"\blos(?:e|ing)\s+(?:\w+\s+){0,3}weight\b",
+        r"\bloo?s(?:e|ing)\s+(?:\w+\s+){0,3}weight\b",
+        r"\b(?:drop(?:ping)?|shed(?:ding)?)\s+(?:\w+\s+){0,2}weight\b",
         r"\bweight\s*loss\b",
         r"\bcut(?:ting)?\b",
         r"\bget\s+lean\b",
         r"\blean\s+(?:out|down)\b",
         r"\bshred(?:ding)?\b",
-        r"\b(?:burn(?:ing)?|reduc(?:e|ing)|drop(?:ping)?|lower(?:ing)?|los(?:e|ing))\s+"
+        r"\b(?:burn(?:ing)?|reduc(?:e|ing)|drop(?:ping)?|lower(?:ing)?|shed(?:ding)?|loo?s(?:e|ing))\s+"
         r"(?:\w+\s+){0,2}(?:body\s*)?fat\b",
         r"\bfat\s*reduction\b",
         r"\bslim(?:ming)?\s*down\b",
@@ -1845,15 +1865,16 @@ GAIN_GOAL_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         r"\bgain\s+(?:some\s+)?weight\b",
         r"\bmass\b",
         r"\bmuscle\s+gain\b",
-        r"(?<!\w)(?:تضخيم|تضخم|اتضخم|زياده\s+الوزن|زياده\s+وزن)(?!\w)",
+        r"(?<!\w)(?:تضخيم|تضخم|اتضخم|اضخم|ضخامه|زياده\s+الوزن|زياده\s+وزن)(?!\w)",
     )
 )
 
 ARABIC_LOSE_GOAL_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     re.compile(pattern)
     for pattern in (
-        r"(?<!\w)(?:خساره\s+الدهون|حرق\s+الدهون|تنشيف|تخسيس|اخس|نزول\s+الوزن|"
-        r"خساره\s+وزن|خساره\s+الوزن|انقاص\s+الوزن|انقاص\s+وزن|تقليل\s+الدهون)(?!\w)",
+        r"(?<!\w)(?:(?:خساره|اخسر|حرق|احرق|تقليل|اقلل|انزل|نزل|تخفيض|انقاص)\s+"
+        r"(?:من\s+|في\s+)?(?:ال)?(?:دهون|وزن|وزني)|"
+        r"تنشيف|انشف|تنشف|تخسيس|اخس|نزول\s+(?:ال)?وزن)(?!\w)",
     )
 )
 

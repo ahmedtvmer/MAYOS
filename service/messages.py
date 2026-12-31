@@ -234,6 +234,7 @@ ERROR_MESSAGE_PARAM_ALLOWLISTS = {
     "food_swap.only_for_today.v1": frozenset(),
     "food_swap.not_own_plan.v1": frozenset(),
     "food_swap.meals_unavailable.v1": frozenset(),
+    "meal_edit.pro_required.v1": frozenset(),
     "nutrition_budget.pro_required.v1": frozenset(),
     "nutrition_budget.coach_plan.v1": frozenset(),
     "nutrition_budget.no_plan.v1": frozenset(),

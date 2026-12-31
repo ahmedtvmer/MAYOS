@@ -20,6 +20,7 @@ import 'client_dimensions.dart';
 import 'connection_failures.dart';
 import 'display_language/message_resolution.dart';
 import 'models.dart';
+import 'push_receipts.dart';
 import 'shopping_list_models.dart';
 import 'coach_food_log_models.dart';
 import 'food_log_models.dart';
@@ -29,6 +30,7 @@ import 'supplement_models.dart';
 import 'planned_meals_models.dart';
 import 'food_budget_models.dart';
 import 'food_swap_models.dart';
+import 'meal_edit_models.dart';
 import 'food_profile_models.dart';
 import 'saved_player_reads.dart';
 import 'sse.dart';
@@ -107,6 +109,7 @@ class AppVersionPolicy {
     required this.minBuild,
     required this.storeUrl,
     this.latestBuild = 0,
+    this.festiveLook = true,
   });
 
   /// [latestBuild] is the newest build live on Play (#1020); a missing or bad
@@ -115,6 +118,7 @@ class AppVersionPolicy {
     Object? minBuild,
     Object? storeUrl, {
     Object? latestBuild,
+    Object? festiveLook,
   }) {
     if (minBuild is! int || minBuild < 0 || storeUrl is! String) {
       return null;
@@ -130,12 +134,17 @@ class AppVersionPolicy {
       minBuild: minBuild,
       storeUrl: storeUrl,
       latestBuild: latestBuild is int && latestBuild > 0 ? latestBuild : 0,
+      festiveLook: festiveLook != false,
     );
   }
 
   final int minBuild;
   final String storeUrl;
   final int latestBuild;
+
+  /// False only when the server switched the New Year look off
+  /// (#1273).
+  final bool festiveLook;
 }
 
 /// What `POST /auth/google` answered for one ID token (#113/#174).
@@ -204,8 +213,22 @@ class ApiClient {
   }
 
   /// Moves today's session to tomorrow: today becomes a one-day pause (#983).
-  Future<void> moveWorkoutToTomorrow() async {
-    await _send(() => _dio.post<dynamic>('/nudges/tomorrow'));
+  /// Returns the move with its two days, or null when the answer has none.
+  Future<ScheduledPause?> moveWorkoutToTomorrow() async {
+    final response = await _send(() => _dio.post<dynamic>('/nudges/tomorrow'));
+    final dynamic data = response.data;
+    final dynamic pause = data is Map ? data['pause'] : null;
+    return pause is Map
+        ? ScheduledPause.fromJson(Map<String, dynamic>.from(pause))
+        : null;
+  }
+
+  /// Takes today's move back (#1320); false when today has no move.
+  Future<bool> undoMoveToTomorrow() async {
+    final response =
+        await _send(() => _dio.delete<dynamic>('/nudges/tomorrow'));
+    final dynamic data = response.data;
+    return data is Map && data['undone'] == true;
   }
 
   /// Pauses this Saturday-to-Friday week, so the streak holds (#983).
@@ -229,8 +252,26 @@ class ApiClient {
       () => _dio.put<dynamic>(
         '/push/fcm-tokens',
         data: <String, dynamic>{'device_id': deviceId, 'token': token},
+        // Without it the server counts this phone as unable to report (#1205).
+        options: Options(headers: <String, dynamic>{pushReceiptsHeader: '1'}),
       ),
     );
+  }
+
+  /// Sends a test notification to this device only and returns its result (#1205).
+  Future<Map<String, dynamic>> sendTestNotification(String deviceId) async {
+    final response = await _send(
+      () => _dio.post<dynamic>('/push/test',
+          data: <String, dynamic>{'device_id': deviceId}),
+    );
+    return Map<String, dynamic>.from(response.data as Map);
+  }
+
+  /// Whether that test was sent and shown.
+  Future<Map<String, dynamic>> testNotificationResult(String eventId) async {
+    final response =
+        await _send(() => _dio.get<dynamic>('/push/test/$eventId'));
+    return Map<String, dynamic>.from(response.data as Map);
   }
 
   /// Open self-coach slip alerts for Home's Needs attention card (#741).
@@ -760,6 +801,7 @@ class ApiClient {
             body['min_build'],
             body['store_url'],
             latestBuild: body['latest_build'],
+            festiveLook: body['festive_look'],
           )
         : null;
     if (policy == null) {
@@ -878,9 +920,12 @@ class ApiClient {
         errorCode: _machineCode(body),
         failureMessage: serverFailure ?? ServerFailureMessage(detail),
         // A program edit names the refused exercise by its list position (#787).
+        // A refused lifts answer names the lifts to check (#1289).
         serverDetails: body['exercise_position'] is int
             ? <String, dynamic>{'exercise_position': body['exercise_position']}
-            : null,
+            : body['lifts'] is List
+                ? <String, dynamic>{'lifts': body['lifts']}
+                : null,
       );
 
   static ApiException _validationMapFailure(
@@ -1443,6 +1488,29 @@ class ApiClient {
     final response = await _send(
       () => _dio.get<dynamic>(
         '/coach/assignments/$assignmentId/program',
+      ),
+    );
+    return _parseBody(
+      response.data,
+      CoachActiveProgram.fromJson,
+      _invalidCoachHistory,
+    );
+  }
+
+  /// Uses the suggested walk now, or puts the suggestion off (#1337).
+  Future<CoachActiveProgram> coachDecideCardioSuggestion(
+    String assignmentId,
+    CoachCardioSuggestion suggestion, {
+    required bool use,
+  }) async {
+    final response = await _send(
+      () => _dio.post<dynamic>(
+        '/coach/assignments/$assignmentId/program/cardio-suggestion',
+        data: <String, dynamic>{
+          'use': use,
+          'program_version': suggestion.programVersion,
+          'to_step': suggestion.toStep,
+        },
       ),
     );
     return _parseBody(
@@ -2836,6 +2904,54 @@ class ApiClient {
     );
   }
 
+  /// A planned meal's foods for today and for good, before it is changed (#1271).
+  Future<MealEditState> plannedMealForEdit(MealEditTarget target) async {
+    final response = await _send(() => _dio.get<dynamic>(
+        '/nutrition/meals/edit', queryParameters: target.toJson()));
+    return _parseBody(response.data, MealEditState.fromJson,
+        'The service returned an invalid planned meal.');
+  }
+
+  Future<List<MealEditOption>> mealEditFoods(String query) async {
+    final response = await _send(() => _dio.get<dynamic>(
+        '/nutrition/meals/edit/foods',
+        queryParameters: <String, dynamic>{'q': query}));
+    return _parseBody(
+        response.data,
+        (Map<String, dynamic> json) => (json['foods'] as List<dynamic>)
+            .map((dynamic food) =>
+                MealEditOption.fromJson(food as Map<String, dynamic>))
+            .toList(growable: false),
+        'The service returned invalid foods.');
+  }
+
+  Map<String, dynamic> _mealEdit(
+          MealEditTarget target, List<MealEditFood> foods, FoodSwapScope scope) =>
+      <String, dynamic>{
+        ...target.toJson(),
+        'scope': scope.name,
+        if (scope == FoodSwapScope.today) 'entry_date': target.plan.date,
+        'foods': <Map<String, dynamic>>[
+          for (final MealEditFood food in foods)
+            <String, dynamic>{'food_id': food.id, 'grams': food.grams},
+        ],
+      };
+
+  /// What the change would do; saves nothing.
+  Future<MealEditPreview> previewMealEdit(MealEditTarget target,
+      List<MealEditFood> foods, FoodSwapScope scope) async {
+    final response = await _send(() => _dio.post<dynamic>(
+        '/nutrition/meals/edit/preview', data: _mealEdit(target, foods, scope)));
+    return _parseBody(response.data, MealEditPreview.fromJson,
+        'The service returned an invalid meal check.');
+  }
+
+  Future<void> saveMealEdit(MealEditTarget target, List<MealEditFood> foods,
+      FoodSwapScope scope) async {
+    await _send(() => _dio.post<dynamic>('/nutrition/meals/edit',
+        data: _mealEdit(target, foods, scope)));
+  }
+
   Future<MealSetupState> saveMealSetup(MealSetupState setup) async {
     final response = await _send(() => _dio.put<dynamic>('/nutrition/meal-setup', data: setup.toJson()));
     return _parseBody(response.data, MealSetupState.fromJson,
@@ -3313,6 +3429,7 @@ class ApiClient {
     double? targetWeightKg,
     bool updateTargetWeight = false,
     String? birthday,
+    String? trainingExperience,
     String? sessionMinutes,
     List<SkippedExercise>? skippedExercises,
   }) async {
@@ -3322,6 +3439,8 @@ class ApiClient {
           for (final SkippedExercise item in skippedExercises) item.toJson(),
         ],
       if (birthday != null) 'birthday': birthday,
+      if (trainingExperience != null)
+        'training_experience': trainingExperience,
       if (sessionMinutes != null) 'session_minutes': sessionMinutes,
       if (weakPoints != null) 'weak_points': weakPoints,
       if (movementRestrictions != null) 'movement_restrictions': movementRestrictions,
@@ -3343,6 +3462,55 @@ class ApiClient {
       _invalidProfile,
       failureMessage: _invalidProfileFailure,
     );
+  }
+
+  static const String _invalidLevel =
+      'The service returned invalid level data.';
+
+  /// The Player's level and the answers behind it, or null on a server
+  /// without the level check (#1289).
+  Future<PlayerLevel?> playerLevel() => _levelOrNull(
+      () => _dio.get<dynamic>('/profile/level'));
+
+  /// The assigned Player's level for their Coach, or null when there is none.
+  Future<PlayerLevel?> coachPlayerLevel(String assignmentId) => _levelOrNull(
+      () => _dio.get<dynamic>('/coach/assignments/$assignmentId/level'));
+
+  Future<PlayerLevel?> _levelOrNull(
+      Future<Response<dynamic>> Function() request) async {
+    try {
+      final response = await _send(request);
+      return await _parseBody(
+          response.data, PlayerLevel.fromJson, _invalidLevel);
+    } on ApiException catch (error) {
+      if (error.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
+  /// One step of the level check: [answers] holds every answer given so far.
+  /// Nothing is saved until every question is answered (#1289).
+  Future<LevelCheckStep> checkLevel(
+    Map<String, Object?> answers, {
+    List<String> confirmedLifts = const <String>[],
+  }) async {
+    final response = await _send(() => _dio.post<dynamic>(
+          '/profile/level/check',
+          data: <String, dynamic>{
+            ...answers,
+            if (confirmedLifts.isNotEmpty) 'confirmed_lifts': confirmedLifts,
+          },
+        ));
+    return _parseBody(response.data, LevelCheckStep.fromJson, _invalidLevel);
+  }
+
+  /// Moves the Player to an easier level; a higher one needs the check (#1289).
+  Future<PlayerLevel> chooseEasierLevel(String level) async {
+    final response = await _send(() => _dio.put<dynamic>(
+          '/profile/level',
+          data: <String, dynamic>{'level': level},
+        ));
+    return _parseBody(response.data, PlayerLevel.fromJson, _invalidLevel);
   }
 
   /// Sets or clears the player's preferred name used in assistant chat.
@@ -3527,12 +3695,21 @@ class ApiClient {
         'The service returned invalid training status data.');
   }
 
+  /// Tells the server this app can show the level exam (#1289). A server
+  /// without it, or with it switched off, keeps the training years question.
+  static Options get _levelExamOptions => Options(
+        headers: <String, dynamic>{'X-MAYOS-Features': 'level-exam'},
+      );
+
   /// The structured, resumable intake contract (`GET /onboarding/intake`, #50).
+  /// Sign-up asks for the level exam; Profile keeps the training years field.
   Future<OnboardingIntake> onboardingIntake({
+    bool levelExam = false,
     String invalidDataMessage =
         'The service returned invalid onboarding intake data.',
   }) async {
-    final response = await _send(() => _dio.get<dynamic>('/onboarding/intake'));
+    final response = await _send(() => _dio.get<dynamic>('/onboarding/intake',
+        options: levelExam ? _levelExamOptions : null));
     return _parseBody(
         response.data, OnboardingIntake.fromJson, invalidDataMessage);
   }
@@ -3541,18 +3718,28 @@ class ApiClient {
   /// (`POST /onboarding/intake/disclosure`).
   Future<OnboardingIntake> acknowledgeIntakeDisclosure() async {
     final response =
-        await _send(() => _dio.post<dynamic>('/onboarding/intake/disclosure'));
+        await _send(() => _dio.post<dynamic>('/onboarding/intake/disclosure',
+            options: _levelExamOptions));
     return _parseBody(response.data, OnboardingIntake.fromJson,
         'The service returned invalid onboarding intake data.');
   }
 
   /// Validates and saves one named intake answer
   /// (`PUT /onboarding/intake/answers/{field}`, #50). Idempotent until confirmed.
-  Future<OnboardingIntake> saveIntakeAnswer(String field, Object? value) async {
+  /// [confirmedLifts] are the lifts the Player said are right (#1289).
+  Future<OnboardingIntake> saveIntakeAnswer(
+    String field,
+    Object? value, {
+    List<String> confirmedLifts = const <String>[],
+  }) async {
     final response = await _send(
       () => _dio.put<dynamic>(
           '/onboarding/intake/answers/${Uri.encodeComponent(field)}',
-          data: <String, dynamic>{'value': value}),
+          data: <String, dynamic>{
+            'value': value,
+            if (confirmedLifts.isNotEmpty) 'confirmed_lifts': confirmedLifts,
+          },
+          options: _levelExamOptions),
     );
     return _parseBody(response.data, OnboardingIntake.fromJson,
         'The service returned invalid onboarding intake data.');
@@ -3570,6 +3757,7 @@ class ApiClient {
         'movement_restrictions': movementRestrictions,
         if (language == 'en' || language == 'ar') 'language': language,
       },
+      options: _levelExamOptions,
     ));
     return _parseBody(response.data, IntakeConfirmation.fromJson,
         'The service returned invalid onboarding confirmation data.');
@@ -3608,6 +3796,25 @@ class ApiClient {
         },
       ),
     );
+    return _parseBody(
+      response.data,
+      TrainingProgram.fromJson,
+      'The service returned invalid program data.',
+    );
+  }
+
+  /// Sets the first walk from how a 20-minute brisk walk feels (#1337).
+  Future<TrainingProgram> answerCardioStart(String feel) => _changeCardioWalk(
+      '/programs/active/cardio-start', <String, dynamic>{'feel': feel});
+
+  /// Turns back the last change MAYOS made to the walk (#1337).
+  Future<TrainingProgram> keepOldCardioStep(int changeId) => _changeCardioWalk(
+      '/programs/active/cardio-step/keep-old',
+      <String, dynamic>{'change_id': changeId});
+
+  Future<TrainingProgram> _changeCardioWalk(
+      String path, Map<String, dynamic> body) async {
+    final response = await _send(() => _dio.post<dynamic>(path, data: body));
     return _parseBody(
       response.data,
       TrainingProgram.fromJson,

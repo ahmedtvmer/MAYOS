@@ -11,6 +11,8 @@ import '../../../core/display_language/profile_copy.dart';
 import '../../../core/theme/mayos_spacing.dart';
 import '../../../core/theme/mayos_theme.dart';
 import '../../../providers.dart';
+import '../../../core/display_language/loading_lines_copy.dart';
+import '../../../core/ui/mayos_loading_lines.dart';
 
 /// Tracks whether the automatic "Which days do you train?" prompt has already
 /// been opened in this app session, so a failed mark-seen call never re-opens it.
@@ -182,16 +184,12 @@ class _TrainingDaysSheetState extends ConsumerState<TrainingDaysSheet> {
                 FilledButton(
                   key: const Key('training_days_save'),
                   onPressed: _saving || _selected.isEmpty ? null : _save,
+                  style: _saving
+                      ? MayosLoadingButtonContent.style(context)
+                      : null,
                   child: _saving
-                      ? SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: c.onAccent,
-                            semanticsLabel: copy.saveDays(_selected.length),
-                          ),
-                        )
+                      ? MayosLoadingButtonContent(
+                          LoadingLinesCopy(language).trainingDays)
                       : Text(copy.saveDays(_selected.length)),
                 ),
                 const SizedBox(height: MayosSpacing.xs),

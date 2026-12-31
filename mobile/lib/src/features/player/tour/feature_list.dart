@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 20;
+const int currentFeatureRelease = 24;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -64,6 +64,214 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'program_day_buttons',
+    titleEn: 'Find your workout faster',
+    sentenceEn:
+        'Program opens on your next workout, with a button for each day at the top and Log workout always at the bottom.',
+    titleAr: 'وصّل لتمرينك أسرع',
+    sentenceAr:
+        'البرنامج بيفتح على تمرينك الجاي، وفوق زرار لكل يوم، وتسجيل الحصة تحت دايمًا.',
+    target: 'program',
+    location: TourShellTabLocation(tabIndex: 1),
+    release: 24,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'cardio_steps',
+    titleEn: 'Cardio that fits you',
+    sentenceEn:
+        'Losing fat? Your cardio walk starts at a level that suits you, and gets harder or easier from how it felt.',
+    titleAr: 'كارديو على قدّك',
+    sentenceAr:
+        'هدفك تخس؟ مشي الكارديو بيبدأ بمستوى يناسبك، وبعدها بيزيد أو يخف حسب إحساسك بيه.',
+    target: 'program',
+    location: TourShellTabLocation(tabIndex: 1),
+    release: 24,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'level_check',
+    titleEn: 'Check your training level',
+    sentenceEn:
+        'Answer up to four short questions in Profile; MAYOS tells you your level, why, and what it changes in your program.',
+    titleAr: 'راجع مستواك في التمرين',
+    sentenceAr:
+        'جاوب على 4 أسئلة قصيرة بالكتير من ملفك التدريبي، وMAYOS هيقولك مستواك وليه وهيغيّر إيه في برنامجك.',
+    target: 'profile_level',
+    location: TourRouteLocation(profilePath),
+    release: 24,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'cardio_burned',
+    titleEn: 'See what your cardio burned',
+    sentenceEn:
+        'Log cardio and Nutrition shows the calories you burned, and whether they changed your target for the day.',
+    titleAr: 'شوف الكارديو حرق كام',
+    sentenceAr:
+        'سجّل الكارديو، والتغذية هتوريك حرقت كام سعرة، وهل هدفك في اليوم ده اتغيّر ولا لأ.',
+    target: 'nutrition',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 23,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'focus_extra',
+    titleEn: 'See why a Focus exercise is there',
+    sentenceEn:
+        'Extra exercises for your weak points now carry a Focus tag in Program and in the workout logger; tap it to read why it is on that day.',
+    titleAr: 'اعرف تمرين التركيز موجود ليه',
+    sentenceAr:
+        'التمارين الإضافية لنقاط ضعفك بقى عليها علامة تركيز في البرنامج وفي تسجيل التمرين؛ دوس عليها وهتعرف هي في اليوم ده ليه.',
+    target: 'program',
+    location: TourShellTabLocation(tabIndex: 1),
+    release: 22,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'starting_weight',
+    titleEn: 'Help with your first weight',
+    sentenceEn:
+        'New to an exercise? The workout screen tells you how to pick a starting weight, then what to try after your first set.',
+    titleAr: 'مساعدة في اختيار أول وزن',
+    sentenceAr:
+        'أول مرة تلعب تمرين؟ شاشة الحصة هتقولك تختار وزن البداية إزاي، وبعد أول مجموعة هتقولك تجرّب كام.',
+    target: 'home',
+    location: TourShellTabLocation(tabIndex: 0),
+    release: 22,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'test_notification',
+    titleEn: 'Send yourself a test notification',
+    sentenceEn:
+        'In Notifications, send a test to this device; MAYOS tells you if it was shown, and what to try if it was not.',
+    titleAr: 'ابعت لنفسك إشعار تجربة',
+    sentenceAr:
+        'من الإشعارات، ابعت إشعار تجربة للجهاز ده، وMAYOS هيقولك ظهر ولا لأ، وتعمل إيه لو ماظهرش.',
+    target: 'push_notifications',
+    location: TourRouteLocation(playerNotificationsPath),
+    release: 22,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'profile_training_experience',
+    titleEn: 'Update your training level',
+    sentenceEn:
+        'Update your level in Profile; if it changes, MAYOS offers to rebuild your program.',
+    titleAr: 'حدّث مستواك في التدريب',
+    sentenceAr:
+        'حدّث مستواك من ملفك التدريبي، وإذا تغيّر يعرض عليك MAYOS إعادة إنشاء برنامجك.',
+    target: 'profile_level',
+    location: TourRouteLocation(profilePath),
+    release: 21,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'volume_review_fat_loss',
+    titleEn: 'Holding strength while losing fat counts as a win',
+    sentenceEn:
+        'If your goal is to lose fat and your strength stays the same, your volume review keeps your sets instead of adding more.',
+    titleAr: 'الحفاظ على قوتك أثناء خسارة الدهون نجاح',
+    sentenceAr:
+        'إذا كان هدفك خسارة الدهون وبقيت قوتك كما هي، تُبقي مراجعة مجموعات التدريب مجموعاتك كما هي بدلًا من زيادتها.',
+    target: 'program',
+    location: TourShellTabLocation(tabIndex: 1),
+    release: 21,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'volume_review_edits',
+    titleEn: 'Edits no longer delay your whole volume review',
+    sentenceEn:
+        'Swap an exercise or change its sets and only the muscles it trains wait four weeks; the rest are reviewed on time.',
+    titleAr: 'تعديل البرنامج لا يؤخر مراجعة مجموعات التدريب كلها',
+    sentenceAr:
+        'عند تبديل تمرين أو تغيير مجموعاته، تنتظر العضلات التي يدربها فقط أربعة أسابيع، وتُراجع باقي العضلات في موعدها.',
+    target: 'program',
+    location: TourShellTabLocation(tabIndex: 1),
+    release: 21,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'home_festive_look',
+    titleEn: 'MAYOS for New Year',
+    sentenceEn:
+        'Home and the opening screen are dressed up for New Year until 10 January, then go back to normal by themselves.',
+    titleAr: 'مايوس في السنة الجديدة',
+    sentenceAr:
+        'الرئيسية وشاشة فتح التطبيق متزينين للسنة الجديدة لحد 10 يناير، وبعدها بيرجعوا لشكلهم العادي لوحدهم.',
+    target: 'home',
+    location: TourShellTabLocation(tabIndex: 0),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'chat_everyday_goals',
+    titleEn: 'Tell chat your goal in your own words',
+    sentenceEn:
+        'Say your goal is to lose fat, build muscle or stay fit and it is saved. If you only mention a wish, chat asks first.',
+    titleAr: 'قول هدفك للشات بكلامك',
+    sentenceAr:
+        'قول إن هدفك تخس أو تبني عضل أو تحافظ على لياقتك وهيتسجل. ولو قلت إنك نفسك في حاجة، الشات هيسألك الأول.',
+    target: 'whats_new_edit_program_chat',
+    location: TourRouteLocation(chatPath),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'chat_arabic_requests',
+    titleEn: 'Chat understands more Arabic requests',
+    sentenceEn:
+        'Ask in Arabic to find exercises for a muscle, tell it you saw your doctor about an open injury, or remove an exercise from a day.',
+    titleAr: 'الشات بيفهم طلبات أكتر بالعربي',
+    sentenceAr:
+        'اطلب تمارين لعضلة معينة، أو قول إنك رحت للدكتور لو عندك إصابة مسجلة، أو شيل تمرين من يوم في برنامجك.',
+    target: 'whats_new_edit_program_chat',
+    location: TourRouteLocation(chatPath),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'assistant_new_meals',
+    titleEn: 'Ask for different meals',
+    sentenceEn:
+        'Bored of your meals? Ask the assistant for a new eating plan and get different meals for the same calories and protein target. Nothing changes until you say yes.',
+    titleAr: 'اطلب وجبات مختلفة',
+    sentenceAr:
+        'زهقت من وجباتك؟ اطلب من المساعد خطة أكل جديدة وهتاخد وجبات مختلفة بنفس السعرات وهدف البروتين. ومفيش حاجة بتتغير غير لما توافق.',
+    target: 'assistant',
+    location: TourShellTabLocation(tabIndex: 0),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'assistant_meal_amounts',
+    titleEn: 'Set your own meal amounts',
+    sentenceEn:
+        'Tell the assistant the grams you want, like "make lunch 200 g rice and 150 g chicken". You see the new calories and protein first, and nothing changes until you say yes.',
+    titleAr: 'حدد كميات وجباتك بنفسك',
+    sentenceAr:
+        'قول للمساعد الجرامات اللي عايزها، زي «خلي الغدا 200 جرام رز و 150 جرام فراخ». هتشوف السعرات والبروتين الجداد الأول، ومفيش حاجة بتتغير غير لما توافق.',
+    target: 'assistant',
+    location: TourShellTabLocation(tabIndex: 0),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'nutrition_edit_meal',
+    titleEn: 'Change the foods in a meal yourself',
+    sentenceEn:
+        'Tap the name of a planned meal, next to the pencil, to change grams, delete a food or add one, for today only or for good. You see the new day total before you save.',
+    titleAr: 'عدّل أكل الوجبة بنفسك',
+    sentenceAr:
+        'دوس على اسم أي وجبة جنب القلم عشان تغيّر الجرامات أو تمسح أكلة أو تزوّد أكلة، النهارده بس أو على طول. هتشوف إجمالي يومك قبل ما تحفظ.',
+    target: 'nutrition_today_swap',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 20,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'nutrition_training_snack',
     titleEn: 'A snack before evening training',
     sentenceEn:
@@ -80,10 +288,10 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     id: 'nutrition_better_meals',
     titleEn: 'Better meals, only if you want them',
     sentenceEn:
-        'If your saved meals are from before our new meal rules, Nutrition offers new ones with the same calories and protein target. Food swaps also tell you when a food goes over a weekly limit.',
+        'If your saved meals are from before our new meal rules, Nutrition offers new ones with the same calories and protein target, and tells you what it is working on while it makes them. Food swaps also tell you when a food goes over a weekly limit.',
     titleAr: 'وجبات أحسن، لو تحب',
     sentenceAr:
-        'لو وجباتك معمولة قبل قواعد الوجبات الجديدة، صفحة التغذية بتعرض عليك وجبات جديدة بنفس سعراتك وهدف البروتين. وتبديل الأكل بينبهك لو الأكل عدّى الحد الأسبوعي.',
+        'لو وجباتك معمولة قبل قواعد الوجبات الجديدة، صفحة التغذية بتعرض عليك وجبات جديدة بنفس سعراتك وهدف البروتين، وبتقولك شغالة على إيه وهي بتجهّزها. وتبديل الأكل بينبهك لو الأكل عدّى الحد الأسبوعي.',
     target: 'nutrition_today_swap',
     location: TourShellTabLocation(tabIndex: 2),
     release: 20,
@@ -106,10 +314,10 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     id: 'nutrition_food_budget',
     titleEn: 'A plan that fits your food budget',
     sentenceEn:
-        'Set what you spend on food each week. If it is not enough, turn on Low budget for a cheaper plan with the same calories and protein target. Part of Lifter Pro.',
+        'Set what you spend on food each week and your plan stays within it, with the same calories and protein target. If it is not enough, turn on Low budget. Part of Lifter Pro.',
     titleAr: 'خطة على قد ميزانية أكلك',
     sentenceAr:
-        'حدد هتصرف كام على الأكل في الأسبوع. ولو مش كفاية، شغّل «ميزانية قليلة» وهتاخد خطة أرخص بنفس سعراتك وهدف البروتين. متاحة في Lifter Pro.',
+        'حدد هتصرف كام على الأكل في الأسبوع وخطتك هتفضل على قده، بنفس سعراتك وهدف البروتين. لو مش كفاية، شغّل «ميزانية قليلة». متاحة في Lifter Pro.',
     target: 'nutrition_food_budget',
     location: TourShellTabLocation(tabIndex: 2),
     release: 20,
@@ -145,10 +353,10 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     id: 'nutrition_players_prices',
     titleEn: 'Prices players really pay',
     sentenceEn:
-        'When you set no price, MAYOS uses what at least five players paid in the last 60 days. Nobody sees your price or your name.',
+        'When you set no price, MAYOS uses what at least five players paid in the last 60 days. Nobody sees your price or your name. Press See more under Weekly food cost to see every price.',
     titleAr: 'أسعار اللاعيبة الحقيقية',
     sentenceAr:
-        'لو ما حطيتش سعر، مايوس بيستخدم اللي دفعه خمس لاعيبة على الأقل في آخر 60 يوم. ومحدش بيشوف سعرك ولا اسمك.',
+        'لو ما حطيتش سعر، مايوس بيستخدم اللي دفعه خمس لاعيبة على الأقل في آخر 60 يوم. ومحدش بيشوف سعرك ولا اسمك. دوس شوف أكتر تحت تكلفة الأكل في الأسبوع عشان تشوف كل الأسعار.',
     target: 'nutrition_today_swap',
     location: TourShellTabLocation(tabIndex: 2),
     release: 20,
@@ -182,25 +390,25 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
   ),
   FeatureEntry(
     id: 'home_move_workout',
-    titleEn: "Move today's workout to tomorrow",
+    titleEn: "Move today's workout, and undo it",
     sentenceEn:
-        'Busy day? Tap Tomorrow on Home or on the notification, and tomorrow becomes your training day, meals included; or tap 20 min for a short session without cardio.',
-    titleAr: 'أجّل تمرين النهارده لبكرة',
+        "Busy day? Move today's workout to the next day from Home or the notification, meals included, and undo it any time that day; or tap 20 min for a short session without cardio.",
+    titleAr: 'انقل تمرين النهارده، وارجع فيها لو حبيت',
     sentenceAr:
-        'يومك زحمة؟ دوس بكرة من الرئيسية أو من الإشعار، وبكرة يبقى يوم تمرينك بوجباته؛ أو دوس 20 دقيقة لتمرينة سريعة من غير كارديو.',
+        'يومك زحمة؟ انقل تمرين النهارده لليوم اللي بعده من الرئيسية أو من الإشعار، بوجباته، وتقدر تتراجع في أي وقت في نفس اليوم؛ أو دوس 20 دقيقة لتمرينة سريعة من غير كارديو.',
     target: 'home',
     location: TourShellTabLocation(tabIndex: 0),
-    release: 20,
+    release: 22,
     audience: 'lifter',
   ),
   FeatureEntry(
     id: 'nutrition_shopping_list',
     titleEn: 'Your shopping list for the week',
     sentenceEn:
-        'Everything your meals need for 7 days, with amounts as you buy them and the cost; tick what you bought and share the rest.',
+        'Everything your meals need for 7 days, with amounts as you buy them and the cost; it says when days that passed still count from your earlier plan.',
     titleAr: 'قايمة مشتريات الأسبوع',
     sentenceAr:
-        'كل اللي وجباتك محتاجاه لمدة 7 أيام، بالكميات اللي هتشتريها وتكلفتها؛ علّم على اللي اشتريته وشارك الباقي.',
+        'كل اللي وجباتك محتاجاه لمدة 7 أيام، بالكميات اللي هتشتريها وتكلفتها؛ وبتقولك لو فيها أيام فاتت من خطتك القديمة.',
     target: 'nutrition_shopping_list',
     location: TourShellTabLocation(tabIndex: 2),
     release: 20,
@@ -432,11 +640,13 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     titleEn: 'Injury questions in chat',
     sentenceEn: 'If you pick an injury at sign-up, the assistant asks a few questions with buttons '
         'and keeps the movements that hurt out of your program. If your doctor says stop, '
-        'training pauses until you tap "My doctor cleared me".',
+        'training pauses until you tap "My doctor cleared me". If you write about chest pain, '
+        'fainting or trouble breathing, it tells you right away when to call an ambulance.',
     titleAr: 'أسئلة الإصابة في الشات',
     sentenceAr: 'لو اخترت إصابة في التسجيل، المساعد هيسألك كام سؤال بزراير '
         'ويشيل الحركات اللي بتوجعك من برنامجك. ولو الدكتور قالك توقف، '
-        'التمرين بيقف لحد ما تدوس "الدكتور سمحلي".',
+        'التمرين بيقف لحد ما تدوس "الدكتور سمحلي". ولو كتبت عن ألم في الصدر أو إغماء أو ضيق نفس، '
+        'هيقولك فورًا إمتى تتصل بالإسعاف.',
     target: 'assistant',
     location: TourShellTabLocation(tabIndex: 0),
     release: 18,
@@ -872,10 +1082,10 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     id: 'nutrition',
     titleEn: 'Nutrition',
     sentenceEn:
-        'Review each day’s calories, meals and Food log, log water and Nutrition adherence together, and open Targets beside the date for your goals and weight.',
+        'Review each day’s calories, meals and Food log, log water and Nutrition adherence together, and open Targets beside the date for your goals and weight. Setup uses your sign-up answers, so it only asks about your daily activity and health.',
     titleAr: 'التغذية',
     sentenceAr:
-        'راجع سعرات كل يوم ووجباته وسجل الطعام، وسجّل الماء والالتزام الغذائي معًا، وافتح الأهداف بجانب التاريخ لمراجعة أهدافك ووزنك.',
+        'راجع سعرات كل يوم ووجباته وسجل الطعام، وسجّل الماء والالتزام الغذائي معًا، وافتح الأهداف بجانب التاريخ لمراجعة أهدافك ووزنك. ويستخدم الإعداد إجاباتك عند التسجيل، فيسألك فقط عن نشاطك اليومي وصحتك.',
     target: 'nutrition',
     location: TourShellTabLocation(tabIndex: 2),
     release: 0,

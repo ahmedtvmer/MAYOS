@@ -6,10 +6,12 @@ from typing import Annotated, Any
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 
-from service import analytics, programs as programs_service
+from service import analytics, cardio_steps, programs as programs_service
+from service.focus_extras import cross_day_explanation
 from service.messages import MessageMetadata, http_error_message
 from svc.errors import message_http_exception
 from service.program_analytics import ProgramAnalyticsActor
+from service.schedule import local_today
 from service.program_edit import (
     ProgramEdit,
     ProgramEditErrorCode,
@@ -29,6 +31,8 @@ from svc.llm import InferenceScope, inference_turn, register_ai_analytics_backgr
 from svc.rate_limit import PROGRAM_MUTATE_LIMIT, limiter
 from svc.schemas import (
     ActiveProgramOut,
+    CardioKeepOldIn,
+    CardioStartIn,
     ProgramEditIn,
     ProgramEditOut,
     ProgramGenerateIn,
@@ -126,7 +130,10 @@ async def accept_design_regeneration_offer(
             ) from exc
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
-        return programs_service.active_program_response(db, ledger, account_id, program)
+        return {
+            **programs_service.active_program_response(db, ledger, account_id, program),
+            "focus_cross_day_explanation": cross_day_explanation(ledger),
+        }
 
     return await asyncio.to_thread(_run)
 
@@ -254,7 +261,10 @@ async def generate_program(
             )
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-        return programs_service.active_program_response(db, ledger, account_id, program)
+        return {
+            **programs_service.active_program_response(db, ledger, account_id, program),
+            "focus_cross_day_explanation": cross_day_explanation(ledger),
+        }
 
     return await asyncio.to_thread(_run)
 
@@ -312,9 +322,52 @@ async def read_active_program(
             )
         if program is None:
             return None
+        if cardio_steps.check_break(db, ledger, account_id, local_today(db, str(player), ledger=ledger)):
+            program = ledger.get_active_program()
         return programs_service.active_program_response(db, ledger, account_id, program)
 
     return await asyncio.to_thread(_run)
+
+
+@router.post("/active/cardio-start", response_model=ActiveProgramOut)
+@limiter.limit(PROGRAM_MUTATE_LIMIT)
+async def answer_cardio_start(
+    request: Request,
+    body: CardioStartIn,
+    player: Annotated[Any, Depends(get_verified_player)],
+    ledger: Annotated[Any, Depends(get_ledger)],
+    db: Annotated[Any, Depends(get_db)],
+):
+    """Sets the first walk from how a 20-minute brisk walk feels (#1337)."""
+    return await asyncio.to_thread(
+        _change_walk, db, ledger, player,
+        lambda account_id, today: cardio_steps.answer_start(db, ledger, account_id, body.feel, today),
+    )
+
+
+@router.post("/active/cardio-step/keep-old", response_model=ActiveProgramOut)
+@limiter.limit(PROGRAM_MUTATE_LIMIT)
+async def keep_old_cardio_step(
+    request: Request,
+    body: CardioKeepOldIn,
+    player: Annotated[Any, Depends(get_verified_player)],
+    ledger: Annotated[Any, Depends(get_ledger)],
+    db: Annotated[Any, Depends(get_db)],
+):
+    """Turns back the last change MAYOS made to the walk (#1337)."""
+    return await asyncio.to_thread(
+        _change_walk, db, ledger, player,
+        lambda account_id, today: cardio_steps.keep_old(db, ledger, account_id, body.change_id, today),
+    )
+
+
+def _change_walk(db: Any, ledger: Any, player: Any, change: Any) -> dict[str, Any]:
+    account_id = account_id_of(player)
+    try:
+        program = change(account_id, local_today(db, str(player), ledger=ledger))
+    except cardio_steps.CardioStepError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    return programs_service.active_program_response(db, ledger, account_id, program)
 
 
 @router.post("/active/repeat-from-week-1", response_model=ActiveProgramOut)
@@ -383,8 +436,12 @@ async def substitute_active_program_exercise(
         substitution["player_controls_program"] = programs_service.player_controls_program(
             db, ledger, account_id_of(player)
         )
-        substitution = programs_service.with_library_equipment(substitution, db, ledger)
-        return substitution
+        return {
+            **programs_service.with_library_equipment(substitution, db, ledger),
+            **programs_service.program_position_fields(
+                ledger, substitution, player_controls=substitution["player_controls_program"]
+            ),
+        }
 
     substitution = await asyncio.to_thread(_run)
     if "code" in substitution:
@@ -412,7 +469,16 @@ async def edit_active_program_day_route(
     if "code" in edit:
         return _program_edit_error_response(edit)
     edit["player_controls_program"] = programs_service.player_controls_program(db, ledger, account_id)
-    return await asyncio.to_thread(programs_service.with_library_equipment, edit, db, ledger)
+
+    def _with_position():
+        return {
+            **programs_service.with_library_equipment(edit, db, ledger),
+            **programs_service.program_position_fields(
+                ledger, edit, player_controls=edit["player_controls_program"]
+            ),
+        }
+
+    return await asyncio.to_thread(_with_position)
 
 
 @router.post("/active/substitutions/undo", response_model=ProgramSubstitutionOut)
@@ -443,8 +509,12 @@ async def undo_active_program_exercise_substitution(
         restoration["player_controls_program"] = programs_service.player_controls_program(
             db, ledger, account_id_of(player)
         )
-        restoration = programs_service.with_library_equipment(restoration, db, ledger)
-        return restoration
+        return {
+            **programs_service.with_library_equipment(restoration, db, ledger),
+            **programs_service.program_position_fields(
+                ledger, restoration, player_controls=restoration["player_controls_program"]
+            ),
+        }
 
     restoration = await asyncio.to_thread(_run)
     if "code" in restoration:

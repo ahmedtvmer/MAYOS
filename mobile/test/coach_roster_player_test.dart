@@ -528,6 +528,64 @@ void main() {
   /// The header **Log check-in** sheet (#120): the channel is required, the
   /// note is optional, the date is today, and saving goes through the existing
   /// create-check-in call — then the page and the roster row follow.
+  testWidgets('the Program tab shows the Player level (#1289)',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = _coachFake()
+      ..levelExam = true
+      ..coachLevelBody = FakeMayosApi.playerLevel(
+        'intermediate',
+        source: 'check',
+        answers: <String, Object?>{
+          'level_training_time': '3_plus_years',
+          'level_training_now': 'yes',
+          'level_progress': 'most_months',
+          'level_lifts': <String, Object?>{
+            'unit': 'kg',
+            'lifts': <String, Object?>{
+              'bench_press': <String, Object?>{'weight': 80.0, 'reps': 5},
+              'squat': <String, Object?>{'weight': 100.0, 'reps': 5},
+            },
+          },
+        },
+      );
+    fake.assignments.add(_assignment('assignment-1', 'bob'));
+    await _pumpApp(tester, fake, InMemoryAppModeStore());
+    await _pumpUntilFound(tester, find.text('Active assignments'));
+    await tester.tap(find.text('bob'));
+    await _pumpUntilFound(tester, find.text('Program'));
+    await tester.tap(find.text('Program'));
+    final Finder card = find.byKey(const Key('coach_level_card'));
+    await _pumpUntilFound(tester, card);
+
+    for (final String text in <String>[
+      'Intermediate',
+      'Regular training',
+      '3 years or more',
+      'Barbell bench press',
+      '80 kg × 5',
+      'Skipped',
+      "The level doesn't change a Program you control.",
+    ]) {
+      expect(find.descendant(of: card, matching: find.text(text)),
+          findsOneWidget, reason: text);
+    }
+  });
+
+  testWidgets('the Program tab says when there is no level check yet (#1289)',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = _coachFake()..levelExam = true;
+    fake.assignments.add(_assignment('assignment-1', 'bob'));
+    await _pumpApp(tester, fake, InMemoryAppModeStore());
+    await _pumpUntilFound(tester, find.text('Active assignments'));
+    await tester.tap(find.text('bob'));
+    await _pumpUntilFound(tester, find.text('Program'));
+    await tester.tap(find.text('Program'));
+    await _pumpUntilFound(tester, find.byKey(const Key('coach_level_card')));
+    expect(find.text('Based on training experience. No level check yet.'),
+        findsOneWidget);
+    expect(find.text('2 to 5 years'), findsOneWidget);
+  });
+
   testWidgets('the log check-in sheet requires a channel and saves today',
       (WidgetTester tester) async {
     final FakeMayosApi fake = _coachFake();

@@ -16,6 +16,10 @@ ALLOWANCE_EXEMPT_PURPOSE = "checkpoint_review"
 #: An off-topic chat turn's calls are re-tagged to this purpose once code knows
 #: the turn was off-topic, so they never count toward the allowance (#950).
 OFF_TOPIC_PURPOSE = "off_topic"
+#: System-metered lazy Arabic exercise technique translation (ADR 136, #535).
+#: Recorded with ``account_id=None`` and ``role="system"`` so it never counts
+#: toward any Player's AI allowance.
+TECHNIQUE_TRANSLATION_PURPOSE = "technique_translation"
 ALLOWANCE_RESERVATION_TTL = timedelta(minutes=10)
 
 

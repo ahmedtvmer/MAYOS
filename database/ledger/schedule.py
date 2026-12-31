@@ -127,6 +127,18 @@ class LedgerScheduleMixin:
         )
         self.conn.commit()
 
+    def cancel_moved_workout(self, ledger_id: str, moved_from: str) -> bool:
+        """Removes the move Tomorrow made on ``moved_from`` (#1320); True when there was one.
+
+        Any other pause covering that day stays. The caller owns the transaction.
+        """
+        cursor = self.conn.execute(
+            "DELETE FROM training_pauses WHERE trainee_id = ? AND moved_to IS NOT NULL"
+            " AND starts_on = ? AND ends_on = ?",
+            (str(ledger_id), str(moved_from), str(moved_from)),
+        )
+        return cursor.rowcount > 0
+
     def list_training_pauses(self, ledger_id: str) -> list[dict[str, Any]]:
         cursor = self.conn.cursor()
         cursor.execute(

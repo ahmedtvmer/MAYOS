@@ -55,6 +55,8 @@ class _BrowserWorkoutCardBindings implements WorkoutCardWebBindings {
 
   @override
   void dispose() {
-    Timer(const Duration(seconds: 1), () => web.URL.revokeObjectURL(_downloadUrl));
+    // A browser may ask before it downloads, and reads the file only after that.
+    Timer(const Duration(minutes: 2),
+        () => web.URL.revokeObjectURL(_downloadUrl));
   }
 }

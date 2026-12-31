@@ -1,0 +1,26 @@
+# Started by the factory's GitHub App. All of its rules are in mayos-factory (ADR 098).
+name: Factory draft
+run-name: Factory draft ${{ inputs.signal }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      signal:
+        description: error-<Sentry issue> or test-<GitHub check>
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+  checks: read
+
+jobs:
+  draft:
+    uses: ahmedtvmer/mayos-factory/.github/workflows/draft.yml@c29f698963c9071062b8340ac690c7fd839d4da4
+    with:
+      signal: ${{ inputs.signal }}
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      SENTRY_READ_TOKEN: ${{ secrets.SENTRY_READ_TOKEN }}
+      DRAFT_WEBHOOK: ${{ secrets.DRAFT_WEBHOOK }}

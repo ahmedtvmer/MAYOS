@@ -214,7 +214,7 @@ def _rewrite_csp_header(csp_value: str, api_origin: str) -> str:
 def _scoped_headers(headers: Path, api_origin: str = PRODUCTION_API_BASE_URL) -> str:
     content = headers.read_text(encoding="utf-8")
     content = re.sub(
-        r"(?m)^(\s*)/(assets|canvaskit)/(\*)(\s*)$",
+        r"(?m)^(\s*)/(assets|canvaskit|fallback-fonts)/(\*)(\s*)$",
         r"\1/app/\2/\3\4",
         content,
     )

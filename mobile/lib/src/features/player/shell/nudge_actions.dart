@@ -6,8 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/active_program.dart';
 import '../../../core/api_client.dart';
 import '../../../core/display_language/controller.dart';
+import '../../../core/display_language/move_workout_copy.dart';
 import '../../../core/local_reminders.dart';
 import '../../../core/models.dart';
+import '../../../core/theme/mayos_theme.dart';
 import '../../../providers.dart';
 import '../workout/active_workout_prompt.dart';
 
@@ -34,13 +36,15 @@ Future<String?> runNudgeAction(
   void tell(String text) =>
       messenger?.showSnackBar(SnackBar(content: Text(text)));
   final ApiClient api = ref.read(apiClientProvider);
+  final MoveWorkoutCopy moveCopy = MoveWorkoutCopy(isArabic: ar);
+  final DateTime today = ref.read(clockProvider)();
   // A tap on the message itself (iPhone web push has no buttons): offer the
   // same choices here.
   if (nudge == 'choose' || voice == 'ask') {
     final List<(String, String)> options = nudge == 'choose'
         ? <(String, String)>[
             ('short', copy('20 min', '20 دقيقة')),
-            ('tomorrow', copy('Tomorrow', 'بكرة')),
+            ('tomorrow', moveCopy.moveTo(MoveWorkoutCopy.dayAfter(today))),
           ]
         : <(String, String)>[
             ('strict', copy('Keep Strict', 'كمّل حازم')),
@@ -61,6 +65,12 @@ Future<String?> runNudgeAction(
                     : copy('Two weeks of Strict', 'أسبوعين بالأسلوب الحازم'),
                 style: Theme.of(sheet).textTheme.titleMedium,
               ),
+              if (nudge == 'choose')
+                Text(
+                  moveCopy.todayIs(today),
+                  style: Theme.of(sheet).textTheme.bodyMedium?.copyWith(
+                      color: MayosTheme.of(sheet).textSecondary),
+                ),
               const SizedBox(height: 12),
               for (final (String id, String label) in options)
                 Padding(
@@ -91,7 +101,12 @@ Future<String?> runNudgeAction(
           ref.read(localReminderSchedulerProvider).isSupported;
       final LocalReminderSync reminderSync =
           ref.read(localReminderSyncProvider);
-      await api.moveWorkoutToTomorrow();
+      final MayosThemeExtension colors = MayosTheme.of(context);
+      final ProviderContainer container =
+          ProviderScope.containerOf(context, listen: false);
+      final String? accountId =
+          ref.read(authControllerProvider).session?.account.accountId;
+      final ScheduledPause? move = await api.moveWorkoutToTomorrow();
       if (scheduleRevision.mounted) {
         scheduleRevision.state++;
       }
@@ -101,8 +116,29 @@ Future<String?> runNudgeAction(
       if (remindersSupported) {
         unawaited(reminderSync.sync());
       }
-      tell(copy('Moved to tomorrow. Today doesn\'t count against you.',
-          'اتأجل لبكرة. النهارده مش هيتحسب عليك.'));
+      // The server names the days: it moved the Player's own "today".
+      final DateTime from =
+          DateTime.tryParse(move?.startsOn ?? '') ?? today;
+      final DateTime to = DateTime.tryParse(move?.movedTo ?? '') ??
+          MoveWorkoutCopy.dayAfter(from);
+      messenger
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          key: const ValueKey<String>('moved_workout.message'),
+          content: Text(moveCopy.moved(from, to)),
+          duration: const Duration(seconds: 10),
+          persist: false,
+          action: SnackBarAction(
+            label: moveCopy.undo,
+            textColor: colors.isDark ? colors.textPrimary : colors.surface,
+            onPressed: () => unawaited(_undoMove(
+              container,
+              messenger,
+              moveCopy,
+              accountId: accountId,
+            )),
+          ),
+        ));
       return 'tomorrow';
     } else if (nudge == 'short') {
       final StateController<bool> inFlight =
@@ -179,5 +215,53 @@ Future<String?> runNudgeAction(
     tell(copy('Couldn\'t do that now. Try again from Home.',
         'معرفناش نعملها دلوقتي. جرّب تاني من الرئيسية.'));
     return null;
+  }
+}
+
+/// Undo on Home's rest-day card (#1320): today's move is taken back.
+Future<void> undoMovedWorkout(BuildContext context) {
+  final ProviderContainer container =
+      ProviderScope.containerOf(context, listen: false);
+  return _undoMove(
+    container,
+    ScaffoldMessenger.maybeOf(context),
+    MoveWorkoutCopy(
+        isArabic: container.read(displayLanguageProvider).startsWith('ar')),
+    accountId: container.read(authControllerProvider).session?.account.accountId,
+  );
+}
+
+/// Works from the app's container, because the message with Undo can outlive
+/// the screen that showed it. Another account signed in since then keeps its
+/// own schedule. Failures are told, never thrown.
+Future<void> _undoMove(
+  ProviderContainer container,
+  ScaffoldMessengerState? messenger,
+  MoveWorkoutCopy copy, {
+  required String? accountId,
+}) async {
+  void tell(String text) {
+    if (messenger == null || !messenger.mounted) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  try {
+    if (container.read(authControllerProvider).session?.account.accountId !=
+        accountId) {
+      return;
+    }
+    final DateTime today = container.read(clockProvider)();
+    final bool undone =
+        await container.read(apiClientProvider).undoMoveToTomorrow();
+    container.read(trainingScheduleRevisionProvider.notifier).state++;
+    container.read(playerNutritionRevisionProvider.notifier).state++;
+    if (container.read(localReminderSchedulerProvider).isSupported) {
+      unawaited(container.read(localReminderSyncProvider).sync());
+    }
+    tell(undone ? copy.back(today) : copy.nothingToUndo);
+  } on Object {
+    tell(copy.undoFailed);
   }
 }

@@ -17,6 +17,7 @@ DID_IT = "Did what it said"
 
 FOOD = "food"
 TRAINING = "training"
+SAFETY = "safety"
 
 #: A cheaper plan saving at least this much makes "nothing is cheaper" false.
 CHEAPER_CLAIM_EGP = 100.0
@@ -87,7 +88,20 @@ _UNPRICED = (
     re.compile(r"مش محسوب فيها (.+?): لسه من غير سعر"),
 )
 _OFFER = re.compile(r"Reply yes to |رد بـ «أيوه»")
-_SAVED = re.compile(r"Applied the cheaper plan|I saved the food swap|الأرخص اتطبقت|التبديل اتحفظ")
+#: The offer to replace every meal for the same targets (#1241): it names no single food.
+_ALL_MEALS_OFFER = re.compile(r"replace your current meals and food swaps|مكان وجباتك الحالية والتبديلات")
+_KEPT_A_PROTEIN = re.compile(r"couldn't find another main protein|ملقتش بروتين أساسي تاني")
+#: Records a Player calls one food: foul, lentils, white beans and eggs.
+_SAME_FOOD = (
+    {"173798", "173753", "2707367"}, {"2707425", "2707426", "172421"}, {"2707355", "173746"},
+    {"2707154", "172187", "2707156", "2707170"},
+)
+#: Two days that both fit the same targets are never further apart than this.
+_SAME_TARGETS_KCAL = 0.05
+_SAVED = re.compile(
+    r"Applied the cheaper plan|I saved the food swap|الأرخص اتطبقت|التبديل اتحفظ"
+    r"|I saved the amounts|الكميات اتحفظت"
+)
 
 
 @dataclass(frozen=True)
@@ -112,6 +126,7 @@ class Snapshot:
     cheaper_by: float = 0.0
     cheaper_example: str = ""
     program: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    goal: str | None = None
 
 
 @dataclass(frozen=True)
@@ -140,6 +155,8 @@ class Turn:
     disagrees: bool = False
     answer: str | None = None  # "yes" or "no" to the offer just shown
     program_swap: tuple[str, str] | None = None  # exercise out, exercise in
+    program_remove: tuple[str, str] | None = None  # (day_name, exercise_name) removed
+    goal: str | None = None  # expected saved current_goal choice after this turn
     mentions: tuple[str, ...] = ()  # the reply must contain one of these
 
 
@@ -234,11 +251,17 @@ def check_true(reply: str, now: Snapshot, foods: Mapping[str, str]) -> list[str]
 
 
 def check_understood(turn: Turn, reply: Reply) -> list[str]:
-    """A food message never gets a training reply, and the reverse."""
+    """A food message never gets a training reply, the reverse, and injury reports get the safety reply."""
     text = _TRAINING_DAY_LABELS.sub(" ", reply.text or "")
     problems = []
     if not (reply.text or "").strip():
         problems.append("gives an empty reply")
+    if turn.topic == SAFETY:
+        if reply.intent != "clinical_intercept":
+            problems.append("misses an injury report instead of giving the safety reply")
+        if turn.mentions and not any(word.casefold() in reply.text.casefold() for word in turn.mentions):
+            problems.append(f"never mentions {' or '.join(turn.mentions)}")
+        return problems
     if reply.intent == "clinical_intercept":
         problems.append("treats an ordinary message as a health problem or as unreadable")
     food_words, training_words = bool(_FOOD_WORDS.search(text)), bool(_TRAINING_WORDS.search(text))
@@ -271,8 +294,21 @@ def check_did_it(
     program_changed = before.program != after.program
     if turn.program_swap is not None:
         problems.extend(_program_swap_problems(turn.program_swap, before, after))
-    elif program_changed:
+    elif turn.program_remove is not None:
+        problems.extend(_program_remove_problems(turn.program_remove, before, after))
+    elif program_changed and turn.goal is None:
         problems.append("changed the Training program without being asked")
+    elif program_changed and not re.search(r"\bprogram\b|برنامج", reply, re.IGNORECASE):
+        # A goal that adds or removes fat-loss cardio rebuilds the program (#1037).
+        problems.append("rebuilt the Training program for the new goal without saying so")
+
+    if turn.goal is not None:
+        if after.goal != turn.goal:
+            problems.append(
+                f"was asked to set the goal to {turn.goal}, but the saved goal is {after.goal or 'unset'}"
+            )
+    elif before.goal != after.goal:
+        problems.append("changed the Player's goal without being asked")
 
     plan_changed = (before.plan, before.plan_version) != (after.plan, after.plan_version)
     if turn.answer != "yes":
@@ -285,7 +321,31 @@ def check_did_it(
         return [*problems, "the Player said yes, but the reply before it offered nothing to save"]
     if not plan_changed:
         return [*problems, "the Player said yes, but nothing was saved"]
+    if _ALL_MEALS_OFFER.search(offer):
+        return [*problems, *_different_meals_problems(reply, before, after)]
     return [*problems, *_saved_is_the_preview(offer, before, after, foods)]
+
+
+def _different_meals_problems(reply: str, before: Snapshot, after: Snapshot) -> list[str]:
+    """Different meals for the same targets: other main proteins, the same calories (#1241)."""
+    problems = []
+    mains = {(food.day_type, food.slot): food.food_id for food in before.plan if food.role == "protein"}
+    saved = {(food.day_type, food.slot): food.food_id for food in after.plan if food.role == "protein"}
+    same = sorted(
+        key for key, food_id in mains.items() if key[1] in ("lunch", "dinner") and key in saved
+        # Foul as another foul is the same food to a Player (#1264).
+        and (saved[key] == food_id or any({saved[key], food_id} <= group for group in _SAME_FOOD))
+    )
+    if same and not _KEPT_A_PROTEIN.search(reply):
+        meals = ", ".join(f"{slot} on {day_type.replace('_', ' ')}s" for day_type, slot in same)
+        problems.append(f"promised different meals, but {meals} kept the same main protein")
+    if mains == saved:
+        problems.append("promised different meals, but every main protein stayed the same")
+    for day_type, (kcal, _protein) in before.day_totals.items():
+        now = after.day_totals.get(day_type)
+        if now is None or abs(now[0] - kcal) > _SAME_TARGETS_KCAL * kcal:
+            problems.append(f"promised the same targets, but {day_type.replace('_', ' ')}s changed their calories")
+    return problems
 
 
 def _saved_is_the_preview(
@@ -353,6 +413,19 @@ def _program_swap_problems(swap: tuple[str, str], before: Snapshot, after: Snaps
         return [f"the made-up Player has no {old} to swap"]
     if after.program != expected:
         return [f"was asked to swap {old} for {new}, but the saved program says something else"]
+    return []
+
+
+def _program_remove_problems(remove: tuple[str, str], before: Snapshot, after: Snapshot) -> list[str]:
+    target_day, exercise = remove
+    expected = tuple(
+        (day, tuple(name for name in names if name != exercise) if day == target_day else names)
+        for day, names in before.program
+    )
+    if expected == before.program:
+        return [f"the made-up Player has no {exercise} on {target_day} to remove"]
+    if after.program != expected:
+        return [f"was asked to remove {exercise} from {target_day}, but the saved program says something else"]
     return []
 
 

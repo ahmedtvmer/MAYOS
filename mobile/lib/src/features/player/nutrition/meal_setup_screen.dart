@@ -12,9 +12,12 @@ import '../../../providers.dart';
 import '../tour/tour_targets.dart';
 import 'food_budget_card.dart';
 import 'food_search_screen.dart';
+import 'own_meals_warning.dart';
 import '../../../core/connectivity_message.dart';
 import '../../../core/display_language/copy_context.dart';
 import '../../../core/ui/mayos_error_text.dart';
+import '../../../core/display_language/loading_lines_copy.dart';
+import '../../../core/ui/mayos_loading_lines.dart';
 
 class MealSetupEntry extends ConsumerWidget {
   const MealSetupEntry({super.key});
@@ -102,6 +105,7 @@ class _MealSetupScreenState extends ConsumerState<MealSetupScreen> {
   }
 
   Future<void> _save() async {
+    if (!await confirmReplacingOwnMeals(context, ref) || !mounted) return;
     setState(() {
       _saving = true;
       _error = null;
@@ -225,7 +229,11 @@ class _MealSetupScreenState extends ConsumerState<MealSetupScreen> {
         FilledButton(
             key: const Key('save_meal_setup'),
             onPressed: _saving ? null : _save,
-            child: Text(_saving ? copy.saving : copy.save)),
+            style: _saving ? MayosLoadingButtonContent.style(context) : null,
+            child: _saving
+                ? MayosLoadingButtonContent(
+                    LoadingLinesCopy(copy.languageCode).mealSetup)
+                : Text(copy.save)),
       ]);
 
   /// What the Player eats: everything, vegetarian, or fasting / vegan (#1177).

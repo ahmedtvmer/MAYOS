@@ -167,6 +167,7 @@ Future<bool> startWorkoutFromDay(
   required int? programVersion,
   int programWeekCount = 1,
   bool short = false,
+  bool asksCardioFeel = false,
 }) async {
   final StateController<bool> inFlight =
       ref.read(startWorkoutInFlightProvider.notifier);
@@ -230,6 +231,7 @@ Future<bool> startWorkoutFromDay(
       programVersion: programVersion,
       programWeekCount: programWeekCount,
       short: short,
+      asksCardioFeel: asksCardioFeel,
     );
     if (!context.mounted || outcome != StartWorkoutOutcome.started) {
       return false;

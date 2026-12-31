@@ -19,7 +19,7 @@ def _assembled_site(tmp_path):
     (flutter / "main.dart.js").write_text("js", encoding="utf-8")
     (flutter / "_redirects").write_text("/old /wrong 301", encoding="utf-8")
     (flutter / "_headers").write_text(
-        "/assets/*\n  X-Asset: yes\n/canvaskit/*\n  X-Canvas: yes\n",
+        "/assets/*\n  X-Asset: yes\n/canvaskit/*\n  X-Canvas: yes\n/fallback-fonts/*\n  X-Emoji: yes\n",
         encoding="utf-8",
     )
     landing = tmp_path / "landing"
@@ -108,6 +108,7 @@ def test_pages_headers_are_scoped_under_app_and_flutter_config_is_not_nested(tmp
     headers = (output / "_headers").read_text(encoding="utf-8")
     assert "/app/assets/*" in headers
     assert "/app/canvaskit/*" in headers
+    assert "/app/fallback-fonts/*" in headers
     assert "/assets/*" not in headers.splitlines()
     assert "/canvaskit/*" not in headers.splitlines()
     assert not (output / "app" / "_headers").exists()

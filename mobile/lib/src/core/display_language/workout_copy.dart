@@ -72,6 +72,27 @@ class WorkoutCopy {
         ? '$base · $amrapAsManyRepsAsPossible · ${amrapMinimumReps(low)}'
         : base;
   }
+  // #1290 first-time weight notes, in Egyptian Arabic (CONTEXT.md).
+  String startingWeightHint(int reps) => isArabic
+      ? 'أول مرة؟ اختار وزن تقدر تعمل بيه حوالي ${_ltr('$reps')} '
+          '${reps <= 10 ? 'تكرارات' : 'تكرار'}. مش متأكد؟ ابدأ أخف.'
+      : 'First time? Pick a weight you could lift for about $reps reps. '
+          'Not sure? Start lighter.';
+  String startingWeightUp(String kg) => isArabic
+      ? 'الوزن ده كان خفيف. جرّب حوالي ${_ltr('$kg kg')} المجموعة الجاية.'
+      : 'That was light. Try about $kg kg next.';
+  String startingWeightStay(String kg) => isArabic
+      ? 'الوزن ده مناسب. خليك على ${_ltr('$kg kg')}.'
+      : 'Good weight. Stay at $kg kg.';
+  String startingWeightDown(String kg) => isArabic
+      ? 'الوزن ده كان تقيل. جرّب حوالي ${_ltr('$kg kg')} المجموعة الجاية.'
+      : 'That was heavy. Try about $kg kg next.';
+  String startingWeightMoreReps(String kg) => isArabic
+      ? 'خليك على ${_ltr('$kg kg')} وزوّد كام تكرار.'
+      : 'Stay at $kg kg and do a few more reps.';
+  String startingWeightFewerReps(String kg) => isArabic
+      ? 'خليك على ${_ltr('$kg kg')} وقلّل كام تكرار.'
+      : 'Stay at $kg kg and do fewer reps.';
   String get warmupMovementTag => isArabic ? 'حركة إحماء' : 'Warm-up';
   String get unplanned => isArabic ? 'غير مخطط' : 'Unplanned';
   String get cardio => isArabic ? 'تمارين اللياقة' : 'Cardio';
@@ -173,6 +194,46 @@ class WorkoutCopy {
       isArabic ? 'تحديد اللياقة كمكتملة' : 'Mark Cardio done';
   String get markCardioNotDone =>
       isArabic ? 'إلغاء تحديد اللياقة' : 'Mark Cardio not done';
+  // Cardio steps (#1337).
+  String get cardioFeelQuestion =>
+      isArabic ? 'الكارديو كان عامل إيه؟' : 'How was the cardio?';
+  String cardioFeel(String feel) => switch (feel) {
+        'easy' => isArabic ? 'سهل' : 'Easy',
+        'right' => isArabic ? 'مناسب' : 'Right',
+        _ => isArabic ? 'صعب زيادة' : 'Too hard',
+      };
+  String get cardioFeelOptional => isArabic
+      ? 'اختار واحدة، أو سيبها فاضية.'
+      : 'Tap one, or leave it blank.';
+  String get cardioStartQuestion => isArabic
+      ? 'لو مشيت 20 دقيقة بسرعة، بتحس بإيه؟'
+      : 'How does a 20-minute brisk walk feel?';
+  String get cardioStartReason => isArabic
+      ? 'إجابتك بتحدد أول مشي كارديو ليك.'
+      : 'Your answer sets your first cardio walk.';
+  String cardioStartAnswer(String feel) => switch (feel) {
+        'easy' => isArabic ? 'سهلة' : 'Easy',
+        'ok' => isArabic ? 'عادي' : 'OK',
+        'hard' => isArabic ? 'صعبة' : 'Hard',
+        _ => isArabic ? 'مش متأكد' : 'Not sure',
+      };
+  String cardioStepTitle({required bool harder}) => harder
+      ? (isArabic ? 'المشي بقى أصعب شوية' : 'Your walk is a little harder now')
+      : (isArabic ? 'المشي بقى أسهل شوية' : 'Your walk is a little easier now');
+  String cardioStepReason(String reason) => switch (reason) {
+        'ready' =>
+          isArabic ? 'خلصت 3 مرات كويس.' : 'You finished 3 sessions well.',
+        'break' => isArabic
+            ? 'بقالك فترة، فهنبدأ أسهل شوية.'
+            : "It's been a while, so we start a little easier.",
+        _ => isArabic
+            ? 'المشي كان صعب عليك، فسهّلناه شوية.'
+            : 'The walk was too hard, so we made it easier.',
+      };
+  String get cardioStepBefore => isArabic ? 'قبل' : 'Before';
+  String get cardioStepNow => isArabic ? 'دلوقتي' : 'Now';
+  String get cardioStepKeepOld =>
+      isArabic ? 'خليني على القديم' : 'Keep the old one';
   String get weightKg => isArabic ? 'الوزن (kg)' : 'Weight (kg)';
   String get repetitions => isArabic ? 'التكرارات' : 'Reps';
   String get repsInReserve => isArabic ? 'RIR' : 'Reps in reserve';

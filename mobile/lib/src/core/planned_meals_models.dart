@@ -12,6 +12,8 @@ class PlannedMeals {
     this.canEnable = false,
     this.canSwap = false,
     this.canRequestSwap = false,
+    this.canEditMeals = false,
+    this.hasOwnMeals = false,
     this.targetsChanged = false,
     this.dayType,
     this.scheduledDayType,
@@ -35,6 +37,8 @@ class PlannedMeals {
     canEnable: json['can_enable'] as bool? ?? false,
     canSwap: json['can_swap'] as bool? ?? false,
     canRequestSwap: json['can_request_swap'] as bool? ?? false,
+    canEditMeals: json['can_edit_meals'] == true,
+    hasOwnMeals: json['has_own_meals'] == true,
     targetsChanged: json['targets_changed'] as bool? ?? false,
     dayType: json['day_type'] as String?,
     scheduledDayType: json['scheduled_day_type'] as String?,
@@ -72,6 +76,12 @@ class PlannedMeals {
   final bool canEnable;
   final bool canSwap;
   final bool canRequestSwap;
+
+  /// The Player may change the foods of a meal (#1271).
+  final bool canEditMeals;
+
+  /// A meal was changed for good, so building new meals would replace it.
+  final bool hasOwnMeals;
   final bool targetsChanged;
   final String? dayType;
   final String? scheduledDayType;
@@ -194,10 +204,12 @@ class PlannedMeal {
     this.totals = const PlannedMacros(),
     this.targetDeviation = const <String, double>{},
     this.beforeTrainingSnack = false,
+    this.editedToday = false,
   });
   factory PlannedMeal.fromJson(Map<String, dynamic> json) => PlannedMeal(
     slot: json['slot'] as String,
     beforeTrainingSnack: json['before_training_snack'] == true,
+    editedToday: json['edited_today'] != null,
     name: json['name'] as String? ?? '',
     note: json['note'] as String? ?? '',
     totals: PlannedMacros.fromJson(
@@ -227,6 +239,9 @@ class PlannedMeal {
 
   /// The snack added about an hour before evening training (#1176).
   final bool beforeTrainingSnack;
+
+  /// The Player changed this meal for that day only (#1271).
+  final bool editedToday;
 }
 
 class PlannedFoodTodaySwap {

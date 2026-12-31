@@ -23,6 +23,7 @@ from database.storage import storage_status
 from service.app_version import (
     ANDROID_BUILD_HEADER,
     android_store_url,
+    festive_look_enabled,
     latest_android_build,
     is_web_client,
     minimum_android_build,
@@ -82,6 +83,7 @@ from svc.routers import (
     food_log,
     food_swaps,
     food_swap_requests,
+    meal_edit,
     onboarding,
     profile,
     programs,
@@ -812,6 +814,7 @@ def create_app(*, sentry_transport=None) -> FastAPI:
     app.include_router(food_log.router)
     app.include_router(supplements.router)
     app.include_router(food_swaps.router)
+    app.include_router(meal_edit.router)
     app.include_router(food_swap_requests.router)
     app.include_router(programs.router)
     app.include_router(onboarding.router)
@@ -831,6 +834,7 @@ def create_app(*, sentry_transport=None) -> FastAPI:
             "min_build": minimum_android_build(),
             "latest_build": latest_android_build(),
             "store_url": android_store_url(),
+            "festive_look": festive_look_enabled(),
         }
 
     def _server_commit() -> str:

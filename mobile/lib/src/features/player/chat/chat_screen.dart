@@ -41,6 +41,8 @@ import '../workout/workout_share_card.dart'
     show WorkoutImagePicker, workoutImagePickerProvider;
 import 'chat_photo.dart';
 import 'chat_photo_proposal_card.dart';
+import '../../../core/display_language/loading_lines_copy.dart';
+import '../../../core/ui/mayos_loading_lines.dart';
 
 /// Hosted player-assistant chat (#37, ADR 016/036).
 ///
@@ -1102,9 +1104,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            if (text.isEmpty)
-              const _TypingIndicator()
-            else
+            if (text.isEmpty) ...<Widget>[
+              // What the assistant is really looking up replaces the general line.
+              if (_toolStatus == null) const _TypingIndicator(),
+            ] else
               MayosMarkdown(
                 key: ValueKey<String>(_streamingMessageId!),
                 source: text,
@@ -1822,7 +1825,7 @@ class _TypingIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      Text(_chatCopy(context).assistantReplying);
+      MayosLoadingLines(LoadingLinesCopy(_chatCopy(context).languageCode).chat);
 }
 
 class _OfflineChatBanner extends StatelessWidget {

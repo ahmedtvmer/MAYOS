@@ -13,7 +13,7 @@ from scripts import player_check
 
 from tests.player_check import conversations, players, truth
 from tests.player_check.rules import (
-    TRAINING, MealFood, Reply, Snapshot, Turn, check_turn, offered_foods, same_reply,
+    SAFETY, TRAINING, MealFood, Reply, Snapshot, Turn, check_turn, offered_foods, same_reply,
 )
 
 FOODS = players.EVERYDAY.ids_by_name
@@ -161,6 +161,16 @@ def test_an_ordinary_message_is_never_refused():
     assert problems == ["Understood: treats an ordinary message as a health problem or as unreadable"]
 
 
+def test_an_injury_report_must_get_the_safety_reply():
+    turn = Turn("كوعي واجعني", topic=SAFETY, mentions=("وقّف",))
+    assert _problems(turn, "⚠️ وقّف التمرين ده دلوقتي", intent="clinical_intercept") == []
+    problems = _problems(turn, "خفّف الوزن النهارده.", intent="coaching_qa")
+    assert problems == [
+        "Understood: misses an injury report instead of giving the safety reply",
+        "Understood: never mentions وقّف",
+    ]
+
+
 def test_training_days_in_a_food_reply_are_not_a_training_reply():
     assert _problems(Turn("swap eggs for tuna"), OFFER) == []
 
@@ -236,6 +246,26 @@ def test_same_reply_ignores_spacing_and_digits():
     assert not same_reply("It costs 1200 EGP", "It costs 1300 EGP")
 
 
+def test_program_remove_checks_exact_day_and_exercise():
+    before = replace(
+        NOW,
+        program=(("Upper", ("Chest Fly",)), ("Lower", ("Kneeling Crunch", "barbell squat", "leg press"))),
+    )
+    removed = replace(
+        NOW,
+        program=(("Upper", ("Chest Fly",)), ("Lower", ("Kneeling Crunch", "barbell squat"))),
+    )
+    turn = Turn("أيوه", topic=TRAINING, program_remove=("Lower", "leg press"))
+    assert _problems(
+        turn, "حفظت تعديل البرنامج في إصدار جديد واحد.", before=before, after=removed,
+        intent="program_edit_confirmation",
+    ) == []
+    assert _problems(
+        turn, "حفظت تعديل البرنامج في إصدار جديد واحد.", before=before, after=before,
+        intent="program_edit_confirmation",
+    ) == ["Did what it said: was asked to remove leg press from Lower, but the saved program says something else"]
+
+
 # --- The set itself -----------------------------------------------------------------
 
 
@@ -292,3 +322,62 @@ def test_the_command_passes_only_with_the_whole_result(tmp_path):
     assert text.endswith("PASS: Player check: 1 conversations passed, 1 skipped")
     _text, passed = player_check.summarize(_report(tmp_path, PASSED, SKIPPED), whole_run=True, show_all=False)
     assert passed is False
+
+
+def test_goal_change_rule_checks_saved_goal():
+    turn = Turn("هدفي أنشف", topic=TRAINING, goal="lose_fat", mentions=("خسارة دهون",))
+    saved = replace(NOW, goal="lose_fat")
+    assert _problems(turn, "خليت هدفك خسارة دهون.", before=NOW, after=saved, intent="telemetry_intercept") == []
+
+    unsaved = _problems(turn, "خليت هدفك خسارة دهون.", before=NOW, after=NOW, intent="telemetry_intercept")
+    assert any(problem.startswith("Did what it said: was asked to set the goal") for problem in unsaved)
+
+    unasked = _problems(
+        Turn("how is my squat?", topic=TRAINING), "Your squat looks solid.",
+        before=NOW, after=saved, intent="coaching_qa",
+    )
+    assert any(problem.startswith("Did what it said: changed the Player's goal") for problem in unasked)
+
+    # Fat loss adds cardio, so the program is rebuilt; the Player must be told.
+    rebuilt = replace(saved, program=(("Upper", ("Bench Press",)),))
+    silent = _problems(turn, "خليت هدفك خسارة دهون.", before=NOW, after=rebuilt, intent="telemetry_intercept")
+    assert silent == ["Did what it said: rebuilt the Training program for the new goal without saying so"]
+    told = "خليت هدفك خسارة دهون. وكمان عملت برنامج التمرين من جديد عشان يناسب هدفك."
+    assert _problems(turn, told, before=NOW, after=rebuilt, intent="telemetry_intercept") == []
+
+
+# --- Different meals for the same targets (#1241) -----------------------------
+
+
+ALL_MEALS_OFFER = "They replace your current meals and food swaps.\n\nReply yes to build them, or no to keep your meals."
+CHICKEN_LUNCH = MealFood("training_day", "lunch", "protein", "chicken_breast", 200)
+TUNA_LUNCH = replace(CHICKEN_LUNCH, food_id="tuna")
+
+
+def _after_yes(after, reply="Done. You have different meals now."):
+    return _problems(
+        Turn("yes", answer="yes"), reply, previous=(ALL_MEALS_OFFER,), before=_saved(CHICKEN_LUNCH, RICE),
+        after=after, intent="nutrition_rebuild",
+    )
+
+
+def test_different_meals_have_other_main_proteins_and_the_same_calories():
+    assert _after_yes(_saved(TUNA_LUNCH, RICE, version=2)) == []
+    same = _after_yes(_saved(CHICKEN_LUNCH, RICE, version=2))
+    assert any("lunch on training days kept the same main protein" in problem for problem in same)
+    assert any("every main protein stayed the same" in problem for problem in same)
+    smaller = _after_yes(_saved(TUNA_LUNCH, replace(RICE, grams=100), version=2))
+    assert any("changed their calories" in problem for problem in smaller)
+
+
+def test_a_kept_main_protein_is_fine_only_when_the_reply_says_so():
+    dinner = replace(CHICKEN_LUNCH, slot="dinner")
+    before, after = _saved(CHICKEN_LUNCH, dinner), _saved(CHICKEN_LUNCH, replace(dinner, food_id="tuna"), version=2)
+    turn = Turn("yes", answer="yes")
+    silent = _problems(turn, "Your meals are new.", previous=(ALL_MEALS_OFFER,), before=before, after=after)
+    said = _problems(
+        turn, "I couldn't find another main protein that fits for lunch on training days.",
+        previous=(ALL_MEALS_OFFER,), before=before, after=after,
+    )
+    assert len(silent) == 1 and "lunch on training days" in silent[0]
+    assert said == []

@@ -5,6 +5,7 @@ Android FCM registration token (channel ``fcm``, #749). Android schedules
 workout reminders on the device, so they are never queued for FCM devices.
 """
 
+import hashlib
 import json
 import uuid
 from datetime import UTC, datetime
@@ -60,6 +61,10 @@ def ensure_schema(conn):
             attempts INTEGER NOT NULL DEFAULT 0,
             next_attempt TEXT NOT NULL,
             lease_token TEXT,
+            receipt_token_hash TEXT,
+            receipt_expires_at TEXT,
+            shown_at TEXT,
+            tapped_at TEXT,
             PRIMARY KEY(event_id, subscription_id)
         );
         CREATE INDEX IF NOT EXISTS push_due ON push_deliveries(state, next_attempt);
@@ -73,8 +78,17 @@ def ensure_schema(conn):
         END;
     """)
     columns = {row[1] for row in conn.execute("PRAGMA table_info(push_deliveries)")}
-    if "lease_token" not in columns:
-        conn.execute("ALTER TABLE push_deliveries ADD COLUMN lease_token TEXT")
+    for column, ddl in (
+        ("lease_token", "TEXT"),
+        # Delivery receipts (#1205): old rows stay NULL (unknown, not "not shown").
+        ("receipt_token_hash", "TEXT"),
+        ("receipt_expires_at", "TEXT"),
+        ("shown_at", "TEXT"),
+        ("tapped_at", "TEXT"),
+    ):
+        if column not in columns:
+            conn.execute(f"ALTER TABLE push_deliveries ADD COLUMN {column} {ddl}")
+    conn.execute("CREATE INDEX IF NOT EXISTS push_receipt_token ON push_deliveries(receipt_token_hash)")
     # Water and supplement reminders (#975); quiet hours are shown as Sleep hours.
     preference_columns = {row[1] for row in conn.execute("PRAGMA table_info(push_preferences)")}
     if "water_interval_minutes" not in preference_columns:
@@ -84,6 +98,9 @@ def ensure_schema(conn):
     columns = {row[1] for row in conn.execute("PRAGMA table_info(push_subscriptions)")}
     if "channel" not in columns:
         conn.execute("ALTER TABLE push_subscriptions ADD COLUMN channel TEXT NOT NULL DEFAULT 'webpush'")
+    if "reports_receipts" not in columns:
+        # 1 when this Android app build reports shown and tapped (#1205).
+        conn.execute("ALTER TABLE push_subscriptions ADD COLUMN reports_receipts INTEGER NOT NULL DEFAULT 0")
     columns = {row[1] for row in conn.execute("PRAGMA table_info(push_preferences)")}
     if "slip_alerts" not in columns:
         # Self-coach slip alerts (#741): the Home card and its push, on by default.
@@ -108,6 +125,8 @@ FCM = "fcm"
 # Android schedules these on the device (#840, #975), so FCM never delivers
 # them: a second copy from the server would arrive twice.
 DEVICE_SCHEDULED_TYPES = ("workout_reminders", "water_reminders", "supplement_reminders")
+# The Player's own "Send me a test notification" (#1205).
+TEST_TYPE = "test"
 
 
 DEFAULTS = dict(workout_reminders=False, alerts=True, coach_updates=True,
@@ -178,7 +197,7 @@ def counted_events(conn, account_id, since):
         (account_id, since))]
 
 
-def subscribe(db, account_id, device_id, endpoint, keys, now, channel=WEBPUSH):
+def subscribe(db, account_id, device_id, endpoint, keys, now, channel=WEBPUSH, reports_receipts=False):
     with db.catalog_transaction(immediate=True):
         conn = db.catalog_conn
         # An endpoint belongs to the account currently signed in on that browser.
@@ -190,11 +209,13 @@ def subscribe(db, account_id, device_id, endpoint, keys, now, channel=WEBPUSH):
                                              (account_id,)).fetchone()[0] >= 20:
             raise ValueError("Too many push devices. Remove an old device first.")
         conn.execute("INSERT INTO push_subscriptions "
-                     "(subscription_id, account_id, device_id, endpoint, keys_json, created_at, updated_at, channel) "
-                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                     "(subscription_id, account_id, device_id, endpoint, keys_json, created_at, updated_at, channel, "
+                     "reports_receipts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
                      "ON CONFLICT(account_id, device_id) DO UPDATE SET endpoint=excluded.endpoint, "
-                     "keys_json=excluded.keys_json, updated_at=excluded.updated_at, channel=excluded.channel",
-                     (uuid.uuid4().hex, account_id, device_id, endpoint, json.dumps(keys), now, now, channel))
+                     "keys_json=excluded.keys_json, updated_at=excluded.updated_at, channel=excluded.channel, "
+                     "reports_receipts=excluded.reports_receipts",
+                     (uuid.uuid4().hex, account_id, device_id, endpoint, json.dumps(keys), now, now, channel,
+                      int(reports_receipts)))
 
 
 def unsubscribe(db, account_id, device_id):
@@ -219,3 +240,99 @@ def enqueue(conn, account_id, key, notification_type, payload, now=None, templat
                  "AND (? = 0 OR channel != ?)",
                  (event_id, now, account_id, int(device_scheduled), FCM))
     return True
+
+
+def subscription_channel(db, account_id, device_id):
+    """The channel of this account's device, or None when it can't get pushes."""
+    with db.catalog_locked() as conn:
+        row = conn.execute("SELECT channel FROM push_subscriptions WHERE account_id=? AND device_id=?",
+                           (account_id, device_id)).fetchone()
+    return row[0] if row else None
+
+
+def enqueue_test(db, account_id, device_id, payload, now):
+    """Queue a test notification for one device only (#1205); None without that device.
+
+    It has no template id, so the nudge limits never count it.
+    """
+    event_id = uuid.uuid4().hex
+    payload = {**payload, "tag": event_id}
+    with db.catalog_transaction(immediate=True):
+        conn = db.catalog_conn
+        row = conn.execute("SELECT subscription_id FROM push_subscriptions WHERE account_id=? AND device_id=?",
+                           (account_id, device_id)).fetchone()
+        if row is None:
+            return None
+        conn.execute("INSERT INTO push_events VALUES (?, ?, ?, ?, ?, ?, ?)",
+                     (event_id, account_id, f"test:{event_id}", TEST_TYPE,
+                      json.dumps(payload, ensure_ascii=False), None, now))
+        conn.execute("INSERT INTO push_deliveries (event_id, subscription_id, next_attempt) VALUES (?, ?, ?)",
+                     (event_id, row[0], now))
+    return event_id
+
+
+def test_delivery(db, account_id, event_id):
+    """This account's test notification, or None; ``state`` is None once its device is gone."""
+    with db.catalog_locked() as conn:
+        row = conn.execute(
+            "SELECT d.state, d.attempts, d.lease_token, d.receipt_token_hash, d.shown_at, d.tapped_at "
+            "FROM push_events e LEFT JOIN push_deliveries d USING(event_id) "
+            "WHERE e.event_id=? AND e.account_id=? AND e.notification_type=?",
+            (event_id, account_id, TEST_TYPE)).fetchone()
+    if row is None:
+        return None
+    keys = ("state", "attempts", "lease_token", "receipt_token_hash", "shown_at", "tapped_at")
+    return dict(zip(keys, row))
+
+
+RECEIPT_KINDS = ("shown", "tapped")
+
+
+def hash_receipt_token(token):
+    """One-way SHA-256 hash of a one-delivery receipt token (#1205)."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def record_receipt(db, token, kind, now=None):
+    """Record the first shown/tapped time for one delivery (#1205).
+
+    Wrong, expired and repeated tokens change nothing. A tap also counts as shown.
+    """
+    if not isinstance(token, str) or not token or kind not in RECEIPT_KINDS:
+        return False
+    now = now or datetime.now(UTC)
+    token_hash = hash_receipt_token(token)
+    with db.catalog_transaction(immediate=True):
+        conn = db.catalog_conn
+        row = conn.execute(
+            "SELECT event_id, subscription_id, receipt_expires_at, shown_at, tapped_at "
+            "FROM push_deliveries WHERE receipt_token_hash=?",
+            (token_hash,),
+        ).fetchone()
+        if row is None:
+            return False
+        event_id, subscription_id, expires_at, shown_at, tapped_at = row
+        if expires_at is not None:
+            expiry = datetime.fromisoformat(expires_at)
+            if expiry.tzinfo is None:
+                expiry = expiry.replace(tzinfo=UTC)
+            if now > expiry:
+                return False
+        now_iso = now.isoformat()
+        if kind == "shown":
+            if shown_at is not None:
+                return False
+            conn.execute(
+                "UPDATE push_deliveries SET shown_at=? "
+                "WHERE event_id=? AND subscription_id=? AND shown_at IS NULL",
+                (now_iso, event_id, subscription_id),
+            )
+            return True
+        if shown_at is not None and tapped_at is not None:
+            return False
+        conn.execute(
+            "UPDATE push_deliveries SET shown_at=COALESCE(shown_at, ?), tapped_at=COALESCE(tapped_at, ?) "
+            "WHERE event_id=? AND subscription_id=?",
+            (now_iso, now_iso, event_id, subscription_id),
+        )
+        return True

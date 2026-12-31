@@ -13,6 +13,7 @@ import unicodedata
 import uuid
 from collections.abc import Callable, Generator, Sequence
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Annotated, Any, Dict, Literal
 
@@ -48,24 +49,30 @@ from core.injuries import (
 from core.deload_choices import DELOAD_CHOICE_APPLY, DELOAD_CHOICE_UNDO, DELOAD_CHOICES
 from core.display_language import DisplayLanguage
 from core.reply_language import normalize_display_language, resolve_reply_language
+from agent import arabic_routes
 from agent.clinical_guard import (
     ARABIC_SCRIPT_RE,
     EMBED_MODEL,
+    arabic_own_body_part_tokens,
     evaluate_clinical_semantic_guard,
     has_deterministic_clinical_signal,
     has_franco_digit_evidence,
+    is_arabic_doctor_status_message,
     is_benign_arabic_doctor_message,
     is_doctor_permission_question,
     has_pain_or_ache_mention,
     is_franco_clinical,
     is_franco_clinical_franco_message,
     is_mild_ache_without_red_flags,
+    is_normal_muscle_soreness,
     reply_mentions_doctor_or_physio,
 )
+from agent.emergency_guard import emergency_kind, emergency_reply
 from agent.fitness_abbreviations import (
     expand_fitness_abbreviations,
     resolve_unknown_abbreviation_with_llm,
 )
+from agent.pain_replies import answers_strong_pain, doctor_question, joint_ache_reply, soreness_reply
 from agent.program_generator import (
     ProgramGenerationRequest,
     extract_frequency_from_text,
@@ -77,7 +84,7 @@ from agent.program_blueprints import (
     DEFAULT_SPLIT_BY_FREQUENCY,
     LEGACY_GLUTE_PRIORITY_SPLIT_NAMES,
     SPLIT_DISPLAY_NAMES,
-    experience_level_for_training_age,
+    prescription_level_for_profile,
 )
 from agent.program_rules import SPLIT_FREQUENCY_NAMES, get_split_plan, match_split_keyword
 from agent.program_weeks import normalize_program_weeks
@@ -88,6 +95,7 @@ from agent.prompts import (
     DEFAULT_ASSISTANT_STYLE,
     DIAGNOSIS_SAFEGUARD_RESPONSE,
     FRANCO_ARABIC_INPUT_RESPONSE,
+    FRANCO_CLINICAL_RESPONSE,
 )
 from agent.player_prompt import (
     CONTEXT_TOO_LONG_RESPONSE,
@@ -112,7 +120,15 @@ from agent.player_tools import (
 )
 from agent.context_router import RoutedContext, is_add_food_to_plan_question, route_player_context
 from agent.photo_proposals import build_photo_proposal_tools, just_saved_food_reply
-from agent import food_swap_chat, identify_item, low_budget_chat, physique_notes, reps_preference_chat
+from agent import (
+    food_swap_chat,
+    identify_item,
+    low_budget_chat,
+    meal_amounts_chat,
+    new_meals_chat,
+    physique_notes,
+    reps_preference_chat,
+)
 from agent.ask_choice import build_ask_choice_tool, choice_reply_actions
 from agent.reply_actions import (
     OFFER_DECISION_RE,
@@ -260,10 +276,12 @@ CLINICAL_SAFEGUARD_RESPONSES = {
     ("ar", "clinical"): ARABIC_CLINICAL_SAFEGUARD_RESPONSE,
     ("ar", "diagnosis"): ARABIC_DIAGNOSIS_SAFEGUARD_RESPONSE,
     ("franco", "input"): FRANCO_ARABIC_INPUT_RESPONSE,
+    ("franco", "clinical"): FRANCO_CLINICAL_RESPONSE,
 }
 
 IntentType = Literal[
     "clinical_intercept",
+    "muscle_soreness",
     "banned_movement",
     "telemetry_intercept",
     "exercise_history",
@@ -300,6 +318,11 @@ FRANCO_ARABIC_RE = re.compile(
     re.IGNORECASE,
 )
 FRANCO_WORD_RE = re.compile(r"[A-Za-z0-9]+")
+# A button answer carries a random code; about one in seven looks like a Franco word.
+_BUTTON_CODE_RE = re.compile(
+    r"\b(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32})\b",
+    re.IGNORECASE,
+)
 RE_MOVEMENT_RESTRICTION_DECISION = OFFER_DECISION_RE
 FRANCO_COMMON_WORDS = frozenset(
     {
@@ -444,9 +467,9 @@ RE_ARABIC_SWAP_REQUEST = re.compile(
     r"(?:(?:عايز|عاوز|عايزة|عاوزة|محتاج|محتاجة)\s+)?"
     rf"{ARABIC_SWAP_VERBS}(?:\s*لي)?(?:\s|$)"
 )
-#: «شيل X وحط Y» / «عايز اشيل X واحط Y»: remove X and put Y is a swap (#900).
+#: «شيل X وحط Y» / «احذف X وحط مكانه Y»: remove X and put Y is a swap (#900, #1235).
 RE_ARABIC_REMOVE_AND_PUT = re.compile(
-    r"(?<![؀-ۿ])[اأ]?شيل(?:لي)?\s+\S.*?\s+و\s*[اأ]?حط(?:لي)?\s+\S"
+    r"(?<![؀-ۿ])(?:[اأ]?شيل|احذف|أحذف|امسح|أمسح|الغي|ألغي)(?:لي)?\s+\S.*?\s+و\s*(?:[اأ]?حط|[اأ]?ضيف|خلي)(?:لي)?\s+\S"
 )
 #: «لات بول داون يبقى بول اب»: X becomes Y is a swap when the classifier sees
 #: one; the usual checks still need X on the program and Y in the library (#900).
@@ -643,15 +666,23 @@ RE_ARABIC_PROGRAM_COMMAND = re.compile(
 RE_ARABIC_HEDGED_PROGRAM_CHANGE = re.compile(
     r"(?<!\w)(?:كنت|كان|كنا|يمكن|مش\s+متأكد|مش\s+متأكدة|مش\s+عارف|مش\s+عارفة|متردد|مترددة)(?!\w)"
 )
+# «أريد تغيير…», «أرغب في تعديل…», «أود أن أبدل…» (#768).
+_ARABIC_FORMAL_WANTED_CHANGE = (
+    r"(?:أريد|اريد|أرغب|ارغب|أود|اود)\s+(?:(?:في|فى|أن|ان)\s+|ب(?=ت))?"
+    r"(?:(?:أ|ا)(?:غير|عدل|بدل)|تغيير|تغير|تعديل|تبديل)(?:لي)?(?!\w)"
+)
 RE_ARABIC_WANTED_PROGRAM_CHANGE = re.compile(
-    r"(?<!\w)(?:عايز|عاوز|عايزة|عاوزة|محتاج|محتاجة)\s+"
+    r"(?<!\w)(?:(?:عايز|عاوز|عايزة|عاوزة|محتاج|محتاجة)\s+"
     r"(?:أ|ا)?(?:ظبط|غير|عدل|بدل|خلي|عمل|زود|قلل)(?:لي)?(?!\w)"
-    rf".{{0,50}}(?<!\w)(?:{_ARABIC_PROGRAM_NOUN})(?!\w)",
+    rf".{{0,50}}(?<!\w)(?:{_ARABIC_PROGRAM_NOUN})(?!\w)"
+    rf"|{_ARABIC_FORMAL_WANTED_CHANGE}.{{0,50}}(?<!\w)(?:{_ARABIC_PROGRAM_NOUN})(?!\w)"
+    r"(?!\s+(?:ال)?(?:غذائي|غذائى|أكل|اكل)))",
     re.IGNORECASE,
 )
 RE_ARABIC_NEGATED_PROGRAM_CHANGE = re.compile(
     r"(?<!\w)(?:مش|ما|لا)\s+(?:عايز|عاوز|عايزة|عاوزة|محتاج|محتاجة)\s+"
-    r"(?:أ|ا)?(?:ظبط|غير|عدل|بدل|خلي|عمل|زود|قلل)(?:لي)?(?!\w)",
+    r"(?:أ|ا)?(?:ظبط|غير|عدل|بدل|خلي|عمل|زود|قلل)(?:لي)?(?!\w)"
+    rf"|(?<!\w)(?:مش|ما|لا|لم\s+أعد|لم\s+اعد)\s+{_ARABIC_FORMAL_WANTED_CHANGE}",
     re.IGNORECASE,
 )
 RE_ARABIC_TRAIN_REST_QUESTION = re.compile(
@@ -738,7 +769,9 @@ RE_PROGRAM_DAY_EDIT = re.compile(
     r"\b(?:add|put|move|remove|take|change|set|augment)\b.{0,60}\b(?:leg|upper|lower)\s+days?\b",
     re.IGNORECASE,
 )
-RE_ARABIC_PROGRAM_DAY_EDIT = re.compile(r"(?:ضيف|حط|زود|زوّد|انقل|شيل|احذف).{0,100}(?:يوم|أيام|الرجل|الجزء السفلي|البرنامج)")
+RE_ARABIC_PROGRAM_DAY_EDIT = re.compile(
+    r"(?:ضيف|حط|زود|زوّد|انقل|شيل|احذف|امسح|الغي|ألغي|الغى|ألغى|ألغ).{0,100}(?:يوم|أيام|ايام|الرجل|الجزء السفلي|الجزء العلوي|البرنامج|برنامجي)"
+)
 RE_DELOAD_ENGLISH_CHOICE = re.compile(
     r"^\s*(?:(?:please|can you|could you|would you|will you|i want to|i'd like to)\s+)*"
     r"(?P<verb>undo|skip|cancel|remove|reverse|apply|use|enable)\s+(?:my\s+|the\s+)?deload"
@@ -1413,6 +1446,11 @@ def _is_mild_today_adjustment_exempt(text: str) -> bool:
     return is_mild_ache_without_red_flags(text)
 
 
+def _franco_block(is_clinical: bool) -> dict[str, Any]:
+    """Only a clinical Franco message gets the safety advice; an unreadable one is asked to rewrite."""
+    return {"franco": True, "franco_clinical": True} if is_clinical else {"franco": True}
+
+
 def _clinical_candidate_metadata(
     candidate: str,
     routing_context: _SwapRoutingContext | None = None,
@@ -1420,19 +1458,22 @@ def _clinical_candidate_metadata(
     understood_franco: bool = False,
     blocked_food_plan_request: bool = False,
 ) -> dict[str, Any] | None:
-    if is_franco_arabic(candidate) and (
-        (
+    franco_detected = is_franco_arabic(candidate)
+    # Mixed English-Franco with a symptom word is always clinical (ADR 083).
+    franco_clinical = franco_detected and (
+        is_franco_clinical_franco_message(candidate) or has_deterministic_clinical_signal(candidate)
+    )
+    if franco_detected and (
+        franco_clinical
+        or (
             not franco_understanding_enabled()
             and not _is_franco_food_log_request(candidate)
             and not food_swap_chat.is_franco_food_swap_request(candidate)
             and not understood_franco
             and not blocked_food_plan_request
         )
-        or is_franco_clinical_franco_message(candidate)
-        # Mixed English-Franco with a symptom word is always clinical (ADR 083).
-        or has_deterministic_clinical_signal(candidate)
     ):
-        return {"franco": True}
+        return _franco_block(franco_clinical)
     if _acute_injury_hit(candidate):
         return {}
     if RE_DIAGNOSIS.search(candidate) or (
@@ -1462,7 +1503,7 @@ def _clinical_candidate_metadata(
         and is_franco_arabic(candidate)
         and not has_deterministic_clinical_signal(candidate)
         and not is_franco_clinical_franco_message(candidate)
-        and _is_nutrition_rebuild_request(candidate, allow_adjust=True)
+        and (_is_nutrition_rebuild_request(candidate, allow_adjust=True) or _insists_on_new_meals(candidate))
     ):
         return None
     is_clinical, clinical_score = evaluate_clinical_semantic_guard(
@@ -1572,6 +1613,25 @@ def _is_chat_program_set_change(clause: str) -> bool:
     return parse_set_change_request(clause) is not None
 
 
+def _is_chat_arabic_program_delete(
+    clause: str, routing_context: _SwapRoutingContext | None = None
+) -> bool:
+    """#1235: an Arabic delete-exercise request, with or without a day."""
+    from service.chat_program_edit import (
+        is_known_arabic_delete_target,
+        parse_arabic_delete_request,
+    )
+
+    parsed = parse_arabic_delete_request(clause)
+    if parsed is None:
+        return False
+    if parsed["has_program_scope"] or parsed["explicit_exercise_word"]:
+        return True
+    program = routing_context.program if routing_context is not None else None
+    store = routing_context.store if routing_context is not None else None
+    return is_known_arabic_delete_target(parsed, program=program, store=store)
+
+
 def _classify_single_clause(
     clause: str,
     telemetry: str = "",
@@ -1590,7 +1650,7 @@ def _classify_single_clause(
             "query": c,
         }
 
-    if RE_BANNED_MOVEMENT.search(c):
+    if RE_BANNED_MOVEMENT.search(c) or arabic_routes.arabic_banned_movement(c):
         return {"intent": "banned_movement", "intent_metadata": {"raw_query": c}, "query": c}
 
     # Food recall and food-log commands go to the model (with propose_food_log, #1010).
@@ -1620,15 +1680,27 @@ def _classify_single_clause(
     if RE_NUTRITION.search(c):
         return {"intent": "coaching_qa", "intent_metadata": {}, "query": c}
 
+    from service.chat_program_edit import is_arabic_workout_cancel
+
     if (
-        (RE_PROGRAM_DAY_EDIT.search(c) or RE_ARABIC_PROGRAM_DAY_EDIT.search(c))
+        (
+            RE_PROGRAM_DAY_EDIT.search(c)
+            or (
+                RE_ARABIC_PROGRAM_DAY_EDIT.search(c)
+                and not is_arabic_workout_cancel(c)
+                and not RE_ARABIC_REMOVE_AND_PUT.search(RE_ARABIC_DIACRITICS.sub("", c))
+            )
+        )
         and not _is_advice_question_clause(clause)
         and not _authorized_action(c, "program_mutation")
     ):
         return {"intent": "program_edit", "intent_metadata": {"raw_query": c}, "query": c}
 
     # A set-count change on one exercise is a program edit, parsed in code (#900).
-    if _is_chat_program_set_change(c):
+    if _is_chat_program_set_change(c) or (
+        not _is_advice_question_clause(clause)
+        and _is_chat_arabic_program_delete(c, routing_context)
+    ):
         return {"intent": "program_edit", "intent_metadata": {"raw_query": c}, "query": c}
 
     choice = _deload_choice(c)
@@ -1755,6 +1827,9 @@ def _classify_single_clause(
             "intent_metadata": {"search_query": RE_SEARCH_TOKENS.sub("", c).strip().rstrip(".!?")},
             "query": c,
         }
+    arabic_search = arabic_routes.arabic_library_search(c)
+    if arabic_search is not None:
+        return {"intent": "catalog_search", "intent_metadata": arabic_search, "query": c}
 
     return {"intent": "coaching_qa", "intent_metadata": {}, "query": c}
 
@@ -3686,9 +3761,11 @@ def _clinical_turn_metadata(
     understood_franco: bool = False,
     blocked_food_plan_request: bool = False,
 ) -> dict[str, Any] | None:
-    # Offer IDs are opaque: UUID groups can resemble Franco-Arabic words.
-    if RE_MOVEMENT_RESTRICTION_DECISION.fullmatch(query):
+    # Our own buttons with fixed words need no screening.
+    if RE_MOVEMENT_RESTRICTION_DECISION.fullmatch(query) or _RE_GOAL_CHOICE_DECISION.fullmatch(query):
         return None
+    raw_query = query
+    query = _BUTTON_CODE_RE.sub(" ", query)
     franco_swap_query = _franco_explicit_swap_query(query)
     franco_detected = is_franco_arabic(query)
     franco_clinical_check = (
@@ -3706,7 +3783,9 @@ def _clinical_turn_metadata(
         and not blocked_food_plan_request
         and not franco_understanding_enabled()
     ):
-        return {"raw_query": query, "franco": True}
+        return {"raw_query": raw_query, **_franco_block(
+            franco_clinical or (franco_detected and has_deterministic_clinical_signal(query))
+        )}
     # With FRANCO_UNDERSTANDING_ENABLED, non-clinical Franco still takes every English check below.
     query_for_clinical_screen = franco_swap_query or query
     if _is_mild_today_adjustment_exempt(query_for_clinical_screen):
@@ -3718,7 +3797,7 @@ def _clinical_turn_metadata(
     ]
     for sub in sub_intents:
         if sub.get("intent") == "clinical_intercept":
-            return {**(sub.get("intent_metadata") or {}), "raw_query": query}
+            return {**(sub.get("intent_metadata") or {}), "raw_query": raw_query}
         if sub.get("query"):
             queries.append(sub["query"])
     for index, candidate in enumerate(queries):
@@ -3736,7 +3815,7 @@ def _clinical_turn_metadata(
             blocked_food_plan_request=blocked_food_plan_request,
         )
         if clinical_metadata is not None:
-            return {"raw_query": query, **clinical_metadata}
+            return {"raw_query": raw_query, **clinical_metadata}
     return None
 
 
@@ -3826,7 +3905,84 @@ def _previous_assistant_message_is_doctor_or_clearance(
     )
 
 
-def _memory_write_request(query: str) -> tuple[str, str] | None:
+_RE_PREFERENCE_MEMORY_CUE = re.compile(
+    r"(?<![\u0600-\u06ff])(?:"
+    r"(?:ال)?تفضيل(?:ات)?(?:ي|ك)?"
+    r"|(?:ال)?معلوم(?:ه|ات)(?:ي|ك)?"
+    r"|(?:ال)?ذاكر(?:ه|تك)"
+    r"|(?:ال)?محفوظ(?:ه|ات)?"
+    r"|(?:اللي|الذي|التي|ما)\s+(?:حفظت|افتكرت|تذكرت|قولتلك|قلتلك)(?:ه|ها|هم|ني)?"
+    r"|(?:تفتكر|افتكر|تتذكر|تذكر)(?:ه|ها|هم)?"
+    r")(?![\u0600-\u06ff])"
+    r"|\b(?:preferences?|memory)\b",
+    re.IGNORECASE,
+)
+_RE_PROGRAM_DAY_MENTION = re.compile(
+    r"(?<![\u0600-\u06ff])(?:يوم|ايام|الجزء\s+السفلي|الجزء\s+العلوي|البرنامج|برنامجي|الجدول|جدولي)(?![\u0600-\u06ff])"
+    r"|\b(?:leg|legs|lower|upper|push|pull|chest|back|shoulder|shoulders|arm|arms|full\s*body)\s+days?\b"
+    r"|\bday\s*\d+\b",
+    re.IGNORECASE,
+)
+_PREF_MATCH_STOPWORDS = frozenset({
+    "في", "من", "على", "عن", "الى", "مع", "ال", "تمرين", "تمارين",
+    "the", "a", "an", "in", "on", "to", "for", "of", "my", "i",
+})
+
+
+def _pref_match_tokens(text: str) -> set[str]:
+    tokens = set()
+    for raw in re.findall(r"[^\W_]+", text):
+        word = raw[2:] if raw.startswith("ال") and len(raw) > 3 else raw
+        if len(word) >= 2 and word not in _PREF_MATCH_STOPWORDS:
+            tokens.add(word)
+    return tokens
+
+
+def _names_program_day(query: str, ledger: Any = None) -> bool:
+    normalized = normalize_arabic_text(query).casefold()
+    if _RE_PROGRAM_DAY_MENTION.search(normalized):
+        return True
+    if ledger is not None and hasattr(ledger, "get_active_program"):
+        active = ledger.get_active_program()
+        if active is not None:
+            lowered = query.casefold()
+            for day in getattr(active, "days", ()) or ():
+                day_name = str(getattr(day, "day_name", "") or "").strip().casefold()
+                if len(day_name) >= 3 and re.search(rf"\b{re.escape(day_name)}\b", lowered):
+                    return True
+    return False
+
+
+def _clearly_matches_saved_preference(text: str, ledger: Any) -> bool:
+    if ledger is None or not hasattr(ledger, "list_assistant_preferences"):
+        return False
+    preferences = ledger.list_assistant_preferences()
+    if not preferences:
+        return False
+    norm_text = normalize_arabic_match_text(text)
+    if len(norm_text) < 3:
+        return False
+    query_tokens = _pref_match_tokens(norm_text)
+    for preference in preferences:
+        norm_pref = normalize_arabic_match_text(str(preference.get("text") or ""))
+        if not norm_pref:
+            continue
+        if norm_text == norm_pref:
+            return True
+        if (
+            (norm_text in norm_pref and (len(norm_text) >= 6 or len(norm_text.split()) >= 2))
+            or (norm_pref in norm_text and (len(norm_pref) >= 6 or len(norm_pref.split()) >= 2))
+        ):
+            return True
+        pref_tokens = _pref_match_tokens(norm_pref)
+        if query_tokens and pref_tokens:
+            overlap = len(query_tokens & pref_tokens)
+            if overlap / len(query_tokens) > 0.5 and SequenceMatcher(None, norm_text, norm_pref).ratio() >= 0.60:
+                return True
+    return False
+
+
+def _memory_write_request(query: str, ledger: Any = None) -> tuple[str, str] | None:
     remember = re.match(
         r"^\s*(?:please\s+)?remember\s+(?:that\s+)?(.+?)\s*[.!؟?]*\s*$",
         query,
@@ -3838,9 +3994,27 @@ def _memory_write_request(query: str) -> tuple[str, str] | None:
         r"^\s*(?:please\s+)?forget\s+(?:that\s+)?(.+?)\s*[.!؟?]*\s*$",
         query,
         re.IGNORECASE,
-    ) or re.match(r"^\s*(?:انسَ|انسى|احذف|امسح)\s+(?:إنّي|إني|انني|أنني|إن|ان|أن)?\s*(.+?)\s*[.!؟?]*\s*$", query)
+    ) or re.match(r"^\s*(?:انسَ|انسى)\s+(?:إنّي|إني|انني|أنني|إن|ان|أن)?\s*(.+?)\s*[.!؟?]*\s*$", query)
     if forget:
         return "forget", forget.group(1).strip()
+    ar_delete = re.match(r"^\s*(?:احذف|امسح)\s+(.+?)\s*[.!؟?]*\s*$", query)
+    if ar_delete:
+        rest = ar_delete.group(1).strip()
+        statement = re.match(
+            r"^(?:إنّي|إني|اني|أني|أنّي|انني|أنني|إنني|إنّ|إن|ان|أنّ|أن)\s+(.+)$",
+            rest,
+        )
+        if statement:
+            return "forget", statement.group(1).strip()
+        if _RE_PREFERENCE_MEMORY_CUE.search(normalize_arabic_text(rest).casefold()):
+            stripped = re.sub(
+                r"^(?:ال)?(?:تفضيل|معلومة|معلومه)\s+(?:(?:إنّي|إني|اني|أني|أنّي|انني|أنني|إنني|إنّ|إن|ان|أنّ|أن)\s+)?",
+                "",
+                rest,
+            ).strip()
+            return "forget", stripped or rest
+        if not _names_program_day(query, ledger) and _clearly_matches_saved_preference(rest, ledger):
+            return "forget", rest
     return None
 
 
@@ -4007,7 +4181,7 @@ def _preference_write_intent(
         return confirmation
     if not allow_write:
         return None
-    request = _memory_write_request(query)
+    request = _memory_write_request(query, ledger)
     if request is None:
         return None
     mode, text = request
@@ -4102,41 +4276,121 @@ _WEAK_POINT_CHAT_LABELS = {
 
 
 def _normalized_goal_statement(query: str) -> str:
-    normalized = unicodedata.normalize("NFKC", query).strip().rstrip(".!؟")
+    normalized = unicodedata.normalize("NFKC", query).strip().rstrip(".!")
     return re.sub(r"[\u064b-\u065f\u0670]", "", normalized)
 
 
-def _goal_change_from_statement(query: str) -> tuple[str, str] | None:
-    """Explicit goal statements, which write the goal directly.
+def _normalized_goal_check_text(query: str) -> str:
+    text = _normalized_goal_statement(query).casefold()
+    return text.translate(str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ة": "ه", "ى": "ي", "ـ": ""}))
 
-    Inferred forms («عايز أكبر …») live in ``_inferred_goal_change_from_statement``
-    and confirm with the Player before anything is written.
+
+_GOAL_QUESTION_LEAD_RE = re.compile(
+    r"^(?:is|are|am|was|were|should|would|could|can|do|does|did|what|which|how|why|when|where|will|"
+    r"هل|ايه|ما|ماذا|كيف|ازاي|ليه|لماذا|ينفع|ممكن|اقدر|كام|كم|فين|اين|انهي|اي|لو|"
+    r"hal|eh|eih|ezay|leih|yenfa3|momken|kam|law)\b",
+    re.IGNORECASE,
+)
+_GOAL_QUESTION_BODY_RE = re.compile(
+    r"\b(?:good|better|best|right)\s+goal\b|\bor\s+not\b|"
+    r"(?<!\w)(?:ينفع|ممكن|مناسب|احسن|افضل|ايه|كام|كم|ولا\s+لا)(?!\w)|"
+    r"\b(?:yenfa3|momken|a7san|eh|kam)\b",
+    re.IGNORECASE,
+)
+_GOAL_NEGATION_RE = re.compile(
+    r"\b(?:not|never|no\s+longer|don't|dont|do\s+not|doesn't|doesnt|didn't|didnt|"
+    r"isn't|isnt|aren't|arent|won't|wont|can't|cant|cannot|stop|stopped|quit|avoid|without)\b|"
+    r"(?<!\w)(?:مش|موش|لا|لأ|لن|لم|بلاش|معدتش|مبقيتش|مبقتش|بطلت|مليش|ماليش|"
+    r"ما\s+(?:عايز|عايزه|عاوز|عاوزه|اريد|بدي|ابي|احب|حابب))(?!\w)|"
+    r"\b(?:m[euo]?sh|mish|la2|laa|balash|ma3adtesh|maba2etsh)\b",
+    re.IGNORECASE,
+)
+_GOAL_NON_GOAL_DOMAIN_RE = re.compile(
+    # Food, meals, macros, and nutrition-plan talk
+    r"\b(?:meal|meals|food|foods|recipe|recipes|snack|snacks|breakfast|lunch|dinner|shake|shakes|"
+    r"protein|carbs?|sugar|sodium|salt|soda|sweets?|dessert|bread|rice|chicken|eggs?|oats|milk|"
+    r"macros?|calories?|kcal|grams?|diet\s+plan|meal\s+plan|nutrition\s+plan|grocery|groceries|"
+    r"budget|cost|price|cheaper|eat|eating|drink|drinking|water)\b|"
+    r"(?<!\w)(?:وجبه|وجبات|اكل|اكله|طعام|وصفه|سناك|فطار|غدا|عشا|بروتين|كارب|كربوهيدرات|"
+    r"سكر|سكريات|ملح|سعرات|كالوري|جرام|ماكروز|نظام\s+(?:اكل|غذائي)|خطه\s+(?:اكل|التغذيه)|"
+    r"ميزانيه|سعر|ارخص|شيك|عصير|ميه|ماء)(?!\w)|"
+    r"\b(?:wagba|wagbat|akl|f[eo]tar|ghada|3asha|sokar|so3rat)\b|"
+    # Lifts, exercises, program, split, and training-parameter talk
+    r"\b(?:program|routine|split|workout|workouts|plan|schedule|session|sessions|"
+    r"exercise|exercises|lift|lifts|bench|squat|deadlift|press|curl|row|pulldown|"
+    r"pull[- ]?ups?|push[- ]?ups?|dips?|lunge|lunges|plank|crunch|"
+    r"rest\s+time|rest\s+period|sets?|reps?|repetitions?|volume|intensity|rir|rpe|tempo|"
+    r"frequency|days?\s+(?:a\s+week|per\s+week)|training\s+days?|1rm|pr)\b|"
+    r"(?<!\w)(?:برنامج|جدول|تقسيمه|تمرين|تمرينه|تمارين|مجموعه|مجموعات|سيت|سيتات|"
+    r"عده|عدات|تكرار|تكرارات|راحه|وقت\s+الراحه|حجم\s+التمرين|ايام\s+التمرين|يوم\s+تمرين|"
+    r"بنش|سكوات|ديدليفت|عقله|ضغط|بريس|بار|دامبل|كابل|"
+    r"وزن\s+(?:البنش|السكوات|الديدليفت|البار|الدامبل|التمرين|الحديد)|اشيل|ارفع)(?!\w)|"
+    r"\b(?:bernameg|gadwal|tamreen|tamrin|tamareen|3adat|ra7a)\b",
+    re.IGNORECASE,
+)
+_GOAL_EXTRACTED_BAD_START_RE = re.compile(
+    r"^(?:من|في|على|عن)\s+",
+)
+
+
+def _is_goal_question(query: str) -> bool:
+    if "?" in query or "؟" in query:
+        return True
+    normalized = _normalized_goal_check_text(query)
+    return bool(_GOAL_QUESTION_LEAD_RE.search(normalized) or _GOAL_QUESTION_BODY_RE.search(normalized))
+
+
+def _is_goal_negation(query: str) -> bool:
+    return bool(_GOAL_NEGATION_RE.search(_normalized_goal_check_text(query)))
+
+
+def _is_non_goal_domain_talk(query: str) -> bool:
+    return bool(_GOAL_NON_GOAL_DOMAIN_RE.search(_normalized_goal_check_text(query)))
+
+
+def _goal_change_from_statement(query: str) -> tuple[str, str] | None:
+    """Explicit goal statements, which write the goal directly (#1106).
+
+    Inferred wish forms («عايز أخس», «نفسي أبني عضل», "I want to cut") live in
+    ``_inferred_goal_change_from_statement`` and confirm with the Player first.
     """
+    if _is_goal_question(query) or _is_goal_negation(query) or _is_non_goal_domain_talk(query):
+        return None
     patterns = (
-        ("current_goal", r"(?:change|update|set) my (?:current )?goal to\s+(.+)$"),
-        ("long_term_goal", r"(?:change|update|set) my long[- ]term goal to\s+(.+)$"),
-        ("current_goal", r"my current goal is\s+(.+)$"),
-        ("current_goal", r"my goal is\s+(.+)$"),
-        ("current_goal", r"(?:غيّر|غير|عدّل|عدل) هدفي(?: الحالي)? (?:إلى|الى)\s*(.+)$"),
-        ("long_term_goal", r"(?:غيّر|غير|عدّل|عدل) هدفي طويل المدى (?:إلى|الى)\s*(.+)$"),
-        ("current_goal", r"هدفي(?: الحالي)? هو\s*(.+)$"),
+        ("current_goal", r"(?:change|update|set|make)\s+my\s+(?:current\s+)?goal\s+(?:to|as)\s+(.+)$"),
+        ("long_term_goal", r"(?:change|update|set|make)\s+my\s+long[- ]term\s+goal\s+(?:to|as)\s+(.+)$"),
+        ("current_goal", r"my\s+(?:current\s+|main\s+|fitness\s+|training\s+)?goal\s*(?:is|:)\s*(.+)$"),
+        ("long_term_goal", r"my\s+long[- ]term\s+goal\s*(?:is|:)\s*(.+)$"),
+        ("current_goal", r"(?:current\s+)?goal\s*(?::|is)\s*(.+)$"),
+        ("current_goal", r"(?:غيّر|غير|عدّل|عدل|خلّي|خلي|حدّث|حدث)\s+هدفي(?:\s+الحالي)?\s+(?:إلى|الى|لـ|ل|يبقى|يكون|هو)?\s*(.+)$"),
+        ("long_term_goal", r"(?:غيّر|غير|عدّل|عدل|خلّي|خلي|حدّث|حدث)\s+هدفي\s+طويل\s+المدى\s+(?:إلى|الى|لـ|ل)?\s*(.+)$"),
+        ("current_goal", r"(?:هدفي|الهدف)(?:\s+الحالي)?\s*(?::\s*|(?:هو|إن[يى]|ان[يى]|أن[يى])\s+|\s+)(.+)$"),
+        ("current_goal", r"(?:ghayar|8ayar|khal[iy]|5al[iy])\s+hadaf[iy]\s*(?:le|l|yb2a|yeb2a|howa)?\s*(.+)$"),
+        ("current_goal", r"hadaf[iy]\s*(?::\s*|(?:howa|howwa|en[iy]|in[iy]|eno)\s+|\s+)(.+)$"),
     )
     normalized = _normalized_goal_statement(query)
     for field_name, pattern in patterns:
         match = re.fullmatch(pattern, normalized, re.IGNORECASE)
         if match is not None:
             goal = match.group(1).strip()
-            if len(goal) >= 2:
+            if len(goal) >= 2 and not _GOAL_EXTRACTED_BAD_START_RE.match(_normalized_goal_check_text(goal)):
                 return field_name, goal[:500]
     return None
 
 
-# Inferred «عايز/عايزة/نفسي/هدفي» + أكبر/أوسع/أزود statements only count as a
-# goal change when the rest names a muscle (the #509 detection) or body size or
-# weight; even then the goal is written only after the Player confirms.
-_INFERRED_GOAL_CHANGE_PATTERN = (
-    r"(?:هدفي(?: الحالي)?|عايز|عايزة|نفسي)\s+((?:أكبر|اكبر|أوسع|اوسع|أزود|ازود)\s+.+)$"
+# Wish statements («عايز أخس», «نفسي أبني عضل», "I want to cut", «عايز أكبر صدري»)
+# confirm with the Player before anything is written (#1106).
+_INFERRED_GOAL_CHANGE_PATTERNS = (
+    r"(?:عايز|عايزة|عايزه|عاوز|عاوزة|عاوزه|نفسي|نفسى|حابب|حابة|حابه|محتاج|محتاجة|محتاجه|"
+    r"ناوي|ناوية|ناويه|أتمنى|اتمنى|أريد|اريد|أحب|احب|بدي|أبي|ابي)"
+    r"\s+(?:(?:إن[يى]|ان[يى]|أن[يى]|أن|ان)\s+)?(.+)$",
+    r"(?:i\s+)?(?:want|wanna|would\s+like|need|wish|hope|plan|planning|looking|trying|aiming)\s+to\s+(.+)$",
+    r"i'd\s+like\s+to\s+(.+)$",
+    r"i'm\s+(?:trying|looking|planning|aiming)\s+to\s+(.+)$",
+    r"(?:ana\s+)?(?:3ay[eu]?z|3ayza|3aw[eu]?z|3awza|nefs[iy]|nafs[iy]|7abeb|7abba|me7tag|me7taga)"
+    r"\s+(?:(?:en|in)[iy]\s+)?(.+)$",
 )
+_INFERRED_GOAL_GROWTH_VERB_RE = re.compile(r"^(?:أكبر|اكبر|أوسع|اوسع|أزود|ازود)\s+")
 # Size and weight count only for the Player's own body: the possessive forms
 # «وزني/حجمي/جسمي/كتلتي» («وزن جسمي» matches via «جسمي»), plus «عضل» which
 # covers عضلات/عضلي. Bare «وزن/حجم/كتلة» about a lift or the program
@@ -4145,20 +4399,38 @@ _INFERRED_GOAL_BODY_TARGET_PATTERN = re.compile(r"عضل|وزني|حجمي|جس�
 
 
 def _inferred_goal_change_from_statement(query: str) -> tuple[str, str] | None:
-    normalized = _normalized_goal_statement(query)
-    match = re.fullmatch(_INFERRED_GOAL_CHANGE_PATTERN, normalized, re.IGNORECASE)
-    if match is None:
+    if _is_goal_question(query) or _is_goal_negation(query) or _is_non_goal_domain_talk(query):
         return None
-    goal = match.group(1).strip()
-    if len(goal) >= 2:
-        return "current_goal", goal[:500]
+    normalized = _normalized_goal_statement(query)
+    for pattern in _INFERRED_GOAL_CHANGE_PATTERNS:
+        match = re.fullmatch(pattern, normalized, re.IGNORECASE)
+        if match is not None:
+            goal = match.group(1).strip()
+            if len(goal) >= 2:
+                return "current_goal", goal[:500]
     return None
 
 
+# A wish must open with something the Player does to their body. «health» or
+# "size" later in the sentence is not enough: "I want to see my health data".
+_WISH_GOAL_LEAD_RE = re.compile(
+    r"^(?:to\s+)?(?:lose|loose|cut|cutting|burn|drop|shed|reduce|lower|slim|lean|shred|tone|bulk|build|grow|"
+    r"gain|put\s+on|get\s+(?!a\b|an\b|the\b|my\b|access\b)|be|become|stay|keep|maintain)\b"
+    r"|^(?:اخس|اخسر|انشف|اتنشف|انزل|احرق|اقلل|اضخم|اتضخم|ابني|اكسب|ازيد|احافظ|ابقي|اكون|اثبت|"
+    r"تنشيف|تضخيم|تخسيس|خساره|حرق|بناء|نزول|لياقه|عضل|عضلات)(?!\w)"
+    r"|^(?:a5s?es|a5es|akh?es|5es|a5sar|akhsar|anash?ef|tansh|a7ra2|anazel|ad[ae]|atd|abn|azawed|a7afez|asabet)",
+    re.IGNORECASE,
+)
+
+
 def _inferred_goal_change_targets_body(goal: str) -> bool:
-    if suggest_weak_points(goal):
-        return True
-    return _INFERRED_GOAL_BODY_TARGET_PATTERN.search(goal) is not None
+    if _INFERRED_GOAL_GROWTH_VERB_RE.match(goal):
+        return bool(suggest_weak_points(goal) or _INFERRED_GOAL_BODY_TARGET_PATTERN.search(goal))
+    if _WISH_GOAL_LEAD_RE.match(_normalized_goal_check_text(goal)) is None:
+        return False
+    from service.intake import goal_choice_from_text
+
+    return goal_choice_from_text(goal) is not None
 
 
 def _goal_weak_point_labels(muscles: list[str], language: str) -> str:
@@ -4171,9 +4443,12 @@ def _goal_confirmation_kind(query: str) -> str | None:
     normalized = re.sub(r"[\u064b-\u065f\u0670]", "", normalized)
     normalized = re.sub(r"[.!?,،؟؛]+", " ", normalized)
     normalized = " ".join(normalized.split())
-    if re.fullmatch(r"(?:yes|yes please|sure|okay|ok|confirm|نعم|أيوه|أيوة|ايوه|ايوة|ماشي|تمام)", normalized):
+    if re.fullmatch(
+        r"(?:yes|yes please|sure|okay|ok|confirm|aywa|tamam|mashi|نعم|أيوه|أيوة|ايوه|ايوة|ماشي|تمام)",
+        normalized,
+    ):
         return "yes"
-    if re.fullmatch(r"(?:no|no thanks|cancel|لا|لأ|مش عايز|مش عايزة|مش عاوز)", normalized):
+    if re.fullmatch(r"(?:no|no thanks|cancel|la2|laa|لا|لأ|مش عايز|مش عايزة|مش عاوز)", normalized):
         return "no"
     return None
 
@@ -4184,7 +4459,11 @@ def _goal_confirmation_turn(messages: list[Any], pending: dict[str, Any]) -> str
          if isinstance(message, AIMessage)),
         "",
     )
-    if not latest or latest.strip() != pending.get("offer_text", "").strip():
+    expected = pending.get("offer_text", "").strip()
+    if not latest or not expected:
+        return None
+    stripped = latest.strip()
+    if stripped != expected and not stripped.startswith(f"{expected}\n\n"):
         return None
     return pending.get("kind") if pending.get("offer_id") else None
 
@@ -4238,34 +4517,86 @@ def _decline_goal_weak_point_suggestion(ledger: Any, language: str) -> dict[str,
     return _response(reply)
 
 
-def _goal_change_confirmation_reply(goal: str) -> str:
-    return f'تحب أخلي "{goal}" هدفك؟ رد أيوه أو لا.'
-
-
-def _goal_change_question_response(goal: str) -> dict[str, Any]:
-    return _response(_goal_change_confirmation_reply(goal))
-
-
 #: The goal choices in chat replies (#1037), English then Arabic.
 _CHAT_GOAL_LABELS = {
     "lose_fat": ("Lose fat", "خسارة دهون"),
     "build_muscle": ("Build muscle", "بناء عضل"),
     "stay_fit": ("Stay fit and healthy", "لياقة وصحة"),
 }
+_GOAL_CHOICE_ORDER = ("lose_fat", "build_muscle", "stay_fit")
+_RE_GOAL_CHOICE_DECISION = re.compile(
+    r"\s*goal\s+(lose_fat|build_muscle|stay_fit)\s+"
+    r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\s*",
+    re.IGNORECASE,
+)
 
 
-def _goal_choice_question(language: str) -> dict[str, Any]:
-    """The goal is one of three choices; a phrase that names none gets them (#1037)."""
-    if language == "en":
-        return _response(
-            "Your goal is one of three: Lose fat (cardio and a calorie deficit), Build muscle "
-            "(a small surplus) or Stay fit and healthy (maintenance). Which one? "
-            'For example: "my goal is build muscle".'
-        )
-    return _response(
-        "هدفك واحد من 3: خسارة دهون (كارديو وعجز سعرات)، بناء عضل (زيادة بسيطة في السعرات) "
-        "أو لياقة وصحة (سعرات ثابتة). تختار أنهي؟ مثلًا: «هدفي هو بناء عضل»."
+def _goal_change_confirmation_reply(
+    goal: str, language: str = "ar", *, choice: str | None = None
+) -> str:
+    label = (
+        _CHAT_GOAL_LABELS[choice][0 if language == "en" else 1]
+        if choice in _CHAT_GOAL_LABELS
+        else goal
     )
+    if language == "en":
+        return f'Should I set your goal to "{label}"? Reply yes or no.'
+    return f'تحب أخلي "{label}" هدفك؟ رد أيوه أو لا.'
+
+
+def _goal_change_question_response(
+    goal: str, language: str = "ar", *, choice: str | None = None
+) -> dict[str, Any]:
+    return _response(_goal_change_confirmation_reply(goal, language, choice=choice))
+
+
+def _goal_choice_question(language: str, ledger: Any = None) -> dict[str, Any]:
+    """The goal is one of three choices; a phrase that names none gets them as buttons (#1037, #1106)."""
+    text = (
+        "Your goal is one of three: Lose fat (cardio and a calorie deficit), Build muscle "
+        "(a small surplus) or Stay fit and healthy (maintenance). Which one?"
+        if language == "en"
+        else "هدفك واحد من 3: خسارة دهون (كارديو وعجز سعرات)، بناء عضل (زيادة بسيطة في السعرات) "
+        "أو لياقة وصحة (سعرات ثابتة). تختار أنهي؟"
+    )
+    response = _response(text)
+    if ledger is None:
+        return response
+    offer_id = ledger.set_pending_goal_weak_point_suggestion(
+        list(_GOAL_CHOICE_ORDER), "goal_choice", text
+    )
+    return {
+        **response,
+        "reply_actions": choice_actions(
+            offer_id,
+            [
+                (_CHAT_GOAL_LABELS[value][0], _CHAT_GOAL_LABELS[value][1], f"goal {value} {offer_id}")
+                for value in _GOAL_CHOICE_ORDER
+            ],
+            offer_kind="goal_choice",
+        ),
+    }
+
+
+def _goal_save_failed_response(language: str) -> dict[str, Any]:
+    return _response(
+        "I couldn't save your goal right now. Please try again."
+        if language == "en"
+        else "مقدرتش أحفظ هدفك دلوقتي. جرّب تاني بعد شوية."
+    )
+
+
+#: What a saved goal did to the Training program (#1037), English then Arabic.
+_GOAL_PROGRAM_NOTES = {
+    "rebuilt": (
+        "I also rebuilt your Training program to match.",
+        "وكمان عملت برنامج التمرين من جديد عشان يناسب هدفك.",
+    ),
+    "coach": (
+        "Your coach manages your Training program, so it stays as it is.",
+        "برنامج التمرين مع مدربك، فهيفضل زي ما هو.",
+    ),
+}
 
 
 def _save_chat_goal_reply(
@@ -4277,7 +4608,11 @@ def _save_chat_goal_reply(
     *,
     language: str | None = None,
 ) -> dict[str, Any]:
-    language = language or _tool_reply_language({"messages": [HumanMessage(content=query)]})
+    resolved_state = state if state.get("messages") else {"messages": [HumanMessage(content=query)]}
+    if language is None and is_franco_arabic(query):
+        # Franco is Arabic in Latin letters, so the letters can't pick the language.
+        language = normalize_display_language(state.get("display_language"))
+    language = language or _tool_reply_language(resolved_state)
     field, goal = goal_change
     choice = None
     if field == "current_goal":
@@ -4285,16 +4620,77 @@ def _save_chat_goal_reply(
 
         choice = goal_choice_from_text(goal)
         if choice is None:
-            return _goal_choice_question(language)
-    suggestions = _write_chat_goal(goal_change, ledger, store, state, choice=choice)
-    if choice is not None:
-        label = _CHAT_GOAL_LABELS[choice][0 if language == "en" else 1]
+            return _goal_choice_question(language, ledger)
+    saved_value, suggestions, program_change = _write_chat_goal(
+        goal_change, ledger, store, state, choice=choice
+    )
+    expected_value = choice or goal
+    if saved_value != expected_value:
+        return _goal_save_failed_response(language)
+    if saved_value in _CHAT_GOAL_LABELS:
+        label = _CHAT_GOAL_LABELS[saved_value][0 if language == "en" else 1]
         updated = f"I set your goal to {label}." if language == "en" else f"خليت هدفك {label}."
     else:
         updated = "I updated your goal." if language == "en" else "حدّثت هدفك."
-    if not suggestions:
-        return _response(updated)
-    return _offer_goal_weak_points(suggestions, ledger, language)
+    if program_change is not None:
+        updated = f"{updated} {_GOAL_PROGRAM_NOTES[program_change][0 if language == 'en' else 1]}"
+    if program_change == "rebuilt":
+        from service.focus_extras import cross_day_explanation, with_explanation
+
+        updated = with_explanation(updated, cross_day_explanation(ledger), language)
+    reply = (
+        _offer_goal_weak_points(suggestions, ledger, language, updated=updated)
+        if suggestions
+        else _response(updated)
+    )
+    return {**reply, "program_updated": True} if program_change == "rebuilt" else reply
+
+
+def _pending_goal_choice_confirmation(
+    query: str, ledger: Any, store: Any, state: AssistantState
+) -> dict[str, Any] | None:
+    pending = ledger.get_pending_goal_weak_point_suggestion()
+    if not pending or pending.get("kind") != "goal_choice":
+        return None
+    messages = state.get("messages", [])
+    latest_text = _latest_assistant_text(messages)
+    match = _RE_GOAL_CHOICE_DECISION.fullmatch(query or "")
+    expected_id = str(pending.get("offer_id") or "").strip().lower()
+    if match is not None:
+        if not expected_id or match.group(2).lower() != expected_id:
+            return None
+        chosen = match.group(1).lower()
+        ledger.clear_pending_goal_weak_point_suggestion()
+        reply_language = _button_reply_language(query, latest_text, state)
+        if ARABIC_SCRIPT_RE.search(latest_text or ""):
+            reply_language = "ar"
+        return _save_chat_goal_reply(
+            ("current_goal", chosen), query, ledger, store, state, language=reply_language
+        )
+    if (
+        _goal_confirmation_turn(messages, pending) != "goal_choice"
+        and not actions_have_offer_id(_latest_assistant_actions(messages), pending.get("offer_id"))
+    ):
+        return None
+    reply_language = _button_reply_language(query, latest_text, state)
+    if _goal_confirmation_kind(query) == "no":
+        ledger.clear_pending_goal_weak_point_suggestion()
+        return _response(
+            "Okay, I left your goal unchanged."
+            if reply_language == "en"
+            else "تمام، سبت هدفك زي ما هو."
+        )
+    if not _is_goal_question(query) and not _is_goal_negation(query) and not _is_non_goal_domain_talk(query):
+        from service.intake import goal_choice_from_text
+
+        chosen = goal_choice_from_text(query)
+        if chosen in _CHAT_GOAL_LABELS:
+            ledger.clear_pending_goal_weak_point_suggestion()
+            return _save_chat_goal_reply(
+                ("current_goal", chosen), query, ledger, store, state, language=reply_language
+            )
+    ledger.clear_pending_goal_weak_point_suggestion()
+    return None
 
 
 def _pending_goal_change_confirmation(
@@ -4309,14 +4705,28 @@ def _pending_goal_change_confirmation(
     if is_button:
         confirmation = button_decision
     else:
-        offer = {
-            **pending,
-            "offer_text": _goal_change_question_response(pending["offer_text"])["response_content"],
-        }
+        from service.intake import goal_choice_from_text
+
+        goal_text = pending["offer_text"]
+        choice = goal_choice_from_text(goal_text)
+        messages = state.get("messages", [])
+        matches_offer = any(
+            _goal_confirmation_turn(
+                messages,
+                {
+                    **pending,
+                    "offer_text": _goal_change_question_response(
+                        goal_text, lang, choice=choice
+                    )["response_content"],
+                },
+            )
+            == "goal_change"
+            for lang in ("ar", "en")
+        )
         if (
-            _goal_confirmation_turn(state.get("messages", []), offer) != "goal_change"
+            not matches_offer
             and not actions_have_offer_id(
-                _latest_assistant_actions(state.get("messages", [])),
+                _latest_assistant_actions(messages),
                 pending.get("offer_id"),
             )
         ):
@@ -4351,8 +4761,13 @@ def _inferred_goal_change_intent(
     inferred = _inferred_goal_change_from_statement(query)
     if inferred is None or not _inferred_goal_change_targets_body(inferred[1]):
         return None
+    from service.intake import goal_choice_from_text
+
+    resolved_state = state if state.get("messages") else {"messages": [HumanMessage(content=query)]}
+    language = _tool_reply_language(resolved_state)
+    choice = goal_choice_from_text(inferred[1])
     offer_id = ledger.set_pending_goal_weak_point_suggestion([inferred[0]], "goal_change", inferred[1])
-    response = _goal_change_question_response(inferred[1])
+    response = _goal_change_question_response(inferred[1], language, choice=choice)
     return {
         **response,
         "reply_actions": yes_no_actions(
@@ -4372,7 +4787,7 @@ def _pending_goal_confirmation(
     if _weak_point_names_from_statement(query) is not None:
         return None
     pending_state = ledger.get_pending_goal_weak_point_suggestion()
-    if not pending_state or pending_state.get("kind") == "goal_change":
+    if not pending_state or pending_state.get("kind") in {"goal_change", "goal_choice"}:
         return None
     button_decision, is_button = parse_offer_decision(query, pending_state.get("offer_id"))
     if is_button and button_decision is None:
@@ -4456,27 +4871,48 @@ def _goal_weak_point_confirmation(
 def _write_chat_goal(
     goal_change: tuple[str, str], ledger: Any, store: Any, state: AssistantState,
     *, choice: str | None = None,
-) -> list[str]:
+) -> tuple[str | None, list[str], str | None]:
+    """The saved goal, Weak points to offer, and what happened to the Training program."""
     field, goal = goal_change
     from service.profile import update_profile
 
-    updated = update_profile(
-        store, ledger.ledger_id, {field: choice or goal}, state.get("player_account_id"), ledger
-    )
-    profile = updated.get("profile") or ledger.get_player_profile() or {}
+    try:
+        updated = update_profile(
+            store,
+            ledger.ledger_id,
+            {field: choice or goal},
+            state.get("player_account_id"),
+            ledger,
+            inference_gate_held=True,
+        )
+    except Exception:
+        logger.exception("Chat goal save failed for field=%s", field)
+        return None, [], None
+    profile = (updated.get("profile") if isinstance(updated, dict) else None) or ledger.get_player_profile() or {}
+    saved_value = profile.get(field)
+    if saved_value != (choice or goal):
+        logger.warning("Chat goal save did not persist expected value for field=%s", field)
+        return None, [], None
     saved_muscles = {point["muscle"] for point in profile.get("weak_points") or []}
     suggestions = [muscle for muscle in suggest_weak_points(goal) if muscle not in saved_muscles]
-    return suggestions
+    program_change = None
+    if isinstance(updated, dict):
+        if updated.get("program_rebuilt"):
+            program_change = "rebuilt"
+        elif updated.get("program_blocked"):
+            program_change = "coach"
+    return saved_value, suggestions, program_change
 
 
 def _offer_goal_weak_points(
-    suggestions: list[str], ledger: Any, language: str
+    suggestions: list[str], ledger: Any, language: str, *, updated: str | None = None
 ) -> dict[str, Any]:
     labels = _goal_weak_point_labels(suggestions, language)
+    prefix = updated or ("I updated your goal." if language == "en" else "حدّثت هدفك.")
     offer = (
-        f"I updated your goal. Should I make {labels} a Weak point? Reply yes or no."
+        f"{prefix} Should I make {labels} a Weak point? Reply yes or no."
         if language == "en"
-        else f"حدّثت هدفك. أضيف {labels} كنقطة ضعف؟ رد أيوه أو لا."
+        else f"{prefix} أضيف {labels} كنقطة ضعف؟ رد أيوه أو لا."
     )
     response = _response(offer)
     offer_id = ledger.set_pending_goal_weak_point_suggestion(
@@ -4552,6 +4988,9 @@ def _movement_restriction_chat_intent(query: str, ledger: Any, store: Any, state
                     reply = "Saved your movement restrictions."
                 if language == "ar":
                     reply = "حفظت قيود الحركة وأعدت إنشاء برنامجك." if result.get("program_rebuilt") else "حفظت قيود الحركة وأبلغت مدربك." if result.get("program_blocked") else "حفظت قيود الحركة."
+                from service.focus_extras import with_explanation
+
+                reply = with_explanation(reply, result.get("focus_cross_day_explanation"), language)
                 return _response(
                     reply,
                     program_updated=bool(result.get("program_rebuilt")),
@@ -4569,6 +5008,9 @@ def _goal_write_intent(
     if goal_change is not None:
         ledger.clear_pending_goal_weak_point_suggestion()
         return _save_chat_goal_reply(goal_change, query, ledger, store, state)
+    goal_choice = _pending_goal_choice_confirmation(query, ledger, store, state)
+    if goal_choice is not None:
+        return goal_choice
     goal_confirmation = _pending_goal_change_confirmation(query, ledger, store, state)
     if goal_confirmation is not None:
         return goal_confirmation
@@ -4898,6 +5340,9 @@ def _pending_swap_question_route(
 
 def router_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     """Routes the turn, then applies the one program-authority gate (#860)."""
+    emergency = _emergency_route(state, config)
+    if emergency is not None:
+        return emergency
     paused = _off_topic_paused_reply(state, config)
     if paused is not None:
         return {
@@ -4919,6 +5364,28 @@ def router_node(state: AssistantState, config: dict[str, Any] | None = None) -> 
             meta["reply_actions"] = offered_actions
         return {"intent": "telemetry_intercept", "intent_metadata": meta}
     return _apply_program_authority_gate(_route_player_turn(state, config), state, config)
+
+
+def _emergency_route(state: AssistantState, config: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Chest pain, fainting or trouble breathing: the fixed warning before anything else (#1257).
+
+    Open yes/no offers are dropped, so a later "yes" can't change anything by surprise.
+    """
+    messages = list(state.get("messages", []))
+    if not messages:
+        return None
+    kind = emergency_kind(_get_message_text(messages[-1]), _latest_assistant_text(messages))
+    if kind is None:
+        return None
+    ledger, _store = _graph_context(config)
+    if ledger is not None:
+        try:
+            ledger.clear_pending_chat_change()
+            ledger.clear_pending_assistant_preference_deletion()
+            ledger.clear_pending_goal_weak_point_suggestion()
+        except Exception:
+            logger.exception("Could not clear open offers; the emergency reply continues")
+    return {"intent": "clinical_intercept", "intent_metadata": {"emergency": kind}, "active_intents": []}
 
 
 def _food_card_saved_reply(state: AssistantState, config: dict[str, Any] | None) -> str | None:
@@ -5405,6 +5872,24 @@ def _health_condition_turn(
     return {"intent": "telemetry_intercept", "intent_metadata": metadata, "active_intents": []}
 
 
+def _reports_doctor_news_on_open_injury(query: str, ledger: Any) -> bool:
+    """A visit or a full recovery, about an injury MAYOS already has open (#768).
+
+    Anything more in the message (a symptom, a named condition, another body
+    part) or no open injury keeps the safety reply.
+    """
+    if ledger is None or not is_arabic_doctor_status_message(query):
+        return False
+    from service import injuries as injuries_service
+
+    normalized = normalize_arabic_text(query)
+    area = body_area_in_text(query) or body_area_in_text(normalized)
+    named_parts = arabic_own_body_part_tokens(normalized)
+    if any(area is None or body_area_in_text(part) != area for part in named_parts):
+        return False
+    return injuries_service.has_open_injury(ledger, area)
+
+
 def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     if state.get("pipeline_error"):
         return {"intent": "telemetry_intercept", "intent_metadata": {"response_content": state["pipeline_error"]}}
@@ -5421,6 +5906,13 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
     ledger, _store = _graph_context(config)
     if ledger is not None:
         player_tone.observe(ledger, query)
+    if answers_strong_pain(query, _latest_assistant_text(messages)):
+        # The joint was saved with the message before; this answer only needs the full warning (#1357).
+        return {
+            "intent": "clinical_intercept",
+            "intent_metadata": {"raw_query": query, "strong_pain": True},
+            "active_intents": [],
+        }
     active_program = ledger.get_active_program() if ledger is not None else None
     routing_context = _SwapRoutingContext(
         _store, active_program, allow_catalog_swap_exemption
@@ -5466,12 +5958,18 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         and _is_program_edit_acknowledgement(query)
     )
 
+    new_meals_followup = ledger is not None and _is_new_meals_followup(query, messages)
     clinical = _clinical_turn_metadata(
         query,
         routing_context=routing_context,
-        understood_franco=open_food_question_answer or low_budget_question or open_program_edit_ack,
-        blocked_food_plan_request=blocked_food_plan_request,
+        understood_franco=(
+            open_food_question_answer or low_budget_question or open_program_edit_ack
+            or meal_amounts_chat.names_amounts(query)
+        ),
+        blocked_food_plan_request=blocked_food_plan_request or new_meals_followup,
     )
+    if clinical is not None and _reports_doctor_news_on_open_injury(query, ledger):
+        clinical = None
     if clinical is not None:
         if ledger is not None:
             ledger.clear_pending_assistant_preference_deletion()
@@ -5486,6 +5984,14 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
 
             injuries_service.consume_pending_clarification(ledger, pending["id"])
         return {"intent": "clinical_intercept", "intent_metadata": clinical, "active_intents": []}
+
+    if soreness_reply(query) is not None:
+        # Not an injury: a fixed reply, nothing saved and no doctor question (#1357).
+        return {
+            "intent": "muscle_soreness",
+            "intent_metadata": {"raw_query": query},
+            "active_intents": [],
+        }
 
     food_swap_route = food_swap_chat.route_food_swap(query, ledger, _store, active_program)
 
@@ -5535,6 +6041,8 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         nutrition_answer = _pending_nutrition_rebuild_route(query, messages, ledger)
         if nutrition_answer is not None:
             return nutrition_answer
+        if new_meals_followup:
+            return {"intent": "nutrition_rebuild", "intent_metadata": {"insisted": True}}
         budget_answer = _pending_nutrition_budget_route(query, messages, ledger)
         if budget_answer is not None:
             return budget_answer
@@ -5671,7 +6179,10 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
             query, ledger, _graph_context(config)[1], state
         )
         if goal_write is not None:
-            goal_meta: dict[str, Any] = {"response_content": goal_write["response_content"]}
+            goal_meta: dict[str, Any] = {
+                "response_content": goal_write["response_content"],
+                "program_updated": bool(goal_write.get("program_updated")),
+            }
             if goal_write.get("reply_actions"):
                 goal_meta["reply_actions"] = goal_write["reply_actions"]
             return _player_data_route(
@@ -5863,6 +6374,7 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         not arabic_dominant
         and history_followup is not None
         and not RE_BANNED_MOVEMENT.search(query)
+        and not arabic_routes.arabic_banned_movement(query)
         and len(RE_CLAUSE_SPLIT.split(query)) == 1
     ):
         return {"intent": "exercise_history", "intent_metadata": {"raw_query": history_followup}, "active_intents": []}
@@ -6021,13 +6533,22 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
 def clinical_intercept_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     meta = state.get("intent_metadata", {})
     raw_query = meta.get("raw_query") or (_get_message_text(state["messages"][-1]) if state.get("messages") else "")
+    if meta.get("emergency"):
+        # Not an injury: nothing is saved and nothing is offered (#1257).
+        return _response(emergency_reply(meta["emergency"], raw_query))
+    if meta.get("strong_pain"):
+        arabic = bool(ARABIC_SCRIPT_RE.search(raw_query))
+        return _response(CLINICAL_SAFEGUARD_RESPONSES[("ar" if arabic else "en", "clinical")])
     if meta.get("franco"):
-        response_key = ("franco", "input")
+        response_key = ("franco", "clinical" if meta.get("franco_clinical") else "input")
     else:
         language = "ar" if ARABIC_SCRIPT_RE.search(raw_query) else "en"
         response_type = "diagnosis" if meta.get("mode") == "diagnosis" else "clinical"
         response_key = (language, response_type)
     content = CLINICAL_SAFEGUARD_RESPONSES[response_key]
+    if not meta.get("franco") and meta.get("mode") != "diagnosis" and not _acute_injury_hit(raw_query):
+        # An ordinary ache in a named joint gets a shorter reply about that joint (#1357).
+        content = joint_ache_reply(raw_query) or content
     ledger, store = _graph_context(config)
     reply_actions: list[dict[str, Any]] = []
     if ledger is not None and store is not None and raw_query and not meta.get("franco"):
@@ -6136,7 +6657,9 @@ def injury_physician_followup_node(
                 no_en="No",
                 no_ar="لا",
             )
-        content = PHYSICIAN_FOLLOWUP_AR if arabic else PHYSICIAN_FOLLOWUP_EN
+        content = doctor_question((injury or {}).get("body_area"), query) or (
+            PHYSICIAN_FOLLOWUP_AR if arabic else PHYSICIAN_FOLLOWUP_EN
+        )
         return _response(content, reply_actions=reply_actions or None)
     return _response(content)
 
@@ -6295,8 +6818,16 @@ def _active_program_fallback_candidates(
     return matching + other
 
 
-def _clearance_ambiguity_message(candidates: list[dict[str, Any]], *, arabic: bool) -> str:
+def _clearance_ambiguity_message(
+    candidates: list[dict[str, Any]], *, arabic: bool, more_than_three: bool = False
+) -> str:
     del candidates
+    if more_than_three:
+        return (
+            "في أكتر من تمرين مطابق. أنهي تمرين تقصد؟ تقدر تختار من هنا أو تكتب اسم التمرين كامل."
+            if arabic
+            else "Several exercises match. Which one did you mean? You can pick one below or share a fuller name."
+        )
     return "أنهي تمرين تقصد؟" if arabic else "Which exercise did you mean?"
 
 
@@ -6341,6 +6872,7 @@ def _ask_clearance_choices(
     query_term: str,
     other_retry_used: bool = False,
     allow_all: bool = True,
+    more_than_three: bool = False,
 ) -> dict[str, Any]:
     include_all = allow_all and len(program_matches) >= 2
     max_exercises = 3 if include_all else 4
@@ -6360,7 +6892,9 @@ def _ask_clearance_choices(
         query_term=query_term,
     )
     return _response(
-        _clearance_ambiguity_message(shown_candidates, arabic=arabic),
+        _clearance_ambiguity_message(
+            shown_candidates, arabic=arabic, more_than_three=more_than_three
+        ),
         reply_actions=_clearance_choice_actions(
             offer_id, shown_candidates, include_all=include_all
         ),
@@ -6612,6 +7146,7 @@ def injury_clearance_update_node(
             arabic=arabic,
             query_term=raw_exercise_name,
             allow_all=_program_matches_allow_all(lookup_name, program_matches),
+            more_than_three=len(program_matches) + len(library_matches) > 3,
         )
 
     return _save_clearance_targets(
@@ -6771,6 +7306,7 @@ def exercise_clearance_disambiguation_node(
                 query_term=str(answer.get("text") or lookup_name),
                 other_retry_used=True,
                 allow_all=_program_matches_allow_all(lookup_name, program_matches),
+                more_than_three=len(program_matches) + len(library_matches) > 3,
             )
         else:
             fallback_program = _active_program_fallback_candidates(ledger, store, injury)
@@ -6856,8 +7392,9 @@ def doctor_permission_question_node(
             else raw_words
         )
         if store is not None and lookup_name:
-            matches = injuries_service.resolve_exercise_matches(store, lookup_name)
-            program_matches, library_matches = _order_clearance_candidates(ledger, matches)
+            program_matches, library_matches = _resolve_clearance_candidates(
+                ledger, store, lookup_name
+            )
             if len(program_matches) == 1:
                 exercise_name = str(program_matches[0]["name"])
             elif len(program_matches) == 0 and len(library_matches) == 1:
@@ -7064,9 +7601,22 @@ def _reopen_exercise_followup(
     return _ask_next_clearance_exercise(ledger, store, injury, arabic=arabic)
 
 
+def muscle_soreness_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Normal soreness is not an injury: one fixed reply, nothing saved (#1357)."""
+    query = _get_message_text(state["messages"][-1])
+    return _response(soreness_reply(query) or CLINICAL_SAFEGUARD_RESPONSE)
+
+
 def banned_movement_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     raw_query = _get_message_text(state["messages"][-1]).lower() if state.get("messages") else ""
-    if "behind" in raw_query:
+    if _tool_reply_language(state) == "ar":
+        kind = arabic_routes.arabic_banned_movement(raw_query) or (
+            "behind_neck" if "behind" in raw_query
+            else "upright_row" if "upright" in raw_query
+            else "light_sets"
+        )
+        msg = arabic_routes.BANNED_MOVEMENT_AR[kind]
+    elif "behind" in raw_query:
         msg = (
             "VETO: Behind-the-neck pressing is strictly prohibited due to extreme glenohumeral "
             "external rotation under load. Redirect immediately to seated dumbbell shoulder press "
@@ -8450,7 +9000,7 @@ def _validated_swap_success(
 ) -> dict[str, Any]:
     replacement = substitution["replacement"]
     profile = ledger.get_player_profile() or {}
-    experience_level = experience_level_for_training_age(profile.get("training_age_years", 0.0))
+    experience_level = prescription_level_for_profile(profile)
     day_names = _distinct_day_names(substitution["day_names"])
     msg = _routine_slot_updated_message(
         _RoutineSlotUpdateReply(
@@ -8597,7 +9147,7 @@ def exercise_substitution_node(state: AssistantState, config: dict[str, Any] | N
         return {"program_updated": False, "response_content": msg, "messages": [AIMessage(content=msg)]}
     player_profile = ledger.get_player_profile() or {}
     equipment_access = map_equipment_access(player_profile.get("equipment_access", COMMERCIAL_GYM))
-    experience_level = experience_level_for_training_age(player_profile.get("training_age_years", 0.0))
+    experience_level = prescription_level_for_profile(player_profile)
 
     current_week = ledger.get_program_position(active_program).current_week
     current_week_days = [
@@ -9176,22 +9726,31 @@ def _program_mutation_frequency(
     return frequency, None
 
 
+def _program_mutation_language(query: str, state: AssistantState) -> str:
+    return (state.get("intent_metadata") or {}).get("rebuild_language") or resolve_reply_language(
+        query, state.get("display_language", "en")
+    )
+
+
 def _program_mutation_confirmation(
     program: Any, query: str, state: AssistantState
 ) -> str:
-    language = (state.get("intent_metadata") or {}).get("rebuild_language") or resolve_reply_language(
-        query, state.get("display_language", "en")
-    )
-    if language == "ar":
+    if _program_mutation_language(query, state) == "ar":
         frequency_label = _arabic_frequency_label(program.weekly_frequency)
         return f"تمام، ظبطتلك البرنامج التدريبي على {frequency_label}: {program.program_name}."
     return f"Rebuilt routine: **{program.program_name}** ({program.weekly_frequency} Days/Week). Context cleared for new routine."
 
 
 def _program_mutation_result(
-    program: Any, query: str, state: AssistantState
+    program: Any, query: str, state: AssistantState, ledger: Any
 ) -> dict[str, Any]:
-    response = _program_mutation_confirmation(program, query, state)
+    from service.focus_extras import cross_day_explanation, with_explanation
+
+    response = with_explanation(
+        _program_mutation_confirmation(program, query, state),
+        cross_day_explanation(ledger),
+        _program_mutation_language(query, state),
+    )
     return {
         "program_updated": True,
         "program_change": "regenerated",
@@ -9220,7 +9779,7 @@ def _run_program_mutation(
         logger.error(f"Mutation failure: {e}")
         failure = "Could not rebuild split with those parameters."
         return {"program_updated": False, "response_content": failure, "messages": [AIMessage(content=failure)]}
-    return _program_mutation_result(prog, query, state)
+    return _program_mutation_result(prog, query, state, ledger)
 
 
 def _chat_edit_optional_selection(query: str, pending: dict[str, Any]) -> list[str]:
@@ -9495,6 +10054,10 @@ def _chat_edit_summary(proposal: dict[str, Any], language: str) -> str:
     lines = []
     for day in proposal["preview_days"]:
         name = f"Week {day['week_order']} · {day['day_name']}" if language == "en" else f"الأسبوع {day['week_order']} · {day['day_name']}"
+        removed = [str(item) for item in (day.get("removed") or []) if item]
+        if removed:
+            removed_text = ", ".join(removed) if language == "en" else "، ".join(removed)
+            name = f"{name} (remove {removed_text})" if language == "en" else f"{name} (حذف {removed_text})"
         exercises = []
         for exercise in day["exercises"]:
             if language == "en":
@@ -9509,7 +10072,7 @@ def _chat_edit_summary(proposal: dict[str, Any], language: str) -> str:
                     f"{exercise['reps_min']}-{exercise['reps_max']} تكرار، "
                     f"{exercise['rir']} RIR، راحة {exercise['rest_seconds']} ثانية"
                 )
-        lines.append(f"{name}: " + ", ".join(exercises))
+        lines.append(f"{name}: " + ", ".join(exercises) if exercises else name)
     return "\n".join(lines)
 
 
@@ -10012,7 +10575,7 @@ def _is_nutrition_rebuild_request(query: str, *, allow_adjust: bool = False) -> 
     text = _normalize_nutrition_query(query)
     if not text or _is_nutrition_budget_request(query):
         return False
-    if _match_nutrition_rebuild_normalized(text, allow_adjust=allow_adjust):
+    if _match_nutrition_rebuild_normalized(text, allow_adjust=allow_adjust) or new_meals_chat.asks_for_new_meals(text):
         return True
     return any(
         _match_nutrition_rebuild_normalized(variant, allow_adjust=allow_adjust)
@@ -10035,6 +10598,18 @@ def _plan_held_back_for_doctor_protein(ledger: Any) -> bool:
     )
 
 
+def _insists_on_new_meals(query: str) -> bool:
+    return new_meals_chat.insists(_normalize_nutrition_query(query))
+
+
+def _is_new_meals_followup(query: str, messages: Sequence[BaseMessage]) -> bool:
+    """A short "I do want new meals" right after our reply about the same meals (#1241)."""
+    previous = _latest_assistant_text(messages).strip()
+    return (
+        previous in _NUTRITION_REBUILD_TEXT["unchanged"] or new_meals_chat.is_new_meals_reply(previous)
+    ) and _insists_on_new_meals(query)
+
+
 def _pending_nutrition_rebuild_route(
     query: str, messages: Sequence[BaseMessage], ledger: Any
 ) -> dict[str, Any] | None:
@@ -10053,6 +10628,14 @@ def _pending_nutrition_rebuild_route(
         or latest_assistant.strip() == str(pending.get("offer_text") or "").strip()
         or actions_have_offer_id(_latest_assistant_actions(messages), pending.get("offer_id"))
     )
+    if (
+        answer is None
+        and matches_turn
+        and pending.get("different_meals")
+        and _insists_on_new_meals(query)
+        and new_meals_chat.says_yes(_normalize_nutrition_query(query))
+    ):
+        answer = "yes"
     if answer is not None and matches_turn:
         if answer == "yes":
             return {
@@ -10062,6 +10645,7 @@ def _pending_nutrition_rebuild_route(
                     "plan_id": pending.get("plan_id"),
                     "language": pending.get("language"),
                     "refresh_meals": bool(pending.get("refresh_meals")),
+                    "different_meals": bool(pending.get("different_meals")),
                 },
             }
         ledger.clear_pending_nutrition_rebuild()
@@ -10099,6 +10683,8 @@ _NUTRITION_REBUILD_TEXT = {
         "Your Nutrition plan changed after I showed that rebuild, so nothing changed. Ask again to see a new one.",
         "خطة الأكل اتغيرت بعد ما وريتك إعادة البناء، فمفيش حاجة اتغيرت. اطلبها تاني عشان أوريك واحدة جديدة.",
     ),
+    "meals_off": new_meals_chat.MEALS_OFF,
+    "no_different_meals": new_meals_chat.NOTHING_DIFFERENT,
     "cancelled": (
         "Okay, I cancelled the Nutrition plan rebuild. Nothing changed.",
         "تمام، ألغيت إعادة بناء خطة الأكل. مفيش حاجة اتغيرت.",
@@ -10251,6 +10837,33 @@ def _nutrition_rebuild_reply(
     return _NUTRITION_REBUILD_TEXT[state_name][_language_index(language)]
 
 
+def _offer_different_meals(
+    ledger: Any, preview: dict[str, Any], language: str, *, previous: str, insisted: bool,
+) -> dict[str, Any]:
+    """The targets already match: offer other meals for them instead of a refusal (#1241)."""
+    offer = nutrition_service.new_meals_offer(ledger)
+    if offer["state"] != "ready":
+        state_name = offer["state"] if insisted else "unchanged"
+        return _response(_nutrition_rebuild_reply(state_name, preview, language, ledger=ledger))
+    offer_text = finalize_coach_output(new_meals_chat.offer_text(
+        language, again=new_meals_chat.is_first_offer(previous), may_cost_more=offer["may_cost_more"],
+    ))
+    offer_id = ledger.set_pending_nutrition_rebuild(
+        {"plan_id": preview["plan_id"], "language": language, "different_meals": True}, offer_text
+    )
+    return _response(
+        offer_text,
+        reply_actions=yes_no_actions(
+            offer_id,
+            offer_kind="nutrition_rebuild",
+            yes_en="Yes, new meals",
+            yes_ar="أيوه، وجبات جديدة",
+            no_en="No",
+            no_ar="لا",
+        ),
+    )
+
+
 def nutrition_rebuild_node(state: AssistantState, config: dict[str, Any] | None = None) -> dict[str, Any]:
     """Previews a Nutrition plan rebuild, or saves it after yes (#861, #1180)."""
     ledger, store = _graph_context(config)
@@ -10267,6 +10880,7 @@ def nutrition_rebuild_node(state: AssistantState, config: dict[str, Any] | None 
                 ledger,
                 metadata.get("plan_id"),
                 refresh_meals=bool(metadata.get("refresh_meals")),
+                different_meals=bool(metadata.get("different_meals")),
             )
         except Exception:  # noqa: BLE001
             logger.exception("Nutrition plan rebuild failed after confirmation")
@@ -10275,6 +10889,8 @@ def nutrition_rebuild_node(state: AssistantState, config: dict[str, Any] | None 
             return {**_response(_nutrition_rebuilt_text(result, language)), "nutrition_updated": True}
         if result["state"] == "meals_rebuilt":
             return {**_response(_nutrition_meals_rebuilt_text(language)), "nutrition_updated": True}
+        if result["state"] == "different_meals":
+            return {**_response(new_meals_chat.built_text(language, result["kept"])), "nutrition_updated": True}
         return _response(_nutrition_rebuild_reply(result["state"], result, language, ledger=ledger))
     doctor_offer = _offer_nutrition_rebuild_for_doctor_protein(ledger, language)
     if doctor_offer is not None:
@@ -10295,6 +10911,12 @@ def nutrition_rebuild_node(state: AssistantState, config: dict[str, Any] | None 
                 no_en="No",
                 no_ar="لا",
             ),
+        )
+    if preview["state"] == "unchanged":
+        return _offer_different_meals(
+            ledger, preview, language,
+            previous=_latest_assistant_text(state.get("messages") or []),
+            insisted=bool(metadata.get("insisted")),
         )
     if preview["state"] != "ready":
         return _response(_nutrition_rebuild_reply(preview["state"], preview, language, ledger=ledger))
@@ -10927,7 +11549,18 @@ def catalog_search_node(state: AssistantState, config: dict[str, Any] | None = N
     _, store = _graph_context(config)
     query = state.get("intent_metadata", {}).get("search_query") or _get_message_text(state["messages"][-1])
     language = resolve_reply_language(query, state.get("display_language", "en"))
+    muscle_groups = state.get("intent_metadata", {}).get("muscle_groups")
     try:
+        if muscle_groups is not None:
+            language = _tool_reply_language(state)
+        if muscle_groups:
+            return _muscle_search_response(
+                arabic_routes.exercises_for_muscles(
+                    store, muscle_groups, state["intent_metadata"].get("equipment")
+                ),
+                query,
+                language,
+            )
         candidates, from_name_search = _catalog_search_candidates(store, query)
         if not _catalog_search_has_matches(query, candidates, from_name_search):
             suggestions = candidates or _closest_catalog_suggestions(store, query)
@@ -10936,6 +11569,19 @@ def catalog_search_node(state: AssistantState, config: dict[str, Any] | None = N
     except Exception as e:
         logger.error(f"Catalog search error: {e}")
         return {"response_content": "Failed to search the exercise catalog.", "messages": [AIMessage(content="Failed to search the exercise catalog.")]}
+
+
+def _muscle_search_response(
+    exercises: list[dict[str, Any]], query: str, language: DisplayLanguage
+) -> dict[str, Any]:
+    if not exercises:
+        return _catalog_no_match_response(query, [], language)
+    names = "\n".join(f"- **{exercise['name']}**" for exercise in exercises)
+    return _response(
+        f"من مكتبة التمارين:\n\n{names}"
+        if language == "ar"
+        else f"From the Exercise library:\n\n{names}"
+    )
 
 
 def _catalog_search_candidates(store: Any, query: str) -> tuple[list[dict[str, Any]], bool]:
@@ -10974,7 +11620,11 @@ def _catalog_search_response(
         f"`{candidate['equipment']}`)\n  *{candidate['instructions'][:120]}...*"
         for candidate in candidates
     ]
-    heading = f"**Catalog Matches for '{query}':**\n\n"
+    heading = (
+        f"**نتايج البحث عن «{query}»:**\n\n"
+        if language == "ar"
+        else f"**Catalog Matches for '{query}':**\n\n"
+    )
     return _response_with_model_context(
         heading + "\n\n".join(player_lines),
         heading + "\n\n".join(model_lines),
@@ -11980,9 +12630,14 @@ def _guard_unverified_food_claims(
     language: str,
 ) -> str:
     """Replace unverified 'not in Food library' or 'already cheapest' claims when no
-    nutrition or food tool ran in this turn (#1171)."""
+    nutrition or food tool ran in this turn (#1171), and a made-up change to meal
+    amounts whatever ran: no tool of the model can save one (#1268)."""
     if not reply or not reply.strip():
         return reply
+    if not any(str(getattr(message, "name", "")) == "propose_food_log" for message in model_messages):
+        unsaved = meal_amounts_chat.unsaved_claim_reply(query, reply, language)
+        if unsaved is not None:
+            return unsaved
     if _nutrition_or_food_tool_ran(model_messages):
         return reply
     if not _is_food_swap_or_budget_context(query, previous_assistant_text):
@@ -12136,6 +12791,7 @@ def composite_intent_node(state: AssistantState, config: dict[str, Any] | None =
     handler_map = {
         "clinical_intercept": clinical_intercept_node,
         "banned_movement": banned_movement_node,
+        "muscle_soreness": muscle_soreness_node,
         "telemetry_intercept": telemetry_intercept_node,
         "exercise_history": exercise_history_node,
         "exercise_substitution": exercise_substitution_node,
@@ -12256,6 +12912,7 @@ builder.add_node("hydrate_context", _safe_node(hydrate_context_node))
 builder.add_node("router", _safe_node(router_node))
 builder.add_node("clinical_intercept", _safe_node(clinical_intercept_node))
 builder.add_node("banned_movement", _safe_node(banned_movement_node))
+builder.add_node("muscle_soreness", _safe_node(muscle_soreness_node))
 builder.add_node("telemetry_intercept", _safe_node(telemetry_intercept_node))
 builder.add_node("exercise_history", _safe_node(exercise_history_node))
 builder.add_node("exercise_substitution", _safe_node(exercise_substitution_node))
@@ -12290,6 +12947,7 @@ builder.add_conditional_edges(
     {
         "clinical_intercept": "clinical_intercept",
         "banned_movement": "banned_movement",
+        "muscle_soreness": "muscle_soreness",
         "telemetry_intercept": "telemetry_intercept",
         "exercise_history": "exercise_history",
         "exercise_substitution": "exercise_substitution",
@@ -12318,7 +12976,7 @@ builder.add_conditional_edges(
 )
 
 for node in [
-    "clinical_intercept", "banned_movement", "telemetry_intercept",
+    "clinical_intercept", "muscle_soreness", "banned_movement", "telemetry_intercept",
     "exercise_substitution", "arabic_swap_clarification", "program_mutation", "program_edit", "program_edit_confirmation", "program_edit_reprompt",
     "catalog_search", "injury_area_clarification", "injury_status_update",
     "injury_physician_followup", "injury_doctor_permission", "exercise_clearance_update", "exercise_clearance_disambiguation",
@@ -12530,6 +13188,7 @@ def stream_assistant_turn(
             "telemetry_intercept": telemetry_intercept_node,
             "clinical_intercept": clinical_intercept_node,
             "banned_movement": banned_movement_node,
+            "muscle_soreness": muscle_soreness_node,
             "exercise_substitution": exercise_substitution_node,
             "arabic_swap_clarification": arabic_swap_clarification_node,
             "program_mutation": program_mutation_node,
@@ -12784,12 +13443,18 @@ def stream_assistant_turn(
         and not (result and result.get("program_edit_preview"))
         and _can_append_physician_followup(intent, content, pending_area_clarification)
     )
-    if ledger is not None and not state.get("off_topic") and can_add_question:
+    # Right after normal soreness, the doctor question would sound like it is about that (#1357).
+    if (
+        ledger is not None
+        and not state.get("off_topic")
+        and can_add_question
+        and not is_normal_muscle_soreness(query)
+    ):
         followup = _pending_physician_followup(ledger, query)
         if followup is not None:
             injury_id = str(followup["id"])
             if _mark_physician_followup_asked(ledger, injury_id):
-                question = (
+                question = doctor_question(followup.get("body_area"), query) or (
                     PHYSICIAN_FOLLOWUP_AR
                     if ARABIC_SCRIPT_RE.search(query)
                     else PHYSICIAN_FOLLOWUP_EN

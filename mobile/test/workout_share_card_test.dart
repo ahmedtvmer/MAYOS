@@ -1,14 +1,15 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mayos_mobile/src/core/models.dart';
 import 'package:mayos_mobile/src/core/personal_records.dart';
 import 'package:mayos_mobile/src/features/player/workout/workout_share_card.dart';
 import 'package:mayos_mobile/src/features/player/workout/workout_card_action_adapter.dart';
+import 'package:mayos_mobile/src/features/player/workout/workout_card_action_platform_stub.dart';
 import 'package:mayos_mobile/src/features/player/workout/workout_card_web_action_adapter.dart';
 import 'package:mayos_mobile/src/features/player/workout/workout_photo_adapter.dart';
 import 'support/fake_analytics_client.dart';
@@ -694,6 +695,47 @@ void main() {
     expect(actions.saves, 1);
     expect(actions.shares, 0);
   });
+
+  for (final (String name, bool saved, int shareSheets) in <(String, bool, int)>[
+    ('Save puts the card in the gallery and says so', true, 0),
+    ('Save opens the share menu when the gallery is not available', false, 1),
+  ]) {
+    testWidgets(name, (WidgetTester tester) async {
+      const MethodChannel gallery = MethodChannel('com.mayos/gallery');
+      final List<MethodCall> saves = <MethodCall>[];
+      int shares = 0;
+      final TestDefaultBinaryMessenger messenger =
+          tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(gallery, (MethodCall call) async {
+        saves.add(call);
+        return saved;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(gallery, null));
+      final WorkoutCardActionAdapter actions = NativeWorkoutCardActions(
+          _validPngBytes(), shareMenu: (Uint8List _) async {
+        shares++;
+        return true;
+      });
+      await tester.pumpWidget(MaterialApp(home: Builder(
+        builder: (BuildContext context) => Scaffold(body: TextButton(
+          onPressed: () => captureAndPreviewWorkoutCard(context,
+            const WorkoutShareCard(languageCode: 'en', dayName: 'Push A',
+              stats: WorkoutSummaryStats(exercisesDone: 0, workingSets: 0,
+                totalVolumeKg: 0), records: <WorkoutRecord>[]),
+            capture: () async => _validPngBytes(),
+            actionAdapter: actions), child: const Text('open'))),
+      )));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey<String>('workoutCard.save')));
+      await tester.pumpAndSettle();
+      expect(saves.single.method, 'savePng');
+      expect(saves.single.arguments, _validPngBytes());
+      expect(shares, shareSheets);
+      expect(find.text('Saved to your gallery.'),
+          saved ? findsOneWidget : findsNothing);
+    });
+  }
 
   testWidgets('pending share ignores a second tap callback',
       (WidgetTester tester) async {

@@ -52,8 +52,8 @@ def _build_hidden_today_swap_state(store, tmp_path):
     swapped_protein = float(swapped_meals["day_totals"]["protein_g"])
 
     lower_limit = max(plan_target_protein, math.ceil(orig_protein))
-    assert orig_protein <= lower_limit * 1.05
-    assert swapped_protein > lower_limit * 1.05
+    assert orig_protein <= lower_limit
+    assert swapped_protein > lower_limit
 
     ledger.upsert_health_condition("kidney_failure", status="saved", doctor_protein_g=lower_limit)
     assert not nutrition.plan_exceeds_doctor_protein(ledger)
