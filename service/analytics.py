@@ -362,6 +362,8 @@ PROPERTY_TYPES: dict[str, PropertyType] = {
     "limit": _enum(AI_LIMITS),
     "state": _enum(frozenset({"can_turn_on", "blocked", "needs_install"})),
     "answer": _enum(frozenset({"yes", "no"})),
+    "guide": _enum(frozenset({"home", "program", "nutrition_setup", "nutrition_meals", "progress"})),
+    "replay": _boolean(),
     "example": _enum(
         frozenset(
             {"todays_workout", "training_days", "gym_machine", "log_food", "swap_exercise", "physique_photo"}
@@ -596,6 +598,13 @@ EVENT_CATALOGUE: dict[str, EventContract] = {
     ),
     "notifications_card_turned_on": EventContract("client", dict(_COMMON_PROPERTIES)),
     "notifications_card_not_now": EventContract("client", dict(_COMMON_PROPERTIES)),
+    **{
+        name: EventContract(
+            "client",
+            {**_COMMON_PROPERTIES, "guide": PROPERTY_TYPES["guide"], "replay": PROPERTY_TYPES["replay"]},
+        )
+        for name in ("guide_shown", "guide_skipped", "guide_finished")
+    },
     "assistant_example_tapped": EventContract(
         "client", {**_COMMON_PROPERTIES, "example": PROPERTY_TYPES["example"]}
     ),

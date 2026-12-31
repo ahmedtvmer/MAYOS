@@ -24,10 +24,7 @@ class TourOverlayHost extends ConsumerStatefulWidget {
 }
 
 class _TourOverlayHostState extends ConsumerState<TourOverlayHost> {
-  bool _requiresHomeReopen = false;
-  bool _leftHomeAfterBlock = false;
   bool _suspendScheduled = false;
-  bool _resumeScheduled = false;
   bool _routeRebuildScheduled = false;
   GoRouter? _observedRouter;
 
@@ -65,12 +62,9 @@ class _TourOverlayHostState extends ConsumerState<TourOverlayHost> {
     final int shellTabIndex = ref.watch(playerShellTabProvider);
     final GoRouter router = ref.watch(routerProvider);
     final String routePath = currentTourRoutePath(router);
-    final bool homeIsCurrent =
-        routePath == homePath && shellTabIndex == PlayerShellTab.home.index;
     final bool blocked = !workout.ready ||
-        workout.hasWorkout ||
-        (tour != null && !tour.singleStop && streaming);
-    _syncBlocker(tour, blocked, homeIsCurrent);
+        workout.hasWorkout;
+    _syncBlocker(tour, blocked);
     FeatureEntry? entry;
     if (tour != null) {
       for (final FeatureEntry feature in featureList) {
@@ -118,18 +112,12 @@ class _TourOverlayHostState extends ConsumerState<TourOverlayHost> {
             sentence: Directionality.of(context) == TextDirection.rtl
                 ? entry.sentenceAr
                 : entry.sentenceEn,
-            step: tour.index,
-            stopCount: tour.singleStop ? 1 : tourV1StopCount,
-            dotsCount: tour.stopIds.length,
-            onSkip: () => unawaited(
-              ref.read(tourControllerProvider.notifier).skip(),
-            ),
-            onBack: () => unawaited(
-              ref.read(tourControllerProvider.notifier).back(),
-            ),
-            onNext: () => unawaited(
-              ref.read(tourControllerProvider.notifier).next(),
-            ),
+            step: 0,
+            stopCount: 1,
+            dotsCount: 1,
+            onSkip: ref.read(tourControllerProvider.notifier).dismiss,
+            onBack: () {},
+            onNext: ref.read(tourControllerProvider.notifier).dismiss,
           ),
         if (playerMode && guide != null && guideHandle != null && guideFits)
           SpotlightOverlay(
@@ -152,54 +140,14 @@ class _TourOverlayHostState extends ConsumerState<TourOverlayHost> {
     );
   }
 
-  void _syncBlocker(
-    TourSession? tour,
-    bool blocked,
-    bool homeIsCurrent,
-  ) {
-    if (tour == null) {
-      _requiresHomeReopen = false;
-      _leftHomeAfterBlock = false;
-      return;
-    }
-    if (blocked) {
-      if (!tour.singleStop) {
-        _requiresHomeReopen = true;
-        _leftHomeAfterBlock = !homeIsCurrent;
-      }
-      if (tour.visible && !_suspendScheduled) {
-        _suspendScheduled = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          _suspendScheduled = false;
-          if (mounted && ref.read(tourControllerProvider) == tour) {
-            ref.read(tourControllerProvider.notifier).suspend();
-          }
-        });
-      }
-      return;
-    }
-    if (_requiresHomeReopen && !homeIsCurrent) {
-      _leftHomeAfterBlock = true;
-    }
-    if (!_requiresHomeReopen || !_leftHomeAfterBlock || !homeIsCurrent ||
-        tour.visible || _resumeScheduled) {
-      return;
-    }
-    _requiresHomeReopen = false;
-    _leftHomeAfterBlock = false;
-    _resumeScheduled = true;
+  /// A workout opened over a highlight hides it.
+  void _syncBlocker(TourSession? tour, bool blocked) {
+    if (tour == null || !blocked || !tour.visible || _suspendScheduled) return;
+    _suspendScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _resumeScheduled = false;
-      if (!mounted) return;
-      final GoRouter router = ref.read(routerProvider);
-      final ActiveWorkoutState currentWorkout =
-          ref.read(activeWorkoutControllerProvider);
-      if (currentTourRoutePath(router) == homePath &&
-          ref.read(playerShellTabProvider) == PlayerShellTab.home.index &&
-          currentWorkout.ready &&
-          !currentWorkout.hasWorkout &&
-          !ref.read(playerChatStreamingProvider)) {
-        unawaited(ref.read(tourControllerProvider.notifier).resume());
+      _suspendScheduled = false;
+      if (mounted && ref.read(tourControllerProvider) == tour) {
+        ref.read(tourControllerProvider.notifier).suspend();
       }
     });
   }

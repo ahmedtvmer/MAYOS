@@ -188,15 +188,6 @@ class FakeAnalyticsClient implements AnalyticsClient {
   }
 
   @override
-  void tourEvent(String event, {int? step, bool replay = false}) {
-    if (!enabled) return;
-    events.add(<String, Object>{
-      'event': event,
-      'properties': <String, Object>{if (step != null) 'step': step, if (replay) 'replay': true},
-    });
-  }
-
-  @override
   void showMeTapped(String featureId, {String? source}) {
     if (!enabled) return;
     events.add(<String, Object>{

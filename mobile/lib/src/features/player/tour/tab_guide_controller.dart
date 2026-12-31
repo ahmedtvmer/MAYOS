@@ -73,6 +73,11 @@ final StateNotifierProvider<TabGuideController, TabGuideSession?>
   (ref) => TabGuideController(ref),
 );
 
+/// A guide or a Show me highlight is on the screen: other notices wait for it.
+final Provider<bool> highlightActiveProvider = Provider<bool>((ref) =>
+    ref.watch(tourControllerProvider) != null ||
+    ref.watch(tabGuideControllerProvider) != null);
+
 class TabGuideController extends StateNotifier<TabGuideSession?> {
   TabGuideController(this._ref) : super(null) {
     _ref.listen<AuthState>(authControllerProvider, (_, AuthState next) {

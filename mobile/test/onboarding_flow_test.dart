@@ -22,14 +22,14 @@ import 'package:mayos_mobile/src/core/ui/mayos_player_column.dart';
 import 'package:mayos_mobile/src/core/workout_storage.dart';
 import 'package:mayos_mobile/src/features/player/onboarding/onboarding_screen.dart';
 import 'package:mayos_mobile/src/features/player/onboarding/onboarding_widgets.dart';
-import 'package:mayos_mobile/src/features/player/tour/tour_controller.dart';
+import 'package:mayos_mobile/src/features/player/tour/tab_guide_controller.dart';
 import 'package:mayos_mobile/src/providers.dart';
 
 import 'support/fake_analytics_client.dart';
 import 'support/fake_api_adapter.dart';
 import 'support/fake_mayos_api.dart';
 import 'support/fake_rest_alert_permission_access.dart';
-import 'support/fake_tour_seen_retry_store.dart';
+import 'support/fake_guides_seen_retry_store.dart';
 
 const Map<String, Object> _requiredAnswers = <String, Object>{
   'gender': 'female',
@@ -1122,7 +1122,7 @@ void main() {
         (WidgetTester tester) async {
       final FakeMayosApi fake = _fake(acknowledged: true)
         ..displayLanguage = languageCode
-        ..tourSeenVersion = noProgram ? 1 : 0
+        ..tourCreatedVersion = 2
         ..nullOnboardingProgram = noProgram
         ..recoveryEmail = 'alice@example.com'
         ..intakeAnswers.addAll(_requiredAnswers)
@@ -1151,7 +1151,7 @@ void main() {
             restAlertPermissionPromptStoreProvider.overrideWithValue(
               InMemoryRestAlertPermissionPromptStore(),
             ),
-            tourSeenRetryStoreProvider.overrideWithValue(FakeTourSeenRetryStore()),
+            guidesSeenRetryStoreProvider.overrideWithValue(FakeGuidesSeenRetryStore()),
             _apiOverride(fake),
           ],
           child: const MayosApp(),
@@ -1182,10 +1182,18 @@ void main() {
           findsOneWidget,
         );
       } else {
-        final String firstTourStep =
-            languageCode == 'ar' ? '١ من ٧' : '1 OF 7';
-        await _pumpUntilFound(tester, find.text(firstTourStep));
-        expect(find.text(firstTourStep), findsOneWidget);
+        await _pumpUntilFound(
+            tester, find.byKey(const Key('program_ready_continue')));
+        expect(
+          find.text(languageCode == 'ar' ? 'برنامجك جاهز' : 'Your program is ready'),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('program_ready_xp')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('program_ready_continue')));
+        final String firstGuide =
+            languageCode == 'ar' ? 'تمرينك الجاي' : 'Your next workout';
+        await _pumpUntilFound(tester, find.text(firstGuide));
+        expect(find.text(firstGuide), findsOneWidget);
         final String nextSession =
             languageCode == 'ar' ? 'الحصة التالية' : 'Next session';
         await _pumpUntilFound(tester, find.textContaining(nextSession));
@@ -1229,7 +1237,7 @@ void main() {
             restAlertPermissionPromptStoreProvider.overrideWithValue(
               InMemoryRestAlertPermissionPromptStore(),
             ),
-            tourSeenRetryStoreProvider.overrideWithValue(FakeTourSeenRetryStore()),
+            guidesSeenRetryStoreProvider.overrideWithValue(FakeGuidesSeenRetryStore()),
             _apiOverride(fake),
           ],
           child: const MayosApp(),
@@ -1243,6 +1251,9 @@ void main() {
         find.byKey(const Key('rest_alert_permission_not_now')),
       );
       await tester.tap(find.byKey(const Key('rest_alert_permission_not_now')));
+      await _pumpUntilFound(
+          tester, find.byKey(const Key('program_ready_continue')));
+      await tester.tap(find.byKey(const Key('program_ready_continue')));
       await _pumpUntilFound(tester, find.byKey(const Key('chat_composer')));
       expect(fake.lastIntakeConfirmData?['language'], languageCode);
     });

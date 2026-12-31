@@ -18,7 +18,7 @@ import '../../core/theme/mayos_typography.dart';
 import '../../core/ui/mayos_button.dart';
 import '../../providers.dart';
 import '../../router.dart';
-import '../player/tour/tour_controller.dart';
+import '../player/tour/tab_guide_controller.dart';
 import '../player/tour/tour_targets.dart';
 import '../../core/ui/mayos_logo.dart';
 
@@ -162,7 +162,7 @@ class _InstallPromptHostState extends ConsumerState<InstallPromptHost> {
       if (controller.dialogOpened || ref.read(installPromptProvider) == null) {
         return;
       }
-      if (ref.read(tourControllerProvider) != null ||
+      if (ref.read(highlightActiveProvider) ||
           ref.read(discoverySheetActiveProvider) ||
           route == featureGuidePath || route == whatsNewPath) {
         return;
@@ -197,8 +197,8 @@ class _InstallPromptHostState extends ConsumerState<InstallPromptHost> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<TourSession?>(tourControllerProvider, (_, next) {
-      if (next == null) _schedule();
+    ref.listen<bool>(highlightActiveProvider, (_, bool active) {
+      if (!active) _schedule();
     });
     ref.listen<bool>(discoverySheetActiveProvider, (_, active) {
       if (active) {

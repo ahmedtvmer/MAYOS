@@ -12,12 +12,12 @@ import 'package:mayos_mobile/src/core/theme/theme_mode_store.dart';
 import 'package:mayos_mobile/src/core/token_store.dart';
 import 'package:mayos_mobile/src/core/workout_storage.dart';
 import 'package:mayos_mobile/src/features/player/workout/workout_logger_screen.dart';
-import 'package:mayos_mobile/src/features/player/tour/tour_controller.dart';
+import 'package:mayos_mobile/src/features/player/tour/tab_guide_controller.dart';
 import 'package:mayos_mobile/src/providers.dart';
 
 import 'support/fake_analytics_client.dart';
 import 'support/fake_mayos_api.dart';
-import 'support/fake_tour_seen_retry_store.dart';
+import 'support/fake_guides_seen_retry_store.dart';
 
 const String _account = 'account-alice';
 
@@ -100,7 +100,7 @@ Future<ProviderContainer> _pumpApp(
         baselineCacheStoreProvider
             .overrideWithValue(InMemoryBaselineCacheStore()),
         activeWorkoutStoreProvider.overrideWithValue(store),
-        tourSeenRetryStoreProvider.overrideWithValue(FakeTourSeenRetryStore()),
+        guidesSeenRetryStoreProvider.overrideWithValue(FakeGuidesSeenRetryStore()),
         analyticsClientProvider.overrideWithValue(
           analytics ?? FakeAnalyticsClient(),
         ),

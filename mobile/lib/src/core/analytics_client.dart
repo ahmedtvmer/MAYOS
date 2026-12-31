@@ -110,8 +110,6 @@ abstract interface class AnalyticsClient {
 
   void appLaunched({required String displayMode});
 
-  void tourEvent(String event, {int? step, bool replay = false});
-
   /// A first-visit guide was shown, skipped or finished (#1359).
   void guideEvent(String event, {required String guide, bool replay = false});
 
@@ -198,9 +196,6 @@ class NoOpAnalyticsClient implements AnalyticsClient {
 
   @override
   void appLaunched({required String displayMode}) {}
-
-  @override
-  void tourEvent(String event, {int? step, bool replay = false}) {}
 
   @override
   void guideEvent(String event, {required String guide, bool replay = false}) {}
@@ -498,12 +493,6 @@ class PostHogAnalyticsClient implements AnalyticsClient {
     if (displayMode != 'browser' && displayMode != 'standalone') return;
     _captureEvent('app_launched', <String, Object>{'display_mode': displayMode});
   }
-
-  @override
-  void tourEvent(String event, {int? step, bool replay = false}) => _captureEvent(
-        event,
-        <String, Object>{if (step != null) 'step': step, if (replay) 'replay': true},
-      );
 
   @override
   void guideEvent(String event, {required String guide, bool replay = false}) =>

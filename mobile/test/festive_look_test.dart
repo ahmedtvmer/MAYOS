@@ -18,13 +18,14 @@ import 'package:mayos_mobile/src/features/player/dashboard/dashboard_tab.dart';
 import 'package:mayos_mobile/src/features/player/dashboard/festive_greeting_card.dart';
 import 'package:mayos_mobile/src/features/player/dashboard/home_question_store.dart';
 import 'package:mayos_mobile/src/features/player/tour/feature_list.dart';
+import 'package:mayos_mobile/src/features/player/tour/tab_guide_controller.dart';
 import 'package:mayos_mobile/src/features/player/tour/tour_controller.dart';
 import 'package:mayos_mobile/src/features/shared/install_prompt.dart';
 import 'package:mayos_mobile/src/features/shared/splash_screen.dart';
 import 'package:mayos_mobile/src/providers.dart';
 
 import 'support/fake_mayos_api.dart';
-import 'support/fake_tour_seen_retry_store.dart';
+import 'support/fake_guides_seen_retry_store.dart';
 import 'support/fake_whats_new_seen_retry_store.dart';
 
 class _MemoryStore implements FestiveLookStore {
@@ -109,7 +110,7 @@ Future<void> _pumpHome(
         appModeStoreProvider.overrideWithValue(InMemoryAppModeStore()),
         themeModeStoreProvider.overrideWithValue(InMemoryThemeModeStore(theme)),
         systemDisplayLanguageProvider.overrideWithValue(language),
-        tourSeenRetryStoreProvider.overrideWithValue(FakeTourSeenRetryStore()),
+        guidesSeenRetryStoreProvider.overrideWithValue(FakeGuidesSeenRetryStore()),
         whatsNewSeenRetryStoreProvider
             .overrideWithValue(FakeWhatsNewSeenRetryStore()),
         draftStoreProvider.overrideWithValue(InMemoryDraftStore()),

@@ -30,7 +30,7 @@ import '../auth/auth_controller.dart';
 import '../level/level_check_screen.dart';
 import '../level/level_profile_card.dart';
 import '../tour/tour_targets.dart';
-import '../tour/tour_controller.dart';
+import '../tour/tab_guide_controller.dart';
 import '../xp/xp_widgets.dart';
 import '../../../core/ui/mayos_error_text.dart';
 import '../onboarding/onboarding_widgets.dart'
@@ -1274,15 +1274,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
           ),
         ),
         const SizedBox(height: MayosSpacing.xs),
-        MayosCard(
-          padding: EdgeInsets.zero,
-          child: MayosSettingsTile(
-            icon: Icons.replay,
-            title: copy.replayTour,
-            onTap: () => ref.read(tourControllerProvider.notifier).startTour(
-              ref.read(tourCurrentVersionProvider), replay: true,
+        TourTarget(
+          id: 'show_guides_again',
+          child: MayosCard(
+            padding: EdgeInsets.zero,
+            child: MayosSettingsTile(
+              icon: Icons.replay,
+              title: copy.replayGuides,
+              onTap:
+                  ref.read(tabGuideControllerProvider.notifier).replayAll,
             ),
-          ),
+        ),
         ),
         const SizedBox(height: MayosSpacing.md),
         TourTarget(
