@@ -41,22 +41,36 @@ final Provider<NumberCardStore> numberCardStoreProvider =
 ///
 /// The server builds every word, so the assistant gives the same explanation.
 class NumberCard extends ConsumerStatefulWidget {
-  const NumberCard({required this.explanation, super.key});
+  const NumberCard(
+      {required this.explanation, this.startOpen = false, super.key});
 
   final Map<String, dynamic> explanation;
+
+  /// The Player came here from the link in Nutrition, so show the card at once.
+  final bool startOpen;
 
   @override
   ConsumerState<NumberCard> createState() => _NumberCardState();
 }
 
-class _NumberCardState extends ConsumerState<NumberCard> {
-  bool _open = false;
+class _NumberCardState extends ConsumerState<NumberCard>
+    with AutomaticKeepAliveClientMixin<NumberCard> {
+  /// Scrolling away and back keeps the card as the Player left it.
+  @override
+  bool get wantKeepAlive => true;
+
+  late bool _open = widget.startOpen;
   bool _touched = false;
 
   @override
   void initState() {
     super.initState();
     unawaited(_openTheFirstTime());
+    if (widget.startOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(Scrollable.ensureVisible(context));
+      });
+    }
   }
 
   Future<void> _openTheFirstTime() async {
@@ -73,6 +87,7 @@ class _NumberCardState extends ConsumerState<NumberCard> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final TextTheme text = Theme.of(context).textTheme;
     final MayosThemeExtension tokens = MayosTheme.of(context);
     final String? note = _text('note');

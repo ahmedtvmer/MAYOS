@@ -340,6 +340,11 @@ CONVERSATIONS = (
         language="ar",
     ),
     Conversation(
+        "eat-less-typo", "#1338", players.EVERYDAY,
+        (Turn("يتفع اكل اقل؟", mentions=("أقل هدف آمن",)),),
+        language="ar",
+    ),
+    Conversation(
         "why-this-number-after-a-pace-change", "#1338", players.PACE_LOWERED,
         (Turn("leh el so3rat bta3ty 2a2al?", mentions=("وزنك اللي سجلته",)),),
         language="ar",

@@ -41,8 +41,12 @@ import '../../../core/connectivity_message.dart';
 import '../../../core/display_language/copy_context.dart';
 
 class NutritionTab extends ConsumerStatefulWidget {
-  const NutritionTab({this.targetsOnly = false, super.key});
+  const NutritionTab(
+      {this.targetsOnly = false, this.openNumberCard = false, super.key});
   final bool targetsOnly;
+
+  /// Opens "How we got your number" in the Targets view (#1338).
+  final bool openNumberCard;
 
   @override
   ConsumerState<NutritionTab> createState() => _NutritionTabState();
@@ -845,7 +849,10 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
                 ],
               ],
             ),
-        onShowTargets: () => _showTargets(copy));
+        onShowTargets: () => _showTargets(copy),
+        onShowNumber: _plan!.explanation?[copy.isArabic ? 'ar' : 'en'] is Map
+            ? () => _showTargets(copy, openNumberCard: true)
+            : null);
   }
 
   /// Reminder settings: Sleep hours, water, supplements and workouts (#975).
@@ -862,20 +869,23 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
                     children: const <Widget>[PushSettingsCard()])))));
   }
 
-  Future<void> _showTargets(NutritionCopy copy) async {
+  Future<void> _showTargets(NutritionCopy copy,
+      {bool openNumberCard = false}) async {
     await Navigator.of(context).push<void>(MaterialPageRoute<void>(
         builder: (_) => Directionality(
             textDirection:
                 copy.isArabic ? TextDirection.rtl : TextDirection.ltr,
             child: Scaffold(
                 appBar: AppBar(title: Text(copy.targetsTitle)),
-                body: const NutritionTab(targetsOnly: true)))));
+                body: NutritionTab(
+                    targetsOnly: true, openNumberCard: openNumberCard)))));
     if (mounted) await _load();
   }
 
   Widget _targetDetails(NutritionCopy copy) => NutritionTargetsView(
       plan: _plan!,
       copy: copy,
+      openNumberCard: widget.openNumberCard,
       onAdjust: _saving ? null : _adjustGoal,
       onActivity: _saving || _plan!.authority == 'coach'
           ? null

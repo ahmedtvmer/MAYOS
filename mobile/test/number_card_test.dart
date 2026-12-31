@@ -48,7 +48,8 @@ Map<String, dynamic> _state(Map<String, dynamic>? explanation) => <String, dynam
     };
 
 Future<void> _pump(WidgetTester tester, Map<String, dynamic>? explanation,
-    _Store store, {String language = 'en', double textScale = 1}) async {
+    _Store store, {String language = 'en', double textScale = 1,
+    bool targetsOnly = true}) async {
   tester.view.physicalSize = const Size(390, 1600);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -80,7 +81,7 @@ Future<void> _pump(WidgetTester tester, Map<String, dynamic>? explanation,
       builder: (BuildContext context, Widget? child) => MediaQuery(
           data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
           child: child!),
-      home: const Scaffold(body: NutritionTab(targetsOnly: true)),
+      home: Scaffold(body: NutritionTab(targetsOnly: targetsOnly)),
     ),
   ));
   await tester.pumpAndSettle();
@@ -119,6 +120,36 @@ void main() {
     await _pump(tester, null, _Store());
     expect(find.text('1290'), findsOneWidget);
     expect(find.byKey(const Key('number_card_toggle')), findsNothing);
+  });
+
+  for (final String language in <String>['en', 'ar']) {
+    testWidgets('$language: Nutrition links to the card, already open', (WidgetTester tester) async {
+      // Opened before, so only the link opens it.
+      await _pump(tester, _steps, _Store()..wasSeen = true,
+          language: language, targetsOnly: false);
+      expect(find.byType(NumberCard), findsNothing);
+      expect(find.text(language == 'ar' ? 'حسبنا رقمك إزاي؟' : 'How we got your number'), findsOneWidget);
+      expect(tester.getSize(find.byKey(const Key('number_card_link'))).height, greaterThanOrEqualTo(48));
+      await tester.tap(find.byKey(const Key('number_card_link')));
+      await tester.pumpAndSettle();
+      expect(find.byType(NumberCard), findsOneWidget);
+      expect(find.text('Your body at rest'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('has no link when there is no card', (WidgetTester tester) async {
+    await _pump(tester, null, _Store(), targetsOnly: false);
+    expect(find.byKey(const Key('nutrition_targets')), findsOneWidget);
+    expect(find.byKey(const Key('number_card_link')), findsNothing);
+  });
+
+  testWidgets('has no link on a past day', (WidgetTester tester) async {
+    await _pump(tester, _steps, _Store(), targetsOnly: false);
+    await tester.tap(find.byTooltip('Previous day'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('nutrition_targets')), findsOneWidget);
+    expect(find.byKey(const Key('number_card_link')), findsNothing);
   });
 
   testWidgets('fits in Arabic at a large text size', (WidgetTester tester) async {
