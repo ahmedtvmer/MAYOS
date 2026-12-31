@@ -2264,8 +2264,8 @@ class StretchOut(BaseModel):
 
 
 class SwapProgramDayOut(PersistedProgramDaySchema):
-    #: Finish a Hybrid workout (#1339); empty for Gym or when none is safe today.
-    stretches: list[StretchOut] = Field(default_factory=list)
+    #: Finish a Hybrid workout (#1339); left out for Gym or when none is safe today.
+    stretches: list[StretchOut] = Field(default_factory=list, exclude_if=lambda value: not value)
     exercises: list[SwapProgramExerciseOut] = Field(
         min_length=1,
         max_length=MAX_EXERCISES_PER_DAY,
@@ -2285,7 +2285,7 @@ class ActiveProgramExerciseOut(SwapProgramExerciseOut):
 
 
 class ActiveProgramDayOut(PersistedProgramDaySchema):
-    stretches: list[StretchOut] = Field(default_factory=list)
+    stretches: list[StretchOut] = Field(default_factory=list, exclude_if=lambda value: not value)
     exercises: list[ActiveProgramExerciseOut] = Field(
         min_length=1,
         max_length=MAX_EXERCISES_PER_DAY,
