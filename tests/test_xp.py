@@ -1,5 +1,6 @@
 """XP, ranks and the weekly-streak award (#743, #795)."""
 
+import sqlite3
 from datetime import date, datetime
 from types import SimpleNamespace
 
@@ -303,3 +304,33 @@ def test_the_v66_migration_adds_the_xp_tables(api):
 ])
 def test_weeks_start_on_saturday(today, expected):
     assert xp_service.saturday_week_start(today).isoformat() == expected
+
+
+# --- saved comeback XP (#1372) ----------------------------------------------
+
+
+def test_the_first_workout_after_a_week_off_saves_comeback_xp_once(api, monkeypatch):
+    client, db = api
+    _freeze(monkeypatch)
+    _prepare_player(client, db)
+    _seed_status_workouts(db, "p1", ["2026-12-06", "2026-12-08", "2026-12-20"])
+    db.switch_user("p1")
+
+    for _ in range(2):
+        xp_service.ensure_xp_current(db.ledger, 0, date(2026, 12, 21))
+
+    comebacks = [row for row in _xp_rows(db, "p1") if row[0] == "comeback"]
+    assert [row[1] for row in comebacks] == [xp_service.XP_COMEBACK]
+
+
+def test_an_award_the_table_does_not_know_fails_and_a_repeat_is_skipped(api):
+    client, db = api
+    _prepare_player(client, db)
+    db.switch_user("p1")
+    ledger = db.ledger
+    now = "2026-12-20T10:00:00+00:00"
+    for _ in range(2):
+        ledger.add_xp_award("comeback", 50, now_iso=now, session_id="s1")
+    assert ledger.xp_total() == 50
+    with pytest.raises(sqlite3.IntegrityError):
+        ledger.add_xp_award("unknown", 50, now_iso=now, session_id="s1")
