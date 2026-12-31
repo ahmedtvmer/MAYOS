@@ -124,7 +124,20 @@ void main() {
   testWidgets('fits in Arabic at a large text size', (WidgetTester tester) async {
     await _pump(tester, _steps, _Store(),
         language: 'ar', textScale: 2);
+    // Large text pushes the card below the screen, where it isn't built yet.
+    final Finder list = find.descendant(
+        of: find.byKey(const Key('nutrition_targets_list')),
+        matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(
+        find.byKey(const Key('number_card_toggle')), 200, scrollable: list);
+    await tester.pumpAndSettle();
     expect(find.text('حسبنا رقمك إزاي؟'), findsOneWidget);
+    for (final String line in <String>['Your body at rest',
+        'With your day and training', 'about 1,700 kcal', 'Target reason.',
+        'Extra cardio line.', 'Safe minimum note.', 'Starting estimate line.']) {
+      await tester.scrollUntilVisible(find.text(line), 200, scrollable: list);
+      expect(find.text(line), findsOneWidget);
+    }
     expect(tester.takeException(), isNull);
   });
 }
