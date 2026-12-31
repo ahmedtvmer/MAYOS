@@ -432,6 +432,7 @@ those definitions.
 | `decision_actor` | `player` or `coach` | Whether the Player or assigned Coach held Nutrition authority when deciding. |
 | `state` | `can_turn_on`, `blocked`, or `needs_install` | State shown by the Home notifications card (#1199). |
 | `answer` | `yes` or `no` | Player's choice on the Home product-email card (#1199). |
+| `example` | `todays_workout`, `training_days`, `gym_machine`, `log_food`, `swap_exercise`, or `physique_photo` | Example the Player tapped in the assistant welcome (#1350); never chat text. |
 
 ## PostHog and operational database boundary
 
