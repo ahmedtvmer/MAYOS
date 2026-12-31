@@ -11,7 +11,7 @@ position.beginner_compound_first, position.stabilizer_safety;
 sets.coach_dose, sets.recovery_cut; reps.movement_class,
 reps.rep_preference; rir.experience_level, rir.test_set_rule, rir.before_related_compound; rest.movement_class; warmup.template;
 sets.player_edit;
-cardio.fat_loss_finisher, cardio.coach_option; day_order.full_body_distributed,
+cardio.fat_loss_finisher, cardio.hybrid_day, cardio.coach_option; day_order.full_body_distributed,
 day_order.full_body_glute_priority,
 day_order.upper_lower_alternating, day_order.female_upper_lower, day_order.arnold,
 day_order.arnold_x_ul, day_order.anterior_posterior, day_order.ppl,
@@ -31,6 +31,8 @@ weekly_exposures, the days a week the muscle is trained in the finished Program 
 
 from dataclasses import dataclass
 from typing import Any
+
+from core.training_style import HYBRID
 
 
 SPLIT_FREQUENCY_DEFAULT = "split.frequency_default"
@@ -75,6 +77,7 @@ RIR_BEFORE_RELATED_COMPOUND = "rir.before_related_compound"
 REST_MOVEMENT_CLASS = "rest.movement_class"
 WARMUP_TEMPLATE = "warmup.template"
 CARDIO_FAT_LOSS_FINISHER = "cardio.fat_loss_finisher"
+CARDIO_HYBRID_DAY = "cardio.hybrid_day"
 CARDIO_COACH_OPTION = "cardio.coach_option"
 
 # Later Program changes (#494)
@@ -296,7 +299,7 @@ def exercise_rationale(
     }
 
 
-def _day_rationale(day: Any, coach_cardio: Any) -> dict[str, Any]:
+def _day_rationale(day: Any, coach_cardio: Any, *, hybrid_cardio: bool = False) -> dict[str, Any]:
     from agent.program_blueprints import FAT_LOSS_CARDIO_BODYWEIGHT_NOTE
     from core.cardio_steps import step_of
 
@@ -311,7 +314,7 @@ def _day_rationale(day: Any, coach_cardio: Any) -> dict[str, Any]:
     )
     if walk_step is not None or outdoor_walk:
         cardio = {
-            "code": CARDIO_FAT_LOSS_FINISHER,
+            "code": CARDIO_HYBRID_DAY if hybrid_cardio else CARDIO_FAT_LOSS_FINISHER,
             "params": {"step": walk_step} if walk_step is not None else {},
         }
     elif day.cardio:
@@ -333,8 +336,12 @@ def _day_rationale(day: Any, coach_cardio: Any) -> dict[str, Any]:
     }
 
 
-def build_program_rationale(program: Any, split_plan: Any, coach_cardio: Any = None) -> dict[str, Any]:
-    return {
+def build_program_rationale(
+    program: Any, split_plan: Any, coach_cardio: Any = None,
+    *, hybrid_days: int | None = None, fat_loss: bool = False,
+) -> dict[str, Any]:
+    hybrid_cardio = hybrid_days is not None and not fat_loss
+    rationale = {
         "split": {
             "code": getattr(split_plan, "split_reason_code", SPLIT_FREQUENCY_DEFAULT),
             "params": {"split": program.split_type, "frequency": program.weekly_frequency},
@@ -343,6 +350,13 @@ def build_program_rationale(program: Any, split_plan: Any, coach_cardio: Any = N
             "code": getattr(split_plan, "day_order_reason_code", DAY_ORDER_TEMPLATE),
             "params": {"split": program.split_type},
         },
-        "days": [_day_rationale(day, coach_cardio) for day in program.days],
+        "days": [
+            _day_rationale(day, coach_cardio, hybrid_cardio=hybrid_cardio) for day in program.days
+        ],
         "focus_muscles": [],
     }
+    if hybrid_days is not None:
+        rationale["training_style"] = {
+            "style": HYBRID, "cardio_days": None if fat_loss else hybrid_days,
+        }
+    return rationale

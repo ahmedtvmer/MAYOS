@@ -1203,6 +1203,9 @@ class ProfileUpdate(BaseModel):
     sleep_hours: str | None = None
     #: Exercises the Player asked to skip (#1039).
     skipped_exercises: list[dict[str, str]] | None = None
+    #: Lifting only, or lifting with cardio days and a finishing stretch (#1339).
+    training_style: Literal["gym", "hybrid"] | None = None
+    hybrid_cardio_days: Literal[2, 3] | None = None
     weak_points: list[dict[str, str]] | None = None
     movement_restrictions: list[str] | None = None
 
@@ -2251,7 +2254,18 @@ class SwapProgramExerciseOut(PersistedProgramExerciseSchema):
     )
 
 
+class StretchOut(BaseModel):
+    """A finishing stretch; the app holds its name and steps."""
+
+    muscle: str
+    exercise_id: str
+    seconds: int
+    per_side: bool
+
+
 class SwapProgramDayOut(PersistedProgramDaySchema):
+    #: Finish a Hybrid workout (#1339); empty for Gym or when none is safe today.
+    stretches: list[StretchOut] = Field(default_factory=list)
     exercises: list[SwapProgramExerciseOut] = Field(
         min_length=1,
         max_length=MAX_EXERCISES_PER_DAY,
@@ -2271,6 +2285,7 @@ class ActiveProgramExerciseOut(SwapProgramExerciseOut):
 
 
 class ActiveProgramDayOut(PersistedProgramDaySchema):
+    stretches: list[StretchOut] = Field(default_factory=list)
     exercises: list[ActiveProgramExerciseOut] = Field(
         min_length=1,
         max_length=MAX_EXERCISES_PER_DAY,

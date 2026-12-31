@@ -5,17 +5,20 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from agent.program_blueprints import is_fat_loss_goal
 from agent.program_generator import PROGRAM_DESIGN_VERSION, generate_program_pipeline
 from agent.program_weeks import (
     final_week_is_complete,
     flatten_program_days,
     normalize_program_weeks,
 )
+from core.training_style import hybrid_enabled, program_matches_profile
 from service._base import ledger_scope
 from service import analytics, cardio_steps
 from service.exercise_alternatives import ExerciseAlternatives
 from service.focus_extras import label_focus_extras
 from service.program_analytics import ProgramAnalyticsActor, capture_program_exercise_swapped, capture_program_generated
+from service.stretches import add_stretches
 
 COACH_CONTROLLED_ERROR = "Your assigned coach controls your program. Ask your coach for changes."
 COACH_CONTROLLED_REQUEST_ERROR = (
@@ -25,9 +28,11 @@ COACH_CONTROLLED_REQUEST_ERROR = (
 _PROGRAM_NOT_LOADED = object()
 #: Covers one Saturday-to-Friday week in every timezone.
 TRAINED_DAYS_LOOKBACK = 8
+TRAINING_STYLE_CHANGED = "training_style_changed"
 #: Profile edits that offer a rebuild even when the Program has the current design.
 PROFILE_OFFER_REASONS = (
     "focus_muscles_changed", "training_experience_changed", "easier_start_finished",
+    TRAINING_STYLE_CHANGED,
 )
 
 
@@ -123,6 +128,8 @@ def with_library_equipment(program: Any, db: Any, ledger: Any = None) -> dict[st
                 )
                 label_suggested_substitutes(exercise, db)
     label_focus_extras(weeks, payload.get("program_rationale"))
+    if ledger is not None:
+        add_stretches(payload, weeks, db, ledger)
     payload["weeks"] = weeks
     payload["days"] = flatten_program_days(weeks)
     source_template_id = payload.get("source_template_id")
@@ -200,7 +207,7 @@ def active_program_response(
         db, ledger, player_account_id, program
     )
     payload["regeneration_offer_reason"] = (
-        ledger.program_design_offer_reason()
+        _offer_reason(ledger, program)
         or ("design_version" if program.design_version != PROGRAM_DESIGN_VERSION else None)
     )
     return {
@@ -224,11 +231,30 @@ def should_offer_design_regeneration(
         and (
             program.design_version != PROGRAM_DESIGN_VERSION
             or (
-                ledger.program_design_offer_reason() in PROFILE_OFFER_REASONS
+                _offer_reason(ledger, program) in PROFILE_OFFER_REASONS
                 and ledger.program_design_offer_decision() is None
             )
         )
     )
+
+
+def program_fits_training_style(ledger: Any, program: Any) -> bool:
+    """Whether the Program already has the Training style and cardio days in the profile."""
+    profile = ledger.get_player_profile() or {}
+    return program_matches_profile(
+        program, profile,
+        fat_loss=is_fat_loss_goal(profile.get("current_goal"), profile.get("long_term_goal")),
+    )
+
+
+def _offer_reason(ledger: Any, program: Any) -> str | None:
+    """The saved offer reason; a Training style offer ends once the Program fits (#1339)."""
+    reason = ledger.program_design_offer_reason()
+    if reason == TRAINING_STYLE_CHANGED and (
+        not hybrid_enabled() or program_fits_training_style(ledger, program)
+    ):
+        return None
+    return reason
 
 
 def offer_program_rebuild(db: Any, ledger: Any, player_account_id: str | None, reason: str) -> bool:

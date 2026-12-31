@@ -257,7 +257,8 @@ def save_step(
     for day in (rationale or {}).get("days", []):
         if (int(day.get("week_order", 1)), int(day.get("day_order", 0))) in changed_days:
             day["cardio"] = {
-                "code": CARDIO_FAT_LOSS_FINISHER,
+                # A Hybrid day keeps its own reason (#1339).
+                "code": (day.get("cardio") or {}).get("code") or CARDIO_FAT_LOSS_FINISHER,
                 "params": {"step": change.step, "reason": change.reason},
             }
     copy["program_rationale"] = rationale

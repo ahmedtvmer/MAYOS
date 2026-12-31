@@ -20,7 +20,7 @@ from utils.equipment_access import (
 logger = MayosLogger().get_logger(__name__)
 
 # Current target schema version for all user ledgers
-CURRENT_LEDGER_SCHEMA_VERSION: int = 89
+CURRENT_LEDGER_SCHEMA_VERSION: int = 90
 
 MEAL_SETUP_DDL: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS meal_setup ("
@@ -1827,6 +1827,14 @@ def _migrate_v88_to_v89(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+def _migrate_v89_to_v90(conn: sqlite3.Connection) -> None:
+    """Adds the Training style and Hybrid cardio days (#1339); empty means never asked."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(user_profile)")}
+    for name, kind in (("training_style", "TEXT"), ("hybrid_cardio_days", "INTEGER")):
+        if columns and name not in columns:
+            conn.execute(f"ALTER TABLE user_profile ADD COLUMN {name} {kind}")
+
+
 def get_ledger_schema_version(conn: sqlite3.Connection) -> int:
     """Reads the current user_version PRAGMA from the SQLite connection."""
     cursor = conn.cursor()
@@ -2012,6 +2020,7 @@ MIGRATION_REGISTRY: dict[int, MigrationCallable] = {
     86: _migrate_v86_to_v87,
     87: _migrate_v87_to_v88,
     88: _migrate_v88_to_v89,
+    89: _migrate_v89_to_v90,
 }
 
 
