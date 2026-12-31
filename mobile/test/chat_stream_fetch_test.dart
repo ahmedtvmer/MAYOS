@@ -252,7 +252,7 @@ void main() {
     expect(fetch.headers['X-MAYOS-Client'], 'web/test');
     expect(fetch.headers['X-MAYOS-Build'], '17');
     expect(fetch.headers['Accept-Language'], 'ar');
-    expect(jsonDecode(fetch.body), <String, String>{'content': 'hello'});
+    expect(jsonDecode(fetch.body), <String, dynamic>{'content': 'hello', 'fact_updates': true});
 
     final FakeApiAdapter adapter = FakeApiAdapter(
         (_) => const FakeResponse(204));
