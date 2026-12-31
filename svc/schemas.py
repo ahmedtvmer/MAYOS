@@ -308,6 +308,10 @@ class TourSeenVersionIn(BaseModel):
     version: int = Field(ge=0)
 
 
+class GuideSeenIn(BaseModel):
+    guide: Literal["home", "program", "nutrition_setup", "nutrition_meals", "progress"]
+
+
 class WhatsNewSeenReleaseIn(BaseModel):
     release: int = Field(ge=0)
 
@@ -448,6 +452,7 @@ class AccountOut(BaseModel):
     tour_seen_version: int = 0
     whats_new_seen_release: int = 0
     tour_created_version: int = 0
+    guides_seen: list[str] = []
     recovery_email_verified: bool = False
     google_email: str | None = None
     product_emails_opted_in: bool = False
@@ -2834,6 +2839,8 @@ class IntakeConfirmOut(BaseModel):
     fields: list[IntakeFieldOut] = []
     #: True when chat holds the first injury follow-up question: the app opens chat (#1038).
     injury_followup: bool = False
+    #: The one-time XP for finishing setup (#1359); 0 when no program was made.
+    xp_awarded: int = 0
 
 
 class TrainingPauseStatusOut(BaseModel):

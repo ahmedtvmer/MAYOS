@@ -110,7 +110,8 @@ abstract interface class AnalyticsClient {
 
   void appLaunched({required String displayMode});
 
-  void tourEvent(String event, {int? step, bool replay = false});
+  /// A first-visit guide was shown, skipped or finished (#1359).
+  void guideEvent(String event, {required String guide, bool replay = false});
 
   void showMeTapped(String featureId, {String? source});
 
@@ -197,7 +198,7 @@ class NoOpAnalyticsClient implements AnalyticsClient {
   void appLaunched({required String displayMode}) {}
 
   @override
-  void tourEvent(String event, {int? step, bool replay = false}) {}
+  void guideEvent(String event, {required String guide, bool replay = false}) {}
 
   @override
   void showMeTapped(String featureId, {String? source}) {}
@@ -494,10 +495,8 @@ class PostHogAnalyticsClient implements AnalyticsClient {
   }
 
   @override
-  void tourEvent(String event, {int? step, bool replay = false}) => _captureEvent(
-        event,
-        <String, Object>{if (step != null) 'step': step, if (replay) 'replay': true},
-      );
+  void guideEvent(String event, {required String guide, bool replay = false}) =>
+      _captureEvent(event, <String, Object>{'guide': guide, 'replay': replay});
 
   @override
   void showMeTapped(String featureId, {String? source}) => _captureEvent(

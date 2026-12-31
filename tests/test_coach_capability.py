@@ -179,6 +179,7 @@ def test_owner_issued_invite_grants_capability_without_reissuing_token(api, monk
         # current Tour version, and already past every shipped What's new item.
         "tour_seen_version": 0,
         "tour_created_version": CURRENT_TOUR_VERSION,
+        "guides_seen": [],
         "whats_new_seen_release": CURRENT_FEATURE_RELEASE,
         "lifter_ai_allowance": None,
         "coach_ai_allowance": None,

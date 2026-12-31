@@ -8,8 +8,13 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-CURRENT_TOUR_VERSION = 1
+# Version 2 replaced the one Tour with a guide per tab (#1359). Accounts created
+# before it keep their older version and never see a guide by themselves.
+CURRENT_TOUR_VERSION = 2
 CURRENT_FEATURE_RELEASE = 25
+
+# Each first-visit guide's bit in accounts.guides_seen. Never reuse or renumber one.
+GUIDE_BITS = {"home": 1, "program": 2, "nutrition_setup": 4, "nutrition_meals": 8, "progress": 16}
 
 _ANALYTICS_ALLOWED_SQL = (
     "COALESCE((SELECT analytics_allowed FROM account_analytics_preferences "
@@ -33,7 +38,7 @@ class RegistryAccountsMixin:
 
     _ACCOUNT_COLUMNS = (
         "account_id, username, ledger_id, status, is_player, is_coach, session_epoch, created_at, deleted_at, last_seen_at, last_seen_build, display_language, "
-        + _ANALYTICS_ALLOWED_SQL + ", tour_seen_version, tour_created_version, whats_new_seen_release"
+        + _ANALYTICS_ALLOWED_SQL + ", tour_seen_version, tour_created_version, whats_new_seen_release, guides_seen"
     )
 
     @staticmethod
@@ -57,6 +62,7 @@ class RegistryAccountsMixin:
             "tour_seen_version": int(row[13] or 0),
             "tour_created_version": int(row[14] or 0),
             "whats_new_seen_release": int(row[15] or 0),
+            "guides_seen": [name for name, bit in GUIDE_BITS.items() if int(row[16] or 0) & bit],
         }
 
     @staticmethod
@@ -253,6 +259,17 @@ class RegistryAccountsMixin:
                 "UPDATE accounts SET tour_seen_version = MAX(tour_seen_version, ?) "
                 "WHERE account_id = ? AND status = 'active' AND deleted_at IS NULL",
                 (version, str(account_id)),
+            )
+            return cursor.rowcount == 1
+
+    def add_account_guide_seen(self, account_id: str, guide: str) -> bool:
+        """Marks one first-visit guide seen on every device; a repeat changes nothing."""
+        self.ensure_account_schema()
+        with self.catalog_transaction(immediate=True):
+            cursor = self.catalog_conn.execute(
+                "UPDATE accounts SET guides_seen = guides_seen | ? "
+                "WHERE account_id = ? AND status = 'active' AND deleted_at IS NULL",
+                (GUIDE_BITS[guide], str(account_id)),
             )
             return cursor.rowcount == 1
 

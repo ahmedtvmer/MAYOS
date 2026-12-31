@@ -1800,21 +1800,24 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
                   if (weekDays.length > 1) ...<Widget>[
                     if (program.weekCount > 1)
                       const SizedBox(height: MayosSpacing.sm),
-                    ProgramDayButtons(
-                      days: weekDays,
-                      selectedDayOrder: shownDay.dayOrder,
-                      nextDayOrder:
-                          nextWorkoutDay?.weekOrder == shownDay.weekOrder
-                              ? nextWorkoutDay?.dayOrder
-                              : null,
-                      doneDayOrders: doneDayOrders(
-                        program,
-                        shownDay.weekOrder,
-                        trained,
-                        ref.watch(clockProvider)(),
+                    TourTarget(
+                      id: 'program_days',
+                      child: ProgramDayButtons(
+                        days: weekDays,
+                        selectedDayOrder: shownDay.dayOrder,
+                        nextDayOrder:
+                            nextWorkoutDay?.weekOrder == shownDay.weekOrder
+                                ? nextWorkoutDay?.dayOrder
+                                : null,
+                        doneDayOrders: doneDayOrders(
+                          program,
+                          shownDay.weekOrder,
+                          trained,
+                          ref.watch(clockProvider)(),
+                        ),
+                        onSelected: (int day) =>
+                            _openDay(shownDay.weekOrder, day, nextWorkoutDay),
                       ),
-                      onSelected: (int day) =>
-                          _openDay(shownDay.weekOrder, day, nextWorkoutDay),
                     ),
                   ],
                   if (program.weekCount > 1 || weekDays.length > 1)

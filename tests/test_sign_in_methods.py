@@ -17,7 +17,7 @@ from service import auth as auth_service
 from service import password_reset as reset_service
 from svc.app import create_app
 from svc.dependencies import GoogleIdentity, GoogleIdentityError, get_db, get_google_verifier
-from database.registry.accounts import CURRENT_FEATURE_RELEASE
+from database.registry.accounts import CURRENT_FEATURE_RELEASE, CURRENT_TOUR_VERSION
 
 TEST_JWT_SECRET = "test-secret-key-0123456789abcdef"
 TEST_WEB_CLIENT_ID = "1234567890-testapps.googleusercontent.com"
@@ -152,12 +152,16 @@ def test_tour_seen_version_is_account_scoped_and_defaults_to_unseen(api):
         conn.execute("ALTER TABLE accounts DROP COLUMN tour_created_version")
         conn.execute("ALTER TABLE accounts DROP COLUMN tour_seen_version")
         conn.execute("ALTER TABLE accounts DROP COLUMN whats_new_seen_release")
+        conn.execute("ALTER TABLE accounts DROP COLUMN guides_seen")
     _db._account_schema_ready = False
 
     assert _me(client, alice)["tour_seen_version"] == 0
     assert _me(client, bob)["tour_seen_version"] == 0
     assert _me(client, alice)["whats_new_seen_release"] == 0
     assert _me(client, bob)["whats_new_seen_release"] == 0
+    # An account from before the guides keeps an older version, so none opens by itself.
+    assert _me(client, alice)["guides_seen"] == []
+    assert _me(client, alice)["tour_created_version"] < CURRENT_TOUR_VERSION
     saved = client.put("/auth/tour-seen", headers=_authed(alice), json={"version": 1})
     assert saved.status_code == 200, saved.text
     assert saved.json() == {"tour_seen_version": 1}
@@ -192,6 +196,24 @@ def test_whats_new_seen_release_is_scoped_and_monotonic(api):
     assert second_session != alice
     assert _me(client, second_session)["whats_new_seen_release"] == CURRENT_FEATURE_RELEASE
     assert _me(client, bob)["whats_new_seen_release"] == CURRENT_FEATURE_RELEASE
+
+
+def test_a_seen_guide_is_saved_once_for_the_account_on_every_device(api):
+    client, _db, _verifier = api
+    password = "correct-horse-1"
+    first_device = _password_account(client, "guide-devices", password)
+    other = _password_account(client, "guide-other")
+    assert _me(client, first_device)["tour_created_version"] == CURRENT_TOUR_VERSION
+    for guide in ("program", "home", "program"):
+        saved = client.put("/auth/guides-seen", headers=_authed(first_device), json={"guide": guide})
+        assert saved.status_code == 200, saved.text
+    assert saved.json() == {"guides_seen": ["home", "program"]}
+
+    second = client.post("/auth/login", json={"trainee_id": "guide-devices", "password": password})
+    assert _me(client, second.json()["access_token"])["guides_seen"] == ["home", "program"]
+    assert _me(client, other)["guides_seen"] == []
+    unknown = client.put("/auth/guides-seen", headers=_authed(other), json={"guide": "elsewhere"})
+    assert unknown.status_code == 422
 
 
 def test_tour_seen_version_is_visible_on_a_second_device_session(api):

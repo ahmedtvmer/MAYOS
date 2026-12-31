@@ -90,9 +90,14 @@ class FakeMayosApi {
   int whatsNewSeenRelease = 1;
   int whatsNewSeenWriteCount = 0;
   int whatsNewSeenWriteFailures = 0;
-  int tourSeenWriteCount = 0;
+
+  /// First-visit guides (#1359): set [tourCreatedVersion] to 2 for an account
+  /// that sees them by itself.
+  final Set<String> guidesSeen = <String>{};
+  final List<String> guidesSeenWrites = <String>[];
+  bool guidesSeenWritesFail = false;
+  int intakeXpAwarded = 5;
   int tourCreatedVersion = 1;
-  int tourSeenWriteFailures = 0;
   bool productEmailsOptedIn = false;
   bool? productEmailsResponseOverride;
   bool productEmailsSaveFails = false;
@@ -1652,17 +1657,12 @@ class FakeMayosApi {
             ? whatsNewSeenRelease
             : request.body['release'] as int;
         return FakeResponse(200, <String, dynamic>{'whats_new_seen_release': whatsNewSeenRelease});
-      case '/auth/tour-seen':
-        tourSeenWriteCount++;
+      case '/auth/guides-seen':
         if (!_authorized(request)) return const FakeResponse(401, <String, dynamic>{'detail': 'Token has been revoked.'});
-        if (tourSeenWriteFailures > 0) {
-          tourSeenWriteFailures--;
-          return const FakeResponse(503, <String, dynamic>{'detail': 'Offline.'});
-        }
-        tourSeenVersion = tourSeenVersion > (request.body['version'] as int)
-            ? tourSeenVersion
-            : request.body['version'] as int;
-        return FakeResponse(200, <String, dynamic>{'tour_seen_version': tourSeenVersion});
+        guidesSeenWrites.add(request.body['guide'] as String);
+        if (guidesSeenWritesFail) return const FakeResponse(503, <String, dynamic>{'detail': 'Offline.'});
+        guidesSeen.add(request.body['guide'] as String);
+        return FakeResponse(200, <String, dynamic>{'guides_seen': guidesSeen.toList()});
       case '/auth/display-language':
         return _updateDisplayLanguage(request);
       case '/auth/product-email-consent':
@@ -2391,6 +2391,7 @@ class FakeMayosApi {
       'tour_seen_version': tourSeenVersion,
       'whats_new_seen_release': whatsNewSeenRelease,
       'tour_created_version': tourCreatedVersion,
+      'guides_seen': guidesSeen.toList(),
       'recovery_email_verified':
           recoveryEmail != null && recoveryEmailVerified,
       'google_email': googleEmail,
@@ -5950,6 +5951,7 @@ class FakeMayosApi {
               'weekly_frequency': 4,
               'program_message': null,
               'program_message_metadata': null,
+              'xp_awarded': intakeXpAwarded,
             };
       return FakeResponse(200, <String, dynamic>{
         'status': 'confirmed',

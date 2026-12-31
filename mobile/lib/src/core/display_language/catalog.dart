@@ -69,6 +69,10 @@ class MayosCopy {
       ? '${_arabicDigits(step)} من ${_arabicDigits(count)}'
       : '$step OF $count';
 
+  String guideStepLabel(int step, int count) =>
+      isArabic ? '$step من $count' : '$step of $count';
+  String get guideDone => isArabic ? 'تمام' : 'Got it';
+
   String _arabicDigits(int value) => value.toString().replaceAllMapped(
       RegExp(r'\d'),
       (Match match) => '٠١٢٣٤٥٦٧٨٩'[int.parse(match[0]!)]);

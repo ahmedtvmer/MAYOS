@@ -122,6 +122,12 @@ void main() {
         tester, find.byKey(const Key('rest_alert_permission_screen')));
     expect(permissionAccess.grantedChecks, 1);
     await tester.tap(find.byKey(const Key('rest_alert_permission_not_now')));
+    // The ready screen comes last before Home (#1359).
+    final Finder toHome = find.byKey(const Key('program_ready_continue'));
+    await _pumpUntilFound(tester, toHome);
+    await tester.ensureVisible(toHome);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(toHome);
     await _pumpUntilFound(tester, find.textContaining('Next session'));
 
     // Completion is reachable and home renders the player's program (its

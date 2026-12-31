@@ -1203,16 +1203,17 @@ class ApiClient {
         ));
   }
 
-  Future<int> markTourSeen(int version) async {
+  /// Marks one first-visit guide seen; answers every guide seen so far (#1359).
+  Future<List<String>> markGuideSeen(String guide) async {
     final response = await _send(() => _dio.put<dynamic>(
-          '/auth/tour-seen',
-          data: <String, dynamic>{'version': version},
+          '/auth/guides-seen',
+          data: <String, dynamic>{'guide': guide},
         ));
     final dynamic body = response.data;
-    if (body is! Map<String, dynamic> || body['tour_seen_version'] is! int) {
-      throw const ApiException('The service returned an invalid Tour status.');
+    if (body is! Map<String, dynamic> || body['guides_seen'] is! List<dynamic>) {
+      throw const ApiException('The service returned an invalid guide status.');
     }
-    return body['tour_seen_version'] as int;
+    return (body['guides_seen'] as List<dynamic>).whereType<String>().toList();
   }
 
   Future<int> markWhatsNewSeen(int release) async {

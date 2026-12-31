@@ -14,7 +14,7 @@ import '../../../providers.dart';
 import '../../../router.dart';
 import '../../shared/install_prompt.dart';
 import '../auth/signup_install_guide_view.dart';
-import '../tour/tour_controller.dart';
+import '../tour/tab_guide_controller.dart';
 import 'home_planning.dart';
 import 'home_question_store.dart';
 
@@ -627,7 +627,7 @@ class _HomeQuestionCardState extends ConsumerState<HomeQuestionCard>
 
     final bool suppressed =
         ref.watch(activeWorkoutControllerProvider.select((s) => s.hasWorkout)) ||
-            ref.watch(tourControllerProvider) != null ||
+            ref.watch(highlightActiveProvider) ||
             ref.watch(installPromptDialogActiveProvider) ||
             ref.watch(discoverySheetActiveProvider) ||
             ref.watch(recoveryEmailDialogActiveProvider) ||

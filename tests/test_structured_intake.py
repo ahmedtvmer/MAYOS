@@ -311,6 +311,21 @@ def test_skipping_weak_points_keeps_the_confirmed_profile_unanswered(api, monkey
     assert profile["weak_points"] is None
 
 
+def test_the_first_program_gives_five_xp_once(api, monkeypatch):
+    client, db, _ = api
+    headers = _register(client, "ready-xp")
+    _spy_generation_from_profile(db, monkeypatch)
+    client.post("/onboarding/intake/disclosure", headers=headers)
+    for name, value in VALID_ANSWERS.items():
+        client.put(f"/onboarding/intake/answers/{name}", headers=headers, json={"value": value})
+    first = client.post("/onboarding/intake/confirm", headers=headers)
+    assert first.status_code == 200, first.text
+    again = client.post("/onboarding/intake/confirm", headers=headers)
+    # A repeat still tells the app what was earned, and adds nothing.
+    assert first.json()["xp_awarded"] == again.json()["xp_awarded"] == 5
+    assert client.get("/dashboard/training-status", headers=headers).json()["xp_total"] == 5
+
+
 def _spy_generation(db: Any, monkeypatch) -> dict[str, Any]:
     """Stubs first-program generation and counts calls, saving through the ledger."""
     calls = {"n": 0}

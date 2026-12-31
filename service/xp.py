@@ -24,6 +24,8 @@ XP_WEEKLY_STREAK = 5
 # The first workout after a break of a week or more (#983, samples approved
 # 2026-12-04). Counted only from the kind-push release, never for old history.
 XP_COMEBACK = 50
+# Given once, when setup makes the first program (#1359).
+XP_PROGRAM_READY = 5
 COMEBACK_BREAK_DAYS = 7
 COMEBACK_START = date(2026, 12, 5)
 

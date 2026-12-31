@@ -34,6 +34,7 @@ import '../level/level_result_view.dart';
 import 'coach_code_form.dart';
 import 'intake_picture.dart';
 import 'onboarding_widgets.dart';
+import 'program_ready_screen.dart';
 import '../../../core/display_language/loading_lines_copy.dart';
 import '../../../core/ui/mayos_loading_lines.dart';
 
@@ -651,6 +652,14 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
           ref.read(displayLanguageProvider),
         ),
         openChat: confirmation.injuryFollowup,
+        ready: confirmation.hasProgram
+            ? ProgramReadyArguments(
+                programName: confirmation.programName!,
+                weeklyFrequency: confirmation.weeklyFrequency!,
+                xpAwarded: confirmation.xpAwarded,
+                openChat: confirmation.injuryFollowup,
+              )
+            : null,
       );
     } on ApiException catch (error) {
       if (!mounted) {
@@ -700,7 +709,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
         ),
       );
 
-  void _finishToHome({String? programMessage, bool openChat = false}) {
+  /// [ready] is set only when this setup just made the program, so opening the
+  /// app later never shows "Your program is ready" again (#1359).
+  void _finishToHome({
+    String? programMessage,
+    bool openChat = false,
+    ProgramReadyArguments? ready,
+  }) {
     final bool showRestAlertPrompt =
         ref.read(restAlertPermissionAccessProvider).isSupported;
     if (!showRestAlertPrompt &&
@@ -715,8 +730,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
       context.go(
         showRestAlertPrompt
             ? (openChat ? '$restAlertPermissionPath?next=chat' : restAlertPermissionPath)
-            : (openChat ? chatPath : homePath),
-        extra: showRestAlertPrompt ? programMessage : null,
+            : ready != null
+                ? programReadyPath
+                : (openChat ? chatPath : homePath),
+        extra: ready ?? (showRestAlertPrompt ? programMessage : null),
       );
     }
   }

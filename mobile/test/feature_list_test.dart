@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mayos_mobile/src/core/display_language/catalog.dart';
 import 'package:mayos_mobile/src/features/player/tour/feature_list.dart';
+import 'package:mayos_mobile/src/features/player/tour/tab_guides.dart';
 import 'package:mayos_mobile/src/features/player/tour/tour_targets.dart';
 import 'package:mayos_mobile/src/router.dart';
 
@@ -464,7 +465,7 @@ void main() {
     );
   });
 
-  test('Feature list copy, targets, and Tour stop ids are valid', () {
+  test('Feature list copy, targets, and guide targets are valid', () {
     final Set<String> targetIds = _registeredTargetIds();
     final Set<String> ids = featureList.map((FeatureEntry entry) => entry.id).toSet();
 
@@ -473,10 +474,11 @@ void main() {
       validateFeatureEntries(featureList, validTargetIds: targetIds),
       isEmpty,
     );
-    expect(tourV1StopIds, <String>['home', 'program', 'assistant', 'nutrition', 'progress', 'profile', 'feature_guide']);
     expect(featureList.every((FeatureEntry entry) => entry.release <= currentFeatureRelease), isTrue);
-    for (final String stopId in tourV1StopIds) {
-      expect(ids, contains(stopId));
+    for (final TabGuide guide in tabGuides) {
+      for (final GuideSpot spot in guide.spots) {
+        expect(targetIds, contains(spot.target), reason: guide.id);
+      }
     }
   });
 }

@@ -34,6 +34,8 @@ import '../progress/progress_tab.dart';
 import '../workout/active_workout_controller.dart';
 import '../workout/active_workout_prompt.dart';
 import '../tour/feature_list.dart';
+import '../tour/tab_guide_controller.dart';
+import '../tour/tab_guides.dart';
 import '../tour/tour_controller.dart';
 import '../tour/tour_targets.dart';
 import '../tour/whats_new_screen.dart';
@@ -148,7 +150,6 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
   bool _startupNoticesComplete = false;
   bool _startupNoticesRunning = false;
   bool _nudgeInProgress = false;
-  String? _tourAttemptedAccountId;
   GoRouter? _observedRouter;
 
   @override
@@ -188,7 +189,9 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
       final PlayerRank? rank = ref.read(pendingRankUpProvider);
       final String path =
           GoRouter.of(context).routeInformationProvider.value.uri.path;
-      if (rank == null || path != homePath || ref.read(tourControllerProvider) != null) {
+      if (rank == null ||
+          path != homePath ||
+          ref.read(highlightActiveProvider)) {
         return;
       }
       _rankUpShowing = true;
@@ -327,6 +330,58 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
     }
   }
 
+  /// Offers the open tab's first-visit guide (#1359); true while one is due.
+  bool _offerGuide(
+    int tabIndex,
+    String routePath,
+    Account? account,
+    ActiveWorkoutState workout,
+    bool streaming,
+    Map<String, TourTargetHandle> targets,
+  ) {
+    if (account == null) return false;
+    final TabGuideController controller =
+        ref.read(tabGuideControllerProvider.notifier);
+    if (ref.read(tabGuideControllerProvider) != null) return true;
+    bool due = false;
+    for (final TabGuide guide in tabGuides) {
+      if (!guide.location.matches(routePath, tabIndex) ||
+          !controller.wants(account, guide)) {
+        continue;
+      }
+      due = true;
+      if (!guide.canStart(
+          (GuideSpot spot) => targets.containsKey(spot.target))) {
+        continue;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_canShowGuide(guide)) return;
+        unawaited(controller.offer(guide,
+            canShow: () => mounted && _canShowGuide(guide)));
+      });
+      break;
+    }
+    return due;
+  }
+
+  bool _canShowGuide(TabGuide guide) {
+    final ActiveWorkoutState workout = ref.read(activeWorkoutControllerProvider);
+    return _startupNoticesComplete &&
+        !_nudgeInProgress &&
+        widget.nudge == null &&
+        widget.voice == null &&
+        !ref.read(installPromptDialogActiveProvider) &&
+        !ref.read(discoverySheetActiveProvider) &&
+        workout.ready &&
+        !workout.hasWorkout &&
+        !ref.read(playerChatStreamingProvider) &&
+        (ModalRoute.of(context)?.isCurrent ?? true) &&
+        guide.location.matches(
+          GoRouter.of(context).routeInformationProvider.value.uri.path,
+          ref.read(playerShellTabProvider),
+        );
+  }
+
   void _syncTour({
     required int tabIndex,
     required String routePath,
@@ -335,13 +390,15 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
     required bool streaming,
     required Map<String, TourTargetHandle> targets,
     required TourSession? tour,
-    required int version,
     required ProgramFeatureAvailability programAvailability,
   }) {
     final bool homeIsCurrent =
         tabIndex == PlayerShellTab.home.index && routePath == homePath;
-    if (!homeIsCurrent) _tourAttemptedAccountId = null;
     if (tour != null) {
+      return;
+    }
+    if (_offerGuide(
+        tabIndex, routePath, account, workout, streaming, targets)) {
       return;
     }
     if (!homeIsCurrent ||
@@ -355,53 +412,7 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
         streaming) {
       return;
     }
-    if (account != null &&
-        (account.isCoach ||
-            !isTourEligible(account, currentVersion: version))) {
-      _scheduleWhatsNewSheet(account, programAvailability);
-    }
-    final String firstStopId = tourV1StopIds.first;
-    final FeatureEntry firstStop = featureList.firstWhere(
-      (FeatureEntry entry) => entry.id == firstStopId,
-    );
-    final TourController controller = ref.read(tourControllerProvider.notifier);
-    if (account == null ||
-        _tourAttemptedAccountId == account.accountId ||
-        (!isTourEligible(account, currentVersion: version) &&
-            !controller.hasPendingSeenWriteFor(account.accountId)) ||
-        !targets.containsKey(firstStop.target)) {
-      return;
-    }
-    final String accountId = account.accountId;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final String currentPath =
-          GoRouter.of(context).routeInformationProvider.value.uri.path;
-      final Account? currentAccount =
-          ref.read(authControllerProvider).session?.account;
-      final Map<String, TourTargetHandle> currentTargets =
-          ref.read(tourTargetRegistryProvider);
-      if (ref.read(playerShellTabProvider) != PlayerShellTab.home.index ||
-          currentPath != homePath ||
-          currentAccount == null ||
-          currentAccount.accountId != accountId ||
-          (!isTourEligible(currentAccount, currentVersion: version) &&
-              !controller.hasPendingSeenWriteFor(accountId)) ||
-          !currentTargets.containsKey(firstStop.target)) {
-        return;
-      }
-      final ActiveWorkoutState currentWorkout =
-          ref.read(activeWorkoutControllerProvider);
-      if (!currentWorkout.ready ||
-          currentWorkout.hasWorkout ||
-          _nudgeInProgress ||
-          ref.read(installPromptDialogActiveProvider) ||
-          ref.read(playerChatStreamingProvider)) {
-        return;
-      }
-      _tourAttemptedAccountId = account.accountId;
-      unawaited(controller.startTour(version));
-    });
+    if (account != null) _scheduleWhatsNewSheet(account, programAvailability);
   }
 
   void _scheduleWhatsNewSheet(
@@ -415,6 +426,7 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
         programAvailability.playerControlsProgram == null ||
         ref.read(tourControllerProvider.notifier)
             .hasShownTourThisSession(account.accountId) ||
+        ref.read(tabGuideControllerProvider.notifier).hasShownThisSession ||
         account.whatsNewSeenRelease >= currentFeatureRelease ||
         _whatsNewAttemptedAccountId == account.accountId) {
       return;
@@ -434,7 +446,7 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
           ref.read(appModeControllerProvider).mode == AppMode.player &&
           !ref.read(tourControllerProvider.notifier)
               .hasShownTourThisSession(account.accountId) &&
-          ref.read(tourControllerProvider) == null &&
+          !ref.read(highlightActiveProvider) &&
           GoRouter.of(context).routeInformationProvider.value.uri.path == homePath;
       if (!canShow) return;
       final List<FeatureEntry> entries = ref.read(featureEntriesProvider).where((FeatureEntry entry) =>
@@ -637,12 +649,13 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
         ref.watch(activeWorkoutControllerProvider);
     final bool streaming = ref.watch(playerChatStreamingProvider);
     ref.watch(installPromptDialogActiveProvider);
+    ref.watch(tabGuideControllerProvider);
+    ref.watch(guideReplayProvider);
     final TourSession? tour = ref.watch(tourControllerProvider);
     final Map<String, TourTargetHandle> targets =
         ref.watch(tourTargetRegistryProvider);
     final ProgramFeatureAvailability programAvailability =
         ref.watch(programFeatureAvailabilityProvider);
-    final int tourVersion = ref.watch(tourCurrentVersionProvider);
     final String currentRoutePath =
         GoRouter.of(context).routeInformationProvider.value.uri.path;
     _syncTour(
@@ -653,7 +666,6 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
       streaming: streaming,
       targets: targets,
       tour: tour,
-      version: tourVersion,
       programAvailability: programAvailability,
     );
     final FestiveSeason? festiveSeason = watchFestiveSeason(ref);
@@ -704,6 +716,7 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
               TickerMode(enabled: index == 3, child: const ProgressTab()),
             ],
           ),
+      wrapBottomBar: (Widget bar) => TourTarget(id: 'player_nav', child: bar),
       bottomBar: MayosBottomNavigation(
         items: _items(
           copy,

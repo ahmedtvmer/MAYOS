@@ -604,6 +604,7 @@ class SchemaMixin:
                     tour_seen_version INTEGER NOT NULL DEFAULT 0,
                     tour_created_version INTEGER NOT NULL DEFAULT 0,
                     whats_new_seen_release INTEGER NOT NULL DEFAULT 0,
+                    guides_seen INTEGER NOT NULL DEFAULT 0,
                     privacy_policy_version TEXT,
                     privacy_policy_accepted_at TEXT
                 );
@@ -1506,6 +1507,10 @@ class SchemaMixin:
         if columns and "whats_new_seen_release" not in columns:
             self.catalog_conn.execute(
                 "ALTER TABLE accounts ADD COLUMN whats_new_seen_release INTEGER NOT NULL DEFAULT 0"
+            )
+        if columns and "guides_seen" not in columns:
+            self.catalog_conn.execute(
+                "ALTER TABLE accounts ADD COLUMN guides_seen INTEGER NOT NULL DEFAULT 0"
             )
 
     def _ensure_accounts_privacy_policy(self) -> None:

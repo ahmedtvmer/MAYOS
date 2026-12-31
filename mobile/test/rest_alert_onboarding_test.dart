@@ -88,6 +88,16 @@ Future<void> _disposeApp(
   await tester.pump();
 }
 
+/// The "Your program is ready" screen comes last before Home (#1359).
+Future<void> _continueFromReadyScreen(WidgetTester tester) async {
+  final Finder button = find.byKey(const Key('program_ready_continue'));
+  await _pumpUntilFound(tester, button);
+  await tester.ensureVisible(button);
+  await tester.pump(const Duration(milliseconds: 400));
+  await tester.tap(button);
+  await _pumpUntilFound(tester, find.byType(PlayerShell));
+}
+
 Future<ProviderContainer> _completeOnboarding(
   WidgetTester tester, {
   required FakeRestAlertPermissionAccess access,
@@ -122,15 +132,15 @@ Future<ProviderContainer> _completeOnboarding(
   await tester.tap(find.byKey(const Key('onboarding_confirm')));
   final Finder allowButton =
       find.byKey(const Key('rest_alert_permission_allow'));
-  final Finder home = find.byType(PlayerShell);
+  final Finder ready = find.byKey(const Key('program_ready_screen'));
   for (int attempt = 0; attempt < 80; attempt++) {
-    if (allowButton.evaluate().isNotEmpty || home.evaluate().isNotEmpty) break;
+    if (allowButton.evaluate().isNotEmpty || ready.evaluate().isNotEmpty) break;
     await tester.pump(const Duration(milliseconds: 50));
   }
   expect(
-    allowButton.evaluate().isNotEmpty || home.evaluate().isNotEmpty,
+    allowButton.evaluate().isNotEmpty || ready.evaluate().isNotEmpty,
     isTrue,
-    reason: 'Onboarding should reach either the permission prompt or Home.',
+    reason: 'Onboarding should reach either the permission prompt or the ready screen.',
   );
   return container;
 }
@@ -182,8 +192,8 @@ void main() {
     );
 
     await tester.tap(find.byKey(const Key('rest_alert_permission_allow')));
+    await _continueFromReadyScreen(tester);
     await _pumpUntilAbsent(tester, find.byType(RestAlertPermissionScreen));
-    await _pumpUntilFound(tester, find.byType(PlayerShell));
 
     expect(access.requests, <String>['notifications', 'exact_alarm']);
     expect(find.byType(RestAlertPermissionScreen), findsNothing);
@@ -201,8 +211,8 @@ void main() {
     );
 
     await tester.tap(find.byKey(const Key('rest_alert_permission_not_now')));
+    await _continueFromReadyScreen(tester);
     await _pumpUntilAbsent(tester, find.byType(RestAlertPermissionScreen));
-    await _pumpUntilFound(tester, find.byType(PlayerShell));
 
     expect(access.requests, isEmpty);
     expect(find.byType(RestAlertPermissionScreen), findsNothing);
@@ -222,8 +232,8 @@ void main() {
     );
 
     await tester.tap(find.byKey(const Key('rest_alert_permission_not_now')));
+    await _continueFromReadyScreen(tester);
     await _pumpUntilAbsent(tester, find.byType(RestAlertPermissionScreen));
-    await _pumpUntilFound(tester, find.byType(PlayerShell));
     container.read(routerProvider).go(restAlertPermissionPath);
     await _pumpUntilAbsent(tester, find.byType(RestAlertPermissionScreen));
     await _pumpUntilFound(tester, find.byType(PlayerShell));
@@ -244,7 +254,7 @@ void main() {
       access: access,
       promptStore: store,
     );
-    await _pumpUntilFound(tester, find.byType(PlayerShell));
+    await _continueFromReadyScreen(tester);
     await _pumpUntilAbsent(tester, find.byType(RestAlertPermissionScreen));
 
     expect(access.grantedChecks, 1);
@@ -264,7 +274,7 @@ void main() {
       promptStore: InMemoryRestAlertPermissionPromptStore(),
     );
 
-    await _pumpUntilFound(tester, find.byType(PlayerShell));
+    await _continueFromReadyScreen(tester);
     await _pumpUntilAbsent(tester, find.byType(RestAlertPermissionScreen));
     expect(find.byType(RestAlertPermissionScreen), findsNothing);
     expect(access.grantedChecks, 0);

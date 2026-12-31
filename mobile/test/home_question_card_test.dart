@@ -207,7 +207,6 @@ FakeMayosApi _signedInApi({
     ..profileExists = true
     ..recoveryEmail = '$username@example.com'
     ..recoveryEmailVerified = true
-    ..tourSeenVersion = tourCurrentVersion
     ..whatsNewSeenRelease = currentFeatureRelease
     ..productEmailsOptedIn = productEmailsOptedIn
     ..pushEnabled = pushEnabled
