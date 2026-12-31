@@ -1882,6 +1882,135 @@ void main() {
     expect(find.byKey(const Key('chat_program_edit_preview')), findsNothing);
     expect(_renderedMarkdownText('I saved the Program edit'), findsNothing);
   });
+
+  group('facts saved from chat (#1341)', () {
+    Map<String, dynamic> fact(String id, String text,
+            {String state = 'saved', String? previous}) =>
+        <String, dynamic>{
+          'id': id,
+          'text': text,
+          'state': state,
+          'previous_text': previous,
+        };
+
+    Future<FakeMayosApi> chatWith(
+      WidgetTester tester,
+      List<Map<String, dynamic>> facts, {
+      String languageCode = 'en',
+      InMemoryChatCacheStore? store,
+    }) async {
+      final FakeMayosApi fake = _fakePlayer('alice')
+        ..chatConsent = true
+        ..chatFactUpdates = facts;
+      await _pumpChat(tester, fake,
+          store: store ?? InMemoryChatCacheStore(), languageCode: languageCode);
+      await tester.enterText(
+          find.byKey(const Key('chat_composer')), 'I work night shifts');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('chat_send')));
+      await _pumpUntilFound(
+          tester, find.byKey(ValueKey<String>('chat_fact_${facts.first['id']}')));
+      return fake;
+    }
+
+    testWidgets('a saved fact shows under the reply and can be undone',
+        (WidgetTester tester) async {
+      final InMemoryChatCacheStore store = InMemoryChatCacheStore();
+      final FakeMayosApi fake = await chatWith(
+          tester, <Map<String, dynamic>>[fact('f1', 'You work night shifts')],
+          store: store);
+      expect(fake.lastChatMessageBody!['fact_updates'], isTrue);
+      expect(find.text('Saved: You work night shifts'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('chat_fact_undo_f1')));
+      await _pumpUntilFound(
+          tester, find.text('Not saved: You work night shifts'));
+      expect(fake.factDecisions, <String>['undo f1']);
+      expect(find.byKey(const Key('chat_fact_undo_f1')), findsNothing);
+      final List<ChatMessage> cached = await store.readHistory('account-alice');
+      expect(cached.last.factUpdates.single.state, ChatFactState.undone);
+    });
+
+    testWidgets('each fact has its own Undo, and a changed one goes back',
+        (WidgetTester tester) async {
+      await chatWith(tester, <Map<String, dynamic>>[
+        fact('f1', "You don't like tuna"),
+        fact('f2', 'Your gym has a hack squat machine',
+            previous: 'Your gym has no hack squat machine'),
+      ]);
+      expect(find.text('Updated: Your gym has a hack squat machine'),
+          findsOneWidget);
+      await tester.tap(find.byKey(const Key('chat_fact_undo_f2')));
+      await _pumpUntilFound(tester,
+          find.text('Changed back: Your gym has no hack squat machine'));
+      expect(find.text("Saved: You don't like tuna"), findsOneWidget);
+      expect(find.byKey(const Key('chat_fact_undo_f1')), findsOneWidget);
+    });
+
+    testWidgets('a failed Undo says the fact is still saved and can be tried again',
+        (WidgetTester tester) async {
+      final FakeMayosApi fake = await chatWith(
+          tester, <Map<String, dynamic>>[fact('f1', 'You work night shifts')]);
+      fake.factDecisionFailureStatus = 409;
+      await tester.tap(find.byKey(const Key('chat_fact_undo_f1')));
+      await _pumpUntilFound(tester,
+          find.text("Couldn't undo. Still saved: You work night shifts"));
+      fake.factDecisionFailureStatus = null;
+      await tester.tap(find.byKey(const Key('chat_fact_undo_f1')));
+      await _pumpUntilFound(
+          tester, find.text('Not saved: You work night shifts'));
+    });
+
+    testWidgets('a fact that is already gone takes its line with it',
+        (WidgetTester tester) async {
+      final FakeMayosApi fake = await chatWith(
+          tester, <Map<String, dynamic>>[fact('f1', 'You work night shifts')]);
+      fake.factDecisionFailureStatus = 404;
+      await tester.tap(find.byKey(const Key('chat_fact_undo_f1')));
+      for (int i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.textContaining('You work night shifts'), findsNothing);
+    });
+
+    for (final (String answer, String shown) in <(String, String)>[
+      ('yes', 'Saved: You have a nut allergy'),
+      ('no', 'Not saved: You have a nut allergy'),
+    ]) {
+      testWidgets('a health detail waits for an answer: $answer',
+          (WidgetTester tester) async {
+        final FakeMayosApi fake = await chatWith(tester,
+            <Map<String, dynamic>>[fact('f1', 'You have a nut allergy', state: 'asked')]);
+        expect(find.text('Should I remember this?'), findsOneWidget);
+        expect(find.text('Health details are saved only if you say yes.'),
+            findsOneWidget);
+        await tester.ensureVisible(find.byKey(Key('chat_fact_${answer}_f1')));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.byKey(Key('chat_fact_${answer}_f1')));
+        await _pumpUntilFound(tester, find.text(shown));
+        expect(fake.factDecisions, <String>['$answer f1']);
+      });
+    }
+
+    testWidgets('the lines are in Arabic and come back with the history',
+        (WidgetTester tester) async {
+      final FakeMayosApi fake = _fakePlayer('alice')
+        ..chatConsent = true
+        ..chatHistory.addAll(<Map<String, dynamic>>[
+          <String, dynamic>{'id': 'm1', 'role': 'user', 'content': 'بشتغل بالليل'},
+          <String, dynamic>{
+            'id': 'm2',
+            'role': 'assistant',
+            'content': 'تمام',
+            'fact_updates': <Map<String, dynamic>>[fact('f1', 'بتشتغل بالليل')],
+          },
+        ]);
+      await _pumpChat(tester, fake,
+          store: InMemoryChatCacheStore(), languageCode: 'ar');
+      await _pumpUntilFound(tester, find.text('اتحفظ: بتشتغل بالليل'));
+      expect(find.text('تراجع'), findsOneWidget);
+    });
+  });
 }
 
 /// Streams a fixed set of byte chunks through the real dio stream path, so a

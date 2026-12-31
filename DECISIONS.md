@@ -1562,3 +1562,15 @@ This document records the architectural, algorithmic, and heuristic decisions im
 * **Trade-off**: The two calmer replies are strict: a long message, a question, a number, a strong word, a hit or fall, or pain lasting weeks keeps the earlier path, so unclear cases still get the full warning.
 * **Way back**: No stored data changes, so releasing the previous version undoes it.
 * **Code References**: `agent/pain_replies.py`, `agent/emergency_guard.py`, `agent/clinical_guard.py`, `agent/assistant_graph.py`, `tests/test_1357_pain_replies.py`.
+
+### ADR 143: Facts from chat are saved by themselves, with Undo; health details still ask first
+
+* **Status**: Accepted for #1341 (Thomas, 2026-12-31). Amends ADR 123's Player facts.
+* **Context**: A fact was saved only when the answering model chose to offer it and the Player said yes, so most facts people told the assistant were lost.
+* **Decision**: After the reply is delivered, a separate call to the same hosted model (`agent/fact_memory.py`) lists the lasting facts in the Player's message, each with the Player's exact words. Code decides what is kept: the quoted words must be in the message, questions, "if" sentences, short-lived states, private numbers and facts about other people are dropped, and at most three facts are saved per message. A fact that makes a saved one untrue replaces it.
+* **What the Player sees**: "Saved: ... Undo" under the answer, "Updated: ..." for a changed fact (Undo brings the old one back), with no time limit. The lines come in an SSE `facts` event after `done`, so the answer never waits for them, and come back with the chat history. An app that does not send `fact_updates: true` keeps the yes/no question.
+* **Health**: A health detail is never saved unasked. The model marks it and a word list in English, Arabic and Franco catches what it misses; the Player gets one yes/no card per message.
+* **Off switch**: "Save facts from chat" in What I know about you brings back the question before every save.
+* **Cost**: The check is logged as `fact_memory` and does not count against the Player's messages or daily tokens. Taps, plain yes/no answers and numbers are not checked.
+* **Way back**: Undo for each fact, the Player's switch, and `CHAT_AUTO_FACTS_ENABLED=0` for everyone, which returns to ADR 123's question. The new tables can stay.
+* **Code References**: `agent/fact_memory.py`, `database/ledger/fact_updates.py`, `svc/routers/chat.py`, `mobile/lib/src/features/player/chat/chat_fact_updates.dart`, `mobile/lib/src/features/settings/assistant_preferences_screen.dart`, `tests/test_1341_auto_facts.py`.

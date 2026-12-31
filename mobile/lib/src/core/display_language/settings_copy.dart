@@ -31,8 +31,8 @@ class SettingsCopy {
       : 'Could not load preferences.';
   String get playerFacts => isArabic ? 'ما أعرفه عنك' : 'What I know about you';
   String get playerFactsLead => isArabic
-      ? 'معلومات أكدتها في المحادثة، ويستخدمها المساعد في كل رد.'
-      : 'Facts you confirmed in chat. The assistant uses them in every answer.';
+      ? 'حاجات قلتها للمساعد، وبيستخدمها في كل رد.'
+      : 'Things you told the assistant. It uses them in every answer.';
   String get editPlayerFact => isArabic ? 'تعديل المعلومة' : 'Edit fact';
   String get deletePlayerFact => isArabic ? 'حذف المعلومة' : 'Delete fact';
   String get savePlayerFact => isArabic ? 'حفظ المعلومة' : 'Save fact';

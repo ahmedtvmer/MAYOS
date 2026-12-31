@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'saved_facts',
+    titleEn: 'The assistant remembers what you tell it',
+    sentenceEn:
+        'Tell it something lasting, like your work shifts, and it is saved under the answer with Undo. Health details are saved only if you say yes.',
+    titleAr: 'المساعد بيفتكر اللي بتقوله',
+    sentenceAr:
+        'قوله حاجة ثابتة عنك، زي مواعيد شغلك، وهتتحفظ تحت الرد وتقدر تتراجع عنها. المعلومات الصحية بتتحفظ بس لو وافقت.',
+    target: 'player_facts',
+    location: TourRouteLocation(settingsPath),
+    release: 25,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'number_card',
     titleEn: 'See how we got your number',
     sentenceEn:

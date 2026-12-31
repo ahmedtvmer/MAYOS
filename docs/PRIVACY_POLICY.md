@@ -126,9 +126,14 @@ Your training record is stored privately for your account and includes:
 - Your **training schedule** and any schedule pauses.
 - Your **assistant chat** (your messages and the assistant's replies). For a
   message with **photos**, only the number of photos is kept, never the photos.
-- **Facts about you** that you confirmed in chat (for example your work
-  shifts). They are saved only after you say yes, and you can edit or delete
-  them in Settings. Deleting your chat history keeps them.
+- **Facts about you** that you told the assistant in chat (for example your work
+  shifts or a food you don't like). The hosted AI model checks each message you
+  send for lasting facts, and MAYOS saves them and shows each one under the
+  answer with an Undo button. Health details, such as an allergy or an injury,
+  are saved as facts only after you say yes. You can edit or delete facts in
+  Settings, and turn off "Save facts from chat" there; the assistant then asks
+  before it saves any fact. Deleting your chat history keeps the facts, but
+  deletes the lines in the chat that show what was saved or undone.
 - **How you talk in chat**: the language (Egyptian Arabic, formal Arabic,
   Franco or English) and the tone (street-casual, friendly or formal) that
   MAYOS learns from your chat messages so the assistant can talk the same way.
@@ -333,7 +338,7 @@ configured, the following is sent to it:
   split and next day name, the date and day name of your last session, the
   exercises you logged in the last 28 days, any training pause or deload; today's
   Nutrition targets and Food log totals; and your saved Assistant preferences
-  and the facts about you that you confirmed in chat. If relevant, the assistant
+  and the facts about you saved from chat. If relevant, the assistant
   can also retrieve more profile, training-history, active-program or body-weight
   trend details, Nutrition targets and adherence, or one recent Food log day and
   send those results to the hosted model. A Food log lookup covers one day within
@@ -671,6 +676,9 @@ policy. When we change what the service collects or how it is used — for
 example by enabling product analytics or adding a new AI feature — we will
 update this page and bump the version before the change takes effect.
 
+- **1.29 (2026-12-31)**: facts you tell the assistant are now saved from chat
+  without a question first, each with an Undo button; health details are still
+  saved only after you say yes, and you can turn this off in Settings.
 - **1.28 (2026-12-30)**: added the training level check: your level, your
   answers and optional bench press, squat and deadlift numbers. Your Coach can
   see them while the assignment is active; the assistant sees only the level.

@@ -347,6 +347,35 @@ void main() {
     expect(fake.playerFacts, isEmpty);
   });
 
+  testWidgets('Save facts from chat can be turned off, and hides when not offered (#1341)',
+      (WidgetTester tester) async {
+    final FakeMayosApi fake = FakeMayosApi()
+      ..issuedToken = 'token-alice'
+      ..currentUsername = 'alice';
+    await _pumpApp(
+      tester,
+      mode: AppMode.player,
+      size: const Size(390, 844),
+      fakeApi: fake,
+    );
+    await _expectVisible(tester, 'What I know about you');
+    await tester.tap(find.text('What I know about you').first);
+    await _pumpUntilFound(tester, find.byKey(const Key('auto_save_facts')));
+    expect(
+        find.text(
+            'You can undo each one in the chat. Health details are saved only if you say yes.'),
+        findsOneWidget);
+    await tester.tap(find.byKey(const Key('auto_save_facts')));
+    await _pumpUntilFound(
+        tester, find.text('The assistant asks before it saves anything.'));
+    expect(fake.factAutoSave, isFalse);
+
+    fake.factAutoSaveAvailable = false;
+    await tester.tap(find.byKey(const Key('auto_save_facts')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('auto_save_facts')), findsNothing);
+  });
+
   testWidgets('Learned tone shows in Settings and can be changed and cleared (#899)',
       (WidgetTester tester) async {
     final FakeMayosApi fake = FakeMayosApi()

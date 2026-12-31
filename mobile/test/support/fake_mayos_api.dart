@@ -698,6 +698,15 @@ class FakeMayosApi {
       <Map<String, dynamic>>[];
   int assistantPreferenceWriteFailuresRemaining = 0;
   final List<Map<String, dynamic>> playerFacts = <Map<String, dynamic>>[];
+
+  /// Fact lines the next reply sends after its done frame (#1341).
+  List<Map<String, dynamic>> chatFactUpdates = <Map<String, dynamic>>[];
+  final List<String> factDecisions = <String>[];
+
+  /// The status the next fact decisions answer with instead of saving.
+  int? factDecisionFailureStatus;
+  bool factAutoSaveAvailable = true;
+  bool factAutoSave = true;
   final List<Map<String, dynamic>> physiqueNotes = <Map<String, dynamic>>[];
   /// Server-side hosted chat agreement; false shows the one-time dialog.
   bool chatConsent = false;
@@ -1351,6 +1360,18 @@ class FakeMayosApi {
             ? const FakeResponse(204, null)
             : const FakeResponse(404, <String, dynamic>{'detail': 'Physique note not found.'});
       }
+    }
+    if (path == '/chat/fact-settings') {
+      if (request.method == 'PUT') {
+        factAutoSave = request.body['auto_save'] == true;
+      }
+      return FakeResponse(200, <String, dynamic>{
+        'available': factAutoSaveAvailable,
+        'auto_save': factAutoSave,
+      });
+    }
+    if (path.startsWith('/chat/fact-updates/')) {
+      return _decideFactUpdate(request);
     }
     if (path.startsWith('/chat/facts')) {
       return _playerFacts(request);
@@ -3289,6 +3310,24 @@ class FakeMayosApi {
     return const FakeResponse(405, <String, dynamic>{'detail': 'Method not allowed'});
   }
 
+  FakeResponse _decideFactUpdate(FakeRequest request) {
+    final String id = Uri.decodeComponent(request.path.split('/').last);
+    final String decision = request.body['decision'] as String;
+    factDecisions.add('$decision $id');
+    final int? failure = factDecisionFailureStatus;
+    if (failure != null) {
+      return FakeResponse(failure, <String, dynamic>{'detail': 'Not possible now.'});
+    }
+    final Map<String, dynamic> update = chatFactUpdates
+        .firstWhere((Map<String, dynamic> item) => item['id'] == id);
+    update['state'] = switch (decision) {
+      'yes' => 'saved',
+      'no' => 'declined',
+      _ => 'undone',
+    };
+    return FakeResponse(200, update);
+  }
+
   FakeResponse _chatHistoryResponse(FakeRequest request) {
     if (!_authorized(request)) {
       return const FakeResponse(
@@ -3499,6 +3538,7 @@ class FakeMayosApi {
       'content': reply,
       'created_at': '2026-09-26T12:00:01Z',
       if (chatActions.isNotEmpty) 'actions': List<Map<String, dynamic>>.from(chatActions),
+      if (chatFactUpdates.isNotEmpty) 'fact_updates': chatFactUpdates,
     });
     final String feedbackJson = chatFeedbackContext == null
         ? ''
@@ -3512,6 +3552,8 @@ class FakeMayosApi {
           '"program_updated": ${chatProgramUpdated ? 'true' : 'false'}, '
           '"nutrition_updated": ${chatNutritionUpdated ? 'true' : 'false'}, '
           '"outcome": "completed"$suggestionJson$allowanceJson$programEditJson$photoProposalsJson$actionsJson$feedbackJson}\n\n',
+      if (chatFactUpdates.isNotEmpty)
+        'event: facts\ndata: ${jsonEncode(<String, dynamic>{'fact_updates': chatFactUpdates})}\n\n',
     ]);
   }
 

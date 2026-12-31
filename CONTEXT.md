@@ -91,6 +91,11 @@ _Avoid_: Persona, coach tone
 A free-text instruction the Player explicitly asks the assistant to remember about how they like to train. The Player can review, edit and delete these private preferences in Settings; the assistant reads them on demand, and a Coach never sees them.
 _Arabic_: تفضيل للمساعد
 
+**Player fact**:
+A lasting fact the Player told the assistant in chat, such as night shifts or a food they don't like. It is saved by itself and shown under the answer with Undo; a health detail is saved only after the Player says yes. The Player sees, edits and deletes facts in Settings, where they can also turn saving off. The assistant reads them in every answer; a Coach never sees them.
+_Arabic_: معلومة عن اللاعب
+_Avoid_: Memory, note
+
 **Estimate**:
 A derived or general-knowledge figure the assistant labels with ≈ or “estimated” and explains with its basis in one clause. Player facts and the inputs to any Player-specific estimate must come from tool results; missing Player data is never estimated. Tool-computed set counts are exact under the returned counting rule.
 _Arabic_: تقدير؛ تُوسم الأرقام التقريبية بلفظ «تقديريًا» أو ≈ مع أساس الحساب.

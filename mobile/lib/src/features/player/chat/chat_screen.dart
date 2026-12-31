@@ -41,6 +41,7 @@ import '../workout/workout_share_card.dart'
     show WorkoutImagePicker, workoutImagePickerProvider;
 import '../../../core/display_language/assistant_welcome_copy.dart';
 import 'assistant_welcome.dart';
+import 'chat_fact_updates.dart';
 import 'chat_photo.dart';
 import 'chat_photo_proposal_card.dart';
 import '../../../core/display_language/loading_lines_copy.dart';
@@ -786,6 +787,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
             if (nutritionUpdated && nutritionRevision.mounted) {
               nutritionRevision.state++;
             }
+          case ChatFactsSaved(:final List<ChatFactUpdate> updates):
+            if (!auth.ownsAccount(accountId)) return;
+            _setFactUpdates(assistantMessageId, updates);
           case ChatError(
               :final String detail,
               :final String? messageCode,
@@ -812,6 +816,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         }
       }
     } on ApiException catch (error) {
+      // The reply is complete; only the check for facts was cut off (#1341).
+      if (finished) return;
       _refreshAllowanceAfterIncompleteTurn(auth, accountId);
       final bool offline = error.statusCode == null;
       final FailureMessage failure = offline
@@ -831,6 +837,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       );
       return;
     } on Object {
+      if (finished) return;
       _refreshAllowanceAfterIncompleteTurn(auth, accountId);
       const FailureMessage failure = AppFailureMessage(
         AppFailureId.assistantDidNotFinish,
@@ -1279,13 +1286,56 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     if (message.isDebriefPointer) {
       return _DebriefCard(message: message);
     }
-    return _bubble(
+    final Widget bubble = _bubble(
       context,
       role: message.role,
       child: message.role == 'assistant'
           ? _assistantReplyContent(message)
           : _userMessageContent(message),
     );
+    if (message.factUpdates.isEmpty) return bubble;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        bubble,
+        ChatFactUpdates(
+          updates: message.factUpdates,
+          onDecision: (ChatFactUpdate update, String decision) =>
+              _decideFact(message.id, update, decision),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _decideFact(
+      String messageId, ChatFactUpdate update, String decision) async {
+    final String? accountId = _accountId;
+    final ChatFactUpdate? result = await ref
+        .read(apiClientProvider)
+        .decideFactUpdate(update.id, decision);
+    if (_disposed || accountId == null || _accountId != accountId) return;
+    final Iterable<ChatMessage> shown =
+        _messages.where((ChatMessage item) => item.id == messageId);
+    if (shown.isEmpty) return;
+    _setFactUpdates(messageId, <ChatFactUpdate>[
+      for (final ChatFactUpdate item in shown.first.factUpdates)
+        if (item.id != update.id) item else if (result != null) result,
+    ]);
+  }
+
+  /// Puts the fact lines under one reply and keeps them for the next opening.
+  void _setFactUpdates(String messageId, List<ChatFactUpdate> updates) {
+    if (_disposed) return;
+    _setStateIfMounted(() {
+      _messages = <ChatMessage>[
+        for (final ChatMessage item in _messages)
+          if (item.id == messageId) item.copyWith(factUpdates: updates) else item,
+      ];
+    });
+    final String? accountId = _accountId;
+    if (accountId != null) {
+      unawaited(_store.writeHistory(accountId, _messages));
+    }
   }
 
   /// A user bubble shows the photos it was sent with as thumbnails this
