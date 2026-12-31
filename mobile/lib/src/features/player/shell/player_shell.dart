@@ -716,16 +716,14 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
               TickerMode(enabled: index == 3, child: const ProgressTab()),
             ],
           ),
-      bottomBar: TourTarget(
-        id: 'player_nav',
-        child: MayosBottomNavigation(
-          items: _items(
-            copy,
-            reviewWaiting: ref.watch(pendingCheckpointReviewProvider) != null,
-          ),
-          index: _destinationForTab(index),
-          onSelected: _onDestinationSelected,
+      wrapBottomBar: (Widget bar) => TourTarget(id: 'player_nav', child: bar),
+      bottomBar: MayosBottomNavigation(
+        items: _items(
+          copy,
+          reviewWaiting: ref.watch(pendingCheckpointReviewProvider) != null,
         ),
+        index: _destinationForTab(index),
+        onSelected: _onDestinationSelected,
       ),
     );
   }
