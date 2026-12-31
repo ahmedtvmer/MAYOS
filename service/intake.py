@@ -46,6 +46,7 @@ from service.profile_fields import PROFILE_REBUILD_FIELDS
 from service.weight_history import player_local_date
 from service.weight_limits import MAX_WEIGHT_KG, MIN_WEIGHT_KG
 from service.weight_trend_alerts import evaluate_for_player
+from service.xp import XP_PROGRAM_READY
 from utils.equipment_access import (
     BODYWEIGHT_ONLY,
     COMMERCIAL_GYM,
@@ -1096,7 +1097,7 @@ def confirm_intake(
         ensure_intake(db, ledger_id, ledger=ledger)
         state = ledger.get_intake_state() or {}
         if state.get("status") == STATUS_CONFIRMED:
-            return _confirmation_result(state)
+            return {**_confirmation_result(state), "xp_awarded": ledger.program_ready_xp()}
         if state.get("status") == STATUS_CONFIRMING:
             raise IntakeConfirmInProgress("A program is already being generated for this intake.")
         if not state.get("disclosure_acknowledged"):
@@ -1125,7 +1126,7 @@ def confirm_intake(
             # Lost the race: replay if the winner already confirmed, else report busy.
             state = ledger.get_intake_state() or {}
             if state.get("status") == STATUS_CONFIRMED:
-                return _confirmation_result(state)
+                return {**_confirmation_result(state), "xp_awarded": ledger.program_ready_xp()}
             raise IntakeConfirmInProgress("A program is already being generated for this intake.")
 
         profile = profile_values_from_answers(plain_answers)
@@ -1184,6 +1185,8 @@ def confirm_intake(
                 "injury_followup": injury_followup_open,
             }
 
+        with ledger.ledger_transaction():
+            ledger.add_xp_award("program_ready", XP_PROGRAM_READY, now_iso=confirmed_at)
         ledger.save_intake_state(
             status=STATUS_CONFIRMED,
             confirmed_at=confirmed_at,
@@ -1205,4 +1208,5 @@ def confirm_intake(
             "weekly_frequency": program.weekly_frequency,
             "program_message": None,
             "injury_followup": injury_followup_open,
+            "xp_awarded": ledger.program_ready_xp(),
         }

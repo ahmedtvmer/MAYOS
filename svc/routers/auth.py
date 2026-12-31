@@ -53,6 +53,7 @@ from svc.schemas import (
     AccountOut,
     AnalyticsPreferenceIn,
     DisplayLanguageIn,
+    GuideSeenIn,
     TourSeenVersionIn,
     WhatsNewSeenReleaseIn,
     AccountPlansOut,
@@ -664,6 +665,7 @@ async def read_current_account(
         tour_seen_version=account["tour_seen_version"],
         whats_new_seen_release=account["whats_new_seen_release"],
         tour_created_version=account["tour_created_version"],
+        guides_seen=account["guides_seen"],
         recovery_email_verified=recovery_email_verified,
         google_email=google_email,
         product_emails_opted_in=product_emails_opted_in,
@@ -742,6 +744,19 @@ async def update_tour_seen_version(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
     current = await asyncio.to_thread(db.get_account, account.account_id)
     return {"tour_seen_version": current["tour_seen_version"]}
+
+
+@router.put("/guides-seen")
+async def add_guide_seen(
+    body: GuideSeenIn,
+    account: Annotated[VerifiedAccount, Depends(get_verified_account)],
+    db: Annotated[Any, Depends(get_db)],
+):
+    saved = await asyncio.to_thread(db.add_account_guide_seen, account.account_id, body.guide)
+    if not saved:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
+    current = await asyncio.to_thread(db.get_account, account.account_id)
+    return {"guides_seen": current["guides_seen"]}
 
 
 @router.put("/whats-new-seen")

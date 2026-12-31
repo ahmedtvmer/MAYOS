@@ -68,6 +68,7 @@ async def redeem_coach_invite(
         result["display_language"] = account["display_language"]
         result["tour_seen_version"] = account["tour_seen_version"]
         result["tour_created_version"] = account["tour_created_version"]
+        result["guides_seen"] = account["guides_seen"]
         result["whats_new_seen_release"] = account["whats_new_seen_release"]
         result["recovery_email_verified"] = db.is_recovery_email_verified(result["account_id"])
         result["google_email"] = db.get_linked_sign_in_email(result["account_id"])
@@ -85,6 +86,7 @@ async def redeem_coach_invite(
         display_language=result["display_language"],
         tour_seen_version=result["tour_seen_version"],
         tour_created_version=result["tour_created_version"],
+        guides_seen=result["guides_seen"],
         whats_new_seen_release=result["whats_new_seen_release"],
         recovery_email_verified=result["recovery_email_verified"],
         google_email=result["google_email"],
