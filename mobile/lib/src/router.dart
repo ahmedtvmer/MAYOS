@@ -37,6 +37,7 @@ import 'features/player/chat/chat_screen.dart';
 import 'features/player/exercise/exercise_detail_screen.dart';
 import 'features/player/onboarding/onboarding_screen.dart';
 import 'features/player/nutrition/food_swap_requests.dart';
+import 'features/player/onboarding/program_ready_screen.dart';
 import 'features/player/onboarding/rest_alert_permission_screen.dart';
 import 'features/player/plan/plan_screen.dart';
 import 'features/player/profile/profile_screen.dart';
@@ -67,6 +68,7 @@ const String resetPasswordPath = '/reset-password';
 const String recoveryEmailPath = '/recovery-email';
 const String onboardingPath = '/onboarding';
 const String restAlertPermissionPath = '/onboarding/rest-alert-permission';
+const String programReadyPath = '/onboarding/program-ready';
 const String homePath = '/home';
 const String settingsPath = '/settings';
 const String recoveryEmailSettingsPath = '/settings/recovery-email';
@@ -489,9 +491,22 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((ref) {
         path: restAlertPermissionPath,
         builder: (BuildContext context, GoRouterState state) =>
             RestAlertPermissionScreen(
-          programMessage: state.extra as String?,
+          programMessage:
+              state.extra is String ? state.extra! as String : null,
+          ready: state.extra is ProgramReadyArguments
+              ? state.extra! as ProgramReadyArguments
+              : null,
           openChat: state.uri.queryParameters['next'] == 'chat',
         ),
+      ),
+      GoRoute(
+        path: programReadyPath,
+        // A reload loses what setup handed over; the program is on Home.
+        redirect: (BuildContext context, GoRouterState state) =>
+            state.extra is ProgramReadyArguments ? null : homePath,
+        builder: (BuildContext context, GoRouterState state) =>
+            ProgramReadyScreen(
+                arguments: state.extra! as ProgramReadyArguments),
       ),
       GoRoute(
         path: homePath,

@@ -780,11 +780,8 @@ void main() {
               (Ref ref) => _ActiveTourController(
                 ref,
                 const TourSession(
-                  stopIds: <String>['nutrition'],
-                  index: 0,
+                  featureId: 'nutrition',
                   visible: true,
-                  singleStop: true,
-                  version: 1,
                   accountId: 'acc-1',
                 ),
               ),

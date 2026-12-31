@@ -688,7 +688,14 @@ class _HomeBody extends StatelessWidget {
           ],
           TourTarget(
             id: 'home',
-            child: FestiveSnowCap(season: festiveSeason, child: sessionCard),
+            child: activeProgram == null || nextDay == null
+                ? FestiveSnowCap(season: festiveSeason, child: sessionCard)
+                : TourTarget(
+                    id: 'guide_next_workout',
+                    weekday: restDay ? nextWeekday : null,
+                    child: FestiveSnowCap(
+                        season: festiveSeason, child: sessionCard),
+                  ),
           ),
           if (latest != null && latestIsToday != null) ...<Widget>[
             const SizedBox(height: MayosSpacing.sm),

@@ -28,6 +28,7 @@ class MayosScaffold extends StatelessWidget {
     this.showBack = false,
     this.actions = const <Widget>[],
     this.bottomBar,
+    this.wrapBottomBar,
     this.header,
     this.resizeToAvoidBottomInset = true,
     this.safeBottom = true,
@@ -40,6 +41,10 @@ class MayosScaffold extends StatelessWidget {
   final bool showBack;
   final List<Widget> actions;
   final Widget? bottomBar;
+
+  /// Wraps the bottom bar where it is drawn. [bottomBar] itself must stay the
+  /// bar, because a wide screen turns it into the side rail.
+  final Widget Function(Widget bar)? wrapBottomBar;
 
   /// Replaces the default header entirely (the shell supplies its own).
   final Widget? header;
@@ -78,8 +83,13 @@ class MayosScaffold extends StatelessWidget {
           ],
         ),
       ),
-      bottomNavigationBar: rail == null ? bottomBar : null,
+      bottomNavigationBar: rail == null ? _bottomBar() : null,
     );
+  }
+
+  Widget? _bottomBar() {
+    final Widget? bar = bottomBar;
+    return bar == null ? null : wrapBottomBar?.call(bar) ?? bar;
   }
 
   /// The desktop rail for this screen's tabs, or null when it has none.

@@ -21,6 +21,8 @@ import 'package:mayos_mobile/src/core/ui/mayos_app_header.dart';
 import 'package:mayos_mobile/src/core/install_prompt_store.dart';
 import 'package:mayos_mobile/src/features/shared/install_prompt.dart';
 import 'package:mayos_mobile/src/providers.dart';
+import 'package:mayos_mobile/src/features/player/tour/tab_guide_controller.dart';
+import 'package:mayos_mobile/src/features/player/tour/tab_guides.dart';
 import 'package:mayos_mobile/src/features/player/tour/tour_controller.dart';
 import 'package:mayos_mobile/src/features/player/auth/auth_controller.dart';
 import 'package:mayos_mobile/src/features/player/tour/feature_list.dart';
@@ -41,7 +43,7 @@ import 'support/fake_mayos_api.dart';
 import 'support/fake_api_adapter.dart';
 import 'support/fake_analytics_client.dart';
 import 'support/fake_media_http.dart';
-import 'support/fake_tour_seen_retry_store.dart';
+import 'support/fake_guides_seen_retry_store.dart';
 import 'support/fake_whats_new_seen_retry_store.dart';
 
 Uint8List _validTestPng() => Uint8List.fromList(<int>[
@@ -204,8 +206,8 @@ Future<void> _pumpHome(
   List<Override> extraOverrides = const <Override>[],
   AppModeStore? appModeStore,
   bool waitForHome = true,
-  TourSeenRetryStore? tourRetryStore,
   WhatsNewSeenRetryStore? whatsNewRetryStore,
+  GuidesSeenRetryStore? guidesRetryStore,
 }) async {
   fake.displayLanguage = languageCode;
   tester.view.physicalSize = size;
@@ -226,8 +228,8 @@ Future<void> _pumpHome(
         themeModeStoreProvider
             .overrideWithValue(themeStore ?? InMemoryThemeModeStore()),
         systemDisplayLanguageProvider.overrideWithValue(languageCode),
-        tourSeenRetryStoreProvider.overrideWithValue(
-            tourRetryStore ?? FakeTourSeenRetryStore()),
+        guidesSeenRetryStoreProvider
+            .overrideWithValue(guidesRetryStore ?? FakeGuidesSeenRetryStore()),
         whatsNewSeenRetryStoreProvider.overrideWithValue(
             whatsNewRetryStore ?? FakeWhatsNewSeenRetryStore()),
         draftStoreProvider
@@ -484,29 +486,6 @@ void main() {
     expect(find.text("What's new"), findsOneWidget);
   });
 
-  testWidgets("What's new waits until the app session after the Tour", (tester) async {
-    final FakeMayosApi fake = _signedInFake()
-      ..tourSeenVersion = 0
-      ..whatsNewSeenRelease = 0;
-    await _pumpHome(tester, fake, size: const Size(390, 844));
-    await _pumpUntilFound(tester, find.text('1 OF 7'));
-    expect(find.text("What's new"), findsNothing);
-    await tester.tap(find.byKey(const ValueKey<String>('tour_skip')));
-    await tester.pumpAndSettle();
-    expect(find.text("What's new"), findsNothing);
-    final ProviderContainer container =
-        ProviderScope.containerOf(tester.element(find.byType(MayosApp)));
-    container.read(routerProvider).go(workoutsPath);
-    await tester.pumpAndSettle();
-    container.read(routerProvider).go(homePath);
-    await tester.pumpAndSettle();
-    expect(find.text("What's new"), findsNothing);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await _pumpHome(tester, fake, size: const Size(390, 844));
-    await _pumpUntilFound(tester, find.text("What's new"));
-    expect(find.text("What's new"), findsOneWidget);
-  });
-
   testWidgets('Add exercises is omitted when a coach controls program edits', (tester) async {
     final FakeMayosApi fake = _signedInFake()
       ..coachControlsProgram = true
@@ -726,35 +705,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1500));
     expect(find.text('Install'), findsOneWidget);
     expect(analytics.events.any((event) => event['event'] == 'install_prompt_shown'), isTrue);
-  });
-
-  testWidgets('install prompt waits until Tour is dismissed', (tester) async {
-    final FakeMayosApi fake = _signedInFake()..tourSeenVersion = 0;
-    final _FakeInstallPromptStore store = _FakeInstallPromptStore(
-      const InstallPromptEnvironment(
-        isIosShareBrowser: false,
-        hasInstallButton: true,
-        isStandalone: false,
-        wasDismissed: false,
-      ),
-    );
-    await _pumpHome(tester, fake, extraOverrides: <Override>[
-      installPromptStoreProvider.overrideWithValue(store),
-      installPromptDelayProvider.overrideWithValue(
-        const Duration(milliseconds: 1500),
-      ),
-    ]);
-    await _pumpUntilFound(
-      tester,
-      find.byKey(const ValueKey<String>('tour_skip')),
-    );
-    await tester.pump(const Duration(seconds: 2));
-    expect(find.text('Install'), findsNothing);
-
-    await tester.tap(find.byKey(const ValueKey<String>('tour_skip')));
-    await tester.pumpAndSettle();
-    await tester.pump(const Duration(milliseconds: 1500));
-    expect(find.text('Install'), findsOneWidget);
   });
 
   testWidgets('install prompt waits until What’s new is dismissed',
@@ -1018,260 +968,232 @@ void main() {
     expect(find.text('120 kg × 5'), findsOneWidget);
   });
 
-  testWidgets('Tour walks all seven stops then marks completion seen',
-      (tester) async {
-    final FakeMayosApi fake = _signedInFake()..tourSeenVersion = 0;
-    final Completer<void> profileRequestsStarted = Completer<void>();
-    final Completer<void> releaseProfileRequests = Completer<void>();
-    final FakeAnalyticsClient analytics = FakeAnalyticsClient();
-    await _pumpHome(tester, fake, size: const Size(390, 844), extraOverrides: <Override>[
-      analyticsClientProvider.overrideWithValue(analytics),
-    ]);
-    fake.adapter.beforeRespond = (FakeRequest request) async {
-      if (request.path == '/profile') {
-        if (!profileRequestsStarted.isCompleted) {
-          profileRequestsStarted.complete();
-        }
-        await releaseProfileRequests.future;
-      }
-    };
-    await _pumpUntilFound(tester, find.text('1 OF 7'));
-    final ProviderContainer container =
+  group('first-visit guides (#1359)', () {
+    final Finder next = find.byKey(const ValueKey<String>('guide_next'));
+    final Finder skip = find.byKey(const ValueKey<String>('guide_skip'));
+    const Size phone = Size(390, 844);
+
+    ProviderContainer containerOf(WidgetTester tester) =>
         ProviderScope.containerOf(tester.element(find.byType(MayosApp)));
-    final GoRouter router = container.read(routerProvider);
-    expect(container.read(authControllerProvider).session?.account.tourSeenVersion, 0);
-    expect(container.read(activeWorkoutControllerProvider).ready, isTrue);
-    expect(container.read(playerChatStreamingProvider), isFalse);
-    expect(find.text('Home'), findsWidgets);
-    void expectSpotlightMatchesTarget(String id) {
-      final Finder realControl = switch (id) {
-        'home' => find.textContaining('Next session'),
-        'program' => find.byKey(const ValueKey<String>('program_day_1_1')),
-        'assistant' => find.byIcon(Icons.chat_bubble_outline),
-        'nutrition' => find.text('Set up Nutrition targets'),
-        'progress' => find.text('Progress'),
-        'profile' => find.text('Training profile').last,
-        'feature_guide' => find.text('Feature guide'),
-        _ => throw StateError('No real control finder for $id'),
-      };
-      expect(realControl, findsWidgets, reason: '$id control should be present');
-      final Rect cutout = tester.getRect(
-        find.byKey(const ValueKey<String>('tour_spotlight_cutout')),
-      );
-      expect(cutout.contains(tester.getRect(realControl.first).center), isTrue,
-          reason: '$id control should be in the spotlight');
-    }
-    expectSpotlightMatchesTarget('home');
-    await tester.tap(find.text('Next'));
-    await tester.pumpAndSettle();
-    expect(find.text('2 OF 7'), findsOneWidget);
-    expectSpotlightMatchesTarget('program');
-    await tester.tap(find.byKey(const ValueKey<String>('tour_back')));
-    await tester.pumpAndSettle();
-    expect(find.text('1 OF 7'), findsOneWidget);
-    expectSpotlightMatchesTarget('home');
-    await tester.tap(find.text('Next'));
-    await tester.pumpAndSettle();
-    expect(find.text('2 OF 7'), findsOneWidget);
-    expectSpotlightMatchesTarget('program');
-    for (int step = 3; step <= 7; step++) {
-      await tester.tap(find.text('Next'));
-      if (step == 6) {
-        await tester.pump();
-        for (int attempt = 0;
-            attempt < 40 && !profileRequestsStarted.isCompleted;
-            attempt++) {
-          await tester.pump(const Duration(milliseconds: 100));
-        }
-        expect(profileRequestsStarted.isCompleted, isTrue,
-            reason: 'Profile requests should start for the Tour Profile stop');
-        await tester.pump(const Duration(seconds: 5));
-        final TourSession loadingProfile =
-            container.read(tourControllerProvider)!;
-        expect(loadingProfile.index, 5);
-        expect(loadingProfile.visible, isFalse);
-        expect(fake.tourSeenWriteCount, 0);
-        releaseProfileRequests.complete();
-      }
+
+    FakeMayosApi newAccount() => _signedInFake()..tourCreatedVersion = 2;
+
+    Map<String, dynamic> trainingDay(int order) => <String, dynamic>{
+          'day_name': 'Workout $order',
+          'day_order': order,
+          'warmup_exercises': <Map<String, dynamic>>[],
+          'exercises': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'exercise_id': 'bench_press',
+              'exercise_name': 'Bench Press',
+              'warmup_sets': 2,
+              'target_sets': 3,
+              'target_reps_min': 5,
+              'target_reps_max': 8,
+              'target_rpe': 8.5,
+              'rest_seconds': 180,
+              'notes': null,
+            },
+          ],
+        };
+
+    Future<void> openTab(WidgetTester tester, PlayerShellTab tab) async {
+      containerOf(tester).read(playerShellTabProvider.notifier).state =
+          tab.index;
       await tester.pumpAndSettle();
-      expect(find.text('$step OF 7'), findsOneWidget);
-      final String id = tourV1StopIds[step - 1];
-      expectSpotlightMatchesTarget(id);
-      if (step == 6) {
-        await tester.tap(find.byKey(const ValueKey<String>('tour_back')));
-        await tester.pumpAndSettle();
-        expect(find.text('5 OF 7'), findsOneWidget);
-        expect(router.routerDelegate.state.uri.path, homePath);
-        expect(container.read(playerShellTabProvider), 3);
-        expectSpotlightMatchesTarget('progress');
-        await tester.tap(find.text('Next'));
-        await tester.pumpAndSettle();
-        expect(find.text('6 OF 7'), findsOneWidget);
-        expect(router.routerDelegate.state.uri.path, profilePath);
-        expectSpotlightMatchesTarget('profile');
-      }
     }
-    await tester.tap(find.text('Next'));
-    await tester.pumpAndSettle();
-    expect(fake.tourSeenVersion, 1);
-    expect(container.read(authControllerProvider).session?.account.tourSeenVersion, 1);
-    expect(analytics.events.map((event) => event['event']), contains('tour_completed'));
 
-    await _pumpHome(tester, fake);
-    await tester.pumpAndSettle();
-    expect(find.text('1 OF 7'), findsNothing);
-  });
-
-  testWidgets('Arabic Tour follows all seven stops across real tabs and routes',
-      (tester) async {
-    final FakeMayosApi fake = _signedInFake()..tourSeenVersion = 0;
-    await _pumpHome(tester, fake, languageCode: 'ar');
-    const List<String> titles = <String>[
-      'الرئيسية', 'البرنامج التدريبي', 'المساعد', 'التغذية', 'التقدم',
-      'الملف الشخصي', 'دليل الميزات',
-    ];
-    final ProviderContainer container =
-        ProviderScope.containerOf(tester.element(find.byType(MayosApp)));
-    final router = container.read(routerProvider);
-    for (int index = 0; index < titles.length; index++) {
-      await _pumpUntilFound(tester, find.text(titles[index]));
-      expect(find.text(titles[index]), findsWidgets);
-      if (index == 1) expect(container.read(playerShellTabProvider), 1);
-      if (index == 2) expect(container.read(playerShellTabProvider), 0);
-      if (index == 3) expect(container.read(playerShellTabProvider), 2);
-      if (index == 4) expect(container.read(playerShellTabProvider), 3);
-      if (index >= 5) expect(router.routerDelegate.state.uri.path, profilePath);
-      if (index < titles.length - 1) {
-        await tester.tap(find.byKey(const ValueKey<String>('tour_next')));
-        await tester.pumpAndSettle();
-      }
-    }
-    await tester.tap(find.byKey(const ValueKey<String>('tour_skip')));
-    await tester.pumpAndSettle();
-    expect(fake.tourSeenVersion, 1);
-  });
-
-  testWidgets('Replay tour leaves seen state untouched and marks replay analytics',
-      (tester) async {
-    final FakeMayosApi fake = _signedInFake()..tourSeenVersion = 1;
-    final FakeAnalyticsClient analytics = FakeAnalyticsClient();
-    await _pumpHome(tester, fake, extraOverrides: <Override>[
-      analyticsClientProvider.overrideWithValue(analytics),
-    ]);
-    final ProviderContainer container =
-        ProviderScope.containerOf(tester.element(find.byType(MayosApp)));
-    final int writesBefore = fake.tourSeenWriteCount;
-    final Future<void> replay = container
-        .read(tourControllerProvider.notifier)
-        .startTour(1, replay: true);
-    await _pumpUntilFound(tester, find.byKey(const ValueKey<String>('tour_skip')));
-    await replay;
-    await tester.tap(find.byKey(const ValueKey<String>('tour_skip')));
-    await tester.pumpAndSettle();
-    expect(fake.tourSeenVersion, 1);
-    expect(fake.tourSeenWriteCount, writesBefore);
-    expect(analytics.events.where((event) =>
-        event['event'] == 'tour_started' &&
-        (event['properties'] as Map<String, Object>)['replay'] == true), hasLength(1));
-    expect(analytics.events.where((event) =>
-        event['event'] == 'tour_skipped' &&
-        (event['properties'] as Map<String, Object>)['replay'] == true), hasLength(1));
-  });
-
-  testWidgets('Tour session is cancelled when the authenticated account changes',
-      (tester) async {
-    final FakeMayosApi fake = _signedInFake()..tourSeenVersion = 0;
-    await _pumpHome(tester, fake);
-    final ProviderContainer container =
-        ProviderScope.containerOf(tester.element(find.byType(MayosApp)));
-    final AuthController auth =
-        container.read(authControllerProvider.notifier);
-    final TourController tour =
-        container.read(tourControllerProvider.notifier);
-    final Future<void> starting = tour.startTour(1);
-    await _pumpUntilFound(tester, find.byKey(const ValueKey<String>('tour_skip')));
-    await starting;
-    tour.suspend();
-    await tester.pump();
-
-    final AccountSession accountA = auth.state.session!;
-    final AccountSession accountB = AccountSession(
-      account: accountA.account.copyWith(
-        accountId: 'account-bob',
-        traineeId: 'bob',
-        tourSeenVersion: 0,
-      ),
-      onboarded: true,
-      hasRecoveryEmail: accountA.hasRecoveryEmail,
-    );
-    auth.state = const AuthState.unauthenticated();
-    auth.state = AuthState.authenticated(accountB);
-    await _pumpUntilFound(tester, find.text('Home'));
-
-    expect(isTourEligible(accountB.account), isTrue);
-    TourSession? session = container.read(tourControllerProvider);
-    expect(session?.accountId, anyOf(isNull, 'account-bob'));
-    if (session == null) {
-      final Future<void> startedForB = tour.startTour(1);
-      await _pumpUntilFound(
-        tester,
-        find.byKey(const ValueKey<String>('tour_skip')),
+    testWidgets('Home shows two spots once, saves them and counts them',
+        (tester) async {
+      final FakeMayosApi fake = newAccount();
+      final FakeAnalyticsClient analytics = FakeAnalyticsClient();
+      await _pumpHome(tester, fake, size: phone, extraOverrides: <Override>[
+        analyticsClientProvider.overrideWithValue(analytics),
+      ]);
+      await _pumpUntilFound(tester, find.text('Your next workout'));
+      expect(find.text('1 of 2'), findsOneWidget);
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      expect(find.text('The rest of MAYOS'), findsOneWidget);
+      expect(find.text('2 of 2'), findsOneWidget);
+      expect(skip, findsNothing);
+      await tester.tap(find.text('Got it'));
+      await tester.pumpAndSettle();
+      expect(next, findsNothing);
+      expect(fake.guidesSeen, <String>{'home'});
+      expect(
+        analytics.events
+            .where((Map<String, Object> event) =>
+                '${event['event']}'.startsWith('guide_'))
+            .map((Map<String, Object> event) => event['event']),
+        <String>['guide_shown', 'guide_finished'],
       );
-      await startedForB;
-      session = container.read(tourControllerProvider);
+
+      await _pumpHome(tester, fake, size: phone);
+      await tester.pumpAndSettle();
+      expect(next, findsNothing);
+    });
+
+    testWidgets('each tab shows its own guide on the first visit',
+        (tester) async {
+      final FakeMayosApi fake = newAccount()
+        ..guidesSeen.add('home')
+        ..programDaysOverride = <Map<String, dynamic>>[
+          trainingDay(1),
+          trainingDay(2),
+        ];
+      await _pumpHome(tester, fake, size: phone);
+      await openTab(tester, PlayerShellTab.program);
+      await _pumpUntilFound(tester, find.text('Your training week'));
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      expect(find.text("Don't like an exercise?"), findsOneWidget);
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+
+      await openTab(tester, PlayerShellTab.progress);
+      await _pumpUntilFound(tester, find.text('Watch yourself get stronger'));
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      expect(find.text('Start with your weight'), findsOneWidget);
+      expect(find.byKey(const Key('progress.add_weight')), findsOneWidget);
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      expect(fake.guidesSeen, <String>{'home', 'program', 'progress'});
+    });
+
+    testWidgets('a 1-day program starts the guide at Edit day',
+        (tester) async {
+      final FakeMayosApi fake = newAccount()..guidesSeen.add('home');
+      await _pumpHome(tester, fake, size: phone);
+      await openTab(tester, PlayerShellTab.program);
+      await _pumpUntilFound(tester, find.text("Don't like an exercise?"));
+      expect(find.text('Your training week'), findsNothing);
+      await tester.tap(find.text('Got it'));
+      await tester.pumpAndSettle();
+      expect(fake.guidesSeen, contains('program'));
+    });
+
+    testWidgets('a Coach-assigned Player is not shown Edit day',
+        (tester) async {
+      final FakeMayosApi fake = newAccount()
+        ..guidesSeen.add('home')
+        ..programDaysOverride = <Map<String, dynamic>>[
+          trainingDay(1),
+          trainingDay(2),
+        ]
+        ..coachControlsProgram = true;
+      await _pumpHome(tester, fake, size: phone);
+      await openTab(tester, PlayerShellTab.program);
+      await _pumpUntilFound(tester, find.text('Your training week'));
+      expect(find.text('Got it'), findsOneWidget);
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      expect(find.text("Don't like an exercise?"), findsNothing);
+    });
+
+    testWidgets('an older account never sees one by itself, but can ask',
+        (tester) async {
+      final FakeMayosApi fake = _signedInFake();
+      await _pumpHome(tester, fake, size: phone);
+      await tester.pumpAndSettle();
+      expect(next, findsNothing);
+      containerOf(tester).read(tabGuideControllerProvider.notifier).replayAll();
+      await _pumpUntilFound(tester, find.text('Your next workout'));
+      await tester.tap(skip);
+      await tester.pumpAndSettle();
+      expect(next, findsNothing);
+      expect(fake.guidesSeen, <String>{'home'});
+    });
+
+    testWidgets('Skip offline stays skipped and is saved later',
+        (tester) async {
+      final FakeMayosApi fake = newAccount()..guidesSeenWritesFail = true;
+      final FakeGuidesSeenRetryStore store = FakeGuidesSeenRetryStore();
+      await _pumpHome(tester, fake, size: phone, guidesRetryStore: store);
+      await _pumpUntilFound(tester, skip);
+      await tester.tap(skip);
+      await tester.pumpAndSettle();
+      expect(fake.guidesSeen, isEmpty);
+      expect(store.pending.values.single, <String>{'home'});
+
+      fake.guidesSeenWritesFail = false;
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _pumpHome(tester, fake, size: phone, guidesRetryStore: store);
+      await tester.pumpAndSettle();
+      expect(next, findsNothing);
+      expect(fake.guidesSeen, <String>{'home'});
+    });
+
+    testWidgets('a streaming reply holds the guide back', (tester) async {
+      final FakeMayosApi fake = newAccount();
+      await _pumpHome(tester, fake, size: phone, extraOverrides: <Override>[
+        playerChatStreamingProvider.overrideWith((ref) => true),
+      ]);
+      await tester.pumpAndSettle();
+      expect(next, findsNothing);
+      containerOf(tester).read(playerChatStreamingProvider.notifier).state =
+          false;
+      await _pumpUntilFound(tester, next);
+      expect(next, findsOneWidget);
+    });
+
+    testWidgets("What's new and the install prompt wait for the guide",
+        (tester) async {
+      final FakeMayosApi fake = newAccount()..whatsNewSeenRelease = 0;
+      final _FakeInstallPromptStore store = _FakeInstallPromptStore(
+        const InstallPromptEnvironment(
+          isIosShareBrowser: false,
+          hasInstallButton: true,
+          isStandalone: false,
+          wasDismissed: false,
+        ),
+      );
+      await _pumpHome(tester, fake, size: phone, extraOverrides: <Override>[
+        installPromptStoreProvider.overrideWithValue(store),
+        installPromptDelayProvider
+            .overrideWithValue(const Duration(milliseconds: 1500)),
+      ]);
+      await _pumpUntilFound(tester, skip);
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('Install'), findsNothing);
+      expect(find.text("What's new"), findsNothing);
+      await tester.tap(skip);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 1500));
+      expect(find.text('Install'), findsOneWidget);
+      expect(find.text("What's new"), findsNothing);
+    });
+
+    for (final Size size in const <Size>[Size(320, 640), Size(390, 844)]) {
+      testWidgets('the Arabic card fits ${size.width.toInt()} px',
+          (tester) async {
+        await _pumpHome(tester, newAccount(), size: size, languageCode: 'ar');
+        await _pumpUntilFound(tester, find.text('تمرينك الجاي'));
+        expect(find.text('1 من 2'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.tap(next);
+        await tester.pumpAndSettle();
+        expect(find.text('باقي MAYOS'), findsOneWidget);
+        expect(find.text('تمام'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
     }
-    expect(session?.accountId, 'account-bob');
-    expect(fake.tourSeenWriteCount, 0);
-  });
 
-  testWidgets('Tour controller does nothing after switching to Coach mode',
-      (tester) async {
-    final FakeMayosApi fake = _signedInFake()
-      ..coach = true
-      ..tourSeenVersion = 1;
-    await _pumpHome(
-      tester,
-      fake,
-      appModeStore: InMemoryAppModeStore(<String, AppMode>{
-        'account-alice': AppMode.player,
-      }),
-    );
-    final ProviderContainer container =
-        ProviderScope.containerOf(tester.element(find.byType(MayosApp)));
-    final Account account =
-        container.read(authControllerProvider).session!.account;
-    final TourController tour =
-        container.read(tourControllerProvider.notifier);
-    final Future<void> starting = tour.startTour(1, replay: true);
-    await _pumpUntilFound(tester, find.byKey(const ValueKey<String>('tour_skip')));
-    await starting;
-
-    await container.read(appModeControllerProvider.notifier).setMode(
-          AppMode.coach,
-          accountId: account.accountId,
-          isCoach: true,
-        );
-    await tester.pumpAndSettle();
-    expect(container.read(tourControllerProvider), isNull);
-    expect(container.read(routerProvider).routerDelegate.state.uri.path,
-        coachRosterPath);
-
-    await tour.showMe('home');
-    expect(container.read(tourControllerProvider), isNull);
+    test('a rest day names the day of the next workout', () {
+      final GuideSpot spot = tabGuides.first.spots.first;
+      expect(spot.sentence(arabic: false, weekday: 4),
+          contains('Your next workout is on Thursday'));
+      expect(spot.sentence(arabic: true, weekday: 4), contains('يوم الخميس'));
+      expect(spot.sentence(arabic: false), contains('tap Log workout'));
+    });
   });
 
   testWidgets('Tour target registry follows real Profile widget disposal', (tester) async {
     final FakeMayosApi fake = _signedInFake()..tourSeenVersion = 0;
     await _pumpHome(tester, fake, size: const Size(390, 844));
-    await _pumpUntilFound(tester, find.text('1 OF 7'));
     final ProviderContainer container =
         ProviderScope.containerOf(tester.element(find.byType(MayosApp)));
-
-    for (int step = 2; step <= 3; step++) {
-      await tester.tap(find.text('Next'));
-      await tester.pumpAndSettle();
-      expect(find.text('$step OF 7'), findsOneWidget);
-    }
     final router = container.read(routerProvider);
     router.go(profilePath);
     await tester.pumpAndSettle();
@@ -1280,125 +1202,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(container.read(tourTargetRegistryProvider), isNot(contains('profile')));
     expect(fake.tourSeenVersion, 0);
-  });
-
-  testWidgets('Tour Skip records seen state and Arabic mirrors Skip',
-      (tester) async {
-    final FakeMayosApi fake = _signedInFake()..tourSeenVersion = 0;
-    final FakeAnalyticsClient analytics = FakeAnalyticsClient();
-    await _pumpHome(tester, fake, languageCode: 'ar', extraOverrides: <Override>[
-      analyticsClientProvider.overrideWithValue(analytics),
-    ]);
-    await _pumpUntilFound(tester, find.text('تخطي'));
-    expect(tester.getTopLeft(find.text('تخطي')).dx,
-        lessThan(tester.view.physicalSize.width / 2));
-    await tester.tap(find.byKey(const ValueKey<String>('tour_next')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey<String>('tour_skip')), findsOneWidget);
-    await tester.tap(find.text('تخطي'));
-    await tester.pumpAndSettle();
-    expect(fake.tourSeenVersion, 1);
-    expect(analytics.events.map((event) => event['event']), contains('tour_skipped'));
-  });
-
-  testWidgets('Tour waits for a streaming reply and resumes on Home',
-      (tester) async {
-    final FakeMayosApi fake = _signedInFake()..tourSeenVersion = 0;
-    final FakeAnalyticsClient analytics = FakeAnalyticsClient();
-    await _pumpHome(tester, fake, extraOverrides: <Override>[
-      analyticsClientProvider.overrideWithValue(analytics),
-      playerChatStreamingProvider.overrideWith((ref) => true),
-    ]);
-    expect(find.text('1 OF 7'), findsNothing);
-    final ProviderContainer container =
-        ProviderScope.containerOf(tester.element(find.byType(MayosApp)));
-    container.read(playerChatStreamingProvider.notifier).state = false;
-    await _pumpUntilFound(tester, find.text('1 OF 7'));
-    expect(find.text('1 OF 7'), findsOneWidget);
-  });
-
-  testWidgets('Tour pauses for a newly open workout and streaming reply until Home reopens',
-      (tester) async {
-    final FakeMayosApi fake = _signedInFake()..tourSeenVersion = 0;
-    final FakeAnalyticsClient analytics = FakeAnalyticsClient();
-    await _pumpHome(tester, fake, extraOverrides: <Override>[
-      analyticsClientProvider.overrideWithValue(analytics),
-    ]);
-    await _pumpUntilFound(tester, find.byKey(const ValueKey<String>('tour_skip')));
-    final ProviderContainer container =
-        ProviderScope.containerOf(tester.element(find.byType(MayosApp)));
-
-    final ActiveWorkout workout = ActiveWorkout.fromJson(<String, dynamic>{
-      'id': 'tour-workout',
-      'account_id': 'account-alice',
-      'started_at': '2026-10-28T10:00:00Z',
-      'day_order': 1,
-      'day_name': 'Upper 1',
-      'exercises': <dynamic>[],
-      'baselines': <String, dynamic>{},
-    });
-    container.read(activeWorkoutControllerProvider.notifier).state =
-        ActiveWorkoutState(
-      accountId: 'account-alice',
-      ready: true,
-      workout: workout,
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 250));
-    expect(find.byKey(const ValueKey<String>('tour_skip')), findsNothing);
-    final int eventCountWhilePaused = analytics.events.length;
-
-    container.read(activeWorkoutControllerProvider.notifier).state =
-        const ActiveWorkoutState(
-      accountId: 'account-alice',
-      ready: true,
-      workout: null,
-    );
-    container.read(playerShellTabProvider.notifier).state = 1;
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 250));
-    container.read(playerShellTabProvider.notifier).state = 0;
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 250));
-    await _pumpUntilFound(tester, find.byKey(const ValueKey<String>('tour_skip')));
-    expect(analytics.events.length, greaterThan(eventCountWhilePaused));
-
-    container.read(playerChatStreamingProvider.notifier).state = true;
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 250));
-    expect(find.byKey(const ValueKey<String>('tour_skip')), findsNothing);
-    final int eventCountWhileStreaming = analytics.events.length;
-    container.read(playerChatStreamingProvider.notifier).state = false;
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 250));
-    expect(find.byKey(const ValueKey<String>('tour_skip')), findsNothing);
-    expect(analytics.events.length, eventCountWhileStreaming);
-    container.read(playerShellTabProvider.notifier).state = 1;
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 250));
-    container.read(playerShellTabProvider.notifier).state = 0;
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 250));
-    await _pumpUntilFound(tester, find.byKey(const ValueKey<String>('tour_skip')));
-    await tester.tap(find.byKey(const ValueKey<String>('tour_skip')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 250));
-  });
-
-  testWidgets('Tour events stay suppressed when analytics is opted out',
-      (tester) async {
-    final FakeMayosApi fake = _signedInFake()
-      ..tourSeenVersion = 0
-      ..analyticsAllowed = false;
-    final FakeAnalyticsClient analytics = FakeAnalyticsClient();
-    await _pumpHome(tester, fake, extraOverrides: <Override>[
-      analyticsClientProvider.overrideWithValue(analytics),
-    ]);
-    await _pumpUntilFound(tester, find.text('Skip'));
-    await tester.tap(find.text('Skip'));
-    await tester.pumpAndSettle();
-    expect(analytics.events.where((event) =>
-        (event['event'] as String).startsWith('tour_')), isEmpty);
   });
 
   testWidgets('showMe Program from Profile opens its shell tab target',
@@ -1480,7 +1283,7 @@ void main() {
     final TourSession pending = container.read(tourControllerProvider)!;
     expect(pending.visible, isFalse);
     expect(pending.featureId, 'weak_points');
-    expect(fake.tourSeenWriteCount, 0);
+    expect(fake.guidesSeenWrites, isEmpty);
 
     releaseProfileRequests.complete();
     await _pumpUntilFound(
@@ -1495,10 +1298,10 @@ void main() {
     expect(cutout.contains(tester.getRect(
       find.byKey(const Key('profile_weak_points_section')),
     ).center), isTrue);
-    expect(fake.tourSeenWriteCount, 0);
+    expect(fake.guidesSeenWrites, isEmpty);
   });
 
-  testWidgets('Profile Guides rows open the Feature guide and replay the Tour',
+  testWidgets('Profile Guides rows open the Feature guide and show the guides again',
       (tester) async {
     final FakeMayosApi fake = _signedInFake()..tourSeenVersion = 1;
     await _pumpHome(tester, fake, size: const Size(390, 844));
@@ -1520,26 +1323,15 @@ void main() {
 
     router.pop();
     await tester.pumpAndSettle();
-    final int writesBefore = fake.tourSeenWriteCount;
-    await tester.scrollUntilVisible(find.text('Replay tour'), 300,
+    await tester.scrollUntilVisible(find.text('Show the guides again'), 300,
         scrollable: find.byWidget(tester.widget<Scrollable>(find
             .ancestor(
                 of: find.text('Feature guide'),
                 matching: find.byType(Scrollable))
             .first)));
-    await tester.tap(find.text('Replay tour'));
-    await _pumpUntilFound(tester, find.text('1 OF 7'));
+    await tester.tap(find.text('Show the guides again'));
+    await _pumpUntilFound(tester, find.text('Your next workout'));
     expect(router.routerDelegate.state.uri.path, homePath);
-    expect(fake.tourSeenWriteCount, writesBefore);
-    for (int step = 2; step <= 7; step++) {
-      await tester.tap(find.text('Next'));
-      await tester.pumpAndSettle();
-      expect(find.text('$step OF 7'), findsOneWidget);
-    }
-    await tester.tap(find.text('Next'));
-    await tester.pumpAndSettle();
-    expect(fake.tourSeenVersion, 1);
-    expect(fake.tourSeenWriteCount, writesBefore);
   });
 
   testWidgets("What's new Show me lands and spotlights each release entry", (tester) async {
@@ -2041,118 +1833,6 @@ void main() {
     // variable invariant check runs before addTearDown does (see mediaTest in
     // workout_logger_pictures_test.dart).
     FakeMediaCatalog.uninstall();
-  });
-
-  testWidgets('Tour version 2 only reaches accounts created at version 2',
-      (tester) async {
-    final FakeMayosApi oldAccount = _signedInFake()
-      ..tourSeenVersion = 1
-      ..tourCreatedVersion = 0;
-    await _pumpHome(tester, oldAccount, extraOverrides: <Override>[
-      tourCurrentVersionProvider.overrideWithValue(2),
-    ], tourRetryStore: FakeTourSeenRetryStore());
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey<String>('tour_next')), findsNothing);
-
-    await tester.pumpWidget(const SizedBox.shrink());
-    final FakeMayosApi newAccount = _signedInFake()
-      ..tourSeenVersion = 1
-      ..tourCreatedVersion = 2;
-    await _pumpHome(tester, newAccount, extraOverrides: <Override>[
-      tourCurrentVersionProvider.overrideWithValue(2),
-    ], tourRetryStore: FakeTourSeenRetryStore());
-    await _pumpUntilFound(tester, find.byKey(const ValueKey<String>('tour_next')));
-    expect(find.text('1 OF 7'), findsOneWidget);
-  });
-
-  testWidgets('Skip dismisses offline and retries the seen write on next Home open',
-      (tester) async {
-    final FakeMayosApi fake = _signedInFake()
-      ..tourSeenVersion = 0
-      ..whatsNewSeenRelease = 0
-      ..tourSeenWriteFailures = 5;
-    final FakeTourSeenRetryStore retryStore = FakeTourSeenRetryStore();
-    final FakeAnalyticsClient analytics = FakeAnalyticsClient();
-    await _pumpHome(tester, fake, extraOverrides: <Override>[
-      analyticsClientProvider.overrideWithValue(analytics),
-    ], tourRetryStore: retryStore);
-    await _pumpUntilFound(tester, find.byKey(const ValueKey<String>('tour_skip')));
-
-    await tester.tap(find.byKey(const ValueKey<String>('tour_skip')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey<String>('tour_skip')), findsNothing);
-    expect(fake.tourSeenVersion, 0);
-    expect(analytics.events.map((event) => event['event']), contains('tour_skipped'));
-    expect(retryStore.pending.values, contains(1));
-
-    final ProviderContainer container =
-        ProviderScope.containerOf(tester.element(find.byType(MayosApp)));
-    container.read(playerShellTabProvider.notifier).state = 1;
-    await tester.pumpAndSettle();
-    container.read(routerProvider).go(workoutsPath);
-    await tester.pumpAndSettle();
-    container.read(routerProvider).go(homePath);
-    await tester.pumpAndSettle();
-    expect(find.text("What's new"), findsNothing);
-
-    fake.tourSeenWriteFailures = 0;
-    container.read(playerShellTabProvider.notifier).state = 1;
-    await tester.pumpAndSettle();
-    container.read(playerShellTabProvider.notifier).state = 0;
-    await tester.pumpAndSettle();
-    expect(fake.tourSeenVersion, 1);
-    expect(find.byKey(const ValueKey<String>('tour_skip')), findsNothing);
-  });
-
-  testWidgets('Tour tooltip controls remain visible and tappable on a phone',
-      (tester) async {
-    final FakeMayosApi fake = _signedInFake()..tourSeenVersion = 0;
-    await _pumpHome(tester, fake, size: const Size(390, 844));
-    await _pumpUntilFound(tester, find.byKey(const ValueKey<String>('tour_next')));
-
-    final Rect nextRect = tester.getRect(find.byKey(const ValueKey<String>('tour_next')));
-    final Rect skipRect = tester.getRect(find.byKey(const ValueKey<String>('tour_skip')));
-    expect(nextRect.top, greaterThanOrEqualTo(0));
-    expect(nextRect.bottom, lessThanOrEqualTo(844));
-    expect(skipRect.top, greaterThanOrEqualTo(0));
-    expect(skipRect.bottom, lessThanOrEqualTo(844));
-    await tester.tap(find.byKey(const ValueKey<String>('tour_next')));
-    await tester.pumpAndSettle();
-    expect(find.text('2 OF 7'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey<String>('tour_skip')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey<String>('tour_skip')), findsNothing);
-  });
-
-  testWidgets('Arabic Tour tooltip actions fit 320 and 390 dp widths',
-      (tester) async {
-    for (final double width in <double>[320, 390]) {
-      final FakeMayosApi fake = _signedInFake()..tourSeenVersion = 0;
-      await _pumpHome(
-        tester,
-        fake,
-        size: Size(width, 844),
-        languageCode: 'ar',
-      );
-      await _pumpUntilFound(
-        tester,
-        find.byKey(const ValueKey<String>('tour_next')),
-      );
-
-      final Rect backRect = tester.getRect(
-        find.byKey(const ValueKey<String>('tour_back')),
-      );
-      final Rect nextRect = tester.getRect(
-        find.byKey(const ValueKey<String>('tour_next')),
-      );
-      expect(backRect.height, greaterThanOrEqualTo(44));
-      expect(nextRect.height, greaterThanOrEqualTo(44));
-      expect(backRect.left, greaterThanOrEqualTo(0));
-      expect(nextRect.right, lessThanOrEqualTo(width));
-      expect(tester.takeException(), isNull);
-
-      await tester.pumpWidget(const SizedBox.shrink());
-    }
   });
 
   testWidgets('home shows honest empty states without data', (tester) async {

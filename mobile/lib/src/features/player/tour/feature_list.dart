@@ -1,19 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/models.dart';
 import '../../../router.dart';
 import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
-const int tourCurrentVersion = 1;
 const int currentFeatureRelease = 25;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
-
-bool isTourEligible(Account account, {int currentVersion = tourCurrentVersion}) =>
-    account.tourSeenVersion < currentVersion &&
-    (currentVersion == 1 || account.tourCreatedVersion >= currentVersion);
 
 class FeatureEntry {
   const FeatureEntry({
@@ -99,6 +93,19 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
         'أهداف التغذية بقت بتوضح خطوات حساب سعراتك: جسمك وهو مرتاح، بعدين يومك وتمرينك، وبعدين هدفك.',
     target: 'nutrition',
     location: TourShellTabLocation(tabIndex: 2),
+    release: 25,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
+    id: 'first_visit_guides',
+    titleEn: 'A short guide for each tab',
+    sentenceEn:
+        'New to a tab? Tap Show the guides again in Profile, and each tab explains itself the next time you open it.',
+    titleAr: 'شرح سريع لكل صفحة',
+    sentenceAr:
+        'دوس «شوف الشرح تاني» في الملف الشخصي، وكل صفحة هتشرحلك نفسها أول ما تفتحها.',
+    target: 'show_guides_again',
+    location: TourRouteLocation(profilePath),
     release: 25,
     audience: 'lifter',
   ),
@@ -1368,14 +1375,3 @@ bool isFeatureAvailableForAccount(
     !entry.requiresProgramControl ||
     (availability.accountId == accountId &&
         availability.playerControlsProgram == true);
-
-const List<String> tourV1StopIds = <String>[
-  'home',
-  'program',
-  'assistant',
-  'nutrition',
-  'progress',
-  'profile',
-  'feature_guide',
-];
-const int tourV1StopCount = 7;

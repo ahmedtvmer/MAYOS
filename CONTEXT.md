@@ -27,8 +27,9 @@ From Greek μυός, meaning “muscle”; pronounced /ˈmeɪ.os/. The Latin wor
 _Arabic_: ميوس
 _Avoid_: مايوس (reads as مأيوس, “hopeless”)
 
-**Tour**:
-The one-time spotlight walkthrough of Player mode, with stops on real app features.
+**First-visit guide**:
+A short guide of at most two highlighted places, shown once per Account the first time a Player opens a tab. Profile can show the guides again. It replaced the Tour, one long walkthrough of the whole app.
+_Avoid_: Tour, onboarding (setup before the first program)
 
 **Feature guide**:
 The permanent list of Player features in Profile, with a Show me action for each feature.
@@ -37,7 +38,7 @@ The permanent list of Player features in Profile, with a Show me action for each
 The per-update list of Player features added since the Account last saw it, shown in a sheet and kept in Profile.
 
 **Feature list**:
-The single app-owned list of Player features that defines the Tour stops and serves as the source for later discovery surfaces.
+The single app-owned list of Player features behind the Feature guide and What's new.
 
 **Installed web app**:
 The web app after a person adds it to their phone's or computer's home screen, so it opens in its own window without browser controls. It is the same web app with the same account and data, not a third client beside Android and the browser; anything true of the web app is true of it. A saved session can open saved training data without a connection; server changes still need a connection.

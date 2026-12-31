@@ -99,6 +99,11 @@ class LedgerXpMixin:
         row = self.conn.execute("SELECT COALESCE(SUM(xp), 0) FROM xp_awards").fetchone()
         return int(row[0])
 
+    def program_ready_xp(self) -> int:
+        """The one-time setup award, or 0 when this Player has none."""
+        row = self.conn.execute("SELECT xp FROM xp_awards WHERE kind = 'program_ready'").fetchone()
+        return 0 if row is None else int(row[0])
+
     def xp_awards_for_session(self, session_id: str) -> list[dict[str, Any]]:
         rows = self.conn.execute(
             "SELECT kind, xp FROM xp_awards WHERE session_id = ? ORDER BY id",

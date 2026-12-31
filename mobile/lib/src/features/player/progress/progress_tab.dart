@@ -24,6 +24,7 @@ import '../../../core/ui/first_strong_direction.dart';
 import '../../../core/workout_equipment.dart';
 import '../../../core/weight_limits.dart';
 import '../../../providers.dart';
+import '../tour/tab_guide_controller.dart';
 import '../tour/tour_targets.dart';
 import '../../../router.dart';
 import '../exercise/exercise_detail_screen.dart';
@@ -290,6 +291,12 @@ class _ProgressTabState extends ConsumerState<ProgressTab>
 
   @override
   Widget build(BuildContext context) {
+    // A first-visit guide opens the section its next spot is in (#1359).
+    ref.listen<String?>(guideProgressSectionProvider, (_, String? section) {
+      if (section == null) return;
+      setState(() => _section = section);
+      ref.read(guideProgressSectionProvider.notifier).state = null;
+    });
     if (_loading) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -403,7 +410,9 @@ class _ProgressTabState extends ConsumerState<ProgressTab>
               onRetry: () => _loadVolume(_volumeDays),
             )
           else
-            _exercises.isEmpty
+            TourTarget(
+              id: 'guide_charts',
+              child: _exercises.isEmpty
                 ? _NoHistoryState(onGoToProgram: _goToProgram)
                 : _StrengthSection(
                     exercises: _exercises,
@@ -423,6 +432,7 @@ class _ProgressTabState extends ConsumerState<ProgressTab>
                       if (id != null) _loadHistory(id);
                     },
                   ),
+            ),
         ],
       ),
     );
@@ -510,11 +520,14 @@ class _WeightSection extends StatelessWidget {
           Text(notice!, style: MayosTypography.of(context).bodySecondary),
         ],
         const SizedBox(height: MayosSpacing.md),
-        OutlinedButton.icon(
-          key: const Key('progress.add_weight'),
-          onPressed: saving ? null : onAddWeight,
-          icon: const Icon(Icons.monitor_weight_outlined),
-          label: Text(copy.addWeightEntry),
+        TourTarget(
+          id: 'guide_weight',
+          child: OutlinedButton.icon(
+            key: const Key('progress.add_weight'),
+            onPressed: saving ? null : onAddWeight,
+            icon: const Icon(Icons.monitor_weight_outlined),
+            label: Text(copy.addWeightEntry),
+          ),
         ),
       ],
     );

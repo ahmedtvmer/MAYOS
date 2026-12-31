@@ -9,7 +9,8 @@ class ProfileCopy {
   String get trainingProfile =>
       isArabic ? 'الملف التدريبي' : 'Training profile';
   String get guides => isArabic ? 'الأدلة' : 'Guides';
-  String get replayTour => isArabic ? 'إعادة الجولة' : 'Replay tour';
+  String get replayGuides =>
+      isArabic ? 'شوف الشرح تاني' : 'Show the guides again';
   String get profileLead => isArabic
       ? 'حدّث معلومات الملف التي تساعد على تخصيص تدريبك.'
       : 'Update the profile facts used to personalize your training.';

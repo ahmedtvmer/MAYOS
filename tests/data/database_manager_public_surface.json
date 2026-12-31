@@ -17,6 +17,10 @@
       "kind": "method",
       "signature": "(self, account_id: str) -> dict[str, int]"
     },
+    "add_account_guide_seen": {
+      "kind": "method",
+      "signature": "(self, account_id: str, guide: str) -> bool"
+    },
     "ai_allowance_usage": {
       "kind": "method",
       "signature": "(self, account_id: str, capability: str, *, now: datetime.datetime | None = None, projected_completed_turn_id: str | None = None) -> dict[str, int]"

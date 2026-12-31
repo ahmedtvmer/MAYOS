@@ -26,7 +26,7 @@ import 'food_profile_screen.dart';
 import 'food_swap_sheet.dart';
 import 'meal_edit_screen.dart';
 import 'meal_part_tag.dart';
-import '../tour/tour_controller.dart';
+import '../tour/tab_guide_controller.dart';
 import '../tour/tour_targets.dart';
 import 'nutrition_tile.dart';
 import 'training_days_sheet.dart';
@@ -164,7 +164,7 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
       return false;
     }
     if (ref.read(trainingDaysPromptShownInSessionProvider)) return false;
-    if (ref.read(tourControllerProvider) != null) return false;
+    if (ref.read(highlightActiveProvider)) return false;
     return _isNutritionVisible();
   }
 
@@ -423,11 +423,8 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<TourSession?>(tourControllerProvider, (
-      TourSession? previous,
-      TourSession? next,
-    ) {
-      if (previous != null && next == null) {
+    ref.listen<bool>(highlightActiveProvider, (bool? previous, bool next) {
+      if (previous == true && !next) {
         _maybeScheduleTrainingDaysPrompt();
       }
     });
@@ -606,7 +603,10 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
             for (final PlannedMeal meal in plan.meals)
               ..._mealNotes(plan, meal, copy),
             const SizedBox(height: MayosSpacing.xs),
-            _mealTable(plan, copy),
+            if (widget.pastPlan == null)
+              TourTarget(id: 'guide_meals', child: _mealTable(plan, copy))
+            else
+              _mealTable(plan, copy),
           ],
         ),
       ),
