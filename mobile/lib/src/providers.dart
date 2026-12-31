@@ -727,6 +727,12 @@ final StateProvider<int> playerNutritionRevisionProvider = StateProvider<int>(
   (ref) => 0,
 );
 
+/// Bumped when the Player switches today between a training and a rest day
+/// (#1369). Only today's targets follow; the week's cards do not reload.
+final StateProvider<int> playerDayTypeRevisionProvider = StateProvider<int>(
+  (ref) => 0,
+);
+
 /// Bumped when the training schedule or a pause changes (#1196). Home and
 /// the needs-attention card listen and reload without reloading on every
 /// logged meal.
