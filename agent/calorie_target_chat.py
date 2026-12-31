@@ -75,9 +75,10 @@ def route(text: str, previous_reply: str, ledger: Any, language: str) -> dict[st
     if kind is None:
         return None
     state = nutrition.read(ledger, language, today=player_local_date(ledger, ledger.ledger_id))
-    explanation = state.get("explanation")
-    if explanation is None:
+    explanations = state.get("explanation")
+    if explanations is None:
         return None
+    explanation = explanations["ar" if str(language).startswith("ar") else "en"]
     reply = (nutrition_explanation.why_reply(explanation, language) if kind == "why"
              else nutrition_explanation.eat_less_reply(explanation, language))
     if not reply:

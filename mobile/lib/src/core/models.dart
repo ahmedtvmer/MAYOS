@@ -36,7 +36,8 @@ class NutritionPlanState {
     this.cardioBurnedKcal = 0, this.cardioAdjustmentKcal = 0, this.healthNote,
     this.explanation});
 
-  /// Why the calorie target is this number, in the server's words (#1338).
+  /// Why the calorie target is this number, in the server's words, by language
+  /// code (#1338).
   final Map<String, dynamic>? explanation;
 
   /// The plan's fixed note when a saved health condition shapes it (#1061).

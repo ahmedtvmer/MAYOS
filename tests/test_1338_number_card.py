@@ -114,7 +114,7 @@ def test_saved_numbers_are_explained_after_the_weight_changes(fresh_store):
 def test_the_pace_check_says_which_way_it_went(fresh_store, change, case, word):
     ledger = fresh_store.ledger
     _set_up(ledger)
-    card = _accept_pace_change(ledger, change)["explanation"]
+    card = _accept_pace_change(ledger, change)["explanation"]["en"]
     assert card["case"] == case and card["steps"] == []
     assert card["text"].startswith(f"We {word} this from your weigh-ins.")
     projection = nutrition.assistant_projection(ledger, TODAY)["target_explanation"]
@@ -124,9 +124,11 @@ def test_the_pace_check_says_which_way_it_went(fresh_store, change, case, word):
 def test_an_activity_change_after_the_pace_check_shows_the_steps_again(fresh_store):
     ledger = fresh_store.ledger
     _set_up(ledger)
-    assert _accept_pace_change(ledger, -100)["explanation"]["case"] == "pace_lowered"
-    card = nutrition.update_activity(ledger, "on_feet", TODAY)["explanation"]
-    assert card["case"] == "steps" and len(card["steps"]) == 3
+    assert _accept_pace_change(ledger, -100)["explanation"]["en"]["case"] == "pace_lowered"
+    cards = nutrition.update_activity(ledger, "on_feet", TODAY)["explanation"]
+    assert cards["en"]["case"] == "steps" and len(cards["en"]["steps"]) == 3
+    # Every reply carries both languages, whatever the request asked for.
+    assert cards["ar"]["title"] == "حسبنا رقمك إزاي؟" and len(cards["ar"]["steps"]) == 3
 
 
 def test_extra_cardio_names_both_numbers(fresh_store, monkeypatch):
@@ -134,11 +136,13 @@ def test_extra_cardio_names_both_numbers(fresh_store, monkeypatch):
     _set_up(ledger)
     monkeypatch.setattr(nutrition, "_cardio_day_records", lambda *_: ([], 186))
     state = nutrition.read(ledger, today=TODAY)
-    usual = state["explanation"]["usual_kcal"]
+    card = state["explanation"]["en"]
+    usual = card["usual_kcal"]
     assert state["targets"]["calories"] == usual + 93
-    assert state["explanation"]["steps"][2]["value"] == f"{usual:,} kcal"
-    assert state["explanation"]["cardio"] == (
+    assert card["steps"][2]["value"] == f"{usual:,} kcal"
+    assert card["cardio"] == (
         f"Today shows {usual + 93:,} because you did extra cardio. Your usual target is {usual:,}.")
+    assert f"{usual + 93:,}" in state["explanation"]["ar"]["cardio"]
 
 
 def test_blocked_targets_have_no_card_and_no_chat_numbers(fresh_store):
@@ -154,7 +158,7 @@ def test_blocked_targets_have_no_card_and_no_chat_numbers(fresh_store):
 
 def test_the_card_and_the_assistant_say_the_same(fresh_store):
     ledger = fresh_store.ledger
-    card = _set_up(ledger)["explanation"]
+    card = _set_up(ledger)["explanation"]["en"]
     told = nutrition.assistant_projection(ledger, TODAY)["target_explanation"]
     reply = calorie_target_chat.route("why is my calorie target this?", "", ledger, "en")
     assert reply["intent_metadata"]["response_content"] == told

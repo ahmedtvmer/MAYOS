@@ -41,7 +41,10 @@ Map<String, dynamic> _state(Map<String, dynamic>? explanation) => <String, dynam
       'daily_activity': 'mostly_sitting',
       'targets': <String, dynamic>{'calories': 1290, 'protein_g': 124,
         'carbs_g': 86, 'fat_g': 50, 'fiber_g': 18, 'water_ml': 2250},
-      'explanation': explanation,
+      'explanation': explanation == null ? null : <String, dynamic>{
+        'en': explanation,
+        'ar': <String, dynamic>{...explanation, 'title': 'حسبنا رقمك إزاي؟'},
+      },
     };
 
 Future<void> _pump(WidgetTester tester, Map<String, dynamic>? explanation,
@@ -118,7 +121,7 @@ void main() {
   });
 
   testWidgets('fits in Arabic at a large text size', (WidgetTester tester) async {
-    await _pump(tester, <String, dynamic>{..._steps, 'title': 'حسبنا رقمك إزاي؟'}, _Store(),
+    await _pump(tester, _steps, _Store(),
         language: 'ar', textScale: 2);
     expect(find.text('حسبنا رقمك إزاي؟'), findsOneWidget);
     expect(tester.takeException(), isNull);

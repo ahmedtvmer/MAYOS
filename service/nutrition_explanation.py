@@ -71,9 +71,15 @@ def explain(ledger: Any, plan: Any, targets: dict[str, Any], language: str | Non
     return _steps(plan, targets, calories, language)
 
 
-def add_cardio(explanation: dict[str, Any] | None, today_calories: int, language: str | None = "en") -> None:
+def explain_in_both(ledger: Any, plan: Any, targets: dict[str, Any]) -> dict[str, dict[str, Any]] | None:
+    """The explanation by language: the app shows the one on screen, whichever request sent it."""
+    english = explain(ledger, plan, targets, "en")
+    return None if english is None else {"en": english, "ar": explain(ledger, plan, targets, "ar")}
+
+
+def add_cardio(explanation: dict[str, Any], today_calories: int, language: str | None = "en") -> None:
     """Say why today's number is higher than the usual target."""
-    if explanation is not None and today_calories > explanation["usual_kcal"]:
+    if today_calories > explanation["usual_kcal"]:
         explanation["cardio"] = _TEXT["cardio"][_index(language)].format(
             today=f"{today_calories:,}", usual=f"{explanation['usual_kcal']:,}")
 

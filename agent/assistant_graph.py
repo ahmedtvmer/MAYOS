@@ -121,8 +121,8 @@ from agent.player_tools import (
 from agent.context_router import RoutedContext, is_add_food_to_plan_question, route_player_context
 from agent.photo_proposals import build_photo_proposal_tools, just_saved_food_reply
 from agent import (
-    food_swap_chat,
     calorie_target_chat,
+    food_swap_chat,
     identify_item,
     low_budget_chat,
     meal_amounts_chat,

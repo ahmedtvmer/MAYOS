@@ -143,9 +143,10 @@ class NutritionTargetsView extends StatelessWidget {
                 Text(macro.$1),
               ]),
           ]),
-      if (plan.explanation != null) ...<Widget>[
+      if (plan.explanation?[copy.isArabic ? 'ar' : 'en']
+          case final Map<String, dynamic> explanation) ...<Widget>[
         const SizedBox(height: MayosSpacing.sm),
-        NumberCard(explanation: plan.explanation!),
+        NumberCard(explanation: explanation),
       ],
     ]));
   }

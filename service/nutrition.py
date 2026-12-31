@@ -577,12 +577,13 @@ def read(
         nutrition_state["meals"] = []
     if nutrition_state.get("state") == "ready":
         # Explained before today's extra Cardio is added: the plan's own number.
-        explanation = nutrition_explanation.explain(ledger, active_plan, nutrition_state["targets"], language)
+        explanations = nutrition_explanation.explain_in_both(ledger, active_plan, nutrition_state["targets"])
         _apply_cardio_day_adjustment(ledger, nutrition_state, today)
         if nutrition_state["cardio_adjustment_kcal"]:
-            nutrition_explanation.add_cardio(
-                explanation, int(nutrition_state["targets"]["calories"]), language)
-        nutrition_state["explanation"] = explanation
+            for spoken, explanation in (explanations or {}).items():
+                nutrition_explanation.add_cardio(
+                    explanation, int(nutrition_state["targets"]["calories"]), spoken)
+        nutrition_state["explanation"] = explanations
     proposal = ledger.get_nutrition_pace_proposal()
     if proposal is not None:
         baseline = ledger.get_active_nutrition_target_plan()
@@ -778,9 +779,9 @@ def assistant_projection(ledger: Any, today: date) -> dict[str, Any]:
     }
 
 
-def _assistant_explanation(explanation: dict[str, Any] | None) -> str | None:
+def _assistant_explanation(explanations: dict[str, Any] | None) -> str | None:
     """The Targets view's own words (#1338), so chat never works out another number."""
-    return nutrition_explanation.why_reply(explanation, "en") if explanation else None
+    return nutrition_explanation.why_reply(explanations["en"], "en") if explanations else None
 
 
 def _adherence_counts(entries: list[dict[str, Any]]) -> dict[str, int]:
