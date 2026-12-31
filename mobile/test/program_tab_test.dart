@@ -401,10 +401,12 @@ void _expectDayLook(
       .decoration! as BoxDecoration;
   final Color full = next ? c.accent : done ? c.success : c.textPrimary;
   final Color quiet = next
-      ? c.accent.withValues(alpha: 0.3)
+      ? c.accent.withValues(alpha: c.isDark ? 0.3 : 0.16)
       : done
           ? c.successTint
-          : c.surfaceElevated;
+          : c.isDark
+              ? c.surfaceElevated
+              : c.border;
   expect(look.color, open ? full : quiet, reason: 'colour of day $order');
   expect(look.border, isNull, reason: 'day $order has no outline');
   expect(look.boxShadow, isNull, reason: 'day $order has no outline');
