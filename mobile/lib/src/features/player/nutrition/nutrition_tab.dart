@@ -97,18 +97,26 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
   MealOffer? _mealOffer;
   MealOfferStage _mealOfferStage = MealOfferStage.asking;
 
+  int _planRequest = 0;
+  int _dayTypeSwitches = 0;
+
   @override
   void initState() {
     super.initState();
     _load();
   }
 
-  Future<void> _load() async {
+  /// [daySwitched] reloads today's targets only: the cost, shopping list,
+  /// budget and meal offer cover the whole week (#1369).
+  Future<void> _load({bool daySwitched = false}) async {
+    final int request = ++_planRequest;
     try {
       final NutritionPlanState plan =
           await ref.read(apiClientProvider).nutrition();
-      if (mounted) {
+      // An older answer must not replace the newer day's targets.
+      if (mounted && request == _planRequest) {
         setState(() {
+          if (daySwitched) _dayTypeSwitches++;
           _plan = plan;
           _askSex = plan.sex == null;
           _sex = plan.sex ?? _sex;
@@ -120,14 +128,14 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
         });
       }
       // The tab may have closed while the plan loaded (Sentry MAYOS-APP-3).
-      if (mounted) {
+      if (mounted && !daySwitched) {
         unawaited(_loadCost());
         unawaited(_loadShoppingList());
         unawaited(_loadBudget());
         if (!widget.targetsOnly) unawaited(_loadMealOffer());
       }
     } on ApiException catch (error) {
-      if (mounted)
+      if (mounted && request == _planRequest)
         setState(() {
           _error = displayCopyOf(context).failureMessage(apiFailureMessage(error));
           _loading = false;
@@ -485,6 +493,9 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
     ref.listen<int>(playerNutritionRevisionProvider, (int? _, int __) {
       if (!_saving && !_waterSaving) _load();
     });
+    ref.listen<int>(playerDayTypeRevisionProvider, (int? _, int __) {
+      if (!_saving) _load(daySwitched: true);
+    });
     final bool arabic = ref.watch(displayLanguageProvider) == 'ar';
     final NutritionCopy copy = NutritionCopy(arabic ? 'ar' : 'en');
     return Directionality(
@@ -796,6 +807,7 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
     if (widget.targetsOnly) return _targetDetails(copy);
     return FoodLogDayView(
         targets: _plan!.targets,
+        dayTypeSwitches: _dayTypeSwitches,
         mealOffer: _mealOfferCard(),
         onTodayWaterLoaded: (int count) {
           if (!_waterSaving) setState(() => _waterGlasses = count);

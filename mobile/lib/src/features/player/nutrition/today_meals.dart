@@ -66,6 +66,12 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
   int? _ownNutritionRevision;
   /// Busy saving a change, rather than loading the meals.
   bool _changing = false;
+
+  /// The day type the Player tapped, until the server has saved it (#1369).
+  String? _wantedDayType;
+
+  /// Whether that tap was Undo, which forgets the choice instead of saving one.
+  bool _undoing = false;
   bool _promptScheduled = false;
   bool _promptOpen = false;
   final Set<String> _loggedSlots = <String>{};
@@ -136,7 +142,10 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
       if (mounted && request == _request)
         setState(() => _error = displayCopyOf(context).failureMessage(apiFailureMessage(error)));
     } finally {
-      if (mounted && request == _request) setState(() => _busy = false);
+      if (mounted && request == _request) {
+        setState(() => _busy = false);
+        unawaited(_saveWantedDayType());
+      }
     }
   }
 
@@ -187,70 +196,62 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     });
   }
 
-  Future<void> _switchDayType(String dayType) async {
-    final PlannedMeals? plan = _plan;
-    if (_busy || plan == null || plan.date == null || plan.dayType == dayType) {
-      return;
-    }
+  /// Shows the tapped day at once and saves it as soon as nothing else is
+  /// loading or saving, so no tap is lost (#1369).
+  void _switchDayType(String dayType, {bool undo = false}) {
+    if (_plan?.date == null) return;
     setState(() {
-      _busy = true;
-      _changing = true;
+      _wantedDayType = dayType;
+      _undoing = undo;
       _error = null;
     });
-    try {
-      final PlannedMeals updated = await ref
-          .read(apiClientProvider)
-          .setNutritionDayType(plan.date!, dayType);
-      if (!mounted) return;
-      _applyDayTypeUpdate(updated);
-    } on ApiException catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _error = displayCopyOf(context).failureMessage(apiFailureMessage(error));
-        _busy = false;
-      });
-      if (error.statusCode == 409) {
-        await _load(preserveError: true);
-      }
-    }
+    unawaited(_saveWantedDayType());
   }
 
-  Future<void> _undoDayType() async {
-    final PlannedMeals? plan = _plan;
-    if (_busy || plan == null || plan.date == null) return;
-    setState(() {
-      _busy = true;
-      _changing = true;
-      _error = null;
-    });
-    try {
-      final PlannedMeals updated = await ref
-          .read(apiClientProvider)
-          .clearNutritionDayType(plan.date!);
-      if (!mounted) return;
-      _applyDayTypeUpdate(updated);
-    } on ApiException catch (error) {
-      if (!mounted) return;
+  /// The Player's last tap wins: a tap during a save is saved right after it.
+  Future<void> _saveWantedDayType() async {
+    bool saved = false;
+    while (mounted && !_busy && _wantedDayType != null) {
+      final PlannedMeals plan = _plan!;
+      final String dayType = _wantedDayType!;
+      if (plan.date == null || dayType == plan.dayType) {
+        setState(() => _wantedDayType = null);
+        break;
+      }
       setState(() {
-        _error = displayCopyOf(context).failureMessage(apiFailureMessage(error));
-        _busy = false;
+        _busy = true;
+        _changing = true;
       });
-      if (error.statusCode == 409) {
-        await _load(preserveError: true);
+      try {
+        final ApiClient api = ref.read(apiClientProvider);
+        final PlannedMeals updated = _undoing
+            ? await api.clearNutritionDayType(plan.date!)
+            : await api.setNutritionDayType(plan.date!, dayType);
+        if (!mounted) return;
+        saved = true;
+        setState(() {
+          _request++;
+          _plan = updated;
+          _loggedSlots.clear();
+          _busy = false;
+          if (_wantedDayType == dayType) _wantedDayType = null;
+        });
+      } on ApiException catch (error) {
+        if (!mounted) return;
+        setState(() {
+          _busy = false;
+          // Back to the saved day, unless the Player already tapped another.
+          if (_wantedDayType == dayType) {
+            _wantedDayType = null;
+            _error =
+                displayCopyOf(context).failureMessage(apiFailureMessage(error));
+          }
+        });
+        if (error.statusCode == 409) await _load(preserveError: true);
       }
     }
-  }
-
-  void _applyDayTypeUpdate(PlannedMeals updated) {
-    _request++;
-    setState(() {
-      _plan = updated;
-      _loggedSlots.clear();
-      _busy = false;
-    });
-    final int nextRevision = ref.read(playerNutritionRevisionProvider) + 1;
-    _ownNutritionRevision = nextRevision;
-    ref.read(playerNutritionRevisionProvider.notifier).state = nextRevision;
+    if (!mounted || !saved) return;
+    ref.read(playerDayTypeRevisionProvider.notifier).state++;
     resyncLocalReminders(ref);
   }
 
@@ -293,7 +294,10 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = displayCopyOf(context).failureMessage(apiFailureMessage(error)));
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() => _busy = false);
+        unawaited(_saveWantedDayType());
+      }
     }
   }
 
@@ -466,28 +470,7 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
                     const FoodSwapRequestsEntry(),
                 ],
               ),
-              if (_busy) ...<Widget>[
-                const LinearProgressIndicator(),
-                const SizedBox(height: MayosSpacing.xs),
-                MayosLoadingLines(
-                  _changing
-                      ? LoadingLinesCopy(copy.arabic ? 'ar' : 'en').mealChange
-                      : LoadingLinesCopy(copy.arabic ? 'ar' : 'en').plannedMeals,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: MayosTheme.of(context).textSecondary,
-                  ),
-                ),
-              ],
-              if (_error != null) ...<Widget>[
-                Text(
-                  _error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-                TextButton(
-                  onPressed: _busy ? null : _load,
-                  child: Text(copy.retry),
-                ),
-              ],
+              if (!showSwitch) ..._progressAndError(copy),
               if (_plan != null) ..._contents(copy, showSwitch: showSwitch),
             ],
           ),
@@ -495,6 +478,32 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
       ),
     );
   }
+
+  /// Sits below the day switch, so its buttons never move under a finger.
+  List<Widget> _progressAndError(PlannedMealsCopy copy) => <Widget>[
+    if (_busy) ...<Widget>[
+      const LinearProgressIndicator(),
+      const SizedBox(height: MayosSpacing.xs),
+      MayosLoadingLines(
+        _changing
+            ? LoadingLinesCopy(copy.arabic ? 'ar' : 'en').mealChange
+            : LoadingLinesCopy(copy.arabic ? 'ar' : 'en').plannedMeals,
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+          color: MayosTheme.of(context).textSecondary,
+        ),
+      ),
+    ],
+    if (_error != null) ...<Widget>[
+      Text(
+        _error!,
+        style: TextStyle(color: Theme.of(context).colorScheme.error),
+      ),
+      TextButton(
+        onPressed: _busy ? null : _load,
+        child: Text(copy.retry),
+      ),
+    ],
+  ];
 
   List<Widget> _contents(
     PlannedMealsCopy copy, {
@@ -505,6 +514,7 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
       if (showSwitch && plan.status != 'ready') ...<Widget>[
         if (plan.author == 'Coach') Text(copy.coach),
         _dayTypeSwitch(plan, copy, showHintsButton: false),
+        ..._progressAndError(copy),
         const SizedBox(height: MayosSpacing.xs),
       ],
       ..._planNotices(plan, copy, includeCoachLabel: !showSwitch),
@@ -548,15 +558,17 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
     PlannedMealsCopy copy, {
     required bool showHintsButton,
   }) => DayTypeSwitch(
-    dayType: plan.dayType ?? plan.scheduledDayType ?? 'rest_day',
-    dayTypeChanged: plan.dayTypeChanged,
+    dayType:
+        _wantedDayType ?? plan.dayType ?? plan.scheduledDayType ?? 'rest_day',
+    dayTypeChanged: _wantedDayType == null
+        ? plan.dayTypeChanged
+        : _wantedDayType != plan.scheduledDayType,
     isCoachPlan: plan.author == 'Coach',
     hasTrainingSchedule: plan.hasTrainingSchedule,
-    busy: _busy,
     copy: DayTypeCopy(copy.language),
     hintsButton: showHintsButton ? _hintsButton(copy) : null,
     onSelect: _switchDayType,
-    onUndo: _undoDayType,
+    onUndo: () => _switchDayType(plan.scheduledDayType!, undo: true),
     onOpenComparison: _openComparisonSheet,
     onOpenTrainingDays: _openTrainingDaysSheet,
   );
@@ -568,9 +580,10 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
   }) {
     return <Widget>[
       if (plan.author == 'Coach') Text(copy.coach),
-      if (showSwitch)
-        _dayTypeSwitch(plan, copy, showHintsButton: true)
-      else
+      if (showSwitch) ...<Widget>[
+        _dayTypeSwitch(plan, copy, showHintsButton: true),
+        ..._progressAndError(copy),
+      ] else
         Row(
           children: <Widget>[
             Expanded(
@@ -584,11 +597,35 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
           ],
         ),
       if (_showHints) _hintsBox(copy),
-      if (plan.author == 'Player') ..._playerMealNotes(plan, copy),
-      for (final PlannedMeal meal in plan.meals) ..._mealNotes(plan, meal, copy),
-      const SizedBox(height: MayosSpacing.xs),
-      _mealTable(plan, copy),
+      _waitForTheTappedDay(
+        plan,
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            if (plan.author == 'Player') ..._playerMealNotes(plan, copy),
+            for (final PlannedMeal meal in plan.meals)
+              ..._mealNotes(plan, meal, copy),
+            const SizedBox(height: MayosSpacing.xs),
+            _mealTable(plan, copy),
+          ],
+        ),
+      ),
     ];
+  }
+
+  /// The other day's meals stay in place, faded and locked, until the meals of
+  /// the tapped day arrive, so none is logged or changed by mistake.
+  Widget _waitForTheTappedDay(PlannedMeals plan, Widget meals) {
+    final bool waiting =
+        _wantedDayType != null && _wantedDayType != plan.dayType;
+    return ExcludeSemantics(
+      excluding: waiting,
+      child: IgnorePointer(
+        key: const Key('planned_meals_of_the_day'),
+        ignoring: waiting,
+        child: Opacity(opacity: waiting ? 0.4 : 1, child: meals),
+      ),
+    );
   }
 
   List<Widget> _playerMealNotes(

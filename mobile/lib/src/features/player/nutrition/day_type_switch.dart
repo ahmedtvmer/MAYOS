@@ -13,7 +13,6 @@ class DayTypeSwitch extends StatelessWidget {
     required this.dayTypeChanged,
     required this.isCoachPlan,
     required this.hasTrainingSchedule,
-    required this.busy,
     required this.copy,
     required this.onSelect,
     required this.onUndo,
@@ -27,7 +26,6 @@ class DayTypeSwitch extends StatelessWidget {
   final bool dayTypeChanged;
   final bool isCoachPlan;
   final bool? hasTrainingSchedule;
-  final bool busy;
   final DayTypeCopy copy;
   final Widget? hintsButton;
   final ValueChanged<String> onSelect;
@@ -78,8 +76,8 @@ class DayTypeSwitch extends StatelessWidget {
                       key: const Key('day_type_segment_training'),
                       label: copy.trainingDay,
                       selected: isTraining,
-                      enabled: !busy,
-                      onTap: isTraining || busy
+                      enabled: true,
+                      onTap: isTraining
                           ? null
                           : () => onSelect('training_day'),
                     ),
@@ -90,8 +88,8 @@ class DayTypeSwitch extends StatelessWidget {
                       key: const Key('day_type_segment_rest'),
                       label: copy.restDay,
                       selected: !isTraining,
-                      enabled: !busy,
-                      onTap: !isTraining || busy
+                      enabled: true,
+                      onTap: !isTraining
                           ? null
                           : () => onSelect('rest_day'),
                     ),
@@ -163,7 +161,7 @@ class DayTypeSwitch extends StatelessWidget {
                 const SizedBox(width: MayosSpacing.sm),
                 TextButton.icon(
                   key: const Key('day_type_undo'),
-                  onPressed: busy ? null : onUndo,
+                  onPressed: onUndo,
                   style: TextButton.styleFrom(
                     foregroundColor: c.textPrimary,
                     minimumSize: const Size(44, 44),

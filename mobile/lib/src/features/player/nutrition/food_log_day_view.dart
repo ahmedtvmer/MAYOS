@@ -28,6 +28,7 @@ class FoodLogDayView extends ConsumerStatefulWidget {
     required this.checkInBuilder,
     required this.onTodayWaterLoaded,
     required this.targets,
+    this.dayTypeSwitches = 0,
     required this.onShowTargets,
     this.onShowNumber,
     this.mealOffer,
@@ -38,6 +39,9 @@ class FoodLogDayView extends ConsumerStatefulWidget {
   final Widget Function(FoodLogDay day, VoidCallback refresh) checkInBuilder;
   final ValueChanged<int> onTodayWaterLoaded;
   final Map<String, dynamic>? targets;
+
+  /// Changes together with [targets] when a switched day type changed them.
+  final int dayTypeSwitches;
   final Future<void> Function() onShowTargets;
 
   /// Opens "How we got your number"; null when there is no card (#1338).
@@ -65,6 +69,9 @@ class _FoodLogDayViewState extends ConsumerState<FoodLogDayView>
   String? _error;
   int _request = 0;
 
+  /// Bumped when the cards inside the day must load again too.
+  int _revision = 0;
+
   @override
   void initState() {
     super.initState();
@@ -75,14 +82,22 @@ class _FoodLogDayViewState extends ConsumerState<FoodLogDayView>
   void didUpdateWidget(FoodLogDayView oldWidget) {
     super.didUpdateWidget(oldWidget);
     // Every Nutrition response builds a new map, so only real changes reload.
-    if (!mapEquals(widget.targets, oldWidget.targets)) _load(background: true);
+    if (!mapEquals(widget.targets, oldWidget.targets)) {
+      // A switched day brings its own meals (#1369); only the totals follow.
+      _load(
+        background: true,
+        cards: widget.dayTypeSwitches == oldWidget.dayTypeSwitches,
+      );
+    }
   }
 
   String _dateKey(DateTime date) => date.toIso8601String().substring(0, 10);
 
   /// A background load keeps the current view and scroll position on screen.
-  Future<bool> _load({bool background = false}) async {
+  /// [cards] also reloads the planned meals and the copy buttons in it.
+  Future<bool> _load({bool background = false, bool cards = true}) async {
     final int request = ++_request;
+    if (cards) _revision++;
     if (!background)
       setState(() {
         _loading = true;
@@ -374,7 +389,7 @@ class _FoodLogDayViewState extends ConsumerState<FoodLogDayView>
                     key: ValueKey<String>(_dateKey(day.date)),
                     pastPlan: day.plannedMeals,
                     cardioAdjustmentKcal: day.cardioAdjustmentKcal,
-                    revision: _request,
+                    revision: _revision,
                     loggedEntries: day.entries,
                     onLogged: () => _load(background: true)),
               ],
@@ -407,7 +422,7 @@ class _FoodLogDayViewState extends ConsumerState<FoodLogDayView>
                       child: CopyFoodMealButton(
                           key: ValueKey<String>('copy_${_dateKey(day.date)}'),
                           day: _dateKey(day.date),
-                          revision: _request,
+                          revision: _revision,
                           showInHeader: true,
                           enabled: !_loading && !_deleting && _error == null,
                           onCopied: _load,

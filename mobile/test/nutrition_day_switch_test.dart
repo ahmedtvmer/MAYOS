@@ -15,6 +15,7 @@ import 'package:mayos_mobile/src/core/local_reminders.dart';
 import 'package:mayos_mobile/src/core/planned_meals_models.dart';
 import 'package:mayos_mobile/src/core/theme/mayos_theme.dart';
 import 'package:mayos_mobile/src/core/token_store.dart';
+import 'package:mayos_mobile/src/core/ui/mayos_segment_button.dart';
 import 'package:mayos_mobile/src/features/player/nutrition/day_comparison_sheet.dart';
 import 'package:mayos_mobile/src/features/player/nutrition/nutrition_tab.dart';
 import 'package:mayos_mobile/src/features/player/nutrition/today_meals.dart';
@@ -193,6 +194,202 @@ void main() {
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
+  });
+
+  group('fast day switch (#1369)', () {
+    const Key training = Key('day_type_segment_training');
+    const Key rest = Key('day_type_segment_rest');
+
+    FakeMayosApi trainingDayPlayer() => _fakePlayer(
+      dayType: 'training_day',
+      scheduledDayType: 'training_day',
+      hasTrainingSchedule: true,
+      trainingDaysPromptSeen: true,
+    );
+
+    bool isSelected(WidgetTester tester, Key key) =>
+        tester.widget<MayosSegmentButton>(find.byKey(key)).selected;
+
+    bool mealsLocked(WidgetTester tester) => tester
+        .widget<IgnorePointer>(
+          find.byKey(const Key('planned_meals_of_the_day')),
+        )
+        .ignoring;
+
+    Future<_Gate> pumpMeals(
+      WidgetTester tester,
+      FakeMayosApi fake,
+      bool Function(RequestOptions options) holds, {
+      Widget? home,
+    }) async {
+      final _Gate gate = _Gate();
+      await tester.pumpWidget(
+        _app(
+          fake,
+          'en',
+          Brightness.dark,
+          home ?? SingleChildScrollView(child: TodayMeals(onLogged: () {})),
+          adapterOverride: _GatedAdapter(
+            fake.adapter,
+            shouldGate: (RequestOptions options) {
+              gate.paths.add(options.path);
+              return holds(options);
+            },
+            gate: () => gate.held,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return gate;
+    }
+
+    bool isDayTypeSave(RequestOptions options) =>
+        options.path == '/nutrition/day-type';
+
+    testWidgets('the tapped day shows at once and locks the old meals', (
+      WidgetTester tester,
+    ) async {
+      final FakeMayosApi fake = trainingDayPlayer();
+      final _Gate gate = await pumpMeals(tester, fake, isDayTypeSave);
+      final Offset before = tester.getTopLeft(find.byKey(rest));
+      expect(mealsLocked(tester), isFalse);
+
+      gate.hold();
+      await tester.tap(find.byKey(rest));
+      await tester.pump();
+
+      expect(isSelected(tester, rest), isTrue);
+      expect(isSelected(tester, training), isFalse);
+      expect(fake.setDayTypeRequests, 0);
+      expect(tester.getTopLeft(find.byKey(rest)), before);
+      expect(mealsLocked(tester), isTrue);
+      await tester.tap(
+        find.byKey(const Key('log_planned_breakfast')),
+        warnIfMissed: false,
+      );
+      await tester.pump();
+      expect(fake.lastPlannedMealLog, isNull);
+
+      gate.release();
+      await tester.pumpAndSettle();
+      expect(isSelected(tester, rest), isTrue);
+      expect(mealsLocked(tester), isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Rest then Training quickly ends on Training', (
+      WidgetTester tester,
+    ) async {
+      final FakeMayosApi fake = trainingDayPlayer();
+      final _Gate gate = await pumpMeals(tester, fake, isDayTypeSave);
+
+      gate.hold();
+      await tester.tap(find.byKey(rest));
+      await tester.pump();
+      await tester.tap(find.byKey(training));
+      await tester.pump();
+      expect(isSelected(tester, training), isTrue);
+
+      gate.release();
+      await tester.pumpAndSettle();
+      expect(isSelected(tester, training), isTrue);
+      expect(fake.setDayTypeRequests, 2);
+      expect(fake.lastSetDayTypeRequest!['day_type'], 'training_day');
+      expect(fake.plannedMealsState['day_type'], 'training_day');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a tap while the meals load is saved when they arrive', (
+      WidgetTester tester,
+    ) async {
+      final FakeMayosApi fake = trainingDayPlayer();
+      int revision = 0;
+      late StateSetter reload;
+      final _Gate gate = await pumpMeals(
+        tester,
+        fake,
+        (RequestOptions options) => options.path == '/nutrition/meals',
+        home: StatefulBuilder(
+          builder: (BuildContext context, StateSetter setState) {
+            reload = setState;
+            return SingleChildScrollView(
+              child: TodayMeals(onLogged: () {}, revision: revision),
+            );
+          },
+        ),
+      );
+
+      gate.hold();
+      reload(() => revision++);
+      await tester.pump();
+      await tester.tap(find.byKey(rest));
+      await tester.pump();
+      expect(isSelected(tester, rest), isTrue);
+      expect(fake.setDayTypeRequests, 0);
+
+      gate.release();
+      await tester.pumpAndSettle();
+      expect(fake.setDayTypeRequests, 1);
+      expect(isSelected(tester, rest), isTrue);
+      expect(fake.plannedMealsState['day_type'], 'rest_day');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a failed save goes back to the saved day and says why', (
+      WidgetTester tester,
+    ) async {
+      final FakeMayosApi fake = trainingDayPlayer()
+        ..dayTypeStatusCode = 422
+        ..dayTypeErrorDetail = 'This day could not be changed.';
+      await pumpMeals(tester, fake, isDayTypeSave);
+
+      await tester.tap(find.byKey(rest));
+      await tester.pumpAndSettle();
+
+      expect(isSelected(tester, training), isTrue);
+      expect(find.text('This day could not be changed.'), findsOneWidget);
+      expect(find.byKey(const Key('day_type_changed_note')), findsNothing);
+      expect(mealsLocked(tester), isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets("a switch reloads today's targets, not the week's cards", (
+      WidgetTester tester,
+    ) async {
+      final FakeMayosApi fake = trainingDayPlayer();
+      fake.nutritionTargetsByDayType = <String, Map<String, dynamic>>{
+        'rest_day': <String, dynamic>{
+          'calories': 1900,
+          'protein_g': 155,
+          'carbs_g': 210,
+          'fat_g': 47,
+          'water_ml': 2750,
+          'water_glasses': 11,
+        },
+      };
+      final _Gate gate = await pumpMeals(
+        tester,
+        fake,
+        isDayTypeSave,
+        home: const NutritionTab(),
+      );
+      gate.paths.clear();
+
+      await tester.ensureVisible(find.byKey(rest));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(rest));
+      await tester.pumpAndSettle();
+
+      expect(
+        gate.paths.where((String path) => path != '/push/local-reminders'),
+        unorderedEquals(<String>[
+          '/nutrition/day-type',
+          '/nutrition',
+          '/nutrition/food-log',
+        ]),
+      );
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets(
@@ -1211,6 +1408,19 @@ class _RecordingScheduler implements LocalReminderScheduler {
 
   @override
   set onAction(void Function(DailyReminderAction action)? handler) {}
+}
+
+/// Holds back the chosen requests between [hold] and [release].
+class _Gate {
+  Completer<void>? held;
+  final List<String> paths = <String>[];
+
+  void hold() => held = Completer<void>();
+
+  void release() {
+    held!.complete();
+    held = null;
+  }
 }
 
 class _GatedAdapter implements HttpClientAdapter {
