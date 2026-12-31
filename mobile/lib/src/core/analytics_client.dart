@@ -114,6 +114,9 @@ abstract interface class AnalyticsClient {
 
   void showMeTapped(String featureId, {String? source});
 
+  /// [example] is a fixed id, never chat text (#1350).
+  void assistantExampleTapped(String example);
+
   void whatsNewOpened({
     required int releaseCount,
     required int highestRelease,
@@ -198,6 +201,9 @@ class NoOpAnalyticsClient implements AnalyticsClient {
 
   @override
   void showMeTapped(String featureId, {String? source}) {}
+
+  @override
+  void assistantExampleTapped(String example) {}
 
   @override
   void whatsNewOpened({
@@ -497,6 +503,12 @@ class PostHogAnalyticsClient implements AnalyticsClient {
   void showMeTapped(String featureId, {String? source}) => _captureEvent(
         'show_me_tapped',
         <String, Object>{'feature_id': featureId, if (source != null) 'source': source},
+      );
+
+  @override
+  void assistantExampleTapped(String example) => _captureEvent(
+        'assistant_example_tapped',
+        <String, Object>{'example': example},
       );
 
   @override

@@ -594,6 +594,7 @@ class FakeMayosApi {
   Map<String, dynamic>? programEditRefusal;
   // When true `GET /programs/active` returns an empty body (no active program).
   bool noActiveProgram = false;
+
   List<Map<String, dynamic>> volumeReviewPayload = <Map<String, dynamic>>[];
   final List<String> volumeReviewDecisions = <String>[];
 
