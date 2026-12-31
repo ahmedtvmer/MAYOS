@@ -323,7 +323,7 @@ def test_the_first_program_gives_five_xp_once(api, monkeypatch):
     again = client.post("/onboarding/intake/confirm", headers=headers)
     # A repeat still tells the app what was earned, and adds nothing.
     assert first.json()["xp_awarded"] == again.json()["xp_awarded"] == 5
-    assert client.get("/dashboard/training-status", headers=headers).json()["xp"]["xp_total"] == 5
+    assert client.get("/dashboard/training-status", headers=headers).json()["xp_total"] == 5
 
 
 def _spy_generation(db: Any, monkeypatch) -> dict[str, Any]:
