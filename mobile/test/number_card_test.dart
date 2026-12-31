@@ -56,6 +56,7 @@ Future<void> _pump(WidgetTester tester, Map<String, dynamic>? explanation,
     ..issuedToken = 'number-token'
     ..currentUsername = 'number-player'
     ..tokenValid = true
+    ..displayLanguage = language
     ..gender = 'female'
     ..profileExists = true
     ..nutritionState = _state(explanation);

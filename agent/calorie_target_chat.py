@@ -49,6 +49,12 @@ _EAT_LESS = re.compile(
     r"(?:\sا?اكلت?\s+(?:اكل\s+)?اقل" + _END + r"|\s+(?:من|سعرات|شويه|عشان|علشان))"
     r"|\s(?:انزل|اقلل|انقص|اخفض)\s+(?:عن\s+|تحت\s+|من\s+|في\s+)?(?:ال)?(?:سعرات|سعراتي|هدفي|هدف|\d))"
 )
+#: Franco words of these questions: a Franco question gets its answer in Arabic.
+_FRANCO = re.compile(
+    r"\b(?:yenfa3|ynfa3|yenf3|ynf3|momken|mumken|mmkn|a2dar|22dr|a2dr|3ady|3adi|3ayez|3ayz|3ayza|a2al{1,2}|"
+    r"leh|leih|leeh|lih|lyh|eshme3na|ezz?a[yi]|izz?a[yi]|keda|kda|bta3\w*|btaa?3\w*|so3r\w*|sa3r[ae]\w*|"
+    r"\w*7asab\w*|hadaf\w*|ra[kq]am\w*)\b"
+)
 _ABOUT_CALORIES_REPLY = re.compile(r"kcal|calorie|سعرة|سعرات", re.IGNORECASE)
 
 
@@ -74,6 +80,8 @@ def route(text: str, previous_reply: str, ledger: Any, language: str) -> dict[st
     kind = question(text, previous_reply) if ledger is not None else None
     if kind is None:
         return None
+    if _FRANCO.search(text):
+        language = "ar"
     state = nutrition.read(ledger, language, today=player_local_date(ledger, ledger.ledger_id))
     explanations = state.get("explanation")
     if explanations is None:

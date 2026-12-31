@@ -213,7 +213,10 @@ def test_eat_less_never_goes_below_the_floor(language):
 @pytest.mark.parametrize(("message", "language", "expected"), [
     ("why is my calorie target this number?", "en", "Your body at rest"),
     ("leh el so3rat bta3ty keda?", "ar", "جسمك وهو مرتاح"),
+    ("leh so3raty 2olayela?", "en", "جسمك وهو مرتاح"),
     ("yenfa3 akol a2al?", "ar", "أقل هدف آمن ليك"),
+    ("momken akol a2al men keda?", "en", "أقل هدف آمن ليك"),
+    ("can i eat less than this?", "ar", "Stick to your target"),
 ])
 def test_chat_answers_in_code_without_the_model(program_store, monkeypatch, message, language, expected):  # noqa: F811
     model = ScriptedChatModel(default_turn="The model would answer here.")
