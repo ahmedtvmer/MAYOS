@@ -14,6 +14,7 @@ import 'package:mayos_mobile/src/core/chat_storage.dart';
 import 'package:mayos_mobile/src/core/baselines.dart';
 import 'package:mayos_mobile/src/core/models.dart';
 import 'package:mayos_mobile/src/core/refetch_on_reconnect.dart';
+import 'package:mayos_mobile/src/core/theme/mayos_theme.dart';
 import 'package:mayos_mobile/src/core/theme/theme_mode_store.dart';
 import 'package:mayos_mobile/src/core/token_store.dart';
 import 'package:mayos_mobile/src/core/workout_storage.dart';
@@ -384,6 +385,26 @@ Finder _dayButton(int order) => find.byKey(Key('program_day_button_$order'));
 Finder _onDayButton(int order, String text) =>
     find.descendant(of: _dayButton(order), matching: find.text(text));
 
+/// A day button's look: green is done, red is next, an outline is open (#1360).
+void _expectDayLook(
+  WidgetTester tester,
+  int order, {
+  bool done = false,
+  bool next = false,
+  bool open = false,
+}) {
+  final MayosThemeExtension c = MayosTheme.of(tester.element(_dayButton(order)));
+  final BoxDecoration look = tester
+      .widget<Container>(
+          find.descendant(of: _dayButton(order), matching: find.byType(Container)))
+      .decoration! as BoxDecoration;
+  expect(look.color, next ? c.accent : done ? c.successTint : c.surface,
+      reason: 'colour of day $order');
+  expect(look.boxShadow != null, open, reason: 'outline of day $order');
+  expect(_onDayButton(order, 'Done'), findsNothing);
+  expect(_onDayButton(order, 'Next'), findsNothing);
+}
+
 void _programDayPickerTests() {
   // Wednesday 2026-12-30; its training week runs from Saturday the 26th.
   DateTime now() => DateTime(2026, 12, 30, 12);
@@ -413,17 +434,21 @@ void _programDayPickerTests() {
     expect(find.text('Day 3: Workout 3'), findsOneWidget);
     expect(find.text('Exercise 1-3'), findsOneWidget);
     expect(find.text('Exercise 1-1'), findsNothing);
-    expect(_onDayButton(1, 'Done'), findsOneWidget);
-    expect(_onDayButton(2, 'Done'), findsOneWidget);
-    expect(_onDayButton(3, 'Next'), findsOneWidget);
-    expect(_onDayButton(5, 'Done'), findsNothing,
-        reason: 'last Friday belongs to the week before');
+    expect(_onDayButton(1, 'Workout 1'), findsOneWidget);
+    _expectDayLook(tester, 1, done: true);
+    _expectDayLook(tester, 2, done: true);
+    _expectDayLook(tester, 3, next: true, open: true);
+    _expectDayLook(tester, 4);
+    // Last Friday belongs to the week before.
+    _expectDayLook(tester, 5);
 
     await tester.tap(_dayButton(5));
     await tester.pumpAndSettle();
     expect(find.text('Day 5: Workout 5'), findsOneWidget);
     expect(find.text('Exercise 1-3'), findsNothing);
     expect(find.text('Log workout'), findsOneWidget);
+    _expectDayLook(tester, 3, next: true);
+    _expectDayLook(tester, 5, open: true);
   });
 
   testWidgets('Log workout starts the day that is open', (tester) async {
@@ -458,29 +483,33 @@ void _programDayPickerTests() {
     expect(find.text('Week 2 of 2'), findsOneWidget);
     expect(find.text('Week 2'), findsNothing, reason: 'no name to add');
     expect(find.text('Exercise 2-1'), findsOneWidget);
-    expect(_onDayButton(1, 'Next'), findsOneWidget);
-    expect(_onDayButton(3, 'Done'), findsOneWidget);
+    _expectDayLook(tester, 1, next: true, open: true);
+    _expectDayLook(tester, 3, done: true);
 
     await tester.tap(find.byKey(const Key('program_previous_week')));
     await tester.pumpAndSettle();
     expect(find.text('Week 1 of 2'), findsOneWidget);
     expect(find.text('Exercise 1-1'), findsOneWidget);
     for (int order = 1; order <= 3; order++) {
-      expect(_onDayButton(order, 'Done'), findsOneWidget);
+      _expectDayLook(tester, order, done: true, open: order == 1);
     }
   });
 
   for (final String language in <String>['en', 'ar']) {
-    for (final int days in <int>[6, 7]) {
-      testWidgets('$days day buttons fit one 360 px row with large text: $language',
+    for (final int days in <int>[4, 6, 7]) {
+      testWidgets('$days named day buttons fit 360 px with large text: $language',
           (tester) async {
         await _pumpProgram(tester, weekOf(days),
             clock: now, languageCode: language, size: const Size(360, 640));
+        final int perRow = days == 4 ? 4 : 3;
         for (int order = 1; order <= days; order++) {
           final Rect rect = tester.getRect(_dayButton(order));
           expect(rect.width, greaterThanOrEqualTo(44));
           expect(rect.height, greaterThanOrEqualTo(44));
-          expect(rect.top, tester.getRect(_dayButton(1)).top);
+          final int firstInRow = ((order - 1) ~/ perRow) * perRow + 1;
+          expect(rect.top, tester.getRect(_dayButton(firstInRow)).top);
+          expect(rect.width,
+              moreOrLessEquals(tester.getRect(_dayButton(1)).width));
         }
         tester.platformDispatcher.textScaleFactorTestValue = 2.0;
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
