@@ -1231,9 +1231,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(MayosSpacing.xl),
-        child: Text(
-          displayCopyOf(context).acceptDisclosureToStartChatting,
-          textAlign: TextAlign.center,
+        // Show me for the welcome lands here until the notice is accepted.
+        child: TourTarget(
+          id: 'assistant_welcome',
+          child: Text(
+            displayCopyOf(context).acceptDisclosureToStartChatting,
+            textAlign: TextAlign.center,
+          ),
         ),
       ),
     );
