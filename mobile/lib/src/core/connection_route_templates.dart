@@ -13,6 +13,7 @@ const Set<String> _templates = <String>{
   '/auth/product-email-consent',
   '/auth/display-language',
   '/auth/tour-seen',
+  '/auth/guides-seen',
   '/auth/whats-new-seen',
   '/auth/logout',
   '/auth/account',
