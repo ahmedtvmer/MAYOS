@@ -12,14 +12,13 @@ import 'package:mayos_mobile/src/core/theme/mayos_theme.dart';
 import 'package:mayos_mobile/src/core/token_store.dart';
 import 'package:mayos_mobile/src/core/workout_storage.dart';
 import 'package:mayos_mobile/src/features/player/profile/profile_screen.dart';
-import 'package:mayos_mobile/src/features/player/program/program_tab.dart';
 import 'package:mayos_mobile/src/features/player/workout/stretch_finisher_card.dart';
 import 'package:mayos_mobile/src/providers.dart';
 
 import 'support/fake_mayos_api.dart';
 
-// The Training style setting, its one-time offer and the finishing stretches
-// (#1339).
+// The Training style setting and the finishing stretches (#1339). The one-time
+// offer is tested in program_tab_test.dart.
 
 const TrainingStyleCopy _en = TrainingStyleCopy('en');
 const TrainingStyleCopy _ar = TrainingStyleCopy('ar');
@@ -244,80 +243,5 @@ void main() {
     await _pump(
         tester, _fake()..offersTrainingStyle = false, const ProfileScreen());
     expect(find.text(_en.title), findsNothing);
-  });
-
-  testWidgets('a program day lists its stretches', (tester) async {
-    await _pump(
-        tester,
-        _fake()
-          ..programDaysOverride = <Map<String, dynamic>>[
-            <String, dynamic>{
-              'day_name': 'Push', 'day_order': 1,
-              'warmup_exercises': <dynamic>[], 'exercises': <dynamic>[],
-              'cardio': null,
-              'stretches': <dynamic>[
-                <String, dynamic>{'muscle': 'chest', 'seconds': 30, 'per_side': false},
-                <String, dynamic>{'muscle': 'shoulders', 'seconds': 30, 'per_side': true},
-              ],
-            },
-          ],
-        const ProgramTab());
-    expect(find.text('Chest · Shoulders'), findsOneWidget);
-  });
-
-  group('the one-time question before a new program', () {
-    final Finder offer = find.text(_en.offerTitle);
-
-    Future<FakeMayosApi> open(WidgetTester tester, {String? style}) async {
-      final FakeMayosApi fake = _fake()
-        ..trainingStyle = style
-        ..offerProgramDesignRegeneration = true;
-      await _pump(tester, fake, const ProgramTab());
-      await tester.tap(find.text('Regenerate program'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Regenerate program').last);
-      await tester.pumpAndSettle();
-      return fake;
-    }
-
-    for (final String choice in <String>['hybrid', 'gym']) {
-      testWidgets('$choice is saved before the program is made', (tester) async {
-        final FakeMayosApi fake = await open(tester);
-        expect(offer, findsOneWidget);
-        expect(fake.acceptProgramDesignOfferRequests, 0);
-        await _tapKey(tester, ValueKey<String>('training_style_offer.$choice'));
-        expect(fake.trainingStyle, choice);
-        expect(fake.acceptProgramDesignOfferRequests, 1);
-      });
-    }
-
-    testWidgets('closing it changes nothing', (tester) async {
-      final FakeMayosApi fake = await open(tester);
-      await tester.tapAt(const Offset(5, 5));
-      await tester.pumpAndSettle();
-      expect(offer, findsNothing);
-      expect(fake.profileUpdateBodies, isEmpty);
-      expect(fake.acceptProgramDesignOfferRequests, 0);
-    });
-
-    testWidgets('a Player who chose is not asked again', (tester) async {
-      final FakeMayosApi fake = await open(tester, style: 'gym');
-      expect(offer, findsNothing);
-      expect(fake.acceptProgramDesignOfferRequests, 1);
-    });
-  });
-
-  testWidgets('a style change in Program is made without more questions',
-      (tester) async {
-    final FakeMayosApi fake = _fake()
-      ..trainingStyle = 'hybrid'
-      ..offerProgramDesignRegeneration = true
-      ..regenerationOfferReason = 'training_style_hybrid';
-    await _pump(tester, fake, const ProgramTab());
-    expect(find.text(_en.changed('hybrid')), findsOneWidget);
-    expect(find.text(_en.keepThisOne), findsOneWidget);
-    await tester.tap(find.text(_en.newProgram));
-    await tester.pumpAndSettle();
-    expect(fake.acceptProgramDesignOfferRequests, 1);
   });
 }

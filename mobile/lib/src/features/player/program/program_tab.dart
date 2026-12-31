@@ -546,19 +546,18 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
     );
   }
 
-  /// Asks once, before a new program, whether to try Hybrid (#1339). False
-  /// when the Player closed the question, which leaves the program as it is.
-  Future<bool> _askTrainingStyle(PlayerProfile profile) async {
+  /// Asks once, before a new program, whether to try Hybrid (#1339). [style]
+  /// is null when there was nothing to ask; [closed] leaves the program as it is.
+  Future<({bool closed, String? style})> _askTrainingStyle(
+      PlayerProfile profile) async {
     if (!profile.offersTrainingStyle ||
         profile.trainingStyle != null ||
         !profile.playerControlsProgram) {
-      return true;
+      return (closed: false, style: null);
     }
     final String? style =
         await showTrainingStyleOffer(context, fatLoss: profile.fatLossGoal);
-    if (style == null || !mounted) return false;
-    await ref.read(apiClientProvider).updateProfile(trainingStyle: style);
-    return mounted;
+    return (closed: style == null, style: style);
   }
 
   Future<void> _generateNewProgram() async {
@@ -570,9 +569,14 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
     try {
       final PlayerProfile profile = await ref.read(apiClientProvider).profile();
       if (!mounted) return;
-      if (!await _askTrainingStyle(profile)) {
-        if (mounted) setState(() => _programActionBusy = false);
-        return;
+      setState(() => _programActionBusy = false);
+      final ({bool closed, String? style}) choice =
+          await _askTrainingStyle(profile);
+      if (choice.closed || !mounted) return;
+      setState(() => _programActionBusy = true);
+      if (choice.style case final String style) {
+        await ref.read(apiClientProvider).updateProfile(trainingStyle: style);
+        if (!mounted) return;
       }
       final TrainingProgram updated =
           await ref.read(apiClientProvider).generateProgram();
@@ -611,14 +615,18 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
       );
     }
     if (answer == null || !mounted) return;
+    final ({bool closed, String? style}) choice = profile == null
+        ? (closed: false, style: null)
+        : await _askTrainingStyle(profile);
+    if (choice.closed || !mounted) return;
     setState(() {
       _programActionBusy = true;
       _actionError = null;
     });
     try {
-      if (profile != null && !await _askTrainingStyle(profile)) {
-        if (mounted) setState(() => _programActionBusy = false);
-        return;
+      if (choice.style case final String style) {
+        await ref.read(apiClientProvider).updateProfile(trainingStyle: style);
+        if (!mounted) return;
       }
       final TrainingProgram updated = await ref
           .read(apiClientProvider)
