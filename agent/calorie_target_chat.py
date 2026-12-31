@@ -49,6 +49,12 @@ _EAT_LESS = re.compile(
     r"(?:\sا?اكلت?\s+(?:اكل\s+)?اقل" + _END + r"|\s+(?:من|سعرات|شويه|عشان|علشان))"
     r"|\s(?:انزل|اقلل|انقص|اخفض)\s+(?:عن\s+|تحت\s+|من\s+|في\s+)?(?:ال)?(?:سعرات|سعراتي|هدفي|هدف|\d))"
 )
+#: The whole message is "<one word> eat less?", so a typo in that word still counts.
+_EAT_LESS_TYPO = re.compile(
+    r"^(?:(?!(?:did|do|does|if|when|why|how|what|who|not|dont|never|leh|ezay|mesh|msh)\b)\w+\s+i\s+eat\s+less"
+    r"|(?!(?:leh|leih|ezay|ezzay|emta|mesh|msh)\b)\w+\s+a?ko?l\s+a2al{1,2}"
+    r"|(?!(?:ليه|ازاي|امتي|مش|لماذا|كيف)\s)\w+\s+ا?اكل\s+اقل)\s*[?؟]+\s*$"
+)
 #: Franco words of these questions: a Franco question gets its answer in Arabic.
 _FRANCO = re.compile(
     r"\b(?:yenfa3|ynfa3|yenf3|ynf3|momken|mumken|mmkn|a2dar|22dr|a2dr|3ady|3adi|3ayez|3ayz|3ayza|a2al{1,2}|"
@@ -62,7 +68,7 @@ def question(text: str, previous_reply: str = "") -> str | None:
     """"why" or "less" when the message asks about the calorie target itself."""
     if not text or len(text) > 160 or _OTHER.search(text):
         return None
-    if _EAT_LESS.search(text):
+    if _EAT_LESS.search(text) or _EAT_LESS_TYPO.search(text):
         return "less"
     if not _WHY.search(text) or not _MINE.search(text):
         return None

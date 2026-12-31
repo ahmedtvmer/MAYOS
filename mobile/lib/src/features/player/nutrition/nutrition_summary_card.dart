@@ -7,9 +7,12 @@ import 'nutrition_tile.dart';
 
 class NutritionSummaryCard extends StatelessWidget {
   const NutritionSummaryCard(
-      {required this.day, required this.copy, super.key});
+      {required this.day, required this.copy, this.onShowNumber, super.key});
   final FoodLogDay day;
   final FoodLogCopy copy;
+
+  /// Null when there is no explanation to open (#1338).
+  final VoidCallback? onShowNumber;
 
   @override
   Widget build(BuildContext context) {
@@ -46,6 +49,27 @@ class NutritionSummaryCard extends StatelessWidget {
                 copy.carbsShort, 'carbs_g', day.totals.carbs, colors.tertiary),
             _macro(copy.fat, 'fat_g', day.totals.fat, colors.secondary),
           ]),
+          if (hasTargets && onShowNumber != null) ...<Widget>[
+            const SizedBox(height: MayosSpacing.sm),
+            const Divider(height: MayosBorderWidths.hairline),
+            InkWell(
+              key: const Key('number_card_link'),
+              onTap: onShowNumber,
+              child: Semantics(
+                button: true,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Row(children: <Widget>[
+                    Expanded(
+                        child: Text(copy.howWeGotYourNumber,
+                            style: Theme.of(context).textTheme.titleMedium)),
+                    // Mirrors itself in Arabic.
+                    const Icon(Icons.chevron_right),
+                  ]),
+                ),
+              ),
+            ),
+          ],
         ]));
   }
 
