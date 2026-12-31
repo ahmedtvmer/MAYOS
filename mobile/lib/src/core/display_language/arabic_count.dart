@@ -120,6 +120,14 @@ enum ArabicCountNoun {
     many: 'تنبيهًا',
     other: 'تنبيه',
   ),
+  message(
+    zeroAndFew: 'رسايل',
+    one: 'رسالة واحدة',
+    dualNominative: 'رسالتين',
+    dualOblique: 'رسالتين',
+    many: 'رسالة',
+    other: 'رسالة',
+  ),
   request(
     zeroAndFew: 'طلبات',
     one: 'طلب واحد',

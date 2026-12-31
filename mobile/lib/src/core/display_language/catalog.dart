@@ -406,9 +406,6 @@ class MayosCopy {
   String get clearingHistoryNeedsConnection => isArabic
       ? 'يتطلب مسح السجل اتصالًا بالإنترنت.'
       : 'Clearing history needs a connection.';
-  String get askAssistantAboutTraining => isArabic
-      ? 'اسأل المساعد عن التدريب أو الأسلوب أو برنامجك التدريبي.'
-      : 'Ask your assistant about training, technique, or your program.';
   String get acceptDisclosureToStartChatting => isArabic
       ? 'وافق على الإفصاح لبدء المحادثة.'
       : 'Accept the disclosure to start chatting.';

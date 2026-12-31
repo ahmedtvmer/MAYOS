@@ -1510,10 +1510,144 @@ void main() {
     await tester.tap(find.byKey(const Key('chat_clear')));
     await _pumpUntilFound(tester, find.text('Clear chat history?'));
     await tester.tap(find.text('Clear'));
-    await _pumpUntilFound(tester, find.textContaining('Ask your assistant'));
+    await _pumpUntilFound(tester, find.byKey(const Key('assistant_welcome')));
 
     expect(fake.chatHistory, isEmpty);
     expect(await store.readHistory('account-alice'), isEmpty);
+  });
+
+  group('assistant welcome (#1350)', () {
+    Finder example(String id) => find.byKey(Key('assistant_example_$id'));
+    final Finder welcome = find.byKey(const Key('assistant_welcome'));
+
+    Future<FakeMayosApi> openWelcome(
+      WidgetTester tester, {
+      void Function(FakeMayosApi fake)? setUp,
+      String languageCode = 'en',
+    }) async {
+      final InMemoryChatCacheStore store = InMemoryChatCacheStore();
+      await store.writeDisclosureAccepted('account-alice');
+      final FakeMayosApi fake = _fakePlayer('alice')..preferredName = 'Omar';
+      setUp?.call(fake);
+      await _pumpChat(tester, fake,
+          store: store, scopeKey: UniqueKey(), languageCode: languageCode);
+      await _pumpUntilFound(tester, welcome);
+      return fake;
+    }
+
+    testWidgets('greets by name and a tap fills the text box without sending',
+        (tester) async {
+      final FakeMayosApi fake = await openWelcome(tester);
+
+      expect(find.text('Hi Omar'), findsOneWidget);
+      for (final String id in <String>[
+        'todays_workout', 'gym_machine', 'log_food', 'swap_exercise', 'physique_photo',
+      ]) {
+        expect(example(id), findsOneWidget, reason: id);
+      }
+      expect(example('training_days'), findsNothing);
+
+      await tester.ensureVisible(example('gym_machine'));
+      await tester.tap(example('gym_machine'));
+      await tester.pump();
+      expect(_composer(tester).controller!.text,
+          'How do I use the leg press, and what can I do instead?');
+      expect(fake.lastChatMessageBody, isNull);
+      expect(fake.chatHistory, isEmpty);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('text already typed can be brought back', (tester) async {
+      await openWelcome(tester);
+      await tester.enterText(
+          find.byKey(const Key('chat_composer')), 'my own words');
+      await tester.pump();
+      await tester.ensureVisible(example('log_food'));
+      await tester.tap(example('log_food'));
+      await tester.pumpAndSettle();
+      expect(_composer(tester).controller!.text,
+          'Log my lunch: 200 g chicken and rice');
+
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(_composer(tester).controller!.text, 'my own words');
+    });
+
+    testWidgets('the physique example asks for a photo', (tester) async {
+      await openWelcome(tester);
+      expect(find.byKey(const Key('chat_add_your_photo')), findsNothing);
+      await tester.ensureVisible(example('physique_photo'));
+      await tester.tap(example('physique_photo'));
+      await tester.pump();
+      expect(find.text('Add your photo, then send.'), findsOneWidget);
+    });
+
+    testWidgets('no program and no photos show only what works',
+        (tester) async {
+      await openWelcome(tester, setUp: (FakeMayosApi fake) {
+        fake
+          ..preferredName = null
+          ..noActiveProgram = true
+          ..chatCapabilitiesBody = null;
+      });
+      expect(find.text('Hi there'), findsOneWidget);
+      expect(example('training_days'), findsOneWidget);
+      expect(example('todays_workout'), findsNothing);
+      expect(example('swap_exercise'), findsNothing);
+      expect(example('physique_photo'), findsNothing);
+    });
+
+    testWidgets('says how many messages are left', (tester) async {
+      await openWelcome(tester, setUp: (FakeMayosApi fake) {
+        fake.lifterAiAllowance =
+            _lifterAllowance(status: 'available', resourceUsed: 10);
+      });
+      expect(find.textContaining('You have 2 messages left today.'),
+          findsOneWidget);
+      expect(find.byKey(const Key('chat_allowance_summary')), findsNothing);
+    });
+
+    testWidgets('the privacy notice still comes first', (tester) async {
+      final FakeMayosApi fake = _fakePlayer('alice');
+      await _pumpChat(tester, fake,
+          store: InMemoryChatCacheStore(), scopeKey: UniqueKey());
+      expect(find.byKey(const Key('chat_disclosure_accept')), findsOneWidget);
+      expect(welcome, findsNothing);
+      await _acceptDisclosure(tester);
+      await _pumpUntilFound(tester, welcome);
+      expect(welcome, findsOneWidget);
+    });
+
+    testWidgets('a started chat opens the examples from the top bar',
+        (tester) async {
+      await openWelcome(tester);
+      final Finder button = find.byKey(const Key('chat_what_can_you_do'));
+      expect(button, findsNothing);
+      await tester.enterText(
+          find.byKey(const Key('chat_composer')), 'Cue my bench?');
+      await tester.tap(find.byKey(const Key('chat_send')));
+      await _pumpUntilFound(tester, _chatMarkdown('Keep your elbows tucked.'));
+      expect(welcome, findsNothing);
+
+      await tester.tap(button);
+      await _pumpUntilFound(
+          tester, find.byKey(const Key('assistant_examples_sheet')));
+      await tester.tap(example('todays_workout'));
+      await tester.pumpAndSettle();
+      expect(_composer(tester).controller!.text,
+          "What's my workout today, and why?");
+      expect(find.byKey(const Key('assistant_examples_sheet')), findsNothing);
+    });
+
+    testWidgets('shows offline and in Arabic, right to left', (tester) async {
+      await openWelcome(tester, languageCode: 'ar', setUp: (FakeMayosApi fake) {
+        fake.chatOffline = true;
+      });
+      expect(find.text('أهلا يا Omar'), findsOneWidget);
+      expect(Directionality.of(tester.element(welcome)), TextDirection.rtl);
+      expect(_composer(tester).enabled, isFalse);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   test('logging out clears the account cached chat history', () async {
@@ -1558,7 +1692,7 @@ void main() {
 
     fake.chatOffline = false;
     await tester.tap(find.byKey(const Key('chat_offline_retry')));
-    await _pumpUntilFound(tester, find.textContaining('Ask your assistant'));
+    await _pumpUntilFound(tester, find.byKey(const Key('assistant_welcome')));
     expect(find.byKey(const Key('chat_offline_banner')), findsNothing);
     expect(_composer(tester).enabled, isTrue);
   });

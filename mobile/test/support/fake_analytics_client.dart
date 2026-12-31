@@ -197,6 +197,15 @@ class FakeAnalyticsClient implements AnalyticsClient {
   }
 
   @override
+  void assistantExampleTapped(String example) {
+    if (!enabled) return;
+    events.add(<String, Object>{
+      'event': 'assistant_example_tapped',
+      'properties': <String, Object>{'example': example},
+    });
+  }
+
+  @override
   void whatsNewOpened({required int releaseCount, required int highestRelease, required String source}) {
     if (!enabled) return;
     events.add(<String, Object>{'event': 'whats_new_opened', 'properties': <String, Object>{'release_count': releaseCount, 'highest_release': highestRelease, 'source': source}});
