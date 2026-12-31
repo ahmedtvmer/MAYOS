@@ -2289,7 +2289,7 @@ def test_v89_adds_the_walk_steps(temp_db_env):
 def test_v90_adds_the_training_style_and_leaves_it_empty(temp_db_env):
     db, ledgers_dir, backups_dir = temp_db_env
     conn = db.conn
-    db.upsert_player_profile({"weekly_frequency": 4})
+    db.ledger.upsert_player_profile({"weekly_frequency": 4})
     for column in ("training_style", "hybrid_cardio_days"):
         conn.execute(f"ALTER TABLE user_profile DROP COLUMN {column}")
     set_ledger_schema_version(conn, 89)
