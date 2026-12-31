@@ -122,14 +122,21 @@ class NutritionTargetsView extends StatelessWidget {
                 width: 200,
                 height: 200,
                 child: Center(
-                    child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Text('${_amount('calories').round()}',
-                        style: Theme.of(context).textTheme.headlineLarge),
-                    Text(copy.calories),
-                  ],
-                ))),
+                    // Large text shrinks to stay inside the ring.
+                    child: Padding(
+                        padding: const EdgeInsets.all(MayosSpacing.lg),
+                        child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                Text('${_amount('calories').round()}',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .headlineLarge),
+                                Text(copy.calories),
+                              ],
+                            ))))),
           ))),
       Wrap(
           alignment: WrapAlignment.center,
@@ -140,7 +147,7 @@ class NutritionTargetsView extends StatelessWidget {
               Row(mainAxisSize: MainAxisSize.min, children: <Widget>[
                 Icon(Icons.circle, size: 10, color: macro.$3),
                 const SizedBox(width: MayosSpacing.xxs),
-                Text(macro.$1),
+                Flexible(child: Text(macro.$1)),
               ]),
           ]),
       if (plan.explanation?[copy.isArabic ? 'ar' : 'en']
