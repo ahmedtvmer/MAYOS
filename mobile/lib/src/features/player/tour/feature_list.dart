@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'training_style',
+    titleEn: 'Try Hybrid',
+    sentenceEn:
+        'Want to be fit as well as strong? Choose Hybrid in Profile to add cardio days and a short stretch after each workout.',
+    titleAr: 'جرّب هايبرد',
+    sentenceAr:
+        'عايز لياقتك تبقى زي قوتك؟ اختار هايبرد من الملف الشخصي، وهيتزوّد أيام كارديو وإطالة قصيرة بعد كل تمرين.',
+    target: 'profile_training_style',
+    location: TourRouteLocation(profilePath),
+    release: 25,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'number_card',
     titleEn: 'See how we got your number',
     sentenceEn:

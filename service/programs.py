@@ -12,7 +12,7 @@ from agent.program_weeks import (
     flatten_program_days,
     normalize_program_weeks,
 )
-from core.training_style import hybrid_enabled, program_matches_profile
+from core.training_style import GYM, hybrid_enabled, program_matches_profile
 from service._base import ledger_scope
 from service import analytics, cardio_steps
 from service.exercise_alternatives import ExerciseAlternatives
@@ -206,8 +206,12 @@ def active_program_response(
     payload["offer_design_regeneration"] = should_offer_design_regeneration(
         db, ledger, player_account_id, program
     )
+    reason = _offer_reason(ledger, program)
+    if reason == TRAINING_STYLE_CHANGED:
+        # The app names the new style in the offer (#1339).
+        reason = f"training_style_{(ledger.get_player_profile() or {}).get('training_style') or GYM}"
     payload["regeneration_offer_reason"] = (
-        _offer_reason(ledger, program)
+        reason
         or ("design_version" if program.design_version != PROGRAM_DESIGN_VERSION else None)
     )
     return {

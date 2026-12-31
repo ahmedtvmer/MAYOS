@@ -442,6 +442,15 @@ _Arabic_: جهاز الكارديو
 One of five settings of the fat-loss treadmill walk, from easiest to hardest. A Player starts on the step their answer gives and moves with how their sessions feel.
 _Avoid_: Cardio level, tier
 
+**Training style**:
+What a Player's Program is built around: Gym, which is lifting only, or Hybrid, which adds two or three cardio days a week and Finishing stretches. Gym is the default. It is not a Goal.
+_Arabic_: أسلوب التمرين
+_Avoid_: Training mode, hybrid goal
+
+**Finishing stretch**:
+One of the one or two stretches a Hybrid workout ends with, after lifting and cardio, for the muscles trained that day. It is never logged and can be skipped.
+_Arabic_: إطالة
+
 **Cardio calories**:
 The net calories a Cardio entry burned above resting, estimated deterministically from the machine, its settings, the minutes and the Player's bodyweight. Half of the Cardio calories logged beyond the day's prescribed cardio are added to that day's calorie target.
 _Arabic_: سعرات الكارديو

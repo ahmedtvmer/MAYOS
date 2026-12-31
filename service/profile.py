@@ -118,6 +118,10 @@ def _profile_with_preferred_name(
     if profile is None:
         return None
     return {
+        # Fat loss keeps cardio on every day, so Hybrid is explained differently (#1339).
+        "fat_loss_goal": is_fat_loss_goal(
+            profile.get("current_goal"), profile.get("long_term_goal")
+        ),
         # The level has its own endpoint (#1289).
         **{key: value for key, value in profile.items()
            if key not in ("experience_level", "level_return_started_at")

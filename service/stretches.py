@@ -10,7 +10,7 @@ from typing import Any
 
 from core.injuries import normalize_body_area
 from core.muscle_volume import normalize_main_muscle
-from core.stretches import STRETCH_SECONDS, stretches_for_day
+from core.stretches import STRETCH_SECONDS, Stretch, stretches_for_day
 from core.training_style import HYBRID, hybrid_enabled, program_style
 
 
@@ -30,14 +30,19 @@ def add_stretches(payload: dict[str, Any], weeks: list[dict[str, Any]], db: Any,
                 for exercise in day.get("exercises", [])
             ]
             day["stretches"] = [
-                {
-                    "muscle": stretch.muscle,
-                    "exercise_id": stretch.exercise_id,
-                    "seconds": STRETCH_SECONDS,
-                    "per_side": stretch.per_side,
-                }
+                _payload(stretch, db)
                 for stretch in stretches_for_day(trained, restrictions, injuries)
             ]
+
+
+def _payload(stretch: Stretch, db: Any) -> dict[str, Any]:
+    entry = db.get_exercise_library_entry(stretch.exercise_id) or {}
+    return {
+        "muscle": stretch.muscle,
+        "image_path": entry.get("image_path"),
+        "seconds": STRETCH_SECONDS,
+        "per_side": stretch.per_side,
+    }
 
 
 def _main_muscle(exercise: dict[str, Any], db: Any) -> str | None:

@@ -163,7 +163,7 @@ def test_switching_offers_a_new_program_and_switching_back_ends_the_offer(player
     assert (body["profile"]["training_style"], body["profile"]["hybrid_cardio_days"]) == ("hybrid", 3)
     active = _active(client, headers)
     assert (active["offer_design_regeneration"], active["regeneration_offer_reason"]) == (
-        True, "training_style_changed",
+        True, "training_style_hybrid",
     )
     assert active["version"] == version
 
@@ -187,6 +187,7 @@ def test_a_hybrid_program_offers_only_a_real_change(player):
     assert _choose(client, headers, hybrid_cardio_days=2)["regeneration_offer_created"] is False
     assert _choose(client, headers, hybrid_cardio_days=3)["regeneration_offer_created"] is True
     assert _choose(client, headers, training_style="gym")["regeneration_offer_created"] is True
+    assert _active(client, headers)["regeneration_offer_reason"] == "training_style_gym"
 
 
 @pytest.mark.parametrize("choice", [{"training_style": "runner"}, {"hybrid_cardio_days": 5}])
@@ -199,8 +200,11 @@ def test_active_program_carries_the_stretches_and_drops_unsafe_ones(player):
     client, db, headers = player
     _save_program(db, {"style": "hybrid", "cardio_days": 2})
     db.ledger.upsert_player_profile({"weekly_frequency": 3, **HYBRID})
-    chest = {"muscle": "chest", "exercise_id": "1167", "seconds": 30, "per_side": False}
-    quads = {"muscle": "quads", "exercise_id": "0613", "seconds": 30, "per_side": True}
+    db.catalog_conn.execute(
+        "INSERT INTO exercises (id, name, image_path) VALUES ('1167', 'Chest stretch', 'images/chest.jpg')"
+    )
+    chest = {"muscle": "chest", "image_path": "images/chest.jpg", "seconds": 30, "per_side": False}
+    quads = {"muscle": "quads", "image_path": None, "seconds": 30, "per_side": True}
     assert _active(client, headers)["days"][0]["stretches"] == [quads, chest]
 
     db.ledger.upsert_player_profile(

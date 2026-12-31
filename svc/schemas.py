@@ -2258,7 +2258,7 @@ class StretchOut(BaseModel):
     """A finishing stretch; the app holds its name and steps."""
 
     muscle: str
-    exercise_id: str
+    image_path: str | None = None
     seconds: int
     per_side: bool
 
