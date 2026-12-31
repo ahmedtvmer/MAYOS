@@ -27,7 +27,7 @@ from database.ledger.nutrition_meals import (
     resolve_variant,
     reviewed_staples,
 )
-from service import nutrition_pace_check
+from service import nutrition_explanation, nutrition_pace_check
 from service.nutrition_assistant_meals import meal_context, plan_food_limits_context
 from service.today_swaps import apply_today_swaps
 
@@ -173,6 +173,7 @@ def coach_read(ledger: Any, today: date, assignment_id: str, days: int = 14) -> 
         )
     state.pop("authority_assignment_id", None)
     state.pop("screening", None)
+    state.pop("explanation", None)  # Written to the Player, not to the Coach (#1338).
     profile = ledger.get_nutrition_profile()
     if profile and _profile_is_complete(profile):
         state["calorie_floor"] = _player_calorie_floor(ledger, profile, state)
@@ -575,7 +576,13 @@ def read(
     ):
         nutrition_state["meals"] = []
     if nutrition_state.get("state") == "ready":
+        # Explained before today's extra Cardio is added: the plan's own number.
+        explanation = nutrition_explanation.explain(ledger, active_plan, nutrition_state["targets"], language)
         _apply_cardio_day_adjustment(ledger, nutrition_state, today)
+        if nutrition_state["cardio_adjustment_kcal"]:
+            nutrition_explanation.add_cardio(
+                explanation, int(nutrition_state["targets"]["calories"]), language)
+        nutrition_state["explanation"] = explanation
     proposal = ledger.get_nutrition_pace_proposal()
     if proposal is not None:
         baseline = ledger.get_active_nutrition_target_plan()
@@ -761,6 +768,7 @@ def assistant_projection(ledger: Any, today: date) -> dict[str, Any]:
         "author": nutrition_state["author"],
         "goal": nutrition_state["goal"],
         "pace": nutrition_state["intensity"],
+        "target_explanation": _assistant_explanation(nutrition_state.get("explanation")),
         "adherence": _adherence_counts(adherence),
         "cardio_burned_kcal": nutrition_state.get("cardio_burned_kcal", 0),
         "cardio_adjustment_kcal": nutrition_state.get("cardio_adjustment_kcal", 0),
@@ -768,6 +776,11 @@ def assistant_projection(ledger: Any, today: date) -> dict[str, Any]:
         **meal_context(nutrition_state),
         **recorded,
     }
+
+
+def _assistant_explanation(explanation: dict[str, Any] | None) -> str | None:
+    """The Targets view's own words (#1338), so chat never works out another number."""
+    return nutrition_explanation.why_reply(explanation, "en") if explanation else None
 
 
 def _adherence_counts(entries: list[dict[str, Any]]) -> dict[str, int]:

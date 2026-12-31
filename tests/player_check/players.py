@@ -47,6 +47,8 @@ class MadeUpPlayer:
     has_plan: bool = True
     has_program: bool = False
     env: dict[str, str] = field(default_factory=dict)
+    #: Who changed the calories after setup: "coach" or "pace_check" (#1338).
+    targets_changed_by: str | None = None
 
     @property
     def by_id(self) -> dict[str, Food]:
@@ -112,6 +114,10 @@ NOTHING_CHEAPER = MadeUpPlayer(foods=(CHICKEN, RICE, _oil(200.0)))
 
 #: The oil has no price, so every weekly cost has to say so.
 ONE_FOOD_UNPRICED = MadeUpPlayer(foods=(CHICKEN, RICE, _oil(None)))
+
+#: The weigh-ins lowered the target, or a Coach set it (#1338).
+PACE_LOWERED = MadeUpPlayer(foods=(CHICKEN, RICE, _oil(200.0)), targets_changed_by="pace_check")
+COACH_TARGETS = MadeUpPlayer(foods=(CHICKEN, RICE, _oil(200.0)), targets_changed_by="coach")
 
 NO_PLAN = MadeUpPlayer(foods=(CHICKEN, RICE, _oil(200.0)), has_plan=False)
 
@@ -207,6 +213,28 @@ def move_in(player: MadeUpPlayer, store, folder) -> None:
         state = nutrition.setup(ledger, NUTRITION_SETUP)["state"]
         assert state == "ready", f"the made-up Player's Nutrition plan is {state}"
         assert saved_plan(ledger)[0], "the made-up Player has no planned meals"
+        if player.targets_changed_by is not None:
+            _change_targets(ledger, player.targets_changed_by)
+
+
+def _change_targets(ledger, changed_by: str) -> None:
+    from datetime import UTC, datetime
+
+    from service import nutrition
+
+    today = datetime.now(UTC).date()
+    active = ledger.get_active_nutrition_plan()
+    calories = nutrition.read(ledger, today=today)["targets"]["calories"] - 100
+    targets = {"calories": calories, "protein_g": 160, "fat_g": 70, "carbs_g": (calories - 1270) // 4}
+    if changed_by == "coach":
+        nutrition.save_coach_targets(
+            ledger, {"goal": active["goal"], "targets": targets, "confirm_takeover": True}, "coach-assignment", today)
+        return
+    proposal_id = ledger.create_nutrition_pace_proposal(int(active["id"]), {
+        "kind": "pace", "goal": active["goal"], "intensity": active["intensity"],
+        "calorie_change": -100, "targets": targets}, datetime.now(UTC).isoformat())
+    nutrition.decide_pace_proposal(
+        ledger, nutrition.PaceProposalDecision(proposal_id, "accepted", "player", None, today))
 
 
 def saved_plan(ledger) -> tuple[tuple[MealFood, ...], int | None]:

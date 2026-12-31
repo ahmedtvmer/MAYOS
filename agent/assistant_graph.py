@@ -122,6 +122,7 @@ from agent.context_router import RoutedContext, is_add_food_to_plan_question, ro
 from agent.photo_proposals import build_photo_proposal_tools, just_saved_food_reply
 from agent import (
     food_swap_chat,
+    calorie_target_chat,
     identify_item,
     low_budget_chat,
     meal_amounts_chat,
@@ -5948,6 +5949,8 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
     # A fixed reply answers it, so the "write in English or Arabic" refusal is not needed.
     low_budget_on = low_budget_service.feature_enabled()
     low_budget_question = low_budget_on and low_budget_chat.names_low_budget(_normalize_nutrition_query(query))
+    target_answer = calorie_target_chat.route(
+        _normalize_nutrition_query(query), _latest_assistant_text(messages), ledger, _tool_reply_language(state))
     pending_edit_for_franco = (
         ledger.get_pending_chat_program_edit() if ledger is not None else None
     )
@@ -5964,7 +5967,7 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
         routing_context=routing_context,
         understood_franco=(
             open_food_question_answer or low_budget_question or open_program_edit_ack
-            or meal_amounts_chat.names_amounts(query)
+            or meal_amounts_chat.names_amounts(query) or target_answer is not None
         ),
         blocked_food_plan_request=blocked_food_plan_request or new_meals_followup,
     )
@@ -6093,6 +6096,9 @@ def _route_player_turn(state: AssistantState, config: dict[str, Any] | None = No
 
     if _is_nutrition_cost_question(query):
         return {"intent": "nutrition_budget", "intent_metadata": {"cost_question": True}}
+
+    if target_answer is not None:
+        return target_answer
 
     if low_budget_on and low_budget_chat.asks_saved_budget(nutrition_text):
         return low_budget_chat.route(_tool_reply_language(state))

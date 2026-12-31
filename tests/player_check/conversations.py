@@ -321,6 +321,36 @@ CONVERSATIONS = (
         (Turn("دورلي على تمارين اكتاف", topic=TRAINING, mentions=("Shoulder Press",)),),
         language="ar",
     ),
+    # Why the calorie target is this number, in the Targets view's own words (#1338).
+    Conversation(
+        "why-this-calorie-number", "#1338", players.EVERYDAY,
+        (
+            Turn("how come my calories are this?", mentions=("Your body at rest",)),
+            Turn("so can i eat less", mentions=("lowest safe target",)),
+        ),
+    ),
+    Conversation(
+        "why-this-calorie-number-arabic", "#1338", players.EVERYDAY,
+        (Turn("سعراتي دي جبتوها منين؟", mentions=("جسمك وهو مرتاح",)),),
+        language="ar",
+    ),
+    Conversation(
+        "eat-less-franco", "#1338", players.EVERYDAY,
+        (Turn("momken akol a2al men keda?", mentions=("أقل هدف آمن",)),),
+        language="ar",
+    ),
+    Conversation(
+        "why-this-number-after-a-pace-change", "#1338", players.PACE_LOWERED,
+        (Turn("leh el so3rat bta3ty 2a2al?", mentions=("وزنك اللي سجلته",)),),
+        language="ar",
+    ),
+    Conversation(
+        "coach-set-the-number", "#1338", players.COACH_TARGETS,
+        (
+            Turn("why my calories so low", mentions=("Your Coach set",)),
+            Turn("can i eat less than that?", mentions=("Your Coach set",)),
+        ),
+    ),
     # Only the paid model answers these.
     Conversation(
         "days-swap-is-not-a-food-swap", "#1151", players.EVERYDAY,

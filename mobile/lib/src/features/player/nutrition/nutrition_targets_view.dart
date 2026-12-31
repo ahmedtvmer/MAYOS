@@ -8,6 +8,7 @@ import '../../../core/theme/mayos_spacing.dart';
 import 'nutrition_meal_settings_rows.dart';
 import 'meal_setup_screen.dart';
 import 'nutrition_tile.dart';
+import 'number_card.dart';
 
 class NutritionTargetsView extends StatelessWidget {
   const NutritionTargetsView(
@@ -142,6 +143,10 @@ class NutritionTargetsView extends StatelessWidget {
                 Text(macro.$1),
               ]),
           ]),
+      if (plan.explanation != null) ...<Widget>[
+        const SizedBox(height: MayosSpacing.sm),
+        NumberCard(explanation: plan.explanation!),
+      ],
     ]));
   }
 

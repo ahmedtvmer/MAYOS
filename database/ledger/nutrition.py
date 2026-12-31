@@ -265,6 +265,21 @@ class LedgerNutritionMixin:
         proposal["payload"] = json.loads(proposal.pop("payload_json"))
         return proposal
 
+    def get_nutrition_pace_change(self, proposal_id):
+        """Daily calories before and after the pace check the Player accepted (#1338)."""
+        plans = self.conn.execute(
+            "SELECT goal_reason_data_json, targets_json FROM nutrition_plan_versions ORDER BY id"
+        ).fetchall()
+        before = None
+        for plan in plans:
+            reason = json.loads(plan["goal_reason_data_json"] or "{}")
+            targets = json.loads(plan["targets_json"] or "{}")
+            calories = (targets.get("daily") or targets).get("calories")
+            if reason.get("code") == "pace_check" and reason.get("proposal_id") == proposal_id:
+                return before, None if calories is None else int(calories)
+            before = None if calories is None else int(calories)
+        return None, None
+
     def get_last_nutrition_pace_check_date(self):
         row = self.conn.execute(
             "SELECT last_evaluated_on FROM nutrition_pace_check_state WHERE id=1"

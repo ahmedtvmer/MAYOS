@@ -6,7 +6,7 @@ import 'tour_targets.dart';
 
 /// The shared Feature list used by the Tour and later discovery surfaces.
 const int tourCurrentVersion = 1;
-const int currentFeatureRelease = 24;
+const int currentFeatureRelease = 25;
 const int kReleaseShareCard = 3;
 const int kReleasePrCelebration = 3;
 const int kReleaseDurationCheck = 4;
@@ -64,6 +64,19 @@ List<String> validateFeatureEntries(
 
 const List<FeatureEntry> featureList = <FeatureEntry>[
   FeatureEntry(
+    id: 'number_card',
+    titleEn: 'See how we got your number',
+    sentenceEn:
+        'Your Nutrition targets now show the steps behind your calories: your body at rest, your day and training, then your target.',
+    titleAr: 'اعرف حسبنا رقمك إزاي',
+    sentenceAr:
+        'أهداف التغذية بقت بتوضح خطوات حساب سعراتك: جسمك وهو مرتاح، بعدين يومك وتمرينك، وبعدين هدفك.',
+    target: 'nutrition',
+    location: TourShellTabLocation(tabIndex: 2),
+    release: 25,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'program_day_buttons',
     titleEn: 'Find your workout faster',
     sentenceEn:
@@ -73,7 +86,7 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
         'البرنامج بيفتح على تمرينك الجاي، وفوق زرار لكل يوم، وتسجيل الحصة تحت دايمًا.',
     target: 'program',
     location: TourShellTabLocation(tabIndex: 1),
-    release: 24,
+    release: 25,
     audience: 'lifter',
   ),
   FeatureEntry(
