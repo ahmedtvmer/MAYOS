@@ -942,6 +942,7 @@ class AssistantState(TypedDict):
     custom_instructions: str
     display_language: NotRequired[DisplayLanguage]
     off_topic: NotRequired[bool]
+    auto_facts: NotRequired[bool]
     preferred_name: str | None
     telemetry_context: str | None
     weight_context: NotRequired[str | None]
@@ -12346,7 +12347,9 @@ def _invoke_player_tool_loop(
     """Invokes the same bounded read-tool loop for non-streaming graph callers."""
     ledger, _store = _graph_context(config)
     language = _tool_reply_language(state)
-    tools, definitions = build_player_read_tools(ledger, _store, state.get("player_account_id"))
+    tools, definitions = build_player_read_tools(
+        ledger, _store, state.get("player_account_id"), offer_facts=not state.get("auto_facts")
+    )
     proposals = photo_proposals if photo_proposals is not None else []
     proposal_tools, proposal_definitions = build_photo_proposal_tools(
         proposals,
@@ -13236,7 +13239,9 @@ def stream_assistant_turn(
             payload = build_prompt_payload(state, config)
             if saved_reply is not None:
                 payload = _with_saved_note(payload, saved_reply["response_content"])
-            tools, definitions = build_player_read_tools(ledger, store, state.get("player_account_id"))
+            tools, definitions = build_player_read_tools(
+                ledger, store, state.get("player_account_id"), offer_facts=not state.get("auto_facts")
+            )
             # Confirm-before-save cards (#901 §3, #1010): propose_food_log is
             # available on every turn; the photo-only cards ride photo turns.
             proposal_tools, proposal_definitions = build_photo_proposal_tools(

@@ -15,6 +15,8 @@ DYNAMIC_SPLIT_PLAN_MAX_OUTPUT_TOKENS = 1280
 # Reserve extra completion capacity for reasoning-enabled split-plan calls.
 DYNAMIC_SPLIT_PLAN_REASONING_MAX_OUTPUT_TOKENS = 2048
 CHECKPOINT_REVIEW_MAX_OUTPUT_TOKENS = 200
+# Up to three facts in Arabic with their quotes (#1341).
+FACT_MEMORY_MAX_OUTPUT_TOKENS = 500
 
 PlayerCallSite = Literal[
     "chat_reply",
@@ -23,6 +25,7 @@ PlayerCallSite = Literal[
     "abbreviation_expansion",
     "dynamic_split_plan",
     "checkpoint_review",
+    "fact_memory",
 ]
 
 CALL_SITE_BUDGETS: dict[PlayerCallSite, int] = {
@@ -32,6 +35,7 @@ CALL_SITE_BUDGETS: dict[PlayerCallSite, int] = {
     "abbreviation_expansion": ABBREVIATION_EXPANSION_MAX_OUTPUT_TOKENS,
     "dynamic_split_plan": DYNAMIC_SPLIT_PLAN_MAX_OUTPUT_TOKENS,
     "checkpoint_review": CHECKPOINT_REVIEW_MAX_OUTPUT_TOKENS,
+    "fact_memory": FACT_MEMORY_MAX_OUTPUT_TOKENS,
 }
 
 _BUDGET_OVERRIDES: ContextVar[Mapping[PlayerCallSite, int] | None] = ContextVar(

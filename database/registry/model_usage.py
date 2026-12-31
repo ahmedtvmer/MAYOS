@@ -16,6 +16,9 @@ ALLOWANCE_EXEMPT_PURPOSE = "checkpoint_review"
 #: An off-topic chat turn's calls are re-tagged to this purpose once code knows
 #: the turn was off-topic, so they never count toward the allowance (#950).
 OFF_TOPIC_PURPOSE = "off_topic"
+#: The check that finds lasting facts in a chat message (#1341): the app's own
+#: work, so it is metered and costed but never uses the Player's allowance.
+FACT_MEMORY_PURPOSE = "fact_memory"
 #: System-metered lazy Arabic exercise technique translation (ADR 136, #535).
 #: Recorded with ``account_id=None`` and ``role="system"`` so it never counts
 #: toward any Player's AI allowance.
@@ -116,8 +119,9 @@ class RegistryModelUsageMixin:
             row = self.catalog_conn.execute(
                 "SELECT COUNT(DISTINCT turn_id) FROM model_usage"
                 " WHERE account_id = ? AND turn_id IS NOT NULL AND created_at >= ?"
-                " AND (purpose IS NULL OR purpose NOT IN (?, ?))",
-                (str(account_id), str(since_iso), ALLOWANCE_EXEMPT_PURPOSE, OFF_TOPIC_PURPOSE),
+                " AND (purpose IS NULL OR purpose NOT IN (?, ?, ?))",
+                (str(account_id), str(since_iso), ALLOWANCE_EXEMPT_PURPOSE, OFF_TOPIC_PURPOSE,
+                 FACT_MEMORY_PURPOSE),
             ).fetchone()
         return int(row[0] or 0) if row else 0
 
@@ -304,8 +308,9 @@ class RegistryModelUsageMixin:
         cursor.execute(
             "SELECT COALESCE(SUM(input_tokens + output_tokens), 0) FROM model_usage"
             " WHERE account_id = ? AND role = ? AND created_at >= ?"
-            " AND (purpose IS NULL OR purpose NOT IN (?, ?))",
-            (str(account_id), role, start_iso, ALLOWANCE_EXEMPT_PURPOSE, OFF_TOPIC_PURPOSE),
+            " AND (purpose IS NULL OR purpose NOT IN (?, ?, ?))",
+            (str(account_id), role, start_iso, ALLOWANCE_EXEMPT_PURPOSE, OFF_TOPIC_PURPOSE,
+             FACT_MEMORY_PURPOSE),
         )
         return int(cursor.fetchone()[0] or 0)
 
@@ -434,10 +439,11 @@ class RegistryModelUsageMixin:
         filters = [
             "account_id = ?",
             "created_at >= ?",
-            "(purpose IS NULL OR purpose NOT IN (?, ?))",
+            "(purpose IS NULL OR purpose NOT IN (?, ?, ?))",
         ]
         parameters: list[Any] = [
-            str(account_id), start_iso, ALLOWANCE_EXEMPT_PURPOSE, OFF_TOPIC_PURPOSE
+            str(account_id), start_iso, ALLOWANCE_EXEMPT_PURPOSE, OFF_TOPIC_PURPOSE,
+            FACT_MEMORY_PURPOSE,
         ]
         if role is not None:
             filters.append("role = ?")

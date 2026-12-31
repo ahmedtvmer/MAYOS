@@ -18,10 +18,14 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from fastapi.responses import StreamingResponse
 from langchain_core.messages import HumanMessage
 
+from agent import fact_memory, player_facts
 from agent.assistant_graph import stream_assistant_turn
+from agent.emergency_guard import emergency_kind
 from agent.prompts import DEFAULT_ASSISTANT_STYLE
 from agent.reply_actions import sanitize_reply_actions
 from core.reply_language import resolve_reply_language
+from database.ledger.fact_updates import FactUpdateConflict
+from database.registry.model_usage import FACT_MEMORY_PURPOSE
 from service import analytics, image_safety, programs as programs_service
 from service import chat as chat_service
 from service.assistant_feedback import (
@@ -47,12 +51,17 @@ from svc.llm import (
     InferenceTurnState,
     bound_stream,
     inference_turn,
+    run_inference_sync,
     register_ai_analytics_background_tasks,
 )
 from svc.rate_limit import CHAT_LIMIT, FEEDBACK_LIMIT, limiter
 from svc.schemas import (
     AssistantPreferenceOut,
     AssistantPreferenceUpdateIn,
+    FactSettingsIn,
+    FactSettingsOut,
+    FactUpdateDecisionIn,
+    FactUpdateOut,
     PhysiqueNoteOut,
     PlayerFactOut,
     PlayerFactUpdateIn,
@@ -247,6 +256,42 @@ async def delete_player_fact(
         raise HTTPException(status_code=404, detail="Player fact not found.")
 
 
+@router.post("/fact-updates/{update_id}", response_model=FactUpdateOut)
+async def decide_fact_update(
+    update_id: str,
+    body: FactUpdateDecisionIn,
+    ledger: Annotated[Any, Depends(get_ledger)],
+):
+    """Undo, or the answer to "Should I remember this?", for one line in the chat (#1341)."""
+    try:
+        line = await asyncio.to_thread(ledger.decide_fact_update, update_id, body.decision)
+    except FactUpdateConflict as conflict:
+        raise HTTPException(
+            status_code=409, detail=player_facts.conflict_text(conflict.reason, "en")
+        ) from None
+    if line is None:
+        raise HTTPException(status_code=404, detail="Fact not found.")
+    return line
+
+
+@router.get("/fact-settings", response_model=FactSettingsOut)
+async def read_fact_settings(ledger: Annotated[Any, Depends(get_ledger)]):
+    return {
+        "available": fact_memory.auto_facts_enabled(),
+        "auto_save": await asyncio.to_thread(ledger.auto_save_facts),
+    }
+
+
+@router.put("/fact-settings", response_model=FactSettingsOut)
+async def update_fact_settings(
+    body: FactSettingsIn, ledger: Annotated[Any, Depends(get_ledger)],
+):
+    return {
+        "available": fact_memory.auto_facts_enabled(),
+        "auto_save": await asyncio.to_thread(ledger.set_auto_save_facts, body.auto_save),
+    }
+
+
 @router.get("/consent")
 async def read_chat_consent(
     ledger: Annotated[Any, Depends(get_ledger)],
@@ -365,6 +410,45 @@ def _decode_chat_images(images: list[Any], language: str) -> list[bytes]:
     return decoded
 
 
+def _remember_facts(
+    db: Any, player: Any, content: str, previous_reply: str, reply_message_id: str,
+    state: dict[str, Any], scope: InferenceScope,
+) -> list[dict[str, Any]]:
+    """Finds and saves lasting facts after the reply is out (#1341); a failure only means no line."""
+    try:
+        with db.open_ledger(str(player)) as ledger:
+            user_message_id = ledger.latest_user_message_id()
+            if user_message_id is None or ledger.has_fact_updates_for(user_message_id):
+                return []
+            account = db.get_account(scope.account_id) or {}
+            request = fact_memory.build_request(
+                ledger, db, content, previous_reply, account.get("display_language", "en")
+            )
+        # No ledger is open during the model call. The purpose keeps the call
+        # out of the Player's allowance; it has no turn of its own to count.
+        found = run_inference_sync(
+            fact_memory.extract, request,
+            scope=InferenceScope(
+                account_id=scope.account_id, role=scope.role, purpose=FACT_MEMORY_PURPOSE,
+                admit=False, store=db, client=scope.client,
+            ),
+        )
+        if not found:
+            return []
+        with db.open_ledger(str(player)) as ledger:
+            if not ledger.auto_save_facts():
+                return []
+            return fact_memory.save_facts(
+                ledger, request, found,
+                user_message_id=user_message_id, reply_message_id=reply_message_id,
+                # The reply already asks something, or just saved a restriction.
+                can_ask=not state.get("reply_actions") and not state.get("movement_restrictions_updated"),
+            )
+    except Exception:
+        logger.exception("Could not check a chat message for facts")
+        return []
+
+
 def _run_turn(
     db: Any,
     player: Any,
@@ -378,6 +462,7 @@ def _run_turn(
     turn: InferenceTurnState,
     disconnected: threading.Event,
     worker_done: threading.Event,
+    shows_fact_updates: bool = False,
 ) -> None:
     """Executes the sync turn on a worker thread, bridging chunks into the queue.
 
@@ -405,6 +490,14 @@ def _run_turn(
                 history = chat_service.prepare_user_turn(
                     db, content, ledger, photo_count=photo_count
                 )
+                auto_facts = (
+                    shows_fact_updates
+                    and fact_memory.auto_facts_enabled()
+                    and ledger.auto_save_facts()
+                )
+                previous_reply = next(
+                    (str(row["content"]) for row in reversed(history) if row["role"] == "assistant"), ""
+                )
                 tail = chat_service.build_tail_messages(history)
                 if photo_count and not content:
                     # Routing-only text for a photo message with no text; it is
@@ -417,6 +510,7 @@ def _run_turn(
                     custom_instructions=profile.get("custom_instructions", ""),
                     player_account_id=account_id,
                     turn_images=turn_images,
+                    auto_facts=auto_facts,
                 )
                 if refuse_images:
                     language = _error_reply_language(db, account_id, content)
@@ -545,6 +639,21 @@ def _run_turn(
         if context is not None:
             done_payload["feedback_context"] = context
         out.put(("done", done_payload))
+        # The answer is finished for the Player; the check adds nothing to its wait.
+        if (
+            auto_facts
+            and feedback_message_id
+            and turn.answer_outcome == "completed"
+            and not refuse_images
+            and not state.get("off_topic")
+            and emergency_kind(content, previous_reply) is None
+            and fact_memory.worth_checking(content)
+        ):
+            lines = _remember_facts(
+                db, player, content, previous_reply, feedback_message_id, state, scope
+            )
+            if lines:
+                out.put(("facts", {"fact_updates": lines}))
     except Exception:
         if disconnected.is_set():
             turn.mark_interrupted()
@@ -644,7 +753,7 @@ async def post_message(
         target=_run_turn,
         args=(
             db, player, body.content, turn_images, refuse_images, len(body.images), out,
-            account_id, scope, turn, disconnected, worker_done,
+            account_id, scope, turn, disconnected, worker_done, body.fact_updates,
         ),
         daemon=True,
     )
@@ -669,6 +778,8 @@ async def post_message(
                     yield f"event: status\ndata: {json.dumps({'status': payload})}\n\n"
                 elif kind == "done":
                     yield f"data: {json.dumps({'done': True, **payload})}\n\n"
+                elif kind == "facts":
+                    yield f"event: facts\ndata: {json.dumps(payload)}\n\n"
                 elif kind == "error":
                     yield f"event: error\ndata: {json.dumps(payload)}\n\n"
         finally:

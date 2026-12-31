@@ -38,6 +38,7 @@ from database.ledger.meal_setup import LedgerMealSetupMixin
 from database.ledger.food_prices import LedgerFoodPriceMixin
 from database.ledger.nutrition_budget import LedgerNutritionBudgetMixin
 from database.ledger.cardio_steps import LedgerCardioStepsMixin
+from database.ledger.fact_updates import LedgerFactUpdatesMixin
 from database.ledger.nutrition_meal_offer import LedgerNutritionMealOfferMixin
 from database.ledger.profile import LedgerProfileMixin
 from database.ledger.schedule import LedgerScheduleMixin
@@ -68,6 +69,7 @@ class TrainingLedger(
     LedgerProfileMixin,
     LedgerOnboardingMixin,
     LedgerChatMixin,
+    LedgerFactUpdatesMixin,
     LedgerAssistantFeedbackMixin,
     LedgerDebriefsMixin,
     LedgerNutritionMixin,

@@ -58,6 +58,10 @@ def get_history(
                 message["feedback"] = state or {
                     "feedback_id": str(message["id"]), "vote": None, "reported": False,
                 }
+        fact_lines = ledger.fact_updates_by_reply()
+        for message in history:
+            if lines := fact_lines.get(str(message["id"])):
+                message["fact_updates"] = lines
         pending = ledger.get_pending_chat_program_edit()
         if pending is not None:
             active = ledger.get_active_program_view()
@@ -159,8 +163,12 @@ def build_turn_state(
     custom_instructions: str = "",
     player_account_id: str | None = None,
     turn_images: dict[str, Any] | None = None,
+    auto_facts: bool = False,
 ) -> dict[str, Any]:
     return {
+        # The separate check saves facts after the reply, so the model gets no
+        # tool to ask about them (#1341).
+        "auto_facts": auto_facts,
         "messages": tail_messages,
         "trainee_id": ledger_id,
         "player_account_id": player_account_id,

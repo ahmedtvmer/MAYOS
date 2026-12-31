@@ -137,6 +137,56 @@ def offer_chunk(ledger: Any, query: str, language: str, reply: str) -> str | Non
     return offered[0] if offered is not None else None
 
 
+def _typed_answer_to_health_question(
+    ledger: Any, query: str, latest_assistant: str, language: str,
+    latest_actions: Sequence[dict[str, Any]] | None,
+) -> dict[str, Any] | None:
+    """A typed yes or no to the "Should I remember this?" card under the last reply (#1341).
+
+    A reply that ends with its own question keeps the answer for itself.
+    """
+    from database.ledger.fact_updates import FactUpdateConflict
+
+    answer = _decision(query)
+    reader = getattr(ledger, "open_fact_question", None)
+    if answer is None or latest_actions or not callable(reader):
+        return None
+    if (latest_assistant or "").rstrip().endswith(("?", "؟")):
+        return None
+    question = reader()
+    if question is None:
+        return None
+    try:
+        ledger.decide_fact_update(question["id"], answer)
+    except FactUpdateConflict as conflict:
+        return {"response_content": conflict_text(conflict.reason, language)}
+    if answer == "no":
+        return {"response_content": "Okay, I won't save that." if language == "en" else "تمام، مش هحفظها."}
+    return {"response_content": saved_text(question["text"], language)}
+
+
+def saved_text(fact: str, language: str) -> str:
+    return (
+        f"Saved: “{fact}”. You can edit or delete it in Settings."
+        if language == "en"
+        else f"اتحفظت: «{fact}». تقدر تعدّلها أو تمسحها من الإعدادات."
+    )
+
+
+def conflict_text(reason: str, language: str) -> str:
+    if reason == "full":
+        return (
+            "You have 50 saved facts, the limit. Delete one in Settings, then tell me again."
+            if language == "en"
+            else "عندك 50 معلومة محفوظة، وده الحد الأقصى. امسح واحدة من الإعدادات وقولّي تاني."
+        )
+    return (
+        "That fact changed since then. You can edit it in Settings."
+        if language == "en"
+        else "المعلومة دي اتغيّرت من ساعتها. تقدر تعدّلها من الإعدادات."
+    )
+
+
 def confirmation_reply(
     ledger: Any,
     query: str,
@@ -149,6 +199,9 @@ def confirmation_reply(
 
     Any other message drops an offer that was shown, so a later "yes" can't save it by surprise.
     """
+    typed = _typed_answer_to_health_question(ledger, query, latest_assistant, language, latest_actions)
+    if typed is not None:
+        return typed
     getter = getattr(ledger, "get_pending_player_fact", None)
     pending = getter() if callable(getter) else None
     if pending is None:
@@ -182,15 +235,5 @@ def confirmation_reply(
         fact = None
         logger.warning("Pending Player fact failed validation on save")
     if fact is None:
-        reply = (
-            "You have 50 saved facts, the limit. Delete one in Settings, then tell me again."
-            if language == "en"
-            else "عندك 50 معلومة محفوظة، وده الحد الأقصى. امسح واحدة من الإعدادات وقولّي تاني."
-        )
-        return {"response_content": reply}
-    reply = (
-        f"Saved: “{fact['text']}”. You can edit or delete it in Settings."
-        if language == "en"
-        else f"اتحفظت: «{fact['text']}». تقدر تعدّلها أو تمسحها من الإعدادات."
-    )
-    return {"response_content": reply}
+        return {"response_content": conflict_text("full", language)}
+    return {"response_content": saved_text(fact["text"], language)}
