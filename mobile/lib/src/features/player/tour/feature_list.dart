@@ -77,6 +77,19 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     audience: 'lifter',
   ),
   FeatureEntry(
+    id: 'assistant_welcome',
+    titleEn: 'See what the assistant can do',
+    sentenceEn:
+        'An empty chat now shows examples you can tap, like how to use a gym machine; later, tap the question mark at the top of the chat.',
+    titleAr: 'شوف المساعد يقدر يعمل إيه',
+    sentenceAr:
+        'الشات الفاضي بقى فيه أمثلة تدوس عليها، زي إزاي تستعمل جهاز في الجيم؛ وبعد كده دوس على علامة الاستفهام فوق في الشات.',
+    target: 'assistant_welcome',
+    location: TourRouteLocation(chatPath),
+    release: 25,
+    audience: 'lifter',
+  ),
+  FeatureEntry(
     id: 'program_day_buttons',
     titleEn: 'Find your workout faster',
     sentenceEn:

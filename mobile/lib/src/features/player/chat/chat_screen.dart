@@ -39,6 +39,8 @@ import '../auth/auth_controller.dart';
 import '../tour/tour_targets.dart';
 import '../workout/workout_share_card.dart'
     show WorkoutImagePicker, workoutImagePickerProvider;
+import '../../../core/display_language/assistant_welcome_copy.dart';
+import 'assistant_welcome.dart';
 import 'chat_photo.dart';
 import 'chat_photo_proposal_card.dart';
 import '../../../core/display_language/loading_lines_copy.dart';
@@ -248,6 +250,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   bool _offline = false;
   FailureMessage? _historyFailure;
   List<ChatMessage> _messages = <ChatMessage>[];
+
+  /// Who the welcome greets and what it offers (#1350); null until known.
+  ({String? name, bool hasProgram})? _starter;
+  Future<void>? _starterLoad;
+
+  /// The physique example was tapped and still needs its photo.
+  bool _photoWanted = false;
   bool _sending = false;
   String? _streamingText;
   String? _streamingMessageId;
@@ -386,6 +395,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       _messages = cached;
     });
     if (!mounted) return;
+    if (cached.isEmpty) unawaited(_ensureStarter());
     if (!agreed && serverAccepted == false) {
       // Asked once, as a dialog: a card at the top of a long chat scrolls out
       // of sight and leaves the text box locked with no reason shown.
@@ -433,6 +443,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       await store.writeHistory(accountId, fresh);
       _setStateIfMounted(() {
         _messages = fresh;
+        if (fresh.isEmpty) unawaited(_ensureStarter());
         _offline = false;
         _historyFailure = null;
         _loadingHistory = false;
@@ -450,6 +461,109 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         }
       });
     }
+  }
+
+  /// Best effort: without an answer the welcome greets no one by name and
+  /// assumes a program, which is what most Players have.
+  Future<void> _ensureStarter() => _starterLoad ??= _loadStarter();
+
+  Future<void> _loadStarter() async {
+    const Duration wait = Duration(seconds: 3);
+    final ApiClient api = ref.read(apiClientProvider);
+    final Future<String?> name = api
+        .profile()
+        .then<String?>((PlayerProfile profile) => profile.preferredName)
+        .timeout(wait)
+        .catchError((Object _) => null);
+    final Future<bool> hasProgram = api
+        .activeProgram()
+        .then((TrainingProgram? program) => program != null)
+        .timeout(wait)
+        .catchError((Object _) => true);
+    final ({String? name, bool hasProgram}) starter =
+        (name: await name, hasProgram: await hasProgram);
+    _setStateIfMounted(() => _starter = starter);
+  }
+
+  int? get _messagesLeft => ref
+      .read(authControllerProvider)
+      .session
+      ?.account
+      .lifterAiAllowance
+      ?.requestsRemaining;
+
+  AssistantWelcomeCopy get _welcomeCopy =>
+      AssistantWelcomeCopy(ref.read(displayLanguageProvider));
+
+  /// Fills the text box and never sends. Text the Player already typed can be
+  /// brought back.
+  void _pickExample(AssistantExample example) {
+    final AssistantWelcomeCopy copy = _welcomeCopy;
+    ref.read(analyticsClientProvider).assistantExampleTapped(example.id);
+    final TextEditingValue before = _controller.value;
+    final bool typed = before.text.trim().isNotEmpty &&
+        !AssistantExample.values.any((AssistantExample other) =>
+            other.text(arabic: copy.arabic) == before.text);
+    final String text = example.text(arabic: copy.arabic);
+    _setStateIfMounted(() {
+      _controller.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+      _photoWanted = example == AssistantExample.physiquePhoto;
+    });
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar();
+    if (!typed) return;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(copy.textReplaced),
+        action: SnackBarAction(
+          label: copy.undo,
+          onPressed: () => _setStateIfMounted(() {
+            _controller.value = before;
+            _photoWanted = false;
+          }),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openExamples() async {
+    await _ensureStarter();
+    if (!mounted) return;
+    final AssistantWelcomeCopy copy = _welcomeCopy;
+    final AssistantExample? example =
+        await showModalBottomSheet<AssistantExample>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (BuildContext sheetContext) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(
+              MayosSpacing.md, 0, MayosSpacing.md, MayosSpacing.md),
+          child: Column(
+            key: const Key('assistant_examples_sheet'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(copy.whatCanYouDo,
+                  style: Theme.of(sheetContext).textTheme.titleLarge),
+              const SizedBox(height: MayosSpacing.sm),
+              AssistantExampleList(
+                copy: copy,
+                hasProgram: _starter?.hasProgram ?? true,
+                photos: _photoCapabilities.photos,
+                messagesLeft: _messagesLeft,
+                onPick: (AssistantExample picked) =>
+                    Navigator.of(sheetContext).pop(picked),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (example != null && mounted) _pickExample(example);
   }
 
   /// The offline banner's retry: reload from the server and, on success, leave
@@ -500,6 +614,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     }
     final List<ChatPhoto> photos = List<ChatPhoto>.of(_pendingPhotos);
     _controller.clear();
+    _photoWanted = false;
     _retryAddsBubble = true;
     // «تمام سجله» / "i confirm" under an unedited food card saves it, like Save (#1053);
     // the reply then confirms what was saved.
@@ -859,8 +974,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         _failedContent = null;
         _failedPhotos = null;
         _pendingPhotos = const <ChatPhoto>[];
+        _photoWanted = false;
         _offline = false;
       });
+      unawaited(_ensureStarter());
     } on ApiException catch (error) {
       _setStateIfMounted(() {
         _sendFailure = error.statusCode == null
@@ -888,6 +1005,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       title: copy.assistant,
       showBack: true,
       actions: <Widget>[
+        if (_messages.isNotEmpty && _disclosureAccepted)
+          TourTarget(
+            id: 'assistant_welcome',
+            child: IconButton(
+              key: const Key('chat_what_can_you_do'),
+              tooltip: _welcomeCopy.whatCanYouDo,
+              onPressed: _openExamples,
+              icon: const Icon(Icons.help_outline),
+            ),
+          ),
         IconButton(
           key: const Key('chat_clear'),
           tooltip: copy.clearChatHistory,
@@ -962,10 +1089,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   Widget _scrollableBody() {
     final AiAllowance? allowance =
         ref.read(authControllerProvider).session?.account.lifterAiAllowance;
+    final bool empty = _messages.isEmpty && _streamingText == null;
+    final bool welcome = empty && _disclosureAccepted;
     final List<Widget> banners = <Widget>[
       // Offline with no answer yet: the card stays in view (the dialog needs the server).
       if (!_disclosureAccepted && _offline) _disclosureCard(),
-      if (allowance?.mode == 'launch')
+      // The welcome says how many messages are left; at zero this says when
+      // they come back.
+      if (allowance?.mode == 'launch' &&
+          (!welcome || allowance!.requestsRemaining == 0))
         _AllowanceBanner(
           key: const Key('chat_allowance_summary'),
           message: allowance!.requestsRemaining == 0
@@ -998,8 +1130,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           onRetry: _loadHistory,
         ),
     ];
-    final bool empty = _messages.isEmpty && _streamingText == null;
-    _scheduleFollowLatest();
+    // A welcome taller than the screen starts at its greeting.
+    if (!empty) _scheduleFollowLatest();
     // Any chat text can be selected and copied, Player and assistant alike (#935).
     return MayosSelectionArea(
       key: const Key('chat_selection_area'),
@@ -1019,7 +1151,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           SliverToBoxAdapter(
             child: Column(children: banners),
           ),
-        if (_loadingHistory && _messages.isEmpty)
+        if (_messages.isEmpty &&
+            (_loadingHistory || (welcome && _starter == null)))
           const SliverFillRemaining(
             hasScrollBody: false,
             child: Center(child: CircularProgressIndicator()),
@@ -1081,13 +1214,25 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   }
 
   Widget _emptyState() {
+    if (_disclosureAccepted) {
+      return TourTarget(
+        id: 'assistant_welcome',
+        child: AssistantWelcome(
+          key: const Key('assistant_welcome'),
+          copy: _welcomeCopy,
+          name: _starter?.name,
+          hasProgram: _starter?.hasProgram ?? true,
+          photos: _photoCapabilities.photos,
+          messagesLeft: _messagesLeft,
+          onPick: _pickExample,
+        ),
+      );
+    }
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(MayosSpacing.xl),
         child: Text(
-          _disclosureAccepted
-              ? displayCopyOf(context).askAssistantAboutTraining
-              : displayCopyOf(context).acceptDisclosureToStartChatting,
+          displayCopyOf(context).acceptDisclosureToStartChatting,
           textAlign: TextAlign.center,
         ),
       ),
@@ -1650,6 +1795,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                 photos: _pendingPhotos,
                 removeLabel: copy.chatRemovePhoto,
                 onRemove: _removePendingPhoto,
+              )
+            else if (_photoWanted && _controller.text.trim().isNotEmpty)
+              Container(
+                key: const Key('chat_add_your_photo'),
+                margin: const EdgeInsets.only(bottom: MayosSpacing.xxs),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: MayosSpacing.sm,
+                  vertical: MayosSpacing.xs,
+                ),
+                decoration: BoxDecoration(
+                  color: c.selectedSurface,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(_welcomeCopy.addYourPhoto),
               ),
             // One TourTarget whose id switches (TourTarget unregisters the old
             // id and registers the new one in didUpdateWidget, keeping this

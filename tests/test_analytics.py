@@ -1803,6 +1803,17 @@ def test_onboarding_step_viewed_is_a_client_event_with_allowlisted_identifiers()
     assert not contract.properties["step"].validate("left knee pain")
 
 
+def test_assistant_example_event_counts_the_example_and_no_chat_text():
+    event = analytics.EVENT_CATALOGUE["assistant_example_tapped"]
+    assert event.origin == "client"
+    assert set(event.properties) == {"role", "platform", "app_version", "env", "example"}
+    for example in (
+        "todays_workout", "training_days", "gym_machine", "log_food", "swap_exercise", "physique_photo",
+    ):
+        assert event.properties["example"].validate(example)
+    assert not event.properties["example"].validate("Log my lunch: 200 g chicken and rice")
+
+
 def test_home_question_card_events_are_client_events_without_personal_data():
     common = {"role", "platform", "app_version", "env"}
     shown = analytics.EVENT_CATALOGUE["notifications_card_shown"]

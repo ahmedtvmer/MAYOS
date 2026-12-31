@@ -362,6 +362,11 @@ PROPERTY_TYPES: dict[str, PropertyType] = {
     "limit": _enum(AI_LIMITS),
     "state": _enum(frozenset({"can_turn_on", "blocked", "needs_install"})),
     "answer": _enum(frozenset({"yes", "no"})),
+    "example": _enum(
+        frozenset(
+            {"todays_workout", "training_days", "gym_machine", "log_food", "swap_exercise", "physique_photo"}
+        )
+    ),
 }
 PROPERTY_TYPES.update({name: _acquisition_value(name) for name in FIRST_TOUCH_ACQUISITION_FIELDS})
 _COMMON_PROPERTIES = {name: PROPERTY_TYPES[name] for name in ("role", "platform", "app_version", "env")}
@@ -591,6 +596,9 @@ EVENT_CATALOGUE: dict[str, EventContract] = {
     ),
     "notifications_card_turned_on": EventContract("client", dict(_COMMON_PROPERTIES)),
     "notifications_card_not_now": EventContract("client", dict(_COMMON_PROPERTIES)),
+    "assistant_example_tapped": EventContract(
+        "client", {**_COMMON_PROPERTIES, "example": PROPERTY_TYPES["example"]}
+    ),
     "product_email_card_shown": EventContract("client", dict(_COMMON_PROPERTIES)),
     "product_email_card_answered": EventContract(
         "client", {**_COMMON_PROPERTIES, "answer": PROPERTY_TYPES["answer"]}
