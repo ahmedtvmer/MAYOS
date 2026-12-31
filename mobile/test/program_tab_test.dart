@@ -385,7 +385,8 @@ Finder _dayButton(int order) => find.byKey(Key('program_day_button_$order'));
 Finder _onDayButton(int order, String text) =>
     find.descendant(of: _dayButton(order), matching: find.text(text));
 
-/// A day button's look: green is done, red is next, an outline is open (#1360).
+/// A day button's look: green is done, red is next, and the open day has the
+/// full colour (#1360).
 void _expectDayLook(
   WidgetTester tester,
   int order, {
@@ -398,9 +399,17 @@ void _expectDayLook(
       .widget<Container>(
           find.descendant(of: _dayButton(order), matching: find.byType(Container)))
       .decoration! as BoxDecoration;
-  expect(look.color, next ? c.accent : done ? c.successTint : c.surface,
-      reason: 'colour of day $order');
-  expect(look.boxShadow != null, open, reason: 'outline of day $order');
+  final Color full = next ? c.accent : done ? c.success : c.textPrimary;
+  final Color quiet = next
+      ? c.accent.withValues(alpha: c.isDark ? 0.3 : 0.16)
+      : done
+          ? c.successTint
+          : c.isDark
+              ? c.surfaceElevated
+              : c.border;
+  expect(look.color, open ? full : quiet, reason: 'colour of day $order');
+  expect(look.border, isNull, reason: 'day $order has no outline');
+  expect(look.boxShadow, isNull, reason: 'day $order has no outline');
   expect(_onDayButton(order, 'Done'), findsNothing);
   expect(_onDayButton(order, 'Next'), findsNothing);
 }

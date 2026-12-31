@@ -69,4 +69,61 @@ void main() {
       });
     }
   }
+
+  for (final (String theme, ThemeData data) in <(String, ThemeData)>[
+    ('dark', MayosTheme.darkForLanguage('en')),
+    ('light', MayosTheme.lightForLanguage('en')),
+  ]) {
+    for (final int open in <int>[1, 2, 3]) {
+      testWidgets('every day is easy to read with day $open open: $theme',
+          (WidgetTester tester) async {
+        await tester.pumpWidget(MaterialApp(
+          theme: data,
+          home: Scaffold(
+            body: ProgramDayButtons(
+              days: <ProgramDay>[
+                for (int order = 1; order <= 3; order++)
+                  ProgramDay.fromJson(<String, dynamic>{
+                    'day_name': 'Legs',
+                    'day_order': order,
+                    'exercises': <dynamic>[],
+                  }),
+              ],
+              selectedDayOrder: open,
+              nextDayOrder: 2,
+              doneDayOrders: const <int>{1},
+              onSelected: (_) {},
+            ),
+          ),
+        ));
+        await tester.pumpAndSettle();
+        final Set<Color> fills = <Color>{};
+        for (int order = 1; order <= 3; order++) {
+          final Finder button = find.byKey(Key('program_day_button_$order'));
+          final BoxDecoration look = tester
+              .widget<Container>(
+                  find.descendant(of: button, matching: find.byType(Container)))
+              .decoration! as BoxDecoration;
+          final Color fill =
+              Color.alphaBlend(look.color!, data.scaffoldBackgroundColor);
+          fills.add(fill);
+          for (final String label in <String>['$order', 'Legs']) {
+            final Color ink = tester
+                .widget<Text>(
+                    find.descendant(of: button, matching: find.text(label)))
+                .style!
+                .color!;
+            expect(_contrast(ink, fill), greaterThanOrEqualTo(4.5),
+                reason: '"$label" on day $order');
+          }
+        }
+        expect(fills, hasLength(3), reason: 'done, next and plain differ');
+      });
+    }
+  }
+}
+
+double _contrast(Color a, Color b) {
+  final double x = a.computeLuminance(), y = b.computeLuminance();
+  return ((x > y ? x : y) + 0.05) / ((x > y ? y : x) + 0.05);
 }

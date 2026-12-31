@@ -89,7 +89,8 @@ class ProgramWeekPicker extends StatelessWidget {
 ///
 /// Up to four days share one row; longer weeks use three per row, so the names
 /// stay readable. Colour shows the state: green is done this week, red is the
-/// next workout. The day that is open has an outline.
+/// next workout. The day that is open has the full colour, the others a quiet
+/// shade of theirs.
 class ProgramDayButtons extends StatelessWidget {
   const ProgramDayButtons({
     super.key,
@@ -102,9 +103,7 @@ class ProgramDayButtons extends StatelessWidget {
 
   static const int _oneRowLimit = 4;
   static const int _perRow = 3;
-
-  /// Leaves room for the outline of the open day, 4 px on each side.
-  static const double _gap = 9;
+  static const double _gap = MayosSpacing.xs;
 
   final List<ProgramDay> days;
   final int selectedDayOrder;
@@ -147,12 +146,8 @@ class ProgramDayButtons extends StatelessWidget {
     final bool selected = day.dayOrder == selectedDayOrder;
     final bool next = day.dayOrder == nextDayOrder;
     final bool done = !next && doneDayOrders.contains(day.dayOrder);
-    final (Color fill, Color line, Color ink) = next
-        ? (c.accent, c.accent, c.onAccent)
-        : done
-            // Green text on the light green wash is too faint in light mode.
-            ? (c.successTint, c.success, c.isDark ? c.success : c.textPrimary)
-            : (c.surface, c.borderStrong, c.textPrimary);
+    final (Color fill, Color ink) =
+        _colours(c, selected: selected, next: next, done: done);
     final String name = day.dayName.trim();
     return Semantics(
       button: true,
@@ -169,21 +164,16 @@ class ProgramDayButtons extends StatelessWidget {
         key: Key('program_day_button_${day.dayOrder}'),
         onTap: () => onSelected(day.dayOrder),
         borderRadius: MayosRadii.mediumRadius,
-        child: Container(
+        child: AnimatedContainer(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 180),
           constraints: const BoxConstraints(minHeight: 58),
           padding: const EdgeInsets.symmetric(
               horizontal: 2, vertical: MayosSpacing.xxs),
           decoration: BoxDecoration(
             color: fill,
-            border: Border.all(color: line),
             borderRadius: MayosRadii.mediumRadius,
-            // Drawn outside the button, so opening a day moves nothing.
-            boxShadow: selected
-                ? <BoxShadow>[
-                    BoxShadow(color: c.textPrimary, spreadRadius: 4),
-                    BoxShadow(color: c.canvas, spreadRadius: 2),
-                  ]
-                : null,
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -214,6 +204,35 @@ class ProgramDayButtons extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// The fill and the text colour of a button.
+  static (Color, Color) _colours(
+    MayosThemeExtension c, {
+    required bool selected,
+    required bool next,
+    required bool done,
+  }) {
+    if (next) {
+      return selected
+          ? (c.accent, c.onAccent)
+          : (
+              c.accent.withValues(alpha: c.isDark ? 0.3 : 0.16),
+              // MAYOS red is too dark to read on its own dark shade.
+              c.isDark
+                  ? Color.lerp(c.accent, c.textPrimary, 0.6)!
+                  : c.accentPressed,
+            );
+    }
+    if (done) {
+      // White on the light theme's green is too faint, so both use dark text.
+      return selected
+          ? (c.success, c.isDark ? c.canvas : c.textPrimary)
+          : (c.successTint, c.isDark ? c.success : c.textPrimary);
+    }
+    return selected
+        ? (c.textPrimary, c.canvas)
+        : (c.isDark ? c.surfaceElevated : c.border, c.textSecondary);
   }
 }
 
