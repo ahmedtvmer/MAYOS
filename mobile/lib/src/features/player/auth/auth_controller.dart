@@ -579,6 +579,24 @@ class AuthController extends StateNotifier<AuthState> {
     return true;
   }
 
+  /// Adds guides to the ones the current Account has seen (#1359).
+  bool confirmGuidesSeen(String accountId, Iterable<String> guides) {
+    final AccountSession? session = state.session;
+    if (session == null || !ownsAccount(accountId)) return false;
+    _applySession(
+      AccountSession(
+        account: session.account.copyWith(
+          guidesSeen: <String>{...session.account.guidesSeen, ...guides}.toList(),
+        ),
+        onboarded: session.onboarded,
+        hasRecoveryEmail: session.hasRecoveryEmail,
+        recoveryEmail: session.recoveryEmail,
+      ),
+      notice: state.notice,
+    );
+    return true;
+  }
+
   /// Applies the server-confirmed Tour version to the current account session.
   bool confirmTourSeenVersion(String accountId, int version) {
     final AccountSession? session = state.session;

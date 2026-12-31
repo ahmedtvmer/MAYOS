@@ -411,6 +411,7 @@ class Account {
     this.analyticsAllowed = true,
     this.tourSeenVersion = 0,
     this.tourCreatedVersion = 0,
+    this.guidesSeen = const <String>[],
     this.whatsNewSeenRelease = 1,
     this.recoveryEmailVerified = false,
     this.googleEmail,
@@ -447,6 +448,9 @@ class Account {
       tourSeenVersion: json['tour_seen_version'] as int? ?? 0,
       whatsNewSeenRelease: json['whats_new_seen_release'] as int? ?? 1,
       tourCreatedVersion: json['tour_created_version'] as int? ?? 0,
+      guidesSeen: List<String>.unmodifiable(
+          (json['guides_seen'] as List<dynamic>? ?? const <dynamic>[])
+              .whereType<String>()),
       recoveryEmailVerified: json['recovery_email_verified'] as bool? ?? false,
       googleEmail: json['google_email'] as String?,
       productEmailsOptedIn: json['product_emails_opted_in'] as bool? ?? false,
@@ -489,6 +493,9 @@ class Account {
   final bool analyticsAllowed;
   final int tourSeenVersion;
   final int tourCreatedVersion;
+
+  /// The first-visit guides this Account has seen on any device (#1359).
+  final List<String> guidesSeen;
   final int whatsNewSeenRelease;
 
   /// Whether `/auth/me` confirms the current recovery email address.
@@ -517,6 +524,7 @@ class Account {
     bool? analyticsAllowed,
     int? tourSeenVersion,
     int? tourCreatedVersion,
+    List<String>? guidesSeen,
     int? whatsNewSeenRelease,
     bool? recoveryEmailVerified,
     String? googleEmail,
@@ -541,6 +549,7 @@ class Account {
         analyticsAllowed: analyticsAllowed ?? this.analyticsAllowed,
         tourSeenVersion: tourSeenVersion ?? this.tourSeenVersion,
         tourCreatedVersion: tourCreatedVersion ?? this.tourCreatedVersion,
+        guidesSeen: guidesSeen ?? this.guidesSeen,
         whatsNewSeenRelease: whatsNewSeenRelease ?? this.whatsNewSeenRelease,
         recoveryEmailVerified:
             recoveryEmailVerified ?? this.recoveryEmailVerified,
@@ -2386,6 +2395,7 @@ class IntakeConfirmation {
     this.weeklyFrequency,
     this.programMessage,
     this.injuryFollowup = false,
+    this.xpAwarded = 0,
   });
 
   factory IntakeConfirmation.fromJson(Map<String, dynamic> json) =>
@@ -2398,7 +2408,11 @@ class IntakeConfirmation {
           json['program_message_metadata'],
         ),
         injuryFollowup: json['injury_followup'] == true,
+        xpAwarded: (json['xp_awarded'] as num?)?.toInt() ?? 0,
       );
+
+  /// The one-time XP for finishing setup (#1359); 0 from an older service.
+  final int xpAwarded;
 
   final String status;
   final String? programName;
