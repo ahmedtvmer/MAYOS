@@ -520,9 +520,11 @@ def test_policy_source_file_exists_and_every_section_is_served(api):
     flat = " ".join(source.split()).replace("**", "")
     from service import privacy_policy
     assert privacy_policy.POLICY_VERSION == "1.29"
-    assert privacy_policy.POLICY_EFFECTIVE_DATE == "2026-12-30"
+    assert privacy_policy.POLICY_EFFECTIVE_DATE == "2026-12-31"
     assert "Effective date: 2026-12-31 — Policy version 1.29" in body
     assert "The assistant sees your level, never these lift numbers" in flat
+    assert "are saved as facts only after you say yes" in flat
+    assert 'turn off "Save facts from chat" there' in flat
     assert "your level check answers, including the bench press, squat and deadlift numbers" in flat
     assert (
         "For each notification we also record whether it was sent, and when your device showed it"
