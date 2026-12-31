@@ -28,9 +28,9 @@ dependencies = [
     "python-dotenv>=1.2.3",
     "regex>=2024.0.0",
     "slowapi>=0.1.9",
-    "sentry-sdk[fastapi]>=2.0.0,<3",
+    "sentry-sdk[fastapi]>=2.0.0,<4",
     "sqlite-vec>=0.1.9",
-    "tokenizers>=0.23.2,<1.0",
+    "tokenizers>=0.23.2,<2.0",
     "uvicorn[standard]>=0.32.0",
 ]
 
@@ -38,7 +38,7 @@ dependencies = [
 mayos = "mayos:main"
 
 [build-system]
-requires = ["uv_build>=0.12.6,<0.13.0"]
+requires = ["uv_build>=0.12.6,<0.15.0"]
 build-backend = "uv_build"
 
 [tool.pytest.ini_options]
