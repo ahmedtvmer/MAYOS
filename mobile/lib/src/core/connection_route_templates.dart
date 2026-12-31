@@ -180,6 +180,8 @@ const Set<String> _templates = <String>{
   '/chat/consent',
   '/chat/facts',
   '/chat/facts/{id}',
+  '/chat/fact-settings',
+  '/chat/fact-updates/{id}',
   '/chat/physique-notes',
   '/chat/physique-notes/{id}',
   '/chat/feedback/report',
