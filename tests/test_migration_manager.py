@@ -218,7 +218,7 @@ def test_v64_migrates_the_latest_player_meal_switch_choice(tmp_path, player_payl
     ).fetchall()
     assert rows == ([] if expected is None else [(expected,)])
     assert conn.execute("SELECT enabled,updated_at FROM nutrition_meal_preference").fetchall() == first
-    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 90
+    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 91
 
 
 def test_v71_food_price_overrides_round_trip_and_idempotence(temp_db_env):
@@ -234,7 +234,7 @@ def test_v71_food_price_overrides_round_trip_and_idempotence(temp_db_env):
     apply_lazy_migrations(conn, "food-prices-v71", ledgers_dir, backups_dir)
     apply_lazy_migrations(conn, "food-prices-v71", ledgers_dir, backups_dir)
 
-    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 90
+    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 91
     assert conn.execute(
         "SELECT sql FROM sqlite_master WHERE name='food_price_overrides'"
     ).fetchone()[0] == fresh_ddl
@@ -256,7 +256,7 @@ def test_v72_self_alerts_table_is_added_once_and_starts_empty(temp_db_env):
     apply_lazy_migrations(conn, "self-alerts-v72", ledgers_dir, backups_dir)
     apply_lazy_migrations(conn, "self-alerts-v72", ledgers_dir, backups_dir)
 
-    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 90
+    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 91
     assert conn.execute(
         "SELECT sql FROM sqlite_master WHERE name='self_alerts'"
     ).fetchone()[0] == fresh_ddl
@@ -290,7 +290,7 @@ def test_v73_chat_history_actions_column_added_once_and_preserves_existing_rows(
     apply_lazy_migrations(conn, "chat-actions-v73", ledgers_dir, backups_dir)
     apply_lazy_migrations(conn, "chat-actions-v73", ledgers_dir, backups_dir)
 
-    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 90
+    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 91
     columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(chat_history)").fetchall()}
     assert "actions_json" in columns
     row = conn.execute("SELECT content, actions_json FROM chat_history WHERE id = 'old-1'").fetchone()
@@ -301,7 +301,7 @@ def test_v73_chat_history_actions_column_added_once_and_preserves_existing_rows(
     set_ledger_schema_version(conn, 72)
     conn.commit()
     apply_lazy_migrations(conn, "chat-actions-v73-lazy", ledgers_dir, backups_dir)
-    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 90
+    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION == 91
 
 
 def test_v74_adds_intake_choice_columns_once_and_keeps_older_profiles(temp_db_env):
@@ -2286,18 +2286,111 @@ def test_v89_adds_the_walk_steps(temp_db_env):
         assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
 
 
-def test_v90_adds_the_training_style_and_leaves_it_empty(temp_db_env):
+def _xp_tables_before_v90(conn):
+    """The XP awards table as it was from v66 to v89, without ``comeback``."""
+    conn.execute("DROP TABLE xp_awards")
+    conn.execute(
+        "CREATE TABLE xp_awards (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " kind TEXT NOT NULL CHECK(kind IN ('planned_workout','all_sets','effort_in_range',"
+        "'personal_record','cardio','weekly_streak')),"
+        " xp INTEGER NOT NULL CHECK(xp >= 0), session_id TEXT, week_start TEXT, created_at TEXT NOT NULL,"
+        " CHECK((session_id IS NULL) <> (week_start IS NULL)))"
+    )
+    conn.execute(
+        "CREATE UNIQUE INDEX idx_xp_awards_session_kind ON xp_awards(session_id, kind)"
+        " WHERE session_id IS NOT NULL"
+    )
+    conn.execute(
+        "CREATE UNIQUE INDEX idx_xp_awards_week_kind ON xp_awards(week_start, kind)"
+        " WHERE week_start IS NOT NULL"
+    )
+
+
+def test_v90_keeps_every_award_and_gives_the_missed_comeback_xp_once(temp_db_env):
+    db, ledgers_dir, backups_dir = temp_db_env
+    conn = db.conn
+    _xp_tables_before_v90(conn)
+    # (session, date, counted): only s3 and s6 come a week or more after the last
+    # counted workout since 5 December 2026.
+    for session_id, day, counted in (
+        ("s1", "2026-11-10", 1),
+        ("s2", "2026-11-25", 1),  # a long break, but before the rule started
+        ("s3", "2026-12-06", 1),
+        ("s4", "2026-12-12", 1),  # six days
+        ("s5", "2026-12-20", 0),  # not counted, so it neither earns nor ends a break
+        ("s6", "2026-12-21", 1),
+        ("s7", "2026-12-01", 1),  # an older workout synced late
+    ):
+        conn.execute(
+            "INSERT INTO xp_sessions(session_id, counted, session_date, processed_at) VALUES (?, ?, ?, ?)",
+            (session_id, counted, day, day + "T10:00:00+00:00"),
+        )
+    conn.execute(
+        "INSERT INTO xp_awards(kind, xp, session_id, created_at) VALUES ('planned_workout', 5, 's1', 'then')"
+    )
+    conn.execute(
+        "INSERT INTO xp_awards(kind, xp, week_start, created_at) VALUES ('weekly_streak', 10, '2026-11-07', 'then')"
+    )
+    before = [tuple(row) for row in conn.execute("SELECT * FROM xp_awards ORDER BY id")]
+    set_ledger_schema_version(conn, 89)
+    conn.commit()
+
+    apply_lazy_migrations(conn, "comeback-v90", ledgers_dir, backups_dir)
+    MIGRATION_REGISTRY[89](conn)
+
+    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION
+    rows = [tuple(row) for row in conn.execute("SELECT * FROM xp_awards ORDER BY id")]
+    assert rows[:2] == before
+    assert [(row[1], row[2], row[3]) for row in rows[2:]] == [("comeback", 50, "s3"), ("comeback", 50, "s6")]
+    assert conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'xp_awards_v89'").fetchone() is None
+
+
+def test_v90_with_no_workouts_adds_no_award(temp_db_env):
+    db, ledgers_dir, backups_dir = temp_db_env
+    conn = db.conn
+    _xp_tables_before_v90(conn)
+    set_ledger_schema_version(conn, 89)
+    conn.commit()
+
+    apply_lazy_migrations(conn, "comeback-empty-v90", ledgers_dir, backups_dir)
+
+    assert conn.execute("SELECT COUNT(*) FROM xp_awards").fetchone()[0] == 0
+
+
+def test_v91_adds_the_training_style_and_leaves_it_empty(temp_db_env):
     db, ledgers_dir, backups_dir = temp_db_env
     conn = db.conn
     db.ledger.upsert_player_profile({"weekly_frequency": 4})
     for column in ("training_style", "hybrid_cardio_days"):
         conn.execute(f"ALTER TABLE user_profile DROP COLUMN {column}")
-    set_ledger_schema_version(conn, 89)
+    set_ledger_schema_version(conn, 90)
     conn.commit()
 
-    apply_lazy_migrations(conn, "training-style-v90", ledgers_dir, backups_dir)
-    MIGRATION_REGISTRY[89](conn)
+    apply_lazy_migrations(conn, "training-style-v91", ledgers_dir, backups_dir)
+    MIGRATION_REGISTRY[90](conn)
 
     assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION
     row = conn.execute("SELECT training_style, hybrid_cardio_days, weekly_frequency FROM user_profile").fetchone()
     assert tuple(row) == (None, None, 4)
+
+
+def test_a_v89_ledger_gets_comeback_xp_and_the_training_style(temp_db_env):
+    db, ledgers_dir, backups_dir = temp_db_env
+    conn = db.conn
+    db.ledger.upsert_player_profile({"weekly_frequency": 4})
+    _xp_tables_before_v90(conn)
+    for column in ("training_style", "hybrid_cardio_days"):
+        conn.execute(f"ALTER TABLE user_profile DROP COLUMN {column}")
+    for session_id, day in (("s1", "2026-12-06"), ("s2", "2026-12-20")):
+        conn.execute(
+            "INSERT INTO xp_sessions(session_id, counted, session_date, processed_at) VALUES (?, 1, ?, ?)",
+            (session_id, day, day + "T10:00:00+00:00"),
+        )
+    set_ledger_schema_version(conn, 89)
+    conn.commit()
+
+    apply_lazy_migrations(conn, "v89-to-v91", ledgers_dir, backups_dir)
+
+    assert get_ledger_schema_version(conn) == CURRENT_LEDGER_SCHEMA_VERSION
+    assert [tuple(row) for row in conn.execute("SELECT kind, session_id FROM xp_awards")] == [("comeback", "s2")]
+    assert tuple(conn.execute("SELECT training_style, weekly_frequency FROM user_profile").fetchone()) == (None, 4)

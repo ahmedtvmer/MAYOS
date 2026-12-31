@@ -4,7 +4,7 @@ import sqlite3
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from core.injuries import body_area_in_text, is_none_answer
@@ -20,7 +20,7 @@ from utils.equipment_access import (
 logger = MayosLogger().get_logger(__name__)
 
 # Current target schema version for all user ledgers
-CURRENT_LEDGER_SCHEMA_VERSION: int = 90
+CURRENT_LEDGER_SCHEMA_VERSION: int = 91
 
 MEAL_SETUP_DDL: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS meal_setup ("
@@ -1828,6 +1828,47 @@ def _migrate_v88_to_v89(conn: sqlite3.Connection) -> None:
 
 
 def _migrate_v89_to_v90(conn: sqlite3.Connection) -> None:
+    """Lets the XP awards hold comeback XP and gives the awards missed so far (#1372).
+
+    The kind list refused ``comeback`` without an error from 2026-12-05 on. The
+    values are written out here so a later rule change cannot alter this step.
+    """
+    from database.ledger.xp import XP_DDL
+
+    had_awards = conn.execute(
+        "SELECT 1 FROM main.sqlite_master WHERE type='table' AND name='xp_awards'"
+    ).fetchone()
+    if had_awards:
+        conn.execute("DROP INDEX IF EXISTS idx_xp_awards_session_kind")
+        conn.execute("DROP INDEX IF EXISTS idx_xp_awards_week_kind")
+        conn.execute("DROP INDEX IF EXISTS idx_xp_awards_once_kind")
+        conn.execute("ALTER TABLE xp_awards RENAME TO xp_awards_v89")
+    for statement in XP_DDL:
+        conn.execute(statement)
+    if had_awards:
+        conn.execute(
+            "INSERT INTO xp_awards(id, kind, xp, session_id, week_start, created_at)"
+            " SELECT id, kind, xp, session_id, week_start, created_at FROM xp_awards_v89 ORDER BY id"
+        )
+        conn.execute("DROP TABLE xp_awards_v89")
+
+    # The live rule: only workouts processed before this one count as earlier.
+    counted: list[date] = []
+    for session_id, session_date, processed_at in conn.execute(
+        "SELECT session_id, session_date, processed_at FROM xp_sessions WHERE counted = 1 ORDER BY rowid"
+    ).fetchall():
+        day = date.fromisoformat(str(session_date)[:10])
+        earlier = [value for value in counted if value < day]
+        if day >= date(2026, 12, 5) and earlier and (day - max(earlier)).days >= 7:
+            conn.execute(
+                "INSERT INTO xp_awards(kind, xp, session_id, created_at)"
+                " VALUES ('comeback', 50, ?, ?) ON CONFLICT DO NOTHING",
+                (session_id, processed_at),
+            )
+        counted.append(day)
+
+
+def _migrate_v90_to_v91(conn: sqlite3.Connection) -> None:
     """Adds the Training style and Hybrid cardio days (#1339); empty means never asked."""
     columns = {row[1] for row in conn.execute("PRAGMA table_info(user_profile)")}
     for name, kind in (("training_style", "TEXT"), ("hybrid_cardio_days", "INTEGER")):
@@ -2021,6 +2062,7 @@ MIGRATION_REGISTRY: dict[int, MigrationCallable] = {
     87: _migrate_v87_to_v88,
     88: _migrate_v88_to_v89,
     89: _migrate_v89_to_v90,
+    90: _migrate_v90_to_v91,
 }
 
 
