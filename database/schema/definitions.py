@@ -219,6 +219,8 @@ class SchemaMixin:
                 skipped_exercises_json TEXT,
                 experience_level TEXT,
                 level_return_started_at TEXT,
+                training_style TEXT,
+                hybrid_cardio_days INTEGER,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );

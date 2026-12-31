@@ -14,6 +14,7 @@ from agent.program_blueprints import (
 )
 from core.cardio_steps import step_settings
 from core.intake_choices import fat_loss_cardio_minutes
+from core.training_style import hybrid_cardio_days
 from utils.equipment_access import BODYWEIGHT_ONLY, map_equipment_access
 
 CardioType = Literal["none", "steady", "intervals", "custom"]
@@ -44,9 +45,9 @@ _LEG_DAY_NAME = re.compile(r"\b(?:legs?|lower|posterior|anterior)\b", re.IGNOREC
 
 
 def select_cardio_day_indices(
-    split_days: list[CustomDayPlan], cardio_days: int, cardio_type: CardioType
+    split_days: list[CustomDayPlan], cardio_days: int, *, avoid_leg_days: bool
 ) -> tuple[int, ...]:
-    """Choose evenly spaced training days, preferring non-leg days for Intervals."""
+    """Choose evenly spaced training days, off leg days first when asked to."""
     if cardio_days == 0:
         return ()
     day_count = len(split_days)
@@ -59,7 +60,7 @@ def select_cardio_day_indices(
     def score(indices: tuple[int, ...]) -> tuple[int, int, int, tuple[int, ...]]:
         leg_count = (
             sum(leg_days[index] for index in indices)
-            if cardio_type == "intervals"
+            if avoid_leg_days
             else 0
         )
         distance = sum(abs(index - target) for index, target in zip(indices, targets))
@@ -97,7 +98,9 @@ def apply_coach_cardio(
 ) -> None:
     note = build_cardio_note(options)
     selected = set(
-        select_cardio_day_indices(split_days, options.days, options.cardio_type)
+        select_cardio_day_indices(
+            split_days, options.days, avoid_leg_days=options.cardio_type == "intervals"
+        )
     )
     for index, day in enumerate(program_days):
         day.cardio = note if index in selected else None
@@ -111,7 +114,10 @@ def apply_program_cardio(
     walk_step: int | None = None,
 ) -> list[dict[str, str]]:
     adjustments: list[dict[str, str]] = []
-    if is_fat_loss_goal(profile.get("current_goal"), profile.get("long_term_goal")):
+    fat_loss = is_fat_loss_goal(profile.get("current_goal"), profile.get("long_term_goal"))
+    # A Coach's cardio options replace the Player's own Training style.
+    hybrid_days = hybrid_cardio_days(profile) if options is None else None
+    if fat_loss or hybrid_days is not None:
         cardio = (
             FAT_LOSS_CARDIO_BODYWEIGHT_NOTE
             if map_equipment_access(profile.get("equipment_access")) == BODYWEIGHT_ONLY
@@ -130,8 +136,16 @@ def apply_program_cardio(
             ]
         # Cardio fits a short session: 30 min -> 10, 45 -> 15, else 25 (#1037).
         cardio = {**cardio, "minutes": fat_loss_cardio_minutes(profile.get("session_minutes"))}
-        for day in program_days:
-            day.cardio = CardioPrescriptionSchema.model_validate(cardio)
+        selected = set(range(len(program_days))) if fat_loss else set(
+            select_cardio_day_indices(
+                split_days, min(hybrid_days, len(split_days)), avoid_leg_days=True
+            )
+        )
+        # Hybrid means exactly these days, so a split's own light cardio notes go.
+        for index, day in enumerate(program_days):
+            day.cardio = (
+                CardioPrescriptionSchema.model_validate(cardio) if index in selected else None
+            )
     if options is not None:
         apply_coach_cardio(program_days, split_days, options)
     return adjustments

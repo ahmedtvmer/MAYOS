@@ -1562,3 +1562,15 @@ This document records the architectural, algorithmic, and heuristic decisions im
 * **Trade-off**: The two calmer replies are strict: a long message, a question, a number, a strong word, a hit or fall, or pain lasting weeks keeps the earlier path, so unclear cases still get the full warning.
 * **Way back**: No stored data changes, so releasing the previous version undoes it.
 * **Code References**: `agent/pain_replies.py`, `agent/emergency_guard.py`, `agent/clinical_guard.py`, `agent/assistant_graph.py`, `tests/test_1357_pain_replies.py`.
+
+### ADR 142: Hybrid is a Training style, not a goal
+
+* **Status**: Accepted for #1339 (Thomas, 2026-12-31).
+* **Context**: Some lifters want to be fit as well as strong. A fourth goal, a sign-up question and a separate hybrid day were each considered and rejected.
+* **Decision**: `training_style` in the profile is empty (never asked), `gym` or `hybrid`. Hybrid gives 2 or 3 cardio days, off leg days when possible, with the walk and steps of ADR 140. Fat loss already has cardio on every day, so there Hybrid adds only the stretches. The app asks once, before a new Program, while the style is empty.
+* **Exactly the chosen days**: The 4-day upper/lower splits carry a light cardio note on every day. A Hybrid Program drops those notes, so "2 cardio days" means 2.
+* **Switching**: A change never touches the current Program. It makes the existing one-time rebuild offer, which ends by itself once the Program fits the style again. The style a Program was built for is kept in `program_rationale.training_style`.
+* **Stretches**: Worked out each time the Program is read, not saved, so a new injury or Movement restriction hides one at once. An open injury with no known area hides them all. The app holds the names and steps, because the library's text often describes a different movement from its picture. Which stretch goes with which restriction is MAYOS's own judgement.
+* **With a Coach**: A Program a Coach generates ignores the style; the Coach's cardio options decide.
+* **Way back**: The Player switches back to Gym. `HYBRID_STYLE_ENABLED=0` (the default until the released app has the setting) hides the setting and the stretches and builds Gym Programs; saved choices stay.
+* **Code References**: `core/training_style.py`, `core/stretches.py`, `service/stretches.py`, `agent/program_cardio.py`, `service/programs.py`, `mobile/lib/src/core/display_language/training_style_copy.dart`, `tests/test_1339_hybrid.py`, `mobile/test/training_style_test.dart`.

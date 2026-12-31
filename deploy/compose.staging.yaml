@@ -16,6 +16,8 @@ services:
       MAYOS_ENV: staging
       # On here before production, so the walk steps (#1337) can be tried.
       CARDIO_STEPS_ENABLED: "${CARDIO_STEPS_ENABLED:-1}"
+      # On here before production, so Hybrid (#1339) can be tried.
+      HYBRID_STYLE_ENABLED: "${HYBRID_STYLE_ENABLED:-1}"
       SENTRY_ENVIRONMENT: staging
       MAYOS_LITESTREAM: "false"
       DISCORD_ALERT_WEBHOOK_URL: ""
