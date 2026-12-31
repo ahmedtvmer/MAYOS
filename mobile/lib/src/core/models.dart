@@ -2517,6 +2517,9 @@ class ExerciseClearance {
   final String recordedAt;
 }
 
+const String trainingStyleGym = 'gym';
+const String trainingStyleHybrid = 'hybrid';
+
 class PlayerProfile {
   const PlayerProfile({
     this.gender = 'male',
@@ -2540,6 +2543,10 @@ class PlayerProfile {
     this.preferredName,
     this.playerControlsProgram = true,
     this.injuries = const <InjuryRecord>[],
+    this.offersTrainingStyle = false,
+    this.trainingStyle,
+    this.hybridCardioDays,
+    this.fatLossGoal = false,
   });
 
   factory PlayerProfile.fromJson(Map<String, dynamic> json) => PlayerProfile(
@@ -2571,6 +2578,10 @@ class PlayerProfile {
             .map((dynamic item) =>
                 InjuryRecord.fromJson(item as Map<String, dynamic>))
             .toList(growable: false),
+        offersTrainingStyle: json.containsKey('training_style'),
+        trainingStyle: json['training_style'] as String?,
+        hybridCardioDays: (json['hybrid_cardio_days'] as num?)?.toInt(),
+        fatLossGoal: json['fat_loss_goal'] as bool? ?? false,
       );
 
   final String repPreference;
@@ -2603,6 +2614,16 @@ class PlayerProfile {
   final bool playerControlsProgram;
   final List<InjuryRecord> injuries;
 
+  /// False on a server without the Training style setting (#1339).
+  final bool offersTrainingStyle;
+
+  /// Null until the Player chooses; that counts as Gym.
+  final String? trainingStyle;
+  final int? hybridCardioDays;
+
+  /// Fat loss keeps cardio on every training day, whatever the style.
+  final bool fatLossGoal;
+
   PlayerProfile copyWith({double? weightKg, double? targetWeightKg}) => PlayerProfile(
         gender: gender,
         weakPoints: weakPoints,
@@ -2625,6 +2646,10 @@ class PlayerProfile {
         preferredName: preferredName,
         playerControlsProgram: playerControlsProgram,
         injuries: injuries,
+        offersTrainingStyle: offersTrainingStyle,
+        trainingStyle: trainingStyle,
+        hybridCardioDays: hybridCardioDays,
+        fatLossGoal: fatLossGoal,
       );
 }
 
@@ -2644,6 +2669,7 @@ class ProfileUpdateResult {
     this.focusCrossDayExplanation,
     this.profile,
     this.program,
+    this.regenerationOfferCreated = false,
   });
 
   factory ProfileUpdateResult.fromJson(Map<String, dynamic> json) =>
@@ -2662,6 +2688,8 @@ class ProfileUpdateResult {
         program: json['program'] is Map<String, dynamic>
             ? TrainingProgram.fromJson(json['program'] as Map<String, dynamic>)
             : null,
+        regenerationOfferCreated:
+            json['regeneration_offer_created'] as bool? ?? false,
       );
 
   final bool programRebuilt;
@@ -2675,6 +2703,9 @@ class ProfileUpdateResult {
   final BilingualText? focusCrossDayExplanation;
   final PlayerProfile? profile;
   final TrainingProgram? program;
+
+  /// The change needs a new program, which waits for the Player's yes.
+  final bool regenerationOfferCreated;
 }
 
 /// The date-only result from `POST /profile/weight`.
@@ -3650,6 +3681,41 @@ class ProgramEditExerciseEntry {
       );
 }
 
+/// A stretch that finishes a Hybrid workout (#1339).
+class ProgramStretch {
+  const ProgramStretch({
+    required this.muscle,
+    this.imagePath,
+    this.seconds = 30,
+    this.perSide = false,
+  });
+
+  factory ProgramStretch.fromJson(Map<String, dynamic> json) => ProgramStretch(
+        muscle: json['muscle'] as String,
+        imagePath: json['image_path'] as String?,
+        seconds: (json['seconds'] as num?)?.toInt() ?? 30,
+        perSide: json['per_side'] as bool? ?? false,
+      );
+
+  static List<ProgramStretch> listFrom(dynamic raw) => <ProgramStretch>[
+        for (final dynamic item in raw as List<dynamic>? ?? const <dynamic>[])
+          ProgramStretch.fromJson(item as Map<String, dynamic>),
+      ];
+
+  /// The app's words for the stretch are kept by muscle.
+  final String muscle;
+  final String? imagePath;
+  final int seconds;
+  final bool perSide;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'muscle': muscle,
+        'image_path': imagePath,
+        'seconds': seconds,
+        'per_side': perSide,
+      };
+}
+
 class ProgramDay {
   const ProgramDay({
     required this.dayName,
@@ -3658,6 +3724,7 @@ class ProgramDay {
     this.warmupExercises = const <WarmupExercise>[],
     required this.exercises,
     this.cardio,
+    this.stretches = const <ProgramStretch>[],
   });
 
   factory ProgramDay.fromJson(Map<String, dynamic> json) => ProgramDay(
@@ -3676,6 +3743,7 @@ class ProgramDay {
         cardio: json['cardio'] == null
             ? null
             : ProgramCardio.fromJson(json['cardio']),
+        stretches: ProgramStretch.listFrom(json['stretches']),
       );
 
   final String dayName;
@@ -3684,6 +3752,9 @@ class ProgramDay {
   final List<WarmupExercise> warmupExercises;
   final List<ProgramExercise> exercises;
   final ProgramCardio? cardio;
+
+  /// Shown after the workout; empty for Gym or when none is safe (#1339).
+  final List<ProgramStretch> stretches;
 
   bool get hasWarmup => warmupExercises.isNotEmpty;
 
@@ -3700,6 +3771,10 @@ class ProgramDay {
           for (final ProgramExercise exercise in exercises) exercise.toJson(),
         ],
         'cardio': cardio?.toJson(),
+        if (stretches.isNotEmpty)
+          'stretches': <Map<String, dynamic>>[
+            for (final ProgramStretch stretch in stretches) stretch.toJson(),
+          ],
       };
 }
 

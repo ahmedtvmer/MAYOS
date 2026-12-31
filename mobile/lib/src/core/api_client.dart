@@ -3433,6 +3433,8 @@ class ApiClient {
     String? trainingExperience,
     String? sessionMinutes,
     List<SkippedExercise>? skippedExercises,
+    String? trainingStyle,
+    int? hybridCardioDays,
   }) async {
     final Map<String, dynamic> body = <String, dynamic>{
       if (skippedExercises != null)
@@ -3443,6 +3445,8 @@ class ApiClient {
       if (trainingExperience != null)
         'training_experience': trainingExperience,
       if (sessionMinutes != null) 'session_minutes': sessionMinutes,
+      if (trainingStyle != null) 'training_style': trainingStyle,
+      if (hybridCardioDays != null) 'hybrid_cardio_days': hybridCardioDays,
       if (weakPoints != null) 'weak_points': weakPoints,
       if (movementRestrictions != null) 'movement_restrictions': movementRestrictions,
       if (weeklyFrequency != null) 'weekly_frequency': weeklyFrequency,

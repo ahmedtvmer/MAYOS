@@ -266,6 +266,8 @@ FakeMayosApi _signedInFake() {
   fake.profileExists = true;
   fake.recoveryEmail = 'alice@example.com';
   fake.whatsNewSeenRelease = currentFeatureRelease;
+  // What's new points at the setting, so the server must offer it (#1339).
+  fake.offersTrainingStyle = true;
   return fake;
 }
 

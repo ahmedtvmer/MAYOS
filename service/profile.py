@@ -13,7 +13,13 @@ from service._base import ledger_scope
 from service import analytics
 from service.profile_change_alerts import normalize_profile_value
 from service.focus_extras import cross_day_explanation
-from service.programs import COACH_CONTROLLED_ERROR, offer_program_rebuild, player_controls_program
+from service.programs import (
+    COACH_CONTROLLED_ERROR,
+    TRAINING_STYLE_CHANGED,
+    offer_program_rebuild,
+    player_controls_program,
+    program_fits_training_style,
+)
 from service.program_analytics import ProgramAnalyticsActor, capture_program_generated
 from service import level as level_service
 from service import profile_change_alerts
@@ -22,6 +28,7 @@ from service import weight_history
 from service.profile_fields import PROFILE_REBUILD_FIELDS
 from service.weight_trend_alerts import evaluate_for_player
 from core.intake_choices import experience_for_training_age
+from core import training_style
 from core.weak_point_suggestions import suggest_weak_points_for_goals
 from core.movement_restriction_suggestions import suggest_movement_restrictions
 from core.movement_restrictions import restriction_for_candidate
@@ -111,9 +118,15 @@ def _profile_with_preferred_name(
     if profile is None:
         return None
     return {
+        # Fat loss keeps cardio on every day, so Hybrid is explained differently (#1339).
+        "fat_loss_goal": is_fat_loss_goal(
+            profile.get("current_goal"), profile.get("long_term_goal")
+        ),
         # The level has its own endpoint (#1289).
         **{key: value for key, value in profile.items()
-           if key not in ("experience_level", "level_return_started_at")},
+           if key not in ("experience_level", "level_return_started_at")
+           # The app shows the Training style setting only when it gets these (#1339).
+           and (training_style.hybrid_enabled() or key not in training_style.PROFILE_FIELDS)},
         # Accounts from before the experience question show the choice their years match.
         "training_experience": profile.get("training_experience")
         or experience_for_training_age(profile.get("training_age_years")),
@@ -314,6 +327,17 @@ def update_profile(
             regeneration_offer_created = offer_program_rebuild(
                 db, ledger, player_account_id,
                 "training_experience_changed" if experience_level_changed else "focus_muscles_changed",
+            )
+        if (
+            any(field in payload for field in training_style.PROFILE_FIELDS)
+            and training_style.hybrid_enabled()
+            and program is None
+            and player_account_id
+            and (active := ledger.get_active_program()) is not None
+            and not program_fits_training_style(ledger, active)
+        ):
+            regeneration_offer_created = offer_program_rebuild(
+                db, ledger, player_account_id, TRAINING_STYLE_CHANGED
             )
         if "weight_kg" in payload and player_account_id:
             evaluate_for_player(db, player_account_id, ledger=ledger)

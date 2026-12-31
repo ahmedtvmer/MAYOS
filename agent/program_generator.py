@@ -38,6 +38,7 @@ from agent.program_blueprints import (
     slot_working_sets,
     target_rpe_for_experience,
     warmup_sets_for_load_class,
+    is_fat_loss_goal,
 )
 from agent.program_session_time import (
     fit_days_to_session,
@@ -62,6 +63,7 @@ from agent.focus_muscles import (
     FOCUS_SIDE, push_pull_role,
 )
 from core.muscle_volume import main_group_for_focus
+from core.training_style import hybrid_cardio_days
 from agent.program_rationale import (
     SELECTION_ALREADY_USED_TODAY,
     SELECTION_EQUIPMENT_ACCESS_STAPLE,
@@ -1062,7 +1064,12 @@ def _build_program(
         days=days,
         program_rationale={"days": rationale_days},
     )
-    program.program_rationale = build_program_rationale(program, split_plan, request.coach_cardio)
+    program.program_rationale = build_program_rationale(
+        program, split_plan, request.coach_cardio,
+        # A Coach chooses cardio directly, so their Program has no Training style.
+        hybrid_days=hybrid_cardio_days(profile) if request.coach_cardio is None else None,
+        fat_loss=is_fat_loss_goal(profile.get("current_goal"), profile.get("long_term_goal")),
+    )
     for day_rationale, exercise_reasons in zip(program.program_rationale["days"], rationale_days):
         day_rationale["exercises"] = exercise_reasons["exercises"]
         if exercise_reasons.get("skipped"):

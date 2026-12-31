@@ -845,6 +845,7 @@ class ActiveWorkout {
     required this.exercises,
     this.warmupMovements = const <ActiveWarmupMovement>[],
     this.cardio = const <WorkoutCardio>[],
+    this.stretches = const <ProgramStretch>[],
     this.deload,
     required this.baselines,
     this.historyKnown = false,
@@ -875,6 +876,7 @@ class ActiveWorkout {
                 movement as Map<String, dynamic>))
             .toList(growable: false),
     cardio: workoutCardioListFromJson(json['cardio']),
+    stretches: ProgramStretch.listFrom(json['stretches']),
     deload: json['deload'] is Map<String, dynamic>
         ? DeloadDecision.fromJson(json['deload'] as Map<String, dynamic>)
         : null,
@@ -930,6 +932,9 @@ class ActiveWorkout {
   /// The prescribed Cardio item and its logged minutes, independent of sets.
   final List<WorkoutCardio> cardio;
 
+  /// The stretches that finish the workout; Skip empties it (#1339).
+  final List<ProgramStretch> stretches;
+
   /// The server's active deload decision frozen with this workout.
   final DeloadDecision? deload;
 
@@ -955,6 +960,7 @@ class ActiveWorkout {
     List<ActiveWorkoutExercise>? exercises,
     List<ActiveWarmupMovement>? warmupMovements,
     List<WorkoutCardio>? cardio,
+    List<ProgramStretch>? stretches,
     DeloadDecision? deload,
     Map<String, BaselineExercise>? baselines,
     String? clientSessionId,
@@ -976,6 +982,7 @@ class ActiveWorkout {
     exercises: exercises ?? this.exercises,
     warmupMovements: warmupMovements ?? this.warmupMovements,
     cardio: cardio ?? this.cardio,
+    stretches: stretches ?? this.stretches,
     deload: deload ?? this.deload,
     baselines: baselines ?? this.baselines,
     historyKnown: historyKnown,
@@ -1004,6 +1011,10 @@ class ActiveWorkout {
     if (cardio.isNotEmpty) 'cardio': <Map<String, dynamic>>[
       for (final WorkoutCardio entry in cardio) entry.toJson(),
     ],
+    if (stretches.isNotEmpty)
+      'stretches': <Map<String, dynamic>>[
+        for (final ProgramStretch stretch in stretches) stretch.toJson(),
+      ],
     if (deload != null) 'deload': deload!.toJson(),
     'baselines': <String, dynamic>{
       for (final MapEntry<String, BaselineExercise> entry in baselines.entries)
