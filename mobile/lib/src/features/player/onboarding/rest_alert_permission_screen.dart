@@ -17,6 +17,7 @@ import '../../../core/ui/mayos_card.dart';
 import '../../../core/ui/mayos_scaffold.dart';
 import '../../../providers.dart';
 import '../../../router.dart';
+import 'program_ready_screen.dart';
 
 /// One short, account-scoped explanation before Home asks for rest-alert
 /// permissions (#409). The active-workout prompt remains the fallback.
@@ -25,9 +26,13 @@ class RestAlertPermissionScreen extends ConsumerStatefulWidget {
     super.key,
     this.programMessage,
     this.openChat = false,
+    this.ready,
   });
 
   final String? programMessage;
+
+  /// "Your program is ready" follows this screen when set (#1359).
+  final ProgramReadyArguments? ready;
 
   /// Chat holds the first injury follow-up question, so it opens next (#1038).
   final bool openChat;
@@ -102,6 +107,10 @@ class _RestAlertPermissionScreenState
   void _goHome() {
     if (!mounted || _leavingHome) return;
     _leavingHome = true;
+    if (widget.ready case final ProgramReadyArguments ready) {
+      context.go(programReadyPath, extra: ready);
+      return;
+    }
     context.go(widget.openChat ? chatPath : homePath);
     final String? message = widget.programMessage;
     if (message != null && message.isNotEmpty) {
