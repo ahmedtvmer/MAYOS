@@ -18,6 +18,7 @@ from tests.test_player_chat_privacy import (  # noqa: F401 - api is a pytest fix
     _register,
     api,
 )
+from utils.model_metering import MeteringCallback
 
 
 def _fact(text, evidence, **changes):
@@ -65,6 +66,7 @@ def test_v91_migration_adds_the_tables_and_is_repeatable():
     ("أنا بشتغل بالليل", "بتشتغل بالليل", "أنا بشتغل بالليل"),
     ("مش بحب التونه، آكل ايه؟", "مش بتحب التونة", "مش بحب التونه"),
     ("ana bashtaghal bel leil", "بتشتغل بالليل", "ana bashtaghal bel leil"),
+    ("اخويا بيحب المكرونة وانا بحب الرز", "بتحب الرز", "انا بحب الرز"),
 ])
 def test_ordinary_facts_are_saved_without_a_question(fresh_store, message, text, evidence):
     ledger = fresh_store.ledger
@@ -306,7 +308,7 @@ def player(api, monkeypatch):  # noqa: F811
     headers = _authed(_register(client, "auto-facts")["access_token"])
 
     def script(*turns):
-        model = ScriptedChatModel(list(turns))
+        model = ScriptedChatModel(list(turns), callbacks=[MeteringCallback("test-model")])
         monkeypatch.setattr(assistant_graph, "llm", model)
         return model
 
