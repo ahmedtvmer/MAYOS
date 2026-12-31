@@ -43,11 +43,23 @@ class GuideSpot {
 /// The short guide a tab shows the first time it is opened. [id] is the name
 /// the service saves; never rename one.
 class TabGuide {
-  const TabGuide({required this.id, required this.tab, required this.spots});
+  const TabGuide({
+    required this.id,
+    required this.tab,
+    required this.spots,
+    this.startsAtAnySpot = false,
+  });
 
   final String id;
   final PlayerShellTab tab;
   final List<GuideSpot> spots;
+
+  /// The first spot can be missing for good, not only still loading: a 1-day
+  /// program has no day buttons. The guide then starts at the next spot.
+  final bool startsAtAnySpot;
+
+  bool canStart(bool Function(GuideSpot spot) onScreen) =>
+      startsAtAnySpot ? spots.any(onScreen) : onScreen(spots.first);
 
   TourTargetLocation get location => TourShellTabLocation(tabIndex: tab.index);
 }
@@ -80,6 +92,7 @@ const List<TabGuide> tabGuides = <TabGuide>[
   TabGuide(
     id: 'program',
     tab: PlayerShellTab.program,
+    startsAtAnySpot: true,
     spots: <GuideSpot>[
       GuideSpot(
         target: 'program_days',

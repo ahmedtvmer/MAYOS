@@ -159,20 +159,20 @@ void main() {
     );
   });
 
-  testWidgets('Tour waits while a stored Active workout is open',
+  testWidgets('the Home guide waits while a stored Active workout is open',
       (WidgetTester tester) async {
     final InMemoryActiveWorkoutStore store = InMemoryActiveWorkoutStore();
     await store.write(_account, _storedWorkout());
-    final FakeMayosApi fake = _signedInFake()..tourSeenVersion = 0;
+    final FakeMayosApi fake = _signedInFake()..tourCreatedVersion = 2;
     await _pumpApp(tester, fake, store);
 
     await tester.pumpAndSettle();
     expect(find.text('Unfinished workout'), findsOneWidget);
-    expect(find.text('1 OF 7'), findsNothing);
+    expect(find.text('Your next workout'), findsNothing);
 
     await tester.tap(find.text('Discard'));
-    await _pumpUntilFound(tester, find.text('1 OF 7'));
-    expect(find.text('1 OF 7'), findsOneWidget);
+    await _pumpUntilFound(tester, find.text('Your next workout'));
+    expect(find.text('Your next workout'), findsOneWidget);
   });
 
   testWidgets('Resume routes to the logger', (WidgetTester tester) async {

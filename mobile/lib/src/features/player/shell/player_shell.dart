@@ -350,7 +350,10 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
         continue;
       }
       due = true;
-      if (!targets.containsKey(guide.spots.first.target)) continue;
+      if (!guide.canStart(
+          (GuideSpot spot) => targets.containsKey(spot.target))) {
+        continue;
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_canShowGuide(guide)) return;
         unawaited(controller.offer(guide,
@@ -647,6 +650,7 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
     final bool streaming = ref.watch(playerChatStreamingProvider);
     ref.watch(installPromptDialogActiveProvider);
     ref.watch(tabGuideControllerProvider);
+    ref.watch(guideReplayProvider);
     final TourSession? tour = ref.watch(tourControllerProvider);
     final Map<String, TourTargetHandle> targets =
         ref.watch(tourTargetRegistryProvider);

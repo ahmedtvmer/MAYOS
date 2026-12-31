@@ -67,6 +67,9 @@ final Provider<GuidesSeenRetryStore> guidesSeenRetryStoreProvider =
 final StateProvider<String?> guideProgressSectionProvider =
     StateProvider<String?>((ref) => null);
 
+/// Grows with each replay, so the open tab offers its guide again.
+final StateProvider<int> guideReplayProvider = StateProvider<int>((ref) => 0);
+
 final StateNotifierProvider<TabGuideController, TabGuideSession?>
     tabGuideControllerProvider =
     StateNotifierProvider<TabGuideController, TabGuideSession?>(
@@ -115,6 +118,7 @@ class TabGuideController extends StateNotifier<TabGuideSession?> {
   void replayAll() {
     if (_accountId == null) return;
     _replaying.addAll(tabGuides.map((TabGuide guide) => guide.id));
+    _ref.read(guideReplayProvider.notifier).state++;
     _ref.read(playerShellTabProvider.notifier).state =
         PlayerShellTab.home.index;
     _ref.read(routerProvider).go(homePath);
@@ -148,7 +152,7 @@ class TabGuideController extends StateNotifier<TabGuideSession?> {
           if (spot.progressSection != null || _targetContext(spot) != null)
             spot,
       ];
-      if (spots.isEmpty || spots.first != guide.spots.first) return;
+      if (!guide.canStart(spots.contains)) return;
       await _bringIntoView(spots.first);
       if (!mounted || _accountId != accountId || state != null || !canShow()) {
         return;

@@ -207,6 +207,7 @@ Future<void> _pumpHome(
   AppModeStore? appModeStore,
   bool waitForHome = true,
   WhatsNewSeenRetryStore? whatsNewRetryStore,
+  GuidesSeenRetryStore? guidesRetryStore,
 }) async {
   fake.displayLanguage = languageCode;
   tester.view.physicalSize = size;
@@ -228,7 +229,7 @@ Future<void> _pumpHome(
             .overrideWithValue(themeStore ?? InMemoryThemeModeStore()),
         systemDisplayLanguageProvider.overrideWithValue(languageCode),
         guidesSeenRetryStoreProvider
-            .overrideWithValue(FakeGuidesSeenRetryStore()),
+            .overrideWithValue(guidesRetryStore ?? FakeGuidesSeenRetryStore()),
         whatsNewSeenRetryStoreProvider.overrideWithValue(
             whatsNewRetryStore ?? FakeWhatsNewSeenRetryStore()),
         draftStoreProvider
@@ -975,6 +976,25 @@ void main() {
 
     FakeMayosApi newAccount() => _signedInFake()..tourCreatedVersion = 2;
 
+    Map<String, dynamic> trainingDay(int order) => <String, dynamic>{
+          'day_name': 'Workout $order',
+          'day_order': order,
+          'warmup_exercises': <Map<String, dynamic>>[],
+          'exercises': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'exercise_id': 'bench_press',
+              'exercise_name': 'Bench Press',
+              'warmup_sets': 2,
+              'target_sets': 3,
+              'target_reps_min': 5,
+              'target_reps_max': 8,
+              'target_rpe': 8.5,
+              'rest_seconds': 180,
+              'notes': null,
+            },
+          ],
+        };
+
     Future<void> openTab(WidgetTester tester, PlayerShellTab tab) async {
       containerOf(tester).read(playerShellTabProvider.notifier).state =
           tab.index;
@@ -1014,7 +1034,12 @@ void main() {
 
     testWidgets('each tab shows its own guide on the first visit',
         (tester) async {
-      final FakeMayosApi fake = newAccount()..guidesSeen.add('home');
+      final FakeMayosApi fake = newAccount()
+        ..guidesSeen.add('home')
+        ..programDaysOverride = <Map<String, dynamic>>[
+          trainingDay(1),
+          trainingDay(2),
+        ];
       await _pumpHome(tester, fake, size: phone);
       await openTab(tester, PlayerShellTab.program);
       await _pumpUntilFound(tester, find.text('Your training week'));
@@ -1035,10 +1060,26 @@ void main() {
       expect(fake.guidesSeen, <String>{'home', 'program', 'progress'});
     });
 
+    testWidgets('a 1-day program starts the guide at Edit day',
+        (tester) async {
+      final FakeMayosApi fake = newAccount()..guidesSeen.add('home');
+      await _pumpHome(tester, fake, size: phone);
+      await openTab(tester, PlayerShellTab.program);
+      await _pumpUntilFound(tester, find.text("Don't like an exercise?"));
+      expect(find.text('Your training week'), findsNothing);
+      await tester.tap(find.text('Got it'));
+      await tester.pumpAndSettle();
+      expect(fake.guidesSeen, contains('program'));
+    });
+
     testWidgets('a Coach-assigned Player is not shown Edit day',
         (tester) async {
       final FakeMayosApi fake = newAccount()
         ..guidesSeen.add('home')
+        ..programDaysOverride = <Map<String, dynamic>>[
+          trainingDay(1),
+          trainingDay(2),
+        ]
         ..coachControlsProgram = true;
       await _pumpHome(tester, fake, size: phone);
       await openTab(tester, PlayerShellTab.program);
@@ -1067,10 +1108,7 @@ void main() {
         (tester) async {
       final FakeMayosApi fake = newAccount()..guidesSeenWritesFail = true;
       final FakeGuidesSeenRetryStore store = FakeGuidesSeenRetryStore();
-      final List<Override> overrides = <Override>[
-        guidesSeenRetryStoreProvider.overrideWithValue(store),
-      ];
-      await _pumpHome(tester, fake, size: phone, extraOverrides: overrides);
+      await _pumpHome(tester, fake, size: phone, guidesRetryStore: store);
       await _pumpUntilFound(tester, skip);
       await tester.tap(skip);
       await tester.pumpAndSettle();
@@ -1079,7 +1117,7 @@ void main() {
 
       fake.guidesSeenWritesFail = false;
       await tester.pumpWidget(const SizedBox.shrink());
-      await _pumpHome(tester, fake, size: phone, extraOverrides: overrides);
+      await _pumpHome(tester, fake, size: phone, guidesRetryStore: store);
       await tester.pumpAndSettle();
       expect(next, findsNothing);
       expect(fake.guidesSeen, <String>{'home'});
