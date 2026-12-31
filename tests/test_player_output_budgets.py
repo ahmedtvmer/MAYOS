@@ -8,6 +8,7 @@ from utils import player_output_budgets
 
 REPORT_PATH = Path(__file__).parents[1] / "reports" / "player_output_budgets.json"
 SPLIT_MEASUREMENT_PATH = Path(__file__).parents[1] / "reports" / "issue_406_split_plan_measurement.json"
+FACT_MEASUREMENT_PATH = Path(__file__).parents[1] / "reports" / "issue_1341_fact_memory_measurement.json"
 STRUCTURED_CALL_SITES = (
     "intent_routing",
     "abbreviation_expansion",
@@ -71,7 +72,8 @@ def test_dynamic_split_budget_covers_historical_and_issue_406_maxima():
 def test_report_covers_every_measured_player_call_site():
     report = json.loads(REPORT_PATH.read_text(encoding="utf-8"))
 
-    assert set(report["call_sites"]) == set(player_output_budgets.CALL_SITE_BUDGETS)
+    # The fact check came later and has its own measurement (see the test below).
+    assert set(report["call_sites"]) | {"fact_memory"} == set(player_output_budgets.CALL_SITE_BUDGETS)
     assert report["status"] in {"complete", "complete with reduced n"}
     target_n = report["sample_count_per_language_per_call_site"] * 2
     assert all(0 <= metrics["n"] <= target_n for metrics in report["call_sites"].values())
@@ -120,6 +122,16 @@ def test_report_covers_every_measured_player_call_site():
     assert checkpoint["max_completion_tokens"] == 139
     assert checkpoint["recommended_p95_plus_margin_tokens"] == 168
     assert checkpoint["finish_reason_length_count"] == 0
+
+
+def test_fact_check_budget_covers_its_measured_maximum():
+    measured = json.loads(FACT_MEASUREMENT_PATH.read_text(encoding="utf-8"))
+    tokens = measured["completion_tokens"]
+
+    assert len(tokens) == measured["n"] == 180 and measured["parse_failures"] == 0
+    assert max(tokens) == measured["max_completion_tokens"]
+    # Three long Arabic facts need room above anything measured.
+    assert player_output_budgets.FACT_MEMORY_MAX_OUTPUT_TOKENS >= 2 * max(tokens)
 
 
 def test_measurement_budget_override_does_not_change_production_budget():
