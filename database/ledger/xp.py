@@ -19,17 +19,21 @@ XP_DDL = (
     "CREATE TABLE IF NOT EXISTS xp_awards ("
     " id INTEGER PRIMARY KEY AUTOINCREMENT,"
     " kind TEXT NOT NULL CHECK(kind IN ('planned_workout','all_sets','effort_in_range',"
-    "'personal_record','cardio','weekly_streak')),"
+    "'personal_record','cardio','weekly_streak','comeback','program_ready')),"
     " xp INTEGER NOT NULL CHECK(xp >= 0),"
     " session_id TEXT,"
     " week_start TEXT,"
     " created_at TEXT NOT NULL,"
-    " CHECK((session_id IS NULL) <> (week_start IS NULL))"
+    # A workout award names its session and a streak its week; the program_ready
+    # award (#1359) is given once and names neither.
+    " CHECK((session_id IS NOT NULL) + (week_start IS NOT NULL) = (kind <> 'program_ready'))"
     ")",
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_xp_awards_session_kind"
     " ON xp_awards(session_id, kind) WHERE session_id IS NOT NULL",
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_xp_awards_week_kind"
     " ON xp_awards(week_start, kind) WHERE week_start IS NOT NULL",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_xp_awards_once_kind"
+    " ON xp_awards(kind) WHERE session_id IS NULL AND week_start IS NULL",
 )
 
 
@@ -83,9 +87,11 @@ class LedgerXpMixin:
         session_id: str | None = None,
         week_start: str | None = None,
     ) -> None:
+        """Saves one award; a repeat is skipped. An award the table refuses for any
+        other reason raises: INSERT OR IGNORE once hid every comeback award (#1372)."""
         self.conn.execute(
-            "INSERT OR IGNORE INTO xp_awards(kind, xp, session_id, week_start, created_at)"
-            " VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO xp_awards(kind, xp, session_id, week_start, created_at)"
+            " VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
             (kind, int(xp), session_id, week_start, now_iso),
         )
 
