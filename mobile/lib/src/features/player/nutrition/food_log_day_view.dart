@@ -30,6 +30,7 @@ class FoodLogDayView extends ConsumerStatefulWidget {
     required this.targets,
     this.dayTypeSwitches = 0,
     required this.onShowTargets,
+    this.onShowNumber,
     this.mealOffer,
     super.key,
   });
@@ -42,6 +43,9 @@ class FoodLogDayView extends ConsumerStatefulWidget {
   /// Changes together with [targets] when a switched day type changed them.
   final int dayTypeSwitches;
   final Future<void> Function() onShowTargets;
+
+  /// Opens "How we got your number"; null when there is no card (#1338).
+  final Future<void> Function()? onShowNumber;
 
   /// The better meals offer, above today's meals (#1159).
   final Widget? mealOffer;
@@ -323,15 +327,17 @@ class _FoodLogDayViewState extends ConsumerState<FoodLogDayView>
             child: IconButton(
               key: const Key('nutrition_targets'),
               tooltip: copy.targetsTitle,
-              onPressed: () async {
-                await widget.onShowTargets();
-                if (mounted) await _load(background: true);
-              },
+              onPressed: () => _openTargets(widget.onShowTargets),
               constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
               icon: const Icon(Icons.tune),
             )),
       ],
     );
+  }
+
+  Future<void> _openTargets(Future<void> Function() open) async {
+    await open();
+    if (mounted) await _load(background: true);
   }
 
   Widget _body(FoodLogCopy copy) {
@@ -357,7 +363,14 @@ class _FoodLogDayViewState extends ConsumerState<FoodLogDayView>
             children: <Widget>[
               TourTarget(
                   id: 'nutrition',
-                  child: NutritionSummaryCard(day: day, copy: copy)),
+                  child: NutritionSummaryCard(
+                      day: day,
+                      copy: copy,
+                      // The card explains today's target, not a past day's.
+                      onShowNumber: day.date == day.today &&
+                              widget.onShowNumber != null
+                          ? () => _openTargets(widget.onShowNumber!)
+                          : null)),
               const SizedBox(height: MayosSpacing.md),
               if (day.cardioBurnedKcal > 0) ...<Widget>[
                 CardioBurnedCard(

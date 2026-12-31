@@ -83,6 +83,9 @@ class FoodLogCopy extends NutritionCopy {
   String eatenOf(num target) => isArabic
       ? 'سعرة متناولة من ${target.round()}'
       : 'kcal eaten of ${target.round()}';
+  /// The same words as the title of the card it opens (#1338).
+  String get howWeGotYourNumber =>
+      isArabic ? 'حسبنا رقمك إزاي؟' : 'How we got your number';
   // The Cardio burned card (#739).
   String cardioCardTitle({required bool today}) => today
       ? (isArabic ? 'حرقت بالكارديو النهارده' : 'Cardio burned today')

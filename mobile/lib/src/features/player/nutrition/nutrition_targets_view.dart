@@ -17,12 +17,14 @@ class NutritionTargetsView extends StatelessWidget {
       required this.offers,
       required this.onAdjust,
       required this.onActivity,
+      this.openNumberCard = false,
       super.key});
   final NutritionPlanState plan;
   final NutritionCopy copy;
   final Widget offers;
   final VoidCallback? onAdjust;
   final VoidCallback? onActivity;
+  final bool openNumberCard;
 
   Map<String, dynamic> get _targets => plan.targets ?? <String, dynamic>{};
   double _amount(String key) => (_targets[key] as num? ?? 0).toDouble();
@@ -153,7 +155,7 @@ class NutritionTargetsView extends StatelessWidget {
       if (plan.explanation?[copy.isArabic ? 'ar' : 'en']
           case final Map<String, dynamic> explanation) ...<Widget>[
         const SizedBox(height: MayosSpacing.sm),
-        NumberCard(explanation: explanation),
+        NumberCard(explanation: explanation, startOpen: openNumberCard),
       ],
     ]));
   }

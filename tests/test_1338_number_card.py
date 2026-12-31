@@ -179,6 +179,7 @@ def test_why_questions(text):
     "can i eat less?", "Can I eat less than this?", "is it ok to eat less calories", "can i go below my target",
     "should i cut my calories", "ينفع آكل أقل؟", "ممكن اكل اقل من كده", "ينفع أقلل السعرات؟", "لو أكلت أقل؟",
     "yenfa3 akol a2al?", "momken akl a2al men keda",
+    "يتفع اكل اقل؟", "ينغع آكل أقل؟", "yenfe3 akol a2al?", "cna i eat less?",
 ])
 def test_eat_less_questions(text):
     assert calorie_target_chat.question(_normalize_nutrition_query(text)) == "less"
@@ -190,6 +191,7 @@ def test_eat_less_questions(text):
     "how do i log my calories", "why did my target weight change", "why is this exercise in my program",
     "ليه وزني ثابت رغم السعرات", "ممكن اكل اقل سعر", "عايز اكل ارخص", "ازاي احسب سعرات الاكل",
     "ezay a7sb el so3rat fel akl", "why this number?",
+    "ليه اكل اقل؟", "مش اكل اقل؟", "did i eat less?", "why do i eat less?", "بنتي بتاكل اقل؟",
 ])
 def test_other_questions_keep_their_own_answers(text):
     assert calorie_target_chat.question(_normalize_nutrition_query(text)) is None
