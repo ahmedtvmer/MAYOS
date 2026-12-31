@@ -85,7 +85,11 @@ class ProgramWeekPicker extends StatelessWidget {
   }
 }
 
-/// One numbered button per training day, all in one row (#1360).
+/// One button per training day: its number with the day name under it (#1360).
+///
+/// Up to four days share one row; longer weeks use three per row, so the names
+/// stay readable. Colour shows the state: green is done this week, red is the
+/// next workout. The day that is open has an outline.
 class ProgramDayButtons extends StatelessWidget {
   const ProgramDayButtons({
     super.key,
@@ -96,6 +100,12 @@ class ProgramDayButtons extends StatelessWidget {
     required this.onSelected,
   });
 
+  static const int _oneRowLimit = 4;
+  static const int _perRow = 3;
+
+  /// Leaves room for the outline of the open day, 4 px on each side.
+  static const double _gap = 9;
+
   final List<ProgramDay> days;
   final int selectedDayOrder;
 
@@ -105,50 +115,75 @@ class ProgramDayButtons extends StatelessWidget {
   final ValueChanged<int> onSelected;
 
   @override
-  Widget build(BuildContext context) => IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            for (final ProgramDay day in days)
-              Expanded(child: _dayButton(context, day)),
-          ],
-        ),
-      );
+  Widget build(BuildContext context) {
+    final int columns = days.length <= _oneRowLimit ? days.length : _perRow;
+    return Column(
+      children: <Widget>[
+        for (int start = 0; start < days.length; start += columns) ...<Widget>[
+          if (start > 0) const SizedBox(height: _gap),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                for (int column = 0; column < columns; column++) ...<Widget>[
+                  if (column > 0) const SizedBox(width: _gap),
+                  Expanded(
+                    child: start + column < days.length
+                        ? _dayButton(context, days[start + column])
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
 
   Widget _dayButton(BuildContext context, ProgramDay day) {
     final MayosThemeExtension c = MayosTheme.of(context);
     final MayosCopy copy = displayCopyOf(context);
     final bool selected = day.dayOrder == selectedDayOrder;
-    final String? state = day.dayOrder == nextDayOrder
-        ? copy.programDayNext
-        : doneDayOrders.contains(day.dayOrder)
-            ? copy.programDayDone
-            : null;
-    final Color ink = selected ? c.canvas : c.textPrimary;
+    final bool next = day.dayOrder == nextDayOrder;
+    final bool done = !next && doneDayOrders.contains(day.dayOrder);
+    final (Color fill, Color line, Color ink) = next
+        ? (c.accent, c.accent, c.onAccent)
+        : done
+            // Green text on the light green wash is too faint in light mode.
+            ? (c.successTint, c.success, c.isDark ? c.success : c.textPrimary)
+            : (c.surface, c.borderStrong, c.textPrimary);
+    final String name = day.dayName.trim();
     return Semantics(
       button: true,
       selected: selected,
+      // The state is only a colour on screen, so it is always spoken.
       label: <String>[
         copy.dayHeading(day.dayOrder, day.dayName),
-        if (state != null) state,
+        if (next) copy.programDayNext,
+        if (done) copy.programDayDone,
       ].join(', '),
       excludeSemantics: true,
       onTap: () => onSelected(day.dayOrder),
-      // The gap between buttons is part of the tap area, so seven days still
-      // give each one 44 px on a 360 px phone.
       child: InkWell(
         key: Key('program_day_button_${day.dayOrder}'),
         onTap: () => onSelected(day.dayOrder),
         borderRadius: MayosRadii.mediumRadius,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 60),
-          margin: const EdgeInsets.symmetric(horizontal: 3),
-          padding: const EdgeInsets.all(MayosSpacing.xxs),
+          constraints: const BoxConstraints(minHeight: 58),
+          padding: const EdgeInsets.symmetric(
+              horizontal: 2, vertical: MayosSpacing.xxs),
           decoration: BoxDecoration(
-            color: selected ? c.textPrimary : c.surface,
-            border: Border.all(
-                color: selected ? c.textPrimary : c.borderStrong),
+            color: fill,
+            border: Border.all(color: line),
             borderRadius: MayosRadii.mediumRadius,
+            // Drawn outside the button, so opening a day moves nothing.
+            boxShadow: selected
+                ? <BoxShadow>[
+                    BoxShadow(color: c.textPrimary, spreadRadius: 4),
+                    BoxShadow(color: c.canvas, spreadRadius: 2),
+                  ]
+                : null,
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -162,14 +197,18 @@ class ProgramDayButtons extends StatelessWidget {
                       .copyWith(color: ink),
                 ),
               ),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  state ?? '',
-                  style:
-                      MayosTypography.of(context).caption.copyWith(color: ink),
+              if (name.isNotEmpty)
+                Text(
+                  name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: MayosTypography.of(context).caption.copyWith(
+                        color: ink,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
                 ),
-              ),
             ],
           ),
         ),
