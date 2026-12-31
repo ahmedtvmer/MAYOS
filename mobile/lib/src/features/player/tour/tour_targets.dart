@@ -75,10 +75,14 @@ class TourTargetHandle {
   const TourTargetHandle({
     required this.id,
     required this.key,
+    this.weekday,
   });
 
   final String id;
   final GlobalKey key;
+
+  /// On a rest day, the weekday of the next workout: the guide names it.
+  final int? weekday;
 }
 
 class TourTargetRegistry extends StateNotifier<Map<String, TourTargetHandle>> {
@@ -107,10 +111,12 @@ class TourTarget extends ConsumerStatefulWidget {
   const TourTarget({
     required this.id,
     required this.child,
+    this.weekday,
     super.key,
   });
 
   final String id;
+  final int? weekday;
   final Widget child;
 
   @override
@@ -132,7 +138,9 @@ class _TourTargetState extends ConsumerState<TourTarget> {
   void didUpdateWidget(TourTarget oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.id != widget.id) _unregister(oldWidget.id);
-    if (oldWidget.id != widget.id) _register();
+    if (oldWidget.id != widget.id || oldWidget.weekday != widget.weekday) {
+      _register();
+    }
   }
 
   void _register() {
@@ -142,6 +150,7 @@ class _TourTargetState extends ConsumerState<TourTarget> {
         TourTargetHandle(
           id: widget.id,
           key: _targetKey,
+          weekday: widget.weekday,
         ),
       );
     });

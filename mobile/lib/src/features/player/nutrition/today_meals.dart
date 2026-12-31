@@ -606,7 +606,10 @@ class _TodayMealsState extends ConsumerState<TodayMeals> {
             for (final PlannedMeal meal in plan.meals)
               ..._mealNotes(plan, meal, copy),
             const SizedBox(height: MayosSpacing.xs),
-            _mealTable(plan, copy),
+            if (widget.pastPlan == null)
+              TourTarget(id: 'guide_meals', child: _mealTable(plan, copy))
+            else
+              _mealTable(plan, copy),
           ],
         ),
       ),

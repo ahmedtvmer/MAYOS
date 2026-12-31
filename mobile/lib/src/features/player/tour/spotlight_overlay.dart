@@ -3,30 +3,38 @@ import 'package:flutter/material.dart';
 import '../../../core/display_language/catalog.dart';
 import '../../../core/display_language/copy_context.dart';
 import '../../../core/theme/mayos_theme.dart';
-import 'feature_list.dart';
 
 /// Highlights a registered widget inside the Player shell's visible body.
 class SpotlightOverlay extends StatefulWidget {
   const SpotlightOverlay({
     required this.targetKey,
-    required this.entry,
+    required this.id,
+    required this.title,
+    required this.sentence,
     required this.step,
     required this.stopCount,
     required this.dotsCount,
     required this.onSkip,
     required this.onBack,
     required this.onNext,
+    this.guide = false,
     super.key,
   });
 
   final GlobalKey targetKey;
-  final FeatureEntry entry;
+  final String id;
+  final String title;
+  final String sentence;
   final int step;
   final int stopCount;
   final int dotsCount;
   final VoidCallback onSkip;
   final VoidCallback onBack;
   final VoidCallback onNext;
+
+  /// A first-visit guide (#1359): Skip sits in the card, there is no Back, and
+  /// the last spot ends with "Got it".
+  final bool guide;
 
   @override
   State<SpotlightOverlay> createState() => _SpotlightOverlayState();
@@ -71,7 +79,7 @@ class _SpotlightOverlayState extends State<SpotlightOverlay>
   void didUpdateWidget(SpotlightOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.targetKey != widget.targetKey ||
-        oldWidget.entry.id != widget.entry.id ||
+        oldWidget.id != widget.id ||
         oldWidget.step != widget.step ||
         oldWidget.stopCount != widget.stopCount ||
         oldWidget.dotsCount != widget.dotsCount) {
@@ -167,6 +175,43 @@ class _SpotlightOverlayState extends State<SpotlightOverlay>
     _queueMeasure();
   }
 
+  Widget _guideActions(MayosThemeExtension colors, MayosCopy copy) {
+    final bool last = widget.step == widget.stopCount - 1;
+    return Row(
+      children: <Widget>[
+        Expanded(
+          child: Text(
+            widget.stopCount > 1
+                ? copy.guideStepLabel(widget.step + 1, widget.stopCount)
+                : '',
+            style: TextStyle(fontSize: 14, color: colors.textSecondary),
+          ),
+        ),
+        if (!last) ...<Widget>[
+          TextButton(
+            key: const ValueKey<String>('guide_skip'),
+            onPressed: widget.onSkip,
+            style: TextButton.styleFrom(
+              minimumSize: const Size(64, 44),
+              foregroundColor: colors.textPrimary,
+            ),
+            child: Text(copy.tourSkip),
+          ),
+          const SizedBox(width: 8),
+        ],
+        FilledButton(
+          key: const ValueKey<String>('guide_next'),
+          onPressed: widget.onNext,
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(80, 44),
+            backgroundColor: colors.accent,
+          ),
+          child: Text(last ? copy.guideDone : copy.tourNext),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final MayosThemeExtension colors = MayosTheme.of(context);
@@ -233,11 +278,15 @@ class _SpotlightOverlayState extends State<SpotlightOverlay>
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             mainAxisSize: MainAxisSize.min,
                             children: <Widget>[
-                              Text(
-                                copy.tourStepLabel(widget.step + 1, widget.stopCount),
-                                style: TextStyle(color: colors.textSecondary),
-                              ),
-                              const SizedBox(height: 8),
+                              if (!widget.guide) ...<Widget>[
+                                Text(
+                                  copy.tourStepLabel(
+                                      widget.step + 1, widget.stopCount),
+                                  style:
+                                      TextStyle(color: colors.textSecondary),
+                                ),
+                                const SizedBox(height: 8),
+                              ],
                               Flexible(
                                 fit: FlexFit.loose,
                                 child: SingleChildScrollView(
@@ -246,10 +295,7 @@ class _SpotlightOverlayState extends State<SpotlightOverlay>
                                     crossAxisAlignment: CrossAxisAlignment.stretch,
                                     children: <Widget>[
                                       Text(
-                                        Directionality.of(context) ==
-                                                TextDirection.rtl
-                                            ? widget.entry.titleAr
-                                            : widget.entry.titleEn,
+                                        widget.title,
                                         style: TextStyle(
                                           fontSize: 20,
                                           fontWeight: FontWeight.bold,
@@ -258,10 +304,7 @@ class _SpotlightOverlayState extends State<SpotlightOverlay>
                                       ),
                                       const SizedBox(height: 4),
                                       Text(
-                                        Directionality.of(context) ==
-                                                TextDirection.rtl
-                                            ? widget.entry.sentenceAr
-                                            : widget.entry.sentenceEn,
+                                        widget.sentence,
                                         style: TextStyle(
                                           color: colors.textPrimary,
                                         ),
@@ -271,53 +314,57 @@ class _SpotlightOverlayState extends State<SpotlightOverlay>
                                 ),
                               ),
                               const SizedBox(height: 12),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: <Widget>[
-                                  for (int dot = 0; dot < widget.dotsCount; dot++)
-                                    Padding(
-                                      padding: const EdgeInsetsDirectional.only(
-                                        end: 5,
+                              if (widget.guide)
+                                _guideActions(colors, copy)
+                              else ...<Widget>[
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: <Widget>[
+                                    for (int dot = 0; dot < widget.dotsCount; dot++)
+                                      Padding(
+                                        padding: const EdgeInsetsDirectional.only(
+                                          end: 5,
+                                        ),
+                                        child: Icon(
+                                          Icons.circle,
+                                          size: 7,
+                                          color: dot == widget.step
+                                              ? colors.accent
+                                              : colors.borderStrong,
+                                        ),
                                       ),
-                                      child: Icon(
-                                        Icons.circle,
-                                        size: 7,
-                                        color: dot == widget.step
-                                            ? colors.accent
-                                            : colors.borderStrong,
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: <Widget>[
+                                    const Spacer(),
+                                    OutlinedButton(
+                                      key: const ValueKey<String>('tour_back'),
+                                      onPressed:
+                                          widget.step == 0 ? null : widget.onBack,
+                                      style: OutlinedButton.styleFrom(
+                                        minimumSize: const Size(64, 44),
+                                        foregroundColor: colors.textPrimary,
+                                        side: BorderSide(
+                                          color: colors.borderStrong,
+                                        ),
                                       ),
+                                      child: Text(copy.tourBack),
                                     ),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              Row(
-                                children: <Widget>[
-                                  const Spacer(),
-                                  OutlinedButton(
-                                    key: const ValueKey<String>('tour_back'),
-                                    onPressed:
-                                        widget.step == 0 ? null : widget.onBack,
-                                    style: OutlinedButton.styleFrom(
-                                      minimumSize: const Size(64, 44),
-                                      foregroundColor: colors.textPrimary,
-                                      side: BorderSide(
-                                        color: colors.borderStrong,
+                                    const SizedBox(width: 8),
+                                    FilledButton(
+                                      key: const ValueKey<String>('tour_next'),
+                                      onPressed: widget.onNext,
+                                      style: FilledButton.styleFrom(
+                                        minimumSize: const Size(80, 44),
+                                        backgroundColor: colors.accent,
                                       ),
+                                      child: Text(copy.tourNext),
                                     ),
-                                    child: Text(copy.tourBack),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  FilledButton(
-                                    key: const ValueKey<String>('tour_next'),
-                                    onPressed: widget.onNext,
-                                    style: FilledButton.styleFrom(
-                                      minimumSize: const Size(80, 44),
-                                      backgroundColor: colors.accent,
-                                    ),
-                                    child: Text(copy.tourNext),
-                                  ),
-                                ],
-                              ),
+                                  ],
+                                ),
+                              ],
                             ],
                           ),
                         ),
@@ -325,7 +372,7 @@ class _SpotlightOverlayState extends State<SpotlightOverlay>
                     ),
                   ),
                 ],
-                Positioned(
+                if (!widget.guide) Positioned(
                   top: MediaQuery.paddingOf(context).top + 8,
                   right: Directionality.of(context) == TextDirection.rtl
                       ? null

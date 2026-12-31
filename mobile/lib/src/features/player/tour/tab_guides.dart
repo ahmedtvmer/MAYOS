@@ -1,3 +1,4 @@
+import '../../../core/display_language/move_workout_copy.dart';
 import '../../../providers.dart';
 import 'tour_targets.dart';
 
@@ -13,6 +14,7 @@ class GuideSpot {
     required this.sentenceEn,
     required this.titleAr,
     required this.sentenceAr,
+    this.progressSection,
   });
 
   /// The [TourTarget] id. A spot whose target is not on the screen is left out,
@@ -22,6 +24,20 @@ class GuideSpot {
   final String sentenceEn;
   final String titleAr;
   final String sentenceAr;
+
+  /// The Progress section this spot is in; the guide opens it first.
+  final String? progressSection;
+
+  /// What the card says. On a rest day Home names the day of the next workout.
+  String sentence({required bool arabic, int? weekday}) {
+    if (target != 'guide_next_workout' || weekday == null) {
+      return arabic ? sentenceAr : sentenceEn;
+    }
+    final String day = MoveWorkoutCopy(isArabic: arabic).weekday(weekday);
+    return arabic
+        ? 'النهاردة راحة. تمرينك الجاي يوم $day، ودوس «معاينة» لو عايز تشوفه دلوقتي.'
+        : 'Today is for rest. Your next workout is on $day; tap Preview to see it now.';
+  }
 }
 
 /// The short guide a tab shows the first time it is opened. [id] is the name
@@ -42,7 +58,7 @@ const List<TabGuide> tabGuides = <TabGuide>[
     tab: PlayerShellTab.home,
     spots: <GuideSpot>[
       GuideSpot(
-        target: 'home',
+        target: 'guide_next_workout',
         titleEn: 'Your next workout',
         sentenceEn:
             'It\'s always here. At the gym, tap Log workout and write down your sets as you go.',
@@ -90,7 +106,7 @@ const List<TabGuide> tabGuides = <TabGuide>[
     tab: PlayerShellTab.nutrition,
     spots: <GuideSpot>[
       GuideSpot(
-        target: 'supplements',
+        target: 'guide_nutrition_setup',
         titleEn: 'Get your food plan',
         sentenceEn:
             'Answer a few questions, and MAYOS works out your calories, protein and meals.',
@@ -130,6 +146,7 @@ const List<TabGuide> tabGuides = <TabGuide>[
       ),
       GuideSpot(
         target: 'guide_weight',
+        progressSection: 'weight',
         titleEn: 'Start with your weight',
         sentenceEn:
             'Add it today, so you can see how it changes.',

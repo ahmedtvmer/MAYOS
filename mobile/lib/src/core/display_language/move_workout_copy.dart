@@ -13,7 +13,10 @@ class MoveWorkoutCopy {
     'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد',
   ];
 
-  String day(DateTime date) => (isArabic ? _ar : _en)[date.weekday - 1];
+  String day(DateTime date) => weekday(date.weekday);
+
+  /// The full day name; 1 is Monday, as in [DateTime.weekday].
+  String weekday(int day) => (isArabic ? _ar : _en)[day - 1];
 
   /// "للخميس": the article joins the Arabic "to".
   String _toArabicDay(DateTime date) => 'لل${day(date).substring(2)}';

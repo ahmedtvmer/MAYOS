@@ -112,6 +112,9 @@ abstract interface class AnalyticsClient {
 
   void tourEvent(String event, {int? step, bool replay = false});
 
+  /// A first-visit guide was shown, skipped or finished (#1359).
+  void guideEvent(String event, {required String guide, bool replay = false});
+
   void showMeTapped(String featureId, {String? source});
 
   /// [example] is a fixed id, never chat text (#1350).
@@ -198,6 +201,9 @@ class NoOpAnalyticsClient implements AnalyticsClient {
 
   @override
   void tourEvent(String event, {int? step, bool replay = false}) {}
+
+  @override
+  void guideEvent(String event, {required String guide, bool replay = false}) {}
 
   @override
   void showMeTapped(String featureId, {String? source}) {}
@@ -498,6 +504,10 @@ class PostHogAnalyticsClient implements AnalyticsClient {
         event,
         <String, Object>{if (step != null) 'step': step, if (replay) 'replay': true},
       );
+
+  @override
+  void guideEvent(String event, {required String guide, bool replay = false}) =>
+      _captureEvent(event, <String, Object>{'guide': guide, 'replay': replay});
 
   @override
   void showMeTapped(String featureId, {String? source}) => _captureEvent(

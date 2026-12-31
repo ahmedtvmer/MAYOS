@@ -691,6 +691,9 @@ class _NutritionTabState extends ConsumerState<NutritionTab>
           ]));
 
   Widget _setupButton(NutritionCopy copy) => TourTarget(
+      id: 'guide_nutrition_setup', child: _setupButtonTargets(copy));
+
+  Widget _setupButtonTargets(NutritionCopy copy) => TourTarget(
       // No supplements UI or meals exist before Nutrition setup, so the setup
       // button carries these TourTarget ids the way it carries `food_log`
       // (#748); the Add supplement button (#975), the meal hints button

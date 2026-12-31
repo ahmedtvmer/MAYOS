@@ -10,6 +10,7 @@ import '../../../router.dart';
 import '../workout/active_workout_controller.dart';
 import 'feature_list.dart';
 import 'spotlight_overlay.dart';
+import 'tab_guide_controller.dart';
 import 'tour_controller.dart';
 import 'tour_targets.dart';
 
@@ -83,6 +84,22 @@ class _TourOverlayHostState extends ConsumerState<TourOverlayHost> {
         entry == null ? null : targets[entry.target];
     final bool locationIsCurrent =
         entry != null && entry.location.matches(routePath, shellTabIndex);
+    final TabGuideSession? guide = ref.watch(tabGuideControllerProvider);
+    final TourTargetHandle? guideHandle =
+        guide == null ? null : targets[guide.spot.target];
+    final bool guideFits = guide != null &&
+        workout.ready &&
+        !workout.hasWorkout &&
+        !streaming &&
+        guide.guide.location.matches(routePath, shellTabIndex);
+    if (guide != null && !guideFits) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && ref.read(tabGuideControllerProvider) == guide) {
+          ref.read(tabGuideControllerProvider.notifier).cancel();
+        }
+      });
+    }
+    final bool arabic = Directionality.of(context) == TextDirection.rtl;
     return Stack(
       fit: StackFit.expand,
       children: <Widget>[
@@ -94,7 +111,13 @@ class _TourOverlayHostState extends ConsumerState<TourOverlayHost> {
             handle != null)
           SpotlightOverlay(
             targetKey: handle.key,
-            entry: entry,
+            id: entry.id,
+            title: Directionality.of(context) == TextDirection.rtl
+                ? entry.titleAr
+                : entry.titleEn,
+            sentence: Directionality.of(context) == TextDirection.rtl
+                ? entry.sentenceAr
+                : entry.sentenceEn,
             step: tour.index,
             stopCount: tour.singleStop ? 1 : tourV1StopCount,
             dotsCount: tour.stopIds.length,
@@ -106,6 +129,23 @@ class _TourOverlayHostState extends ConsumerState<TourOverlayHost> {
             ),
             onNext: () => unawaited(
               ref.read(tourControllerProvider.notifier).next(),
+            ),
+          ),
+        if (playerMode && guide != null && guideHandle != null && guideFits)
+          SpotlightOverlay(
+            targetKey: guideHandle.key,
+            id: '${guide.guide.id}.${guide.spot.target}',
+            title: arabic ? guide.spot.titleAr : guide.spot.titleEn,
+            sentence:
+                guide.spot.sentence(arabic: arabic, weekday: guideHandle.weekday),
+            step: guide.index,
+            stopCount: guide.spots.length,
+            dotsCount: guide.spots.length,
+            guide: true,
+            onSkip: () => ref.read(tabGuideControllerProvider.notifier).skip(),
+            onBack: () {},
+            onNext: () => unawaited(
+              ref.read(tabGuideControllerProvider.notifier).next(),
             ),
           ),
       ],

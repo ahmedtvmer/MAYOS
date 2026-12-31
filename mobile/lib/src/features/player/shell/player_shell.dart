@@ -34,6 +34,8 @@ import '../progress/progress_tab.dart';
 import '../workout/active_workout_controller.dart';
 import '../workout/active_workout_prompt.dart';
 import '../tour/feature_list.dart';
+import '../tour/tab_guide_controller.dart';
+import '../tour/tab_guides.dart';
 import '../tour/tour_controller.dart';
 import '../tour/tour_targets.dart';
 import '../tour/whats_new_screen.dart';
@@ -327,6 +329,55 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
     }
   }
 
+  /// Offers the open tab's first-visit guide (#1359); true while one is due.
+  bool _offerGuide(
+    int tabIndex,
+    String routePath,
+    Account? account,
+    ActiveWorkoutState workout,
+    bool streaming,
+    Map<String, TourTargetHandle> targets,
+  ) {
+    if (account == null) return false;
+    final TabGuideController controller =
+        ref.read(tabGuideControllerProvider.notifier);
+    if (ref.read(tabGuideControllerProvider) != null) return true;
+    bool due = false;
+    for (final TabGuide guide in tabGuides) {
+      if (!guide.location.matches(routePath, tabIndex) ||
+          !controller.wants(account, guide)) {
+        continue;
+      }
+      due = true;
+      if (!targets.containsKey(guide.spots.first.target)) continue;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_canShowGuide(guide)) return;
+        unawaited(controller.offer(guide,
+            canShow: () => mounted && _canShowGuide(guide)));
+      });
+      break;
+    }
+    return due;
+  }
+
+  bool _canShowGuide(TabGuide guide) {
+    final ActiveWorkoutState workout = ref.read(activeWorkoutControllerProvider);
+    return _startupNoticesComplete &&
+        !_nudgeInProgress &&
+        widget.nudge == null &&
+        widget.voice == null &&
+        !ref.read(installPromptDialogActiveProvider) &&
+        !ref.read(discoverySheetActiveProvider) &&
+        workout.ready &&
+        !workout.hasWorkout &&
+        !ref.read(playerChatStreamingProvider) &&
+        (ModalRoute.of(context)?.isCurrent ?? true) &&
+        guide.location.matches(
+          GoRouter.of(context).routeInformationProvider.value.uri.path,
+          ref.read(playerShellTabProvider),
+        );
+  }
+
   void _syncTour({
     required int tabIndex,
     required String routePath,
@@ -342,6 +393,10 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
         tabIndex == PlayerShellTab.home.index && routePath == homePath;
     if (!homeIsCurrent) _tourAttemptedAccountId = null;
     if (tour != null) {
+      return;
+    }
+    if (_offerGuide(
+        tabIndex, routePath, account, workout, streaming, targets)) {
       return;
     }
     if (!homeIsCurrent ||
@@ -637,6 +692,7 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
         ref.watch(activeWorkoutControllerProvider);
     final bool streaming = ref.watch(playerChatStreamingProvider);
     ref.watch(installPromptDialogActiveProvider);
+    ref.watch(tabGuideControllerProvider);
     final TourSession? tour = ref.watch(tourControllerProvider);
     final Map<String, TourTargetHandle> targets =
         ref.watch(tourTargetRegistryProvider);
@@ -704,13 +760,16 @@ class _PlayerShellState extends ConsumerState<PlayerShell> {
               TickerMode(enabled: index == 3, child: const ProgressTab()),
             ],
           ),
-      bottomBar: MayosBottomNavigation(
-        items: _items(
-          copy,
-          reviewWaiting: ref.watch(pendingCheckpointReviewProvider) != null,
+      bottomBar: TourTarget(
+        id: 'player_nav',
+        child: MayosBottomNavigation(
+          items: _items(
+            copy,
+            reviewWaiting: ref.watch(pendingCheckpointReviewProvider) != null,
+          ),
+          index: _destinationForTab(index),
+          onSelected: _onDestinationSelected,
         ),
-        index: _destinationForTab(index),
-        onSelected: _onDestinationSelected,
       ),
     );
   }
