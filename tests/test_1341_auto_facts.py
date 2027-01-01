@@ -140,9 +140,17 @@ def test_health_facts_wait_for_a_yes_even_when_the_model_misses_them(fresh_store
 @pytest.mark.parametrize("text", [
     "You work night shifts", "You don't like tuna", "You don't have a blender", "بتشتغل بالليل",
     "مش بتحب التونة", "دوامك بالليل", "مش بتحب الدواجن", "مش بتحب الكبدة", "بتتمرن في البيت",
+    "الجيم بتاعك مفيهوش جهاز رجل ضغط", "بتكره تمرين الضغط", "بتحب ضغط الصدر",
 ])
 def test_ordinary_facts_are_not_taken_for_health(text):
     assert fact_memory.is_health_fact(text) is False
+
+
+@pytest.mark.parametrize("text", [
+    "عندك ضغط عالي", "ضغطك عالي", "مريض ضغط", "بعد التمرين ضغطك بيعلى", "بعد التمرين الضغط بيعلى",
+])
+def test_blood_pressure_is_still_health_next_to_training_words(text):
+    assert fact_memory.is_health_fact(text) is True
 
 
 def test_a_condition_the_app_already_asks_about_is_not_asked_twice(fresh_store):

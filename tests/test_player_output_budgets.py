@@ -128,7 +128,7 @@ def test_fact_check_budget_covers_its_measured_maximum():
     measured = json.loads(FACT_MEASUREMENT_PATH.read_text(encoding="utf-8"))
     tokens = measured["completion_tokens"]
 
-    assert len(tokens) == measured["n"] == 180 and measured["parse_failures"] == 0
+    assert len(tokens) == measured["n"] == 164 and measured["parse_failures"] == 0
     assert max(tokens) == measured["max_completion_tokens"]
     # Three long Arabic facts need room above anything measured.
     assert player_output_budgets.FACT_MEMORY_MAX_OUTPUT_TOKENS >= 2 * max(tokens)

@@ -55,7 +55,8 @@ _HEALTH_RE = re.compile(
     r"|depress|anxiety|adhd|autis|bipolar|kidney|\bliver\b|thyroid|an(?:a)?emi|cholesterol|cancer|tumou?r"
     r"|epilep|seizure|migraine|coeliac|celiac|\bibs\b|reflux|\bgerd\b|ulcer|intoleran|lactose|\bpcos\b"
     r"|menstrua|menopaus|dialysis|diagnos|disab|amput|wheelchair|eating\s*disorder|anorex|bulimi"
-    r"|حساسي|(?<!\w)ربو|سكري|(?:عندي|مريض|مريضة|عندك)\s+(?:ال)?سكر|ضغط|انسولين|أنسولين"
+    r"|حساسي|(?<!\w)ربو|سكري|(?:عندي|مريض|مريضة|عندك)\s+(?:ال)?سكر|ضغط(?=\w)|(?<!\bرجل )(?<!\bرجل ال)(?<!\bتمرين )(?<!\bتمرين ال)(?<!\bتمارين )(?<!\bتمارين ال)ضغط(?!\w)"
+    r"(?!\s+(?:ال)?(?:رجل|بالبار|بار|بالدمبل|دمبل|صدر|كتف))|انسولين|أنسولين"
     r"|إصاب|اصاب|متصاب|وجع|بيوجع|بتوجع|(?<!\w)(?:ال)?[أا]لم(?!\w)|عملي[ةه]|جراح|كسر|مكسور|تمزق|شرخ"
     r"|ديسك|غضروف|خشون|رباط|(?<!\w)حامل|حوامل|برضع|رضاع|(?<!\w)(?:ال|ب)?دوا(?![مج])|[أا]دوية|علاج|حبوب"
     r"|دكتور|طبيب|(?<!\w)(?:ال)?مر[يا]?ض|كلى|الكلي|(?<!\w)(?:ال)?كبد(?![ةه])|غد[ةه]|[أا]نيميا|صرع|صداع"
@@ -87,7 +88,8 @@ Never list:
 For each fact:
 - text: one short sentence to the Player as "you", under 120 characters, one fact only. Add nothing they did not say. {language}
 - evidence: the exact words of the latest message that state it, copied as written
-- about_player: false when it is about someone else
+- about_player: true for their own life, gym, home, kitchen, work and who they train with; false only when it is about \
+another person
 - lasting: false when it may be untrue in a month
 - health: true for injury, pain, illness, allergy, medicine, pregnancy, or a doctor's advice or limit
 - replaces: the number of the SAVED FACT that this one makes untrue, else null. Two facts that can both be true do not \
