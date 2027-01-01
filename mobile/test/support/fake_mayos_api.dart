@@ -588,6 +588,9 @@ class FakeMayosApi {
   String? trainingStyle;
   int? hybridCardioDays;
 
+  /// The style the active Program was built for (#1380); null for Gym.
+  String? programTrainingStyle;
+
   /// The fat-loss walk's step (#1337); null leaves it out of the program.
   Map<String, dynamic>? cardioStep;
   final List<Map<String, dynamic>> cardioWalkRequests = <Map<String, dynamic>>[];
@@ -6067,6 +6070,8 @@ class FakeMayosApi {
             ? 'Upper/Lower 4x'
             : 'Rebuilt program $_profileProgramRevision'),
         'split_type': _splitTypeOverride ?? 'Upper/Lower',
+        if (programTrainingStyle != null)
+          'training_style': programTrainingStyle,
         'weekly_frequency': _weeklyFrequencyOverride ?? 4,
         'instructions': '',
         'days': programDaysOverride ??

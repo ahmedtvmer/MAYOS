@@ -3082,11 +3082,56 @@ void main() {
         ];
       await _pumpProgram(tester, fake);
       expect(find.text('Chest · Shoulders'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('program.hybrid')), findsNothing);
+    });
+
+    testWidgets('a Hybrid program says so, with its cardio days and stretches',
+        (tester) async {
+      Map<String, dynamic> day(int order, {required bool cardio}) =>
+          <String, dynamic>{
+            'day_name': 'Upper $order',
+            'day_order': order,
+            'warmup_exercises': <dynamic>[],
+            'exercises': <dynamic>[],
+            'cardio': cardio ? '10 min incline walk' : null,
+            'stretches': <dynamic>[
+              <String, dynamic>{'muscle': 'chest', 'seconds': 30, 'per_side': false},
+            ],
+          };
+      final FakeMayosApi fake = _signedInFake()
+        ..programTrainingStyle = 'hybrid'
+        ..programDaysOverride = <Map<String, dynamic>>[
+          day(1, cardio: true),
+          day(2, cardio: false),
+          day(3, cardio: true),
+        ];
+      await _pumpProgram(tester, fake);
+      expect(find.byKey(const ValueKey<String>('program.hybrid')), findsOneWidget);
+      expect(find.text('2 days a week'), findsOneWidget);
+      expect(find.text('After each workout'), findsOneWidget);
+    });
+
+    testWidgets('a Gym program has no Hybrid label', (tester) async {
+      await _pumpProgram(tester, _signedInFake());
+      expect(find.byKey(const ValueKey<String>('program.hybrid')), findsNothing);
+      expect(find.byKey(const ValueKey<String>('program.hybrid_summary')),
+          findsNothing);
+    });
+
+    test('a saved copy keeps the style', () {
+      final TrainingProgram program =
+          TrainingProgram.fromJson(const <String, dynamic>{
+        'program_name': 'P',
+        'weekly_frequency': 3,
+        'training_style': 'hybrid',
+      });
+      expect(TrainingProgram.fromJson(program.toJson()).trainingStyle, 'hybrid');
     });
 
     Future<FakeMayosApi> askForNewProgram(WidgetTester tester,
-        {String? style}) async {
+        {String? style, String goal = 'build_muscle'}) async {
       final FakeMayosApi fake = _signedInFake()
+        ..currentGoal = goal
         ..offersTrainingStyle = true
         ..trainingStyle = style
         ..offerProgramDesignRegeneration = true;
@@ -3108,9 +3153,35 @@ void main() {
             .tap(find.byKey(ValueKey<String>('training_style_offer.$choice')));
         await tester.pumpAndSettle();
         expect(fake.trainingStyle, choice);
+        expect(fake.hybridCardioDays, choice == 'hybrid' ? 2 : null);
         expect(fake.acceptProgramDesignOfferRequests, 1);
       });
     }
+
+    testWidgets('the question saves the chosen cardio days', (tester) async {
+      final FakeMayosApi fake = await askForNewProgram(tester);
+      expect(find.text(copy.cardioDays), findsOneWidget);
+      await tester
+          .tap(find.byKey(const ValueKey<String>('training_style.days.3')));
+      await tester.pumpAndSettle();
+      await tester
+          .tap(find.byKey(const ValueKey<String>('training_style_offer.hybrid')));
+      await tester.pumpAndSettle();
+      expect(fake.profileUpdateBodies.last,
+          <String, dynamic>{'training_style': 'hybrid', 'hybrid_cardio_days': 3});
+    });
+
+    testWidgets('a fat loss goal is not asked for cardio days', (tester) async {
+      final FakeMayosApi fake =
+          await askForNewProgram(tester, goal: 'lose_fat');
+      expect(find.text(copy.offerBody(fatLoss: true)), findsOneWidget);
+      expect(find.text(copy.cardioDays), findsNothing);
+      await tester
+          .tap(find.byKey(const ValueKey<String>('training_style_offer.hybrid')));
+      await tester.pumpAndSettle();
+      expect(fake.profileUpdateBodies.last,
+          <String, dynamic>{'training_style': 'hybrid'});
+    });
 
     testWidgets('closing the question changes nothing', (tester) async {
       final FakeMayosApi fake = await askForNewProgram(tester);

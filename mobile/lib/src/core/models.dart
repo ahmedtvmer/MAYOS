@@ -4221,6 +4221,7 @@ class TrainingProgram {
     this.regenerationOfferReason,
     this.focusCrossDayExplanation,
     this.cardioStep,
+    this.trainingStyle,
   });
 
   factory TrainingProgram.fromJson(Map<String, dynamic> json) {
@@ -4263,6 +4264,7 @@ class TrainingProgram {
         focusCrossDayExplanation:
             BilingualText.fromJson(json['focus_cross_day_explanation']),
         cardioStep: CardioStep.fromJson(json['cardio_step']),
+        trainingStyle: json['training_style'] as String?,
       );
   }
 
@@ -4308,6 +4310,9 @@ class TrainingProgram {
   /// Null when this Program has no walk that MAYOS adjusts (#1337).
   final CardioStep? cardioStep;
 
+  /// Hybrid when the Program was built as Hybrid; null for Gym (#1380).
+  final String? trainingStyle;
+
   bool get isCoachPublished => publishedByCoachAccountId != null;
 
   /// The same program after its rebuild offer was dismissed.
@@ -4344,6 +4349,7 @@ class TrainingProgram {
         'offer_design_regeneration': offerDesignRegeneration,
         'regeneration_offer_reason': regenerationOfferReason,
         'cardio_step': cardioStep?.toJson(),
+        if (trainingStyle != null) 'training_style': trainingStyle,
       };
 }
 

@@ -1589,6 +1589,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
               fatLoss: _currentGoal == null
                   ? _savedProfile!.fatLossGoal
                   : _currentGoal == 'lose_fat',
+              trainingDays: _weeklyFrequency,
               playerControlsProgram: _playerControlsProgram,
               onStyle: _saving
                   ? null

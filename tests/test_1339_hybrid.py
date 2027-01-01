@@ -205,7 +205,9 @@ def test_active_program_carries_the_stretches_and_drops_unsafe_ones(player):
     )
     chest = {"muscle": "chest", "image_path": "images/chest.jpg", "seconds": 30, "per_side": False}
     quads = {"muscle": "quads", "image_path": None, "seconds": 30, "per_side": True}
-    assert _active(client, headers)["days"][0]["stretches"] == [quads, chest]
+    active = _active(client, headers)
+    assert active["training_style"] == "hybrid"
+    assert active["days"][0]["stretches"] == [quads, chest]
 
     db.ledger.upsert_player_profile(
         {**db.ledger.get_player_profile(), "movement_restrictions": ["Knee flexion"]}
@@ -217,7 +219,9 @@ def test_a_gym_program_has_no_stretches(player):
     client, db, headers = player
     _save_program(db)
     db.ledger.upsert_player_profile({"weekly_frequency": 3, **HYBRID})
-    assert "stretches" not in _active(client, headers)["days"][0]
+    active = _active(client, headers)
+    assert "stretches" not in active["days"][0]
+    assert "training_style" not in active
 
 
 def test_the_switch_off_hides_everything(player, monkeypatch):
@@ -228,4 +232,5 @@ def test_the_switch_off_hides_everything(player, monkeypatch):
     assert "training_style" not in client.get("/profile", headers=headers).json()
     active = _active(client, headers)
     assert "stretches" not in active["days"][0]
+    assert "training_style" not in active
     assert active["offer_design_regeneration"] is False
