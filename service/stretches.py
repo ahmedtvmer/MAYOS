@@ -15,9 +15,10 @@ from core.training_style import HYBRID, hybrid_enabled, program_style
 
 
 def add_stretches(payload: dict[str, Any], weeks: list[dict[str, Any]], db: Any, ledger: Any) -> None:
-    """Sets ``stretches`` on every day, in place; Gym Programs are left alone."""
+    """Marks a Hybrid Program and sets ``stretches`` on every day, in place; Gym is left alone."""
     if not hybrid_enabled() or program_style(payload) != HYBRID:
         return
+    payload["training_style"] = HYBRID
     restrictions = (ledger.get_player_profile() or {}).get("movement_restrictions") or []
     injuries = {
         normalize_body_area(record["body_area"])

@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../models.dart';
+import 'arabic_count.dart';
 import 'copy_context.dart';
 
 TrainingStyleCopy trainingStyleCopyOf(BuildContext context) =>
@@ -23,14 +24,22 @@ class TrainingStyleCopy {
   String get hybridBody => isArabic
       ? 'حديد، ومعاه أيام كارديو وإطالة قصيرة بعد كل تمرين.'
       : 'Lifting, plus cardio days and a short stretch after each workout.';
+  String get hybridBodyFatLoss => isArabic
+      ? 'حديد وكارديو، وإطالة قصيرة بعد كل تمرين.'
+      : 'Lifting, cardio and a short stretch after each workout.';
   String get cardioDays =>
       isArabic ? 'أيام الكارديو في الأسبوع' : 'Cardio days a week';
   String get cardioDaysBody => isArabic
       ? 'بنبعدها عن أيام الرجل على قد ما نقدر.'
       : 'We keep them off leg days when we can.';
-  String get fatLossCardio => isArabic
-      ? 'الكارديو بيفضل في كل يوم تمرين. هايبرد بيزوّد الإطالات.'
-      : 'Cardio stays on every training day. Hybrid adds the stretches.';
+  String fatLossCardio(int trainingDays) => trainingDays < 3
+      ? (isArabic ? 'الكارديو: كل يوم تمرين' : 'Cardio: every training day')
+      : (isArabic
+          ? 'الكارديو: كل أيام التمرين الـ$trainingDays'
+          : 'Cardio: all $trainingDays training days');
+  String get fatLossCardioBody => isArabic
+      ? 'هدفك خسارة دهون، فالكارديو بيفضل في كل يوم تمرين.'
+      : 'Your goal is fat loss, so cardio stays on every training day.';
   String get coachChooses => isArabic
       ? 'مدربك هو اللي بيختار أسلوب تمرينك.'
       : 'Your Coach chooses your training style.';
@@ -43,8 +52,8 @@ class TrainingStyleCopy {
           ? 'هايبرد بيسيب الحديد والكارديو زي ما هم، وبيزوّد إطالة قصيرة بعد كل تمرين.'
           : 'Hybrid keeps your lifting and your cardio, and adds a short stretch after each workout.')
       : (isArabic
-          ? 'هايبرد بيسيب الحديد زي ما هو، وبيزوّد يومين كارديو في الأسبوع وإطالة قصيرة بعد كل تمرين.'
-          : 'Hybrid keeps your lifting and adds 2 cardio days a week and a short stretch after each workout.');
+          ? 'هايبرد بيسيب الحديد زي ما هو، وبيزوّد أيام كارديو وإطالة قصيرة بعد كل تمرين.'
+          : 'Hybrid keeps your lifting and adds cardio days and a short stretch after each workout.');
   String get tryHybrid => isArabic ? 'جرّب هايبرد' : 'Try Hybrid';
   String get stayWithGym => isArabic ? 'خليني على الجيم' : 'Stay with Gym';
   String get changeLater => isArabic
@@ -61,6 +70,12 @@ class TrainingStyleCopy {
       };
   String get newProgram => isArabic ? 'برنامج جديد' : 'New program';
   String get keepThisOne => isArabic ? 'خليني على ده' : 'Keep this one';
+
+  String cardioDaysAWeek(int days) => isArabic
+      ? '${arabicCountPhrase(days, ArabicCountNoun.day)} في الأسبوع'
+      : '$days ${days == 1 ? 'day' : 'days'} a week';
+  String get afterEachWorkout =>
+      isArabic ? 'بعد كل تمرين' : 'After each workout';
 
   String get stretches => isArabic ? 'إطالات' : 'Stretches';
   String get finishTitle =>

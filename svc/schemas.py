@@ -2344,6 +2344,8 @@ class ProgramPositionOut(BaseModel):
     trained_days: list[TrainedProgramDayOut] = Field(default_factory=list)
     #: The fat-loss walk's step (#1337); null when this Program has no such walk.
     cardio_step: CardioStepOut | None = None
+    #: "hybrid" for a Program built as Hybrid (#1380); left out for Gym and while Hybrid is off.
+    training_style: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ActiveProgramOut(ProgramPositionOut, PersistedProgramSchema):

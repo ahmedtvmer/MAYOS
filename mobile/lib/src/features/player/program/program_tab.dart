@@ -548,14 +548,14 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
 
   /// Asks once, before a new program, whether to try Hybrid (#1339). [style]
   /// is null when there was nothing to ask; [closed] leaves the program as it is.
-  Future<({bool closed, String? style})> _askTrainingStyle(
+  Future<({bool closed, TrainingStyleChoice? style})> _askTrainingStyle(
       PlayerProfile profile) async {
     if (!profile.offersTrainingStyle ||
         profile.trainingStyle != null ||
         !profile.playerControlsProgram) {
       return (closed: false, style: null);
     }
-    final String? style =
+    final TrainingStyleChoice? style =
         await showTrainingStyleOffer(context, fatLoss: profile.fatLossGoal);
     return (closed: style == null, style: style);
   }
@@ -570,12 +570,13 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
       final PlayerProfile profile = await ref.read(apiClientProvider).profile();
       if (!mounted) return;
       setState(() => _programActionBusy = false);
-      final ({bool closed, String? style}) choice =
+      final ({bool closed, TrainingStyleChoice? style}) choice =
           await _askTrainingStyle(profile);
       if (choice.closed || !mounted) return;
       setState(() => _programActionBusy = true);
-      if (choice.style case final String style) {
-        await ref.read(apiClientProvider).updateProfile(trainingStyle: style);
+      if (choice.style case final TrainingStyleChoice chosen) {
+        await ref.read(apiClientProvider).updateProfile(
+            trainingStyle: chosen.style, hybridCardioDays: chosen.cardioDays);
         if (!mounted) return;
       }
       final TrainingProgram updated =
@@ -615,7 +616,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
       );
     }
     if (answer == null || !mounted) return;
-    final ({bool closed, String? style}) choice = profile == null
+    final ({bool closed, TrainingStyleChoice? style}) choice = profile == null
         ? (closed: false, style: null)
         : await _askTrainingStyle(profile);
     if (choice.closed || !mounted) return;
@@ -624,8 +625,9 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
       _actionError = null;
     });
     try {
-      if (choice.style case final String style) {
-        await ref.read(apiClientProvider).updateProfile(trainingStyle: style);
+      if (choice.style case final TrainingStyleChoice chosen) {
+        await ref.read(apiClientProvider).updateProfile(
+            trainingStyle: chosen.style, hybridCardioDays: chosen.cardioDays);
         if (!mounted) return;
       }
       final TrainingProgram updated = await ref
@@ -1556,6 +1558,7 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
         : _daysOfWeek(program, shownDay.weekOrder);
     final bool isFinalWeek =
         program.weekCount > 1 && program.currentWeek == program.weekCount;
+    final bool hybrid = program.trainingStyle == trainingStyleHybrid;
     final bool showFinalWeekMessage =
         isFinalWeek && !program.finalWeekCompleted;
     final bool showFinalWeekChoices =
@@ -1689,16 +1692,27 @@ class _ProgramTabState extends ConsumerState<ProgramTab>
             ),
             const SizedBox(height: MayosSpacing.md),
           ],
-          Text(
-            program.programName,
-            style: MayosTypography.of(context).pageHeading.copyWith(color: c.textPrimary),
-          ),
+          Row(children: <Widget>[
+            Expanded(
+              child: Text(
+                program.programName,
+                style: MayosTypography.of(context)
+                    .pageHeading
+                    .copyWith(color: c.textPrimary),
+              ),
+            ),
+            if (hybrid) ...<Widget>[
+              const SizedBox(width: MayosSpacing.sm),
+              const _HybridLabel(),
+            ],
+          ]),
           const SizedBox(height: MayosSpacing.xs),
           Text(
             '${program.splitType} · ${displayCopyOf(context).programFrequency(program.weeklyFrequency)}',
             style:
                 MayosTypography.of(context).bodySecondary.copyWith(color: c.textSecondary),
           ),
+          if (hybrid) _HybridSummary(days: weekDays),
           if (program.sourceTemplateName != null) ...<Widget>[
             const SizedBox(height: MayosSpacing.xs),
             Text(
@@ -2418,6 +2432,72 @@ class _SectionLabel extends StatelessWidget {
             color: c.textMuted,
             letterSpacing: 0.6,
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HybridLabel extends StatelessWidget {
+  const _HybridLabel();
+
+  @override
+  Widget build(BuildContext context) {
+    final Color color = MayosTheme.of(context).textPrimary;
+    return Container(
+      key: const ValueKey<String>('program.hybrid'),
+      padding: const EdgeInsets.symmetric(
+          horizontal: MayosSpacing.sm, vertical: MayosSpacing.xs),
+      decoration: ShapeDecoration(
+          shape: StadiumBorder(side: BorderSide(color: color))),
+      child: Text(trainingStyleCopyOf(context).style(trainingStyleHybrid),
+          style:
+              MayosTypography.of(context).bodySecondary.copyWith(color: color)),
+    );
+  }
+}
+
+/// What Hybrid adds to this week: its cardio days and the stretches (#1380).
+class _HybridSummary extends StatelessWidget {
+  const _HybridSummary({required this.days});
+
+  final List<ProgramDay> days;
+
+  @override
+  Widget build(BuildContext context) {
+    final TrainingStyleCopy copy = trainingStyleCopyOf(context);
+    final MayosThemeExtension colors = MayosTheme.of(context);
+    final MayosTypography type = MayosTypography.of(context);
+    final int cardioDays = days.where((ProgramDay day) => day.hasCardio).length;
+    final List<(String, String)> facts = <(String, String)>[
+      if (cardioDays > 0)
+        (displayCopyOf(context).cardio, copy.cardioDaysAWeek(cardioDays)),
+      if (days.any((ProgramDay day) =>
+          TrainingStyleCopy.known(day.stretches).isNotEmpty))
+        (copy.stretches, copy.afterEachWorkout),
+    ];
+    if (facts.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      key: const ValueKey<String>('program.hybrid_summary'),
+      padding: const EdgeInsets.only(top: MayosSpacing.sm),
+      child: MayosCard(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            for (final (String label, String value) in facts)
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(label,
+                        style: type.bodySecondary
+                            .copyWith(color: colors.textSecondary)),
+                    Text(value,
+                        style: type.body.copyWith(color: colors.textPrimary)),
+                  ],
+                ),
+              ),
+          ],
         ),
       ),
     );
