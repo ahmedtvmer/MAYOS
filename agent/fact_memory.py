@@ -272,6 +272,8 @@ def save_facts(
     user_message_id: str, reply_message_id: str, can_ask: bool = True,
 ) -> list[dict[str, Any]]:
     """Saves or asks about each fact and returns the lines to show under the reply."""
+    from service import allergy_meals
+
     if ledger.has_fact_updates_for(user_message_id):
         return []
     lines = []
@@ -282,6 +284,7 @@ def save_facts(
         line = ledger.add_fact_update(
             user_message_id=user_message_id, reply_message_id=reply_message_id,
             text=fact.text, ask=fact.ask, replaces_fact_id=fact.replaces_fact_id,
+            meal_change=allergy_meals.change_for(ledger, fact.text) if fact.ask else None,
         )
         if line is not None:
             lines.append(line)

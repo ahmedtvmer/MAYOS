@@ -54,6 +54,7 @@ class MealSetupCopy extends FoodLogCopy {
     'vegan' => isArabic ? 'غير مناسب للأكل الصيامي / النباتي بالكامل' : 'Not vegan',
     'vegan_unreviewed' => isArabic
       ? 'لسه ما راجعناش إذا كان مناسب للصيامي / النباتي بالكامل' : 'Not yet reviewed as vegan',
+    'allergy_food' => isArabic ? 'عندك حساسية منه' : 'Allergy',
     'disliked' => isArabic ? 'طعام لا تفضله' : 'Disliked',
     _ => tag,
   };

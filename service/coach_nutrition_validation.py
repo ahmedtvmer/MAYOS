@@ -49,7 +49,7 @@ def _meal_snapshot(meal, catalog, restrictions):
         if portion["grams"] <= 0:
             errors.append("Food grams must be greater than zero.")
         if set(snapshot["restriction_reasons"]) & {
-            *ALLERGENS, "vegetarian", "vegan", "vegan_unreviewed", "allergens_unreviewed",
+            *ALLERGENS, "vegetarian", "vegan", "vegan_unreviewed", "allergens_unreviewed", "allergy_food",
         }:
             errors.append("A food conflicts with an allergy or a vegetarian or vegan restriction, or has unreviewed allergens.")
         foods.append(snapshot)

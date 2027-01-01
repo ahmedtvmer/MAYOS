@@ -713,6 +713,10 @@ class FakeMayosApi {
   List<Map<String, dynamic>> chatFactUpdates = <Map<String, dynamic>>[];
   final List<String> factDecisions = <String>[];
 
+  /// The line about the meals after each answer (#1377).
+  final Map<String, Map<String, dynamic>> factMealNotes =
+      <String, Map<String, dynamic>>{};
+
   /// The status the next fact decisions answer with instead of saving.
   int? factDecisionFailureStatus;
   bool factAutoSaveAvailable = true;
@@ -3331,6 +3335,11 @@ class FakeMayosApi {
       'no' => 'declined',
       _ => 'undone',
     };
+    if (factMealNotes[decision] case final Map<String, dynamic> note) {
+      update['meals'] = note;
+    } else {
+      update.remove('meals');
+    }
     return FakeResponse(200, update);
   }
 

@@ -251,12 +251,57 @@ enum ChatFactState { asked, saved, undone, declined }
 
 /// A fact the chat saved from a message, or asks about, shown under the reply
 /// (#1341). [previousText] is the fact it replaced.
+enum ChatMealNoteTone { info, done, warn }
+
+/// What a yes to a food allergy does, or did, to the meals (#1377). The
+/// service writes the sentence; [opensMeals] adds a way to the Nutrition tab.
+class ChatMealNote {
+  const ChatMealNote({
+    required this.english,
+    required this.arabic,
+    required this.tone,
+    this.link,
+  });
+
+  static ChatMealNote? tryFromJson(dynamic value) {
+    if (value is! Map<String, dynamic>) return null;
+    final dynamic english = value['en'];
+    final dynamic arabic = value['ar'];
+    if (english is! String || arabic is! String) return null;
+    final dynamic link = value['link'];
+    return ChatMealNote(
+      english: english,
+      arabic: arabic,
+      tone: ChatMealNoteTone.values.asNameMap()[value['tone']] ??
+          ChatMealNoteTone.info,
+      link: link is String ? link : null,
+    );
+  }
+
+  final String english;
+  final String arabic;
+  final ChatMealNoteTone tone;
+
+  /// 'see' when the meals changed, 'open' when the Player must change them.
+  final String? link;
+
+  bool get opensMeals => link == 'see' || link == 'open';
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'en': english,
+        'ar': arabic,
+        'tone': tone.name,
+        if (link != null) 'link': link,
+      };
+}
+
 class ChatFactUpdate {
   const ChatFactUpdate({
     required this.id,
     required this.text,
     required this.state,
     this.previousText,
+    this.meals,
   });
 
   static ChatFactUpdate? tryFromJson(dynamic value) {
@@ -273,6 +318,7 @@ class ChatFactUpdate {
       text: text,
       state: state,
       previousText: previous is String && previous.isNotEmpty ? previous : null,
+      meals: ChatMealNote.tryFromJson(value['meals']),
     );
   }
 
@@ -280,12 +326,14 @@ class ChatFactUpdate {
   final String text;
   final ChatFactState state;
   final String? previousText;
+  final ChatMealNote? meals;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'id': id,
         'text': text,
         'state': state.name,
         if (previousText != null) 'previous_text': previousText,
+        if (meals case final ChatMealNote note) 'meals': note.toJson(),
       };
 }
 

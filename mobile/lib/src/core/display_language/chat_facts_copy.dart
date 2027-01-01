@@ -17,6 +17,11 @@ class ChatFactsCopy {
   String get undoFailed =>
       arabic ? 'التراجع منفعش. لسه محفوظ:' : "Couldn't undo. Still saved:";
 
+  String mealNote(ChatMealNote note) => arabic ? note.arabic : note.english;
+  String mealLink(ChatMealNote note) => note.link == 'open'
+      ? (arabic ? 'افتح الوجبات' : 'Open meals')
+      : (arabic ? 'شوف الوجبات' : 'See meals');
+
   /// What the line says before the fact.
   String label(ChatFactUpdate update) => switch (update.state) {
         ChatFactState.saved => update.previousText == null

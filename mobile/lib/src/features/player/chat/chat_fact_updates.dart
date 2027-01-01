@@ -18,6 +18,7 @@ class ChatFactUpdates extends StatelessWidget {
   const ChatFactUpdates({
     required this.updates,
     required this.onDecision,
+    this.onOpenMeals,
     super.key,
   });
 
@@ -25,6 +26,9 @@ class ChatFactUpdates extends StatelessWidget {
 
   /// Sends the Player's tap. Throws [ApiException] when it did not go through.
   final Future<void> Function(ChatFactUpdate update, String decision) onDecision;
+
+  /// Opens the Nutrition tab, from the line about changed meals (#1377).
+  final VoidCallback? onOpenMeals;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -35,6 +39,7 @@ class ChatFactUpdates extends StatelessWidget {
               key: ValueKey<String>('chat_fact_${update.id}'),
               update: update,
               onDecision: onDecision,
+              onOpenMeals: onOpenMeals,
             ),
         ],
       );
@@ -44,11 +49,13 @@ class _FactUpdate extends StatefulWidget {
   const _FactUpdate({
     required this.update,
     required this.onDecision,
+    this.onOpenMeals,
     super.key,
   });
 
   final ChatFactUpdate update;
   final Future<void> Function(ChatFactUpdate update, String decision) onDecision;
+  final VoidCallback? onOpenMeals;
 
   @override
   State<_FactUpdate> createState() => _FactUpdateState();
@@ -76,7 +83,64 @@ class _FactUpdateState extends State<_FactUpdate> {
 
   @override
   Widget build(BuildContext context) =>
-      widget.update.state == ChatFactState.asked ? _question(context) : _line(context);
+      widget.update.state == ChatFactState.asked
+          ? _question(context)
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                _line(context),
+                if (widget.update.meals case final ChatMealNote note)
+                  _mealNote(context, note),
+              ],
+            );
+
+  Widget _mealNote(BuildContext context, ChatMealNote note) {
+    final ChatFactsCopy copy = _copy(context);
+    final MayosThemeExtension colors = MayosTheme.of(context);
+    final (IconData icon, Color color) = switch (note.tone) {
+      ChatMealNoteTone.warn => (Icons.warning_amber_rounded, colors.warning),
+      ChatMealNoteTone.done => (Icons.check, colors.success),
+      ChatMealNoteTone.info => (Icons.undo, colors.textSecondary),
+    };
+    return Semantics(
+      liveRegion: true,
+      container: true,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.only(start: MayosSpacing.xs),
+          child: Row(
+            children: <Widget>[
+              Icon(icon, size: 18, color: color),
+              const SizedBox(width: MayosSpacing.xs),
+              Expanded(
+                child: Text(
+                  copy.mealNote(note),
+                  key: Key('chat_fact_meals_${widget.update.id}'),
+                  style: MayosTypography.of(context)
+                      .caption
+                      .copyWith(color: colors.textPrimary),
+                ),
+              ),
+              if (note.opensMeals && widget.onOpenMeals != null)
+                TextButton(
+                  key: Key('chat_fact_open_meals_${widget.update.id}'),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    foregroundColor: colors.textPrimary,
+                    textStyle: MayosTypography.of(context).label.copyWith(
+                          decoration: TextDecoration.underline,
+                        ),
+                  ),
+                  onPressed: widget.onOpenMeals,
+                  child: Text(copy.mealLink(note)),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   ChatFactsCopy _copy(BuildContext context) =>
       ChatFactsCopy(displayCopyOf(context).languageCode);
@@ -173,6 +237,12 @@ class _FactUpdateState extends State<_FactUpdate> {
             child: Text(update.text,
                 style: type.body.copyWith(color: colors.textPrimary)),
           ),
+          if (update.meals case final ChatMealNote note) ...<Widget>[
+            const SizedBox(height: MayosSpacing.xs),
+            Text(copy.mealNote(note),
+                key: Key('chat_fact_meals_${update.id}'),
+                style: type.body.copyWith(color: colors.textPrimary)),
+          ],
           const SizedBox(height: MayosSpacing.xs),
           Text(copy.askWhy,
               style: type.caption.copyWith(color: colors.textSecondary)),
