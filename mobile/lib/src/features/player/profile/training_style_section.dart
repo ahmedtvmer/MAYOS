@@ -18,6 +18,7 @@ class TrainingStyleSection extends StatelessWidget {
     required this.style,
     required this.cardioDays,
     required this.fatLoss,
+    required this.trainingDays,
     required this.playerControlsProgram,
     required this.onStyle,
     required this.onCardioDays,
@@ -29,6 +30,7 @@ class TrainingStyleSection extends StatelessWidget {
 
   /// Fat loss keeps cardio on every training day, so there are no days to pick.
   final bool fatLoss;
+  final int trainingDays;
   final bool playerControlsProgram;
 
   /// Null while the profile is being saved.
@@ -70,7 +72,7 @@ class TrainingStyleSection extends StatelessWidget {
                     title: Text(copy.style(option),
                         style: type.body.copyWith(color: colors.textPrimary)),
                     subtitle: body(option == trainingStyleHybrid
-                        ? copy.hybridBody
+                        ? (fatLoss ? copy.hybridBodyFatLoss : copy.hybridBody)
                         : copy.gymBody),
                   ),
               ]),
@@ -78,24 +80,17 @@ class TrainingStyleSection extends StatelessWidget {
             if (style == trainingStyleHybrid) ...<Widget>[
               const Divider(),
               const SizedBox(height: MayosSpacing.xs),
-              if (fatLoss)
-                body(copy.fatLossCardio)
-              else ...<Widget>[
+              if (fatLoss) ...<Widget>[
+                Text(copy.fatLossCardio(trainingDays),
+                    style: type.body.copyWith(color: colors.textPrimary)),
+                body(copy.fatLossCardioBody),
+              ] else ...<Widget>[
                 Text(copy.cardioDays,
                     style: type.body.copyWith(color: colors.textPrimary)),
                 body(copy.cardioDaysBody),
                 const SizedBox(height: MayosSpacing.xs),
-                Wrap(spacing: MayosSpacing.sm, children: <Widget>[
-                  for (final int days in hybridCardioDayChoices)
-                    ChoiceChip(
-                      key: ValueKey<String>('training_style.days.$days'),
-                      label: Text('$days'),
-                      selected: days == cardioDays,
-                      onSelected: onCardioDays == null
-                          ? null
-                          : (_) => onCardioDays!(days),
-                    ),
-                ]),
+                _CardioDaysPicker(
+                    selected: cardioDays, onSelected: onCardioDays),
               ],
             ],
           ],
@@ -105,11 +100,35 @@ class TrainingStyleSection extends StatelessWidget {
   }
 }
 
-/// Asks once, before a new program, whether to try Hybrid (#1339). Returns the
-/// style, or null when the Player closed the question.
-Future<String?> showTrainingStyleOffer(BuildContext context,
-        {required bool fatLoss}) =>
-    showDialog<String>(
+class _CardioDaysPicker extends StatelessWidget {
+  const _CardioDaysPicker({required this.selected, required this.onSelected});
+
+  final int selected;
+  final ValueChanged<int>? onSelected;
+
+  @override
+  Widget build(BuildContext context) =>
+      Wrap(spacing: MayosSpacing.sm, children: <Widget>[
+        for (final int days in hybridCardioDayChoices)
+          ChoiceChip(
+            key: ValueKey<String>('training_style.days.$days'),
+            label: Text('$days'),
+            selected: days == selected,
+            onSelected: onSelected == null ? null : (_) => onSelected!(days),
+          ),
+      ]);
+}
+
+/// The answer to the one-time offer. [cardioDays] is null for Gym and for a fat
+/// loss goal, which keeps cardio on every training day.
+typedef TrainingStyleChoice = ({String style, int? cardioDays});
+
+/// Asks once, before a new program, whether to try Hybrid (#1339) and on how
+/// many cardio days (#1380). Returns null when the Player closed the question.
+Future<TrainingStyleChoice?> showTrainingStyleOffer(BuildContext context,
+    {required bool fatLoss}) {
+  int cardioDays = defaultHybridCardioDays;
+  return showDialog<TrainingStyleChoice>(
       context: context,
       builder: (BuildContext dialogContext) {
         final TrainingStyleCopy copy = trainingStyleCopyOf(dialogContext);
@@ -124,11 +143,27 @@ Future<String?> showTrainingStyleOffer(BuildContext context,
             children: <Widget>[
               Text(copy.offerBody(fatLoss: fatLoss)),
               const SizedBox(height: MayosSpacing.md),
+              if (!fatLoss) ...<Widget>[
+                Text(copy.cardioDays, style: type.body),
+                const SizedBox(height: MayosSpacing.xs),
+                StatefulBuilder(
+                  builder: (BuildContext _, StateSetter setDays) =>
+                      _CardioDaysPicker(
+                    selected: cardioDays,
+                    onSelected: (int days) =>
+                        setDays(() => cardioDays = days),
+                  ),
+                ),
+                const SizedBox(height: MayosSpacing.md),
+              ],
               MayosButton(
                 key: const ValueKey<String>('training_style_offer.hybrid'),
                 label: copy.tryHybrid,
                 onPressed: () =>
-                    Navigator.of(dialogContext).pop(trainingStyleHybrid),
+                    Navigator.of(dialogContext).pop((
+                  style: trainingStyleHybrid,
+                  cardioDays: fatLoss ? null : cardioDays,
+                )),
               ),
               const SizedBox(height: MayosSpacing.sm),
               MayosButton(
@@ -136,7 +171,8 @@ Future<String?> showTrainingStyleOffer(BuildContext context,
                 label: copy.stayWithGym,
                 variant: MayosButtonVariant.secondary,
                 onPressed: () =>
-                    Navigator.of(dialogContext).pop(trainingStyleGym),
+                    Navigator.of(dialogContext)
+                        .pop((style: trainingStyleGym, cardioDays: null)),
               ),
               const SizedBox(height: MayosSpacing.sm),
               Text(copy.changeLater,
@@ -144,5 +180,5 @@ Future<String?> showTrainingStyleOffer(BuildContext context,
             ],
           ),
         );
-      },
-    );
+      });
+}

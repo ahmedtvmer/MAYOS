@@ -227,7 +227,10 @@ void main() {
           ..currentGoal = 'lose_fat'
           ..trainingStyle = 'hybrid',
         const ProfileScreen());
-    expect(find.text(_en.fatLossCardio), findsOneWidget);
+    expect(find.text('Cardio: all 4 training days'), findsOneWidget);
+    expect(find.text(_en.fatLossCardioBody), findsOneWidget);
+    expect(find.text(_en.hybridBodyFatLoss), findsOneWidget);
+    expect(find.text(_en.hybridBody), findsNothing);
     expect(find.byKey(const ValueKey<String>('training_style.days.2')),
         findsNothing);
   });
