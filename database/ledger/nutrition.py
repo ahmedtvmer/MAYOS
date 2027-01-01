@@ -336,6 +336,9 @@ class LedgerNutritionMixin:
                 meals=setup.plan.meals,
             ))
 
+    def get_nutrition_plan_version(self, version_id: int | None):
+        return self.conn.execute("SELECT * FROM nutrition_plan_versions WHERE id=?", (version_id,)).fetchone()
+
     def save_nutrition_plan(self, plan: NutritionPlanVersion):
         from database.ledger.nutrition_meals import meals_for_version
 

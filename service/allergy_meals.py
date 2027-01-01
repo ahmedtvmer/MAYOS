@@ -118,7 +118,7 @@ def _rebuild(ledger: Any, change: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def _payload_of(ledger: Any, plan_id: int | None) -> tuple[Any, dict[str, Any]]:
-    row = ledger.conn.execute("SELECT * FROM nutrition_plan_versions WHERE id=?", (plan_id,)).fetchone()
+    row = ledger.get_nutrition_plan_version(plan_id)
     return row, json.loads(row["meals_json"]) if row is not None and row["meals_json"] else {}
 
 
