@@ -1994,6 +1994,34 @@ void main() {
       });
     }
 
+    testWidgets('a food allergy says what yes does, then what it did',
+        (WidgetTester tester) async {
+      Map<String, dynamic> note(String en, String tone, {String? link}) =>
+          <String, dynamic>{'en': en, 'ar': 'ar', 'tone': tone, 'link': link};
+      final FakeMayosApi fake = await chatWith(tester, <Map<String, dynamic>>[
+        fact('f1', 'You are allergic to peanuts', state: 'asked')
+          ..['meals'] = note('If you say yes, I also change your meals.', 'info'),
+      ]);
+      fake.factMealNotes['yes'] = note('Your meals changed.', 'done', link: 'see');
+      fake.factMealNotes['undo'] = note('Your meals are back.', 'info');
+      expect(find.text('If you say yes, I also change your meals.'), findsOneWidget);
+      expect(find.byKey(const Key('chat_fact_open_meals_f1')), findsNothing);
+
+      await tester.ensureVisible(find.byKey(const Key('chat_fact_yes_f1')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byKey(const Key('chat_fact_yes_f1')));
+      await _pumpUntilFound(tester, find.text('Your meals changed.'));
+      expect(find.text('Saved: You are allergic to peanuts'), findsOneWidget);
+      expect(find.text('See meals'), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('chat_fact_undo_f1')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byKey(const Key('chat_fact_undo_f1')));
+      await _pumpUntilFound(tester, find.text('Your meals are back.'));
+      expect(find.text('See meals'), findsNothing);
+      expect(fake.factDecisions, <String>['yes f1', 'undo f1']);
+    });
+
     testWidgets('the lines are in Arabic and come back with the history',
         (WidgetTester tester) async {
       final FakeMayosApi fake = _fakePlayer('alice')

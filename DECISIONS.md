@@ -1587,3 +1587,15 @@ This document records the architectural, algorithmic, and heuristic decisions im
 * **Cost**: The check is logged as `fact_memory` and does not count against the Player's messages or daily tokens. Taps, plain yes/no answers and numbers are not checked.
 * **Way back**: Undo for each fact, the Player's switch, and `CHAT_AUTO_FACTS_ENABLED=0` for everyone, which returns to ADR 123's question. The new tables can stay.
 * **Code References**: `agent/fact_memory.py`, `database/ledger/fact_updates.py`, `svc/routers/chat.py`, `mobile/lib/src/features/player/chat/chat_fact_updates.dart`, `mobile/lib/src/features/settings/assistant_preferences_screen.dart`, `tests/test_1341_auto_facts.py`.
+
+### ADR 144: A yes to a food allergy in chat also changes the meals
+
+* **Status**: Accepted for #1377 (Thomas, 2027-01-01). Extends ADR 143.
+* **Context**: An allergy told in chat was saved as a fact only. Meal setup did not know about it, so the meals could still hold the food.
+* **Decision**: The same yes that saves the fact adds the food to Meal setup and rebuilds the days that hold it. Code reads the saved sentence (`core/food_allergy.py`), never the model. The nine tagged allergens go to Food allergies. Other foods on the reviewed Staple list, and the recipes made with them, go to Disliked foods and are also marked `allergy_foods`, which no swap or Coach draft can bring back; a plain dislike stays soft. They stay marked until the Player removes them from Disliked foods. A food that is not on the list changes nothing, and the chat says to check the meals.
+* **Undo**: Takes back only what this yes added, and keeps what another saved allergy needs. The earlier meals come back exactly when nothing else changed since; otherwise they are rebuilt.
+* **Coach plans**: The allergy is added, the Coach's meals are not changed, and the Player is told to tell their Coach.
+* **When the meals can't be rebuilt**: The allergy stays saved and the chat names the food not to eat.
+* **Limit**: For foods outside the nine allergens only the food itself and our recipes are known, so the chat also says to read packaged labels.
+* **Way back**: Undo for each allergy, and `CHAT_ALLERGY_TO_MEALS_ENABLED=0` for everyone, which saves the fact only. Ledger v93 adds one empty column.
+* **Code References**: `core/food_allergy.py`, `service/allergy_meals.py`, `service/meals.py`, `core/meal_setup.py`, `database/ledger/fact_updates.py`, `mobile/lib/src/features/player/chat/chat_fact_updates.dart`, `tests/test_1377_allergy_to_meals.py`.

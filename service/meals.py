@@ -17,6 +17,7 @@ from database.ledger.nutrition_meals import (
     cached_variants_for_plan,
     generate_variants,
     meal_switch_enabled,
+    meals_still_allowed,
     resolve_variant,
     save_meal_version,
     sync_payload_swaps,
@@ -256,3 +257,33 @@ def log_meal(ledger, command):
             ledger.insert_food_log_entry(entry)
         recompute_day(ledger, command.today, command.today)
     return entries
+
+
+def leave_out_blocked_foods(ledger):
+    """Rebuilds the Player's days that hold a food they can no longer eat (#1377).
+
+    A day without such a food keeps its meals. Solving takes seconds, so it runs
+    before the ledger is locked. None, with nothing saved, when today's meals
+    can't be built or something they depend on changed meanwhile; else the new
+    plan version's id.
+    """
+    active = ledger.get_active_nutrition_plan()
+    setup = ledger.get_meal_setup()
+    previous = json.loads(active["meals_json"]) if active["meals_json"] else {}
+    payload = generate_variants(ledger, json.loads(active["targets_json"]), previous)
+    for day_type, variant in (previous.get("variants") or {}).items():
+        if variant.get("status") == "ready" and meals_still_allowed(ledger, variant["meals"]):
+            payload["variants"][day_type] = variant
+    today = player_local_date(ledger, str(ledger.ledger_id))
+    day_type = "training_day" if nutrition._is_training_day(ledger, today) else "rest_day"
+    if day_type not in payload["variants"]:
+        variant = resolve_variant(ledger, active, payload, day_type)
+        if variant["status"] != "ready":
+            return None
+        payload["variants"][day_type] = variant
+        sync_payload_swaps(payload, day_type, variant)
+    with ledger.ledger_transaction(immediate=True):
+        now = ledger.get_active_nutrition_plan()
+        if now["id"] != active["id"] or ledger.get_meal_setup() != setup or nutrition.targets_blocked(ledger):
+            return None
+        return _save_player_meals(ledger, active, payload)

@@ -146,6 +146,7 @@ def _typed_answer_to_health_question(
     A reply that ends with its own question keeps the answer for itself.
     """
     from database.ledger.fact_updates import FactUpdateConflict
+    from service import allergy_meals
 
     answer = _decision(query)
     reader = getattr(ledger, "open_fact_question", None)
@@ -157,12 +158,14 @@ def _typed_answer_to_health_question(
     if question is None:
         return None
     try:
-        ledger.decide_fact_update(question["id"], answer)
+        line = allergy_meals.decide(ledger, question["id"], answer)
     except FactUpdateConflict as conflict:
         return {"response_content": conflict_text(conflict.reason, language)}
     if answer == "no":
         return {"response_content": "Okay, I won't save that." if language == "en" else "تمام، مش هحفظها."}
-    return {"response_content": saved_text(question["text"], language)}
+    note = (line or {}).get("meals")
+    added = f"\n\n{note['en' if language == 'en' else 'ar']}" if note else ""
+    return {"response_content": saved_text(question["text"], language) + added}
 
 
 def saved_text(fact: str, language: str) -> str:

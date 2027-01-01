@@ -123,7 +123,9 @@ def restriction_reasons(food, restrictions):
     elif restrictions.get("vegan") and food.get("vegan") is not True:
         reasons.append("vegan" if food.get("vegan") is False else "vegan_unreviewed")
     if food["id"] in restrictions["dislikes"]:
-        reasons.append("disliked")
+        # An allergy told in chat is listed with the dislikes but is never
+        # allowed back in by a swap, unlike a plain dislike (#1377).
+        reasons.append("allergy_food" if food["id"] in (restrictions.get("allergy_foods") or ()) else "disliked")
     # Saved health conditions (#1061): food-choice filters only.
     from core.health_food_rules import condition_reasons
 

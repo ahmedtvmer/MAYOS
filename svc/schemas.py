@@ -2655,6 +2655,15 @@ class FactUpdateDecisionIn(BaseModel):
     decision: Literal["yes", "no", "undo"]
 
 
+class FactMealNoteOut(BaseModel):
+    """What a yes to a food allergy does, or did, to the meals (#1377)."""
+
+    en: str
+    ar: str
+    tone: Literal["info", "done", "warn"]
+    link: Literal["see", "open"] | None = None
+
+
 class FactUpdateOut(BaseModel):
     """One line under a reply: a fact chat saved, or asks about (#1341)."""
 
@@ -2662,6 +2671,7 @@ class FactUpdateOut(BaseModel):
     text: str
     previous_text: str | None = None
     state: Literal["asked", "saved", "undone", "declined"]
+    meals: FactMealNoteOut | None = None
 
 
 class FactSettingsIn(BaseModel):

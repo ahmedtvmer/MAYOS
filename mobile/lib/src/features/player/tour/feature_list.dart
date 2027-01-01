@@ -61,10 +61,10 @@ const List<FeatureEntry> featureList = <FeatureEntry>[
     id: 'saved_facts',
     titleEn: 'The assistant remembers what you tell it',
     sentenceEn:
-        'Tell it something lasting, like your work shifts, and it is saved under the answer with Undo. Health details are saved only if you say yes.',
+        'Tell it something lasting, like your work shifts, and it is saved under the answer with Undo. Health details are saved only if you say yes, and a food allergy also leaves that food out of your meals.',
     titleAr: 'المساعد بيفتكر اللي بتقوله',
     sentenceAr:
-        'قوله حاجة ثابتة عنك، زي مواعيد شغلك، وهتتحفظ تحت الرد وتقدر تتراجع عنها. المعلومات الصحية بتتحفظ بس لو وافقت.',
+        'قوله حاجة ثابتة عنك، زي مواعيد شغلك، وهتتحفظ تحت الرد وتقدر تتراجع عنها. المعلومات الصحية بتتحفظ بس لو وافقت، ولو عندك حساسية من أكلة بتتشال من وجباتك كمان.',
     target: 'player_facts',
     location: TourRouteLocation(settingsPath),
     release: 25,

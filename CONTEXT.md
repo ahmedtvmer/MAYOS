@@ -586,7 +586,7 @@ Optional per-food minimum and maximum grams per meal override the meal generator
 _Arabic_: طعام أساسي
 
 **Food restriction**:
-A food a Player must not be suggested: an allergy, a dislike, or a vegetarian diet. Allergies and vegetarian are strict; a dislike only removes the food from suggestions. Every Food library row shown in MAYOS is halal by default.
+A food a Player must not be suggested: an allergy, a dislike, or a vegetarian diet. Allergies and vegetarian are strict; a dislike only removes the food from suggestions, unless it was added because of an allergy the Player told the assistant, which is strict too. Every Food library row shown in MAYOS is halal by default.
 _Arabic_: قيود غذائية
 
 **Food swap**:

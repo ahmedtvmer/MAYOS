@@ -7,9 +7,12 @@ so the chat can say the fact was not saved.
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import UTC, datetime
 from typing import Any, Literal
+
+from core.food_allergy import meal_note
 
 FactDecision = Literal["yes", "no", "undo"]
 
@@ -23,7 +26,8 @@ FACT_UPDATES_DDL: tuple[str, ...] = (
     " text TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 200),"
     " previous_text TEXT CHECK (previous_text IS NULL OR length(previous_text) BETWEEN 1 AND 200),"
     " state TEXT NOT NULL CHECK (state IN ('asked','saved','undone','declined')),"
-    " created_at TEXT NOT NULL"
+    " created_at TEXT NOT NULL,"
+    " meal_change_json TEXT"  # schema v93 (#1377): what a yes to a food allergy does to the meals
     ")",
     "CREATE INDEX IF NOT EXISTS idx_player_fact_updates_reply ON player_fact_updates(reply_message_id)",
     "CREATE INDEX IF NOT EXISTS idx_player_fact_updates_message ON player_fact_updates(user_message_id)",
@@ -47,7 +51,12 @@ def _item(row: Any) -> dict[str, Any]:
     return {
         "id": row["id"], "text": row["text"],
         "previous_text": row["previous_text"], "state": row["state"],
+        "meals": meal_note(_meal_change(row), row["state"]),
     }
+
+
+def _meal_change(row: Any) -> dict[str, Any] | None:
+    return json.loads(row["meal_change_json"]) if row["meal_change_json"] else None
 
 
 class LedgerFactUpdatesMixin:
@@ -78,7 +87,7 @@ class LedgerFactUpdatesMixin:
 
     def add_fact_update(
         self, *, user_message_id: str, reply_message_id: str, text: str, ask: bool,
-        replaces_fact_id: str | None = None,
+        replaces_fact_id: str | None = None, meal_change: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
         """Saves the fact (or asks first) and records its line; None when the list is full."""
         from database.ledger.chat import _clean_player_fact
@@ -100,9 +109,10 @@ class LedgerFactUpdatesMixin:
                     return None
             self.conn.execute(
                 "INSERT INTO player_fact_updates (id, user_message_id, reply_message_id, fact_id, text,"
-                " previous_text, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                " previous_text, state, created_at, meal_change_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (update_id, user_message_id, reply_message_id, fact_id, cleaned, previous,
-                 "asked" if ask else "saved", datetime.now(UTC).isoformat()),
+                 "asked" if ask else "saved", datetime.now(UTC).isoformat(),
+                 json.dumps(meal_change) if meal_change is not None else None),
             )
             return _item(self._fact_update(update_id))
 
@@ -140,6 +150,30 @@ class LedgerFactUpdatesMixin:
             )
             return _item(self._fact_update(update_id))
 
+    def fact_update_line(self, update_id: str) -> dict[str, Any] | None:
+        row = self._fact_update(update_id)
+        return _item(row) if row is not None else None
+
+    def fact_meal_change(self, update_id: str) -> tuple[str, dict[str, Any]] | None:
+        """The line's state and what it does to the meals; None when it does nothing (#1377)."""
+        row = self._fact_update(update_id)
+        change = _meal_change(row) if row is not None else None
+        return (row["state"], change) if change is not None else None
+
+    def set_fact_meal_change(self, update_id: str, change: dict[str, Any] | None) -> None:
+        self.conn.execute(
+            "UPDATE player_fact_updates SET meal_change_json = ? WHERE id = ?",
+            (json.dumps(change) if change is not None else None, update_id),
+        )
+        self._commit_ledger()
+
+    def saved_fact_meal_changes(self, *, except_id: str) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            "SELECT meal_change_json FROM player_fact_updates"
+            " WHERE state = 'saved' AND meal_change_json IS NOT NULL AND id != ?", (except_id,)
+        ).fetchall()
+        return [_meal_change(row) for row in rows]
+
     def drop_saved_fact_lines(self, fact_id: str) -> None:
         """The Player edited or deleted the fact in its own screen; the chat line no longer holds."""
         self.conn.execute(
@@ -149,7 +183,7 @@ class LedgerFactUpdatesMixin:
     def fact_updates_by_reply(self) -> dict[str, list[dict[str, Any]]]:
         """The lines to show in the chat; a line a later change made outdated is left out."""
         rows = self.conn.execute(
-            "SELECT u.id, u.reply_message_id, u.text, u.previous_text, u.state"
+            "SELECT u.id, u.reply_message_id, u.text, u.previous_text, u.state, u.meal_change_json"
             " FROM player_fact_updates u LEFT JOIN player_facts f ON f.id = u.fact_id"
             " WHERE u.state != 'saved' OR f.text = u.text ORDER BY u.created_at, u.rowid"
         ).fetchall()
@@ -161,7 +195,7 @@ class LedgerFactUpdatesMixin:
     def open_fact_question(self) -> dict[str, Any] | None:
         """The one unanswered health question under the newest reply, so a typed yes can answer it."""
         rows = self.conn.execute(
-            "SELECT id, text, previous_text, state FROM player_fact_updates WHERE state = 'asked'"
+            "SELECT id, text, previous_text, state, meal_change_json FROM player_fact_updates WHERE state = 'asked'"
             " AND reply_message_id = (SELECT id FROM chat_history WHERE role = 'assistant'"
             " ORDER BY created_at DESC, rowid DESC LIMIT 1)"
         ).fetchall()

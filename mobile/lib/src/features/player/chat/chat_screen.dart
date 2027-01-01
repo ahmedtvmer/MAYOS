@@ -32,7 +32,7 @@ import '../../../core/workout_storage.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../providers.dart';
-import '../../../router.dart' show exerciseDetailPath;
+import '../../../router.dart' show exerciseDetailPath, homePath;
 import '../nutrition/food_profile_screen.dart' show openFoodProfile;
 import '../assignment/program_request_dialog.dart';
 import '../auth/auth_controller.dart';
@@ -1302,17 +1302,30 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           updates: message.factUpdates,
           onDecision: (ChatFactUpdate update, String decision) =>
               _decideFact(message.id, update, decision),
+          onOpenMeals: _openMeals,
         ),
       ],
     );
   }
 
+  void _openMeals() {
+    ref.read(playerShellTabProvider.notifier).state =
+        PlayerShellTab.nutrition.index;
+    context.go(homePath);
+  }
+
   Future<void> _decideFact(
       String messageId, ChatFactUpdate update, String decision) async {
     final String? accountId = _accountId;
+    // A yes or an Undo for a food allergy changes the meals (#1377).
+    final StateController<int> nutritionRevision =
+        ref.read(playerNutritionRevisionProvider.notifier);
     final ChatFactUpdate? result = await ref
         .read(apiClientProvider)
         .decideFactUpdate(update.id, decision);
+    if (update.meals != null && decision != 'no' && nutritionRevision.mounted) {
+      nutritionRevision.state++;
+    }
     if (_disposed || accountId == null || _accountId != accountId) return;
     final Iterable<ChatMessage> shown =
         _messages.where((ChatMessage item) => item.id == messageId);

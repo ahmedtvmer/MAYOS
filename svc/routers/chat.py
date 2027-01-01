@@ -26,7 +26,7 @@ from agent.reply_actions import sanitize_reply_actions
 from core.reply_language import resolve_reply_language
 from database.ledger.fact_updates import FactUpdateConflict
 from database.registry.model_usage import FACT_MEMORY_PURPOSE
-from service import analytics, image_safety, programs as programs_service
+from service import allergy_meals, analytics, image_safety, programs as programs_service
 from service import chat as chat_service
 from service.assistant_feedback import (
     record_report,
@@ -264,7 +264,7 @@ async def decide_fact_update(
 ):
     """Undo, or the answer to "Should I remember this?", for one line in the chat (#1341)."""
     try:
-        line = await asyncio.to_thread(ledger.decide_fact_update, update_id, body.decision)
+        line = await asyncio.to_thread(allergy_meals.decide, ledger, update_id, body.decision)
     except FactUpdateConflict as conflict:
         raise HTTPException(
             status_code=409, detail=player_facts.conflict_text(conflict.reason, "en")

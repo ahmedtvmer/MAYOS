@@ -41,6 +41,12 @@ def _with_vegan(restrictions, previous):
     return restrictions
 
 
+def _with_allergy_foods(restrictions, previous):
+    """Foods blocked by an allergy told in chat stay blocked until the Player takes them out (#1377)."""
+    kept = [food_id for food_id in previous.get("allergy_foods") or () if food_id in restrictions["dislikes"]]
+    return {**restrictions, "allergy_foods": kept} if kept else restrictions
+
+
 def save(db, ledger, setup):
     for food_id in setup["restrictions"]["dislikes"]:
         food = _food(db, ledger, food_id)
@@ -48,7 +54,8 @@ def save(db, ledger, setup):
             raise ValueError("Choose disliked foods from the Food library or your Personal foods.")
     with ledger.ledger_transaction():
         previous = _player_setup(ledger.get_meal_setup())
-        setup = {**setup, "restrictions": _with_vegan(setup["restrictions"], previous["restrictions"])}
+        setup = {**setup, "restrictions": _with_allergy_foods(
+            _with_vegan(setup["restrictions"], previous["restrictions"]), previous["restrictions"])}
         ledger.save_meal_setup(setup)
         if previous != setup:
             refresh_setup(ledger)

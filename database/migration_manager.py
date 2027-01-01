@@ -20,7 +20,7 @@ from utils.equipment_access import (
 logger = MayosLogger().get_logger(__name__)
 
 # Current target schema version for all user ledgers
-CURRENT_LEDGER_SCHEMA_VERSION: int = 92
+CURRENT_LEDGER_SCHEMA_VERSION: int = 93
 
 MEAL_SETUP_DDL: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS meal_setup ("
@@ -1972,6 +1972,12 @@ def _migrate_v91_to_v92(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+def _migrate_v92_to_v93(conn: sqlite3.Connection) -> None:
+    """Adds what a yes to a food allergy in chat does to the meals (#1377). Empty for earlier lines."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(player_fact_updates)")}
+    if "meal_change_json" not in columns:
+        conn.execute("ALTER TABLE player_fact_updates ADD COLUMN meal_change_json TEXT")
+
 
 # ---------------------------------------------------------------------------
 # Migration Registry & Upgrade Handlers
@@ -2073,6 +2079,7 @@ MIGRATION_REGISTRY: dict[int, MigrationCallable] = {
     89: _migrate_v89_to_v90,
     90: _migrate_v90_to_v91,
     91: _migrate_v91_to_v92,
+    92: _migrate_v92_to_v93,
 }
 
 
