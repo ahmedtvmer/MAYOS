@@ -21,6 +21,11 @@ class AssistantWelcomeCopy {
           ? 'لسه معندكش برنامج، بس أقدر أساعدك برضه. دوس على مثال، أو اسألني أي حاجة عن التمرين والأكل.'
           : "You don't have a program yet, but I can still help. Tap an example, or ask me anything about training and food.");
 
+  /// Players did not know they can write the way they speak.
+  String get languages => arabic
+      ? 'كلمني بالمصري عادي، بحروف عربي أو إنجليزي.'
+      : 'You can also write to me in Egyptian Arabic, in Arabic or English letters.';
+
   /// [messagesLeft] is null when the Player has no message limit.
   String limits(int? messagesLeft) {
     final String doctor = arabic

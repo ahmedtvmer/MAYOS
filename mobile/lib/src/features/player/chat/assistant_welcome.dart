@@ -131,6 +131,12 @@ class AssistantWelcome extends StatelessWidget {
             copy.intro(hasProgram: hasProgram),
             style: text.bodyLarge?.copyWith(color: c.textSecondary),
           ),
+          const SizedBox(height: MayosSpacing.xs),
+          Text(
+            copy.languages,
+            key: const Key('assistant_welcome_languages'),
+            style: text.bodyLarge?.copyWith(color: c.textSecondary),
+          ),
           const SizedBox(height: MayosSpacing.md),
           AssistantExampleList(
             copy: copy,
