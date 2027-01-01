@@ -1540,6 +1540,7 @@ void main() {
       final FakeMayosApi fake = await openWelcome(tester);
 
       expect(find.text('Hi Omar'), findsOneWidget);
+      expect(find.textContaining('Egyptian Arabic'), findsOneWidget);
       for (final String id in <String>[
         'todays_workout', 'gym_machine', 'log_food', 'swap_exercise', 'physique_photo',
       ]) {
@@ -1644,6 +1645,7 @@ void main() {
         fake.chatOffline = true;
       });
       expect(find.text('أهلا يا Omar'), findsOneWidget);
+      expect(find.textContaining('بالمصري'), findsOneWidget);
       expect(Directionality.of(tester.element(welcome)), TextDirection.rtl);
       expect(_composer(tester).enabled, isFalse);
       expect(tester.takeException(), isNull);
