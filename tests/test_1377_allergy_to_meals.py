@@ -9,11 +9,11 @@ from agent import fact_memory, player_facts
 from core import food_allergy
 from core.food_allergy import named_allergy
 from core.meal_setup import restriction_reasons
-from database.ledger.nutrition_meals import materialize_plan_meals, resolve_variant
+from database.ledger.nutrition import NutritionPlanVersion
+from database.ledger.nutrition_meals import materialize_plan_meals, resolve_variant, reviewed_staples
 from database.ledger.nutrition_swap_foods import library_food, swap_allowed
 from database.migration_manager import MIGRATION_REGISTRY
-from service import allergy_meals, meal_setup, meals
-from tests.test_1180_rebuild_after_doctor_number import _seed_coach_plan
+from service import allergy_meals, meal_setup, meals, nutrition
 from tests.test_1241_different_meals import meals_store  # noqa: F401 - fixture used by name
 from tests.test_1341_auto_facts import _fact, _request, _turn
 from tests.test_808_routing_swaps import program_store  # noqa: F401 - fixture used by name
@@ -75,6 +75,17 @@ def _plain_food_in_meals(ledger):
         if foods:
             return group, foods
     raise AssertionError("the test plan holds no named food")
+
+
+def _plain_food_not_in_meals(ledger):
+    """A named food the plan could hold but does not."""
+    held = set(_foods(ledger))
+    for group in food_allergy.FOOD_GROUPS:
+        foods = {food["id"] for food in reviewed_staples(ledger)
+                 if food_allergy.food_in_groups([food["name"], food["source_name"]], (group,))}
+        if foods and not foods & held:
+            return group
+    raise AssertionError("every named food is in the test plan")
 
 
 # --- Which food an allergy is about -------------------------------------------
@@ -172,7 +183,7 @@ def test_a_food_outside_the_nine_is_blocked_and_no_swap_brings_it_back(ledger):
 
 
 def test_a_day_without_the_food_keeps_its_meals(ledger):
-    line = _tell(ledger, "You are allergic to strawberries")
+    line = _tell(ledger, f"You are allergic to {_plain_food_not_in_meals(ledger).name_en}")
     before = _payload(ledger)["variants"]
     held = {food["id"] for day in before.values() for meal in day["meals"] for food in meal["foods"]}
     blocked = set(ledger.fact_meal_change(line["id"])[1]["foods"])
@@ -183,7 +194,7 @@ def test_a_day_without_the_food_keeps_its_meals(ledger):
 
 
 def test_saving_meal_setup_keeps_the_block_until_the_food_is_taken_out(meals_store, ledger):  # noqa: F811
-    allergy_meals.decide(ledger, _tell(ledger, "You are allergic to strawberries")["id"], "yes")
+    allergy_meals.decide(ledger, _tell(ledger, f"You are allergic to {_plain_food_in_meals(ledger)[0].name_en}")["id"], "yes")
     shown = meal_setup.read(meals_store, ledger)
     sent = {
         "meal_count": shown["meal_count"], "training_time": shown["training_time"],
@@ -266,10 +277,13 @@ def test_undo_does_not_overwrite_a_setting_the_player_changed_since(ledger):
 def test_a_coachs_meals_never_change(ledger):
     tag, _held = _allergen_in_meals(ledger)
     active = ledger.get_active_nutrition_plan()
-    _seed_coach_plan(ledger, targets=json.loads(active["targets_json"]))
-    with ledger.ledger_transaction():
-        ledger.conn.execute("UPDATE nutrition_plan_versions SET meals_json=? WHERE id=?",
-                            (active["meals_json"], ledger.get_active_nutrition_plan()["id"]))
+    ledger.save_nutrition_plan(NutritionPlanVersion(
+        goal="maintain", reason={"code": "coach"}, intensity=None, daily_activity="mostly_sitting",
+        targets=json.loads(active["targets_json"]), author="Coach", provenance="coach",
+        authority_assignment_id="assign-1", meals=json.loads(active["meals_json"]),
+        goal_source_snapshot=nutrition._goal_source(ledger.get_nutrition_profile()),
+    ))
+    ledger.commit_ledger()
     coach = dict(ledger.get_active_nutrition_plan())
     asked = _tell(ledger, f"You are allergic to {tag.replace('_', ' ')}")
     assert "Your Coach plans your meals" in asked["meals"]["en"]
