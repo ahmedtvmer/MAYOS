@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,12 +9,13 @@ import '../../core/app_failure.dart';
 import '../../core/connectivity_message.dart';
 import '../../core/display_language/copy_context.dart';
 import '../../core/display_language/controller.dart';
+import '../../core/display_language/chat_facts_copy.dart';
 import '../../core/display_language/settings_copy.dart';
 import '../../providers.dart';
 import 'physique_notes_section.dart';
 
 /// Lists what the assistant remembers: Assistant preferences, or with [facts]
-/// the Player facts confirmed in chat (#899). Both can be edited and deleted.
+/// the Player facts from chat (#899, #1341). Both can be edited and deleted.
 class AssistantPreferencesScreen extends ConsumerStatefulWidget {
   const AssistantPreferencesScreen({super.key, this.facts = false, this.embedded = false});
 
@@ -157,6 +160,7 @@ class _AssistantPreferencesScreenState
               style: Theme.of(context).textTheme.titleMedium,
             ),
           Text(_facts ? _copy.playerFactsLead : _copy.assistantPreferencesLead),
+          if (_facts) const _AutoSaveFactsSwitch(),
           if (preferences.isEmpty) ...<Widget>[
             const SizedBox(height: 12),
             Text(_facts ? _copy.noPlayerFacts : _copy.noAssistantPreferences),
@@ -204,6 +208,84 @@ class _AssistantPreferencesScreenState
           ),
         ),
       );
+}
+
+/// "Save facts from chat" (#1341). Hidden while the service does not offer it.
+class _AutoSaveFactsSwitch extends ConsumerStatefulWidget {
+  const _AutoSaveFactsSwitch();
+
+  @override
+  ConsumerState<_AutoSaveFactsSwitch> createState() =>
+      _AutoSaveFactsSwitchState();
+}
+
+class _AutoSaveFactsSwitchState extends ConsumerState<_AutoSaveFactsSwitch> {
+  bool? _on;
+  bool _writing = false;
+  FailureMessage? _failure;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    try {
+      final bool? on = await ref.read(apiClientProvider).autoSaveFacts();
+      if (mounted) setState(() => _on = on);
+    } on ApiException {
+      // The list below says when the service cannot be reached.
+    }
+  }
+
+  Future<void> _change(bool on) async {
+    setState(() {
+      _writing = true;
+      _failure = null;
+    });
+    try {
+      final bool? saved = await ref.read(apiClientProvider).setAutoSaveFacts(on);
+      if (mounted) setState(() => _on = saved);
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _failure = apiFailureMessage(error));
+    } finally {
+      if (mounted) setState(() => _writing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool? on = _on;
+    if (on == null) return const SizedBox.shrink();
+    final ChatFactsCopy copy = ChatFactsCopy(ref.watch(displayLanguageProvider));
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Card(
+        margin: EdgeInsets.zero,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            SwitchListTile(
+              key: const Key('auto_save_facts'),
+              title: Text(copy.autoSave),
+              subtitle: Text(copy.autoSaveNote(on: on)),
+              value: on,
+              onChanged: _writing ? null : _change,
+            ),
+            if (_failure != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Text(
+                  displayCopyOf(context).failureMessage(_failure!),
+                  key: const Key('auto_save_facts_error'),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// How the assistant talks to the Player, learned from chat (#899); fixed choices only.

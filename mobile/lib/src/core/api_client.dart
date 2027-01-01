@@ -4447,7 +4447,7 @@ class ApiClient {
     );
   }
 
-  /// Facts the Player confirmed in chat (#899).
+  /// Facts from chat, confirmed (#899) or saved with Undo (#1341).
   Future<List<Map<String, dynamic>>> playerFacts() async {
     final response = await _send(() => _dio.get<dynamic>('/chat/facts'));
     final dynamic body = response.data;
@@ -4484,6 +4484,45 @@ class ApiClient {
       () => _dio.delete<dynamic>('/chat/facts/${Uri.encodeComponent(factId)}'),
     );
   }
+
+  /// Undo ("undo") or the answer to a health question ("yes", "no") for one
+  /// line in the chat (#1341). Null when the fact is gone, so its line goes too.
+  Future<ChatFactUpdate?> decideFactUpdate(String updateId, String decision) async {
+    try {
+      final response = await _send(
+        () => _dio.post<dynamic>(
+          '/chat/fact-updates/${Uri.encodeComponent(updateId)}',
+          data: <String, dynamic>{'decision': decision},
+        ),
+      );
+      return ChatFactUpdate.tryFromJson(response.data);
+    } on ApiException catch (error) {
+      if (error.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
+  /// Whether facts are saved from chat by themselves; null when the service
+  /// does not offer it (#1341).
+  Future<bool?> autoSaveFacts() async {
+    final response =
+        await _send(() => _dio.get<dynamic>('/chat/fact-settings'));
+    return _autoSaveFacts(response.data);
+  }
+
+  Future<bool?> setAutoSaveFacts(bool enabled) async {
+    final response = await _send(
+      () => _dio.put<dynamic>(
+        '/chat/fact-settings',
+        data: <String, dynamic>{'auto_save': enabled},
+      ),
+    );
+    return _autoSaveFacts(response.data);
+  }
+
+  bool? _autoSaveFacts(dynamic body) => body is Map && body['available'] == true
+      ? body['auto_save'] == true
+      : null;
 
   /// Whether the Player agreed to hosted AI chat; asked once, ever (server-side).
   Future<bool> chatConsent() async {
@@ -4563,10 +4602,11 @@ class ApiClient {
   }) {
     return _streamSse(
       '/chat/messages',
-      // Photo-less requests stay byte-for-byte unchanged: the `images` field
-      // is omitted entirely when there is nothing to send (#901).
+      // The `images` field is omitted when there is nothing to send (#901).
       <String, dynamic>{
         'content': content,
+        // This app shows saved facts with Undo, so the service may save them (#1341).
+        'fact_updates': true,
         if (photos.isNotEmpty)
           'images': <Map<String, dynamic>>[
             for (final ChatPhoto photo in photos)
@@ -4995,6 +5035,11 @@ class ApiClient {
     if (event.event == 'status') {
       final dynamic status = decoded['status'];
       return status is String && status.isNotEmpty ? ChatStatus(status) : null;
+    }
+    if (event.event == 'facts') {
+      final List<ChatFactUpdate> updates =
+          parseChatFactUpdates(decoded['fact_updates']);
+      return updates.isEmpty ? null : ChatFactsSaved(updates);
     }
     if (decoded['done'] == true) {
       return parseDone(decoded);

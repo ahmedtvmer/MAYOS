@@ -247,6 +247,54 @@ List<ChatReplyAction> parseChatReplyActions(dynamic value) {
   ];
 }
 
+enum ChatFactState { asked, saved, undone, declined }
+
+/// A fact the chat saved from a message, or asks about, shown under the reply
+/// (#1341). [previousText] is the fact it replaced.
+class ChatFactUpdate {
+  const ChatFactUpdate({
+    required this.id,
+    required this.text,
+    required this.state,
+    this.previousText,
+  });
+
+  static ChatFactUpdate? tryFromJson(dynamic value) {
+    if (value is! Map<String, dynamic>) return null;
+    final dynamic id = value['id'];
+    final dynamic text = value['text'];
+    final ChatFactState? state = ChatFactState.values.asNameMap()[value['state']];
+    if (id is! String || id.isEmpty || text is! String || text.isEmpty || state == null) {
+      return null;
+    }
+    final dynamic previous = value['previous_text'];
+    return ChatFactUpdate(
+      id: id,
+      text: text,
+      state: state,
+      previousText: previous is String && previous.isNotEmpty ? previous : null,
+    );
+  }
+
+  final String id;
+  final String text;
+  final ChatFactState state;
+  final String? previousText;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'text': text,
+        'state': state.name,
+        if (previousText != null) 'previous_text': previousText,
+      };
+}
+
+List<ChatFactUpdate> parseChatFactUpdates(dynamic value) => <ChatFactUpdate>[
+      if (value is List<dynamic>)
+        for (final dynamic item in value)
+          if (ChatFactUpdate.tryFromJson(item) case final ChatFactUpdate parsed) parsed,
+    ];
+
 /// One persisted turn in the player's chat history (`GET /chat/history`).
 class ChatMessage {
   const ChatMessage({
@@ -263,6 +311,7 @@ class ChatMessage {
     this.photos,
     this.photoProposals = const <Map<String, dynamic>>[],
     this.actions = const <ChatReplyAction>[],
+    this.factUpdates = const <ChatFactUpdate>[],
   });
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) => ChatMessage(
@@ -285,6 +334,7 @@ class ChatMessage {
             : null,
         photoCount: _count(json['photo_count']),
         actions: parseChatReplyActions(json['actions']),
+        factUpdates: parseChatFactUpdates(json['fact_updates']),
       );
 
   final String id;
@@ -307,6 +357,9 @@ class ChatMessage {
 
   /// Code-attached reply actions persisted with this assistant reply (#1013).
   final List<ChatReplyAction> actions;
+
+  /// Facts saved from the message this reply answers (#1341).
+  final List<ChatFactUpdate> factUpdates;
 
   /// The server's classification of this message: `debrief` for a
   /// session-logged pointer written at workout commit (ADR 033/036), else
@@ -331,6 +384,7 @@ class ChatMessage {
   ChatMessage copyWith({
     ChatFeedbackState? feedback,
     AssistantFeedbackContext? feedbackContext,
+    List<ChatFactUpdate>? factUpdates,
   }) =>
       ChatMessage(
         id: id,
@@ -346,6 +400,7 @@ class ChatMessage {
         photos: photos,
         photoProposals: photoProposals,
         actions: actions,
+        factUpdates: factUpdates ?? this.factUpdates,
       );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -362,6 +417,10 @@ class ChatMessage {
         if (actions.isNotEmpty)
           'actions': <Map<String, dynamic>>[
             for (final ChatReplyAction action in actions) action.toJson(),
+          ],
+        if (factUpdates.isNotEmpty)
+          'fact_updates': <Map<String, dynamic>>[
+            for (final ChatFactUpdate update in factUpdates) update.toJson(),
           ],
       };
 
@@ -392,6 +451,14 @@ class ChatStatus extends ChatStreamEvent {
   const ChatStatus(this.status);
 
   final String status;
+}
+
+/// Facts saved from the Player's message (#1341). Comes after [ChatDone], when
+/// the reply is already on the screen.
+class ChatFactsSaved extends ChatStreamEvent {
+  const ChatFactsSaved(this.updates);
+
+  final List<ChatFactUpdate> updates;
 }
 
 /// The turn finished: the reply is final and may have changed the program.

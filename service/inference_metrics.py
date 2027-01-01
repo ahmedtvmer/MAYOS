@@ -12,7 +12,7 @@ from service.analytics import AI_USE_CASES
 from utils.model_metering import current_usage_context
 
 logger = logging.getLogger(__name__)
-INFERENCE_PURPOSES = AI_USE_CASES | {"coach_roster_assistant"}
+INFERENCE_PURPOSES = AI_USE_CASES | {"coach_roster_assistant", "fact_memory"}
 INFERENCE_OUTCOMES = frozenset({"ok", "error", "timeout", "interrupted", "truncated", "other"})
 _recorder: Callable[[str, str, float, float | None], None] | None = None
 

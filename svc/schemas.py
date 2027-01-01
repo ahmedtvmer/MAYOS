@@ -2617,6 +2617,9 @@ class ChatMessageIn(BaseModel):
     # The format (count, media type, base64, size, magic bytes) is validated on
     # the route so every rejection carries one fixed message (#901).
     images: list[ChatImageIn] = Field(default_factory=list, max_length=10)
+    # Sent by apps that can show "Saved · Undo" (#1341). Without it a fact is
+    # only ever saved after a yes, so nothing is saved unseen.
+    fact_updates: bool = False
 
     @model_validator(mode="after")
     def _content_is_required_without_images(self) -> "ChatMessageIn":
@@ -2644,6 +2647,29 @@ class AssistantPreferenceOut(BaseModel):
 
 class PlayerFactUpdateIn(BaseModel):
     text: str = Field(min_length=1, max_length=200)
+
+
+class FactUpdateDecisionIn(BaseModel):
+    decision: Literal["yes", "no", "undo"]
+
+
+class FactUpdateOut(BaseModel):
+    """One line under a reply: a fact chat saved, or asks about (#1341)."""
+
+    id: str
+    text: str
+    previous_text: str | None = None
+    state: Literal["asked", "saved", "undone", "declined"]
+
+
+class FactSettingsIn(BaseModel):
+    auto_save: bool
+
+
+class FactSettingsOut(BaseModel):
+    #: False while the server has automatic saving switched off for everyone.
+    available: bool
+    auto_save: bool
 
 
 class PlayerFactOut(BaseModel):

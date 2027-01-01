@@ -445,7 +445,9 @@ def _memory(ledger: Any) -> str:
     lines += [f"- Player fact (confirmed): {quote(text, FACT_MAX_CHARS)}" for text in facts]
     if not lines:
         return "Memory: no Assistant preferences or Player facts saved."
-    return "Memory:\n" + "\n".join(lines)
+    # Facts are saved the way the Player reads them: "You work night shifts" (#1341).
+    heading = 'Memory (in a Player fact, "you" is the player):' if facts else "Memory:"
+    return heading + "\n" + "\n".join(lines)
 
 
 def build_player_card(ledger: Any, store: Any = None, *, today: date | None = None) -> PlayerCard:

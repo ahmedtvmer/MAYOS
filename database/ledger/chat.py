@@ -446,7 +446,7 @@ class LedgerChatMixin:
         return False
 
     def list_player_facts(self) -> list[dict[str, Any]]:
-        """Facts the Player confirmed in chat, oldest first (#899)."""
+        """Facts from chat, confirmed (#899) or saved with Undo (#1341), oldest first."""
         rows = self.conn.execute(
             "SELECT id, text, created_at, updated_at FROM player_facts ORDER BY created_at, id"
         ).fetchall()
@@ -474,6 +474,7 @@ class LedgerChatMixin:
         )
         if cursor.rowcount != 1:
             return None
+        self.drop_saved_fact_lines(fact_id)
         row = self.conn.execute(
             "SELECT id, text, created_at, updated_at FROM player_facts WHERE id = ?", (fact_id,)
         ).fetchone()
@@ -483,6 +484,7 @@ class LedgerChatMixin:
     def delete_player_fact(self, fact_id: str) -> bool:
         cursor = self.conn.execute("DELETE FROM player_facts WHERE id = ?", (fact_id,))
         if cursor.rowcount == 1:
+            self.drop_saved_fact_lines(fact_id)
             self._commit_ledger()
             return True
         return False
@@ -700,6 +702,7 @@ class LedgerChatMixin:
             self.conn.execute("DELETE FROM chat_history_fts")
             self.conn.execute("DELETE FROM assistant_preference_pending")
             self.conn.execute("DELETE FROM assistant_goal_weak_point_pending")
+            self.conn.execute("DELETE FROM player_fact_updates")
             # A row may go only when nothing on it is still owed — no report
             # pending AND no 👎 send pending — so Clear chat cascades the
             # replies while undelivered reports and undelivered 👎 feedback

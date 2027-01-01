@@ -20,7 +20,7 @@ from utils.equipment_access import (
 logger = MayosLogger().get_logger(__name__)
 
 # Current target schema version for all user ledgers
-CURRENT_LEDGER_SCHEMA_VERSION: int = 91
+CURRENT_LEDGER_SCHEMA_VERSION: int = 92
 
 MEAL_SETUP_DDL: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS meal_setup ("
@@ -1964,6 +1964,15 @@ def prune_ledger_backups(ledger_backup_dir: Path, max_rolling: int = 3) -> None:
             logger.warning(f"Failed to prune snapshot {oldest}: {e}")
 
 
+def _migrate_v91_to_v92(conn: sqlite3.Connection) -> None:
+    """Adds the facts chat saved by itself, with Undo, and the Player's switch (#1341). Starts empty."""
+    from database.ledger.fact_updates import FACT_UPDATES_DDL
+
+    for statement in FACT_UPDATES_DDL:
+        conn.execute(statement)
+
+
+
 # ---------------------------------------------------------------------------
 # Migration Registry & Upgrade Handlers
 # ---------------------------------------------------------------------------
@@ -2063,6 +2072,7 @@ MIGRATION_REGISTRY: dict[int, MigrationCallable] = {
     88: _migrate_v88_to_v89,
     89: _migrate_v89_to_v90,
     90: _migrate_v90_to_v91,
+    91: _migrate_v91_to_v92,
 }
 
 

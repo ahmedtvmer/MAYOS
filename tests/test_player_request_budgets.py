@@ -5,7 +5,7 @@ import httpx
 import pytest
 from langchain_core.messages import HumanMessage
 
-from agent import assistant_graph, fitness_abbreviations, program_rules
+from agent import assistant_graph, fact_memory, fitness_abbreviations, program_rules
 from service import checkpoint_review_ai
 from utils import model_downloader
 from utils.player_output_budgets import (
@@ -24,6 +24,7 @@ MOCK_RESPONSES = {
         '{"day_order":1,"day_name":"Upper","target_slots":["incline_press","horizontal_row","vertical_pull"]},'
         '{"day_order":2,"day_name":"Lower","target_slots":["quad_compound","ham_hinge","ham_curl"]}]}'
     ),
+    "fact_memory": '{"facts":[]}',
     "checkpoint_review": "You trained consistently and your volume rose.",
 }
 
@@ -119,6 +120,11 @@ def _invoke_player_call(call_site: str) -> None:
         assert program_rules.resolve_split(
             2, "Create an unusual two-session arrangement and limit axial loading."
         ).days
+    elif call_site == "fact_memory":
+        request = fact_memory.FactRequest(
+            message="How should I warm up?", language="en", previous_reply="", saved=(), stored="",
+        )
+        assert fact_memory.extract(request) == []
     else:
         prompt = checkpoint_review_ai.build_messages(
             checkpoint_review_ai.CANONICAL_FIXTURE["facts"],

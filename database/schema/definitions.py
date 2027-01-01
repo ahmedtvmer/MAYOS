@@ -28,6 +28,7 @@ from database.ledger.nutrition_drafts import NUTRITION_DRAFTS_DDL
 from database.ledger.food_prices import FOOD_PRICE_OVERRIDES_DDL
 from database.ledger.nutrition_budget import NUTRITION_BUDGET_DDL
 from database.ledger.cardio_steps import CARDIO_STEPS_DDL
+from database.ledger.fact_updates import FACT_UPDATES_DDL
 from database.ledger.nutrition_meal_offer import NUTRITION_MEAL_OFFER_DDL
 from database.ledger.nutrition import (
     NUTRITION_MEAL_GENERATION_CACHE_DDL,
@@ -495,6 +496,7 @@ class SchemaMixin:
                 *XP_DDL,
                 *PREFERRED_NAME_HISTORY_DDL,
                 *PLAYER_FACTS_DDL,
+                *FACT_UPDATES_DDL,
                 *SUPPLEMENTS_DDL,
                 *BODY_COMPOSITION_DDL,
                 *FOOD_PRICE_OVERRIDES_DDL,

@@ -1643,8 +1643,13 @@ def cap_tool_results_for_prompt(
     return capped_messages
 
 
-def build_player_read_tools(ledger: Any, store: Any = None, player_account_id: str | None = None) -> tuple[list[StructuredTool], dict[str, PlayerReadTool]]:
-    """Builds this turn's tools; their readers close over only its own ledger."""
+def build_player_read_tools(
+    ledger: Any, store: Any = None, player_account_id: str | None = None, *, offer_facts: bool = True
+) -> tuple[list[StructuredTool], dict[str, PlayerReadTool]]:
+    """Builds this turn's tools; their readers close over only its own ledger.
+
+    ``offer_facts`` is false when the separate check saves facts by itself (#1341).
+    """
     tools: list[StructuredTool] = []
     recent_window_size = player_prompt_history_settings().window_size
     definitions = {definition.name: definition for definition in PLAYER_READ_TOOL_REGISTRY}
@@ -1652,6 +1657,8 @@ def build_player_read_tools(ledger: Any, store: Any = None, player_account_id: s
         if definition.name == WEB_SEARCH_TOOL and not _web_search_enabled():
             # No key configured: the model never sees the tool and the prompt
             # says the assistant cannot look things up (#976).
+            continue
+        if definition.name == PLAYER_FACT_TOOL and not offer_facts:
             continue
         if definition.args_reader is not None:
             def reader(_definition=definition, **kwargs: Any) -> str:

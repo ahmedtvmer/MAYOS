@@ -21,6 +21,7 @@ PURPOSE_LABELS = {
     "coach_assistant": "Coach AI",
     "coach_roster_assistant": "Roster briefing",
     "checkpoint_review": "Checkpoint review",
+    "fact_memory": "Facts from chat",
     "other": "Other",
 }
 FAILED_OUTCOMES = frozenset({"error", "timeout"})
